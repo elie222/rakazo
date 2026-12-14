@@ -21,6 +21,8 @@ import {
   nativeDeviceApp,
 } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
+import type { SealedBoxKey } from "@rakazo/core/node/sealed-box";
+import { createSealedBoxKey, sealTo } from "@rakazo/core/node/sealed-box";
 import type { NativeCalendarRequest, PrismaClient, RunLease, ThreadEvents } from "@rakazo/db";
 import {
   assertRunCanWriteHistory,
@@ -221,18 +223,21 @@ export async function finishNativeCalendar(
   const where = { ...requestWhere(session, request), status: "claimed" };
   const row = await deps.prisma.nativeCalendarRequest.findFirst({ where });
   if (!row || !sameAttempt(row, request.attemptId)) return false;
+  let sealed: string | undefined;
   if (response.status === "ok") {
     const operation = requestDto(row, request.threadId).operation;
     const parsed = NativeDeviceResults[operation.action].safeParse(response.data);
     if (!parsed.success || !matchesNativeTarget(operation, parsed.data)) return false;
     response = { status: "ok", data: parsed.data };
+    if (operation.action === "get_current_location")
+      sealed = sealTo(row.id, JSON.stringify(response));
   }
   const updated = await deps.prisma.nativeCalendarRequest.updateMany({
     where: { ...where, id: request.id },
     data: {
       status: "finished",
       operation: Prisma.DbNull,
-      result: response as Prisma.InputJsonValue,
+      result: sealed ?? (response as Prisma.InputJsonValue),
     },
   });
   if (!updated.count) return false;
@@ -365,7 +370,12 @@ export async function requestNativeCalendar(
   if (!live) return { status: "unavailable" };
   const session = { spaceId, userId, sessionId, deviceDigest };
   const write = NATIVE_DEVICE_WRITES.has(operation.action);
-  const id = write ? (writeKey ?? calendarWriteKey(runId, operation)) : randomUUID();
+  // Only this waiting turn can open the fix, even if it dies before deleting the row.
+  const locationKey =
+    operation.action === "get_current_location" ? createSealedBoxKey() : undefined;
+  const id = write
+    ? (writeKey ?? calendarWriteKey(runId, operation))
+    : (locationKey?.publicKey ?? randomUUID());
   const row = await prisma.$transaction(async (tx) => {
     await assertRunCanWriteHistory(tx, runId, { lease });
     if (
@@ -396,7 +406,7 @@ export async function requestNativeCalendar(
   });
   if (!row) return { status: "unavailable" };
   try {
-    const terminal = readResult(row);
+    const terminal = readResult(row, locationKey);
     if (terminal) return terminal;
     const scope = nativeCalendarScope(session);
     let until = row.expiresAt.getTime();
@@ -410,7 +420,7 @@ export async function requestNativeCalendar(
             if (change !== "nativeCalendar") continue;
             const current = await prisma.nativeCalendarRequest.findUnique({ where: { id } });
             if (!current) return { status: "unavailable" };
-            const result = readResult(current);
+            const result = readResult(current, locationKey);
             if (result) return result;
           }
         } catch (error) {
@@ -422,7 +432,7 @@ export async function requestNativeCalendar(
       if (!final) return { status: "unavailable" };
       if (final.status !== "claimed" || final.expiresAt.getTime() <= until)
         return (
-          readResult(final) ?? {
+          readResult(final, locationKey) ?? {
             status: write && final.status === "claimed" ? "uncertain" : "expired",
           }
         );
@@ -438,7 +448,11 @@ export async function requestNativeCalendar(
   }
 }
 
-function readResult(current: NativeCalendarRequest) {
+function readResult(current: NativeCalendarRequest, key?: SealedBoxKey): Response | undefined {
+  if (key && current.status === "finished" && typeof current.result === "string") {
+    const plaintext = key.open(current.result);
+    return plaintext ? CalendarResponse.parse(JSON.parse(plaintext)) : { status: "unavailable" };
+  }
   return current.status === "finished" && current.result
     ? readJsonColumn(
         CalendarResponse,

@@ -2100,6 +2100,30 @@ describe("watch tool guard", () => {
     return { deps, routine, execute };
   }
 
+  it("resolves a saved name only to a unique installed read and keeps its old approval rules", async () => {
+    const installed = (id: string) => ({
+      name: `installed__${id}__read_note`,
+      readOnly: true,
+      description: "Read",
+      inputSchema: {},
+      route: { connectorId: "installed", resourceId: id, toolName: "query_readNote" },
+    });
+    const rules: unknown[] = [];
+    const { deps, routine, execute } = setupTool({ name: "read_note" }, {}, rules);
+    const discover = vi.mocked(deps.connector!.discoverTools);
+    discover.mockResolvedValue([installed("one")]);
+    await checkRoutineWatch(deps, routine);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: installed("one").name, route: installed("one").route }),
+      expect.anything(),
+    );
+    rules.push({ effect: "require_approval", matchKind: "tool", matchValue: "read_note" });
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/approval/);
+    discover.mockResolvedValue([installed("one"), installed("two")]);
+    await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/No connected integration/);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a tool that changes things, without calling it", async () => {
     const { deps, routine, execute } = setupTool({ name: "send_email" }, {});
     await expect(checkRoutineWatch(deps, routine)).rejects.toThrow(/can change data/);

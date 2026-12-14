@@ -10,11 +10,7 @@ import { MAIL_SCRIPT } from "./mail-script.js";
 type RunMailScript = (request: { action: string; input?: unknown }) => Promise<MacHelperAnswer>;
 
 const SEARCH_LIMIT = 10;
-const PREVIEW_MAX = 500;
 const UNCERTAIN = { status: "uncertain" } as const;
-
-const preview = (text: string) =>
-  text.length > PREVIEW_MAX ? `${text.slice(0, PREVIEW_MAX)}…` : text;
 
 // Only the action and a cause: the answer can quote mail or what the bot asked for.
 function report(action: string, cause: string) {
@@ -117,9 +113,7 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
       if (
         !(await confirm({
           title: t("Create email draft?"),
-          detail: [[...to, ...(cc ?? [])].join(", "), subject, preview(text)]
-            .filter(Boolean)
-            .join("\n\n"),
+          detail: [[...to, ...(cc ?? [])].join(", "), subject, text].filter(Boolean).join("\n\n"),
           action: t("Create"),
         }))
       )

@@ -1,9 +1,7 @@
 import { CONTACTS_SEARCH_LIMIT, ContactInfo, ContactsOperation } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure } from "./mac-apps.js";
-
-const UNAVAILABLE = { status: "unavailable" } as const;
+import { helperFailure, UNAVAILABLE } from "./mac-apps.js";
 
 /** The people in the Mac's Contacts app, read only: names, organizations, emails and phones. */
 export const contactsHandler: MacAppHandler = {

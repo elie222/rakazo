@@ -38,7 +38,7 @@ export function registerMacApps() {
         noLink: true,
       };
       const win = BrowserWindow.fromWebContents(sender);
-      if (!win || win.isDestroyed() || !win.isFocused()) return false;
+      if (!win || win.isDestroyed() || !win.isFocused()) return undefined;
       const { response } = await dialog.showMessageBox(win, options);
       return response === 0;
     },

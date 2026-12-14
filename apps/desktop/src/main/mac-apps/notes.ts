@@ -12,7 +12,6 @@ type RunNotesScript = (request: { action: string; input?: unknown }) => Promise<
 
 const SEARCH_LIMIT = 20;
 const UNCERTAIN = { status: "uncertain" } as const;
-const PREVIEW_MAX = 500;
 
 // Only the action and a cause: the answer can quote notes or what the bot asked for.
 function report(action: string, cause: string) {
@@ -43,9 +42,6 @@ function result<Action extends keyof typeof NotesResults>(
   report(action, "answer doesn't match its contract");
   return write ? UNCERTAIN : ({ status: "unavailable" } as const);
 }
-
-const preview = (text: string) =>
-  text.length > PREVIEW_MAX ? `${text.slice(0, PREVIEW_MAX)}…` : text;
 
 /** The Mac's Notes app, reached by scripting it; each request is confirmed on the Mac first. */
 export function createNotesHandler(run: RunNotesScript): MacAppHandler {
@@ -102,7 +98,7 @@ export function createNotesHandler(run: RunNotesScript): MacAppHandler {
       if (
         !(await confirm({
           title: t("Add note?"),
-          detail: [title, preview(text)].filter(Boolean).join("\n\n"),
+          detail: [title, text].filter(Boolean).join("\n\n"),
           action: t("Add"),
         }))
       )

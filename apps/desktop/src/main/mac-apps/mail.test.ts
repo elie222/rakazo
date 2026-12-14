@@ -95,18 +95,19 @@ describe("mail handler", () => {
 
   it("shows the recipients before a draft and saves nothing when cancelled", async () => {
     const { handler, context, run } = setup({}, false);
+    const body = `${"Hello ".repeat(90)}Final sentence.`;
     const draft = {
       action: "draft_mac_mail",
       input: {
         to: ["one@example.test"],
         cc: ["two@example.test"],
         subject: "Plan",
-        text: "Hi",
+        text: body,
       },
     };
     expect(await handler.prepare(draft, context)).toEqual({ status: "cancelled" });
     expect(context.confirm).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: "one@example.test, two@example.test\n\nPlan\n\nHi" }),
+      expect.objectContaining({ detail: `one@example.test, two@example.test\n\nPlan\n\n${body}` }),
     );
     expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: "draft_mac_mail" }));
   });

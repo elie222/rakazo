@@ -2,9 +2,8 @@ import { MacMessagesChat, MacMessagesOperation, MacMessagesResults } from "@raka
 import { t } from "../i18n.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { MacAppContext, MacAppHandler } from "./mac-apps.js";
-import { helperFailure } from "./mac-apps.js";
+import { helperFailure, UNAVAILABLE } from "./mac-apps.js";
 
-const UNAVAILABLE = { status: "unavailable" } as const;
 const LABEL_MAX = 512;
 const cut = (value: unknown) => (typeof value === "string" ? value.slice(0, LABEL_MAX) : value);
 type Fields = Record<string, unknown> | null | undefined;

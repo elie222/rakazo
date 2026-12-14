@@ -1,9 +1,7 @@
 import { LocationFix, LocationOperation } from "@rakazo/contracts";
 import { t } from "../i18n.js";
 import type { MacAppHandler } from "./mac-apps.js";
-import { helperFailure } from "./mac-apps.js";
-
-const UNAVAILABLE = { status: "unavailable" } as const;
+import { helperFailure, UNAVAILABLE } from "./mac-apps.js";
 
 /** Only a fix from now answers "where am I": an old one is somewhere the person has left. */
 const MAX_FIX_AGE_MS = 10 * 60_000;

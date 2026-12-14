@@ -100,7 +100,8 @@ async function serve(rpc: RpcClient, botId: string, signal: AbortSignal) {
   const macApps = desktopBridge()?.macApps;
   const key = macAppsDeviceKey();
   if (!macApps || !key) return;
-  const current = () => !signal.aborted && document.visibilityState === "visible";
+  const current = () =>
+    !signal.aborted && document.visibilityState === "visible" && document.hasFocus();
   return serveNativeRequests({
     deviceKey: key,
     current,

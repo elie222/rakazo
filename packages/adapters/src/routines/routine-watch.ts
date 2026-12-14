@@ -12,6 +12,7 @@ import type {
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import type { RoutineWatch, RoutineWatchState, StoredRoutineWatchState } from "@rakazo/contracts";
 import {
+  NativeDeviceResults,
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
@@ -55,6 +56,7 @@ import {
   VaultKeyUnavailableError,
 } from "../secrets/bot-secrets.js";
 import { recordVaultItemUse } from "../secrets/vault/vault-activity.js";
+import { uniquifyInstalledToolName } from "../tools/lazy-tool-catalog.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
@@ -550,6 +552,19 @@ async function run(
   return { stdout, stderr, code };
 }
 
+// Existing watches can predate the Mac tools that reserved their connector name.
+function watchTool(tools: ConnectorTool[], name: string) {
+  const exact = tools.find((tool) => tool.name === name);
+  if (exact || !Object.hasOwn(NativeDeviceResults, name.toLowerCase())) return exact;
+  const matches = tools.filter(
+    ({ name: current, route }) =>
+      route?.connectorId === "installed" &&
+      route.resourceId &&
+      current === uniquifyInstalledToolName(route.resourceId, name),
+  );
+  if (matches.length === 1) return { ...matches[0]!, previousName: name };
+}
+
 async function readTool(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
@@ -572,11 +587,11 @@ async function readTool(
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
   const call = { tool: toolName, args, executionId: ctx.operationId };
-  const tool = tools.find((candidate) => candidate.name === toolName);
+  const tool = watchTool(tools, toolName);
   let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
   try {
     resolved = tool
-      ? { call: { ...call, route: tool.route }, tool }
+      ? { call: { ...call, tool: tool.name, route: tool.route }, tool }
       : await connector.resolveCall?.(call, ctx);
   } catch (error) {
     getLogger().warn("routine watch tool lookup failed", {
@@ -885,7 +900,7 @@ export async function validateRoutineWatch(
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
   const name = watch.tool ?? "";
   const args = resolveWatchArgs(watch.args ?? {}, new Date());
-  let tool = (await deps.connector.discoverTools(ctx)).find((item) => item.name === name);
+  let tool = watchTool(await deps.connector.discoverTools(ctx), name);
   if (!tool && deps.connector.resolveCall) {
     try {
       tool = (

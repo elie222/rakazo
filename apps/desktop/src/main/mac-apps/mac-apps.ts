@@ -6,6 +6,7 @@ import type {
 } from "@rakazo/contracts";
 import { NATIVE_CALENDAR_WINDOW_MS } from "@rakazo/contracts";
 import type { WebContents } from "electron";
+import { t } from "../i18n.js";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacHelperAnswer } from "./mac-helper.js";
 
@@ -65,7 +66,7 @@ export function helperFailure(
 export function createMacApps(deps: {
   handlers: Record<string, MacAppHandler>;
   helper: (kind: string, command: string, input: unknown) => Promise<MacHelperAnswer>;
-  confirm: (sender: WebContents, prompt: MacAppPrompt) => Promise<boolean>;
+  confirm: (sender: WebContents, prompt: MacAppPrompt) => Promise<boolean | undefined>;
   /** Asked again after the confirmation, since the window can move to another server meanwhile. */
   stillFromApp: (event: IpcCaller) => boolean;
   report: (error: unknown) => void;
@@ -85,14 +86,31 @@ export function createMacApps(deps: {
         return { status: "unsupported" };
       const expiresAt = Date.now() + NATIVE_CALENDAR_WINDOW_MS;
       let prepared: MacAppPrepared;
+      let unavailable = false;
       try {
         prepared = await deps.handlers[kind]!.prepare(operation, {
           helper: (command, input) => deps.helper(kind, command, input),
-          confirm: async (prompt) =>
-            Date.now() < expiresAt &&
-            deps.stillFromApp(event) &&
-            deps.confirm(event.sender, prompt),
+          confirm: async (prompt) => {
+            const pages = reviewPages(prompt.detail);
+            for (const [index, detail] of pages.entries()) {
+              const answer =
+                Date.now() < expiresAt && deps.stillFromApp(event)
+                  ? await deps.confirm(event.sender, {
+                      title:
+                        pages.length === 1
+                          ? prompt.title
+                          : `${prompt.title} (${index + 1}/${pages.length})`,
+                      detail,
+                      action: index === pages.length - 1 ? prompt.action : t("Continue"),
+                    })
+                  : undefined;
+              if (answer === undefined) unavailable = true;
+              if (!answer) return false;
+            }
+            return true;
+          },
         });
+        if (unavailable) return UNAVAILABLE;
       } catch (error) {
         deps.report(error);
         return UNAVAILABLE;
@@ -131,4 +149,25 @@ export function createMacApps(deps: {
       }
     },
   };
+}
+
+// Native alerts do not scroll. Keep every line reviewable before offering the final action.
+function reviewPages(detail: string) {
+  if (detail.length <= 500 && detail.split(/\r\n|[\r\n]/).length <= 10) return [detail];
+  const pages = [];
+  let page = "";
+  let lines = 1;
+  for (const { segment } of new Intl.Segmenter().segment(detail)) {
+    if (page && (page.length + segment.length > 500 || lines > 10)) {
+      const space = page.lastIndexOf(" ");
+      const end = lines <= 10 && space >= 350 ? space + 1 : page.length;
+      pages.push(page.slice(0, end));
+      page = page.slice(end);
+      lines = 1;
+    }
+    page += segment;
+    if (/[\r\n]/.test(segment)) lines++;
+  }
+  pages.push(page);
+  return pages;
 }

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { IpcCaller } from "../ipc/ipc.js";
 import type { MacAppHandler } from "./mac-apps.js";
 import { createMacApps } from "./mac-apps.js";
+import { createNotesHandler } from "./notes.js";
 
 const caller = (sender = {} as WebContents) => ({ sender, senderFrame: null }) as IpcCaller;
 
@@ -82,4 +83,26 @@ it("cannot spend a ticket after the window changes its page", async () => {
     ),
   ).toEqual({ status: "unavailable" });
   expect(perform).not.toHaveBeenCalled();
+});
+
+it("shows the complete note before offering Add and distinguishes focus loss from Cancel", async () => {
+  const text = `${"Reading list ".repeat(40)}💬Final line`;
+  const operation = { action: "create_note", input: { title: "Club", text } };
+  const pages: Array<{ detail: string; action: string }> = [];
+  const mac = createMacApps({
+    handlers: { notes: createNotesHandler(async () => ({ ok: true, data: true })) },
+    helper: vi.fn(),
+    stillFromApp: () => true,
+    report: vi.fn(),
+    confirm: async (_, prompt) => {
+      pages.push(prompt);
+      return pages.length === 1 ? true : undefined;
+    },
+  });
+  expect(await mac.prepare(caller(), { kind: "notes", operation })).toEqual({
+    status: "unavailable",
+  });
+  expect(pages.map((p) => p.detail).join("")).toBe(`Club\n\n${text}`);
+  expect(pages[0]?.detail.endsWith(" ")).toBe(true);
+  expect(pages.map((p) => p.action)).toEqual(["Continue", "Add"]);
 });

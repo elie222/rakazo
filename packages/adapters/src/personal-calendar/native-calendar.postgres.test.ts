@@ -18,6 +18,7 @@ import {
   claimNativeCalendar,
   finishNativeCalendar,
   nativeCalendarDeviceDigest,
+  nativeCalendarScope,
   nativeWriteReceipt,
   pendingNativeCalendar,
   pruneExpiredNativeCalendarRequests,
@@ -329,7 +330,23 @@ describe.skipIf(!url)("native device execution", () => {
         status: "ok",
         data: { ...fix, capturedAt: new Date().toISOString() },
       } as const;
-      expect(await inTenant(() => finishNativeCalendar(deps, origin, target, answer))).toBe(true);
+      const handoff = {
+        ...deps,
+        events: {
+          ...events,
+          publishSpaceChange: async () => {
+            const row = await system.nativeCalendarRequest.findUniqueOrThrow({
+              where: { id: target.id },
+            });
+            expect(typeof row.result).toBe("string");
+            expect(JSON.stringify(row.result)).not.toContain(String(fix.latitude));
+            await events.publishSpaceChange!(nativeCalendarScope(origin), "nativeCalendar");
+          },
+        },
+      };
+      expect(await inTenant(() => finishNativeCalendar(handoff, origin, target, answer))).toBe(
+        true,
+      );
       await expect(result).resolves.toEqual(answer);
       expect(
         await system.nativeCalendarRequest.findUnique({ where: { id: target.id } }),
