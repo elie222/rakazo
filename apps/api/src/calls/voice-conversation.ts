@@ -213,7 +213,8 @@ export async function* converseWithBot(
   };
   let watch: AbortController | undefined;
   try {
-    lastAuthorized = Date.now();
+    // Session setup can take time; recheck access before returning the media answer.
+    await authorize();
     yield { type: "connected", answerSdp: session.answerSdp };
     for await (const event of session.events) {
       signal.throwIfAborted();
