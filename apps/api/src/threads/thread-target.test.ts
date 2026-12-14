@@ -1312,7 +1312,10 @@ describe("threadSnapshot", () => {
       user: { findMany: vi.fn().mockResolvedValue([]) },
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValueOnce([{ id: "thread-1" }])
+        .mockResolvedValue([]),
       message: { findMany: vi.fn().mockResolvedValue([]) },
       event: {
         findFirst: vi.fn().mockResolvedValue({ seq: 12 }),

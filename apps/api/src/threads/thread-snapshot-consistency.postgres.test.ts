@@ -263,8 +263,25 @@ describe.skipIf(!enabled)("thread snapshot matches its cursor (PostgreSQL)", () 
       },
     });
     expect((await read()).run?.id).toBe(failure.id);
-    await system.run.create({ data: { ...base, status: "cancelled", createdAt: time(5) } });
-    expect((await read()).run).toBeNull();
+    const cancelled = await system.run.create({
+      data: { ...base, status: "cancelled", createdAt: time(5) },
+    });
+    const snapshot = await read();
+    expect(snapshot.run).toBeNull();
+    expect(snapshot.latestTerminal?.id).toBe(cancelled.id);
+    expect(
+      reduceThreadSnapshot(snapshot, {
+        type: "run.failed",
+        runId: failure.id,
+        seq: snapshot.cursor + 1,
+        payload: {
+          trigger: "user",
+          error: "late",
+          runCreatedAt: time(1).toISOString(),
+          completedAt: time(4).toISOString(),
+        },
+      })?.run,
+    ).toBeNull();
     await system.run.update({ where: { id: failure.id }, data: { completedAt: time(8) } });
     expect((await read()).run?.id).toBe(failure.id);
     await system.run.create({

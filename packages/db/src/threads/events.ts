@@ -1058,13 +1058,16 @@ export async function appendEventInTransaction(
   }
   const firstResponseAt = run?.firstResponseAt;
   // A queued run can end before clients see it start. Sweeps can also append out of end order.
+  const terminal = isRunTerminalEvent(input);
+  const waiting =
+    input.type === "run.waiting_input" || input.type === "computer.takeover.requested";
   const payload = sanitizeJsonValue(
-    run && isRunTerminalEvent(input)
+    run && (terminal || waiting) && run.createdAt
       ? {
           ...input.payload,
           trigger: run.trigger,
-          runCreatedAt: run.createdAt?.toISOString(),
-          completedAt: run.completedAt?.toISOString() ?? null,
+          runCreatedAt: run.createdAt.toISOString(),
+          ...(terminal ? { completedAt: run.completedAt?.toISOString() ?? null } : {}),
         }
       : input.payload,
   );

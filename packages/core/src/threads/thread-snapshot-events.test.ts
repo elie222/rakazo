@@ -2521,6 +2521,63 @@ describe("thread event reduction from sparse live events", () => {
     },
   );
 
+  it.each([
+    ["run.completed", "2026-01-02", "2026-01-04", "2026-01-03", "2026-01-03"],
+    ["run.cancelled", "2026-01-04", null, "2026-01-03", "2026-01-03"],
+    ["run.completed", "2026-01-02", "2026-01-04", "2026-01-01", "2026-01-04"],
+    ["run.completed", "2026-01-02", "2026-01-04", "2026-01-02", "2026-01-04"],
+  ] as const)(
+    "ignores a late failure ranked before %s (%s, %s, %s, %s)",
+    (type, createdAt, completedAt, failedAt, end) => {
+      const group: LiveSnapshot = { ...liveSnapshot(), groupId: "group", activeRuns: [] };
+      const finished = reduceThreadSnapshot(group, {
+        type,
+        runId: "b",
+        payload: { trigger: "user", runCreatedAt: createdAt, completedAt },
+      });
+      const next = reduceThreadSnapshot(finished, {
+        type: "run.failed",
+        runId: "a",
+        payload: { trigger: "user", runCreatedAt: failedAt, completedAt: end, error: "late" },
+      });
+      expect(next?.run).toBeNull();
+      expect(next?.latestTerminal?.id).toBe("b");
+    },
+  );
+
+  it.each(["run.started", "run.waiting_input", "computer.takeover.requested"])(
+    "ranks %s by creation time and ID, independent of delivery order",
+    (type) => {
+      let group: LiveSnapshot | null = { ...liveSnapshot(), groupId: "group", activeRuns: [] };
+      for (const [runId, runCreatedAt] of [
+        ["b", "2026-01-02"],
+        ["a", "2026-01-02"],
+        ["c", "2026-01-01"],
+      ] as const) {
+        group = reduceThreadSnapshot<LiveSnapshot>(group, {
+          type,
+          runId,
+          createdAt: "2026-01-04",
+          payload: { runCreatedAt, trigger: "user" },
+        });
+      }
+      expect(group?.run?.id).toBe("b");
+    },
+  );
+
+  it("ignores an unseen ticket failure in a private chat", () => {
+    const run = { id: "foreground", status: "running" };
+    const next = reduceThreadSnapshot(
+      { ...liveSnapshot(), run, activeRuns: [run] },
+      {
+        type: "run.failed",
+        runId: "ticket",
+        payload: { trigger: "tickets", error: "private work failed" },
+      },
+    );
+    expect(next?.run).toEqual(run);
+  });
+
   it("keeps retry eligibility when the failure arrives live", () => {
     const run = { id: "run-a", status: "running" };
     const initial = { ...liveSnapshot([]), run };

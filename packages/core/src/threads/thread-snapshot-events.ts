@@ -1,4 +1,4 @@
-import type { Run, RunStatus, RunTrigger, ThreadMessage } from "@rakazo/contracts";
+import type { Run, RunStatus, RunTrigger, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import { RUN_TRIGGERS } from "@rakazo/contracts";
 import {
   isRunTerminalEvent,
@@ -57,6 +57,7 @@ export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   messages: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
+  latestTerminal?: ThreadSnapshot["latestTerminal"];
   members?: { botId: string; status?: string }[];
 };
 
@@ -78,12 +79,7 @@ export function groupRunHeadline<R extends LiveThreadRun>(
   let primary: R | null = null;
   const waiting = (run: R) => run.status === "waiting_input" || run.status === "waiting_takeover";
   for (const run of active) {
-    if (
-      !primary ||
-      (waiting(run) !== waiting(primary)
-        ? waiting(run)
-        : (run.createdAt ?? "") > (primary.createdAt ?? ""))
-    )
+    if (!primary || (waiting(run) !== waiting(primary) ? waiting(run) : newerRun(run, primary)))
       primary = run;
   }
   return primary;
@@ -152,7 +148,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    const { skippedImageIds: _skips, ...rest } = prev;
+    const { skippedImageIds: _skips, latestTerminal: _terminal, ...rest } = prev;
     return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
@@ -230,15 +226,15 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
         taskId: runId,
         ...(userId ? { userId } : {}),
         status,
-        trigger:
-          payload.trigger === BACKGROUND_HELPER_TRIGGER ? BACKGROUND_HELPER_TRIGGER : "bot_message",
+        trigger: RUN_TRIGGERS.find((value) => value === payload.trigger) ?? "bot_message",
         routineId: null,
         modelProvider: null,
         modelId: null,
         error: null,
         startedAt: event.createdAt,
         completedAt: null,
-        createdAt: event.createdAt,
+        createdAt:
+          typeof payload.runCreatedAt === "string" ? payload.runCreatedAt : event.createdAt,
       };
       const activeRuns = [
         ...activeThreadRuns(prev).filter(
@@ -336,19 +332,23 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const previousFailure = prev.run?.status === "failed" ? prev.run : null;
     const visibleTerminal =
       terminal && trigger !== "bot_message" && !isBackgroundRunTrigger(trigger);
-    const remainingFailure =
-      visibleTerminal && !precedesFailure(previousFailure, terminal.id, createdAt, completedAt)
-        ? failedRun
-        : previousFailure;
+    const incoming =
+      visibleTerminal && createdAt ? { id: terminal.id, createdAt, completedAt } : undefined;
+    const previous = prev.latestTerminal ?? previousFailure;
+    const newest =
+      visibleTerminal && (!incoming || !previous || newerRun(incoming, previous, true));
+    const remainingFailure = newest ? failedRun : previousFailure;
     return {
       ...prev,
       cursor,
+      ...(prev.groupId && newest && incoming ? { latestTerminal: incoming } : {}),
       messages: prev.messages.filter((message) => message.id !== progressMessageId(event)),
       members: updateMemberStatus(prev.members, event.botId, nextMemberRun?.status ?? "idle"),
       run:
         prev.groupId && activeRuns
           ? remainingFailure
-          : (failedRun ?? (primaryEnded ? (activeRuns?.[0] ?? null) : prev.run)),
+          : ((visibleTerminal ? failedRun : null) ??
+            (primaryEnded ? (activeRuns?.[0] ?? null) : prev.run)),
       activeRuns,
     };
   }
@@ -488,7 +488,10 @@ function runFromStartedEvent(
     error: null,
     startedAt: previous?.startedAt ?? event.createdAt,
     completedAt: null,
-    createdAt: previous?.createdAt ?? event.createdAt,
+    createdAt:
+      typeof event.payload?.runCreatedAt === "string"
+        ? event.payload.runCreatedAt
+        : (previous?.createdAt ?? event.createdAt),
   };
 }
 
@@ -684,17 +687,18 @@ export function reconcileRefreshedThread<
   return { snapshot, computer };
 }
 
-// Match the snapshot's terminal ordering even when a sweep publishes an older end last.
-function precedesFailure(
-  failure: LiveThreadRun | null,
-  id: string,
-  createdAt: string | undefined,
-  completedAt: string | null,
+// Matches runs_thread_terminal_idx. A sweep may publish an older end last.
+function newerRun(
+  candidate: Pick<LiveThreadRun, "id" | "createdAt" | "completedAt">,
+  previous: Pick<LiveThreadRun, "id" | "createdAt" | "completedAt">,
+  terminal = false,
 ) {
-  const previousEnd = failure?.completedAt ?? failure?.createdAt;
-  if (!failure || !previousEnd || !createdAt) return false;
-  const end = completedAt ?? createdAt;
-  if (end !== previousEnd) return end < previousEnd;
-  if (failure.createdAt && createdAt !== failure.createdAt) return createdAt < failure.createdAt;
-  return id < failure.id;
+  const created = candidate.createdAt ?? "";
+  const prior = previous.createdAt ?? "";
+  if (terminal) {
+    const end = candidate.completedAt ?? created;
+    const previousEnd = previous.completedAt ?? prior;
+    if (end !== previousEnd) return end > previousEnd;
+  }
+  return created && created === prior ? candidate.id > previous.id : created > prior;
 }

@@ -7,13 +7,28 @@ import {
   projectMessages,
   runFailureError,
 } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import { botRunStatuses, isPrivateBot, memberComputerScopeKey, spaceIsShared } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import {
+  botRunStatuses,
+  isPrivateBot,
+  memberComputerScopeKey,
+  Prisma,
+  spaceIsShared,
+} from "@rakazo/db";
 import { resolveComputerWork, toComputerStatus } from "../computers/computer-status.js";
 import { THREAD_INITIAL_PAGE_SIZE } from "../routes/shared.js";
 import { loadMessagePage } from "./thread-message-pages.js";
 import { findRetryableReplySource } from "./thread-retry.js";
 import type { ThreadTarget } from "./thread-target.js";
+
+// Generic plans can use runs_thread_terminal_idx only with literal trigger exclusions.
+// Extending the catalog requires a corresponding SQL literal and an index migration.
+const hiddenTriggers = ["bot_message", ...BACKGROUND_RUN_TRIGGERS] as const;
+const triggerLiterals = {
+  bot_message: Prisma.sql`'bot_message'`,
+  tickets: Prisma.sql`'tickets'`,
+} satisfies Record<(typeof hiddenTriggers)[number], Prisma.Sql>;
+const hiddenTriggerSql = Prisma.join(hiddenTriggers.map((trigger) => triggerLiterals[trigger]));
 
 function loadLiveEvents(tx: Prisma.TransactionClient, threadId: string, runs: { id: string }[]) {
   if (!runs.length) return [];
@@ -181,7 +196,7 @@ export async function threadSnapshot(
             // Waiting peer and ticket asks stay answerable. Busy ticket runs stay off
             // the transcript; only their waiting_input / waiting_takeover states surface.
             OR: [
-              { trigger: { notIn: ["bot_message", ...BACKGROUND_RUN_TRIGGERS] } },
+              { trigger: { notIn: [...hiddenTriggers] } },
               { status: { in: ["waiting_input", "waiting_takeover"] } },
             ],
           },
@@ -190,13 +205,12 @@ export async function threadSnapshot(
         }),
         // A late metadata write must not change which run ended last. Older cancellations
         // lack a completion timestamp, so rank them by creation time in the same query.
-        // Keep the literal predicate aligned with runs_thread_terminal_idx for generic plans.
         tx.$queryRaw<Array<Parameters<typeof mapRunWithRetryEligibility>[1]>>`
           SELECT id, "userId", "botId", "threadId", "taskId", status, trigger, "routineId",
                  "modelProvider", "modelId", error, "startedAt", "completedAt", "createdAt", "sourceMessageId"
           FROM runs
           WHERE "threadId" = ${target.threadId}
-            AND trigger NOT IN ('bot_message', 'tickets')
+            AND trigger NOT IN (${hiddenTriggerSql})
             AND status IN ('failed', 'completed', 'cancelled')
           ORDER BY COALESCE("completedAt", "createdAt") DESC, "createdAt" DESC, id DESC
           LIMIT 1`,
@@ -207,6 +221,11 @@ export async function threadSnapshot(
         messagePage,
         last,
         activeRuns,
+        latestTerminal: terminalRun && {
+          id: terminalRun.id,
+          createdAt: terminalRun.createdAt.toISOString(),
+          completedAt: terminalRun.completedAt?.toISOString() ?? null,
+        },
         failedRun:
           terminalRun?.status === "failed" &&
           !activeRuns.some((run) => run.retryOfRunId === terminalRun.id)
@@ -235,6 +254,7 @@ export async function threadSnapshot(
     messages: messagesWithLiveEvents(core.messagePage.messages, core.liveEvents, core.activeRuns),
     olderCursor: core.messagePage.olderCursor,
     run: groupRunHeadline(activeRuns, core.failedRun),
+    latestTerminal: core.latestTerminal,
     activeRuns,
   };
 }
