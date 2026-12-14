@@ -566,7 +566,6 @@
   "packages/adapters/src/tools/fleet-tools.ts:FleetListing",
   "packages/adapters/src/tools/fleet-tools.ts:FleetPrepared",
   "packages/adapters/src/tools/lazy-tool-catalog.ts:CatalogSearchResult",
-  "packages/adapters/src/tools/schedule-tools.ts:ResolvedSchedule",
   "packages/adapters/src/voice/pcm-wav.ts:PcmFormat",
   "packages/adapters/src/web/favicon.ts:FaviconAnswer",
   "packages/adapters/src/web/favicon.ts:FaviconResolverOptions",
