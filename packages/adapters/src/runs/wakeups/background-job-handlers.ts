@@ -65,7 +65,7 @@ import type { MemoryProviderResolver } from "../../memory/memory-provider-factor
 import { settleInboundMessage } from "../../messaging/intake/settle-inbound.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
-import { CLI_PROFILE_PREFIX } from "../../models/model-secret.js";
+import { profileFromRecordId, savedCliProfileId } from "../../models/model-secret.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
@@ -225,11 +225,31 @@ export function createBackgroundJobHandlers(deps: {
         else {
           // A transactional cancellation still dispatches on the in-memory queue.
           const { userId, provider, profileId } = payload;
-          const saved = await runAsSystem("check whether the CLI profile is still connected", () =>
-            deps.prisma.userModelCredential.findFirst({
-              where: { userId, provider, secretId: CLI_PROFILE_PREFIX + profileId },
-              select: { id: true },
-            }),
+          const saved = await runAsSystem(
+            "check whether the CLI profile is still connected",
+            async () => {
+              const credentials = await deps.prisma.userModelCredential.findMany({
+                where: { userId, provider },
+                select: { secretId: true },
+              });
+              const legacy: string[] = [];
+              for (const { secretId } of credentials) {
+                const recorded = profileFromRecordId(secretId);
+                if (recorded === profileId) return true;
+                if (!recorded) legacy.push(secretId);
+              }
+              if (!legacy.length) return false;
+              // A rolled-back disconnect can leave the only locator in the encrypted catalog.
+              const catalogs = await deps.prisma.secret.findMany({
+                where: { userId, spaceId: null, id: { in: legacy } },
+                select: { id: true, ciphertext: true },
+              });
+              for (const { id, ciphertext } of catalogs) {
+                if ((await savedCliProfileId(deps.secretStore, ciphertext, id)) === profileId)
+                  return true;
+              }
+              return false;
+            },
           );
           if (!saved) await removeOwnerCliProfile(provider, userId, profileId);
         }

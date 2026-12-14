@@ -55,7 +55,7 @@ const unpaused = () => ({ findUnique: vi.fn(async () => ({ pausedAt: null })) })
 const missing = () => ({ findUnique: vi.fn(async () => null) });
 
 it.skipIf(process.platform !== "linux")(
-  "keeps a saved login when the in-memory sign-in backup fires a day later",
+  "keeps current and legacy logins when cancelled cleanup jobs fire",
   async () => {
     const root = await mkdtemp(join(tmpdir(), "cli-backup-"));
     const queue = new InMemoryJobQueue();
@@ -67,12 +67,8 @@ it.skipIf(process.platform !== "linux")(
     const backup = ownerCliCleanupJob(provider, userId, profileId);
     const credential = { userId, provider, secretId: `cli-profile-${profileId}` };
     const userModelCredential = {
-      findFirst: async ({ where }: { where: typeof credential }) =>
-        where.userId === userId &&
-        where.provider === provider &&
-        where.secretId === credential.secretId
-          ? { id: "connected" }
-          : null,
+      findMany: async ({ where }: { where: typeof credential }) =>
+        where.userId === userId && where.provider === provider ? [credential] : [],
     };
     vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", root);
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -83,7 +79,11 @@ it.skipIf(process.platform !== "linux")(
       await mkdir(saved, { recursive: true });
       await mkdir(other, { recursive: true });
       const handlers = createBackgroundJobHandlers({
-        prisma: { userModelCredential },
+        prisma: {
+          userModelCredential,
+          secret: { findMany: async () => [{ id: "legacy", ciphertext: "fixture" }] },
+        },
+        secretStore: { load: async () => JSON.stringify({ kind: "cli", profileId }) },
       } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
       await queue.start(handlers);
       const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
@@ -94,6 +94,10 @@ it.skipIf(process.platform !== "linux")(
       expect(queue.failureCounts()).toEqual([]);
       await handlers["cli.profile.cleanup"]({ ...backup.payload, userId: "other-owner" });
       await expect(stat(other)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await stat(saved)).isDirectory()).toBe(true);
+      // A rolled-back disconnect leaves the old catalog as the only profile locator.
+      credential.secretId = "legacy";
+      await handlers["cli.profile.cleanup"](backup.payload);
       expect((await stat(saved)).isDirectory()).toBe(true);
     } finally {
       await queue.close();
@@ -124,7 +128,7 @@ it.skipIf(process.platform !== "linux")(
     const current = ownerProfileDirectory(root, profile.provider, profile.userId, "current");
     const user = { findUnique: vi.fn().mockResolvedValue(null) };
     const handlers = createBackgroundJobHandlers({
-      prisma: { user, userModelCredential: { findFirst: async () => null } },
+      prisma: { user, userModelCredential: { findMany: async () => [] } },
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
     const cleanup = handlers["cli.profile.cleanup"];
     const queue = new InMemoryJobQueue();

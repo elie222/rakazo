@@ -164,7 +164,7 @@ describe("routine history alongside chat", () => {
 });
 
 it.each([undefined, 2])(
-  "isolates stored memory and scratchpad notes at sibling sequence %s",
+  "isolates stored memory, scratchpad notes and ticket comments at sibling sequence %s",
   async (firstSiblingSeq) => {
     const note = {
       id: "item",
@@ -176,9 +176,14 @@ it.each([undefined, 2])(
     };
     const prisma = {
       steeringMessage: { findMany: async () => [] },
+      board: { findUnique: async () => ({ id: "board", ticketPrefix: "RAK" }) },
+      ticket: {
+        findMany: async () => [{ id: "ticket", number: 1, title: "Test", status: "open" }],
+      },
+      ticketComment: { findMany: async () => [{ ticketId: "ticket", body: "sibling comment" }] },
       scratchpadItem: { findMany: async () => [note], count: async () => 0 },
     };
-    const { scratchpadContext, memoryDocuments } = await loadTurnContext(
+    const { scratchpadContext, memoryDocuments, ticketContext } = await loadTurnContext(
       {
         run: { trigger: "webhook", botId: "bot", spaceId: "space" },
         runId: "run",
@@ -192,6 +197,8 @@ it.each([undefined, 2])(
       {
         records: {
           firstSiblingSeq,
+          ticketBoardEnabled: true,
+          task: { prompt: "Review RAK-1" },
           bot: { id: "bot" },
           messages: [],
           thread: { id: "chat" },
@@ -201,6 +208,8 @@ it.each([undefined, 2])(
         thread: { compactedHistory: { history: [] }, threadContext: {} },
       } as unknown as Parameters<typeof loadTurnContext>[1],
     );
+    if (firstSiblingSeq == null) expect(ticketContext).toContain("sibling comment");
+    else expect(ticketContext).toBeUndefined();
     expect(memoryDocuments).toHaveLength(firstSiblingSeq == null ? 2 : 0);
     if (firstSiblingSeq == null) expect(scratchpadContext).toContain(note.notes);
     else expect(scratchpadContext).toBe("");

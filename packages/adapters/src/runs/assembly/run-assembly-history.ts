@@ -194,9 +194,9 @@ export async function loadTurnContext(
     ticketBoardEnabled,
   } = parts.records;
   // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
-  // with its owner's computer never reads.
+  // with its owner's computer never reads. Split deliveries also exclude sibling writes.
   const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
-  const memoryHidden = savedContextHidden || parts.records.firstSiblingSeq != null;
+  const sharedContextHidden = savedContextHidden || parts.records.firstSiblingSeq != null;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
@@ -296,20 +296,20 @@ export async function loadTurnContext(
     await Promise.all([
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
-      memoryHidden
+      sharedContextHidden
         ? Promise.resolve({ documents: [], hasArchive: false })
         : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
           }),
-      memoryHidden
+      sharedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
           }),
-      savedContextHidden || !ticketBoardEnabled
+      sharedContextHidden || !ticketBoardEnabled
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
