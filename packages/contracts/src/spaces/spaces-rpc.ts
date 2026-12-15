@@ -10,6 +10,7 @@ import {
   OrganizationInvitationPreviewSchema,
   OrganizationListSchema,
   OrganizationMembersSchema,
+  OrganizationPolicyKeySchema,
   OrganizationRoleSchema,
 } from "./organization.js";
 import {
@@ -72,6 +73,11 @@ export const spacesRpc = {
   organizations: {
     vault: organizationVaultRpc,
     list: oc.output(OrganizationListSchema),
+    setPolicy: oc
+      .input(
+        z.object({ organizationId: Id, key: OrganizationPolicyKeySchema, allowed: z.boolean() }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     create: oc
       .input(z.object({ name: organizationName }))
       .output(z.object({ id: Id, name: z.string(), defaultSpaceId: Id })),
