@@ -161,6 +161,7 @@ export {
 } from "./memory/memory-suggestions.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";
+export { deploymentMessagingDescriptor } from "./messaging/deployment-messaging-codecs.js";
 export * from "./messaging/deployment-messaging-settings.js";
 export * from "./messaging/deployment-messaging-surface.js";
 export * from "./messaging/installed-messaging-surface.js";

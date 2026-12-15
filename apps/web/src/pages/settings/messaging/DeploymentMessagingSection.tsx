@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { DeploymentMessagingProvider } from "@rakazo/contracts";
+import type { DeploymentMessagingField, DeploymentMessagingProvider } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import {
   Button,
@@ -15,7 +15,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Field,
-  FieldDescription,
   FieldLabel,
   Input,
   OptionSelect,
@@ -30,118 +29,6 @@ import { SettingsGroup, SettingsRow } from "../../../components/settings/Setting
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { useSpaceRpc } from "../../../lib/query/space-rpc";
 import { errorText } from "../../../lib/query/user-error";
-
-type FieldSpec = {
-  key: string;
-  label: string;
-  secret?: boolean;
-  required?: boolean;
-  placeholder?: string;
-  defaultValue?: string;
-  options?: readonly { value: string; label: string }[];
-};
-
-const PROVIDER_META: Record<string, { label: string; fields: readonly FieldSpec[] }> = {
-  slack: {
-    label: "Slack",
-    fields: [
-      {
-        key: "botToken",
-        label: "Bot token",
-        secret: true,
-        required: true,
-        placeholder: "xoxb-...",
-      },
-      { key: "signingSecret", label: "Signing secret", secret: true, required: true },
-    ],
-  },
-  teams: {
-    label: "Microsoft Teams",
-    fields: [
-      { key: "appId", label: "App ID", required: true },
-      { key: "appPassword", label: "App password", secret: true, required: true },
-      { key: "appTenantId", label: "Tenant ID", required: true },
-    ],
-  },
-  telegram: {
-    label: "Telegram",
-    fields: [
-      { key: "botToken", label: "Bot token", secret: true, required: true },
-      { key: "webhookSecret", label: "Webhook secret", secret: true, required: true },
-    ],
-  },
-  "linq-whatsapp": {
-    label: "WhatsApp (Linq)",
-    fields: [
-      { key: "phoneNumber", label: "Phone number", required: true, placeholder: "+33155500001" },
-      { key: "apiKey", label: "API key", secret: true, required: true },
-      {
-        key: "signingSecret",
-        label: "Signing secret",
-        secret: true,
-        required: true,
-        placeholder: "whsec_...",
-      },
-      {
-        key: "allowedMarkets",
-        label: "Allowed markets",
-        required: true,
-        defaultValue: "EEA, BR, TR",
-        placeholder: "EEA, BR, TR",
-      },
-    ],
-  },
-  whatsapp: {
-    label: "WhatsApp (Meta)",
-    fields: [
-      { key: "accessToken", label: "Access token", secret: true, required: true },
-      { key: "phoneNumberId", label: "Phone number ID", required: true },
-      { key: "appSecret", label: "App secret", secret: true, required: true },
-      { key: "verifyToken", label: "Verify token", secret: true, required: true },
-    ],
-  },
-  linq: {
-    label: "iMessage & SMS (Linq)",
-    fields: [
-      { key: "phoneNumber", label: "Phone number", required: true, placeholder: "+15550008888" },
-      { key: "apiKey", label: "API key", secret: true, required: true },
-      {
-        key: "signingSecret",
-        label: "Signing secret",
-        secret: true,
-        required: true,
-        placeholder: "whsec_...",
-      },
-    ],
-  },
-  sendblue: {
-    label: "iMessage & SMS (Sendblue)",
-    fields: [
-      { key: "phoneNumber", label: "Phone number", required: true, placeholder: "+15550008888" },
-      { key: "apiKeyId", label: "API key ID", required: true },
-      { key: "apiSecret", label: "API secret", secret: true, required: true },
-      { key: "signingSecret", label: "Signing secret", secret: true, required: true },
-    ],
-  },
-  lark: {
-    label: "Feishu / Lark",
-    fields: [
-      { key: "appId", label: "App ID", required: true },
-      { key: "appSecret", label: "App secret", secret: true, required: true },
-      { key: "verificationToken", label: "Verification token", secret: true, required: true },
-      { key: "encryptKey", label: "Encrypt key", secret: true },
-      {
-        key: "domain",
-        label: "Region",
-        defaultValue: "feishu",
-        options: [
-          { value: "feishu", label: "Feishu (China)" },
-          { value: "lark", label: "Lark (International)" },
-        ],
-      },
-    ],
-  },
-};
 
 export function DeploymentMessagingSection({ onChanged }: { onChanged: () => Promise<void> }) {
   const { t } = useLingui();
@@ -201,8 +88,7 @@ export function DeploymentMessagingSection({ onChanged }: { onChanged: () => Pro
       </p>
       <SettingsGroup className="mt-3">
         {providers.map((provider) => {
-          const meta = PROVIDER_META[provider.provider];
-          const label = meta?.label ?? provider.provider;
+          const label = provider.label;
           const detail = statusDetail(provider);
           return (
             <SettingsRow
@@ -281,10 +167,9 @@ function DeploymentMessagingDialog({
   const { t } = useLingui();
   const [copied, copy] = useCopyText();
   const idPrefix = useId();
-  const meta = provider ? PROVIDER_META[provider.provider] : undefined;
   const [values, setValues] = useState<Record<string, string>>({});
 
-  const open = Boolean(provider && meta);
+  const open = Boolean(provider);
 
   const saveConfig = useSave({
     save: (input: { provider: string; config: Record<string, unknown> }, client) =>
@@ -298,15 +183,15 @@ function DeploymentMessagingDialog({
     failed: t`Couldn't save messaging settings`,
   });
 
-  function fieldValue(spec: FieldSpec): string {
+  function fieldValue(spec: DeploymentMessagingField): string {
     return values[spec.key] ?? spec.defaultValue ?? "";
   }
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!provider || !meta || saveConfig.pending) return;
+    if (!provider || saveConfig.pending) return;
     const config: Record<string, unknown> = { enabled: true };
-    for (const spec of meta.fields) {
+    for (const spec of provider.fields) {
       const value = fieldValue(spec).trim();
       if (value) config[spec.key] = value;
     }
@@ -317,8 +202,8 @@ function DeploymentMessagingDialog({
   }
 
   const canSave =
-    Boolean(meta) &&
-    meta!.fields.every((spec) => !spec.required || fieldValue(spec).trim().length > 0);
+    Boolean(provider) &&
+    provider!.fields.every((spec) => !spec.required || fieldValue(spec).trim().length > 0);
 
   return (
     <Dialog
@@ -331,14 +216,14 @@ function DeploymentMessagingDialog({
       }}
     >
       <DialogContent className="max-w-md">
-        {provider && meta ? (
+        {provider ? (
           <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
             <DialogHeader>
               <DialogTitle>
-                <Trans>Set up {meta.label}</Trans>
+                <Trans>Set up {provider.label}</Trans>
               </DialogTitle>
               <DialogDescription>
-                <Trans>Encrypted in the database and active right away.</Trans>
+                <Trans>Point your {provider.label} webhook to this address.</Trans>
               </DialogDescription>
             </DialogHeader>
 
@@ -363,12 +248,9 @@ function DeploymentMessagingDialog({
                   {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
                 </Button>
               </div>
-              <FieldDescription>
-                <Trans>Point your {meta.label} webhook to this address.</Trans>
-              </FieldDescription>
             </Field>
 
-            {meta.fields.map((spec) => (
+            {provider.fields.map((spec) => (
               <Field key={spec.key}>
                 <FieldLabel htmlFor={`${idPrefix}-${spec.key}`}>{spec.label}</FieldLabel>
                 {spec.options ? (

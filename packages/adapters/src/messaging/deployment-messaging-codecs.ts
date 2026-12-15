@@ -1,3 +1,4 @@
+import type { DeploymentMessagingField } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { z } from "zod";
 import { larkMessaging } from "../providers/messaging/lark/lark-messaging.js";
@@ -207,6 +208,122 @@ function registerCodec<TConfig extends { provider: string; enabled: boolean }>(
     parse: (raw) => codec.parse(raw),
     summarize: (config) => codec.summarize(codec.parse(config)),
     mount: (config, context) => codec.mount(codec.parse(config), context),
+  };
+}
+
+const DEPLOYMENT_MESSAGING_UI_META: Record<
+  string,
+  { label: string; fields: readonly DeploymentMessagingField[] }
+> = {
+  slack: {
+    label: "Slack",
+    fields: [
+      {
+        key: "botToken",
+        label: "Bot token",
+        secret: true,
+        required: true,
+        placeholder: "xoxb-...",
+      },
+      { key: "signingSecret", label: "Signing secret", secret: true, required: true },
+    ],
+  },
+  teams: {
+    label: "Microsoft Teams",
+    fields: [
+      { key: "appId", label: "App ID", required: true },
+      { key: "appPassword", label: "App password", secret: true, required: true },
+      { key: "appTenantId", label: "Tenant ID", required: true },
+    ],
+  },
+  telegram: {
+    label: "Telegram",
+    fields: [
+      { key: "botToken", label: "Bot token", secret: true, required: true },
+      { key: "webhookSecret", label: "Webhook secret", secret: true, required: true },
+    ],
+  },
+  "linq-whatsapp": {
+    label: "WhatsApp (Linq)",
+    fields: [
+      { key: "phoneNumber", label: "Phone number", required: true, placeholder: "+33155500001" },
+      { key: "apiKey", label: "API key", secret: true, required: true },
+      {
+        key: "signingSecret",
+        label: "Signing secret",
+        secret: true,
+        required: true,
+        placeholder: "whsec_...",
+      },
+      {
+        key: "allowedMarkets",
+        label: "Allowed markets",
+        required: true,
+        defaultValue: "EEA, BR, TR",
+        placeholder: "EEA, BR, TR",
+      },
+    ],
+  },
+  whatsapp: {
+    label: "WhatsApp (Meta)",
+    fields: [
+      { key: "accessToken", label: "Access token", secret: true, required: true },
+      { key: "phoneNumberId", label: "Phone number ID", required: true },
+      { key: "appSecret", label: "App secret", secret: true, required: true },
+      { key: "verifyToken", label: "Verify token", secret: true, required: true },
+    ],
+  },
+  linq: {
+    label: "iMessage & SMS (Linq)",
+    fields: [
+      { key: "phoneNumber", label: "Phone number", required: true, placeholder: "+15550008888" },
+      { key: "apiKey", label: "API key", secret: true, required: true },
+      {
+        key: "signingSecret",
+        label: "Signing secret",
+        secret: true,
+        required: true,
+        placeholder: "whsec_...",
+      },
+    ],
+  },
+  sendblue: {
+    label: "iMessage & SMS (Sendblue)",
+    fields: [
+      { key: "phoneNumber", label: "Phone number", required: true, placeholder: "+15550008888" },
+      { key: "apiKeyId", label: "API key ID", required: true },
+      { key: "apiSecret", label: "API secret", secret: true, required: true },
+      { key: "signingSecret", label: "Signing secret", secret: true, required: true },
+    ],
+  },
+  lark: {
+    label: "Feishu / Lark",
+    fields: [
+      { key: "appId", label: "App ID", required: true },
+      { key: "appSecret", label: "App secret", secret: true, required: true },
+      { key: "verificationToken", label: "Verification token", secret: true, required: true },
+      { key: "encryptKey", label: "Encrypt key", secret: true },
+      {
+        key: "domain",
+        label: "Region",
+        defaultValue: "feishu",
+        options: [
+          { value: "feishu", label: "Feishu (China)" },
+          { value: "lark", label: "Lark (International)" },
+        ],
+      },
+    ],
+  },
+};
+
+export function deploymentMessagingDescriptor(provider: string): {
+  label: string;
+  fields: DeploymentMessagingField[];
+} {
+  const meta = DEPLOYMENT_MESSAGING_UI_META[provider];
+  return {
+    label: meta?.label ?? provider,
+    fields: meta ? [...meta.fields] : [],
   };
 }
 

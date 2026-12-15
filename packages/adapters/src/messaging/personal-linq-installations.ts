@@ -160,17 +160,27 @@ export class PersonalLinqInstallations {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       }),
     );
-    return rows.map((row) => {
-      const provider = row.provider as PersonalLinqProvider;
-      return {
-        id: row.id,
-        provider,
-        phoneNumber: row.workspaceName,
-        botId: row.botId,
-        ...(row.bot?.name ? { botName: row.bot.name } : {}),
-        webhookUrl: personalLinqWebhookUrl(this.inboundOrigin, provider, row.id),
-      };
-    });
+    return Promise.all(
+      rows.map(async (row) => {
+        const provider = row.provider as PersonalLinqProvider;
+        let allowedMarkets: string[] | undefined;
+        if (provider === "linq-whatsapp") {
+          const loaded = await this.load(provider, row.id);
+          if (loaded && "allowedMarkets" in loaded.config) {
+            allowedMarkets = loaded.config.allowedMarkets;
+          }
+        }
+        return {
+          id: row.id,
+          provider,
+          phoneNumber: row.workspaceName,
+          botId: row.botId,
+          ...(row.bot?.name ? { botName: row.bot.name } : {}),
+          webhookUrl: personalLinqWebhookUrl(this.inboundOrigin, provider, row.id),
+          ...(allowedMarkets ? { allowedMarkets } : {}),
+        };
+      }),
+    );
   }
 
   async save(actor: Actor, input: PersonalLinqSaveInput): Promise<PersonalLinqSummary> {
@@ -199,7 +209,14 @@ export class PersonalLinqInstallations {
     const existing = await runAsSystem("check existing personal Linq installation", () =>
       this.prisma.messagingInstallation.findUnique({
         where: { id },
-        select: { id: true, userId: true, provider: true, ciphertext: true },
+        select: {
+          id: true,
+          userId: true,
+          provider: true,
+          botId: true,
+          spaceId: true,
+          ciphertext: true,
+        },
       }),
     );
     if (existing && (existing.userId !== actor.userId || existing.provider !== input.provider)) {
@@ -235,6 +252,12 @@ export class PersonalLinqInstallations {
                 ciphertext: sealed.ciphertext,
               },
             });
+            if (existing.botId !== bot.id || existing.spaceId !== bot.spaceId) {
+              await tx.messagingIdentity.updateMany({
+                where: { installationId: id, userId: actor.userId },
+                data: { botId: bot.id, spaceId: bot.spaceId },
+              });
+            }
             await savedSecretIn(this.cleanup, tx, sealed.ciphertext);
             if (replaced) await recordSecretCleanup(this.cleanup, tx, replaced);
           } else {
@@ -643,6 +666,7 @@ function scopePersonalMessage(
     installationId: loaded.id,
     installationSpaceId: loaded.spaceId,
     installationBotId: loaded.botId,
+    installationUserId: loaded.userId,
     handle: `${loaded.id}:${event.handle}`,
     from: `${loaded.id}:${event.from}`,
     participants: event.participants.map((participant) => `${loaded.id}:${participant}`),

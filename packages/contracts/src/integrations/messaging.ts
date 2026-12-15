@@ -109,12 +109,25 @@ export const PersonalLinqConnectionSchema = z.object({
 });
 export type PersonalLinqConnection = z.infer<typeof PersonalLinqConnectionSchema>;
 
+const DeploymentMessagingFieldSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  secret: z.boolean().optional(),
+  required: z.boolean().optional(),
+  placeholder: z.string().optional(),
+  defaultValue: z.string().optional(),
+  options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
+});
+export type DeploymentMessagingField = z.infer<typeof DeploymentMessagingFieldSchema>;
+
 export const DeploymentMessagingProviderSchema = z.object({
   provider: z.string(),
+  label: z.string(),
   configured: z.boolean(),
   enabled: z.boolean(),
   source: z.enum(["database", "environment", "none"]),
   address: z.string().optional(),
   webhookUrl: z.string(),
+  fields: z.array(DeploymentMessagingFieldSchema),
 });
 export type DeploymentMessagingProvider = z.infer<typeof DeploymentMessagingProviderSchema>;

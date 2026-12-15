@@ -779,57 +779,54 @@ export function MessagingSettingsPanel() {
               </SettingsRow>
             );
           })}
-          {personalLinqProviders.map((provider) => {
-            const existing = personalLinqConnections.filter((item) => item.provider === provider);
-            if (existing.length) {
-              return existing.map((connection) => (
-                <SettingsRow
-                  key={connection.id}
-                  label={
-                    <AppLabel
-                      provider={connection.provider}
-                      detail={[
-                        connection.phoneNumber,
-                        connection.botName ?? botName(connection.botId),
-                      ]
-                        .filter(Boolean)
-                        .join(", ")}
-                    />
-                  }
-                  control={rowMenu(
-                    connection.provider,
-                    <>
-                      <DropdownMenuItem
-                        disabled={issuingLink}
-                        onClick={() =>
-                          void startLink(
-                            `personal:${connection.id}`,
-                            connection.provider,
-                            connection.botId,
-                          )
-                        }
-                      >
-                        <Trans>Link phone</Trans>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() =>
-                          setLinqDialog({ provider: connection.provider, existing: connection })
-                        }
-                      >
-                        <Trans>Edit</Trans>
-                      </DropdownMenuItem>
-                    </>,
-                    {
-                      label: <Trans>Disconnect</Trans>,
-                      run: () => rpc.messaging.personal.remove({ id: connection.id }),
-                    },
-                  )}
-                >
-                  {linkCodeFor(`personal:${connection.id}`, connection.phoneNumber)}
-                </SettingsRow>
-              ));
-            }
-            return (
+          {personalLinqConnections.map((connection) => (
+            <SettingsRow
+              key={connection.id}
+              label={
+                <AppLabel
+                  provider={connection.provider}
+                  detail={[connection.phoneNumber, connection.botName ?? botName(connection.botId)]
+                    .filter(Boolean)
+                    .join(", ")}
+                />
+              }
+              control={rowMenu(
+                connection.provider,
+                <>
+                  <DropdownMenuItem
+                    disabled={issuingLink}
+                    onClick={() =>
+                      void startLink(
+                        `personal:${connection.id}`,
+                        connection.provider,
+                        connection.botId,
+                      )
+                    }
+                  >
+                    <Trans>Link phone</Trans>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      setLinqDialog({ provider: connection.provider, existing: connection })
+                    }
+                  >
+                    <Trans>Edit</Trans>
+                  </DropdownMenuItem>
+                </>,
+                {
+                  label: <Trans>Disconnect</Trans>,
+                  run: () => rpc.messaging.personal.remove({ id: connection.id }),
+                },
+              )}
+            >
+              {linkCodeFor(`personal:${connection.id}`, connection.phoneNumber)}
+            </SettingsRow>
+          ))}
+          {personalLinqProviders
+            .filter(
+              (provider) => !personalLinqConnections.some((item) => item.provider === provider),
+            )
+            .map((provider) => (
               <SettingsRow
                 key={`personal:${provider}`}
                 label={<AppLabel provider={provider} detail={t`Bring your own Linq account`} />}
@@ -845,8 +842,7 @@ export function MessagingSettingsPanel() {
                   </Button>
                 }
               />
-            );
-          })}
+            ))}
           {otherIdentities.map((identity) => identityRow(identity))}
         </SettingsGroup>
       ) : null}
