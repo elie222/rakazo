@@ -7,7 +7,9 @@ import {
   enterOfflineRecovery,
   fromOfflineFrame,
   isOfflineRecovering,
-  OFFLINE_RETRY_DELAYS_MS,
+  OFFLINE_MAX_AUTO_RETRIES,
+  OFFLINE_RETRY_BASE_MS,
+  OFFLINE_RETRY_MAX_MS,
   offlinePageUrl,
   offlineStateFor,
   retryOfflineWindow,
@@ -15,16 +17,17 @@ import {
 
 function createFakeWindow() {
   const winEvents = new EventEmitter();
+  const contentsEvents = new EventEmitter();
   let destroyed = false;
   const sent: Array<{ channel: string; payload: unknown }> = [];
   const mainFrame = { url: offlinePageUrl() };
-  const webContents = {
+  const webContents = Object.assign(contentsEvents, {
     mainFrame,
     isDestroyed: () => destroyed,
     send: vi.fn((channel: string, payload: unknown) => {
       sent.push({ channel, payload });
     }),
-  } as unknown as WebContents;
+  }) as unknown as WebContents & EventEmitter;
 
   const win = Object.assign(winEvents, {
     webContents,
@@ -77,7 +80,7 @@ describe("offline recovery", () => {
     });
 
     // First scheduled retry fails and advances backoff.
-    await vi.advanceTimersByTimeAsync(OFFLINE_RETRY_DELAYS_MS[0]);
+    await vi.advanceTimersByTimeAsync(OFFLINE_RETRY_BASE_MS);
     expect(probe).toHaveBeenCalledTimes(1);
     expect(load).not.toHaveBeenCalled();
     expect(isOfflineRecovering(win)).toBe(true);
@@ -87,7 +90,7 @@ describe("offline recovery", () => {
     });
 
     // Second scheduled retry succeeds and hands the window back to the app.
-    await vi.advanceTimersByTimeAsync(OFFLINE_RETRY_DELAYS_MS[1]);
+    await vi.advanceTimersByTimeAsync(OFFLINE_RETRY_BASE_MS * 2);
     expect(probe).toHaveBeenCalledTimes(2);
     expect(load).toHaveBeenCalledWith(win, RAKAZO_CLOUD_URL);
     expect(onRecovered).toHaveBeenCalledTimes(1);
@@ -95,12 +98,11 @@ describe("offline recovery", () => {
     expect(offlineStateFor(webContents)).toBeNull();
   });
 
-  it("retries immediately when requested and stops retrying after the window closes", async () => {
+  it("caps automatic retries so a long outage does not poll indefinitely, and reloads on crash", async () => {
     const { win, webContents } = createFakeWindow();
     const probe = vi
       .fn<(url: string) => Promise<Error | null>>()
       .mockResolvedValue(new Error("ECONNREFUSED"));
-    const load = vi.fn(async () => undefined);
 
     enterOfflineRecovery(
       win,
@@ -108,18 +110,26 @@ describe("offline recovery", () => {
       "Nothing is listening at that address yet.",
       {
         probe,
-        load,
+        load: vi.fn(async () => undefined),
         onRecovered: vi.fn(),
         isQuitting: () => false,
       },
     );
 
+    await vi.advanceTimersByTimeAsync(OFFLINE_RETRY_MAX_MS * (OFFLINE_MAX_AUTO_RETRIES + 5));
+    expect(probe).toHaveBeenCalledTimes(OFFLINE_MAX_AUTO_RETRIES);
+
+    // Reloading the offline page recovers the controls if the renderer crashes while offline.
+    webContents.emit("render-process-gone");
+    expect(win.loadFile).toHaveBeenCalledTimes(2);
+
+    // Explicit Retry still works after automatic retries stop, and closing cleans up.
     await retryOfflineWindow(webContents);
-    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledTimes(OFFLINE_MAX_AUTO_RETRIES + 1);
 
     win.destroy();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(probe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(OFFLINE_RETRY_MAX_MS * 2);
+    expect(probe).toHaveBeenCalledTimes(OFFLINE_MAX_AUTO_RETRIES + 1);
   });
 
   it("accepts offline IPC only from the bundled offline page main frame", () => {

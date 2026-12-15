@@ -1,12 +1,15 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { retryDelayMs } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from "electron";
 import { desktopDirection, desktopLocale, desktopMessages, errorDetail } from "../i18n.js";
 import { probeFailureMessage, RAKAZO_CLOUD_URL } from "../setup/setup-config.js";
 
-/** Backoff schedule between automatic reconnect attempts; holds at the last value. */
-export const OFFLINE_RETRY_DELAYS_MS = [2_000, 4_000, 8_000, 15_000, 30_000] as const;
+/** Initial backoff and cap for automatic reconnects; stops after 5 attempts until focus/online/Retry. */
+export const OFFLINE_RETRY_BASE_MS = 2_000;
+export const OFFLINE_RETRY_MAX_MS = 30_000;
+export const OFFLINE_MAX_AUTO_RETRIES = 5;
 const FOCUS_RETRY_COOLDOWN_MS = 2_000;
 
 type OfflineRecoveryState = {
@@ -148,11 +151,12 @@ export function enterOfflineRecovery(
     }
   };
 
-  const scheduleNext = () => {
+  const scheduleNext = (lastError?: unknown) => {
     if (disposed || deps.isQuitting() || win.isDestroyed()) return;
+    if (attempt >= OFFLINE_MAX_AUTO_RETRIES) return;
     clearTimer();
-    const delay =
-      OFFLINE_RETRY_DELAYS_MS[Math.min(attempt, OFFLINE_RETRY_DELAYS_MS.length - 1)] ?? 30_000;
+    const backoff = Math.min(OFFLINE_RETRY_BASE_MS * 2 ** attempt, OFFLINE_RETRY_MAX_MS);
+    const delay = retryDelayMs(lastError, backoff);
     attempt++;
     timer = setTimeout(() => {
       timer = undefined;
@@ -160,11 +164,17 @@ export function enterOfflineRecovery(
     }, delay);
   };
 
+  const onGone = () => {
+    if (disposed || deps.isQuitting() || win.isDestroyed()) return;
+    loadOffline();
+  };
+
   const dispose = () => {
     if (disposed) return;
     disposed = true;
     clearTimer();
     if (!win.isDestroyed()) win.removeListener("focus", onFocus);
+    if (!contents.isDestroyed()) contents.removeListener("render-process-gone", onGone);
     controllers.delete(contents);
   };
 
@@ -184,7 +194,7 @@ export function enterOfflineRecovery(
           detail = errorDetail(probeError) ?? probeFailureMessage(probeError);
           retrying = false;
           pushState();
-          scheduleNext();
+          scheduleNext(probeError);
           return;
         }
         await deps.load(win, targetUrl);
@@ -197,7 +207,7 @@ export function enterOfflineRecovery(
         retrying = false;
         loadOffline();
         pushState();
-        scheduleNext();
+        scheduleNext(error);
       }
     })();
 
@@ -210,6 +220,7 @@ export function enterOfflineRecovery(
 
   const onFocus = () => {
     if (disposed || retrying || Date.now() - lastAttemptAt < FOCUS_RETRY_COOLDOWN_MS) return;
+    attempt = 0;
     void runAttempt();
   };
 
@@ -222,8 +233,9 @@ export function enterOfflineRecovery(
     dispose,
   });
 
+  contents.on("render-process-gone", onGone);
   win.on("focus", onFocus);
   win.once("closed", dispose);
   loadOffline();
-  scheduleNext();
+  scheduleNext(new Error(initialDetail));
 }

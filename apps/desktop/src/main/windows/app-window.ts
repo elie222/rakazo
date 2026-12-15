@@ -730,15 +730,14 @@ export function createWindow(
 export function serverProbeSession() {
   return session.fromPartition("rakazo-server-probes");
 }
-export async function probeDocument(url: string): Promise<ServerUnavailable | null> {
+export async function probeDocument(url: string, headers?: Record<string, string>) {
   // Test/dev harnesses may load data: or file: documents; only probe real servers.
   if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
+  const requestHeaders = headers ?? serverHeadersFor(url, desktop.currentSetup);
   try {
     const response = await serverProbeSession().fetch(url, {
       method: "GET",
-      ...(desktop.currentSetup?.headers
-        ? { headers: serverHeadersFor(url, desktop.currentSetup) }
-        : {}),
+      ...(Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : {}),
       redirect: "manual",
       cache: "no-store",
       credentials: "omit",

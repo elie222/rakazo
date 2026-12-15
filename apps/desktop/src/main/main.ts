@@ -406,6 +406,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     if (!switching && win !== null && !win.isDestroyed()) {
       const recoveredWindow = win;
       const recoveredTarget = target;
+      const launchHeaders = desktop.currentSetup?.headers;
       desktop.currentTargetUrl = targetUrl;
       desktop.setupError = null;
       enterOfflineRecovery(
@@ -413,7 +414,7 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
         targetUrl,
         errorDetail(error) ?? probeFailureMessage(error),
         {
-          probe: probeDocument,
+          probe: (urlToProbe) => probeDocument(urlToProbe, launchHeaders),
           load: (w, u) => loadAppUrl(w, u, false),
           isQuitting: () => desktop.quitting,
           onRecovered: () => {
@@ -421,8 +422,10 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
             if (recoveredTarget?.commitIsolation)
               pendingIsolation.set(recoveredWindow, recoveredTarget.commitIsolation);
             commitServerSession(recoveredWindow);
-            if (recoveredTarget) activateDesktopMonitoring(targetUrl, recoveredTarget.value);
+            if (recoveredTarget && desktop.mainWindow === recoveredWindow)
+              activateDesktopMonitoring(targetUrl, recoveredTarget.value);
             syncHostComputerAccess();
+            deepLinks?.applyPending();
           },
         },
       );
