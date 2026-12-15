@@ -97,8 +97,8 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
-        {meetingsEnabled && !inGroup && active ? (
-          <MeetingsControl key={active.id} botId={active.id} />
+        {(meetingsEnabled || typeof indexedDB !== "undefined") && !inGroup && active ? (
+          <MeetingsControl key={active.id} bot={active} />
         ) : null}
         {referral && !inGroup && active ? (
           <IconTooltip label={t`Invite a friend`}>
@@ -121,7 +121,8 @@ export function ChatHeader({
   );
 }
 
-function MeetingsControl({ botId }: { botId: string }) {
+function MeetingsControl({ bot }: { bot: Bot }) {
+  const botId = bot.id;
   const { t } = useLingui();
   const { botId: routeBotId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -153,7 +154,7 @@ function MeetingsControl({ botId }: { botId: string }) {
       {view !== "closed" ? (
         <Suspense>
           <MeetingsDialog
-            botId={botId}
+            bot={bot}
             showCalendar={view === "calendar"}
             onClose={() => setView("closed")}
           />

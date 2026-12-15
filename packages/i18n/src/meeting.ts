@@ -78,3 +78,75 @@ function nameList(names: string[], locale: string) {
     values: { names: names.slice(0, -1).join(", "), last },
   });
 }
+
+export function recordingStatus(state: {
+  phase: "loading" | "ready" | "starting" | "recording" | "saving" | "stopped";
+  problem?: "storage" | "microphone" | "interrupted" | "export";
+  storageFailed: boolean;
+  quiet: boolean;
+  savedMs: number;
+  duration: string;
+  tooLong: boolean;
+  text: string;
+  complete: boolean;
+}) {
+  const values = { duration: state.duration };
+  if (state.storageFailed || state.problem === "storage")
+    return i18n._({
+      id: "Storage error. Only {duration} confirmed saved.",
+      message: "Storage error. Only {duration} confirmed saved.",
+      values,
+    });
+  if (state.problem === "microphone")
+    return i18n._({
+      id: "Could not start recording. Check microphone access.",
+      message: "Could not start recording. Check microphone access.",
+    });
+  if (state.problem === "export")
+    return i18n._({
+      id: "Could not export audio. The recording is still here.",
+      message: "Could not export audio. The recording is still here.",
+    });
+  if (state.problem === "interrupted")
+    return i18n._({
+      id: "Recording interrupted. {duration} saved.",
+      message: "Recording interrupted. {duration} saved.",
+      values,
+    });
+  if (state.phase === "ready") return "";
+  if (state.phase === "loading")
+    return i18n._({ id: "Loading recordings…", message: "Loading recordings…" });
+  if (state.phase === "starting")
+    return i18n._({ id: "Opening recording…", message: "Opening recording…" });
+  if (state.phase === "saving") return i18n._({ id: "Saving…", message: "Saving…" });
+  if (state.phase === "recording" && state.quiet)
+    return i18n._({
+      id: "No sound detected. Check your microphone. {duration} saved.",
+      message: "No sound detected. Check your microphone. {duration} saved.",
+      values,
+    });
+  if (state.phase === "recording")
+    return state.savedMs
+      ? i18n._({
+          id: "Recording · {duration} saved on this device",
+          message: "Recording · {duration} saved on this device",
+          values,
+        })
+      : i18n._({ id: "Waiting for microphone audio…", message: "Waiting for microphone audio…" });
+  if (state.tooLong)
+    return i18n._({
+      id: "Transcript too long for one message. Copy the text to send in parts.",
+      message: "Transcript too long for one message. Copy the text to send in parts.",
+    });
+  if (!state.savedMs) return i18n._({ id: "No audio recorded.", message: "No audio recorded." });
+  if (state.complete && !state.text)
+    return i18n._({
+      id: "No speech detected. Audio saved.",
+      message: "No speech detected. Audio saved.",
+    });
+  return i18n._({
+    id: "{duration} saved on this device",
+    message: "{duration} saved on this device",
+    values,
+  });
+}

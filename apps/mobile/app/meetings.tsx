@@ -1,10 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
+import type { MeetingBot } from "@rakazo/chat-ui/hooks";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { showCalendarStatusRetry } from "@rakazo/core";
 import { meetingPlatformLabel, meetingStatusLabel, meetingTime } from "@rakazo/i18n/meeting";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { InPersonMeeting } from "../components/meetings/in-person-meeting";
 import { NativeActionButton } from "../components/native/native-action-button";
 import {
   SettingsGroup,
@@ -26,7 +29,34 @@ export default function MeetingsScreen() {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
   const router = useRouter();
-  const { botId = "" } = useLocalSearchParams<{ botId?: string }>();
+  const { botId = "", record } = useLocalSearchParams<{ botId?: string; record?: string }>();
+  const [inPerson, setInPerson] = useState(record === "1");
+  const liveBot = useScreenQuery(rpcQuery("bots/get", { botId }), { enabled: Boolean(botId) }).data;
+  const [savedBot, setSavedBot] = useState<MeetingBot>();
+  useEffect(() => {
+    if (!botId || liveBot) return;
+    let current = true;
+    void bestEffort(
+      "read saved meeting bot",
+      import("../lib/inbox/saved-chats").then(async ({ loadSavedInbox }) => {
+        const saved = await loadSavedInbox();
+        const match = saved?.bots.find((item) => item.id === botId);
+        if (current && match?.spaceId && match.threadId) {
+          setSavedBot({
+            id: match.id,
+            spaceId: match.spaceId,
+            threadId: match.threadId,
+            name: match.name,
+            conversationMode: match.conversationMode ?? "shared",
+          });
+        }
+      }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [botId, liveBot]);
+  const bot = liveBot ?? (savedBot?.id === botId ? savedBot : undefined);
   const [url, setUrl] = useState("");
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
@@ -55,7 +85,19 @@ export default function MeetingsScreen() {
   const busy = join.pending || leave.pending;
   const error = join.error ?? leave.error ?? list.error;
   const errorMessage = error ? errorText(error, t`Could not update meetings`) : "";
-  useScreenHeader({ title: t`Meetings` });
+  useScreenHeader({ title: inPerson ? t`In-person meeting` : t`Meetings` });
+
+  if (inPerson && bot) {
+    return (
+      <ScrollView
+        style={[styles.screen, sideInsets]}
+        contentContainerStyle={styles.content}
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        <InPersonMeeting key={bot.id} bot={bot} onClose={() => setInPerson(false)} />
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView
@@ -65,6 +107,13 @@ export default function MeetingsScreen() {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
+      {bot ? (
+        <NativeActionButton
+          prominence="secondary"
+          label={t`Record meeting`}
+          onPress={() => setInPerson(true)}
+        />
+      ) : null}
       {list.data?.enabled ? (
         <>
           <SettingsGroup
@@ -93,7 +142,7 @@ export default function MeetingsScreen() {
         </>
       ) : list.isFetching ? (
         <ActivityIndicator accessibilityLabel={t`Loading meetings…`} />
-      ) : list.data || !botId ? (
+      ) : !bot && (list.data || !botId) ? (
         <Text style={styles.note}>{t`Meeting joins are unavailable.`}</Text>
       ) : null}
       {list.error && !list.data ? (

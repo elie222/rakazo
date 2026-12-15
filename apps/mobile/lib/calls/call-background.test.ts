@@ -34,3 +34,13 @@ describe("call background service bridge", () => {
     await expect(stopCallBackground()).resolves.toBeUndefined();
   });
 });
+
+it("keeps microphone protection during a handoff from recording to a call", async () => {
+  await startCallBackground("Recording", "meeting");
+  await stopCallBackground();
+  await startCallBackground("Call");
+  await stopCallBackground("meeting");
+  expect(native.stopCall).not.toHaveBeenCalled();
+  await stopCallBackground();
+  expect(native.stopCall).toHaveBeenCalledOnce();
+});

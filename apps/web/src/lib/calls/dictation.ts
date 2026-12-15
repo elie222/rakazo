@@ -756,7 +756,7 @@ async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(binary);
 }
 
-function readTranscriptionBody(response: Response, signal: AbortSignal) {
+export function readTranscriptionBody(response: Response, signal: AbortSignal) {
   return readJsonObjectWithin<{ text?: string; error?: string; code?: string }>(response, {
     maxBytes: MAX_TRANSCRIPTION_RESPONSE_BYTES,
     tooLargeMessage: t`Transcription response is too large.`,

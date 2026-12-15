@@ -60,7 +60,12 @@ it("declares a bot chat's … menu, which leads with the bot's profile", () => {
     menu: { items: { label: string; onPress: () => void }[] };
   }[];
   expect(menu?.type).toBe("menu");
-  expect(menu?.menu.items.map((item) => item.label)).toEqual(["View profile"]);
+  expect(menu?.menu.items.map((item) => item.label)).toEqual(["View profile", "Record meeting"]);
+  menu?.menu.items[1]?.onPress();
+  expect(push).toHaveBeenCalledWith({
+    pathname: "/meetings",
+    params: { botId: "bot-1", record: "1" },
+  });
   menu?.menu.items[0]?.onPress();
   expect(push).toHaveBeenCalledWith({
     pathname: "/bot-profile",

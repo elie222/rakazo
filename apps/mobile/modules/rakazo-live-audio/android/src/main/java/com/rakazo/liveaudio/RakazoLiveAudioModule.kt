@@ -31,6 +31,7 @@ class RakazoLiveAudioModule : Module() {
   private val writtenFrames = AtomicLong(0)
   private val playQueue = LinkedBlockingQueue<Pair<Int, ByteArray>>()
 
+  private var meeting: MeetingCapture? = null
   private var audioRecord: AudioRecord? = null
   private var audioTrack: AudioTrack? = null
   private var aec: AcousticEchoCanceler? = null
@@ -41,7 +42,25 @@ class RakazoLiveAudioModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("RakazoLiveAudio")
-    Events("onAudio", "onPlaybackDrained")
+    Events("onAudio", "onPlaybackDrained", "onMeetingBlock", "onMeetingError")
+
+    AsyncFunction("startMeeting") { uri: String, sampleRate: Int ->
+      synchronized(lock) {
+        check(meeting == null && !running.get())
+        meeting = MeetingCapture(uri, appContext.persistentFilesDirectory, sampleRate,
+          { index -> sendEvent("onMeetingBlock", mapOf("uri" to uri, "index" to index)) },
+          { sendEvent("onMeetingError", mapOf("uri" to uri)) })
+      }
+    }
+
+    AsyncFunction("stopMeeting") { uri: String ->
+      synchronized(lock) {
+        val current = checkNotNull(meeting)
+        check(current.uri == uri)
+        meeting = null
+        current.stop()
+      }
+    }
 
     AsyncFunction("start") { sampleRate: Int ->
       startEngine(sampleRate)
@@ -73,12 +92,21 @@ class RakazoLiveAudioModule : Module() {
     }
 
     OnDestroy {
+      synchronized(lock) {
+        runCatching { meeting?.stop() }
+        meeting = null
+      }
       stopEngine()
     }
   }
 
   private fun startEngine(sampleRate: Int) {
     synchronized(lock) {
+      meeting?.let {
+        meeting = null
+        runCatching { it.stop() }
+        sendEvent("onMeetingError", mapOf("uri" to it.uri))
+      }
       stopEngineLocked()
 
       try {

@@ -1,28 +1,32 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { MeetingBot } from "@rakazo/chat-ui/hooks";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { meetingPlatformLabel, meetingStatusLabel, meetingTime } from "@rakazo/i18n/meeting";
 import { Button, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, Mic } from "lucide-react";
 import { useState } from "react";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { OverlayDialog } from "../../../components/OverlayDialog";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { InPersonMeeting } from "./in-person-meeting";
 import { MeetingCalendar } from "./meeting-calendar";
 import { MeetingTranscript } from "./meeting-transcript";
 
 export default function MeetingsDialog({
-  botId,
+  bot,
   showCalendar,
   onClose,
 }: {
-  botId: string;
+  bot: MeetingBot;
   showCalendar: boolean;
   onClose: () => void;
 }) {
+  const botId = bot.id;
   const { t } = useLingui();
+  const [inPerson, setInPerson] = useState(false);
   const [selected, select] = useState<string>();
   const [url, setUrl] = useState("");
   const queries = useSpaceQueries();
@@ -43,6 +47,8 @@ export default function MeetingsDialog({
     ? undefined
     : list.data?.meetings.find((meeting) => meeting.id === selected && meeting.transcriptAvailable);
   const error = join.error ?? leave.error ?? list.error;
+  if (inPerson)
+    return <InPersonMeeting bot={bot} onClose={onClose} onBack={() => setInPerson(false)} />;
   return (
     <OverlayDialog
       onClose={onClose}
@@ -75,6 +81,12 @@ export default function MeetingsDialog({
         />
       ) : (
         <div className="flex flex-col gap-5">
+          {typeof indexedDB !== "undefined" ? (
+            <Button variant="outline" size="lg" onClick={() => setInPerson(true)}>
+              <Mic />
+              <Trans>Record meeting</Trans>
+            </Button>
+          ) : null}
           {list.data?.enabled ? (
             <form
               className="flex flex-col gap-2"
@@ -113,7 +125,7 @@ export default function MeetingsDialog({
             <p role="status" className="text-muted-foreground">
               <Trans>Loading meetings…</Trans>
             </p>
-          ) : list.data ? (
+          ) : list.data && typeof indexedDB === "undefined" ? (
             <p className="text-muted-foreground">
               <Trans>Meeting joins are unavailable.</Trans>
             </p>

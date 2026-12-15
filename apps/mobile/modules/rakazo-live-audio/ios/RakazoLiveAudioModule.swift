@@ -5,6 +5,7 @@ import ExpoModulesCore
 public class RakazoLiveAudioModule: Module {
   private let queue = DispatchQueue(label: "com.rakazo.liveaudio")
   private let muteLock = NSLock()
+  private var meeting: MeetingWriter?
   private var engine: AVAudioEngine?
   private var playerNode: AVAudioPlayerNode?
   private var playbackFormat: AVAudioFormat?
@@ -18,7 +19,23 @@ public class RakazoLiveAudioModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("RakazoLiveAudio")
-    Events("onAudio", "onPlaybackDrained")
+    Events("onAudio", "onPlaybackDrained", "onMeetingBlock", "onMeetingError")
+
+    AsyncFunction("startMeeting") { (uri: String, sampleRate: Double) in
+      let writer = try MeetingWriter(uri: uri, sampleRate: sampleRate)
+      try self.startEngine(sampleRate: sampleRate, writer: writer)
+    }
+
+    AsyncFunction("stopMeeting") { (uri: String) in
+      try self.queue.sync {
+        guard let writer = self.meeting, writer.uri == uri else {
+          throw CocoaError(.fileWriteUnknown)
+        }
+        self.meeting = nil
+        self.stopEngineLocked()
+        try writer.finish()
+      }
+    }
 
     AsyncFunction("start") { (sampleRate: Double) in
       try self.startEngine(sampleRate: sampleRate)
@@ -52,16 +69,21 @@ public class RakazoLiveAudioModule: Module {
     }
   }
 
-  private func startEngine(sampleRate: Double) throws {
+  private func startEngine(sampleRate: Double, writer: MeetingWriter? = nil) throws {
     try queue.sync {
+      if writer != nil && running { throw CocoaError(.fileWriteFileExists) }
       stopEngineLocked()
+      muteLock.lock()
+      muteGeneration &+= 1
+      if writer != nil { muted = false }
+      muteLock.unlock()
 
       var sessionActivated = false
       do {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(
           .playAndRecord,
-          mode: .voiceChat,
+          mode: writer == nil ? .voiceChat : .default,
           options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
         )
         try session.setPreferredSampleRate(sampleRate)
@@ -94,7 +116,7 @@ public class RakazoLiveAudioModule: Module {
         let player = AVAudioPlayerNode()
 
         // Enable hardware acoustic echo cancellation and noise suppression on the input node.
-        try? audioEngine.inputNode.setVoiceProcessingEnabled(true)
+        if writer == nil { try? audioEngine.inputNode.setVoiceProcessingEnabled(true) }
 
         audioEngine.attach(player)
         audioEngine.connect(player, to: audioEngine.mainMixerNode, format: playFmt)
@@ -142,7 +164,8 @@ public class RakazoLiveAudioModule: Module {
 
         audioEngine.prepare()
         try audioEngine.start()
-        player.play()
+        meeting = writer
+        if writer == nil { player.play() }
       } catch {
         stopEngineLocked(deactivateSession: sessionActivated)
         throw error
@@ -191,7 +214,19 @@ public class RakazoLiveAudioModule: Module {
 
       let byteCount = Int(outBuffer.frameLength) * MemoryLayout<Int16>.size
       let data = Data(bytes: channelData[0], count: byteCount)
-      self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
+      if let writer = self.meeting {
+        do {
+          try writer.append(data) { index in
+            self.sendEvent("onMeetingBlock", ["uri": writer.uri, "index": index])
+          }
+        } catch {
+          self.meeting = nil
+          self.stopEngineLocked()
+          self.sendEvent("onMeetingError", ["uri": writer.uri])
+        }
+      } else {
+        self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
+      }
     }
   }
 
@@ -246,6 +281,11 @@ public class RakazoLiveAudioModule: Module {
   }
 
   private func stopEngineLocked(deactivateSession: Bool = false) {
+    if let writer = meeting {
+      meeting = nil
+      try? writer.finish()
+      sendEvent("onMeetingError", ["uri": writer.uri])
+    }
     let wasRunning = running
     running = false
     generation &+= 1

@@ -84,7 +84,7 @@ interface LiveVoiceClientOptions {
   onMicError: (message: string) => void;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
   return btoa(binary);
@@ -98,7 +98,7 @@ function base64ToInt16(base64: string): Int16Array {
 }
 
 /** Downsamples or resamples Float32 mono audio to 24 kHz 16-bit signed little-endian PCM. */
-function float32ToPcm16AtTargetRate(
+export function float32ToPcm16AtTargetRate(
   input: Float32Array,
   sourceRate: number,
   targetRate: number,

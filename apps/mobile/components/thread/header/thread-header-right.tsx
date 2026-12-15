@@ -26,6 +26,12 @@ export function chatMenuLead(
       icon: "person.crop.circle",
       onPress: () => router.push({ pathname: "/bot-profile", params: { botId, name } }),
     },
+    {
+      id: "record-meeting",
+      text: t`Record meeting`,
+      icon: "waveform",
+      onPress: () => router.push({ pathname: "/meetings", params: { botId, record: "1" } }),
+    },
     ...(onShowPins
       ? [{ id: "pins", text: t`Pinned messages`, icon: "pin" as const, onPress: onShowPins }]
       : []),

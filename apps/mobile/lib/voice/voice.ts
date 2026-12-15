@@ -966,7 +966,7 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
   }
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   if (typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
   let binary = "";
   const chunk = 0x8000;
