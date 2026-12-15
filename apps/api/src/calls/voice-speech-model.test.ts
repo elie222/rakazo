@@ -267,6 +267,32 @@ describe("updateVoiceSpeechModel", () => {
         );
       });
 
+      it("saves a model that runs on a ChatGPT sign-in only once there is one", async () => {
+        const { deps, account } = openai("marin");
+        vi.spyOn(db, "findVoiceCredential").mockResolvedValue({
+          id: "cred-1",
+          provider: "openai",
+          secretId: "secret-1",
+        } as never);
+        const signIn = vi.spyOn(db, "findModelCredential").mockResolvedValue(null);
+        const choose = () =>
+          updateVoiceRealtimeModel(deps, actor, {
+            provider: "openai",
+            realtimeModel: "gpt-live-chatgpt",
+          });
+
+        await expect(choose()).rejects.toThrow("Connect OpenAI Codex in Models settings first.");
+        expect(account.upsert).not.toHaveBeenCalled();
+
+        signIn.mockResolvedValue({ id: "model-cred-1" } as never);
+        await choose();
+        expect(account.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            update: { realtimeModel: "gpt-live-chatgpt", voiceId: "cove" },
+          }),
+        );
+      });
+
       it("refuses a model the provider does not offer", async () => {
         const { deps, account } = openai("marin");
         await expect(
