@@ -1,7 +1,7 @@
-import { isFarewell } from "@rakazo/core";
+import { announcesHangUp, isFarewell } from "@rakazo/core";
 import { LIVE_VOICE_DELEGATION_REPLIES } from "./live-voice.prompt.js";
 
-/** After a goodbye the caller has this long to go on before the call ends. */
+/** After a goodbye the model has this long to answer it before the call ends. */
 const GOODBYE_TIMEOUT_MS = 5_000;
 /** The model may still delegate the caller's words this long after it began to answer them. */
 const DELEGATION_WAIT_MS = 5_000;
@@ -18,6 +18,8 @@ interface LiveVoiceDelegationHost {
   /** The caller waits for the bot while nobody speaks. */
   waiting(): void;
   hangUp(): void;
+  /** Hangs up once the model has been heard out, if `stillTrue` then. */
+  hangUpAfterWords(stillTrue: () => boolean): void;
 }
 
 /**
@@ -48,17 +50,24 @@ export class LiveVoiceDelegations {
   heard(text: string): void {
     if (this.reply.length) this.flush();
     this.unrecorded.push(text);
-    if (!isFarewell(text) || this.goodbye) return;
-    this.goodbye = setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
+    if (isFarewell(text)) this.sayingGoodbye();
   }
 
   /** `relayed` lines read out an answer the bot has already written in the chat. */
   said(text: string, relayed: boolean): void {
     if (!relayed) this.acknowledged = true;
-    if (!relayed || this.goodbye) this.reply.push(text);
-    if (relayed || this.goodbye || !this.unrecorded.length) this.flush();
+    // The model often says this without handing it over. Work under way ends the call itself.
+    if (!relayed && announcesHangUp(text) && !this.host.underWay()) this.sayingGoodbye();
+    const { goodbye } = this;
+    if (!relayed || goodbye) this.reply.push(text);
+    if (relayed || goodbye || !this.unrecorded.length) this.flush();
     else this.held ??= setTimeout(() => this.flush(), DELEGATION_WAIT_MS);
-    if (!this.goodbye) this.host.waiting();
+    if (goodbye) this.host.hangUpAfterWords(() => this.goodbye === goodbye);
+    else this.host.waiting();
+  }
+
+  private sayingGoodbye(): void {
+    this.goodbye ??= setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
   }
 
   /** Records what is still held back. */

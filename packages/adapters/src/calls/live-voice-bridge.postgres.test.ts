@@ -472,6 +472,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
 
   it("keeps the call going when the caller takes a goodbye back", async () => {
     const { session, newestRun, chat, toClient } = await connect({ delegates: true });
+    session.emit({ type: "party_speaking" });
     session.hear("To wszystko.");
     session.say("Do usłyszenia!");
     session.emit({ type: "party_speaking" });

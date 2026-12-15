@@ -20,6 +20,9 @@ class FakeBot {
   hangUp = () => {
     this.hungUp += 1;
   };
+  /** The model is heard out a second after it said its line. */
+  hangUpAfterWords = (stillTrue: () => boolean) =>
+    void setTimeout(() => stillTrue() && this.hangUp(), 1_000);
 }
 
 let bot: FakeBot;
@@ -101,7 +104,7 @@ it("hangs up after the goodbye, whether or not the model answers it", async () =
   call.heard("Goodbye.");
   call.said("Talk soon!", false);
   expect(bot.hungUp).toBe(0);
-  vi.advanceTimersByTime(5_000);
+  vi.advanceTimersByTime(1_000);
   expect(bot.hungUp).toBe(1);
   expect(bot.chat).toEqual(["user: Goodbye.", "bot: Talk soon!"]);
 
@@ -119,7 +122,7 @@ it("hangs up after the goodbye, whether or not the model answers it", async () =
 it("stays on the line when the caller goes on after a goodbye", async () => {
   call.heard("To wszystko.");
   call.said("Do usłyszenia!", false);
-  vi.advanceTimersByTime(3_000);
+  vi.advanceTimersByTime(500);
   call.speaking();
   vi.advanceTimersByTime(10_000);
   expect(bot.hungUp).toBe(0);
@@ -130,6 +133,20 @@ it("stays on the line when the caller goes on after a goodbye", async () => {
 
   call.heard("Na razie.");
   vi.advanceTimersByTime(5_000);
+  expect(bot.hungUp).toBe(1);
+});
+
+it("hangs up when the model only says that it does, but not while the bot works", async () => {
+  call.heard("Wystarczy, możemy już skończyć tę rozmowę.");
+  await call.take("d1");
+  call.said("Jasne, rozłączam się.", false);
+  vi.advanceTimersByTime(10_000);
+  expect(bot.hungUp).toBe(0);
+
+  bot.busy = false;
+  call.heard("No to skończ, wolę.");
+  call.said("Jasne, rozłączam się.", false);
+  vi.advanceTimersByTime(1_000);
   expect(bot.hungUp).toBe(1);
 });
 

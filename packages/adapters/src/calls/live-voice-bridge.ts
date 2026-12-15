@@ -488,6 +488,8 @@ export class LiveVoiceBridge {
 
       const answer = (callId: string, text: string, speak: boolean) =>
         model?.answer(callId, text, speak);
+      const hangUpAfterWords = (stillTrue: () => boolean) =>
+        floor.speak({ say: () => void cleanup(), unprompted: true, stillTrue });
       const runs = new LiveVoiceRuns(
         this.deps,
         actor,
@@ -516,7 +518,7 @@ export class LiveVoiceBridge {
             const say = () => answer(callId, farewell, true);
             floor.speak({ say, unprompted: false, stillTrue });
           }
-          floor.speak({ say: () => void cleanup(), unprompted: true, stillTrue });
+          hangUpAfterWords(stillTrue);
         },
         controller.signal,
       );
@@ -561,6 +563,7 @@ export class LiveVoiceBridge {
           }
         },
         hangUp: () => void cleanup(),
+        hangUpAfterWords,
       });
 
       const handleBotTool = async (event: Extract<RealtimeVoiceEvent, { type: "tool_call" }>) => {

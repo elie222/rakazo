@@ -91,7 +91,12 @@ const CLOSING = [
   "pa",
   "czesc pa",
   "to na tyle",
+  "rozlacz",
   "rozlacz sie",
+  "rozlacze",
+  "rozlacze sie",
+  "rozlaczam sie",
+  "rozlaczmy sie",
   "rozlacz mnie",
   "konczmy",
   "skonczmy na tym",
@@ -112,10 +117,57 @@ const and = "(?:(?:and|y|i) )?";
 const FAREWELL = new RegExp(
   `^(?:${and}(?:${filler}) )*${and}(?:${closing})(?: ${and}(?:${filler}|${closing}))*$`,
 );
+
+const ASSENT = [
+  "sure",
+  "of course",
+  "all right",
+  "claro",
+  "vale",
+  "jasne",
+  "oczywiscie",
+  "rozumiem",
+];
+const ENDING = [
+  "i'm hanging up",
+  "i'll hang up",
+  "hanging up",
+  "i'm ending the call",
+  "i'll end the call",
+  "ending the call",
+  "cuelgo",
+  "voy a colgar",
+  "termino la llamada",
+  "rozlaczam",
+  "rozlaczam sie",
+  "juz sie rozlaczam",
+  "koncze rozmowe",
+  "koncze polaczenie",
+  "koncze te rozmowe",
+  "koncze",
+  "goodbye",
+  "good bye",
+  "talk to you later",
+  "hasta luego",
+  "adios",
+  "do uslyszenia",
+  "do widzenia",
+];
+const around = [...FILLER, ...ASSENT, ...CLOSING].join("|");
+const HANGING_UP = new RegExp(`^(?:(?:${around}) )*(?:${ENDING.join("|")})(?: (?:${around}))*$`);
 const MAX_WORDS = 8;
 
 /** True when the whole utterance is the caller saying goodbye, not a sentence mentioning one. */
 export function isFarewell(text: string): boolean {
+  return isWholly(FAREWELL, text);
+}
+
+/** True when a live model only says goodbye or that it is ending the call, which it cannot do. */
+export function announcesHangUp(text: string): boolean {
+  return isWholly(HANGING_UP, text);
+}
+
+function isWholly(pattern: RegExp, text: string): boolean {
   // "¿Eso es todo?" asks whether the call is over.
   if (/[?¿]/.test(text)) return false;
   const words = text
@@ -129,5 +181,5 @@ export function isFarewell(text: string): boolean {
     .split(/\s+/)
     .filter(Boolean);
   if (!words.length || words.length > MAX_WORDS) return false;
-  return FAREWELL.test(words.join(" "));
+  return pattern.test(words.join(" "));
 }
