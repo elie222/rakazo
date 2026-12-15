@@ -89,7 +89,7 @@ type OAuthState = {
   codeVerifier?: string;
 };
 
-type McpOAuthCard = { botId: string; threadId: string; messageId: string };
+type McpOAuthCard = NonNullable<RpcInput<"mcp/oauth/begin">["card"]>;
 type OAuthSessionMaterial = OAuthMaterial & { approvalCard?: McpOAuthCard };
 
 export type OAuthMaterial = {

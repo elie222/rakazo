@@ -1,7 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useOAuthClientSignIn, useTimeout } from "@rakazo/chat-ui/hooks";
-import type { McpServer } from "@rakazo/contracts";
+import type { McpServer, RpcInput } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_GUIDE_URL, mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey } from "@tanstack/react-query";
@@ -23,6 +23,7 @@ const COPY_CONFIRMATION_MS = 1500;
 export function McpOAuthClientSetup({
   server,
   botId,
+  card,
   authorizationServer,
   stale,
   onDone,
@@ -30,6 +31,7 @@ export function McpOAuthClientSetup({
 }: {
   server: McpServer;
   botId?: string;
+  card?: RpcInput<"mcp/servers/connect">["card"];
   authorizationServer?: string | null;
   stale: readonly QueryKey[];
   onDone: () => void;
@@ -54,7 +56,7 @@ export function McpOAuthClientSetup({
       const result = await saveClient(input, {
         update: (edit) => send("mcp/servers/update", edit),
         signIn: (signal) =>
-          signInToMcpServer(send, server.id, server.endpoint ?? undefined, signal, botId),
+          signInToMcpServer(send, server.id, server.endpoint ?? undefined, signal, botId, card),
       });
       if (result === "authorization_not_requested") {
         throw new Error(t`This server did not request browser authorization.`);

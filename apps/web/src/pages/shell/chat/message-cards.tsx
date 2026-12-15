@@ -189,8 +189,9 @@ export function AppConnectCard({
   const accountServers = useQuery(
     queries.mcp.servers.list.queryOptions({ enabled: Boolean(block.accountServerId) }),
     queryClient,
-  ).data;
+  );
   const {
+    appCard,
     accountName,
     setAccountName,
     accountId,
@@ -203,7 +204,7 @@ export function AppConnectCard({
     oauthSetupServer,
     setOauthSetupServer,
     authorizeAccount,
-  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers);
+  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
   const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
@@ -223,6 +224,7 @@ export function AppConnectCard({
     setToken("");
     setDevicePrompt(null);
     setOauthSetupServer(null);
+    if (appCard) return;
     await rpc.onboarding
       .appConnected(appConnectedInput(botId, threadId, block, messageId))
       .catch(() => undefined);
@@ -283,7 +285,7 @@ export function AppConnectCard({
             list: () => rpc.mcp.servers.list(undefined, { signal: controller.signal }),
             signIn: (serverId) =>
               serverId
-                ? connectMcpOauth(serverId, spaceId, undefined, {
+                ? connectMcpOauth(serverId, spaceId, appCard, {
                     expectedEndpoint: endpoint,
                     botId,
                     signal: controller.signal,
@@ -291,6 +293,7 @@ export function AppConnectCard({
                   })
                 : connectMcpEndpoint({
                     name: preset.name,
+                    card: appCard,
                     endpoint,
                     botId,
                     spaceId,
@@ -437,6 +440,7 @@ export function AppConnectCard({
           <LazyMcpOAuthClientSetup
             server={oauthSetupServer}
             botId={botId}
+            card={appCard}
             onSaved={finishConnect}
             onCancel={() => setOauthSetupServer(null)}
           />

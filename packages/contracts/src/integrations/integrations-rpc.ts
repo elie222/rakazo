@@ -51,6 +51,9 @@ import {
   SkillDirectoryEntrySchema,
 } from "./plugins.js";
 
+const OAuthCard = z.object({ botId: Id, threadId: Id, messageId: Id });
+const AppOAuthCard = OAuthCard.extend({ appProvider: z.string().min(1).max(100) });
+
 const McpOAuthBeginSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("authorization_required"),
@@ -210,6 +213,7 @@ export const integrationsRpc = {
           z.object({
             name: z.string().trim().min(1).max(120),
             endpoint: McpRemoteEndpointSchema,
+            card: AppOAuthCard.optional(),
             botId: Id.optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
@@ -273,7 +277,9 @@ export const integrationsRpc = {
             serverId: Id,
             expectedEndpoint: z.string().url().optional(),
             botId: Id.optional(),
-            card: z.object({ botId: Id, threadId: Id, messageId: Id }).optional(),
+            card: OAuthCard.extend({
+              appProvider: AppOAuthCard.shape.appProvider.optional(),
+            }).optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,

@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { RpcOutput } from "@rakazo/contracts";
+import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
 import type { SaveSend } from "../query/query";
 
@@ -12,12 +12,14 @@ export async function signInToMcpServer(
   expectedEndpoint?: string,
   signal?: AbortSignal,
   botId?: string,
+  card?: RpcInput<"mcp/oauth/begin">["card"],
 ): Promise<McpSignIn> {
   return finishMcpSignIn(
     send,
     await send("mcp/oauth/begin", {
       serverId,
       client: "mobile",
+      ...(card ? { card } : {}),
       ...(botId ? { botId } : {}),
       ...(expectedEndpoint ? { expectedEndpoint } : {}),
     }),

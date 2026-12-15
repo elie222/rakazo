@@ -1,3 +1,4 @@
+import type { RpcInput } from "@rakazo/contracts";
 import { MCP_SIGNIN_WINDOW_PREFIX } from "@rakazo/contracts";
 import { MCP_OAUTH_CALLBACK_PATH } from "../auth/sign-in-next";
 import { desktopBridge } from "../platform/desktop";
@@ -50,7 +51,7 @@ export async function connectMcpOauth(
   serverId: string,
   /** The Space the sign-in is for; unset follows the selected one. */
   spaceId?: string | null,
-  card?: { botId: string; threadId: string; messageId: string },
+  card?: RpcInput<"mcp/oauth/begin">["card"],
   options?: {
     botId?: string;
     expectedEndpoint?: string;
@@ -76,6 +77,7 @@ export async function connectMcpOauth(
  * bot gets the server once the sign-in finishes, even when it finishes in this tab instead. */
 export async function connectMcpEndpoint(input: {
   name: string;
+  card?: RpcInput<"mcp/servers/connect">["card"];
   endpoint: string;
   botId?: string;
   spaceId?: string | null;

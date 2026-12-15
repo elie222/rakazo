@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useOAuthClientSignIn } from "@rakazo/chat-ui/hooks";
-import type { McpServer } from "@rakazo/contracts";
+import type { McpServer, RpcInput } from "@rakazo/contracts";
 import type { McpOAuthIssuerHint } from "@rakazo/core";
 import { MCP_OAUTH_CLIENT_GUIDE_URL, mcpOAuthIssuerHint } from "@rakazo/core";
 import { Button, Field, FieldLabel, FormActions, Input } from "@rakazo/ui-web";
@@ -19,12 +19,14 @@ import { ErrorNotice } from "../ErrorNotice";
 export function McpOAuthClientSetup({
   server,
   botId,
+  card,
   authorizationServer,
   onSaved,
   onCancel,
 }: {
   server: McpServer;
   botId?: string;
+  card?: RpcInput<"mcp/servers/connect">["card"];
   authorizationServer?: string | null;
   onSaved: () => Promise<unknown>;
   onCancel?: () => void;
@@ -51,7 +53,7 @@ export function McpOAuthClientSetup({
       return saveClient(input, {
         update: (edit) => client.mcp.servers.update(edit),
         signIn: (signal) =>
-          connectMcpOauth(server.id, input.spaceId, undefined, {
+          connectMcpOauth(server.id, input.spaceId, card, {
             signal,
             botId,
             expectedEndpoint: server.endpoint ?? undefined,

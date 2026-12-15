@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import {
+  ConnectorRegistry,
   EncryptedSecretStore,
   lockMcpOAuthMaterial,
   McpOAuthBroker,
@@ -106,7 +107,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
   it("pins an unfinished sign-in to its card and grants only the new account to the requesting bot", () =>
     runAsTenant(actor, async () => {
       const rpc = client();
-      const endpoint = "https://inbox.example.test/mcp";
+      const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
       const parent = await rpc.mcp.servers.createForBots({
         config: {
           name: "Inbox",
@@ -197,6 +198,40 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(
         (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
       ).toMatchObject([{ accountServerId: replacement.id }]);
+      const card = { ...input.card, botId, appProvider: "gmail" };
+      const oauth = client(actor, secrets, {
+        mcpOAuth,
+        connectors: new ConnectorRegistry([]),
+      }).mcp.oauth;
+      await expect(oauth.begin({ serverId: replacement.id, card })).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      const row = await prisma.mcpServer.findUniqueOrThrow({ where: { id: replacement.id } });
+      const summary = await mcpOAuth.summaryFor(row, actor);
+      vi.spyOn(mcpOAuth, "summaryFor").mockResolvedValue({ ...summary, status: "connected" });
+      await expect(oauth.begin({ serverId: parent.id, card })).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(await prisma.botMcpServer.count({ where: { botId, serverId: parent.id } })).toBe(0);
+      vi.spyOn(mcpOAuth, "complete").mockResolvedValue({
+        serverId: row.id,
+        revision: row.revision,
+        botId: null,
+        card,
+      });
+      await oauth.complete({ sessionId: "session", code: "code", state: "state" });
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
+      ).toMatchObject([{ status: "connected", accountServerId: row.id }]);
+      expect(await prisma.botMcpServer.count({ where: { botId, serverId: row.id } })).toBe(1);
+      await oauth.begin({ serverId: row.id, card });
+      const runs = await prisma.run.findMany({
+        where: { threadId: thread.id, trigger: "follow_up" },
+        include: { task: true },
+      });
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.task.prompt).toContain(row.name);
+      expect(runs[0]?.task.prompt).toContain(row.slug);
     }));
 
   it("adds an account with the server's address and bots but its own client and tool names", () =>

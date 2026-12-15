@@ -511,11 +511,15 @@ it.each([false, true])(
 
     await complete();
 
-    if (specific) expect(tx.message.update).toHaveBeenCalledTimes(1);
+    if (specific) {
+      expect(tx.message.update).not.toHaveBeenCalled();
+      expect(tx.run.create).not.toHaveBeenCalled();
+      return;
+    }
     expect(tx.run.create).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          sourceMessageId: specific ? "source-origin-run" : "source-latest-run",
+          sourceMessageId: "source-latest-run",
         }),
       }),
     );

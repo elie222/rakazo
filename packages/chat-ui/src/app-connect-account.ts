@@ -5,6 +5,7 @@ import {
   errorCode,
   findOAuthSetupServer,
   mcpEndpointRequiresOAuthClient,
+  mcpPresetForBlock,
   normalizeMcpEndpoint,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -16,21 +17,48 @@ export function useAppConnectAccount(
   endpoint: string,
   threadId?: string,
   messageId?: string,
-  servers?: readonly McpServer[],
+  read?: {
+    data?: readonly McpServer[];
+    isSuccess: boolean;
+    isFetching: boolean;
+    refetch(options: { cancelRefetch: boolean }): Promise<unknown>;
+  },
+  botId?: string,
 ) {
   const [accountName, setAccountName] = useState<string | null>(null);
   const [created, setCreated] = useState<McpServer | null>(null);
   const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
+  const preset = mcpPresetForBlock(block);
+  const appCard =
+    botId && threadId && messageId && preset?.url && preset.signIn && !preset.deviceFlow
+      ? { botId, threadId, messageId, appProvider: block.provider }
+      : undefined;
   const boundId = created?.id ?? block.accountServerId;
-  const savedAccount = servers?.find((row) => row.id === boundId);
-  // Once the subscription has caught up, a later removal must also be reflected on the open card.
+  const savedAccount = read?.data?.find((row) => row.id === boundId);
+  const [checkedId, setCheckedId] = useState<string>();
+  const refetch = read?.refetch;
+  // A card update can precede the server-list notification. A cached omission is not a deletion.
   useEffect(() => {
-    if (created && block.accountServerId === created.id && savedAccount) {
+    if (!block.accountServerId || !refetch) return;
+    let active = true;
+    const id = block.accountServerId;
+    void refetch({ cancelRefetch: false }).then(() => {
+      if (active) setCheckedId(id);
+    });
+    return () => {
+      active = false;
+    };
+  }, [block.accountServerId, refetch]);
+  const fresh = Boolean(boundId && checkedId === boundId && read?.isSuccess && !read.isFetching);
+  const missingAccount = fresh && !savedAccount;
+  useEffect(() => {
+    if (fresh && created) {
       setCreated(null);
       setAccountName(null);
     }
-  }, [block.accountServerId, created, savedAccount]);
-  const missingAccount = Boolean(boundId && !created && servers && !savedAccount);
+    if (oauthSetupServer && boundId && (missingAccount || oauthSetupServer.id !== boundId))
+      setOauthSetupServer(null);
+  }, [fresh, created, missingAccount, oauthSetupServer, boundId]);
   const accountId = missingAccount ? undefined : boundId;
   const adding = !accountId && accountName !== null;
   const canEdit = Boolean(
@@ -84,6 +112,7 @@ export function useAppConnectAccount(
     return "setup";
   }
   return {
+    appCard,
     accountName,
     setAccountName,
     accountId,

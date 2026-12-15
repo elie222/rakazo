@@ -103,8 +103,9 @@ export function AppConnectCard({
   } | null>(null);
   const accountServers = useScreenQuery(rpcQuery("mcp/servers/list"), {
     enabled: Boolean(block.accountServerId),
-  }).data;
+  });
   const {
+    appCard,
     accountName,
     setAccountName,
     accountId,
@@ -117,7 +118,7 @@ export function AppConnectCard({
     oauthSetupServer,
     setOauthSetupServer,
     authorizeAccount,
-  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers);
+  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
   const [copiedCode, setCopiedCode] = useState(false);
   const [slowWaiting, setSlowWaiting] = useState(false);
   const connectionAttempt = useRef<AbortController | null>(null);
@@ -146,6 +147,7 @@ export function AppConnectCard({
         // The sidebar shows connected apps; it reads them again now rather than on its next visit,
         // keeping what it shows until the new answer arrives.
         void refreshRpcQueries("connections/list");
+        if (appCard) return true;
         await send("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId));
         return !controller.signal.aborted;
       };
@@ -197,9 +199,17 @@ export function AppConnectCard({
               list: () => send("mcp/servers/list", undefined),
               signIn: async (serverId) => {
                 if (serverId)
-                  return signInToMcpServer(send, serverId, endpoint, controller.signal, botId);
+                  return signInToMcpServer(
+                    send,
+                    serverId,
+                    endpoint,
+                    controller.signal,
+                    botId,
+                    appCard,
+                  );
                 const started = await send("mcp/servers/connect", {
                   name: preset.name,
+                  card: appCard,
                   endpoint,
                   client: "mobile",
                   botId,
@@ -267,6 +277,7 @@ export function AppConnectCard({
       setOauthSetupServer(null);
       setLocalStatus("connected");
       void refreshRpcQueries("connections/list");
+      if (appCard) return;
       await bestEffort(
         "notify connected app",
         send("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId)),
@@ -397,6 +408,7 @@ export function AppConnectCard({
         <McpOAuthClientSetup
           server={oauthSetupServer}
           botId={botId}
+          card={appCard}
           stale={[["rpc", "mcp/servers/list"]]}
           onDone={() => finishOAuthSetup.run(undefined)}
           onCancel={() => setOauthSetupServer(null)}

@@ -40,6 +40,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { markExpectedFailure } from "@rakazo/logging/hono";
+import { assignMcpServer } from "../integrations/assign-mcp-server.js";
 import {
   checkMcpSignInCard,
   lockApprovalServers,
@@ -109,25 +110,12 @@ export function mcpRoutes(ctx: RouterContext) {
       },
       async (tx, decision) => {
         if (!decision.assign) throw new IsolationError();
-        const [bot, server] = await Promise.all([
-          assertEditableBotInSpace(tx, actor, input.botId, { ignorePrivateMode: true }),
-          tx.mcpServer.findFirst({
-            where: { id: input.serverId, ...personalOrOrganizationItemIn(actor), enabled: true },
-            select: { id: true },
-          }),
-        ]);
-        if (!server) throw new IsolationError();
-        const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
-        const assignment = await tx.botMcpServer.upsert({
-          where: { botId_serverId_userId: owner },
-          create: { ...owner, spaceId: actor.spaceId },
-          update: {},
-        });
+        const assignment = await assignMcpServer(tx, actor, input);
         const runId =
           input.threadId && decision.resolved
             ? await queueMcpConnectedRun(tx, actor, {
-                botId: bot.id,
-                serverId: server.id,
+                botId: input.botId,
+                serverId: input.serverId,
                 threadId: input.threadId,
               })
             : null;
@@ -623,8 +611,14 @@ export function mcpRoutes(ctx: RouterContext) {
                 await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
               );
           const serverId = row.id;
-          const signIn = await beginMcpOAuth(actor, { serverId, ...oauth });
-          if (signIn.status !== "authorization_required" && input.botId)
+          const signIn = await beginMcpOAuth(actor, {
+            serverId,
+            ...oauth,
+            botId: input.card ? undefined : input.botId,
+          });
+          if (signIn.status === "already_connected" && input.card)
+            await accounts.finishAppOAuth(ctx, actor, serverId, input.card);
+          else if (!input.card && signIn.status !== "authorization_required" && input.botId)
             await approveMcpAssignment(actor, { botId: input.botId, serverId });
           return { server, signIn };
         }),
@@ -896,7 +890,7 @@ export function mcpRoutes(ctx: RouterContext) {
       },
       oauth: {
         begin: authed.mcp.oauth.begin.handler(async ({ context, input: { card, ...input } }) => {
-          if (card)
+          if (card && !card.appProvider)
             await checkMcpSignInCard(onboardingDeps, context.actor, {
               ...card,
               serverId: input.serverId,
@@ -905,10 +899,12 @@ export function mcpRoutes(ctx: RouterContext) {
           const result = await beginMcpOAuth(context.actor, {
             ...input,
             botId,
-            card: input.client === "exact" ? card : undefined,
+            card: card?.appProvider || input.client === "exact" ? card : undefined,
           });
           // Browser callbacks use the bot saved on the OAuth session. An existing grant has no callback.
-          if (botId && result.status === "already_connected")
+          if (card?.appProvider && result.status === "already_connected")
+            await accounts.finishAppOAuth(ctx, context.actor, input.serverId, card);
+          else if (botId && result.status === "already_connected")
             await approveMcpAssignment(context.actor, { botId, serverId: input.serverId });
           return result;
         }),
@@ -923,7 +919,9 @@ export function mcpRoutes(ctx: RouterContext) {
           // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
           // A retry after any other failure finds the server connected and can approve again.
           const approval = card ?? (botId ? { botId } : undefined);
-          if (approval)
+          if (card?.appProvider)
+            await accounts.finishAppOAuth(ctx, context.actor, serverId, card, revision);
+          else if (approval)
             await approveMcpAssignment(context.actor, { ...approval, serverId }).catch((error) => {
               if (!(error instanceof IsolationError)) throw error;
             });
