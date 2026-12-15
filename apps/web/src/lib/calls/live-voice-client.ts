@@ -1,5 +1,5 @@
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
-import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
+import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { speechRate } from "./speech-rate-preference.js";
 
@@ -131,13 +131,10 @@ function liveVoiceWsUrl(params: {
   spaceId?: string | null;
   language?: string;
 }): string {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const url = new URL(`${protocol}//${window.location.host}${VOICE_LIVE_WS_PATH}`);
-  url.searchParams.set("botId", params.botId);
-  url.searchParams.set("callId", params.callId);
-  if (params.spaceId) url.searchParams.set("spaceId", params.spaceId);
-  if (params.language) url.searchParams.set("language", params.language);
-  return url.toString();
+  return buildLiveVoiceWsUrl({
+    baseUrl: `${window.location.protocol}//${window.location.host}`,
+    ...params,
+  });
 }
 
 /**
