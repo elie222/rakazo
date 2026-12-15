@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { MeetingJoinRequest, MeetingObservation, MeetingProvider } from "@rakazo/adapter-kit";
-import { MeetingJoinRejected } from "@rakazo/adapter-kit";
+import { MeetingJoinRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { MeetingAttendance, MeetingAttendee, MeetingTurn } from "@rakazo/contracts";
 import {
   cancelResponseBody,
@@ -10,6 +10,12 @@ import {
   readBoundedJsonResponse,
 } from "@rakazo/core";
 import { z } from "zod";
+
+export function checkRecallCapacity(response: Response) {
+  if (response.status === 429 || response.status === 507) {
+    throw new RetryJobLaterError(parseRetryAfter(response.headers.get("retry-after")) ?? 30_000);
+  }
+}
 
 const id = z.string().uuid();
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
@@ -193,6 +199,7 @@ export class RecallMeetingProvider implements MeetingProvider {
     if (options?.scheduled) {
       const removed = await this.call(`bot/${id.parse(externalId)}/`, signal, "DELETE");
       cancelResponseBody(removed);
+      checkRecallCapacity(removed);
       if (removed.ok || removed.status === 404)
         return { externalId, occurredAt: new Date(), status: "ended" as const };
       // A dispatched participant must leave the call instead.
@@ -201,6 +208,7 @@ export class RecallMeetingProvider implements MeetingProvider {
     }
     const response = await this.call(`bot/${id.parse(externalId)}/leave_call/`, signal, "POST");
     if (response.status !== 400) cancelResponseBody(response);
+    if (options?.scheduled) checkRecallCapacity(response);
     if (response.ok) return undefined;
     const refusal =
       response.status === 400 ? await classifyBotCommandRefusal(response, signal) : undefined;

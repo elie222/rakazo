@@ -5,9 +5,9 @@ import type {
   MeetingProvider,
 } from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
-import { cancelResponseBody, parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
+import { cancelResponseBody, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
-import { buildRecallBotConfig } from "./recall-meeting.js";
+import { buildRecallBotConfig, checkRecallCapacity } from "./recall-meeting.js";
 
 const createdBot = z.object({ id: z.string().uuid() });
 
@@ -86,9 +86,7 @@ export class RecallScheduledBots {
   }
 
   private raise(response: Response): never {
-    if (response.status === 429 || response.status === 507) {
-      throw new RetryJobLaterError(parseRetryAfter(response.headers.get("retry-after")) ?? 30_000);
-    }
+    checkRecallCapacity(response);
     throw new Error(`Meeting provider returned HTTP ${response.status}.`);
   }
 

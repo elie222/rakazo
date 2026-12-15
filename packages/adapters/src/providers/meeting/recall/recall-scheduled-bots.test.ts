@@ -46,6 +46,16 @@ const json =
     Response.json(value, { status });
 
 describe("RecallScheduledBots", () => {
+  it("honors the provider retry delay when cancelling a reservation", async () => {
+    const { bots } = provider({
+      [`DELETE /api/v1/bot/${botId}/`]: () =>
+        new Response(null, { status: 429, headers: { "Retry-After": "45" } }),
+    });
+    await expect(bots.cancel(request.sessionId, botId, signal)).rejects.toMatchObject({
+      delayMs: 45_000,
+    });
+  });
+
   it("creates a bot that joins at the meeting start, tagged with its session", async () => {
     const { bots, calls } = provider({
       [`GET ${listPath}`]: json({ results: [] }),
