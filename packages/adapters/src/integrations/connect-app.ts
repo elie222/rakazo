@@ -270,9 +270,7 @@ export async function connectApp(
           (candidate) =>
             matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
             candidate.status === "pending" &&
-            candidate.organizationConnectionId === block.organizationConnectionId &&
-            candidate.accountParentId === block.accountParentId &&
-            (block.accountParentId || candidate.accountServerId === block.accountServerId),
+            candidate.organizationConnectionId === block.organizationConnectionId,
         ),
       )
     )

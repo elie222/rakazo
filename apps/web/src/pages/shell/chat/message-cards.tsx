@@ -357,7 +357,13 @@ export function AppConnectCard({
           <SuccessPop label={t`Connected`} />
         ) : needsForm || oauthSetupServer ? null : canAuthorize ? (
           <Button disabled={busy || missingName} onClick={() => void authorize()}>
-            {busy ? t`Waiting…` : block.organizationConnectionId ? t`Reconnect` : t`Connect`}
+            {busy
+              ? t`Waiting…`
+              : adding
+                ? t`Add account`
+                : block.organizationConnectionId
+                  ? t`Reconnect`
+                  : t`Connect`}
           </Button>
         ) : (
           <span className="text-body-sm text-muted-foreground">

@@ -328,7 +328,7 @@ export async function chooseFocus(
 
 export class AppCardChangedError extends ClientError {
   constructor() {
-    super("CONFLICT", "The account or server address changed. Reopen the connection card.");
+    super("CONFLICT", "This account or connection card changed. Ask for a new connection card.");
   }
 }
 

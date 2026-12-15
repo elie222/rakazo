@@ -307,9 +307,19 @@ export function AppConnectCard({
         threadId &&
         canAuthorize ? (
           <NativeActionButton
-            label={block.organizationConnectionId && !busy ? t`Reconnect` : view.actionLabel}
+            label={
+              adding && !busy
+                ? t`Add account`
+                : block.organizationConnectionId && !busy
+                  ? t`Reconnect`
+                  : view.actionLabel
+            }
             accessibilityLabel={
-              block.organizationConnectionId ? t`Reconnect` : t`Connect ${ph({ name: block.name })}`
+              adding
+                ? t`Add account`
+                : block.organizationConnectionId
+                  ? t`Reconnect`
+                  : t`Connect ${ph({ name: block.name })}`
             }
             fill={false}
             busy={busy}

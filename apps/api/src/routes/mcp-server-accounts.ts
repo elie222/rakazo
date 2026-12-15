@@ -11,6 +11,7 @@ import {
   customMcpServerInput,
   deriveMcpSlug,
   MCP_PRESET_CONNECTOR_ID,
+  mcpPresetForBlock,
   normalizeMcpEndpoint,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -287,6 +288,11 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     actor: Actor,
     { name, endpoint: address, account, card }: RpcInput<"mcp/servers/connect">,
   ) {
+    if (card && !account?.addName)
+      await deps.prisma.$transaction(
+        (tx) => checkAppAccount(tx, actor, card, account?.id, address),
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      );
     if (account) {
       if (!card) throw new ClientError("BAD_REQUEST", "Choose an account from a connection card.");
       if (account.addName)
@@ -362,13 +368,10 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
   };
 }
 
-/** Persist the target before opening a browser. An abandoned or remounted card resumes the same account. */
-async function bindAccountToCard(
+async function readAccountCard(
   tx: Prisma.TransactionClient,
   actor: Actor,
   card: NonNullable<McpServerAccountInput["card"]>,
-  parentId: string,
-  serverId: string,
 ) {
   const { threadId, messageId } = card;
   await assertThreadVisible(tx, actor, threadId);
@@ -395,7 +398,46 @@ async function bindAccountToCard(
       select: { id: true },
     }))
   )
-    throw new IsolationError();
+    throw new AppCardChangedError();
+  return { ...message, botId: message.botId };
+}
+
+export async function checkAppAccount(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  card: NonNullable<RpcInput<"mcp/servers/connect">["card"]>,
+  serverId: string | undefined,
+  endpoint: string | null,
+) {
+  const message = await readAccountCard(tx, actor, card);
+  const block = storedMessageBlocks(message).find(
+    (candidate) =>
+      candidate.kind === "app_connect" &&
+      candidate.connectorId === MCP_PRESET_CONNECTOR_ID &&
+      candidate.provider === card.appProvider,
+  );
+  if (message.botId !== card.botId || block?.kind !== "app_connect" || block.status !== "pending")
+    throw new AppCardChangedError();
+  const target = block.accountServerId ?? block.accountParentId;
+  const preset = mcpPresetForBlock(block);
+  if (
+    (target && serverId !== target) ||
+    !preset?.url ||
+    normalizeMcpEndpoint(preset.url) !== normalizeMcpEndpoint(endpoint)
+  )
+    throw new AppCardChangedError();
+}
+
+/** Persist the target before opening a browser. An abandoned or remounted card resumes the same account. */
+async function bindAccountToCard(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  card: NonNullable<McpServerAccountInput["card"]>,
+  parentId: string,
+  serverId: string,
+) {
+  const { threadId, messageId } = card;
+  const message = await readAccountCard(tx, actor, card);
   // Only a deleted account may be replaced. A concurrent second click must roll back.
   const previous = storedMessageBlocks(message).find(
     (block) => block.kind === "app_connect" && block.accountParentId === parentId,
@@ -408,14 +450,13 @@ async function bindAccountToCard(
       select: { id: true },
     }))
   )
-    throw new ClientError("CONFLICT", "This connection card changed. Reopen it to continue.");
+    throw new AppCardChangedError();
   const next = changeMessageBlocks(message, (block) =>
     block.kind === "app_connect" && block.status === "pending" && block.accountParentId === parentId
       ? { ...block, accountServerId: serverId }
       : block,
   );
-  if (!next)
-    throw new ClientError("CONFLICT", "This connection card changed. Reopen it to continue.");
+  if (!next) throw new AppCardChangedError();
   await tx.message.update({ where: { id: messageId }, data: { blocks: next.stored } });
   return appendEventInTransaction(tx, {
     spaceId: actor.spaceId,

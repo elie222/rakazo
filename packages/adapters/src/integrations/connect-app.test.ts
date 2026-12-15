@@ -341,6 +341,15 @@ describe("built-in MCP presets", () => {
     expect(stored[0]?.blocks[0]).toMatchObject({ status: "pending", accountParentId: "original" });
   });
 
+  it("keeps one pending card when the same run discovers a newly added server", async () => {
+    const servers: { id: string; spaceId: string; endpoint: string; secretId: null }[] = [];
+    const f = presetFixture([], servers);
+    await connectApp(f.deps, [], f.context, f.target, "linear", "first", [linearPreset]);
+    servers.push({ id: "new", spaceId: "space", endpoint: linearPreset.url!, secretId: null });
+    await connectApp(f.deps, [], f.context, f.target, "linear", "second", [linearPreset]);
+    expect(stored).toHaveLength(1);
+  });
+
   it("reopens the available server from another Space without offering to add accounts there", async () => {
     const f = presetFixture(
       [],

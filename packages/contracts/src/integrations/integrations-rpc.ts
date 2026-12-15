@@ -239,7 +239,10 @@ export const integrationsRpc = {
       addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc
         .input(
-          z.union([McpServerEditInput, z.object({ id: Id, secret: z.string().min(1).max(16384) })]),
+          z.union([
+            McpServerEditInput.extend({ card: AppOAuthCard.optional() }),
+            z.object({ id: Id, secret: z.string().min(1).max(16384) }),
+          ]),
         )
         .output(McpServerSchema),
       /** `update` with which agents can use the server, saved in one transaction. */

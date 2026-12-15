@@ -34,7 +34,7 @@ export function McpOAuthClientSetup({
   const { t } = useLingui();
   const baseId = useId();
   const boundSpaceId = useBoundSpaceId();
-  const { saveClient, storedClientId } = useOAuthClientSignIn(server);
+  const { saveClient, storedClientId } = useOAuthClientSignIn(server, card);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [cancelledNotice, setCancelledNotice] = useState<ErrorDetails | null>(null);
@@ -160,7 +160,7 @@ export function McpOAuthClientSetup({
             disabled={saveAndSignIn.pending}
             onClick={onCancel}
           >
-            <Trans>Cancel</Trans>
+            {card && server.accountOfId ? <Trans>Close</Trans> : <Trans>Cancel</Trans>}
           </Button>
         ) : null}
         <Button type="submit" size="sm" disabled={!canSubmit}>

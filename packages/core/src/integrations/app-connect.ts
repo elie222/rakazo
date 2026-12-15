@@ -28,6 +28,25 @@ export function mcpPresetForBlock(
   return publicPreset;
 }
 
+/** A fixed browser OAuth preset can resume the same chat card on any client. */
+export function appOAuthRequest(
+  block: AppConnectBlock,
+  botId?: string,
+  threadId?: string,
+  messageId?: string,
+) {
+  const preset = mcpPresetForBlock(block);
+  if (!preset?.url || !preset.signIn || preset.deviceFlow || !botId || !threadId || !messageId)
+    return;
+  const id = block.accountServerId ?? block.accountParentId;
+  return {
+    name: preset.name,
+    endpoint: preset.url,
+    card: { botId, threadId, messageId, appProvider: block.provider },
+    account: id ? { id } : undefined,
+  };
+}
+
 /** Shared form gating and endpoint resolution for preset-backed `AppConnectCard` on web and mobile. */
 export function mcpPresetFormState(
   preset: McpSourcePreset | undefined,

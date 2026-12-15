@@ -209,6 +209,32 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(setupRequired).toBe(true);
       expect(replacement.accountOfId).toBe(parent.id);
       await expect(
+        servers.connect({ ...request, account: { id: parent.id, editClient: true } }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      // Another tab already opened the parent's form before the replacement was bound.
+      await expect(
+        servers.update({
+          id: parent.id,
+          card,
+          expectedRevision: parent.revision,
+          config: {
+            name: parent.name,
+            slug: parent.slug,
+            transport: "streamable_http",
+            endpoint,
+            headers: {},
+            oauthClient: { clientId: "stale-client" },
+          },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await prisma.mcpServer.findUniqueOrThrow({ where: { id: parent.id } })).toMatchObject({
+        revision: parent.revision,
+        secretId: null,
+      });
+      await expect(
+        servers.connect({ ...request, account: { id: replacement.id, editClient: true } }),
+      ).resolves.toMatchObject({ setupRequired: true, server: { id: replacement.id } });
+      await expect(
         servers.connect({
           ...request,
           endpoint: "https://changed.example.test/mcp",
@@ -255,9 +281,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(await prisma.botMcpServer.count({ where: { botId, serverId: row.id } })).toBe(1);
       vi.mocked(mcpOAuth.begin).mockResolvedValue({ status: "authorization_not_requested" });
       vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({ ...summary, hasBearerToken: true });
-      expect((await servers.connect({ ...request, account: { id: row.id } })).signIn.status).toBe(
-        "already_connected",
-      );
+      expect((await oauth.begin({ serverId: row.id, card })).status).toBe("already_connected");
       const runs = await prisma.run.findMany({
         where: { threadId: thread.id, trigger: "follow_up" },
         include: { task: true },

@@ -1,8 +1,8 @@
 import type { McpServer, RpcInput, RpcOutput } from "@rakazo/contracts";
 import type { AppConnectBlock } from "@rakazo/core";
 import {
+  appOAuthRequest,
   mcpEndpointRequiresOAuthClient,
-  mcpPresetForBlock,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
 } from "@rakazo/core";
@@ -24,11 +24,8 @@ export function useAppConnectAccount(
   const [accountName, setAccountName] = useState<string | null>(null);
   const [created, setCreated] = useState<McpServer | null>(null);
   const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
-  const preset = mcpPresetForBlock(block);
-  const appCard =
-    botId && threadId && messageId && preset?.url && preset.signIn && !preset.deviceFlow
-      ? { botId, threadId, messageId, appProvider: block.provider }
-      : undefined;
+  const intent = appOAuthRequest(block, botId, threadId, messageId);
+  const appCard = intent?.card;
   const boundId = created?.id ?? block.accountServerId;
   const savedAccount = read?.data?.find((row) => row.id === boundId);
   const [checkedId, setCheckedId] = useState<string>();
@@ -65,7 +62,8 @@ export function useAppConnectAccount(
   );
 
   function accountRequest(editClient: boolean, signal: AbortSignal) {
-    const id = accountId ?? block.accountParentId;
+    // A deleted child can be replaced. A missing root must never fall back to an endpoint match.
+    const id = adding ? block.accountParentId : (created?.id ?? intent?.account?.id);
     return {
       card: appCard,
       account:
@@ -101,7 +99,10 @@ export function useAppConnectAccount(
 }
 
 /** Pin edits to the version shown by the form, including after a saved but cancelled sign-in. */
-export function useOAuthClientSignIn(initial: McpServer) {
+export function useOAuthClientSignIn(
+  initial: McpServer,
+  card?: RpcInput<"mcp/servers/connect">["card"],
+) {
   const [server, setServer] = useState(initial);
   const attempt = useRef<AbortController | null>(null);
   useEffect(() => () => attempt.current?.abort(), []);
@@ -124,6 +125,7 @@ export function useOAuthClientSignIn(initial: McpServer) {
         id: server.id,
         config,
         expectedRevision: server.revision,
+        ...(card ? { card } : {}),
       });
       setServer(saved);
     }

@@ -366,18 +366,93 @@ it.each([true, false])(
   },
 );
 
-it("waits for a fresh list before offering replacement and closes setup on deletion", async () => {
+it.each([true, false])(
+  "closes setup on deletion and only offers replacement for a child (child: %s)",
+  async (child) => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const account = {
+      id: "work",
+      name: "Gmail (Work)",
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+      enabled: true,
+      oauthRedirectUri: "https://example.test/callback",
+    };
+    const refresh = deferred<Array<Record<string, unknown>>>();
+    calls.mcpList.mockImplementationOnce(() => refresh.promise);
+    try {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <AppConnectCard
+              botId="bot"
+              threadId="chat"
+              messageId="work-card"
+              block={{
+                kind: "app_connect",
+                connectorId: "mcp_preset",
+                provider: "gmail",
+                name: "Gmail",
+                description: "",
+                logo: null,
+                status: "pending",
+                accountParentId: child ? "parent" : undefined,
+                accountServerId: "work",
+              }}
+            />
+          </QueryClientProvider>,
+        ),
+      );
+      expect(host.textContent).not.toContain("Add another");
+      refresh.resolve([account]);
+      await vi.waitFor(() => expect(host.textContent).toContain(account.name));
+      calls.mcpConnect.mockResolvedValueOnce({
+        server: account,
+        setupRequired: true,
+        signIn: { status: "authorization_not_requested" },
+      });
+      await act(async () =>
+        Array.from(host.querySelectorAll("button"))
+          .find((el) => el.textContent === "Edit OAuth client")
+          ?.click(),
+      );
+      await vi.waitFor(() =>
+        expect(host.querySelector('[data-testid="mcp-oauth-client-setup"]')).not.toBeNull(),
+      );
+      await act(async () => queryClient.invalidateQueries());
+      await vi.waitFor(() =>
+        expect(host.querySelector('[data-testid="mcp-oauth-client-setup"]')).toBeNull(),
+      );
+      if (child) expect(host.textContent).toContain("Add another");
+      else {
+        expect(host.textContent).not.toContain("Add another");
+        calls.mcpConnect.mockRejectedValueOnce(new Error("Account removed"));
+        await act(async () => host.querySelector("button")?.click());
+        expect(calls.mcpConnect).toHaveBeenLastCalledWith(
+          expect.objectContaining({ account: expect.objectContaining({ id: "work" }) }),
+        );
+      }
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
+it("retries sign-in on the new inbox without creating another or authorizing the original", async () => {
   const host = document.createElement("div");
+  document.body.append(host);
   const root = createRoot(host);
-  const account = {
-    id: "work",
-    name: "Gmail (Work)",
-    endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-    enabled: true,
-    oauthRedirectUri: "https://example.test/callback",
-  };
-  const refresh = deferred<Array<Record<string, unknown>>>();
-  calls.mcpList.mockImplementationOnce(() => refresh.promise);
+  calls.mcpConnect.mockClear();
+  calls.mcpConnect.mockResolvedValueOnce({
+    server: {
+      id: "second",
+      accountOfId: "original",
+      name: "Gmail (Work)",
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+    },
+    setupRequired: true,
+    signIn: { status: "authorization_not_requested" },
+  });
   try {
     await act(async () =>
       root.render(
@@ -385,7 +460,7 @@ it("waits for a fresh list before offering replacement and closes setup on delet
           <AppConnectCard
             botId="bot"
             threadId="chat"
-            messageId="work-card"
+            messageId="card"
             block={{
               kind: "app_connect",
               connectorId: "mcp_preset",
@@ -394,70 +469,16 @@ it("waits for a fresh list before offering replacement and closes setup on delet
               description: "",
               logo: null,
               status: "pending",
-              accountParentId: "parent",
-              accountServerId: "work",
+              accountParentId: "original",
             }}
           />
         </QueryClientProvider>,
       ),
     );
-    expect(host.textContent).not.toContain("Add another");
-    refresh.resolve([account]);
-    await vi.waitFor(() => expect(host.textContent).toContain(account.name));
-    calls.mcpConnect.mockResolvedValueOnce({
-      server: account,
-      setupRequired: true,
-      signIn: { status: "authorization_not_requested" },
-    });
-    await act(async () =>
-      Array.from(host.querySelectorAll("button"))
-        .find((el) => el.textContent === "Edit OAuth client")
-        ?.click(),
-    );
-    await vi.waitFor(() =>
-      expect(host.querySelector('[data-testid="mcp-oauth-client-setup"]')).not.toBeNull(),
-    );
-    await act(async () => queryClient.invalidateQueries());
-    await vi.waitFor(() => expect(host.textContent).toContain("Add another"));
-    expect(host.querySelector('[data-testid="mcp-oauth-client-setup"]')).toBeNull();
-  } finally {
-    await act(async () => root.unmount());
-  }
-});
-
-it("retries sign-in on the new inbox without creating another or authorizing the original", async () => {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  calls.mcpConnect.mockClear();
-  calls.mcpConnect.mockResolvedValueOnce({
-    server: { id: "second" },
-    signIn: { status: "authorization_not_requested" },
-  });
-  try {
-    await act(async () =>
-      root.render(
-        <AppConnectCard
-          botId="bot"
-          threadId="chat"
-          messageId="card"
-          block={{
-            kind: "app_connect",
-            connectorId: "mcp_preset",
-            provider: "gmail",
-            name: "Gmail",
-            description: "",
-            logo: null,
-            status: "pending",
-            accountParentId: "original",
-          }}
-        />,
-      ),
-    );
     const button = (label: string) =>
       Array.from(host.querySelectorAll("button")).find((el) => el.textContent === label)!;
     await act(async () => button("Add another").click());
-    expect(button("Connect").disabled).toBe(true);
+    expect(button("Add account").disabled).toBe(true);
     const input = host.querySelector("input")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
@@ -466,7 +487,9 @@ it("retries sign-in on the new inbox without creating another or authorizing the
       );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => button("Connect").click());
+    await act(async () => button("Add account").click());
+    await vi.waitFor(() => expect(button("Close")).toBeDefined());
+    await act(async () => button("Close").click());
     await act(async () => button("Connect").click());
     expect(calls.mcpConnect.mock.calls).toEqual([
       [
@@ -592,6 +615,7 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
       expect.objectContaining({
         id: "srv-gmail",
         expectedRevision: 1,
+        card: { botId: "bot", threadId: "normal-chat", messageId: "msg-1", appProvider: "gmail" },
         config: expect.objectContaining({
           oauthClient: expect.objectContaining({
             clientId: "client-123.apps.googleusercontent.com",

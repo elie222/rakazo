@@ -39,7 +39,7 @@ export function McpOAuthClientSetup({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const { saveClient, storedClientId } = useOAuthClientSignIn(server);
+  const { saveClient, storedClientId } = useOAuthClientSignIn(server, card);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [copied, copy] = useCopyConfirmation();
@@ -185,7 +185,7 @@ export function McpOAuthClientSetup({
           <NativeActionButton
             disabled={saveAndSignIn.pending}
             fill={false}
-            label={t`Cancel`}
+            label={card && server.accountOfId ? t`Close` : t`Cancel`}
             onPress={onCancel}
             prominence="secondary"
           />

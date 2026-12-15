@@ -3,9 +3,9 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   appConnectedInput,
   appConnectRequest,
+  appOAuthRequest,
   isPendingTakeoverComputer,
   MCP_PRESET_CONNECTOR_ID,
-  mcpPresetForBlock,
   OutgoingDraftValues,
   outgoingDraftAnswer,
   takeoverComputerSettledState,
@@ -155,27 +155,20 @@ export async function beginCardSignIn(
   const { store, message, block } = card;
   if (block.kind === "app_connect") {
     if (block.connectorId === MCP_PRESET_CONNECTOR_ID) {
-      const preset = mcpPresetForBlock(block);
-      if (!preset?.signIn || !preset.url || preset.deviceFlow)
-        throw new Refusal("Open this card on web or mobile to finish setup.");
-      const botId = message.botId ?? (card.kind === "bot" ? card.id : "");
-      if (!botId) throw new Refusal("This server cannot be assigned without a bot.");
+      const intent = appOAuthRequest(
+        block,
+        message.botId ?? (card.kind === "bot" ? card.id : ""),
+        card.threadId,
+        message.id,
+      );
+      if (!intent) throw new Refusal("Open this card on web or mobile to finish setup.");
       const space = card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "";
       const request = mcpSignInRequest(store, space);
-      const id = block.accountServerId ?? block.accountParentId;
       const { server, signIn, setupRequired } = await rpc(
         store,
         "mcp/servers/connect",
         {
-          name: preset.name,
-          endpoint: preset.url,
-          card: {
-            botId,
-            threadId: card.threadId,
-            messageId: message.id,
-            appProvider: block.provider,
-          },
-          ...(id ? { account: { id } } : {}),
+          ...intent,
           offerSetup: true,
           ...(native ? { client: "exact" } : {}),
         },

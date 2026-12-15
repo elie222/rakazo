@@ -217,7 +217,12 @@ export function mcpRoutes(ctx: RouterContext) {
   async function updateMcpServer(
     actor: Actor,
     input:
-      | { id: string; config: McpServerConfigInput; expectedRevision?: number }
+      | {
+          id: string;
+          config: McpServerConfigInput;
+          expectedRevision?: number;
+          card?: RpcInput<"mcp/servers/connect">["card"];
+        }
       | { id: string; secret: string },
     access?: { allBots: boolean; botIds: string[] },
   ) {
@@ -437,6 +442,9 @@ export function mcpRoutes(ctx: RouterContext) {
               ...(stored ? { secretId: stored.id } : clearing ? { secretId: null } : {}),
             },
           });
+          // The server row is locked before the thread, as in account creation and deletion.
+          if ("card" in input && input.card)
+            await accounts.checkAppAccount(tx, actor, input.card, updated.id, updated.endpoint);
           if ((stored || clearing) && existing.secretId)
             await tx.secret.deleteMany({
               where: {
