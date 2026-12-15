@@ -241,10 +241,69 @@ it("only shares frames during a consented, authorized turn", async () => {
 
 it("rejects expired consent before reading the screen or enabling audio", async () => {
   const { session, requests } = fixture();
-  await expect(session.checkGrant()).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  await expect(
+    session.openAudio({ subscribe: async () => async () => {} }, vi.fn()),
+  ).rejects.toMatchObject({ kind: "FORBIDDEN" });
   expect(requests).toEqual([
     { method: "screenCheck", app: "Notes", botId: "bot", liveGrant: "grant" },
   ]);
+});
+
+it("stops forwarding microphone audio on a policy change before the next screen operation", async () => {
+  const { session, devices, authorize, refused, controller } = fixture();
+  devices.request = async function* <T>() {
+    yield true as T;
+  };
+  const revoked = deferred<void>();
+  refused.mockImplementation(() => revoked.resolve());
+  const unsubscribe = vi.fn(async () => {});
+  let changed!: (kind: string) => void;
+  const send = vi.fn();
+  const audio = await session.openAudio(
+    {
+      subscribe: async (_, listener) => {
+        changed = listener;
+        return unsubscribe;
+      },
+    },
+    send,
+  );
+  audio("allowed");
+  authorize.mockResolvedValue(false);
+  changed("preferences");
+  audio("blocked");
+  await revoked.promise;
+  expect(send).toHaveBeenCalledExactlyOnceWith("allowed");
+  controller.abort();
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("holds audio in order during renewal and checks the desktop even without a policy signal", async () => {
+  vi.useFakeTimers();
+  const { session, devices, controller, refused } = fixture();
+  let valid = true;
+  devices.request = async function* <T>() {
+    yield valid as T;
+  };
+  const send = vi.fn();
+  try {
+    const audio = await session.openAudio({ subscribe: async () => async () => {} }, send);
+    await vi.advanceTimersByTimeAsync(1100);
+    audio("first");
+    audio("second");
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send.mock.calls).toEqual([["first"], ["second"]]);
+    valid = false;
+    await vi.advanceTimersByTimeAsync(1100);
+    audio("revoked");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(refused).toHaveBeenCalledOnce();
+  } finally {
+    controller.abort();
+    vi.useRealTimers();
+  }
 });
 
 it.each(["preview", "tool"])("rechecks access before a %s highlight", async (source) => {

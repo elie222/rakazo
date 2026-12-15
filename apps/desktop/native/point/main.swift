@@ -3,6 +3,7 @@ import ApplicationServices
 import Foundation
 import ScreenCaptureKit
 import CoreImage
+import Vision
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -342,6 +343,17 @@ func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
   return seen > 1 && !text.isEmpty ? text : nil
 }
 
+// The accessibility tree can change after capture. Inspect the actual encoded image too.
+func frameText(_ jpeg: Data) throws -> String? {
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = .accurate
+  request.usesLanguageCorrection = false
+  try VNImageRequestHandler(data: jpeg, options: [:]).perform([request])
+  guard let lines = request.results else { return nil }
+  let candidates = lines.flatMap { $0.topCandidates(3).map { $0.string } }
+  return candidates.joined(separator: "\n")
+}
+
 // The live session only gets changed frames of this exact window. Never capture a display.
 @available(macOS 13, *)
 final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
@@ -385,9 +397,10 @@ final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
           CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.65
         ]),
       jpeg.count < 512 * 1024, jpeg != previous else { return }
-    guard let (pid, number) = target, let text = liveText(pid, number), !screenLocked() else { exit(0) }
+    guard let (pid, number) = target, let text = liveText(pid, number),
+      let recognized = try? frameText(jpeg), !screenLocked() else { exit(0) }
     previous = jpeg
-    emit(["jpeg": jpeg.base64EncodedString(), "text": text])
+    emit(["jpeg": jpeg.base64EncodedString(), "text": text, "recognized": recognized])
     fflush(stdout)
   }
 }

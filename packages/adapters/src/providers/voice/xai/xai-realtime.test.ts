@@ -70,6 +70,18 @@ describe("xAI realtime session", () => {
       { url },
     );
     expect(session.appendImage).toBeUndefined();
+    const send = (type: string) => sockets[0]!.send(JSON.stringify({ type }));
+    send("response.created");
+    send("input_audio_buffer.speech_started");
+    sockets[0]!.send(
+      JSON.stringify({
+        type: "response.done",
+        response: {
+          output: [{ type: "function_call", call_id: "late", name: "end_call", arguments: "{}" }],
+        },
+      }),
+    );
+    send("response.created");
     sockets[0]!.send(
       JSON.stringify({
         type: "response.done",
@@ -78,8 +90,12 @@ describe("xAI realtime session", () => {
         },
       }),
     );
-    while (!events.length) await new Promise((resolve) => setImmediate(resolve));
-    expect(events[0]).toMatchObject({ type: "tool_call", currentResponse: true });
+    while (!events.some((event) => event.type === "tool_call" && event.callId === "call"))
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toMatchObject([
+      { type: "speech_started" },
+      { type: "tool_call", currentResponse: true, callId: "call" },
+    ]);
     await session.close();
   });
 

@@ -1,3 +1,4 @@
+import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
 import type { ActionApprovalRule } from "@rakazo/core";
@@ -11,8 +12,13 @@ import {
 } from "@rakazo/core";
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { PrismaClient } from "@rakazo/db";
-import { listApprovalRules, runAsTenant } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import {
+  accountPreferencesChangesScope,
+  listApprovalRules,
+  runAsTenant,
+  spaceChangesTopic,
+} from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import {
@@ -395,14 +401,79 @@ export function liveScreenSession(input: {
     });
   }
 
+  async function checkGrant() {
+    const valid = await requestWindow<boolean>(
+      { botId, app, method: "screenCheck", liveGrant: input.target.liveGrant },
+      input.signal,
+    );
+    if (valid !== true) throw new ClientError("FORBIDDEN", EXPIRED_LIVE_GRANT_MESSAGE);
+  }
+
+  async function openAudio(
+    realtime: Pick<RealtimeFanout, "subscribe">,
+    send: (payload: string) => void,
+  ) {
+    const { signal } = input;
+    let validUntil = 0;
+    let generation = 0;
+    let checking = false;
+    let listening = false;
+    const held: string[] = [];
+    // Invalidate synchronously on policy changes. Bound permission reuse on active streams
+    // in case a signal was missed or the desktop grant was withdrawn independently.
+    async function refresh() {
+      if (checking || signal.aborted) return;
+      checking = true;
+      try {
+        do {
+          const version = generation;
+          const deadline = deadlineSignal(LIVE_SCREEN_READ_MS, signal);
+          await withAbort(
+            Promise.all([runAsTenant(actor, () => requireAccess(deadline)), checkGrant()]),
+            deadline,
+          );
+          if (signal.aborted) return;
+          if (version !== generation) continue;
+          validUntil = performance.now() + 1000;
+          for (const payload of held) send(payload);
+          held.length = 0;
+          return;
+        } while (!signal.aborted);
+      } finally {
+        checking = false;
+      }
+    }
+    function recheck() {
+      void refresh().catch((error: unknown) => {
+        if (!signal.aborted) input.refused(refusal(error) ?? new LiveScreenDenied());
+      });
+    }
+    const unsubscribe = await realtime.subscribe(
+      spaceChangesTopic(accountPreferencesChangesScope(actor.userId)),
+      (kind) => {
+        if (kind !== "preferences" && kind !== "") return;
+        generation++;
+        validUntil = 0;
+        held.length = 0;
+        if (listening) recheck();
+      },
+    );
+    const stop = () => void bestEffort("live-screen.unsubscribe", unsubscribe());
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+    listening = true;
+    await refresh();
+    return (payload: string) => {
+      if (signal.aborted) return;
+      if (performance.now() < validUntil) return send(payload);
+      // The bridge also limits inbound bytes. Never accumulate an unbounded number of frames.
+      if (held.length < 80) held.push(payload);
+      recheck();
+    };
+  }
+
   return {
-    async checkGrant() {
-      const valid = await requestWindow<boolean>(
-        { botId, app, method: "screenCheck", liveGrant: input.target.liveGrant },
-        input.signal,
-      );
-      if (valid !== true) throw new ClientError("FORBIDDEN", EXPIRED_LIVE_GRANT_MESSAGE);
-    },
+    openAudio,
     preview,
     decide(id: string, allow: boolean) {
       if (decision?.id === id) decision.finish(allow);

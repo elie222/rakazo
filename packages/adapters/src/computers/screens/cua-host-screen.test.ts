@@ -83,7 +83,7 @@ describe("Cua host screen", () => {
       },
       async function* () {
         title = "Private Browsing";
-        yield { jpeg: "private", text: "" };
+        yield { jpeg: "private", text: "", recognized: "" };
       },
     );
     const live = { ...scope, live: true, pid: 41 };
@@ -118,22 +118,32 @@ describe("Cua host screen", () => {
     await screen.close();
   });
 
-  it("stops before forwarding a changed frame with a newly visible credential", async () => {
-    const { screen } = driver(runningTextEdit, async function* () {
-      yield { jpeg: "first", text: "safe" };
-      yield { jpeg: "second", text: `ghp_${"a".repeat(36)}` };
-    });
-    const live = { ...scope, live: true, pid: 41 };
-    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
-    const frames = screen.watch!({ ...live, snapshot }, textEdit.bundle_id)[Symbol.asyncIterator]();
-    expect((await frames.next()).value).toBe("first");
-    await expect(frames.next()).rejects.toThrow(/password or key/);
-    await screen.close();
-  });
+  it.each(["text", "recognized"])(
+    "blocks a credential visible only in the frame’s %s",
+    async (field) => {
+      const { screen } = driver(runningTextEdit, async function* () {
+        yield { jpeg: "first", text: "safe", recognized: "safe" };
+        yield {
+          jpeg: "second",
+          text: "safe",
+          recognized: "safe",
+          [field]: `ghp_${"a".repeat(36)}`,
+        };
+      });
+      const live = { ...scope, live: true, pid: 41 };
+      const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+      const frames = screen.watch!({ ...live, snapshot }, textEdit.bundle_id)[
+        Symbol.asyncIterator
+      ]();
+      expect((await frames.next()).value).toBe("first");
+      await expect(frames.next()).rejects.toThrow(/password or key/);
+      await screen.close();
+    },
+  );
 
   it("binds window images to the observed app and snapshot", async () => {
     const { screen } = driver(runningTextEdit, async function* (pid, id) {
-      yield { jpeg: `${pid}/${id}`, text: "safe" };
+      yield { jpeg: `${pid}/${id}`, text: "safe", recognized: "safe" };
     });
     const { snapshot } = await screen.observe({ ...scope, live: true }, "TextEdit");
     const read = async (app: string, token = snapshot) => {

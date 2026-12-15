@@ -36,7 +36,7 @@ export interface CuaHostScreenOptions {
     pid: number,
     windowId: number,
     signal: AbortSignal,
-  ) => AsyncIterable<{ jpeg: string; text: string }>;
+  ) => AsyncIterable<{ jpeg: string; text: string; recognized: string }>;
   /** Starts a driver process. Called again after the previous one exits or idles out. */
   connect: () => Promise<CuaToolClient>;
   /** Resolves once the OS lets this app read and drive other apps; throws a HostScreenError otherwise. */
@@ -407,7 +407,11 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
           )
             return;
           checkLiveWindow(app, current.title);
-          if (looksLikeCredential(frame.text) || looksLikeCredential(current.title ?? ""))
+          if (
+            looksLikeCredential(frame.text) ||
+            looksLikeCredential(frame.recognized) ||
+            looksLikeCredential(current.title ?? "")
+          )
             throw new HostScreenError(SENSITIVE_WINDOW_MESSAGE);
           yield frame.jpeg;
         }

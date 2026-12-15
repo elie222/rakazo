@@ -63,10 +63,10 @@ Open **Point and Ask**, pick one control, then choose **Live** and **Start live 
 The voice provider receives your audio, the selection label and readable text from the app’s
 front window, including content outside the selection. On macOS 13 or later, providers that
 support images can also receive changed images of that window up to once a second for ten
-seconds after each request begins. The Mac checks readable text locally for each changed
-image and stops sending images if it cannot inspect the window. Windows uses the accessibility tree only. Spoken and typed requests stay in the
-chat. Live control stops if the selection or accessibility text contains a recognizable credential.
-It cannot detect every secret or scan image pixels for them. Avoid sensitive windows.
+seconds after each request begins. The Mac checks both accessibility text and text recognized
+locally in each changed image. Windows uses the accessibility tree only. Spoken and typed
+requests stay in the chat. Live control stops when it detects a recognizable credential.
+Text recognition can miss secrets. Avoid sensitive windows.
 
 Ask where a control is to hear directions. When a provider streams partial transcripts, Rakazo
 can highlight a uniquely named control as you speak. Partial transcripts never trigger clicks.

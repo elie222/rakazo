@@ -306,7 +306,7 @@ export function openOpenAiStyleRealtimeSession(
           case "response.done": {
             if (
               config.screen &&
-              (interrupted || (event.response?.id && responseId !== event.response.id))
+              (interrupted || !responseActive || responseId !== event.response?.id)
             )
               return;
             responseActive = false;

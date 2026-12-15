@@ -237,6 +237,7 @@ export class LiveVoiceBridge {
     let hasUserSpoken = false;
     let nextTyped = -Infinity;
     let selecting = false;
+    let screenAudio: ((payload: string) => void) | undefined;
     let screen: ReturnType<typeof liveScreenSession> | undefined;
     let transcriptChain = Promise.resolve();
 
@@ -586,7 +587,9 @@ export class LiveVoiceBridge {
               context: (text) => session.appendText?.(SCREEN_REPLIES.context(text), false),
               refused: (error) => void cleanup(error.message),
             });
-            await candidate.checkGrant();
+            screenAudio = await candidate.openAudio(this.deps.realtime, (payload) =>
+              session.appendAudio(payload),
+            );
             if (closed) return;
             screen = candidate;
             sendClient({
@@ -637,7 +640,8 @@ export class LiveVoiceBridge {
           typeof parsed.payload === "string" &&
           parsed.payload.length
         ) {
-          providerSession?.appendAudio(parsed.payload);
+          if (params.screen) screenAudio?.(parsed.payload);
+          else providerSession?.appendAudio(parsed.payload);
         }
       });
 
