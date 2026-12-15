@@ -77,6 +77,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
     thread: { findUnique: vi.fn(async () => null) },
   };
   const prisma = {
+    $queryRaw: vi.fn(async () => []),
     user: { findUnique: vi.fn(async () => null) },
     routine: {
       findUnique: vi.fn(async () => routine),
@@ -99,6 +100,19 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
 }
 
 describe("recurring routine catch-up", () => {
+  it("handles a wake that arrives while the previous tick is advancing the schedule", async () => {
+    const { executor, prisma, routine, scheduledAt, enqueue } = pendingTimerFixture();
+    const older = { ...routine, nextRunAt: new Date(scheduledAt.getTime() - 60_000) };
+    prisma.routine.findUnique.mockResolvedValue(older);
+    prisma.$queryRaw.mockImplementationOnce(async () => {
+      prisma.routine.findUnique.mockResolvedValue(routine);
+      return [];
+    });
+    await executor.wakeRoutine(routine.id, scheduledAt.toISOString());
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "run.continue", payload: { runId: "pending-1" } }),
+    );
+  });
   it("skips a scheduled tick while an earlier run from the same timer is active", async () => {
     const { executor, tx, enqueue, append, scheduledAt } = pendingTimerFixture(false);
     tx.run.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "active-1" }]);

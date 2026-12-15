@@ -157,10 +157,18 @@ async function isMemberChat(deps: ExecutorDeps, threadId: string): Promise<boole
 export async function wakeRoutine(deps: ExecutorDeps, routineId: string, scheduledFor: string) {
   const scheduledAt = new Date(scheduledFor);
   if (!Number.isFinite(scheduledAt.getTime())) return;
-  const routine = await deps.prisma.routine.findUnique({
-    where: { id: routineId },
-    include: { space: { select: { deletingAt: true, pausedAt: true } } },
-  });
+  const readRoutine = () =>
+    deps.prisma.routine.findUnique({
+      where: { id: routineId },
+      include: { space: { select: { deletingAt: true, pausedAt: true } } },
+    });
+  let routine = await readRoutine();
+  // An in-memory wake can fire before the transaction advancing the schedule commits.
+  // Wait for its writer only if the visible schedule is still behind this wake.
+  if (routine?.nextRunAt && routine.nextRunAt < scheduledAt) {
+    await deps.prisma.$queryRaw`SELECT id FROM routines WHERE id = ${routineId} FOR SHARE`;
+    routine = await readRoutine();
+  }
   // A Space being deleted or paused runs nothing and its routines keep their schedule as it was,
   // so they carry on if the deletion is called off or the Space resumes.
   if (

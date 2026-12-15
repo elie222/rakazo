@@ -116,13 +116,12 @@ export async function expireStuckRun(
 
   const text = stuckWorkStatusMessage(input.status);
   const blocks: MessageBlock[] = [{ kind: "meta", text }];
+  // This notice belongs to the transcript even when the cancelled run is hidden.
   const message = await createThreadMessageInTransaction(tx, {
     threadId: run.threadId,
     role: "system",
     blocks,
     botId: run.botId,
-    runId: input.runId,
-    allowCancelledRun: true,
     markUnread: true,
   });
   await appendEventInTransaction(tx, {
