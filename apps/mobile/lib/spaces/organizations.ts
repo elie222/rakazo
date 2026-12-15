@@ -81,7 +81,12 @@ export function refreshOrganizations(): Promise<void> {
  * After the server says organizations may have changed: their list, any members list shown, and
  * what their plan or computer sizes decide.
  */
-export function refreshOrganizationReads(): Promise<void> {
+export async function refreshOrganizationReads(): Promise<void> {
+  // An inbox prefetch has no observer and could otherwise overwrite the invalidation.
+  await queryClient.cancelQueries({
+    type: "inactive",
+    predicate: ({ queryKey }) => queryKey.includes("organizations/list"),
+  });
   return refreshQueriesAfterSignal<QueryFilters>(queryClient, {
     predicate: ({ queryKey }) =>
       queryKey.includes("organizations/list") ||

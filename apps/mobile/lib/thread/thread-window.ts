@@ -1,6 +1,7 @@
 import type { ThreadScrollState } from "@rakazo/core";
 import {
   foldPeerReplies,
+  isRetryableError,
   jumpTargetId,
   leaveThreadWindow,
   openThreadWindow,
@@ -124,9 +125,14 @@ export async function applyThreadMessageJump(
   let seen = spaceAvailabilityGeneration();
   let [snapResult, pageResult] = await load();
   while (isCurrent() && isVerifiedScopeCurrent(scope)) {
-    const failure = pageResult.status === "rejected" ? pageResult : snapResult;
-    if (failure.status !== "rejected") break;
-    const resume = waitForSpaceChange(failure.reason, seen, signal);
+    const resume =
+      (pageResult.status === "rejected"
+        ? waitForSpaceChange(pageResult.reason, seen, signal)
+        : undefined) ??
+      (snapResult.status === "rejected" &&
+      (pageResult.status === "fulfilled" || isRetryableError(pageResult.reason))
+        ? waitForSpaceChange(snapResult.reason, seen, signal)
+        : undefined);
     if (!resume) break;
     await resume;
     if (!isCurrent() || !isVerifiedScopeCurrent(scope)) return;

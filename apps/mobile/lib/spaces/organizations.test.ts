@@ -1,4 +1,5 @@
 import type { OrganizationList } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptDeletedSpaceFallback } from "../api/api-server";
 import { markNavigatorMounted } from "../navigation/navigator-mounted";
@@ -10,6 +11,7 @@ import {
   leaveDeletedOrganization,
   organizationSwitchActions,
   organizationSwitchEpoch,
+  refreshOrganizationReads,
   selectSpaceAcrossOrganizations,
   switchOrganization,
 } from "./organizations";
@@ -281,6 +283,19 @@ describe("the organization list", () => {
     queryClient.setQueryData(listKey("space-b1"), before);
     await switchOrganization(home, [work, home]);
     expect(queryClient.getQueryState(listKey("space-b1"))?.isInvalidated).toBe(true);
+  });
+
+  it("discards a stale inbox prefetch when organization access changes", async () => {
+    const old = deferred<OrganizationList>();
+    const latest = { activeOrganizationId: work.id, organizations: [work] };
+    state.rpc.mockReturnValueOnce(old.promise).mockResolvedValueOnce(latest);
+    const pending = ensureOrganizations();
+    await vi.waitFor(() => expect(state.rpc).toHaveBeenCalledOnce());
+    await refreshOrganizationReads();
+    old.resolve({ activeOrganizationId: home.id, organizations: [home] });
+    await pending;
+    await ensureOrganizations();
+    expect(queryClient.getQueryData(listKey("space-a1"))).toEqual(latest);
   });
 
   it("loads again on the next inbox load after a failed first try", async () => {
