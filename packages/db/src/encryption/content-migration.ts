@@ -267,6 +267,23 @@ const TABLES: TableSpec[] = [
   {
     model: "ExternalMessage",
     delegate: "externalMessage",
+    columns: ["content", "batchContext", "engagementReason"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT m.id, jsonb_build_array(m.content, m."batchContext", m."engagementReason") AS values,
+        c."spaceId", m."externalConversationId" AS owner
+      FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId"
+      WHERE m.id > ${cursor} ORDER BY m.id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE external_messages SET content = ${row.content as string},
+        "batchContext" = ${row.batchContext as string | null},
+        "engagementReason" = ${row.engagementReason as string | null} WHERE id = ${id}`,
+  },
+  {
+    model: "ExternalMessage",
+    delegate: "externalMessage",
+    updatedAt: true,
     columns: ["voiceTranscripts"],
     json: true,
     scan: (cursor, limit) => Prisma.sql`
@@ -394,6 +411,10 @@ async function rewrite(
             id: true,
             ...Object.fromEntries(table.columns.map((column) => [column, true])),
             ...(table.updatedAt ? { updatedAt: true } : {}),
+            // Load the owning spaces together when opening a batch across conversations.
+            ...(table.model === "ExternalMessage"
+              ? { externalConversation: { select: { id: true } } }
+              : {}),
           },
         },
       ])) as Array<Record<string, unknown> & { id: string }>;
@@ -539,6 +560,9 @@ export async function contentEncryptionStatus(
       count(*) FILTER (WHERE "historyCompactionSummary" NOT LIKE 'rkz1:%') FROM threads
     UNION ALL
     SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%') FROM tasks
+    UNION ALL
+    SELECT 'external_messages.content', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%'
+      OR "batchContext" NOT LIKE 'rkz1:%' OR "engagementReason" NOT LIKE 'rkz1:%') FROM external_messages
     UNION ALL
     SELECT 'external_messages.voiceTranscripts', count(*) FILTER (WHERE "voiceTranscripts" IS NOT NULL),
       count(*) FILTER (WHERE jsonb_typeof("voiceTranscripts") = 'array'

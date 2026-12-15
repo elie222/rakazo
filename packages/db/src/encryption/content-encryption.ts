@@ -63,7 +63,7 @@ interface ModelSpec {
   searchTokens?: "prefix" | "han-pairs";
 }
 
-/** Further content columns (external messages, steering, skills, …) add an entry here. */
+/** Further content columns (steering, skills, …) add an entry here. */
 export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   Message: {
     table: "messages",
@@ -172,10 +172,15 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "user",
   },
-  /** A team chat message's voice note words. */
+  /** Ambient prompts and the judge's reason can repeat the message text. */
   ExternalMessage: {
     table: "external_messages",
-    fields: { voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS } },
+    fields: {
+      content: {},
+      batchContext: {},
+      engagementReason: {},
+      voiceTranscripts: { plainKeys: NO_PLAINTEXT_KEYS },
+    },
     space: { parent: "external_conversations" },
     ownerRelation: "externalConversation",
   },

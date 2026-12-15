@@ -11,7 +11,8 @@ directory, so a copied database dump, backup or disk does not reveal it.
 | Thread events (they repeat message content)                                                                                                                                                                                  | `events.payload`                                                              |
 | Compacted history summaries                                                                                                                                                                                                  | `threads.historyCompactionSummary`                                            |
 | The text that starts each run, answers to a bot's questions included                                                                                                                                                         | `tasks.prompt`                                                                |
-| Team chat voice note transcripts                                                                                                                                                                                             | `external_messages.voiceTranscripts`                                          |
+| Team chat messages and voice note transcripts                                                                                                                                                                                | `external_messages.content`, `external_messages.voiceTranscripts`             |
+| Saved ambient prompts and engagement reasons that can quote team chat messages                                                                                                                                               | `external_messages.batchContext`, `external_messages.engagementReason`        |
 | Text of a direct message whose files are still downloading, in its backup job                                                                                                                                                | `graphile_worker.jobs` (`payload.text`)                                       |
 | Memory documents and their revisions                                                                                                                                                                                         | `memory_documents.content`, `memory_revisions.content`                        |
 | What a reader set on a page's controls (ticks, notes, answers)                                                                                                                                                               | `page_reader_states.values`                                                   |
@@ -20,11 +21,11 @@ directory, so a copied database dump, backup or disk does not reveal it.
 | Vault items (logins, cards, contacts, API credentials and command variables) that `migrate` moved, and later saves to the same vault while encryption is on and `SECRET_STORE` is the default ([vault items](#how-it-works)) | `vault_credentials.ciphertext`                                                |
 | Other credentials, and vault items not yet moved (unchanged scheme)                                                                                                                                                          | `secrets`, `bot_secrets`, `integration_provider_configs`, `vault_credentials` |
 
-Not yet encrypted, planned next: external conversation messages, outbound
-messaging bodies, steering messages, ticket comments, agent skills, taught
-skill playbooks and recordings, and bot instruction history. Names and other
-metadata stay plaintext: bot, group, file and thread names, routine prompts,
-memory paths, timestamps, ids, block kinds and statuses.
+Not yet encrypted, planned next: outbound messaging bodies, steering messages,
+ticket comments, agent skills, taught skill playbooks and recordings, and bot
+instruction history. Names and other metadata stay plaintext, including bot,
+group, file and thread names, routine prompts, memory paths, timestamps, ids,
+block kinds and statuses.
 
 ## Turning it off
 
@@ -158,6 +159,15 @@ Does not protect against:
   patterns described above.
 
 ## Rollout
+
+When upgrading from a release that only encrypts team chat voice notes, drain
+the old API and workers before new processes write encrypted team chat text.
+If the releases must overlap, start the new processes with
+`CONTENT_ENCRYPTION=off` and turn it on once the old processes have stopped.
+This temporarily writes all new content in plaintext. Run `migrate` afterwards.
+The `external_messages.content` line of `status` counts rows with plaintext in
+the message body, saved prompt or engagement reason. Voice notes have
+their own count. To roll back, run `decrypt` before starting old processes.
 
 1. **Back up first.** Take a PostgreSQL backup and a copy of `DATA_DIR`, and
    store `ENCRYPTION_KEY` (and `ENCRYPTION_MASTER_KEYS`, if set) separately.

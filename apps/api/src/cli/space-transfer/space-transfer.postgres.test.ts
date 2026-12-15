@@ -269,6 +269,26 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       data: { spaceId: seeded.team, userId: ids.a, botId: bot.id },
     });
     seeded.threadId = thread.id;
+    const conversation = await current.externalConversation.create({
+      data: {
+        provider: "example",
+        workspaceId: "workspace",
+        externalKey: "channel",
+        conversationId: "channel",
+        spaceId: seeded.team,
+        userId: ids.a,
+        botId: bot.id,
+      },
+    });
+    await current.externalMessage.create({
+      data: {
+        externalConversationId: conversation.id,
+        providerEventId: "event",
+        senderId: "sender",
+        senderName: "Sender",
+        content: "private team discussion",
+      },
+    });
     await current.message.create({
       data: {
         threadId: thread.id,
@@ -521,6 +541,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(text).not.toContain(destinationKeys.encryptionKey);
     expect(text).not.toContain("sealed-by-auth-secret");
     expect(text).not.toContain("the quarterly plan");
+    expect(text).not.toContain("private team discussion");
   });
 
   it("refuses to export when the destination's storage is the source's", async () => {
@@ -749,6 +770,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       }),
     );
     expect(report.failures).toEqual([]);
+    expect(report.opened["team chat"]).toBe(1);
     expect(report.rows).toEqual(end.rows);
   });
 

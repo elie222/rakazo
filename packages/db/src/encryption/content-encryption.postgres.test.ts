@@ -540,12 +540,12 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await prisma.task.deleteMany({ where: { id: { in: [task.id, legacy] } } });
     }));
 
-  it("encrypts team chat voice note words, and migrates them both ways", () =>
+  it("encrypts team chat text and voice notes and migrates both ways", () =>
     runAsSystem("test fixture", async () => {
       const stored = async (id: string) =>
         (
-          await raw.query<{ words: string | null }>(
-            `SELECT "voiceTranscripts"::text AS words
+          await raw.query<{ content: string; updatedAt: Date; words: string | null }>(
+            `SELECT content, "updatedAt", "voiceTranscripts"::text AS words
              FROM external_messages WHERE id = $1`,
             [id],
           )
@@ -565,7 +565,7 @@ describePostgres("content encryption (PostgreSQL)", () => {
         externalConversationId: conversation.id,
         senderId: "U-1",
         senderName: "Ada",
-        content: "",
+        content: "Private release notes",
         status: "observed",
       };
       const words = [
@@ -586,6 +586,8 @@ describePostgres("content encryption (PostgreSQL)", () => {
         select: { id: true },
       });
       const sealed = await stored(message.id);
+      expect(sealed.content).toMatch(/^rkz1:/);
+      expect(sealed.content).not.toContain(fields.content);
       expect(sealed.words).not.toContain("HERON");
       expect(
         await prisma.externalMessage.findUnique({
@@ -599,21 +601,44 @@ describePostgres("content encryption (PostgreSQL)", () => {
         where: { id: conversation.id },
         include: { messages: true },
       });
-      expect(nested?.messages[0]).toMatchObject({ voiceTranscripts: words });
+      expect(nested?.messages[0]).toMatchObject({
+        content: fields.content,
+        voiceTranscripts: words,
+      });
+      const off = client([masterA], { encryptContent: false }).prisma;
+      const textOnly = await off.externalMessage.create({
+        data: { ...fields, providerEventId: "Ev-3", content: "Text only" },
+      });
+      const original = await stored(textOnly.id);
+      expect(original.content).toBe("Text only");
+      expect(
+        await off.externalMessage.findUnique({
+          where: { id: message.id },
+          select: { content: true },
+        }),
+      ).toEqual({ content: fields.content });
 
       const legacy = `enc-external-plain-${suffix}`;
       // As the previous release stores it.
       await raw.query(
         `INSERT INTO external_messages (id, "externalConversationId", "providerEventId", "senderId",
            "senderName", content, status, "voiceTranscripts", "updatedAt")
-         VALUES ($1, $2, 'Ev-2', 'U-1', 'Ada', '', 'running', $3::jsonb, now())`,
+         VALUES ($1, $2, 'Ev-2', 'U-1', 'Ada', 'Earlier message', 'running', $3::jsonb, now())`,
         [legacy, conversation.id, JSON.stringify(words)],
       );
       const plaintext = async (table: string) =>
         (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === table)!.plaintext;
+      expect(await plaintext("external_messages.content")).toBeGreaterThanOrEqual(2);
       expect(await plaintext("external_messages.voiceTranscripts")).toBeGreaterThan(0);
       await migrateContent(prisma, { mode: "encrypt" });
-      expect(await stored(legacy)).toEqual({
+      expect(await plaintext("external_messages.content")).toBe(0);
+      expect(await stored(textOnly.id)).toMatchObject({
+        content: expect.stringMatching(/^rkz1:/),
+        updatedAt: original.updatedAt,
+        words: null,
+      });
+      expect(await stored(legacy)).toMatchObject({
+        content: expect.stringMatching(/^rkz1:/),
         words: expect.not.stringContaining("HERON"),
       });
       expect(await plaintext("external_messages.voiceTranscripts")).toBe(0);
@@ -625,6 +650,8 @@ describePostgres("content encryption (PostgreSQL)", () => {
       ).toEqual({ voiceTranscripts: words });
       await migrateContent(prisma, { mode: "decrypt" });
       const opened = await stored(legacy);
+      expect(opened.content).toBe("Earlier message");
+      expect((await stored(textOnly.id)).content).toBe("Text only");
       expect(JSON.parse(opened.words!)).toEqual(words);
       await migrateContent(prisma, { mode: "encrypt" });
       await prisma.externalConversation.delete({ where: { id: conversation.id } });
