@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { commitSpaceRename, countUnreadChats, sidebarGroupsForSpaces } from "./space-sidebar";
+import {
+  commitSpaceRename,
+  countUnreadChats,
+  sidebarGroupsForSpaces,
+  unifiedSidebarGroups,
+} from "./space-sidebar";
 
 function chat(id: string, name: string) {
   return {
@@ -291,4 +296,21 @@ describe("snoozed chats", () => {
   it("still finds a snoozed chat by search", () => {
     expect(roster("later")).toEqual([{ id: "later", woke: false }]);
   });
+});
+
+it("combines pins, orders other chats by activity and preserves guest warnings", () => {
+  const spaces = ["a", "b", "c"].map((id, index) => ({
+    ...space(id, id),
+    hasGuests: id === "c",
+    bots: [false, true].map((pinned) => ({
+      ...chat(pinned ? `${id}-pin` : id, id),
+      pinned,
+      updatedAt: `2026-01-0${index + 1}T00:00:00Z`,
+    })),
+    groups: [],
+  }));
+  const sections = unifiedSidebarGroups(sidebarGroupsForSpaces(spaces, ""), spaces);
+  expect(sections[0]?.bots.map((item) => item.id)).toEqual(["a-pin", "b-pin"]);
+  expect(sections[1]?.bots.map((item) => item.id)).toEqual(["b", "a"]);
+  expect(sections.some((section) => section.spaceId === "c" && section.hasGuests)).toBe(true);
 });

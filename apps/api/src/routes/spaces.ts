@@ -18,6 +18,7 @@ import {
   GUEST_ROLE,
   homeOrganizationId,
   IsolationError,
+  inboxOrganizations,
   isOwnerRole,
   isSpaceOwner,
   leaveSpace,
@@ -173,7 +174,14 @@ export function spacesRoutes(ctx: RouterContext) {
     },
     spaces: {
       list: authed.spaces.list.handler(async ({ context, input }) =>
-        spaceNavigationDto(deps, context.actor, repos, groupRepos, input?.avatarFiles),
+        spaceNavigationDto(
+          deps,
+          context.actor,
+          repos,
+          groupRepos,
+          input?.avatarFiles,
+          input?.inbox,
+        ),
       ),
       // Seeds a Space whose id does not exist yet; the member limit is checked inside.
       create: authed.spaces.create.handler(({ context, input }) =>
@@ -417,7 +425,7 @@ export function spacesRoutes(ctx: RouterContext) {
         : null;
       const [me, navigation, archivedBots, archivedGroups] = await Promise.all([
         meDto(deps, actor),
-        spaceNavigationDto(deps, actor, repos, groupRepos, true),
+        spaceNavigationDto(deps, actor, repos, groupRepos, true, input.inbox),
         repos.listBots(actor, { archived: true }),
         groupRepos.listGroups(actor, { archived: true }),
       ]);
@@ -496,9 +504,10 @@ function spaceNavigationDto(
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
   avatarFiles = false,
+  inbox = false,
 ): Promise<SpaceNavigation> {
   return runAsSystem("space navigation across the member's Spaces", () =>
-    memberSpaceNavigation(deps, actor, repos, groupRepos, avatarFiles),
+    memberSpaceNavigation(deps, actor, repos, groupRepos, avatarFiles, inbox),
   );
 }
 
@@ -540,16 +549,23 @@ async function memberSpaceNavigation(
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
   avatarFiles: boolean,
+  inbox: boolean,
 ): Promise<SpaceNavigation> {
-  // The member's own organization, plus every Space shared with them from someone else's.
   const organizationId = await homeOrganizationId(deps.prisma, actor);
+  const organizations = inbox
+    ? await inboxOrganizations(deps.prisma, actor.userId, organizationId)
+    : undefined;
   const memberships = await deps.prisma.spaceMember.findMany({
     where: {
       userId: actor.userId,
-      OR: [{ organizationId }, { member: { role: GUEST_ROLE } }],
+      OR: [
+        { organizationId: organizations ? { in: [...organizations.keys()] } : organizationId },
+        { member: { role: GUEST_ROLE } },
+      ],
     },
     select: {
       spaceId: true,
+      organizationId: true,
       role: true,
       space: {
         select: {
@@ -654,6 +670,7 @@ async function memberSpaceNavigation(
       return {
         id: membership.spaceId,
         name: membership.space.name,
+        inboxOrganization: organizations?.get(membership.organizationId),
         // Another person's default Space is not this member's default.
         isDefault: membership.space.isDefault && owner,
         hasContent: spacesWithContent.has(membership.spaceId),

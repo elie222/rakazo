@@ -345,6 +345,9 @@ export function accountRoutes(ctx: RouterContext) {
           });
         }
         await preferencesChanged(userId);
+        if (input.chatPreferences?.unifiedInbox !== undefined) {
+          await deps.events.publishRosterChange?.({ userIds: [userId] });
+        }
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every
           // space they own bots in, announced like any edit so other devices redraw it.

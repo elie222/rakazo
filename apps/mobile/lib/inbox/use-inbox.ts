@@ -104,7 +104,10 @@ export function useInbox(
     setError(null);
     setInboxLoading(true);
     try {
-      const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
+      const [navigation, nextMe] = await Promise.all([
+        rpc("spaces/list", { inbox: true }),
+        rpc("me"),
+      ]);
       if (
         requestId !== inboxRequestId.current ||
         generation !== currentSessionGeneration() ||

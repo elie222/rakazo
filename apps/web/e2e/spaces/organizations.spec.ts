@@ -199,7 +199,18 @@ test("create, switch, rename and delete an organization", async ({ page }, testI
   );
   const workInRail = rail.getByRole("button", { name: "Work (unread)", exact: true });
   await expect(workInRail).toBeVisible();
+  const filter = page.getByRole("combobox", { name: "Filter by organization" });
+  const scoutRow = page.locator(`[data-roster-bot-id="${scout.id}"]`);
+  await expect(filter).toContainText("All organizations");
+  await expect(scoutRow.getByText("Work", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "org-rail-unread");
+  await filter.click();
+  await page.getByRole("option", { name: "Personal", exact: true }).click();
+  await expect(scoutRow).toHaveCount(0);
+  await filter.click();
+  await page.getByRole("option", { name: "All organizations", exact: true }).click();
+  await expect(scoutRow).toBeVisible();
+  expect(await selectedSpace(page)).toBe(personal.defaultSpaceId);
   await workInRail.click();
   await expect.poll(() => selectedSpace(page)).toBe(work.defaultSpaceId);
   await expect(rail.getByRole("button", { name: "Work", exact: true })).toHaveAttribute(

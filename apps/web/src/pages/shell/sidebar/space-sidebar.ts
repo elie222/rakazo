@@ -1,4 +1,4 @@
-import { chatSnoozed, chatWoke, groupBotsForSidebar } from "@rakazo/core";
+import { chatSnoozed, chatWoke, groupBotsForSidebar, recentChatFirst } from "@rakazo/core";
 
 type SidebarChat = {
   id: string;
@@ -176,4 +176,35 @@ export function countUnreadChats(
     (count, section) => count + section.bots.filter((item) => item.chat.unread).length,
     0,
   );
+}
+
+/** In the combined list the chat owns its Space, and guest warnings keep their own headings. */
+export function unifiedSidebarGroups<
+  TBot extends SidebarChat & { updatedAt: string },
+  TGroup extends SidebarChat & { updatedAt: string },
+>(
+  sections: ReturnType<typeof sidebarGroupsForSpaces<TBot, TGroup>>,
+  spaces: readonly SidebarSpace<TBot, TGroup>[],
+) {
+  const guests = new Set(spaces.filter((space) => space.hasGuests).map((space) => space.id));
+  const ordinary = sections.filter((section) => !guests.has(section.spaceId));
+  const result: typeof sections = [];
+  for (const tiles of [true, false]) {
+    const matching = ordinary.filter((section) => section.tiles === tiles);
+    const first = matching[0];
+    const bots = matching.flatMap((section) => section.bots);
+    if (!first || !bots.length) continue;
+    if (!tiles) bots.sort((a, b) => recentChatFirst(a.chat, b.chat));
+    result.push({
+      ...first,
+      key: tiles ? "pinned" : "recent",
+      title: null,
+      subtitle: undefined,
+      sectionId: null,
+      emptySpaceId: undefined,
+      canOpenSpaceSettings: false,
+      bots,
+    });
+  }
+  return [...result, ...sections.filter((section) => guests.has(section.spaceId))];
 }

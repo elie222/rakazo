@@ -57,3 +57,23 @@ export async function hiddenPersonalOrganizationId(
   });
   return other ? personal.id : null;
 }
+
+/** Only the inbox may span organizations. Guest Spaces keep their existing visibility. */
+export async function inboxOrganizations(prisma: PrismaClient, userId: string, activeId: string) {
+  const memberships = await prisma.member.findMany({
+    where: {
+      userId,
+      user: { unifiedInbox: true },
+      role: { not: GUEST_ROLE },
+      organization: LIVE_ORGANIZATION,
+    },
+    select: { organization: { select: { id: true, name: true } } },
+  });
+  if (memberships.length < 2) return;
+  const hidden = await hiddenPersonalOrganizationId(prisma, userId);
+  const visible = memberships.filter(
+    ({ organization }) => organization.id !== hidden || organization.id === activeId,
+  );
+  if (visible.length > 1)
+    return new Map(visible.map(({ organization }) => [organization.id, organization]));
+}

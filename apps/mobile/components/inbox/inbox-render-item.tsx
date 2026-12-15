@@ -456,6 +456,7 @@ export function useInboxRenderItem({
       ) : item.type === "group" ? (
         <GroupRow
           group={item.group}
+          origin={item.origin}
           day={day}
           now={now}
           onPress={openGroup}
@@ -469,6 +470,7 @@ export function useInboxRenderItem({
       ) : (
         <BotRow
           bot={item.bot}
+          origin={item.origin}
           day={day}
           now={now}
           onPress={openBot}

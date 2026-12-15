@@ -5,6 +5,7 @@ import {
   chatSnoozed,
   groupBotsForSidebar,
   logoAvatarNeedsAttention,
+  recentChatFirst,
 } from "@rakazo/core";
 import { rpc, selectedSpaceId } from "../api/api";
 import { adoptDeletedSpaceFallback, selectSpace } from "../api/api-server";
@@ -17,6 +18,7 @@ export type InboxSpace = Pick<
   | "id"
   | "name"
   | "isDefault"
+  | "inboxOrganization"
   | "hasContent"
   | "canDelete"
   | "botCount"
@@ -31,8 +33,9 @@ export type InboxSpaceItem =
   | {
       type: "bot";
       bot: MobileBot | SpaceBot;
+      origin?: string;
     }
-  | { type: "group"; group: MobileGroup | SpaceGroup }
+  | { type: "group"; group: MobileGroup | SpaceGroup; origin?: string }
   | {
       type: "heading";
       key: string;
@@ -44,8 +47,8 @@ export type InboxSpaceItem =
     };
 
 export type PinnedChat =
-  | { kind: "bot"; bot: MobileBot | SpaceBot }
-  | { kind: "group"; group: MobileGroup | SpaceGroup };
+  | { kind: "bot"; bot: MobileBot | SpaceBot; origin?: string }
+  | { kind: "group"; group: MobileGroup | SpaceGroup; origin?: string };
 export type InboxItem = InboxSpaceItem | { type: "pinned"; chats: PinnedChat[] };
 
 /** A bot waiting on you: a question or an approval only you can answer. */
@@ -131,7 +134,39 @@ export function spaceInboxItems(
   collapsed: ReadonlySet<string> = new Set(),
   editableSpaceId?: string,
   now = Date.now(),
+  labels?: ReadonlyMap<string, string>,
 ): InboxSpaceItem[] {
+  if (labels?.size) {
+    // Keep the guest warning on its own Space heading.
+    const recent = spaces
+      .filter((space) => !space.hasGuests)
+      .flatMap((space) => {
+        const origin = labels.get(space.id);
+        return [
+          ...space.bots.map((bot) => ({ type: "bot" as const, bot, origin })),
+          ...space.groups.map((group) => ({ type: "group" as const, group, origin })),
+        ];
+      });
+    const chat = (item: (typeof recent)[number]) => (item.type === "bot" ? item.bot : item.group);
+    const items: InboxSpaceItem[] = recent
+      .filter((item) => !chatSnoozed(chat(item), now))
+      .sort((a, b) => recentChatFirst(chat(a), chat(b)));
+    const snoozed = recent.filter((item) => chatSnoozed(chat(item), now));
+    if (snoozed.length) {
+      const key = "inbox:snoozed";
+      const folded = !collapsed.has(key);
+      items.push({
+        type: "heading",
+        key,
+        title: t`Snoozed`,
+        collapsed: folded,
+        count: snoozed.length,
+      });
+      if (!folded) items.push(...snoozed);
+    }
+    const guests = spaces.filter((space) => space.hasGuests);
+    return [...items, ...spaceInboxItems(guests, collapsed, editableSpaceId, now)];
+  }
   return spaces.flatMap((space): InboxSpaceItem[] => {
     const allChats = [
       ...space.bots.map((chat) => ({

@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
-import { accountDisplay, chatSnoozed } from "@rakazo/core";
+import { accountDisplay, chatSnoozed, inboxView } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -39,6 +39,7 @@ import {
   OnboardingChecklist,
   useOnboardingChecklist,
 } from "../components/inbox/onboarding-checklist";
+import { InboxOrganizationFilter } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
@@ -353,7 +354,9 @@ function Home({
           : [],
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
-  usePublishSearchInbox(inboxSpaces, me !== null);
+  const [filter, setFilter] = useState<string | null>(null);
+  const inbox = useMemo(() => inboxView<InboxSpace>(inboxSpaces, filter), [inboxSpaces, filter]);
+  usePublishSearchInbox(inbox.spaces, me !== null);
   const snoozeNow = useSnoozeClock(
     inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
   );
@@ -377,34 +380,39 @@ function Home({
         snoozeNow,
       );
     // Pins sit above the list as tiles, as on desktop.
-    const otherSpaces = shownSpaces.filter((space) => space.id !== me?.spaceId);
     const pinned: PinnedChat[] = [
-      ...[...visible, ...otherSpaces.flatMap((space) => space.bots)]
+      ...inbox.spaces
+        .flatMap((space) => space.bots)
         .filter((bot) => bot.pinned && !chatSnoozed(bot, snoozeNow))
-        .map((bot) => ({ kind: "bot" as const, bot })),
-      ...[...visibleGroups, ...otherSpaces.flatMap((space) => space.groups)]
+        .map((bot) => ({
+          kind: "bot" as const,
+          bot,
+          origin: inbox.labels.get(bot.spaceId ?? me?.spaceId ?? ""),
+        })),
+      ...inbox.spaces
+        .flatMap((space) => space.groups)
         .filter((group) => group.pinned && !chatSnoozed(group, snoozeNow))
-        .map((group) => ({ kind: "group" as const, group })),
+        .map((group) => ({
+          kind: "group" as const,
+          group,
+          origin: inbox.labels.get(group.spaceId ?? me?.spaceId ?? ""),
+        })),
     ];
     // A snoozed pin waits under Snoozed rather than in the tiles.
-    const sidebarSpaces = inboxSpaces.map((space) => ({
+    const sidebarSpaces = inbox.spaces.map((space) => ({
       ...space,
       bots: space.bots.filter((bot) => !bot.pinned || chatSnoozed(bot, snoozeNow)),
       groups: space.groups.filter((group) => !group.pinned || chatSnoozed(group, snoozeNow)),
     }));
-    const items: InboxItem[] = spaceInboxItems(sidebarSpaces, collapsed, me?.spaceId, snoozeNow);
+    const items: InboxItem[] = spaceInboxItems(
+      sidebarSpaces,
+      collapsed,
+      me?.spaceId,
+      snoozeNow,
+      inbox.labels,
+    );
     return pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
-  }, [
-    inboxSpaces,
-    collapsed,
-    me?.spaceId,
-    shownSpaces,
-    visible,
-    visibleGroups,
-    locale,
-    onShareSelect,
-    snoozeNow,
-  ]);
+  }, [inboxSpaces, collapsed, me?.spaceId, inbox, locale, onShareSelect, snoozeNow]);
   // The first chats the inbox lists open from a saved copy on their first tap.
   useEffect(() => {
     if (inboxLoaded.current && !onShareSelect) void preloadChats(inboxChats(listData));
@@ -784,11 +792,13 @@ function Home({
   const showChecklist =
     !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
   const rows = activityView || showLoadFailure ? [] : listData;
+  const showFilter = !onShareSelect && !activityView && inbox.options.length > 1;
   const hasListHeader = Boolean(
-    inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
+    showFilter || inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
   );
   const listHeader = (
     <>
+      {showFilter ? <InboxOrganizationFilter inbox={inbox} setFilter={setFilter} /> : null}
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
       {spaceRecoveryId ? (
         <Pressable

@@ -1,0 +1,21 @@
+import { expect, it } from "vitest";
+import { inboxView } from "./inbox.js";
+
+it("distinguishes identically named organizations and filters all their Spaces by membership", () => {
+  const home = { id: "home", name: "Studio" };
+  const work = { id: "work", name: "Studio" };
+  const spaces = [
+    { id: "one", name: "Studio", inboxOrganization: home },
+    { id: "two", name: "Studio", inboxOrganization: work },
+    { id: "three", name: "Projects", inboxOrganization: work },
+    { id: "four", name: "Shared" },
+  ];
+  const all = inboxView(spaces, null);
+  expect(all.labels.get("one")).not.toEqual(all.labels.get("two"));
+  expect(all.labels.get("three")).toContain("Projects");
+  expect(all.labels.get("four")).toBe("Shared");
+  const filtered = inboxView(spaces, work.id);
+  expect(filtered.spaces.map((space) => space.id)).toEqual(["two", "three"]);
+  expect(filtered.labels.size).toBe(0);
+  expect(inboxView([spaces[0]!], work.id).spaces).toEqual([spaces[0]]);
+});

@@ -67,6 +67,29 @@ const bot: MobileBot = {
 };
 
 describe("spaceInboxItems", () => {
+  it("interleaves chats across organizations by activity while keeping snoozed chats folded", () => {
+    const now = Date.parse("2026-01-03T00:00:00Z");
+    const spaces = [
+      space({
+        id: "one",
+        bots: [bot, { ...bot, id: "later", snoozedUntil: "2026-01-04T00:00:00Z" }],
+      }),
+      space({
+        id: "two",
+        groups: [{ ...bot, id: "group", members: [], updatedAt: "2026-01-02T00:00:00Z" }],
+      }),
+    ];
+    const labels = new Map([
+      ["one", "Home"],
+      ["two", "Work"],
+    ]);
+    expect(spaceInboxItems(spaces, new Set(), undefined, now, labels)).toMatchObject([
+      { type: "group", origin: "Work", group: { id: "group" } },
+      { type: "bot", origin: "Home", bot: { id: bot.id } },
+      { type: "heading", collapsed: true, count: 1 },
+    ]);
+  });
+
   it("keeps the heading that marks guests on a lone default Space", () => {
     const lone = space({ isDefault: true, bots: [bot] });
     expect(spaceInboxItems([lone]).some((item) => item.type === "heading")).toBe(false);

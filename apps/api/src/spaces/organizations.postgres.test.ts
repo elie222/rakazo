@@ -70,7 +70,8 @@ describePostgres("organizations (PostgreSQL)", () => {
   const deps = () =>
     ({
       prisma,
-      env: {},
+      env: { defaultProvider: "fake", defaultModel: "test", sandboxProvider: "fake" },
+      events: {},
       sandbox: sandbox as unknown as SandboxProvider,
       home,
       jobs: { cancel: vi.fn(), enqueue: vi.fn() } as unknown as JobPublisher,
@@ -222,8 +223,25 @@ describePostgres("organizations (PostgreSQL)", () => {
       (await client(asUser(ada, work.id)).spaces.list()).spaces.map((space) => space.id),
     ).toEqual([work.id, side.id]);
 
+    const inbox = await client(ada).spaces.list({ inbox: true });
+    expect(inbox.spaces.map((space) => space.id)).toEqual([ada.spaceId, work.id, side.id]);
+    expect(inbox.spaces[2]?.inboxOrganization).toEqual({ id: work.id, name: "Work" });
+    const saved = await client(ada).preferences.update({
+      chatPreferences: { unifiedInbox: false },
+    });
+    expect(saved.chatPreferences?.unifiedInbox).toBe(false);
+    expect(
+      (await client(asUser(ada, work.id)).spaces.list({ inbox: true })).spaces.map(
+        (space) => space.id,
+      ),
+    ).toEqual([work.id, side.id]);
+    await client(ada).preferences.update({ chatPreferences: { unifiedInbox: true } });
+
     // An organization whose default Space is being deleted is already gone from the list.
     await system.space.update({ where: { id: work.id }, data: { deletingAt: new Date() } });
+    expect(
+      (await client(ada).spaces.list({ inbox: true })).spaces.map((space) => space.id),
+    ).toEqual([ada.spaceId]);
     expect((await client(ada).organizations.list()).organizations.map((org) => org.id)).toEqual([
       ada.spaceId,
     ]);
@@ -370,14 +388,26 @@ describePostgres("organizations (PostgreSQL)", () => {
       );
 
     expect(await listed()).toEqual(["Team"]);
+    const teamInbox = async () =>
+      (await client(asUser(ada, team.id)).spaces.list({ inbox: true })).spaces;
+    expect((await teamInbox()).map((space) => space.id)).toEqual([team.id]);
     await expect(
       requireMembership(system, { id: ada.userId, email: ada.email }),
     ).resolves.toMatchObject({ spaceId: team.id });
 
     await system.bot.create({
-      data: { spaceId: ada.spaceId, userId: ada.userId, name: "Helper", color: "blue" },
+      data: {
+        spaceId: ada.spaceId,
+        userId: ada.userId,
+        name: "Helper",
+        color: "blue",
+        thread: { create: { spaceId: ada.spaceId, userId: ada.userId } },
+      },
     });
     expect(await listed()).toEqual(["Personal", "Team"]);
+    expect((await teamInbox()).find((space) => space.id === ada.spaceId)?.bots).toMatchObject([
+      { name: "Helper" },
+    ]);
   });
 
   it("lets only the owner rename or delete an organization, and never their last one", async () => {

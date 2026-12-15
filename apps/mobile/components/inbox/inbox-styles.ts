@@ -233,6 +233,7 @@ export function createInboxStyles() {
       lineHeight: 21,
       writingDirection: "auto",
     },
+    origin: { flexShrink: 1 },
     time: {
       color: native.tertiaryLabel,
       ...typeScale.caption,
