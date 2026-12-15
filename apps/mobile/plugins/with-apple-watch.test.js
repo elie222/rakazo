@@ -136,6 +136,13 @@ it("embeds the complications in the watch app with their sources and shared App 
     expect(
       regenerated.hash.project.objects.PBXSourcesBuildPhase[complicationSources.value].files,
     ).toHaveLength(2);
+    // Without its images the complication that opens the app has no icon.
+    const resources = complicationsTarget.buildPhases.find(
+      ({ comment }) => comment === "Resources",
+    );
+    expect(
+      regenerated.hash.project.objects.PBXResourcesBuildPhase[resources.value].files,
+    ).toHaveLength(1);
     const watchSigning = config.expo.extra.eas.build.experimental.ios.appExtensions.find(
       ({ targetName }) => targetName === "RakazoWatch",
     );

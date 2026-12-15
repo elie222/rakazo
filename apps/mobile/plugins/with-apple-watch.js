@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { createRequire } = require("node:module");
 const path = require("node:path");
 const { IOSConfig, withAppDelegate, withXcodeProject } = require("expo/config-plugins");
 const { addPbxGroupWithOwnFiles } = require("./pbx-group");
@@ -7,6 +8,10 @@ const TARGET = "RakazoWatch";
 const COMPLICATIONS = "RakazoWatchComplications";
 const WATCH = path.join(__dirname, "..", "ios-watch");
 const COMPLICATION_SOURCES = path.join(__dirname, "..", "ios-watch-complications");
+const ASSETS = path.join(__dirname, "..", "assets");
+const COMPLICATION_ASSETS = "ComplicationAssets.xcassets";
+/** The app's icon for the complication without a bot, and its one-color mark for tinted faces. */
+const COMPLICATION_IMAGES = { RakazoIcon: "icon.png", RakazoMark: "monochrome-icon.png" };
 const RELAY = path.join(__dirname, "..", "native", "watch");
 const SHARED = "WatchExchange.swift";
 /** Read by both the watch app and its complications. */
@@ -43,12 +48,31 @@ function withAppleWatch(config) {
     return config;
   });
 
-  return withXcodeProject(config, (config) => {
+  return withXcodeProject(config, async (config) => {
     const { platformProjectRoot: root, projectRoot } = config.modRequest;
     const name = IOSConfig.XcodeUtils.getProjectName(projectRoot);
     addWatchTarget(config.modResults, root, name, config);
+    await writeComplicationImages(path.join(root, COMPLICATIONS), projectRoot);
     return config;
   });
+}
+
+/** Sized for a watch face: WidgetKit refuses a complication with the full icon. */
+async function writeComplicationImages(directory, projectRoot) {
+  // Expo's own icon pipeline, so prebuild needs no image library of its own.
+  const { generateImageAsync } = createRequire(require.resolve("expo/package.json"))(
+    "@expo/image-utils",
+  );
+  for (const [name, icon] of Object.entries(COMPLICATION_IMAGES)) {
+    const { source } = await generateImageAsync(
+      { projectRoot, cacheType: "rakazo-watch-icons" },
+      { src: path.join(ASSETS, icon), width: 120, height: 120, resizeMode: "cover" },
+    );
+    fs.writeFileSync(
+      path.join(directory, COMPLICATION_ASSETS, `${name}.imageset`, "image.png"),
+      source,
+    );
+  }
 }
 
 function addWatchTarget(project, root, name, config) {
@@ -57,7 +81,7 @@ function addWatchTarget(project, root, name, config) {
   fs.cpSync(WATCH, directory, { recursive: true });
   fs.copyFileSync(path.join(LIVE_AUDIO, PLAYER), path.join(directory, PLAYER));
   fs.copyFileSync(
-    path.join(__dirname, "..", "assets", "icon.png"),
+    path.join(ASSETS, "icon.png"),
     path.join(directory, "WatchAssets.xcassets", "AppIcon.appiconset", "app-icon.png"),
   );
   for (const file of [SHARED, "WatchRelay.swift", "WatchThread.swift"]) {
@@ -139,11 +163,16 @@ function addComplicationTarget(project, root, watchUuid, watchBundleIdentifier, 
     );
     uuid = target.uuid;
     embedInWatchApp(project, target, watchUuid);
-    const group = addPbxGroupWithOwnFiles(project, ["Info.plist"], COMPLICATIONS, COMPLICATIONS);
+    const group = addPbxGroupWithOwnFiles(
+      project,
+      ["Info.plist", COMPLICATION_ASSETS],
+      COMPLICATIONS,
+      COMPLICATIONS,
+    );
     project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup);
     project.addBuildPhase([], "PBXSourcesBuildPhase", "Sources", uuid);
     project.addBuildPhase([], "PBXFrameworksBuildPhase", "Frameworks", uuid);
-    project.addBuildPhase([], "PBXResourcesBuildPhase", "Resources", uuid);
+    project.addBuildPhase([COMPLICATION_ASSETS], "PBXResourcesBuildPhase", "Resources", uuid);
   }
   for (const filepath of ["RakazoComplications.swift", SHELF]) {
     IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
