@@ -459,7 +459,6 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       prompts.delete("none");
       prompts.add("select_account");
       params.set("prompt", [...prompts].join(" "));
-      params.delete("login_hint");
     }
     requestOfflineAccess(authorizationUrl, this.material.oauth?.discoveryState);
     // Configured parameters are added after validation; keep the final URL within bounds too.

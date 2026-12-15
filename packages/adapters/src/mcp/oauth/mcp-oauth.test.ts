@@ -3557,6 +3557,32 @@ describe("MCP OAuth", () => {
       expect(url.searchParams.get("client_id")).toBe("registered-client");
     });
 
+    it("keeps the account's login hint and prompt when Google rejects a stored grant", async () => {
+      nonRegisteringAuthServer(() => undefined, { issuer: "https://accounts.google.com" });
+      const { broker } = brokerWithMaterial(
+        {
+          oauthClient: {
+            ...oauthClient,
+            authorization_server: "https://accounts.google.com/",
+            authorization_params: "login_hint=work%40example.test&prompt=consent",
+          },
+          oauth: { tokens: { access_token: "rejected", token_type: "Bearer" } },
+        },
+        { accountOfId: "parent" },
+      );
+      const started = await broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+      const url = new URL(
+        started.status === "authorization_required" ? started.authorizationUrl : "",
+      );
+      expect(url.searchParams.get("login_hint")).toBe("work@example.test");
+      expect(url.searchParams.get("prompt")).toBe("consent");
+    });
+
     it.each([
       [
         "adds another account",

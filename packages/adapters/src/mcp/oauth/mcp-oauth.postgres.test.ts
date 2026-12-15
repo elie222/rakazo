@@ -194,7 +194,7 @@ describePostgres("MCP OAuth refresh (PostgreSQL contract)", () => {
     };
     const { server, context } = await seed({
       ...expiredMaterial(),
-      oauthClient,
+      oauthClient: { ...oauthClient, authorization_params: "login_hint=original%40example.test" },
       headers: { "X-Private": "fixture" },
     });
     const prisma = withSecretPersistence(db.prisma, secrets);

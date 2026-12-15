@@ -210,6 +210,14 @@ export class McpOAuthBroker {
       delete material.oauth;
       material.oauthGeneration = (material.oauthGeneration ?? 0) + 1;
     }
+    // An account hint belongs to the original user, not the shared registration.
+    if (oauthClient.authorization_params) {
+      const params = new URLSearchParams(oauthClient.authorization_params);
+      if (params.has("login_hint")) {
+        params.delete("login_hint");
+        oauthClient.authorization_params = params.toString() || undefined;
+      }
+    }
     material.oauthClient = oauthClient;
     const stored = await this.putMaterial(material, context);
     const revision = await persistPreparedSecret(this.prisma, this.secrets, stored, () =>
@@ -301,7 +309,7 @@ export class McpOAuthBroker {
       defaultClients,
       redirectUri: input.redirectUri,
       state: sessionId,
-      additionalAccount: Boolean(server.accountOfId),
+      additionalAccount: Boolean(server.accountOfId && !loaded.material.oauth?.tokens),
       onAuthorization: (url) => {
         authorizationUrl = url;
       },
