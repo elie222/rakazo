@@ -135,13 +135,11 @@ export function withLocalMasterKeys(external: KeyProvider, local: LocalKeyProvid
 }
 
 /** Defers reading master keys until content is first encrypted or decrypted. */
-export function lazyKeyProvider(create: () => KeyProvider): KeyProvider {
+export function lazyKeyProvider(create: () => KeyProvider, wrapTimeoutMs?: number): KeyProvider {
   let provider: KeyProvider | undefined;
   const get = () => (provider ??= create());
   return {
-    get wrapTimeoutMs() {
-      return get().wrapTimeoutMs;
-    },
+    wrapTimeoutMs,
     describe: () => get().describe(),
     activeKeyId: () => get().activeKeyId(),
     wrap: (dataKey, context) => get().wrap(dataKey, context),

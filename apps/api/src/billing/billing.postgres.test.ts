@@ -186,6 +186,51 @@ describePostgres("billing service (PostgreSQL)", () => {
     expect(account?.seats).toBe(2);
   });
 
+  it("refreshes a matching seat snapshot overwritten during a provider update", async () => {
+    const account = (await billingAccountForOrganization(prisma, organizationId))!;
+    const update = emulator.updateSeats.bind(emulator);
+    const write = vi.spyOn(emulator, "updateSeats").mockImplementationOnce(async (...args) => {
+      await prisma.billingAccount.update({ where: { organizationId }, data: { seats: 1 } });
+      await update(...args);
+    });
+    try {
+      await billing.syncSeats(organizationId);
+      expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(
+        account.seats,
+      );
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("queues account deletion recounts in team order regardless of join order", async () => {
+    const userId = `leaving-${suffix}`;
+    const teams = ["b", "a"].map((prefix) => `${prefix}-${suffix}`);
+    const keys = teams.map((id) => `billing.sync-seats:${id}`);
+    const createdAt = new Date();
+    try {
+      await prisma.user.create({
+        data: { id: userId, name: "Member", email: `${userId}@rakazo.test`, emailVerified: true },
+      });
+      for (const id of teams) {
+        await prisma.organization.create({ data: { id, name: "Team", slug: id, createdAt } });
+        await prisma.member.create({
+          data: { id: `m-${id}`, organizationId: id, userId, role: "member", createdAt },
+        });
+        await createBillingAccount(prisma, { organizationId: id, customerId: `cus-${id}` });
+      }
+      await prisma.user.delete({ where: { id: userId } });
+      const jobs = await prisma.$queryRaw<{ key: string }[]>`
+        SELECT key FROM graphile_worker.jobs WHERE key IN (${keys[0]}, ${keys[1]}) ORDER BY id
+      `;
+      expect(jobs.map((job) => job.key)).toEqual([keys[1], keys[0]]);
+    } finally {
+      await prisma.organization.deleteMany({ where: { id: { in: teams } } });
+      await prisma.user.deleteMany({ where: { id: userId } });
+      await prisma.$executeRaw`DELETE FROM graphile_worker._private_jobs WHERE key IN (${keys[0]}, ${keys[1]})`;
+    }
+  });
+
   async function seatBackup() {
     const [job] = await prisma.$queryRaw<{ due: boolean; timely: boolean }[]>`
       SELECT run_at <= now() AS due, run_at <= now() OR run_at BETWEEN now() + interval '60 seconds' AND now() + interval '90 seconds' AS timely

@@ -12,8 +12,8 @@ function seatPlan(account: BillingAccount | null): account is BillingAccount {
   return Boolean(
     status &&
       holdsBillingSubscription(status) &&
-      !account?.creditAmountCents &&
-      !account?.byokPriceCents,
+      account?.creditAmountCents == null &&
+      account?.byokPriceCents == null,
   );
 }
 
@@ -47,7 +47,8 @@ export function createSeatReconciliation(
         await assertCurrent();
         await provider.updateSeats(current.customerId, seats, assertCurrent);
         await assertCurrent();
-        if (current.seats !== seats) await pull(current.customerId);
+        // A refresh can have saved the old provider count while the update was in flight.
+        await pull(current.customerId);
 
         // A waiting writer can time out while this lease keeps renewing. Pick up
         // membership changes that committed during the provider calls before releasing it.
