@@ -62,6 +62,7 @@ import { accountSwitching } from "./account-switching.js";
 import { API_KEY_RATE_LIMIT, apiKeyMethods, apiKeys, syncApiKeyRateLimit } from "./api-keys.js";
 import { createAppleClientSecretCache } from "./apple-client-secret.js";
 import { breachedPasswordCheck } from "./breached-password.js";
+import type { DirectoryEnrollment } from "./directory.js";
 import { DEACTIVATED_AT_FIELD, directoryAdmission } from "./directory.js";
 import type { EmailLocaleOf } from "./email.js";
 import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } from "./email.js";
@@ -157,11 +158,7 @@ export interface AuthEnv {
   afterSignIn?: (userId: string, headers?: Headers) => Promise<void>;
   /** The operator provisions accounts from a directory over SCIM (see `createDirectory`). */
   directoryProvisioning?: boolean;
-  enrollMember?: (input: {
-    userId: string;
-    email: string;
-    source: "oidc" | "scim";
-  }) => Promise<void>;
+  enrollMember?: DirectoryEnrollment;
   /** Requests one API key may make per minute; defaults to `API_KEY_RATE_LIMIT.maxRequests`. */
   apiKeyRequestsPerMinute?: number;
 }
@@ -872,7 +869,6 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                   message: "Registration is closed",
                 });
               }
-              await bootstrapUserSpace(prisma, user);
               if (env.enrollMember && user.emailVerified) {
                 const source =
                   oidcSignIn && env.oidc
@@ -880,8 +876,10 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                     : (await provisioned(user.id))
                       ? "scim"
                       : undefined;
-                if (source) await env.enrollMember({ userId: user.id, email: user.email, source });
+                const { id: userId, email } = user;
+                if (source && (await env.enrollMember({ userId, email, source }))) return;
               }
+              await bootstrapUserSpace(prisma, user);
             }
           },
           after: async (session, ctx) => {

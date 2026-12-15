@@ -5,7 +5,13 @@ import { join } from "node:path";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { FakeSandboxProvider } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, bootstrapUserSpace, createRepos, reserveBotEmailSend } from "@rakazo/db";
+import {
+  asSystem,
+  bootstrapUserSpace,
+  createRepos,
+  enrollOrganizationMember,
+  reserveBotEmailSend,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AppHandles } from "../app.js";
 import { createApp } from "../app.js";
@@ -73,6 +79,8 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
         allowedDomains: ["example.test"],
       },
     });
+    const ownership = { userId: owner.id, organizationId: enrollmentOrganizationId, role: "owner" };
+    await system.member.create({ data: { id: randomUUID(), ...ownership, createdAt: new Date() } });
     await system.space.create({
       data: {
         id: enrollmentOrganizationId,
@@ -90,6 +98,15 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
         enrollOrganizationMembers: true,
         createdByUserId: owner.id,
       },
+    });
+    await system.spaceMember.createMany({
+      data: [enrollmentOrganizationId, sharedSpaceId].map((spaceId) => ({
+        id: randomUUID(),
+        spaceId,
+        ...ownership,
+        createdAt: new Date(),
+      })),
+      skipDuplicates: true,
     });
   });
   afterAll(async () => {
@@ -241,6 +258,59 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     }
   });
 
+  it("can retry the first sign-in after enrollment rolls back", async () => {
+    const email = "retry-enrollment@example.test";
+    const userId = randomUUID();
+    await system.user.create({ data: { id: userId, name: "Retry", email, emailVerified: true } });
+    const input = {
+      userId,
+      email,
+      organizationId: enrollmentOrganizationId,
+      source: "oidc" as const,
+    };
+    const failure = new Error("audit unavailable");
+    await expect(
+      enrollOrganizationMember(system, {
+        ...input,
+        recordAudit: async () => {
+          throw failure;
+        },
+      }),
+    ).rejects.toThrow(failure);
+    expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
+    await expect(
+      enrollOrganizationMember(system, { ...input, recordAudit: async () => {} }),
+    ).resolves.toMatchObject({ enrolledSpaceIds: [sharedSpaceId] });
+    expect(await system.spaceMember.count({ where: { userId } })).toBe(3);
+  });
+
+  it("leaves a live invitation for the directory user to accept with its assigned role", async () => {
+    const email = "invited@example.test";
+    const owner = await accountOf("team-owner@example.test");
+    const invitation = await system.invitation.create({
+      data: {
+        id: randomUUID(),
+        organizationId: enrollmentOrganizationId,
+        inviterId: owner.id,
+        email,
+        role: "admin",
+        status: "pending",
+        expiresAt: new Date(Date.now() + 86400000),
+      },
+    });
+    expect((await scim("POST", "/Users", userResource(email, "invited"))).status).toBe(201);
+    expect((await signInWithCode(email)).status).toBe(200);
+    const user = await accountOf(email);
+    expect(
+      await system.member.count({
+        where: { organizationId: enrollmentOrganizationId, userId: user.id },
+      }),
+    ).toBe(0);
+    expect(
+      await system.invitation.findUniqueOrThrow({ where: { id: invitation.id } }),
+    ).toMatchObject({ status: "pending", role: "admin" });
+  });
+
   it("does not undo a removal on later sign-ins", async () => {
     const address = "removed@example.test";
     expect((await scim("POST", "/Users", userResource(address, "removed"))).status).toBe(201);
@@ -300,7 +370,7 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       user: { id: ada.id },
     });
     const membership = await system.spaceMember.findFirstOrThrow({
-      where: { userId: ada.id, spaceId: { not: sharedSpaceId } },
+      where: { userId: ada.id, organizationId: { not: enrollmentOrganizationId } },
     });
     const bot = await createRepos(system).createBot(
       { userId: ada.id, spaceId: membership.spaceId, email: address, isDeploymentOwner: false },

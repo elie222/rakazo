@@ -32,37 +32,28 @@ export async function setSpaceEnrollment(
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const space = await tx.space.findUnique({
+        const target = await tx.space.findUnique({
           where: { id: spaceId },
-          select: {
-            organizationId: true,
-            name: true,
-            isDefault: true,
-            deletingAt: true,
-            pausedAt: true,
-            enrollOrganizationMembers: true,
-          },
+          select: { organizationId: true },
         });
-        if (!space || space.deletingAt || space.pausedAt) throw new SpaceNotFoundError();
-        const { organizationId } = space;
+        if (!target) throw new SpaceNotFoundError();
+        const { organizationId } = target;
         await lockOrganizationMembers(tx, organizationId);
         await lockSpaceDeletion(tx, spaceId);
         await requireSpaceOwner(tx, input);
-        // The serializable snapshot may predate a wait for the advisory locks. A role change
-        // during that wait must force a retry, especially a removal that made someone a guest.
-        const full = await tx.$queryRaw<
-          Array<{ userId: string; role: string; spaces: number; enrolled: boolean }>
+        const [space] = await tx.$queryRaw<
+          Array<{ name: string; isDefault: boolean; enrollOrganizationMembers: boolean }>
         >`
-          SELECT m."userId", m.role, roster.spaces, roster.enrolled
-          FROM "member" m
-          CROSS JOIN LATERAL (
-            SELECT count(*)::int AS spaces, coalesce(bool_or("spaceId" = ${spaceId}), false) AS enrolled
-            FROM space_members
-            WHERE "organizationId" = m."organizationId" AND "userId" = m."userId"
-          ) roster
-          WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
-            AND (${enabled} OR m."userId" = ${userId})
-          ORDER BY m."userId" FOR UPDATE OF m
+          SELECT name, "isDefault", "enrollOrganizationMembers" FROM spaces
+          WHERE id = ${spaceId} AND "organizationId" = ${organizationId}
+            AND "deletingAt" IS NULL AND "pausedAt" IS NULL FOR UPDATE
+        `;
+        if (!space) throw new SpaceNotFoundError();
+        const full = await tx.$queryRaw<Array<{ userId: string; role: string }>>`
+          SELECT "userId", role FROM "member"
+          WHERE "organizationId" = ${organizationId} AND role <> ${GUEST_ROLE}
+            AND (${enabled} OR "userId" = ${userId})
+          ORDER BY "userId" FOR UPDATE
         `;
         const actor = full.find((member) => member.userId === userId);
         if (!actor || organizationRole(actor.role) === "member")
@@ -76,8 +67,21 @@ export async function setSpaceEnrollment(
           data: { enrollOrganizationMembers: enabled },
         });
         if (!enabled) return [];
-        const missing = full.filter((member) => !member.enrolled);
-        if (missing.some((member) => member.spaces >= MAX_SPACES_PER_MEMBER))
+        // A separate read-committed statement sees manual additions that committed while
+        // the member locks above were waiting. Those locks protect the count through insertion.
+        const counts = await tx.$queryRaw<
+          Array<{ userId: string; spaces: number; enrolled: boolean }>
+        >`
+          SELECT "userId", count(*)::int AS spaces, bool_or("spaceId" = ${spaceId}) AS enrolled
+          FROM space_members WHERE "organizationId" = ${organizationId} GROUP BY "userId"
+        `;
+        const byUser = new Map(counts.map((row) => [row.userId, row]));
+        const missing = full.filter((member) => !byUser.get(member.userId)?.enrolled);
+        if (
+          missing.some(
+            (member) => (byUser.get(member.userId)?.spaces ?? 0) >= MAX_SPACES_PER_MEMBER,
+          )
+        )
           throw new SpaceLimitError();
         await tx.spaceMember.createMany({
           skipDuplicates: true,
@@ -92,7 +96,7 @@ export async function setSpaceEnrollment(
         });
         return missing.map((member) => member.userId);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 }

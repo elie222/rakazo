@@ -3,6 +3,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceMember } from "@rakazo/contracts";
 import { accountDisplay, spaceInvitee } from "@rakazo/core";
+import { spaceSharingConfirmation } from "@rakazo/i18n/space-sharing";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { ActivityIndicator, Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
@@ -124,21 +125,14 @@ export default function SpaceMembersScreen() {
   function confirmSharing(enabled: boolean) {
     if (!members) return;
     const { spaceName, organizationName } = members;
-    Alert.alert(
-      enabled
-        ? t`Share ${spaceName} with ${organizationName}?`
-        : t`Stop adding new members to ${spaceName}?`,
-      enabled
-        ? t`All current and future organization members except guests will get access to all shared content in this Space, including existing chats and the team computer. Use a dedicated Space. Private chats stay private.`
-        : t`Everyone already in this Space keeps access. Remove people individually to revoke access.`,
-      [
-        { text: t`Cancel`, style: "cancel" },
-        {
-          text: enabled ? t`Share Space` : t`Stop adding`,
-          onPress: () => sharing.run({ enabled, spaceName }),
-        },
-      ],
-    );
+    const confirmation = spaceSharingConfirmation(enabled, spaceName, organizationName ?? "");
+    Alert.alert(confirmation.title, confirmation.description, [
+      { text: t`Cancel`, style: "cancel" },
+      {
+        text: confirmation.confirmLabel,
+        onPress: () => sharing.run({ enabled, spaceName }),
+      },
+    ]);
   }
 
   function confirmRemove(member: SpaceMember, label: string) {

@@ -738,6 +738,7 @@ export async function addOrganizationMember(
       organizationId,
       isDefault: false,
       deletingAt: null,
+      pausedAt: null,
       enrollOrganizationMembers: true,
       memberships: { none: { userId: input.userId } },
     },

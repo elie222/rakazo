@@ -87,6 +87,7 @@ export function organizationEnrollment(
             billing?.syncSeats(enrollmentOrganizationId),
           );
         }
+        return Boolean(joined);
       }
     : undefined;
 }

@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { SpaceMember } from "@rakazo/contracts";
 import { accountDisplay, spaceInvitee } from "@rakazo/core";
+import { spaceSharingConfirmation } from "@rakazo/i18n/space-sharing";
 import {
   Badge,
   Button,
@@ -347,18 +348,8 @@ export function SpaceMembersSettings({
       ) : null}
       {enrollment ? (
         <ConfirmDialog
-          title={
-            enrollment.enabled
-              ? t`Share ${enrollment.spaceName} with ${organizationName}?`
-              : t`Stop adding new members to ${enrollment.spaceName}?`
-          }
-          description={
-            enrollment.enabled
-              ? t`All current and future organization members except guests will get access to all shared content in this Space, including existing chats and the team computer. Use a dedicated Space. Private chats stay private.`
-              : t`Everyone already in this Space keeps access. Remove people individually to revoke access.`
-          }
+          {...spaceSharingConfirmation(enrollment.enabled, enrollment.spaceName, organizationName)}
           variant="default"
-          confirmLabel={enrollment.enabled ? t`Share Space` : t`Stop adding`}
           onCancel={() => setEnrollment(null)}
           onConfirm={() => sharing.run(enrollment)}
           busy={sharing.pending}

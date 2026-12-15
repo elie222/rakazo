@@ -1070,6 +1070,10 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       (await call(actor, "spaces/members/remove", { spaceId, userId: member.id })).status,
     ).toBe(200);
     expect((await call(actor, path, input)).status).toBe(200);
+    await system.space.update({ where: { id: spaceId }, data: { pausedAt: new Date() } });
+    await join(owner, await person("while-paused"));
+    expect(await roster()).toHaveLength(1);
+    await system.space.update({ where: { id: spaceId }, data: { pausedAt: null } });
     await join(owner, guest);
     const next = await person("next");
     const personal = await join(owner, next);

@@ -37,6 +37,7 @@
     "./restock-notify": "./src/restock-notify.ts",
     "./search": "./src/search.ts",
     "./thinking-level": "./src/thinking-level.ts",
+    "./space-sharing": "./src/space-sharing.ts",
     "./user-error": "./src/user-error.ts",
     "./vault": "./src/vault.ts",
     "./workspace-apps": "./src/workspace-apps.ts",
