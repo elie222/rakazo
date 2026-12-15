@@ -94,12 +94,16 @@ it.skipIf(!url)(
           spaceId,
           userId,
           status: "connected",
-          provider: "app",
+          provider: "G-Cal",
           connectorId: "connector",
           displayName: "Personal",
         },
       });
       await expectSignals();
+      const readInventory = () => getOrganizationIntegrations(system, { spaceId, userId: admin });
+      expect(await readInventory()).toMatchObject([
+        { kind: "app", name: "Google Calendar", connectedMembers: 1 },
+      ]);
       const member = { organizationId_userId: { organizationId, userId } };
       await system.member.update({ where: member, data: { role: "guest" } });
       await expectSignals();
@@ -184,7 +188,6 @@ it.skipIf(!url)(
         }),
       );
       await expectSignals();
-      const readInventory = () => getOrganizationIntegrations(system, { spaceId, userId: admin });
       expect(await readInventory()).toMatchObject([{ kind: "mcp", connectedMembers: 1 }]);
       for (const deletingAt of [new Date(), null]) {
         await system.space.update({ where: { id: other }, data: { deletingAt } });

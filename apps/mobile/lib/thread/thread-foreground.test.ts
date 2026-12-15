@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type * as CoreModule from "@rakazo/core";
-import { reduceThreadSnapshot } from "@rakazo/core";
+import { reduceThreadSnapshot, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -89,51 +89,62 @@ describe("thread foreground subscription", () => {
     act(() => root.unmount());
   });
 
-  it("resumes from the saved snapshot cursor when the opening fetch fails (#8448)", async () => {
-    vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
-      await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
-    });
-    // The opening threads/get failed; the saved transcript is already committed at event cursor 50.
-    const snapRef = ref<MobileSnapshot | null>({
-      botId: "bot-1",
-      threadId: "thread-1",
-      cursor: 50,
-      messages: [],
-      run: null,
-    } as unknown as MobileSnapshot);
-    const refresh = vi.fn(async () => undefined);
-    const options = {
-      botId: "bot-1",
-      foreground: true,
-      focused: true,
-      readOnly: false,
-      sessionEpoch: 1,
-      userId: "user-1",
-      historyEpoch: ref(0),
-      expandedHistoryThread: ref(null),
-      pinnedAroundRef: ref(null),
-      jumpScrollTarget: ref(null),
-      jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
-      snapRef,
-      terminalRunIds: ref(new Set<string>()),
-      readVisibleTarget: ref(null),
-      showSavedThread: vi.fn(),
-      refresh,
-      commitSnap: vi.fn(),
-      setError: vi.fn(),
-      refreshMentionBots: vi.fn(async () => {}),
-      markReadIfVisible: vi.fn(),
-    };
-    const root = createRoot(document.createElement("div"));
-    function Probe() {
-      useThreadLiveSubscription(options);
-      return null;
-    }
-    await act(async () => root.render(createElement(Probe, null)));
-    await vi.waitFor(() => expect(subscribeThread).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(subscribeThread).mock.calls[0]![1]).toBe(50);
-    act(() => root.unmount());
-  });
+  it.each([true, false])(
+    "resumes from a snapshot after an opening refusal (saved copy %s)",
+    async (saved) => {
+      vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
+        await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
+      });
+      const paused = Object.assign(new Error("paused"), { status: 403, code: "SPACE_PAUSED" });
+      const snapshot = {
+        botId: "bot-1",
+        threadId: "thread-1",
+        cursor: 50,
+        messages: [],
+        run: null,
+      } as unknown as MobileSnapshot;
+      const snapRef = ref<MobileSnapshot | null>(saved ? snapshot : null);
+      const refresh = vi.fn(async () => snapshot).mockRejectedValueOnce(paused);
+      if (!saved) vi.mocked(subscribeThread).mockRejectedValueOnce(paused);
+      const options = {
+        botId: "bot-1",
+        foreground: true,
+        focused: true,
+        readOnly: false,
+        sessionEpoch: 1,
+        userId: "user-1",
+        historyEpoch: ref(0),
+        expandedHistoryThread: ref(null),
+        pinnedAroundRef: ref(null),
+        jumpScrollTarget: ref(null),
+        jumpAnchor: ref({ release: vi.fn() } as unknown as ThreadJumpAnchor),
+        snapRef,
+        terminalRunIds: ref(new Set<string>()),
+        readVisibleTarget: ref(null),
+        showSavedThread: vi.fn(),
+        refresh,
+        commitSnap: vi.fn(),
+        setError: vi.fn(),
+        refreshMentionBots: vi.fn(async () => {}),
+        markReadIfVisible: vi.fn(),
+      };
+      const root = createRoot(document.createElement("div"));
+      function Probe() {
+        useThreadLiveSubscription(options);
+        return null;
+      }
+      await act(async () => root.render(createElement(Probe, null)));
+      await vi.waitFor(() => expect(subscribeThread).toHaveBeenCalledTimes(1));
+      if (!saved) {
+        expect(refresh).toHaveBeenCalledTimes(1);
+        await act(async () => signalSpaceAvailabilityChange());
+        expect(refresh).toHaveBeenCalledTimes(2);
+        expect(subscribeThread).toHaveBeenCalledTimes(2);
+      }
+      expect(vi.mocked(subscribeThread).mock.calls.at(-1)![1]).toBe(50);
+      act(() => root.unmount());
+    },
+  );
 
   it("falls back to -1 for an old saved snapshot that has no cursor (#8448)", async () => {
     vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {

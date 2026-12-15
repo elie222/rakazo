@@ -126,7 +126,7 @@ describe("locked-device declines", () => {
         events: { notify: vi.fn(async () => {}) },
         notifications: { incomingCall },
       } as unknown as RouterDeps),
-      { context: { actor } },
+      { context: { actor, spacePaused: true } },
     );
     return { client, tx, incomingCall };
   }

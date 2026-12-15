@@ -14,6 +14,7 @@ import {
   MAX_RPC_RESPONSE_BYTES,
   newClientId,
   readBoundedJsonResponse,
+  requestDeadline,
 } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import {
@@ -221,14 +222,20 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
     const refusal = (code?: string) =>
       httpError(`rpc ${procedure} failed (${res.status})`, res, code);
     if (res.status === 403 && res.body) {
-      const body = await readBoundedJsonResponse<{ json?: { code?: unknown } }>(
-        res,
-        MAX_RPC_RESPONSE_BYTES,
-        signal,
-      ).catch(() => {
-        throw refusal();
-      });
-      if (body?.json?.code === "SPACE_PAUSED") throw refusal(body.json.code);
+      const deadline = requestDeadline(IDLE_TIMEOUT_MS, "Subscription response timed out", signal);
+      try {
+        const body = await readBoundedJsonResponse<{ json?: { code?: unknown } }>(
+          res,
+          MAX_RPC_RESPONSE_BYTES,
+          deadline.signal,
+        ).catch((error: unknown) => {
+          if (deadline.signal.aborted) throw error;
+          throw refusal();
+        });
+        if (body?.json?.code === "SPACE_PAUSED") throw refusal(body.json.code);
+      } finally {
+        deadline.dispose();
+      }
     } else cancelResponseBody(res);
     throw refusal();
   }

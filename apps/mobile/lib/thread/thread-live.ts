@@ -234,7 +234,7 @@ export function useThreadLiveSubscription({
       if (abort.signal.aborted || readOnly) return;
       let cursor = liveCursor.current ?? next?.cursor ?? snapRef.current?.cursor ?? -1;
       if (!resuming) liveProjectionFloor.current = next?.cursor ?? -1;
-      const projectionFloor = liveProjectionFloor.current;
+      let projectionFloor = liveProjectionFloor.current;
       if (!resuming) {
         const boundary = feedbackBoundary.current;
         if (boundary) {
@@ -350,28 +350,41 @@ export function useThreadLiveSubscription({
         const paused = waitForSpaceChange(failure, seen, abort.signal);
         if (paused) {
           await paused;
-          continue;
-        }
-        if (abort.signal.aborted || !isRetryableError(failure)) break;
-        // Ended without the server's answer: most likely closed under it, as a deploy closes
-        // every client's stream at once.
-        if (errorStatus(failure) === undefined) {
-          await abortableDelay(reconnectDelayMs(failure), abort.signal);
-          if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
-        }
-        let refreshFailure: unknown;
-        if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
-          refreshFailure = await refresh().then(
-            () => undefined,
-            (error: unknown) => error,
-          );
-          const refreshPaused = waitForSpaceChange(refreshFailure, seen, abort.signal);
-          if (refreshPaused) {
-            await refreshPaused;
-            continue;
+        } else {
+          if (abort.signal.aborted || !isRetryableError(failure)) break;
+          // A deploy can close every client's stream at once.
+          if (errorStatus(failure) === undefined) {
+            await abortableDelay(reconnectDelayMs(failure), abort.signal);
           }
-          if (!isRetryableError(refreshFailure)) break;
         }
+        if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
+        let refreshFailure: unknown;
+        // The opening snapshot may also have been refused. A live stream alone
+        // cannot restore a missing transcript when no new events arrive.
+        while (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+          const beforeRefresh = spaceAvailabilityGeneration();
+          try {
+            const snapshot = await refresh();
+            if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
+            if (cursor < 0 && snapshot?.cursor != null) {
+              cursor = snapshot.cursor;
+              liveCursor.current = cursor;
+              projectionFloor = cursor;
+              liveProjectionFloor.current = cursor;
+            }
+            break;
+          } catch (error) {
+            const resume = waitForSpaceChange(error, beforeRefresh, abort.signal);
+            if (!resume) {
+              refreshFailure = error;
+              break;
+            }
+            await resume;
+            if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) return;
+          }
+        }
+        if (!isRetryableError(refreshFailure)) break;
+        if (paused && !refreshFailure) continue;
         // Wait as long as either request was asked to (a 429's Retry-After).
         const delay = Math.max(
           retryDelayMs(failure, retryMs),

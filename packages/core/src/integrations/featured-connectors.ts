@@ -37,8 +37,10 @@ export type FeaturedConnectorTile = {
 /** Keep catalog screens responsive even when a provider exposes thousands of apps. */
 export const CONNECTION_CATALOG_PAGE_SIZE = 60;
 
+export const CONNECTOR_KEY_SEPARATORS = /[^a-z0-9]+/g;
+
 export function normalizeConnectorKey(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  return value.toLowerCase().replace(CONNECTOR_KEY_SEPARATORS, "");
 }
 
 export const FEATURED_CONNECTOR_KEYS = new Map(

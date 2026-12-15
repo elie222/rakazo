@@ -1,4 +1,5 @@
 import {
+  CONNECTOR_KEY_SEPARATORS,
   FEATURED_CONNECTOR_KEYS,
   FEATURED_CONNECTOR_LABELS,
   MCP_SOURCE_PRESETS,
@@ -76,7 +77,7 @@ export async function getOrganizationIntegrations(
       WHERE "organizationId" = ${organizationId} AND enabled
     ), labeled AS (
       SELECT CASE WHEN provider IS NULL THEN 'mcp' ELSE 'app' END AS kind,
-        ${labels}::jsonb ->> regexp_replace(lower(provider), '[^a-z0-9]+', '', 'g') AS name, "userId"
+        ${labels}::jsonb ->> regexp_replace(lower(provider COLLATE "C"), ${CONNECTOR_KEY_SEPARATORS.source}, '', 'g') AS name, "userId"
       FROM items
     )
     SELECT kind, name, count(DISTINCT "userId")::int AS "connectedMembers",
