@@ -78,14 +78,11 @@ export function prefetchThread(
         if (!existing || existing.threadId !== snap.threadId || existing.cursor <= snap.cursor)
           return snap;
         // Progress can arrive before the request that carries the corresponding run record.
-        const { snapshot, computer } = reconcileRefreshedThread(
-          existing,
-          snap,
-          existing.computer ?? null,
-        );
-        return (snapshot.computer ?? null) === computer
-          ? snapshot
-          : { ...snapshot, computer: computer ?? undefined };
+        const { snapshot } = reconcileRefreshedThread(existing, snap, existing.computer ?? null);
+        // A late response can fill missing details, but cannot overwrite newer computer state.
+        return existing.computer && existing.computer !== snapshot.computer
+          ? { ...snapshot, computer: existing.computer }
+          : snapshot;
       });
       cachedAt.set(key, Date.now());
       // A chat opened during the fetch shares this result and writes it back to the cache.

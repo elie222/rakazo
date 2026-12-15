@@ -131,10 +131,21 @@ describe("preload-chats", () => {
 
     const prefetched = prefetchThread(queries, rpc, target);
     const joined = takeInflightThread(key);
-    const newer = { ...snap(target), cursor: 10 };
+    const run = { id: "r1", status: "running" };
+    const newer = {
+      ...snap(target),
+      cursor: 10,
+      run,
+      computer: { busyBotName: "Scout" },
+    } as ThreadSnapshot;
     queryClient.setQueryData(key, newer);
 
-    pending.resolve({ ...snap(target), cursor: 4 });
+    pending.resolve({
+      ...snap(target),
+      cursor: 4,
+      run,
+      computer: { busyBotName: null },
+    } as ThreadSnapshot);
     await expect(prefetched).resolves.toBe(newer);
     await expect(joined).resolves.toBe(newer);
 
