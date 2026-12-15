@@ -10,7 +10,6 @@ import {
   productTextLines,
 } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
-import type { DataTag, QueryKey } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useRef } from "react";
 import type { ScrollViewInstance } from "react-native";
@@ -35,7 +34,7 @@ import { isInlineImageBlock } from "../lib/messages/inline-image";
 import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
 import { NewestPageCards, PageCard } from "../lib/pages/page-card";
 import { useChatOnScreen } from "../lib/pages/page-card-detail";
-import { queryClient, rpcQuery } from "../lib/query/query";
+import { queryClient, rpcQuery, taggedQueryKey } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 /** View-only bot-to-bot exchange, opened from a Messaged / Message from chip in a bot's chat. */
@@ -63,11 +62,7 @@ export default function PeerChat() {
   const pageRead = (before?: number) =>
     rpcQuery("threads/messages", { botId, before, includePeerRuns: true });
   const historyRead = {
-    queryKey: [...pageRead().queryKey, "peer", peerBotId] as unknown as DataTag<
-      QueryKey,
-      PeerConversation | null,
-      Error
-    >,
+    queryKey: taggedQueryKey<PeerConversation | null>([...pageRead().queryKey, "peer", peerBotId]),
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const messages = await loadPeerHistory({
         signal,

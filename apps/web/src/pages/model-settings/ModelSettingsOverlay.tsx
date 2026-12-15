@@ -489,6 +489,7 @@ export function ModelSettingsOverlay({
               spaceId={me.spaceId}
               scope={scope}
               connectionIds={credentials.map((credential) => credential.id)}
+              mainModelKey={mainChoice ? modelRoleChoiceKey(mainChoice) : undefined}
             />
           )}
           {scope === "space" || firstConnection ? null : (

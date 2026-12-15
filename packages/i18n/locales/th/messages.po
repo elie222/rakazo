@@ -7983,7 +7983,7 @@ msgstr "เพื่อน, X, การค้นหา…"
 msgid "From"
 msgstr "จาก"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "จาก {0}"
@@ -16153,7 +16153,7 @@ msgstr "ชื่อเรื่อง"
 msgid "To"
 msgstr "ถึง"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "ถึง {0}"

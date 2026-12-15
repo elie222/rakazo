@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { ComputerBrowserSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import { organizationVaultRpc } from "../integrations/organization-vault.js";
 import { groupId } from "../rpc/inputs.js";
@@ -131,6 +132,23 @@ export const spacesRpc = {
   },
   /** Which account settings the bound Space overrides for the member. */
   spaceSettings: {
+    browser: oc.output(
+      z
+        .object({
+          current: ComputerBrowserSchema.nullable(),
+          choices: z.array(
+            z.object({
+              id: ComputerBrowserSchema,
+              name: z.string(),
+              experimental: z.boolean().optional(),
+            }),
+          ),
+        })
+        .nullable(),
+    ),
+    setBrowser: oc
+      .input(z.object({ browser: ComputerBrowserSchema.nullable() }))
+      .output(z.object({ ok: z.literal(true) })),
     overrides: oc.output(z.array(SpaceSettingSchema)),
     /** Customizing copies the account's settings into the Space; ending it drops the copy. */
     setOverride: oc

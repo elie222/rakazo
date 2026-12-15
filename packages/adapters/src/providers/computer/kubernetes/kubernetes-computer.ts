@@ -1,6 +1,7 @@
 import { DEFAULT_COMPUTER_SCREEN } from "@rakazo/core";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
 import {
+  linuxComputerBrowsers,
   optional,
   positiveInteger,
   stringMap,
@@ -8,6 +9,7 @@ import {
 
 export const kubernetesComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
     nativeShell: false,

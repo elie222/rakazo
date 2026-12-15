@@ -9,12 +9,14 @@ import {
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@rakazo/core";
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
-import { avatarLabel } from "@rakazo/i18n/avatar-label";
+import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useMobileTokens } from "../../lib/native/native";
+import { Chevron } from "../ui/row-accessories";
 import { AvatarArtwork, BotAvatar } from "./bot-avatar";
 
 /**
@@ -42,6 +44,9 @@ export function BotLookPicker({
   const tokens = useMobileTokens();
   const { photo, shapeIndex: shape, color, defaultLook } = botLookState(value);
   const labeled = !organicIdentities;
+  const [wardrobeOpen, setWardrobeOpen] = useState(!organicIdentities);
+  const wardrobe = wardrobeChoices(avatarSet, value, identity ?? "");
+  const wardrobeSummary = wardrobeSummaryLabel(avatarSet);
 
   return (
     <View style={{ gap: 20 }}>
@@ -123,24 +128,47 @@ export function BotLookPicker({
           })}
         </View>
       </View>
-      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
-        <View key={key}>
-          <Label>{avatarLabel(key)}</Label>
-          <View accessibilityRole="radiogroup" style={grid}>
-            {items.map((option) => (
-              <Choice
-                key={option.item}
-                label={avatarLabel(option.item, key)}
-                disabled={disabled || option.selected}
-                selected={option.selected}
-                onPress={() => onChange(option.value)}
-              >
-                <AvatarArtwork xml={option.art} size={36} />
-              </Choice>
-            ))}
-          </View>
+      {wardrobe.length > 0 ? (
+        <View style={{ gap: 16 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: wardrobeOpen }}
+            onPress={() => setWardrobeOpen((open) => !open)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              minHeight: 44,
+              paddingVertical: 10,
+            }}
+          >
+            <Text style={{ color: tokens.mutedForeground, ...typeScale.footnote }}>
+              {wardrobeSummary}
+            </Text>
+            <Chevron expanded={wardrobeOpen} size={12} />
+          </Pressable>
+          {wardrobeOpen
+            ? wardrobe.map(({ key, items }) => (
+                <View key={key}>
+                  {wardrobe.length > 1 ? <Label>{avatarLabel(key)}</Label> : null}
+                  <View accessibilityRole="radiogroup" style={grid}>
+                    {items.map((option) => (
+                      <Choice
+                        key={option.item}
+                        label={avatarLabel(option.item, key)}
+                        disabled={disabled || option.selected}
+                        selected={option.selected}
+                        onPress={() => onChange(option.value)}
+                      >
+                        <AvatarArtwork xml={option.art} size={36} />
+                      </Choice>
+                    ))}
+                  </View>
+                </View>
+              ))
+            : null}
         </View>
-      ))}
+      ) : null}
     </View>
   );
 }

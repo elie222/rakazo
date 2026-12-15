@@ -142,8 +142,6 @@ export const KO_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "해당 주소에 연결할 수 없습니다.",
   "A connection attempt is already running.": "이미 연결 시도가 진행 중입니다.",
   "Could not open that server. {detail}": "해당 서버를 열 수 없습니다. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "저장된 서버에 다시 연결할 수 없습니다. {detail}",
   "The server page did not become ready.": "서버 페이지가 준비되지 않았습니다.",
   "Page failed to load.": "페이지를 불러오지 못했습니다.",
   "Renderer stopped ({reason}).": "렌더러가 중지되었습니다({reason}).",
@@ -276,4 +274,8 @@ export const KO_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "선택하려면 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 Rakazo를 허용하세요.",
   "Turn on accessibility support to pick.": "선택하려면 접근성 지원을 켜세요.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud에 연결할 수 없습니다",
+  "Can’t reach {host}": "{host}에 연결할 수 없습니다",
+  "Reconnecting…": "다시 연결하는 중…",
+  "Switch server": "서버 변경",
 };
