@@ -24,6 +24,31 @@ const pickerOption = (option: MediaModelOption): RoleModelOption => ({
   credentialId: option.credentialId,
 });
 
+export function useMediaModels({
+  userId,
+  spaceId,
+  scope,
+  connectionIds,
+  mainModelKey,
+  enabled = true,
+}: {
+  userId?: string;
+  spaceId?: string;
+  scope: SettingsScope;
+  connectionIds: readonly string[];
+  mainModelKey?: string;
+  enabled?: boolean;
+}) {
+  const rpc = useSpaceRpc();
+  const queries = spaceQueries(userId ?? "", spaceId ?? "");
+  const input = { expectedUserId: userId, scope };
+  return useQuery({
+    queryKey: [...queries.models.media.queryKey({ input }), connectionIds, mainModelKey],
+    queryFn: () => rpc.models.media(input, { context: { spaceId: spaceId! } }),
+    enabled: Boolean(enabled && userId && spaceId),
+  });
+}
+
 /** The image and video models bots use, shown once one of the member's connections makes them. */
 export function MediaModelSettings({
   userId,
@@ -41,13 +66,8 @@ export function MediaModelSettings({
   mainModelKey?: string;
 }) {
   const { t } = useLingui();
-  const rpc = useSpaceRpc();
   const queries = spaceQueries(userId, spaceId);
-  const input = { expectedUserId: userId, scope };
-  const { data } = useQuery({
-    queryKey: [...queries.models.media.queryKey({ input }), connectionIds, mainModelKey],
-    queryFn: () => rpc.models.media(input, { context: { spaceId } }),
-  });
+  const { data } = useMediaModels({ userId, spaceId, scope, connectionIds, mainModelKey });
   const save = useSave({
     failed: t`Something went wrong. Try again.`,
     stale: [queries.models.media.key()],
