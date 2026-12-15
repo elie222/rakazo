@@ -7,7 +7,7 @@ import {
   normalizeAllowedDomain,
 } from "@rakazo/core";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
-import { lockWorkspaceSetup } from "../account/bootstrap-user.js";
+import { lockWorkspaceSetup, spaceCreationOptions } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -742,7 +742,10 @@ export async function acceptOrganizationInvitation(
         const spaceId = await addOrganizationMember(tx, organizationId, input, role);
         return { organizationId, spaceId };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      {
+        ...spaceCreationOptions(prisma),
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      },
     ),
   );
 }
