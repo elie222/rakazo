@@ -20,7 +20,6 @@ import {
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
-  WatchBindingSchema,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -77,6 +76,12 @@ import {
   routineWatchNote,
 } from "./routine-watch.prompt.js";
 import { resolveWatchArgs } from "./routine-watch-args.js";
+import {
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+  watchRouteKey,
+} from "./routine-watch-binding.js";
 import {
   httpFailureKind,
   RoutineWatchError,
@@ -561,23 +566,6 @@ async function run(
   return { stdout, stderr, code };
 }
 
-// A schedule edit can reset the reading without changing which tool is watched.
-export function watchBinding(
-  routine: Pick<RoutineWatchTarget, "id" | "watch" | "watchState">,
-): WatchBinding {
-  const state = storedRoutineWatchState(routine);
-  if (state?.installId || state?.routeKey) return WatchBindingSchema.parse(state);
-  return WatchBindingSchema.parse(routine.watch);
-}
-
-// Keep routing identity private. A catalog revision can change without moving the tool.
-function watchRouteKey(route: ConnectorTool["route"]) {
-  if (!route || route.connectorId === "installed") return undefined;
-  return sha256(
-    JSON.stringify([route.connectorId, route.resourceId, route.connectionId, route.toolName]),
-  );
-}
-
 // A personal server wins slug collisions. If policy hides it, a saved name must
 // never send the watch's arguments to the shared server that takes its place.
 async function blockedMcpWatch(prisma: PrismaClient, routine: RoutineWatchTarget, tool: string) {
@@ -605,6 +593,7 @@ async function readTool(
   watch: RoutineWatch,
   now: Date,
 ): Promise<Reading & WatchBinding> {
+  if (transferredToolWatch(routine.watch)) throw new RoutineWatchError(TRANSFERRED_WATCH_ERROR);
   const connector = deps.connector;
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
   const ctx = await toolContext(deps.prisma, routine);

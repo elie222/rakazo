@@ -408,7 +408,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         name: "Groceries",
         prompt: "List groceries",
         computerPromptHash: "invitee-approved",
-        crons: ["0 9 * * 1"],
+        crons: [],
         watch: {
           kind: "tool",
           tool: "list_items",
@@ -511,7 +511,17 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       watchState: null,
       accountFailures: 0,
     });
+    const resume = (tool?: string) =>
+      call(inSpace(owner.actor, home), "routines/update", {
+        routineId: routine.id,
+        active: true,
+        ...(tool ? { watch: { kind: "tool", tool, args: {} } } : {}),
+      });
+    expect((await resume()).status).toBe(400);
+    expect((await resume("list_items")).status).toBe(400);
+    expect((await resume("list_orders")).status).toBe(200);
     expect(transferred.watch).toEqual({
+      routeKey: "transferred",
       kind: "tool",
       tool: "list_items",
       args: { list: "groceries" },

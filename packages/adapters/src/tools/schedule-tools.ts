@@ -60,9 +60,13 @@ import {
   parseRoutineWatch,
   parseRoutineWatchState,
   validateRoutineWatch,
-  watchBinding,
   watchWithInterval,
 } from "../routines/routine-watch.js";
+import {
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+} from "../routines/routine-watch-binding.js";
 import { stableStringify } from "../routines/routine-watch-reading.js";
 import type { ResolvedSchedule } from "./schedule-timing.js";
 import {
@@ -1080,23 +1084,19 @@ export async function updateScheduleFromTool(
     !retime &&
     !watchChanged &&
     !edit.filters &&
-    name === undefined &&
-    prompt === undefined &&
-    inChat === undefined &&
-    input.active === undefined &&
-    input.on === undefined &&
-    input.endAt === undefined
+    [name, prompt, inChat, input.active, input.on, input.endAt].every(
+      (value) => value === undefined,
+    )
   ) {
     return { error: "Nothing to update." };
   }
-  if (retime && existing.watch != null) {
-    return { error: WATCH_RETIME_ERROR };
-  }
+  if (retime && existing.watch != null) return { error: WATCH_RETIME_ERROR };
   if (inChat && existing.watch != null) {
     return { error: "A schedule that watches for changes runs alongside its chat." };
   }
 
   const active = input.active ?? existing.active;
+  if (active && transferredToolWatch(existing.watch)) return { error: TRANSFERRED_WATCH_ERROR };
   let crons = existing.crons;
   let nextRunAt = existing.nextRunAt;
   let carried: Date | null = null;

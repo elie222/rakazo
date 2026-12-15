@@ -22,6 +22,8 @@ import {
   routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
   validateMcpRoutineEvent,
   validateRoutineWatch,
   wakeRun,
@@ -479,6 +481,8 @@ export function routinesRoutes(ctx: RouterContext) {
           input.watch.tool === previousWatch.tool
             ? watchBinding(existing)
             : undefined;
+        if (active && transferredToolWatch(input.watch === undefined ? existing.watch : binding))
+          throw new ClientError("BAD_REQUEST", TRANSFERRED_WATCH_ERROR);
         const watchChanged =
           input.watch !== undefined &&
           stableStringify(input.watch) !== stableStringify(previousWatch);

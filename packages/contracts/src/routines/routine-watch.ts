@@ -196,6 +196,8 @@ const RoutineWatchStateBase = z.object({
 });
 // Routing and event state are internal and omitted from routine views.
 export const RoutineWatchStateSchema = RoutineWatchStateBase;
+// A non-hash route also fails closed on workers that only compare route keys.
+export const TRANSFERRED_WATCH_ROUTE = "transferred";
 export const WatchBindingSchema = z.object({
   // A display name can be reassigned when policy hides an installation.
   installId: z.string().optional(),

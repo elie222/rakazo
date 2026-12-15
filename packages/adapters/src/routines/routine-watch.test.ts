@@ -2121,6 +2121,18 @@ describe("watch tool guard", () => {
     return { deps, routine, execute };
   }
 
+  it("does not resolve a transferred watch against the new owner's same-named tool", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "list_items", readOnly: true },
+      { list: "old" },
+    );
+    await expect(
+      checkRoutineWatch(deps, { ...routine, watch: { ...routine.watch, routeKey: "transferred" } }),
+    ).rejects.toThrow(/new owner/);
+    expect(deps.connector!.discoverTools).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("never sends the first watch check to a replacement installation", async () => {
     const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
     const binding = await validateRoutineWatch(

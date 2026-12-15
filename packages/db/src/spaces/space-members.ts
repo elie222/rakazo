@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
+import { TRANSFERRED_WATCH_ROUTE } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
 import type { RetiredMemberComputer } from "../computers/computers.js";
@@ -627,7 +628,9 @@ async function departSpace(
           await tx.$executeRaw`
             UPDATE routines
             SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL,
-                watch = CASE WHEN watch->>'kind' = 'tool' THEN watch - 'installId' - 'routeKey' ELSE watch END,
+                watch = CASE WHEN watch->>'kind' = 'tool'
+                  THEN (watch - 'installId') || jsonb_build_object('routeKey', ${TRANSFERRED_WATCH_ROUTE}::text)
+                  ELSE watch END,
                 "watchState" = NULL, "accountFailures" = 0, "resumeOnRestore" = false, "updatedAt" = now()
             WHERE "spaceId" = ${spaceId} AND "userId" = ${userId} AND "memberUserId" IS NULL
           `;
