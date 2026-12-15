@@ -589,10 +589,9 @@ export class McpConnector implements ConnectorProvider {
                       { wrapper: tool.name, lookup: name },
                       lookupContext,
                       (current, recheck) =>
-                        this.invokeMcpTool(current, lookupContext, async (session) => {
-                          await recheck();
-                          return session.callTool(name, args, { signal });
-                        }),
+                        this.invokeMcpTool(current, lookupContext, (session) =>
+                          session.callTool(name, args, { signal, authorize: recheck }),
+                        ),
                     );
                   },
                 },
@@ -772,25 +771,24 @@ export class McpConnector implements ConnectorProvider {
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      async (session) => {
-        if (server.organizationId) {
-          const current = await currentMcpAssignment(this.prisma, server.id, context);
-          if (
-            !current ||
-            current.server.revision !== server.revision ||
-            !mcpToolAllowed(current, toolName)
-          )
-            throw new McpApprovalConnectionChanged();
-        }
-        return session.callTool(toolName, call.args, {
+      (session) =>
+        session.callTool(toolName, call.args, {
           signal: context.signal,
+          authorize: async () => {
+            const current = await currentMcpAssignment(this.prisma, server.id, context);
+            if (
+              !current ||
+              current.server.revision !== server.revision ||
+              !mcpToolAllowed(current, toolName)
+            )
+              throw new McpApprovalConnectionChanged();
+          },
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
             ask: context.askPerson,
           },
-        });
-      },
+        }),
       call.approvalBinding,
     );
     if ("error" in outcome) {

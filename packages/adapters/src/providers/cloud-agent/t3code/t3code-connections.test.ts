@@ -407,17 +407,22 @@ describe("T3 Code environments connected as MCP servers", () => {
     expect(m.calls).toEqual([]);
   });
 
-  it("rechecks the requested tool after MCP initialization", async () => {
+  it.each([
+    { organizationTools: ["t3_thread_read"] },
+    { endpoint: "https://replacement.example.test/mcp" },
+    { secretId: "new-secret" },
+    { revision: 2 },
+  ])("rechecks the destination and tool after MCP initialization %o", async (change) => {
     const row = server("t3", { organizationId: "org" });
-    const f = fakes([row]);
+    const rows = [row];
+    const f = fakes(rows);
     const m = new T3McpEmulator();
     let revoke = false;
     const connections = new T3CodeConnections(f.prisma, f.oauth, {
       ...f.transport,
       fetch: async (input, init) => {
         const response = await m.fetch(input, init);
-        if (revoke && response.headers.has("mcp-session-id"))
-          row.organizationTools = ["t3_thread_read"];
+        if (revoke && response.headers.has("mcp-session-id")) rows[0] = { ...row, ...change };
         return response;
       },
     });

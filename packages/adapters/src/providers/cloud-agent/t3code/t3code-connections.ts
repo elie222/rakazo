@@ -187,7 +187,7 @@ export class T3CodeConnections implements UserCloudAgents {
       return new T3CodeCloudAgentProvider({
         ...options,
         authorizeTool: async (tool) => {
-          if (!(await this.authorized(server.id, actor, [botId], operation, tool)))
+          if (!(await this.authorized(server.id, actor, [botId], operation, { server, tool })))
             throw new CloudAgentPermissionDenied();
         },
       });
@@ -217,7 +217,7 @@ export class T3CodeConnections implements UserCloudAgents {
     actor: CloudAgentActor,
     botIds: string[],
     operation: "launch" | "reply",
-    tool?: string,
+    dispatch?: { server: McpServer; tool: string },
   ) {
     if (!botIds.length) return false;
     const server = await this.prisma.mcpServer.findFirst({
@@ -231,7 +231,11 @@ export class T3CodeConnections implements UserCloudAgents {
     return Boolean(
       server &&
         operationAllowed(server, operation) &&
-        (!tool || organizationToolAllowed(server, tool)) &&
+        (!dispatch ||
+          (server.revision === dispatch.server.revision &&
+            server.endpoint === dispatch.server.endpoint &&
+            server.secretId === dispatch.server.secretId &&
+            organizationToolAllowed(server, dispatch.tool))) &&
         botIds.every((botId) => {
           const assignment = server.assignments.find((item) => item.botId === botId);
           // An explicit assignment overrides allBots, just as the MCP connector does.

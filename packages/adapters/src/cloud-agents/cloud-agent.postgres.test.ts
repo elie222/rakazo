@@ -1200,7 +1200,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await h.wakes()).toHaveLength(1);
     });
 
-    it("defers a blocked launch replay and recovers the original agent for cancellation", async () => {
+    it.each(["cancel", "clear"])("recovers a blocked launch replay after %s", async (mode) => {
       const { h, actor, t3, tool, launch, poll } = await connected();
       const server = await connectServer(actor, { allBots: true });
       const allow = (allBots: boolean) =>
@@ -1213,7 +1213,8 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       const [remoteId] = t3.threads.keys();
       expect(remoteId).toBeDefined();
       await allow(false);
-      await tool("cancel", { id });
+      if (mode === "clear") await h.clear();
+      else await tool("cancel", { id });
       const calls = t3.calls.length;
       await poll(id);
       expect(t3.calls).toHaveLength(calls);

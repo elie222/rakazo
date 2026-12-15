@@ -5076,60 +5076,74 @@ it("refuses dispatch when an organization connection changes during session sele
   }
 });
 
-it("still asks when the server requires approval for a verified action", async () => {
-  const { connector, context, path, toolResult } = scopedMcpFixture();
-  try {
-    const tools = await connector.discoverTools(context);
-    const wrapper = tools.find((tool) => tool.route?.toolName === "call")!;
-    const approvalBinding = await wrapper.batch!.approvalScope!.resolve([path], context.signal);
-    expect(approvalBinding).toBeDefined();
-    toolResult
-      .mockReturnValueOnce({
-        resultType: "input_required",
-        requestState: "pending",
-        inputRequests: {
-          confirm: {
-            method: "elicitation/create",
-            params: {
-              mode: "form",
-              message: "Rename this note?",
-              requestedSchema: {
-                type: "object",
-                required: ["confirm"],
-                properties: { confirm: { type: "boolean", title: "Confirm" } },
+it.each(["keep", "revoke", "unassign"])(
+  "asks for a verified action and rechecks access after input (%s)",
+  async (mode) => {
+    const { connector, context, path, toolResult, assignment, findFirst } = scopedMcpFixture("org");
+    try {
+      const tools = await connector.discoverTools(context);
+      const wrapper = tools.find((tool) => tool.route?.toolName === "call")!;
+      const approvalBinding = await wrapper.batch!.approvalScope!.resolve([path], context.signal);
+      expect(approvalBinding).toBeDefined();
+      toolResult
+        .mockReturnValueOnce({
+          resultType: "input_required",
+          requestState: "pending",
+          inputRequests: {
+            confirm: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: "Rename this note?",
+                requestedSchema: {
+                  type: "object",
+                  required: ["confirm"],
+                  properties: { confirm: { type: "boolean", title: "Confirm" } },
+                },
               },
             },
           },
+        })
+        .mockReturnValueOnce({ content: [{ type: "text", text: "Renamed" }] });
+      const askPerson = vi.fn(async () => {
+        if (mode === "revoke") assignment.server.organizationTools = ["describe"];
+        if (mode === "unassign") findFirst.mockResolvedValue(null);
+        return {
+          action: "accept" as const,
+          values: { confirm: true },
+        };
+      });
+      const results = [];
+      for await (const event of connector.execute(
+        {
+          tool: wrapper.name,
+          route: wrapper.route,
+          args: { calls: { path, input: {} } },
+          executionId: "dispatch",
+          approvalBinding,
         },
-      })
-      .mockReturnValueOnce({ content: [{ type: "text", text: "Renamed" }] });
-    const askPerson = vi.fn(async () => ({
-      action: "accept" as const,
-      values: { confirm: true },
-    }));
-    const results = [];
-    for await (const event of connector.execute(
-      {
-        tool: wrapper.name,
-        route: wrapper.route,
-        args: { calls: { path, input: {} } },
-        executionId: "dispatch",
-        approvalBinding,
-      },
-      { ...context, askPerson },
-    ))
-      results.push(event);
-    expect(askPerson).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ message: "Rename this note?" }),
-      expect.any(AbortSignal),
-    );
-    expect(results).toEqual([
-      { type: "result", data: { content: [{ type: "text", text: "Renamed" }] } },
-    ]);
-  } finally {
-    await connector.close();
-  }
-});
+        { ...context, askPerson },
+      ))
+        results.push(event);
+      expect(askPerson).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ message: "Rename this note?" }),
+        expect.any(AbortSignal),
+      );
+      if (mode !== "keep") {
+        expect(toolResult.mock.calls).toHaveLength(2);
+        expect(results).toEqual([
+          { type: "error", message: "MCP connection changed before the call could run" },
+        ]);
+        return;
+      }
+      expect(results).toEqual([
+        { type: "result", data: { content: [{ type: "text", text: "Renamed" }] } },
+      ]);
+    } finally {
+      await connector.close();
+    }
+  },
+);
 
 it("preserves explicit MCP read-only annotations for unattended consumers", async () => {
   const state = {
