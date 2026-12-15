@@ -172,7 +172,7 @@ export async function importBundle(input: {
         json_build_object('connectionId', id), queue_name := 'meeting-calendar:' || id,
         job_key := 'meeting-calendar:import:' || id)
         FROM meeting_calendar_connections
-        WHERE "spaceId" = ANY($1) AND "accountCiphertext" IS NOT NULL AND NOT disconnecting`,
+        WHERE "spaceId" = ANY($1) AND "accountCiphertext" IS NOT NULL`,
         [landed],
       );
     }

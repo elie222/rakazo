@@ -57,9 +57,14 @@ export interface MeetingCalendarRelease {
   externalId: string | null;
   /** No other calendar event still needs this session's participant. */
   lastBooking: boolean;
+  /** A create may have succeeded without returning a participant ID. */
+  pendingUntil?: Date;
 }
 
-export type CreateMeetingReservation = (create: () => Promise<string>) => Promise<string>;
+export type CreateMeetingReservation = (
+  create: () => Promise<string>,
+  missingExternalId?: string,
+) => Promise<string>;
 
 export interface MeetingCalendarProvider {
   readonly id: string;

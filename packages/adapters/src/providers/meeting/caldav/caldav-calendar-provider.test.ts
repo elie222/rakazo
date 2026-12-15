@@ -203,6 +203,12 @@ describe("CalDavCalendarProvider", () => {
     });
   });
 
+  it("rediscovers a missing saved home before listing events", async () => {
+    const { provider, calendarId, fetch } = await connected();
+    fetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
+    expect((await list(provider, calendarId)).length).toBeGreaterThan(0);
+  });
+
   it("discovers a service path without credentials and checks every calendar home", async () => {
     const { provider, fetch } = setup();
     fetch

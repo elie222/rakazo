@@ -43,6 +43,8 @@ export class CalDavProtocolError extends Error {
   }
 }
 
+class MissingCollection extends CalDavProtocolError {}
+
 const parser = new XMLParser({
   removeNSPrefix: true,
   // Keep attributes: supported components are named in <comp name="VEVENT"/>.
@@ -175,8 +177,19 @@ export class CalDavClient {
   }
 
   async calendars(signal: AbortSignal): Promise<CalDavCalendar[]> {
+    if (this.account.homeUrls) {
+      try {
+        return await this.listHomes(this.account.homeUrls, signal);
+      } catch (error) {
+        if (!(error instanceof MissingCollection)) throw error;
+      }
+    }
+    return this.listHomes(await this.discoverHomes(signal), signal);
+  }
+
+  private async listHomes(homes: string[], signal: AbortSignal) {
     const calendars = new Map<string, CalDavCalendar>();
-    for (const address of this.account.homeUrls ?? (await this.discoverHomes(signal))) {
+    for (const address of homes) {
       const home = new URL(address);
       const rows = await this.propfind(
         home,
@@ -316,7 +329,9 @@ export class CalDavClient {
     }
     if (!response.ok) {
       cancelResponseBody(response);
-      if ([301, 302, 307, 308, 404, 405, 501].includes(response.status))
+      if ([301, 302, 307, 308, 404, 410].includes(response.status))
+        throw new MissingCollection("Calendar collection moved or disappeared.");
+      if ([405, 501].includes(response.status))
         throw new CalDavProtocolError("Invalid calendar endpoint.");
       throw new Error(`Calendar server returned HTTP ${response.status}.`);
     }

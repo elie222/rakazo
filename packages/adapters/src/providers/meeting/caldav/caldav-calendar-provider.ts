@@ -32,7 +32,12 @@ export interface ScheduledMeetingBots {
     signal: AbortSignal,
     createOnce?: CreateMeetingReservation,
   ): Promise<string>;
-  cancel(sessionId: string, externalId: string | null, signal: AbortSignal): Promise<void>;
+  cancel(
+    sessionId: string,
+    externalId: string | null,
+    signal: AbortSignal,
+    pendingUntil?: Date,
+  ): Promise<void>;
 }
 
 type CalDavFetch = (input: URL, init: RequestInit) => Promise<Response>;
@@ -327,7 +332,12 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
 
   async unschedule(_eventId: string, signal: AbortSignal, release?: MeetingCalendarRelease) {
     if (!release?.lastBooking) return;
-    await this.options.bots.cancel(release.sessionId, release.externalId, signal);
+    await this.options.bots.cancel(
+      release.sessionId,
+      release.externalId,
+      signal,
+      release.pendingUntil,
+    );
   }
 
   verifyChange() {

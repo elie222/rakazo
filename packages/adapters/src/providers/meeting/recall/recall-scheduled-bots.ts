@@ -50,13 +50,14 @@ export class RecallScheduledBots {
       if (response.status !== 404) this.raise(response);
     }
     const create = () => this.create(body, signal);
-    return createOnce ? createOnce(create) : create();
+    return createOnce ? createOnce(create, existing) : create();
   }
 
   private async create(body: unknown, signal: AbortSignal) {
     const response = await this.call("bot/", signal, "POST", body);
     if (!response.ok) {
       cancelResponseBody(response);
+      if ([401, 403].includes(response.status)) throw new RetryJobLaterError(60_000);
       if ([400, 422].includes(response.status)) {
         throw new MeetingCalendarScheduleRejected("The provider rejected the scheduled meeting.");
       }
@@ -65,9 +66,17 @@ export class RecallScheduledBots {
     return createdBot.parse(await readBoundedJsonResponse<unknown>(response, 64 * 1024, signal)).id;
   }
 
-  async cancel(sessionId: string, externalId: string | null, signal: AbortSignal) {
+  async cancel(
+    sessionId: string,
+    externalId: string | null,
+    signal: AbortSignal,
+    pendingUntil?: Date,
+  ) {
     const id = externalId ?? (await this.options.meeting.find(sessionId, signal))?.externalId;
-    if (!id) return;
+    if (!id) {
+      if (pendingUntil && pendingUntil.getTime() > Date.now()) throw new RetryJobLaterError(30_000);
+      return;
+    }
     await this.options.meeting.leave(id, signal, { scheduled: true });
   }
 

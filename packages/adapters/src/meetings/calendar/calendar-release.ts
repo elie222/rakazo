@@ -1,5 +1,5 @@
 import type { MeetingCalendarProvider, MeetingJoinRequest } from "@rakazo/adapter-kit";
-import { RetryJobLaterError } from "@rakazo/adapter-kit";
+import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { withLease } from "@rakazo/db";
 
@@ -21,7 +21,13 @@ export async function releaseSessionBooking(
     const [session, others] = await Promise.all([
       prisma.meetingSession.findFirst({
         where: { id: booking.sessionId },
-        select: { externalId: true, closedAt: true, status: true },
+        select: {
+          externalId: true,
+          closedAt: true,
+          status: true,
+          requestedAt: true,
+          expiresAt: true,
+        },
       }),
       prisma.meetingCalendarBooking.count({
         where: { sessionId: booking.sessionId, NOT: { connectionId, eventId: booking.eventId } },
@@ -32,6 +38,7 @@ export async function releaseSessionBooking(
       sessionId: booking.sessionId,
       externalId: session?.externalId ?? null,
       lastBooking: !active || others === 0,
+      pendingUntil: session?.requestedAt && !session.externalId ? session.expiresAt : undefined,
     });
     await drop();
   };
@@ -81,7 +88,7 @@ export function scheduleBooking(
         event.startsAt,
         request,
         held.signal,
-        async (create) => {
+        async (create, missingExternalId) => {
           // A missing lookup after an ambiguous POST is not proof that no bot exists.
           const where = {
             id: request.sessionId,
@@ -91,15 +98,20 @@ export function scheduleBooking(
           };
           const requestedAt = new Date();
           const claim = await prisma.meetingSession.updateMany({
-            where: { ...where, requestedAt: null },
-            data: { requestedAt },
+            where: missingExternalId
+              ? { ...where, externalId: missingExternalId }
+              : { ...where, requestedAt: null },
+            data: { requestedAt, externalId: null },
           });
           if (!claim.count) throw new RetryJobLaterError(30_000);
           try {
             return await create();
           } catch (error) {
             // Only a definite refusal permits a later create.
-            if (error instanceof RetryJobLaterError)
+            if (
+              error instanceof RetryJobLaterError ||
+              error instanceof MeetingCalendarScheduleRejected
+            )
               await prisma.meetingSession.updateMany({
                 where: { ...where, requestedAt },
                 data: { requestedAt: null },

@@ -147,5 +147,9 @@ describe("RecallScheduledBots", () => {
     const none = provider({ [`GET ${listPath}`]: json({ results: [] }) });
     await none.bots.cancel("session-1", null, signal);
     expect(none.calls).toHaveLength(1);
+    await expect(
+      none.bots.cancel("session-1", null, signal, new Date(Date.now() + 60_000)),
+    ).rejects.toMatchObject({ delayMs: 30_000 });
+    await none.bots.cancel("session-1", null, signal, new Date(0));
   });
 });

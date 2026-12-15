@@ -214,7 +214,7 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
       await runAsTenant(second, () =>
         service.updateSelection(second, botId, secondEvent!.id, "skip"),
       );
-      expect(bots.cancel).toHaveBeenCalledWith(sessionId, externalId, expect.anything());
+      expect(bots.cancel).toHaveBeenCalledWith(sessionId, externalId, expect.anything(), undefined);
       expect(reserved.size).toBe(0);
 
       // Disconnecting releases the participants the calendar booked.
