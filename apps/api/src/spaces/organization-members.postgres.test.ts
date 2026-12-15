@@ -1046,8 +1046,11 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
           enrollOrganizationMembers: true,
         })),
       });
-      if (paused)
-        await system.space.update({ where: { id: existing }, data: { pausedAt: new Date() } });
+      // The guest's existing Space is also shared and must only count once.
+      await system.space.update({
+        where: { id: existing },
+        data: { enrollOrganizationMembers: true, pausedAt: paused ? new Date() : null },
+      });
       const landing = (await join(owner, guest)).spaceId;
       if (paused) {
         expect(await system.space.findUnique({ where: { id: landing } })).toMatchObject({

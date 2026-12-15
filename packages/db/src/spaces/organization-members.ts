@@ -709,9 +709,14 @@ export async function addOrganizationMember(
       where: { id: `default-space-member:${memberId}`, userId: input.userId },
     });
   }
-  const existingCount = await tx.spaceMember.count({
-    where: { organizationId, userId: input.userId },
-  });
+  // The member lock serializes additions. Keep departures from making a counted
+  // Space appear missing in the next read under Read Committed.
+  const memberships = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM space_members
+    WHERE "organizationId" = ${organizationId} AND "userId" = ${input.userId}
+    ORDER BY id FOR KEY SHARE
+  `;
+  const existingCount = memberships.length;
   // Hold the selected rows through insertion so a pause or deletion cannot overtake the join.
   const managed = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT s.id FROM spaces s
