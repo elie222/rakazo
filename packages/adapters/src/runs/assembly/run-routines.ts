@@ -308,7 +308,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       // Check after coalescing: a queued tick can be claimed while the lookup tries to reuse it.
       // It still owns this timer's work until it finishes. A question nobody answered by the next
       // occurrence would otherwise hold the timer forever, so that occurrence ends it and runs.
-      const activeTick = await tx.run.findFirst({
+      const [activeTick, sibling] = await tx.run.findMany({
+        take: 2,
         where: {
           routineId: routine.id,
           userId: routine.userId,
@@ -320,6 +321,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         },
         select: { id: true, status: true, updatedAt: true },
       });
+      // Only a lone wait can be replaced. Another attempted tick still owns the timer.
+      if (sibling) return "skipped" as const;
       // An edit racing an earlier tick can rewind the schedule onto an occurrence that already ran.
       const fired = await tx.run.findUnique({
         where: { spaceId_clientNonce: { spaceId: routine.spaceId, clientNonce: timerNonce } },

@@ -415,41 +415,54 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
       clock.mockRestore();
     }
   });
-  it("ends an earlier tick's unanswered question so the next occurrence runs", async () => {
-    const { routine, create } = await fixture();
-    const dueAt = new Date(Date.now() - 1_000);
-    const waiting = await system.$transaction((tx) =>
-      create(tx, routineTimerNonce(routine.id, "earlier")),
-    );
-    await system.run.update({
-      where: { id: waiting.id },
-      data: { status: "waiting_input", updatedAt: new Date(dueAt.getTime() - 60_000) },
-    });
-    await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: dueAt } });
-    const executor = createRunExecutor({
-      prisma: system,
-      jobs: { enqueue: async () => undefined, cancel: async () => undefined },
-      events: {
-        append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
-        notify: async () => undefined,
-      },
-    } as unknown as Parameters<typeof createRunExecutor>[0]);
-
-    await executor.wakeRoutine(routine.id, dueAt.toISOString());
-
-    expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
-      status: "cancelled",
-      error: stuckWorkStatusMessage("waiting_input"),
-    });
-    expect(
-      await system.run.findUnique({
-        where: {
-          spaceId_clientNonce: {
-            spaceId: identity.spaceId,
-            clientNonce: routineTimerNonce(routine.id, dueAt.toISOString()),
-          },
+  it.each([false, true])(
+    "replaces an unanswered question only when no other tick is running (sibling: %s)",
+    async (sibling) => {
+      const { routine, create } = await fixture();
+      const dueAt = new Date(Date.now() - 1_000);
+      const waiting = await system.$transaction((tx) =>
+        create(tx, routineTimerNonce(routine.id, "earlier")),
+      );
+      await system.run.update({
+        where: { id: waiting.id },
+        data: { status: "waiting_input", updatedAt: new Date(dueAt.getTime() - 60_000) },
+      });
+      if (sibling) {
+        const other = await system.$transaction((tx) =>
+          create(tx, routineTimerNonce(routine.id, "other")),
+        );
+        await system.run.update({ where: { id: other.id }, data: { status: "running" } });
+      }
+      await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: dueAt } });
+      const executor = createRunExecutor({
+        prisma: system,
+        jobs: { enqueue: async () => undefined, cancel: async () => undefined },
+        events: {
+          append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
+          notify: async () => undefined,
         },
-      }),
-    ).toMatchObject({ status: "queued" });
-  });
+      } as unknown as Parameters<typeof createRunExecutor>[0]);
+
+      await executor.wakeRoutine(routine.id, dueAt.toISOString());
+
+      if (sibling) {
+        expect(await system.run.count({ where: { routineId: routine.id } })).toBe(2);
+        return;
+      }
+      expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
+        status: "cancelled",
+        error: stuckWorkStatusMessage("waiting_input"),
+      });
+      expect(
+        await system.run.findUnique({
+          where: {
+            spaceId_clientNonce: {
+              spaceId: identity.spaceId,
+              clientNonce: routineTimerNonce(routine.id, dueAt.toISOString()),
+            },
+          },
+        }),
+      ).toMatchObject({ status: "queued" });
+    },
+  );
 });

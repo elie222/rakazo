@@ -64,8 +64,7 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
       })),
     },
     run: {
-      findFirst: vi.fn(async (): Promise<{ id: string } | null> => null),
-      findMany: vi.fn(async () => (reuse ? [pending] : [])),
+      findMany: vi.fn(async (): Promise<Array<{ id: string }>> => (reuse ? [pending] : [])),
       updateMany: vi.fn(async () => ({ count: 1 })),
       findUnique: vi.fn(async (): Promise<{ id: string } | null> => null),
       create: vi.fn(async () => ({ id: "new-1", taskId: "task-1" })),
@@ -102,11 +101,12 @@ function pendingTimerFixture(reuse = true, patch: Record<string, unknown> = {}) 
 describe("recurring routine catch-up", () => {
   it("skips a scheduled tick while an earlier run from the same timer is active", async () => {
     const { executor, tx, enqueue, append, scheduledAt } = pendingTimerFixture(false);
-    tx.run.findFirst.mockResolvedValueOnce({ id: "active-1" });
+    tx.run.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "active-1" }]);
 
     await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
 
-    expect(tx.run.findFirst).toHaveBeenCalledWith({
+    expect(tx.run.findMany).toHaveBeenCalledWith({
+      take: 2,
       where: {
         routineId: "routine-1",
         userId: "user-1",
