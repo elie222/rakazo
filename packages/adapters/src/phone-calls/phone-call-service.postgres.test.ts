@@ -324,6 +324,24 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(await row(callId)).toMatchObject({ endReason: "ended_by_user", outcome: "Confirmed" });
   });
 
+  it("keeps the agent's completed outcome when a provider failure arrives first", async () => {
+    const { calls } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const { externalId } = await row(callId);
+    await withLease(
+      db.prisma,
+      phoneCallLeaseKey(callId),
+      { ttlMs: PHONE_CALL_LEASE_MS },
+      async (lease) => {
+        await calls.requestHangup(callId, { lease, outcome: "Booked" });
+      },
+    );
+    await calls.observe({ externalId: externalId!, status: "failed" });
+    await calls.finish(callId, { reason: "completed" });
+    expect(await card(run, callId)).toMatchObject({ endReason: "completed", outcome: "Booked" });
+  });
+
   it("ignores a late answer while hangup is pending", async () => {
     const { calls } = service();
     const run = await seed();

@@ -49,6 +49,7 @@ class FakeSession implements RealtimeVoiceSession {
   readonly instructions: string[] = [];
   readonly toolResults: { callId: string; output: string; respond: boolean }[] = [];
   closed = false;
+  finishInput?: () => Promise<void>;
 
   constructor(readonly request: Omit<RealtimeVoiceSessionRequest, "apiKey">) {}
 
@@ -501,11 +502,27 @@ postgres("phone call bridge (PostgreSQL)", () => {
     }
   });
 
-  it("honors a stop buffered during setup before handing over", async () => {
-    const { bridge, telephony, externalId, socket, start } = await connect();
-    start();
+  it("stores a final transcript delivered after media stops and before voice closes", async () => {
+    const { bridge, calls, callId, run, socket, started } = await connect();
+    const session = await started();
+    session.finishInput = async () => {
+      await flush();
+      if (!session.closed && !session.request.signal?.aborted)
+        session.emit({ type: "transcript", speaker: "party", text: "At seven" });
+    };
     socket.receive({ event: "stop" });
     await bridge.drain();
+    expect((await calls.transcript(run, callId)).lines).toMatchObject([{ text: "At seven" }]);
+    expect(session.closed).toBe(true);
+  });
+
+  it("honors a stop buffered during setup before handing over", async () => {
+    const { bridge, telephony, externalId, socket, start, sessions } = await connect();
+    start();
+    socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+    expect(sessions[0]?.audio).toEqual([GREETING]);
     expect(socket.closedWith).toBe(1000);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
   });

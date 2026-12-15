@@ -83,6 +83,8 @@ export interface RealtimeVoiceSessionRequest {
 export interface RealtimeVoiceSession {
   /** Base64 audio in the session's `audioFormat` from the caller. */
   appendAudio(payload: string): void;
+  /** Signal the end of caller audio and allow final transcription events before closing. */
+  finishInput?(): Promise<void>;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
   instruct(text: string): void;
   /** Answers a `tool_call`; `respond` lets the model speak after reading it. */

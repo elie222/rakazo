@@ -1,9 +1,11 @@
+import { once } from "node:events";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
 } from "@rakazo/adapter-kit";
+import { settleWithTimeout } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import WebSocket from "ws";
 import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.js";
@@ -17,6 +19,7 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 interface RealtimeSocketHandle {
   /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
   send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): void;
+  finishInput(payload: Record<string, unknown>): Promise<void>;
   markOpened(): void;
   failBeforeOpen(reason: string): void;
   close(): Promise<void>;
@@ -86,6 +89,12 @@ export function openRealtimeSocket<T>(
         if (ws.readyState !== WebSocket.OPEN) return;
         if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
         ws.send(JSON.stringify(payload));
+      },
+      finishInput: async (payload) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        handle.send(payload);
+        // Multiple turns may still be transcribing. No single transcript acknowledges them all.
+        await settleWithTimeout(once(ws, "close"), 1_500);
       },
       markOpened: () => {
         if (!opened) {
@@ -253,6 +262,7 @@ export function openOpenAiStyleRealtimeSession(
     (handle) => ({
       appendAudio: (audio) =>
         handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
+      finishInput: () => handle.finishInput({ type: "input_audio_buffer.commit" }),
       instruct: (text) => {
         handle.send({
           type: "conversation.item.create",

@@ -212,6 +212,7 @@ export function openGoogleRealtimeSession(
           { dropIfBackedUp: true },
         );
       },
+      finishInput: () => handle.finishInput({ realtimeInput: { audioStreamEnd: true } }),
       instruct: (text) => {
         handle.send({
           clientContent: {

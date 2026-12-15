@@ -183,7 +183,17 @@ describe("OpenAI realtime session", () => {
     ]);
     expect(received.some((event) => event.type === "response.cancel")).toBe(false);
 
+    const finishing = session.finishInput?.();
+    await nextMessage("input_audio_buffer.commit");
+    server.send(
+      JSON.stringify({
+        type: "conversation.item.input_audio_transcription.completed",
+        transcript: "Bye",
+      }),
+    );
     server.close(1011);
+    await finishing;
+    expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Bye" });
     await until(() => events.some((event) => event.type === "closed"));
     await session.close();
     expect(events.filter((event) => event.type === "closed")).toEqual([

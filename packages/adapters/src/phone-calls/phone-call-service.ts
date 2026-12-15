@@ -662,7 +662,7 @@ export class PhoneCallService {
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
         const requested = call.userHangupPending ? "ended_by_user" : call.endReason;
         const reason =
-          requested === "ended_by_user" || requested === "failed"
+          requested === "ended_by_user" || requested === "failed" || requested === "completed"
             ? requested
             : cut
               ? "time_limit"

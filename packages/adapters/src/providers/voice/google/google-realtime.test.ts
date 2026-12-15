@@ -169,6 +169,13 @@ describe("Google Gemini realtime session", () => {
       { type: "speech_started" },
     ]);
 
+    const finishing = session.finishInput?.();
+    await once(sockets[0]!, "message");
+    expect(received.at(-1)).toEqual({ realtimeInput: { audioStreamEnd: true } });
+    sockets[0]!.send(JSON.stringify({ serverContent: { inputTranscription: { text: "Bye" } } }));
+    sockets[0]!.close();
+    await finishing;
+    expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Bye" });
     await session.close();
   });
 });

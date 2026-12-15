@@ -344,7 +344,8 @@ export class PhoneCallBridge {
       return false;
     }
     // A stream that arrives while this process stops moves on before it costs a voice session.
-    if (this.draining) return !signal.aborted && socket.readyState === socket.OPEN;
+    if (this.draining && !stopped.aborted)
+      return !signal.aborted && socket.readyState === socket.OPEN;
     const { service } = this.deps;
     const codec = service.telephony.media;
     const owner = await runAsSystem("name the call's owner", () =>
@@ -416,9 +417,18 @@ export class PhoneCallBridge {
 
     const toolCalls: Promise<void>[] = [];
     let session: RealtimeVoiceSession | undefined;
+    let heardAudio = false;
+    let remoteEnded = false;
     let closing: Promise<unknown> | undefined;
     const closeSession = () => {
-      if (session) closing ??= bestEffort("close the call agent", session.close());
+      if (!session) return;
+      const voice = session;
+      const close = async () => {
+        if (heardAudio && (input.ended.aborted || remoteEnded) && !lease.signal.aborted)
+          await bestEffort("finish caller audio", voice.finishInput?.());
+        await bestEffort("close the call agent", voice.close());
+      };
+      closing ??= close();
       return closing;
     };
     const onEvent = (event: RealtimeVoiceEvent) => {
@@ -531,6 +541,10 @@ export class PhoneCallBridge {
       }
     };
 
+    // Cancel setup immediately, but let an open session finish transcribing on media stop.
+    const opening = new AbortController();
+    const cancelOpen = () => opening.abort();
+    done.signal.addEventListener("abort", cancelOpen, { once: true });
     try {
       session = await this.deps.openRealtime(
         { userId: call.userId, spaceId: call.spaceId, botId: call.botId },
@@ -549,7 +563,7 @@ export class PhoneCallBridge {
           tools: CALL_AGENT_TOOLS,
           language: call.language ?? undefined,
           onEvent,
-          signal: done.signal,
+          signal: AbortSignal.any([opening.signal, lease.signal]),
         },
       );
     } catch (error) {
@@ -566,12 +580,15 @@ export class PhoneCallBridge {
       if (requested) await service.completeHangup(call.id, externalId, "failed");
       if (socket.readyState === socket.OPEN) socket.close(1000, "done");
       return false;
+    } finally {
+      done.signal.removeEventListener("abort", cancelOpen);
     }
 
     // Lines the user sent since the agent last read them.
     const readUserLines = async () => {
       const fresh = await this.load(call.id);
       if (!fresh || fresh.status === "ended" || fresh.endReason === "ended_by_user") {
+        remoteEnded = fresh?.status === "ended";
         // Gone with its Space, or settled elsewhere: nobody should stay on the line.
         if (!fresh && call.externalId) {
           await bestEffort(
@@ -599,7 +616,10 @@ export class PhoneCallBridge {
     // Replay opening audio before a terminal status read can stop the session.
     listen((event) => {
       if (done.signal.aborted) return;
-      if (event.type === "audio") session?.appendAudio(event.payload);
+      if (event.type === "audio") {
+        heardAudio = true;
+        session?.appendAudio(event.payload);
+      }
     });
     const unsubscribe = await this.deps.realtime
       ?.subscribe(phoneCallTopic(call.id), () => {
