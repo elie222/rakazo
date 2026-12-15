@@ -404,6 +404,25 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await runAsTenant(second, () =>
         service.updateSelection(second, botId, secondReview.id, "once"),
       );
+      // A reservation written before series IDs were stored can look withdrawn
+      // after an unrelated change. Refresh it without rescheduling the provider.
+      const legacyKey = { connectionId: firstCalendar.id, eventId: lastReview.id };
+      await runAsTenant(first, () =>
+        prisma.meetingCalendarBooking.update({
+          where: { connectionId_eventId: legacyKey },
+          data: { seriesId: null },
+        }),
+      );
+      const legacyBot = emulator.scheduled(lastReview.id);
+      await runAsTenant(first, () => service.setAutoJoin(first, botId, false));
+      const refreshed = await runAsTenant(first, () =>
+        prisma.meetingCalendarBooking.findUniqueOrThrow({
+          where: { connectionId_eventId: legacyKey },
+        }),
+      );
+      expect(refreshed.seriesId).not.toBeNull();
+      expect(refreshed.withdrawn).toBe(false);
+      expect(emulator.scheduled(lastReview.id)).toBe(legacyBot);
       publish.mockClear();
       await service.sync(firstCalendar.id);
       expect(publish).not.toHaveBeenCalled();

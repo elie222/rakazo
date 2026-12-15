@@ -148,16 +148,17 @@ export async function shouldCancelPastBooking(
   });
   if (!session) return false;
   if (!["scheduled", "joining", "waiting"].includes(session.status)) {
-    return Boolean(
-      await db.meetingCalendarBooking.findFirst({
-        where: {
-          connectionId: connection.id,
-          eventId: booking.eventId,
-          sessionId: booking.sessionId,
-          withdrawn: true,
-        },
-      }),
-    );
+    // Confirm the current selection before interrupting a live call. A booking
+    // can predate its series metadata or move to a different series.
+    const withdrawn = await db.meetingCalendarBooking.findFirst({
+      where: {
+        connectionId: connection.id,
+        eventId: booking.eventId,
+        sessionId: booking.sessionId,
+        withdrawn: true,
+      },
+    });
+    if (!withdrawn) return false;
   }
   const event = await provider.getEvent(booking.eventId, signal);
   if (

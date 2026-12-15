@@ -449,7 +449,11 @@ export class MeetingCalendarService {
                   previous.linked &&
                   previous.configDigest === configDigest
                 ) {
-                  if (previous.shareTranscript !== rule.shareTranscript)
+                  if (
+                    previous.shareTranscript !== rule.shareTranscript ||
+                    previous.seriesId !== event.seriesId ||
+                    previous.withdrawn
+                  )
                     await this.reserve(
                       connection,
                       event,
