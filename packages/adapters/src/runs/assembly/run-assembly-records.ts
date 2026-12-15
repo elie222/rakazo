@@ -334,10 +334,12 @@ export async function loadRunRecords(
   const routineInstructions =
     run.trigger !== "routine"
       ? undefined
-      : task.routinePromptSnapshot ||
-          (run.routineId && routineTimerScheduledFor(run.routineId, run.clientNonce))
-        ? task.prompt
-        : routineTaskInstructions(task.prompt);
+      : task.routinePromptLength != null
+        ? task.prompt.slice(0, task.routinePromptLength)
+        : task.routinePromptSnapshot ||
+            (run.routineId && routineTimerScheduledFor(run.routineId, run.clientNonce))
+          ? task.prompt
+          : routineTaskInstructions(task.prompt);
   // compat-shim(after v0.30.0): older schedulers queued the entire skill body.
   // Validate it against skills available to the caller, who may not own the routine.
   if (

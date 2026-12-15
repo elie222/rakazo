@@ -83,16 +83,20 @@ import type { RouterContext } from "./context.js";
 
 /** A watch the caller wrote that cannot be checked is theirs to fix; anything else is a fault. */
 async function assertRoutineWatch(
+  deps: RouterContext["deps"],
   watch: RoutineWatch,
   actor: Actor,
   bot: { id: string; computer?: { scope: string } | null },
-): Promise<void> {
-  await validateRoutineWatch({}, watch, { ...actor, botId: bot.id }, bot.computer).catch(
-    (error: unknown) => {
-      if (error instanceof RoutineWatchError) throw new ClientError("BAD_REQUEST", error.message);
-      throw error;
-    },
-  );
+) {
+  return validateRoutineWatch(
+    { connector: deps.connectors, prisma: deps.prisma },
+    watch,
+    { ...actor, botId: bot.id },
+    bot.computer,
+  ).catch((error: unknown) => {
+    if (error instanceof RoutineWatchError) throw new ClientError("BAD_REQUEST", error.message);
+    throw error;
+  });
 }
 
 async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
@@ -114,8 +118,8 @@ export function routinesRoutes(ctx: RouterContext) {
     actor: Actor,
     bot: { id: string; computer?: { scope: string } | null },
   ) {
-    if (watch.kind !== "mcp") return assertRoutineWatch(watch, actor, bot);
-    return readMcpEvents(() => validateMcpRoutineEvent(deps, { ...actor, botId: bot.id }, watch));
+    if (watch.kind !== "mcp") return assertRoutineWatch(deps, watch, actor, bot);
+    await readMcpEvents(() => validateMcpRoutineEvent(deps, { ...actor, botId: bot.id }, watch));
   }
 
   /**
@@ -350,7 +354,7 @@ export function routinesRoutes(ctx: RouterContext) {
             "Only the bot's creator can add a webhook, GitHub, or email trigger to its routines.",
           );
         }
-        if (input.watch) await validateWatch(input.watch, context.actor, bot);
+        const binding = input.watch && (await validateWatch(input.watch, context.actor, bot));
         if (input.emailSenders) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
@@ -370,6 +374,8 @@ export function routinesRoutes(ctx: RouterContext) {
           { end: true, nextRun: true },
         );
         if (endError) throw new ClientError("BAD_REQUEST", endError);
+        if (binding && input.watch)
+          data.watch = { ...input.watch, ...binding } as Prisma.InputJsonValue;
         const row = await deps.prisma.routine.create({ data });
         await announceRoutine(context.actor, bot, row);
         await postRoutineNotice(deps, {
@@ -475,7 +481,7 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
-        const binding =
+        let binding =
           input.watch?.kind === "tool" &&
           previousWatch?.kind === "tool" &&
           input.watch.tool === previousWatch.tool
@@ -500,7 +506,8 @@ export function routinesRoutes(ctx: RouterContext) {
           previousWatch?.kind === "restock" &&
           watch.url === previousWatch.url &&
           watch.variant === previousWatch.variant;
-        if (input.watch && !sameMcpEvent) await validateWatch(input.watch, context.actor, bot);
+        if (input.watch && !sameMcpEvent && !binding?.routeKey && !binding?.installId)
+          binding = await validateWatch(input.watch, context.actor, bot);
         if (
           crons.length === 0 &&
           !webhookEnabled &&

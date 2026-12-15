@@ -1708,6 +1708,8 @@ model Task {
   routinePromptPluginFree Boolean @default(false) @map("routinePromptRaw")
   /// Manual runs already resolved skill references before queueing.
   routinePromptSnapshot Boolean @default(false)
+  /// UTF-16 length of the saved instructions before any watch data was appended.
+  routinePromptLength Int?
   status    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

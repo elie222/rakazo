@@ -24,6 +24,7 @@ import { withSecretPersistence } from "../secrets/secret-persistence.js";
 import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { CursorCloudAgentEmulator } from "./cloud-agent-emulator.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
+import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
 import {
   cloudAgentForActor,
@@ -722,6 +723,23 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     await h.poll(id);
     expect((await h.state(id)).remoteId).toBeTruthy();
     expect(h.wire.agents.size).toBe(1);
+  });
+
+  it("settles a cancellation racing a local permission refusal without dispatching", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    const launch = vi.spyOn(h.connection.provider, "launch").mockImplementation(async () => {
+      await h.tool("cancel", { id });
+      throw new CloudAgentPermissionDenied();
+    });
+    await h.poll(id);
+    await h.poll(id);
+    expect(launch).toHaveBeenCalledOnce();
+    expect(await h.state(id)).toMatchObject({
+      status: "cancelled",
+      nextPollAt: null,
+      launchDispatched: false,
+    });
   });
 
   it("fences concurrent pollers and preserves cancellation during launch", async () => {

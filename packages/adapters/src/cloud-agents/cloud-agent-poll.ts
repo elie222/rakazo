@@ -355,7 +355,16 @@ async function finishPoll(
         version: { increment: 1 },
       },
     });
-    if (!updated.count) return null;
+    if (!updated.count) {
+      // A cancellation can advance the version during a locally refused launch.
+      // Under this lease only the first attempt can prove nothing was sent.
+      if (data.launchDispatched === false && !agent.launchDispatched)
+        await tx.cloudAgent.updateMany({
+          where: { id: agent.id, remoteId: null, cancelRequested: true },
+          data: { launchDispatched: false },
+        });
+      return null;
+    }
     const saved = await tx.cloudAgent.findUniqueOrThrow({ where: { id: agent.id } });
     let seq: number | undefined;
     let wakeRunId: string | undefined;

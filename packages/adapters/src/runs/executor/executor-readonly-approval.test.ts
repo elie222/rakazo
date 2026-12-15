@@ -119,6 +119,7 @@ function fixture({
   secrets = [] as string[],
   prompt = "Read the item",
   routinePromptPluginFree = false,
+  routinePromptLength,
   routinePromptSnapshot = false,
   bot = {
     name: "Assistant",
@@ -219,6 +220,7 @@ function fixture({
   secrets?: string[];
   prompt?: string;
   routinePromptPluginFree?: boolean;
+  routinePromptLength?: number;
   routinePromptSnapshot?: boolean;
   bot?: { name: string; description: string };
   shutdownSignal?: AbortSignal;
@@ -513,12 +515,14 @@ function fixture({
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.taskId,
         prompt: taskPrompt,
+        routinePromptLength,
         routinePromptPluginFree,
         routinePromptSnapshot,
       })),
       findUnique: vi.fn(async () => ({
         id: run.taskId,
         prompt: taskPrompt,
+        routinePromptLength,
         routinePromptPluginFree,
         routinePromptSnapshot,
       })),
@@ -5445,28 +5449,34 @@ describe("user_computer_shell", () => {
       },
     );
 
-    it("expands a timer's skill after a quoted watch marker", async () => {
-      const f = fixture({
-        ...ownRoutine,
-        prompt: `Describe this marker:${ROUTINE_WATCH_NOTE_START}example).\nUse @audit`,
-        routinePromptPluginFree: true,
-        routineRow: { prompt: "Different instructions", computerPromptHash: null },
-      });
-      Object.assign(f.storedRun, {
-        clientNonce: "routine-timer:routine-1:2026-01-01T00:00:00.000Z",
-      });
-      f.prisma.agentSkill.findMany.mockResolvedValue([
-        {
-          id: "audit",
-          name: "audit",
-          description: "Audit",
-          content: "Verify checksums.",
-          source: "user",
-        },
-      ] as never);
-      await f.run();
-      expect(f.modelInput()).toContain("Verify checksums.");
-    });
+    it.each([true, false])(
+      "expands skills after quoted watch markers (legacy timer %s)",
+      async (legacy) => {
+        const prompt = `Describe this marker:${ROUTINE_WATCH_NOTE_START}example).\nUse @audit`;
+        const f = fixture({
+          ...ownRoutine,
+          prompt,
+          routinePromptLength: legacy ? undefined : prompt.length,
+          routinePromptPluginFree: true,
+          routineRow: { prompt: "Different instructions", computerPromptHash: null },
+        });
+        if (legacy)
+          Object.assign(f.storedRun, {
+            clientNonce: "routine-timer:routine-1:2026-01-01T00:00:00.000Z",
+          });
+        f.prisma.agentSkill.findMany.mockResolvedValue([
+          {
+            id: "audit",
+            name: "audit",
+            description: "Audit",
+            content: "Verify checksums.",
+            source: "user",
+          },
+        ] as never);
+        await f.run();
+        expect(f.modelInput()).toContain("Verify checksums.");
+      },
+    );
 
     it("checks the entire manual snapshot when a plugin body resembles a watch note", async () => {
       const f = fixture({

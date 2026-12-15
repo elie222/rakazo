@@ -581,6 +581,7 @@ async function readTool(
   const ctx = await toolContext(deps.prisma, routine);
   const toolName = watch.tool ?? "";
   const { installId: previousId, installName, routeKey } = watchBinding(routine);
+  if (routeKey) ctx.pinnedWatch = true;
   const action = installName ?? toolName;
   const { installedWatchName } = await import("../integrations/installed-api-tools.js");
   const lookupName = routeKey
@@ -941,8 +942,6 @@ export async function validateRoutineWatch(
     for (const path of watch.paths ?? [])
       resolveWatchPath(parseComputerMode(computer.scope), target.botId, path);
   }
-  // The API composition root has a registry, not the run's authorized connector.
-  // Without that provider, tool metadata must be checked by readTool at runtime.
   if (watch.kind !== "tool" || !deps.connector) return;
   const routine = { ...target, id: "validate", watch, watchState: null };
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
