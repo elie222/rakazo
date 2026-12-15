@@ -143,7 +143,10 @@ export async function openInAppRealtime(
               ...request,
               apiKey: backup?.connection.plaintext ?? loaded.apiKey,
               voiceId,
-              ...(backup ? { model: backup.pricing.model } : {}),
+              // GPT Live cannot act on the screen, so such a call keeps the key's standard model.
+              model:
+                backup?.pricing.model ??
+                ((request.delegation && loaded.cred.realtimeModel) || undefined),
             },
             voiceContext(actor, request.signal),
           ),
@@ -218,6 +221,7 @@ function meteredSession(
     provider: providerId,
     maxDurationSeconds,
     session: {
+      delegates: session.delegates,
       interrupt: session.interrupt?.bind(session),
       appendImage: session.appendImage?.bind(session),
       appendText: session.appendText?.bind(session),
