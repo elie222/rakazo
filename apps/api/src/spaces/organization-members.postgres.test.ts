@@ -987,6 +987,63 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(assertNoOwnedOrganizationWithMembers(system, member.id)).resolves.toBeUndefined();
   });
 
+  it("checks the last Space slot after a pending enrollment commits", async () => {
+    const owner = await person("owner");
+    const member = await person("member");
+    const actor = await join(owner, member);
+    const { organizationId } = owner;
+    const spaceId = await sharedSpace(owner, "Shared");
+    for (let i = 1; i < MAX_SPACES_PER_MEMBER - 1; i++)
+      await sharedSpace({ ...member, organizationId }, `Space ${i}`);
+    const result = await changeWhileWaiting(
+      organizationId,
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "member" WHERE "organizationId" = ${organizationId}
+          AND "userId" = ${member.id} FOR UPDATE`;
+        await tx.spaceMember.create({
+          data: {
+            id: randomUUID(),
+            organizationId,
+            spaceId,
+            userId: member.id,
+            role: "member",
+            createdAt: new Date(),
+          },
+        });
+      },
+      () => call(actor, "spaces/create", { name: "Simultaneous" }),
+    );
+    expect(result).toMatchObject({ status: 400 });
+    expect(await system.spaceMember.count({ where: { organizationId, userId: member.id } })).toBe(
+      MAX_SPACES_PER_MEMBER,
+    );
+  });
+
+  it("lets a Space owner stop sharing after losing their organization admin role", async () => {
+    const owner = await person("owner");
+    const admin = await person("admin");
+    const actor = await join(owner, admin);
+    const { organizationId } = owner;
+    const spaceId = await sharedSpace({ ...admin, organizationId }, "Shared");
+    const setRole = (role: string) =>
+      call(owner.actor, "organizations/members/setRole", {
+        organizationId,
+        userId: admin.id,
+        role,
+      });
+    const set = (enabled: boolean) =>
+      call(actor, "spaces/members/setEnrollment", { spaceId, spaceName: "Shared", enabled });
+    const status = async () =>
+      (await call(actor, "spaces/members/list", { spaceId })).json.enrollOrganizationMembers;
+    expect((await setRole("admin")).status).toBe(200);
+    expect((await set(true)).status).toBe(200);
+    expect((await setRole("member")).status).toBe(200);
+    expect(await status()).toBe(true);
+    expect((await set(false)).status).toBe(200);
+    expect(await status()).toBeUndefined();
+    expect((await set(true)).status).toBe(403);
+  });
+
   it("rolls back enrollment when a colleague has no room for the Space", async () => {
     const owner = await person("owner");
     const member = await person("member");
@@ -1014,6 +1071,9 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     const memberActor = await join(owner, member);
     const spaceId = await sharedSpace(owner, "Team");
     const other = await sharedSpace(owner, "Other");
+    const inactive = await person("inactive");
+    await join(owner, inactive);
+    await system.user.update({ where: { id: inactive.id }, data: { deactivatedAt: new Date() } });
     const actor = { ...owner.actor, spaceId };
     const link = await call(owner.actor, "spaces/invites/create", { spaceId: other });
     const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
@@ -1046,6 +1106,8 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     ).toBe(403);
     expect((await call(actor, path, { ...input, spaceName: "Old name" })).status).toBe(409);
     expect((await call(actor, path, input)).status).toBe(200);
+    await system.user.update({ where: { id: inactive.id }, data: { deactivatedAt: null } });
+    expect(await system.spaceMember.count({ where: { spaceId, userId: inactive.id } })).toBe(0);
     expect(publishRosterChange).toHaveBeenCalledWith({ spaceIds: [spaceId], userIds: [member.id] });
     expect(await roster()).toEqual(
       expect.arrayContaining([

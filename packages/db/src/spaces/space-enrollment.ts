@@ -50,13 +50,14 @@ export async function setSpaceEnrollment(
         `;
         if (!space) throw new SpaceNotFoundError();
         const full = await tx.$queryRaw<Array<{ userId: string; role: string }>>`
-          SELECT "userId", role FROM "member"
-          WHERE "organizationId" = ${organizationId} AND role <> ${GUEST_ROLE}
-            AND (${enabled} OR "userId" = ${userId})
-          ORDER BY "userId" FOR UPDATE
+          SELECT m."userId", m.role FROM "member" m
+          JOIN "user" u ON u.id = m."userId" AND u."deactivatedAt" IS NULL
+          WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
+            AND (${enabled} OR m."userId" = ${userId})
+          ORDER BY m."userId" FOR UPDATE OF m FOR SHARE OF u
         `;
         const actor = full.find((member) => member.userId === userId);
-        if (!actor || organizationRole(actor.role) === "member")
+        if (!actor || (enabled && organizationRole(actor.role) === "member"))
           throw new OrganizationAdminRequiredError();
         if (space.isDefault || space.name !== input.spaceName)
           throw new SpaceEnrollmentUnavailableError();

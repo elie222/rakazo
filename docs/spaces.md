@@ -104,12 +104,13 @@ Create a separate space for the team. Set each managed bot to **Private per memb
 organization members** and confirm the space and organization. Only an organization owner or
 admin who also owns the space can do this. The default space is excluded.
 
-All current full members join immediately. New members join when they accept an organization
+All active full members join immediately. New members join when they accept an organization
 invitation, including guests who become full members. Check existing shared chats, files and
 signed-in browser sessions first. Existing roles, guest access, private chats and bot restrictions
 stay unchanged. No other space is shared.
 
-Turning the switch off stops future additions. To revoke access, remove someone from **Members**.
+Space owners can stop future additions even after losing their organization admin role.
+To revoke access, remove someone from **Members**.
 Leaving or removal sticks until someone adds them again, they rejoin the organization, or you
 turn the switch off and back on. Removing someone from the organization removes their space access.
 If adding everyone would exceed a member’s space limit, the change fails as a whole.

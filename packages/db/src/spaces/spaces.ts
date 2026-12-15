@@ -188,6 +188,13 @@ export async function createSpaceForMember(
           spaceId: input.currentSpaceId,
         });
         await lockOrganizationSpaces(tx, organizationId);
+        // Manual additions and automatic enrollment lock the same member. Count in
+        // a fresh statement after the lock so a waiting creator sees the last slot taken.
+        const [member] = await tx.$queryRaw<Array<{ role: string }>>`
+          SELECT role FROM "member" WHERE "organizationId" = ${organizationId}
+            AND "userId" = ${input.userId} FOR UPDATE
+        `;
+        if (!member || member.role === GUEST_ROLE) throw new IsolationError();
         const deleting = await tx.space.count({
           where: {
             organizationId,
@@ -214,7 +221,7 @@ export async function createSpaceForMember(
           memoryContent: "# Space memory\n\n",
         });
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 

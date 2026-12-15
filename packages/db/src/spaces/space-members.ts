@@ -177,7 +177,9 @@ export async function listSpaceMembers(
     addable: others,
     organizationName: self.space.organization.name,
     enrollOrganizationMembers:
-      !self.space.isDefault && organizationRole(self.member.role) !== "member"
+      !self.space.isDefault &&
+      inOrganization &&
+      (self.space.enrollOrganizationMembers || organizationRole(self.member.role) !== "member")
         ? self.space.enrollOrganizationMembers
         : undefined,
   };

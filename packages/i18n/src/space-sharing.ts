@@ -8,7 +8,7 @@ export function spaceSharingConfirmation(
   return enabled
     ? {
         title: t`Share ${spaceName} with ${organizationName}?`,
-        description: t`All current and future organization members except guests will get access to all shared content in this Space, including existing chats and the team computer. Use a dedicated Space. Private chats stay private.`,
+        description: t`Active organization members and future joiners, except guests, will get access to all shared content in this Space, including existing chats and the team computer. Use a dedicated Space. Private chats stay private.`,
         confirmLabel: t`Share Space`,
       }
     : {
