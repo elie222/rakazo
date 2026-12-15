@@ -133,7 +133,10 @@ private struct ChatComplicationAvatar: View {
   /// Its brightness as opacity keeps the picture recognizable in the tint.
   @ViewBuilder private func picture(_ image: Image) -> some View {
     if renderingMode == .fullColor { image.scaledToFill() }
-    else { image.scaledToFill().luminanceToAlpha() }
+    else {
+      image.scaledToFill().luminanceToAlpha()
+        .background(AccessoryWidgetBackground())
+    }
   }
 
   var body: some View {

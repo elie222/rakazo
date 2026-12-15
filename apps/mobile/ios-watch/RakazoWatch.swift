@@ -102,8 +102,8 @@ private struct WatchChats: View {
   @State private var loading = false
   @State private var needsReload = false
   @State private var canTranscribe: Bool?
-  /// The chat a complication opened, waiting for the list that has it.
   @State private var pictureBatch = UUID()
+  /// The chat a complication opened, waiting for the list that has it.
   @State private var voiceTarget: WatchChat?
   @State private var listenFor: String?
 
@@ -215,13 +215,15 @@ private struct WatchChats: View {
     RakazoShortcuts.updateAppShortcutParameters()
   }
 
-  /// Sharp pictures for the face, fetched once per picture for the most recent bots that have one.
-  /// The watch cannot tell which bots its faces show, and a picture costs one small message.
+  /// Any bot on the bounded shelf can have a complication. Fetch only missing pictures, newest first.
   private func loadFacePictures(_ bots: [WatchBot], scope: UUID, batch: UUID) async {
     guard batch == pictureBatch, self.scope == scope else { return }
-    let pictured = bots.filter { $0.picture != nil }.prefix(16)
+    let pictured = bots.filter { $0.picture != nil }
     WatchShelf.keepFacePictures(of: Set(pictured.map(\.id)))
     var changed = false
+    defer {
+      if changed { WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind) }
+    }
     for bot in pictured {
       guard batch == pictureBatch, self.scope == scope else { return }
       let id = bot.id
@@ -232,7 +234,6 @@ private struct WatchChats: View {
       guard batch == pictureBatch, self.scope == scope else { return }
       changed = WatchShelf.saveFacePicture(picture, id: id, key: key) || changed
     }
-    if changed { WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind) }
   }
 
   private func clearChats() {

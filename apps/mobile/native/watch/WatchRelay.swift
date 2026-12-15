@@ -209,6 +209,14 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       _ = try receive(request)
       return WatchReply()
     }
+    // The authenticated roster already supplied these bytes. Check the local session and key.
+    if request.action == .picture {
+      guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
+        let bot = request.bot, let value = pictures[bot], request.pictureKey == pictureKey(value)
+      else { throw WatchFailure.reload }
+      return WatchReply(picture: facePicture(value))
+    }
+
     let userId = try await session.currentUserId()
     try verify(session, revision: revision)
 
@@ -288,13 +296,6 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       }.map(\.element)
       chats = rows.map(\.chat)
       return WatchReply(scope: scope, chats: rows, bots: bots, transcribe: transcribe)
-    }
-
-    if request.action == .picture {
-      guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
-        let bot = request.bot, let value = pictures[bot], request.pictureKey == pictureKey(value)
-      else { throw WatchFailure.reload }
-      return WatchReply(picture: facePicture(value))
     }
 
     guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
