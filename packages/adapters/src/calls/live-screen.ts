@@ -27,6 +27,7 @@ import type {
 } from "../computers/screens/host-screen.js";
 import {
   EXPIRED_LIVE_GRANT_MESSAGE,
+  hostScreenMethods,
   PRIVATE_WINDOW_MESSAGE,
   SENSITIVE_WINDOW_MESSAGE,
   STALE_WINDOW_MESSAGE,
@@ -94,7 +95,10 @@ function controlRows(tree: string) {
 }
 
 const element = z.number().int().min(0).max(100_000);
-const observe = z.strictObject({ kind: z.literal("observe") });
+const observe = z.strictObject({
+  kind: z.literal("observe"),
+  query: hostScreenMethods.screenObserve.query,
+});
 const command = z.discriminatedUnion("kind", [
   observe,
   z.strictObject({ kind: z.literal("click"), element }),
@@ -197,6 +201,8 @@ export function liveScreenSession(input: {
   let partial = "";
   let previewed = false;
 
+  type Operation = z.infer<typeof command> | "refresh" | { kind: "highlight"; label: string };
+
   // A partial transcript may change. Only point at a uniquely named control, never act.
   function preview(delta: string) {
     if (previewed || acted || busy || input.signal.aborted || !current) return;
@@ -223,7 +229,10 @@ export function liveScreenSession(input: {
     }
     if (match) {
       previewed = true;
-      input.highlight(match, view.guideWindow);
+      return run(
+        { kind: "highlight", label: match },
+        AbortSignal.any([current.signal, input.signal]),
+      );
     }
   }
 
@@ -301,11 +310,15 @@ export function liveScreenSession(input: {
     }
   }
 
-  async function execute(action: z.infer<typeof command> | "refresh", signal: AbortSignal) {
-    if (action === "refresh") {
+  async function execute(action: Operation, signal: AbortSignal) {
+    if (action === "refresh" || action.kind === "highlight") {
       const cached = view;
       await requireAccess(signal);
       if (!cached || cached !== view) return;
+      if (action !== "refresh") {
+        input.highlight(action.label, cached.guideWindow);
+        return SCREEN_REPLIES.highlight;
+      }
       return JSON.stringify({ error: SCREEN_REPLIES.outdated, revision, app, tree: cached.tree });
     }
     const snapshot = view?.snapshot;
@@ -315,7 +328,7 @@ export function liveScreenSession(input: {
     const request = { botId, app, liveGrant: input.target.liveGrant };
     if (action.kind === "observe") {
       const observation = await requestWindow<HostScreenObservation>(
-        { ...request, method: "screenObserve" },
+        { ...request, method: "screenObserve", ...(action.query ? { query: action.query } : {}) },
         signal,
       );
       if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
@@ -355,10 +368,11 @@ export function liveScreenSession(input: {
     return SCREEN_REPLIES.unavailable;
   }
 
-  function run(action: z.infer<typeof command> | "refresh", signal: AbortSignal) {
+  function run(action: Operation, signal: AbortSignal) {
     return runAsTenant(actor, () => execute(action, signal)).catch((error: unknown) => {
       if (signal.aborted) return;
       const denied = refusal(error);
+      if (denied?.message === STALE_WINDOW_MESSAGE) return SCREEN_REPLIES.changed;
       if (denied) {
         input.refused(denied);
         return;
@@ -372,6 +386,13 @@ export function liveScreenSession(input: {
   }
 
   return {
+    async checkGrant() {
+      const valid = await requestWindow<boolean>(
+        { botId, method: "screenCheck", liveGrant: input.target.liveGrant },
+        input.signal,
+      );
+      if (valid !== true) throw new ClientError("FORBIDDEN", EXPIRED_LIVE_GRANT_MESSAGE);
+    },
     preview,
     decide(id: string, allow: boolean) {
       if (decision?.id === id) decision.finish(allow);
@@ -417,10 +438,11 @@ export function liveScreenSession(input: {
         return turn.signal.aborted || input.signal.aborted ? undefined : result;
       }
       if (!view?.snapshot) {
-        if (!currentResponse || !observe.safeParse(raw).success) return;
+        const read = observe.safeParse(raw);
+        if (!currentResponse || !read.success) return;
         busy = true;
         try {
-          return await run({ kind: "observe" }, AbortSignal.any([turn.signal, input.signal]));
+          return await run(read.data, AbortSignal.any([turn.signal, input.signal]));
         } finally {
           if (current === turn) busy = false;
         }
@@ -437,8 +459,10 @@ export function liveScreenSession(input: {
         raw.label.length <= 160 &&
         view.tree.includes(raw.label)
       ) {
-        input.highlight(raw.label, view.guideWindow);
-        return SCREEN_REPLIES.highlight;
+        return run(
+          { kind: "highlight", label: raw.label },
+          AbortSignal.any([turn.signal, input.signal]),
+        );
       }
       const parsed = command.safeParse(raw);
       if (!parsed.success) return SCREEN_REPLIES.stale;

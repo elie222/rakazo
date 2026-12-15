@@ -372,7 +372,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
       ...(live
         ? {
             treeComplete: treeComplete && !query,
-            guideWindow: found.title,
+            guideWindow: found.title ?? "",
             snapshot: screenSnapshot(found.windowId, snapshot),
           }
         : {}),

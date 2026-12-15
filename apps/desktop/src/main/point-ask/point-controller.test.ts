@@ -172,14 +172,20 @@ describe("Point and Ask controller", () => {
   });
 
   it("guides within the selected process without changing the source or applying stale requests", async () => {
-    const { point, backend, ask, frames } = setup();
+    const { point, backend, ask, frames } = setup({ mac: true });
     const state = await ask(150);
-    await point.highlight(state.session - 1, "File");
+    await point.highlight(state.session, "File", "8");
+    await point.shareWindow(state.session, true);
+    await point.highlight(state.session - 1, "File", "8");
     expect(backend.highlight).not.toHaveBeenCalled();
     await point.highlight(state.session, "File", "8");
     expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal), "8");
     expect(frames.at(-1)?.picks[0]).toMatchObject({ label: "File", rect: { x: 450 } });
     expect(point.state()).toEqual(state);
+    await point.shareWindow(state.session, false);
+    await point.highlight(state.session, "File", "8");
+    expect(backend.highlight).toHaveBeenCalledTimes(1);
+    expect(frames.at(-1)?.picks[0]?.rect.x).toBe(100);
     await vi.advanceTimersByTimeAsync(3000);
     expect(frames.at(-1)?.picks[0]?.rect.x).toBe(100);
   });

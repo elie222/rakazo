@@ -447,11 +447,22 @@ export function createPointController(host: PointHost) {
       return;
     clearGuide();
     render();
-    if (!label || typeof window !== "string" || !window || window.length > 512) return;
+    if (
+      !label ||
+      typeof window !== "string" ||
+      (!window && platform !== "win32") ||
+      window.length > 512
+    )
+      return;
     const pid = Number(pick.windowKey.split(":")[0]);
     if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
+    if (sharing?.pid !== pid || host.locked()) return;
     lookup = new AbortController();
-    const signal = AbortSignal.any([lookup.signal, deadlineSignal(1500)]);
+    const signal = AbortSignal.any([
+      lookup.signal,
+      sharing.controller.signal,
+      deadlineSignal(1500),
+    ]);
     const rect = await bestEffort("point.highlight", backend.highlight(pid, label, signal, window));
     if (!rect || signal.aborted || host.locked() || phase !== "composing" || picks[0] !== pick)
       return;
@@ -654,6 +665,10 @@ export function createPointController(host: PointHost) {
       if (id !== sessionId || (platform !== "darwin" && platform !== "win32")) return;
       const request = ++shareRequest;
       stopSharing();
+      if (guide || lookup) {
+        clearGuide();
+        render();
+      }
       if (
         confirming ||
         enabled !== true ||

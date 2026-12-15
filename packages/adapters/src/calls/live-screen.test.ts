@@ -76,7 +76,8 @@ function fixture(shareImages = false, actionError?: string, selection?: string) 
     ) {
       expect([owner, id]).toEqual(["owner", "laptop"]);
       requests.push(request);
-      if (request.method === "screenObserve") yield view as T;
+      if (request.method === "screenCheck") yield false as T;
+      else if (request.method === "screenObserve") yield view as T;
       else if (request.method === "screenWatch") {
         yield "/9j/first" as T;
         dispatch.resolve(signal);
@@ -226,6 +227,32 @@ it("only shares frames during a consented, authorized turn", async () => {
   expect(image).toHaveBeenCalledExactlyOnceWith("/9j/first");
 });
 
+it("rejects expired consent before reading the screen or enabling audio", async () => {
+  const { session, requests } = fixture();
+  await expect(session.checkGrant()).rejects.toMatchObject({ kind: "FORBIDDEN" });
+  expect(requests).toEqual([{ method: "screenCheck", botId: "bot", liveGrant: "grant" }]);
+});
+
+it.each(["preview", "tool"])("rechecks access before a %s highlight", async (source) => {
+  const { session, authorize, context, refused, highlight } = fixture();
+  session.begin();
+  await context.promise;
+  authorize.mockResolvedValue(false);
+  if (source === "preview") await session.preview("Green");
+  else await session.tool({ kind: "highlight", label: "Green", revision: 1 });
+  expect(highlight).not.toHaveBeenCalled();
+  expect(refused).toHaveBeenCalledOnce();
+});
+
+it("searches a truncated view with a bounded query", async () => {
+  const { session, context, view, requests } = fixture();
+  view.treeComplete = false;
+  session.begin();
+  await context.promise;
+  await session.tool({ kind: "observe", revision: 1, query: "  Green " });
+  expect(requests.at(-1)).toMatchObject({ method: "screenObserve", query: "Green" });
+});
+
 it("previews a unique spoken control even if speech precedes the tree, without acting", async () => {
   const { session, context, highlight, requests, view } = fixture();
   view.tree = '- [1] AXButton "Green"\n- [2] AXButton "Red"\n- [3] AXButton "Red"';
@@ -233,7 +260,7 @@ it("previews a unique spoken control even if speech precedes the tree, without a
   session.preview("Where is the gre");
   await context.promise;
   expect(highlight).not.toHaveBeenCalled();
-  session.preview("en button?");
+  await session.preview("en button?");
   session.preview(" Green");
   expect(highlight).toHaveBeenCalledExactlyOnceWith("Green", undefined);
   expect(requests).toHaveLength(1);
@@ -382,16 +409,18 @@ it("preserves known desktop refusals across the device transport", async () => {
       message: "Select the app again to start live control.",
     }),
   );
+});
 
-  const { session, context, finish, refused } = fixture(false, "The window changed.");
+it("keeps the session open after a window change without replaying the click", async () => {
+  const { session, context, finish, refused, requests } = fixture(false, "The window changed.");
   session.begin();
   await context.promise;
   session.transcript("Click Green");
   finish.resolve();
-  expect(await session.tool(click)).toBeUndefined();
-  expect(refused).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: "CONFLICT", message: "The window changed." }),
-  );
+  expect(await session.tool(click)).toMatch(/window changed/i);
+  expect(refused).not.toHaveBeenCalled();
+  expect(await session.tool({ kind: "observe", revision: 1 }, true)).toContain("Green");
+  expect(requests.map((r) => r.method)).toEqual(["screenObserve", "screenAct", "screenObserve"]);
 });
 
 it("warns against retrying uncertain actions without passing driver text to the model", async () => {

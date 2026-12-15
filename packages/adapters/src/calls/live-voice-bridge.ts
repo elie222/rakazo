@@ -573,7 +573,7 @@ export class LiveVoiceBridge {
               if (!(await authorize())) throw new LiveScreenDenied();
             }
             if (closed) return;
-            screen = liveScreenSession({
+            const candidate = liveScreenSession({
               devices,
               actor,
               botId: setup.bot.id,
@@ -586,6 +586,9 @@ export class LiveVoiceBridge {
               context: (text) => session.appendText?.(SCREEN_REPLIES.context(text), false),
               refused: (error) => void cleanup(error.message),
             });
+            await candidate.checkGrant();
+            if (closed) return;
+            screen = candidate;
             sendClient({
               type: "ready",
               callId: params.callId,

@@ -213,6 +213,10 @@ export function createDesktopHostScreen(options: {
     return { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) };
   }
   return {
+    hasLiveGrant(grant) {
+      const target = options.liveTarget?.(grant);
+      return !!target && !target.signal.aborted && !options.locked();
+    },
     async *watch(scope, app) {
       unlocked();
       if (!screen.watch) return;

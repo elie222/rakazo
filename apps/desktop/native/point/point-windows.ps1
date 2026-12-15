@@ -225,7 +225,7 @@ public static class RakazoPoint {
       if ((int)pid != target) { above.Add(window.Value); continue; }
       var actual = new StringBuilder(514);
       GetWindowText(window.Key, actual, actual.Capacity);
-      if (String.IsNullOrEmpty(title)) return;
+      // Empty is an exact title too. The duplicate check below still requires a unique match.
       if (actual.ToString() != title) { above.Add(window.Value); continue; }
       foreach (var other in Windows(ownPid)) {
         if (other.Key == window.Key) continue;

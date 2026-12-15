@@ -143,6 +143,7 @@ export type HostScreenScope = {
  * front window. One implementation per platform driver; the server never sees which.
  */
 export interface HostScreen {
+  hasLiveGrant?(grant: string): boolean;
   watch?(scope: HostScreenScope, app: string): AsyncIterable<string>;
   observe(
     scope: HostScreenScope,

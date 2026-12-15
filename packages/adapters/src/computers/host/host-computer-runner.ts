@@ -98,6 +98,9 @@ export function createHostComputerRunner(options: {
         if (!options.browserEgress) throw new Error("Browser routing is unavailable");
         await options.browserEgress(input, context.signal);
         break;
+      case "screenCheck":
+        yield screen().hasLiveGrant?.(input.liveGrant) === true;
+        break;
       case "screenWatch": {
         const frames = screen().watch?.(
           { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },

@@ -58,6 +58,16 @@ function cli(handlers: Record<string, Handler> = {}) {
 }
 
 describe("agent-desktop host screen", () => {
+  it("preserves an empty title for exact native highlight matching", async () => {
+    const { screen } = cli({
+      "list-windows": () => ok([{ ...notepad[1], title: "" }]),
+      snapshot: () => ok({ ...snapshot, window: { ...snapshot.window, title: "" } }),
+    });
+    expect((await screen.observe({ ...scope, live: true, pid: 41 }, "Notepad")).guideWindow).toBe(
+      "",
+    );
+  });
+
   it("refuses a private title returned after the live window was selected", async () => {
     const { screen } = cli({
       snapshot: () =>

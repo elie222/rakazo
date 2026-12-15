@@ -36,7 +36,7 @@ export function PointLive({
   const [phase, setPhase] = useState<"idle" | "connecting" | "live" | "error">("idle");
   const [error, setError] = useState("");
   const [approval, setApproval] = useState<ScreenApproval>();
-  const [noMic, setNoMic] = useState(false);
+  const [microphoneError, setMicrophoneError] = useState("");
   const [caption, setCaption] = useState("");
   const [muted, setMuted] = useState(false);
   const client = useRef<LiveVoiceClient | null>(null);
@@ -56,7 +56,7 @@ export function PointLive({
     active.current = true;
     setPhase("connecting");
     setApproval(undefined);
-    setNoMic(false);
+    setMicrophoneError("");
     setCaption("");
     setMuted(false);
     const spaceId = selectedSpaceId();
@@ -89,7 +89,7 @@ export function PointLive({
         isActive: () => active.current,
         isMuted: () => false,
         onUpdate: (patch) => {
-          if (patch.microphoneError) setNoMic(true);
+          if (patch.microphoneError) setMicrophoneError(patch.microphoneError);
           if (patch.caption) setCaption(patch.caption);
           if (patch.connectedAt) setPhase("live");
         },
@@ -133,7 +133,7 @@ export function PointLive({
             <span className="min-w-0 flex-1 truncate text-body-sm">
               {phase === "connecting" ? t`Connecting to ${app}…` : t`Controlling ${app}`}
             </span>
-            {!noMic && (
+            {!microphoneError && (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -157,7 +157,12 @@ export function PointLive({
               }}
             >{t`Stop`}</Button>
           </div>
-          {noMic && caption && (
+          {microphoneError && (
+            <p role="status" className="px-2 text-body-sm">
+              {microphoneError}
+            </p>
+          )}
+          {microphoneError && caption && (
             <p className="max-h-24 overflow-auto break-words px-2 text-body-sm">{caption}</p>
           )}
           {approval && (
