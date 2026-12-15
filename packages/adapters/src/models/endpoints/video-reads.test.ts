@@ -95,8 +95,23 @@ describe("client video reads", () => {
   });
   it("does not send private errors or let a provider choose a different file", async () => {
     const { reads, call, read } = fixture();
-    await expect(reads.respond([{ ...call, video_id: "another-turn" }])).rejects.toThrow();
+    await expect(reads.respond([{ ...call, video_id: "another-turn" }])).resolves.toBe(true);
     expect(read).not.toHaveBeenCalled();
+    expect(reads.replay).toEqual([]);
+    expect(reads.tool).toBeUndefined();
+  });
+  it("keeps valid reads when the same batch contains invalid references or missing IDs", async () => {
+    const { reads, call, read } = fixture();
+    await reads.respond([
+      call,
+      { ...call, video_id: "other", call_id: "bad" },
+      { ...call, call_id: "" },
+    ]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(reads.replay).toEqual([call, expect.objectContaining({ output: clip })]);
+  });
+  it("keeps decoder errors out of the replay", async () => {
+    const { reads, call, read } = fixture();
     read.mockRejectedValueOnce(new Error("private decoder details"));
     await reads.respond([call]);
     expect(reads.replay.at(-1)).toMatchObject({

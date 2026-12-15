@@ -1,4 +1,5 @@
-import type { AgentRunModel } from "@rakazo/adapter-kit";
+import type { Api, Model } from "@earendil-works/pi-ai";
+import type { AgentRunModel, ModelBilling } from "@rakazo/adapter-kit";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
   cancelResponseBody,
@@ -7,7 +8,18 @@ import {
   readBoundedJsonResponse,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { createOpenAiCompatibleFetch } from "./pi-openai-compatible-provider.js";
+import { createOpenAiCompatibleFetch } from "../../../runtime/pi/models/pi-openai-compatible-provider.js";
+
+export function responsesMediaMode(
+  model: Pick<Model<Api>, "api" | "provider" | "id">,
+  billing: ModelBilling | undefined,
+) {
+  if (model.api !== "openai-responses" || model.id !== "gpt-6.3-astra") return undefined;
+  if (model.provider === "openai" && billing === "api_key") return "native";
+  if (model.provider === OPENAI_COMPATIBLE_PROVIDER_ID && billing === "custom_endpoint")
+    return "function";
+  return undefined;
+}
 
 /** One temporary MP4 on the selected connection, never a fallback or a separate OpenAI account. */
 export function turnVideo(
@@ -18,7 +30,9 @@ export function turnVideo(
 ) {
   if (config.zeroDataRetention || config.oauth) return undefined;
   const compatible = config.provider === OPENAI_COMPATIBLE_PROVIDER_ID;
-  const base = baseUrl.replace(/\/+$/, "");
+  let end = baseUrl.length;
+  while (end && baseUrl[end - 1] === "/") end--;
+  const base = baseUrl.slice(0, end);
   if (!compatible && (config.provider !== "openai" || base !== "https://api.openai.com/v1"))
     return undefined;
   const send = compatible

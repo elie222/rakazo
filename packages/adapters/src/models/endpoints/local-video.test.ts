@@ -62,6 +62,7 @@ describe("local video reads", () => {
     const result = await video.read({ ...tail, frames: { fps: 2 } });
     expect(result.frames).toMatchObject([{ timestamp_seconds: 1 }]);
     expect(result.audio?.start_seconds).toBe(1);
+    expect(command.mock.calls.at(-1)?.[1]).toContain("aresample=24000:async=1:first_pts=0");
   });
 
   it.each([{ bytes: [] }, { bytes: [0xff, 0xd8, 0xff, 0xd9, 0xff, 0xd8] }])(

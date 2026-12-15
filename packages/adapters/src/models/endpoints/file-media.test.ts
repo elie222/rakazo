@@ -50,12 +50,46 @@ describe("turn-scoped native file parts", () => {
       [call, output, output],
       [{ ...call, name: "shell" }, output],
       [call, { ...output, output: "trimmed" }],
+      [call, { ...output, output: output.output.replace("media_ref", "unrelated") }],
+      [{ ...call, id: "fc_other" }, output],
     ])
       expect(files.inject(bad, 6000, 1).messages).toEqual(bad);
     expect(fixture().files.inject(turn, 6000, 1).messages).toEqual(turn);
     expect(JSON.stringify(files.inject(turn, 6000, 0))).not.toContain("base64");
-    expect(JSON.stringify(files.inject(turn, 1, 1))).not.toContain("base64");
+    expect(files.inject(turn, 0, 1).messages[1]).toMatchObject({
+      output: expect.stringContaining("Media omitted"),
+    });
     expect(JSON.stringify(turn)).not.toContain("base64");
+  });
+  it("samples fewer frames in a small window and recovers slots after pruning", async () => {
+    const { files, read } = fixture();
+    files.constrain(5333, 0);
+    expect(await files.read("blocked", { media_mode: "frames" }, data, "video/mp4")).toHaveProperty(
+      "error",
+    );
+    expect(read).not.toHaveBeenCalled();
+    files.constrain(5333, Infinity);
+    expect(await files.read("next", {}, data, "video/mp4")).toMatchObject({
+      audio: true,
+      frames: 1,
+    });
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ frames: expect.objectContaining({ fps: 1 / 30 }) }),
+      expect.anything(),
+    );
+  });
+  it("shortens a media interval when audio and one frame share a small token budget", async () => {
+    const { files, read } = fixture();
+    files.constrain(4000, 2);
+    expect(await files.read("bounded", {}, data, "video/mp4")).toMatchObject({
+      frames: 1,
+      end_seconds: 20,
+      next_seconds: 20,
+    });
+    expect(read).toHaveBeenCalledWith(
+      expect.objectContaining({ end_seconds: 20 }),
+      expect.anything(),
+    );
   });
   it("rejects invalid ranges before decode and shares limits with direct clips", async () => {
     const { files, open } = fixture();

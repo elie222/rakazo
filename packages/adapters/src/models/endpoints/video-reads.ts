@@ -115,7 +115,7 @@ export function videoReads(
       : { type: "input_video_reference", execution: "client", video_id: id },
     replay,
     async respond(output: unknown[], signal?: AbortSignal) {
-      const calls = output
+      const requested = output
         .filter(isRecord)
         .filter((item) =>
           compatible
@@ -124,20 +124,36 @@ export function videoReads(
               (item.type === "video_metadata_call" ||
                 (item.type === "video_read_call" && item.status === "completed")),
         );
-      if (!calls.length) return false;
+      if (!requested.length) return false;
       // Non-conforming servers can ignore parallel_tool_calls:false. Let Pi
       // run its tools first; don't consume or replay unrelated calls here.
       if (
         output.some(
-          (item) => isRecord(item) && item.type === "function_call" && !calls.includes(item),
+          (item) => isRecord(item) && item.type === "function_call" && !requested.includes(item),
         )
       )
         return false;
-      if (!limits.callsLeft || calls.length > 64) throw new Error("Unexpected video calls");
+      if (!limits.callsLeft || requested.length > 64) throw new Error("Unexpected video calls");
+      signal?.throwIfAborted();
+      // Never replay an unpairable call or decode a different attachment.
+      const calls = requested.filter(
+        (call) =>
+          (compatible || call.video_id === id) &&
+          typeof call.call_id === "string" &&
+          call.call_id.trim() &&
+          requested.filter((other) => other.call_id === call.call_id).length === 1,
+      );
+      if (!calls.length) {
+        limits.callsLeft = 0;
+        return true;
+      }
+      const validOutput = output.filter(
+        (item) => !isRecord(item) || !requested.includes(item) || calls.includes(item),
+      );
       // The calls, encrypted reasoning, echoed IDs and even failure results cost
       // context. If they cannot fit, withdraw the tool and retry without this batch.
       const overhead =
-        Buffer.byteLength(JSON.stringify(output)) +
+        Buffer.byteLength(JSON.stringify(validOutput)) +
         calls.reduce(
           (sum, call) => sum + 512 + Buffer.byteLength(JSON.stringify(call.call_id) ?? ""),
           0,
@@ -151,12 +167,6 @@ export function videoReads(
       const results = [];
       for (const call of calls) {
         signal?.throwIfAborted();
-        if (
-          (!compatible && call.video_id !== id) ||
-          typeof call.call_id !== "string" ||
-          !call.call_id
-        )
-          throw new Error("Invalid video reference");
         const available = limits.callsLeft > 0 && tokens > 0;
         limits.callsLeft = Math.max(0, limits.callsLeft - 1);
         const base = { execution: "client", call_id: call.call_id };
@@ -199,7 +209,7 @@ export function videoReads(
         );
       }
       // Include encrypted reasoning and the original calls (including compression) in order.
-      const items = [...output, ...results];
+      const items = [...validOutput, ...results];
       batches.push({ after, items });
       replay.push(...items);
       return true;

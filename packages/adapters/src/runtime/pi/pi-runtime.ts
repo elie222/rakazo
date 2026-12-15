@@ -1,5 +1,5 @@
 import { Agent } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, TranscriptContext } from "@earendil-works/pi-ai";
 import type {
   AdapterContext,
   AgentRunRequest,
@@ -15,7 +15,8 @@ import { deliverFinishedShells } from "../../computers/sandbox/shell-command-str
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
 import { fileMediaReads } from "../../models/endpoints/file-media.js";
-import { supportsFileMedia, withTurnMedia } from "../../models/endpoints/turn-media.js";
+import { withTurnMedia } from "../../models/endpoints/turn-media.js";
+import { responsesMediaMode, turnVideo } from "../../providers/media/openai/openai-turn-video.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
@@ -27,7 +28,6 @@ import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests, rejectedRequestsOf } from "../provider-request-shape.js";
 import { withoutThinkingFrom } from "../thinking-signatures.js";
-import { turnVideo } from "./models/pi-turn-video.js";
 import { estimatePiImageTokens } from "./pi-image-context.js";
 import {
   buildTurnCheckpoint,
@@ -62,6 +62,7 @@ import {
   restoreTurnModel,
   turnModelSelection,
 } from "./tools/pi-runtime-computer-mode.js";
+import { parametersFor } from "./tools/pi-runtime-tool-parameters.js";
 import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
   createQueue,
@@ -228,7 +229,7 @@ export class PiAgentRuntime implements AgentRuntime {
         const files =
           !request.turnCheckpoint &&
           request.allowFileMedia &&
-          supportsFileMedia(model, request.model.billing)
+          responsesMediaMode(model, request.model.billing) === "function"
             ? fileMediaReads(signal)
             : undefined;
         const toolDefs = files ? request.tools.map(withFileMedia) : request.tools;
@@ -270,6 +271,34 @@ export class PiAgentRuntime implements AgentRuntime {
           mode === "main" &&
           sameModelTarget(target.config, request.model) &&
           target.config.baseUrl === request.model.baseUrl;
+        const plainRead =
+          files && request.tools.find((tool) => tool.name === "read_file" && !tool.route);
+        // A fallback can run in the same stream, before Pi rebuilds its tool list.
+        const targetContext = (
+          ctx: TranscriptContext,
+          target: RuntimeModelTarget,
+        ): TranscriptContext =>
+          !plainRead || originalTarget(target)
+            ? ctx
+            : {
+                ...ctx,
+                messages: ctx.messages.map((message) =>
+                  message.role === "system" && message.toolsAdded
+                    ? {
+                        ...message,
+                        toolsAdded: message.toolsAdded.map((tool) =>
+                          tool.name === plainRead.name
+                            ? {
+                                ...tool,
+                                description: plainRead.description,
+                                parameters: parametersFor(plainRead),
+                              }
+                            : tool,
+                        ),
+                      }
+                    : message,
+                ),
+              };
         const host: ToolHost = {
           fileMedia: files
             ? (id, args) =>
@@ -407,7 +436,8 @@ export class PiAgentRuntime implements AgentRuntime {
           cutReplies: new WeakMap(),
           retriesEmptyReply: output.wouldEndEmpty,
           requiresImageInput: () => prepared.hasCurrentImages,
-          stream: (target, ctx, options) => {
+          stream: (target, contextForTurn, options) => {
+            const ctx = targetContext(contextForTurn, target);
             let accepted = false;
             if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
@@ -487,8 +517,8 @@ export class PiAgentRuntime implements AgentRuntime {
                         );
                   // No context tax on text-only rounds before a successful read. Still cap
                   // sampling up front, so e.g. a two-image endpoint gets two frames, not zero.
-                  files?.constrain(Math.floor(window / 3), slots);
-                  if (!reserve) return start(preparedOptions);
+                  files?.constrain(useMedia ? reserve : Math.floor(window / 3), slots);
+                  if (!reserve && !files?.pending) return start(preparedOptions);
                   return media(preparedOptions, start, watchdog, reserve, slots);
                 },
                 target.config.cacheCapabilities?.retentionMode,
@@ -507,7 +537,8 @@ export class PiAgentRuntime implements AgentRuntime {
           // A throwaway policy, so judging a backup leaves the active policy's sent transcript
           // alone. Cache use is recorded only on usage, which a throwaway never sees. The opening
           // turn is added as on each call, so the backup is judged on what it would be sent.
-          prepareForTarget: (target, ctx, outputTokens) => {
+          prepareForTarget: (target, contextForTurn, outputTokens) => {
+            const ctx = targetContext(contextForTurn, target);
             const policy = contextPolicyFor(target);
             const prepared = policy.prepareContext(ctx, target.model, outputTokens);
             return {

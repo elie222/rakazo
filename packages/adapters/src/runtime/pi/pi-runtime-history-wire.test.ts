@@ -737,6 +737,59 @@ function readMediaReply(args: Record<string, unknown>) {
 
 describe("on-demand file reads on the Responses wire", () => {
   const tools = computerTools.filter((tool) => tool.name === "read_file");
+  it("delivers successive intervals when the endpoint reuses both Responses IDs", async () => {
+    const read = vi.fn(async (call: Record<string, unknown>) => ({
+      audio: {
+        start_seconds: Number(call.start_seconds),
+        audio_url: `data:audio/wav;base64,${call.start_seconds ? "AQ==" : "AA=="}`,
+      },
+    }));
+    vi.spyOn(localMedia, "openLocalMedia").mockResolvedValue({
+      metadata: { duration_seconds: 2, has_audio: true, width: 0, height: 0, source_fps: 0 },
+      read,
+    });
+    let round = 0;
+    const body = await wireBody(
+      astra,
+      () => {
+        const start = round++;
+        return start < 2
+          ? readMediaReply({ path: "test.wav", start_seconds: start, end_seconds: start + 1 })
+          : finalMediaReply();
+      },
+      {
+        tools,
+        allowFileMedia: true,
+        allowSilentEmpty: true,
+        executeTool: async (_name, _params, _id, _route, observer) =>
+          observer?.readMedia?.(Buffer.from("fixture"), "audio/wav"),
+      },
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(body.input).match(/data:audio\/wav;base64,[A-Za-z=]+/g)).toEqual([
+      "data:audio/wav;base64,AA==",
+      "data:audio/wav;base64,AQ==",
+    ]);
+  });
+  it("restores the ordinary read_file schema on the first backup request", async () => {
+    let round = 0;
+    const body = await wireBody(
+      astra,
+      () =>
+        round++
+          ? finalMediaReply()
+          : Response.json({ error: { message: "Service unavailable" } }, { status: 503 }),
+      {
+        tools,
+        allowFileMedia: true,
+        allowSilentEmpty: true,
+        fallbackModels: [{ ...astra, id: "backup" }],
+      },
+    );
+    expect(body).toMatchObject({ model: "backup" });
+    expect(JSON.stringify(body.tools)).toContain("read_file");
+    expect(JSON.stringify(body.tools)).not.toContain("media_mode");
+  });
   it.each([{ path: "sound.wav" }, { attachmentId: "fixture" }])(
     "sends the clip, not a transcript, on the same text-only turn: %j",
     async (source) => {

@@ -4,6 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { isRecord } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { createStagingDirectory } from "../../storage/home.js";
 import { pcmToWav } from "../../voice/pcm-wav.js";
 
@@ -189,6 +190,9 @@ async function execute(
     return stdout;
   } catch (error) {
     signal?.throwIfAborted();
+    if (isRecord(error) && [125, 126, "ENOENT", "EACCES"].some((code) => code === error.code)) {
+      getLogger().warn("Media sandbox could not start", { tool, code: error.code });
+    }
     throw error;
   } finally {
     signal?.removeEventListener("abort", stop);
@@ -292,7 +296,19 @@ export async function openLocalMedia(
           result.frames = frames(bytes, start, sample);
         }
         if (audio) {
-          const pcm = await decode(["-map", "0:a:0", "-ac", "1", "-ar", "24000", "-f", "s16le"]);
+          // Keep leading silence relative to the seek point when the audio starts late.
+          const pcm = await decode([
+            "-map",
+            "0:a:0",
+            "-af",
+            "aresample=24000:async=1:first_pts=0",
+            "-ac",
+            "1",
+            "-ar",
+            "24000",
+            "-f",
+            "s16le",
+          ]);
           // An audio stream can end before the video track.
           if (pcm.length < 600) {
             check(result.frames);

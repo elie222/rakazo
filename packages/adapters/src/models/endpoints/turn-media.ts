@@ -1,8 +1,9 @@
 import type { Api, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ModelBilling } from "@rakazo/adapter-kit";
-import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { supportsInlineMedia } from "../../providers/media/google/google-turn-media.js";
+import { responsesMediaMode } from "../../providers/media/openai/openai-turn-video.js";
 import type { fileMediaReads } from "./file-media.js";
 import { openLocalVideo } from "./local-video.js";
 import type { RoundTimer, StartStream } from "./video-reads.js";
@@ -11,18 +12,6 @@ import { streamVideoReads, videoReads } from "./video-reads.js";
 const audio = ["audio/mpeg", "audio/wav"];
 const videos = ["video/mp4", "video/quicktime", "video/3gpp"];
 const geminiMedia = [...audio, "audio/ogg", ...videos];
-
-export function supportsFileMedia(
-  model: Pick<Model<Api>, "api" | "provider" | "id">,
-  billing: ModelBilling | undefined,
-) {
-  return (
-    model.api === "openai-responses" &&
-    model.id === "gpt-6.3-astra" &&
-    model.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
-    billing === "custom_endpoint"
-  );
-}
 
 /** Encode at the transport boundary, not in history, session recordings or checkpoints. */
 export function withTurnMedia(
@@ -33,16 +22,8 @@ export function withTurnMedia(
   upload?: (data: Uint8Array) => Promise<string | undefined>,
   reads?: ReturnType<typeof fileMediaReads>,
 ) {
-  const responses =
-    model.api === "openai-responses" &&
-    model.id === "gpt-6.3-astra" &&
-    ((model.provider === "openai" && billing === "api_key") || supportsFileMedia(model, billing));
-  const gemini =
-    model.api === "google-generative-ai" &&
-    model.provider === "google" &&
-    billing === "api_key" &&
-    /^gemini-(?:2\.5|3(?:\.\d+)?)-(?:flash|pro)(?:-|$)/.test(model.id);
-  if (!prompt || (!responses && !gemini)) return undefined;
+  const responses = responsesMediaMode(model, billing);
+  if (!prompt || (!responses && !supportsInlineMedia(model, billing))) return undefined;
 
   // Stateless tool continuations replay the same parts, without reading the files again.
   let local: ReturnType<typeof videoReads> | undefined;
@@ -63,11 +44,7 @@ export function withTurnMedia(
         if (files.filter((file) => videos.includes(file.mimeType)).length !== 1) continue;
         if (!upload) {
           try {
-            local = videoReads(
-              await openLocalVideo(data, signal),
-              model.provider === OPENAI_COMPATIBLE_PROVIDER_ID ? "function" : "native",
-              reads?.limits,
-            );
+            local = videoReads(await openLocalVideo(data, signal), responses, reads?.limits);
             parts.push(local.reference);
           } catch {
             signal?.throwIfAborted();
@@ -116,6 +93,7 @@ export function withTurnMedia(
         const messages = injected?.messages ?? original;
         const available = injected?.budget ?? budget;
         const slots = injected?.slots ?? imageSlots;
+        reads?.constrain(available, slots);
         const stateless = () =>
           local || injected
             ? {
@@ -131,6 +109,7 @@ export function withTurnMedia(
               }
             : undefined;
         if (injected) replacement = { ...body, input: messages, ...stateless() };
+        if (!available) return replacement;
         // Tool output and steering can also have role=user. Never guess from position.
         const key = responses ? "content" : "parts";
         const matches = messages.filter(
