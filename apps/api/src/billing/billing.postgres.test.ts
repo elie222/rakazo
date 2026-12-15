@@ -278,6 +278,8 @@ describePostgres("billing service (PostgreSQL)", () => {
       lookup.mockRestore();
       await remove();
     }
+    // Removing the member must not defer the retry made due by the failed snapshot.
+    expect(await seatBackup()).toEqual({ due: true, timely: true });
     await billing.syncSeats(organizationId);
     expect(await seatBackup()).toBeUndefined();
     expect(subscription().seats).toBe(2);

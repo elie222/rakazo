@@ -18,7 +18,9 @@ BEGIN
       -- Allow a seat update and a refresh (30 seconds each) plus dispatch margin.
       -- The lease still protects a writer recounting concurrent membership changes.
       run_at => clock_timestamp() + interval '75 seconds',
-      job_key => 'billing.sync-seats:' || org_id
+      job_key => 'billing.sync-seats:' || org_id,
+      -- Roster churn must not postpone an outstanding backup or an immediate retry.
+      job_key_mode => 'preserve_run_at'
     );
   END IF;
 END;
