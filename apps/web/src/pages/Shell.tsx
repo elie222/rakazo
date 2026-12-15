@@ -237,9 +237,11 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       activeBotId,
       activeGroupId,
       notificationSounds: me?.chatPreferences?.notificationSounds,
-      openChat: (alert) => {
+      openChat: (chat) => {
         setMobileSidebarOpen(false);
-        navigate(chatAlertRoute(alert));
+        if (chat.spaceId && chat.spaceId !== shellSpaceId)
+          openSpaceChatRef.current(chat.spaceId, chatAlertRoute(chat));
+        else navigate(chatAlertRoute(chat));
       },
       meId: userId,
       groupsRef,
@@ -376,7 +378,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     initialBotsLoaded,
     refreshActiveThread,
   });
-
   const openSpaceChat = useOpenSpaceChat({
     bootstrapSpaceId: bootstrapMe?.spaceId,
     userId,

@@ -57,6 +57,7 @@ import {
   showSetupWindow,
 } from "./setup/setup-window.js";
 import { createClipboardHandler } from "./system/clipboard.js";
+import "./system/desktop-push-install.js";
 import {
   configureDesktopMonitoring,
   desktopReportsErrors,
