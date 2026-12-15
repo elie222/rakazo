@@ -17,11 +17,11 @@ import {
   allowSignedInMcpServer,
   assertCanChangeBot,
   assertEditableBotInSpace,
+  assertMcpConnectionAllowed,
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
   assertThreadVisible,
-  assertToolAllowed,
   availableInSpace,
   canViewBot,
   IsolationError,
@@ -70,6 +70,7 @@ import {
   mcpOAuthCallbackUri,
   mcpServerDto,
   mcpViewer,
+  newMcpServerOwner,
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
@@ -194,11 +195,7 @@ export function mcpRoutes(ctx: RouterContext) {
     owner: { botIds?: string[]; organization?: boolean } = {},
   ) {
     const { botIds } = owner;
-    await assertToolAllowed(deps.prisma, actor);
-    const organizationId = owner.organization
-      ? await managedOrganizationId(deps.prisma, actor)
-      : undefined;
-    if (organizationId === null) throw new OrganizationAdminRequiredError();
+    const organizationId = await newMcpServerOwner(deps, actor, owner.organization);
     const stored = await prepareMcpServer(actor, config);
     // A refused save drops the credential stored for it.
     const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
@@ -503,7 +500,7 @@ export function mcpRoutes(ctx: RouterContext) {
     const server = await deps.prisma.mcpServer.findFirst({
       where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
     });
-    if (server) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(server));
+    if (server) await assertMcpConnectionAllowed(deps.prisma, actor, server);
     if (server?.organizationId && !(await managesServer(actor, server.organizationId))) {
       const { status } = await mcpOAuth.summaryFor(server, actor);
       if (status === "connected") return { status: "already_connected" as const };
@@ -616,6 +613,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 const row =
                   existing ??
                   (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
+                if (existing) await assertMcpConnectionAllowed(tx, actor, existing);
                 await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
                 return { row, created: !existing };
               }),

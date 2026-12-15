@@ -60,6 +60,7 @@ export default function OrganizationSettings() {
     },
     closesScreen: true,
   });
+  const [expandedPolicyId, setExpandedPolicyId] = useState<string | null>(null);
   const policySave = useSave({
     save: async (
       input: { organizationId: string; key: keyof OrganizationPolicy; allowed: boolean },
@@ -165,18 +166,28 @@ export default function OrganizationSettings() {
           ) : null}
         </SettingsGroup>
         {current.policy && canManageOrganizationMembers(current) ? (
-          <SettingsGroup label={t`Policies`} accessibilityLabel={t`Policies`}>
-            {organizationPolicyRows(current.policy).map(({ key, label, allowed }) => (
-              <SettingsSwitch
-                key={key}
-                label={label}
-                value={allowed}
-                disabled={pending}
-                onChange={(next) =>
-                  policySave.run({ organizationId: current.id, key, allowed: next })
-                }
-              />
-            ))}
+          <SettingsGroup>
+            <SettingsRow
+              title={t`Policies`}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: expandedPolicyId === current.id }}
+              chevron={expandedPolicyId === current.id ? "down" : "right"}
+              onPress={() =>
+                setExpandedPolicyId(expandedPolicyId === current.id ? null : current.id)
+              }
+            />
+            {expandedPolicyId === current.id &&
+              organizationPolicyRows(current.policy).map(({ key, label, allowed }) => (
+                <SettingsSwitch
+                  key={key}
+                  label={label}
+                  value={allowed}
+                  disabled={pending}
+                  onChange={(next) =>
+                    policySave.run({ organizationId: current.id, key, allowed: next })
+                  }
+                />
+              ))}
           </SettingsGroup>
         ) : null}
         {canDelete ? (

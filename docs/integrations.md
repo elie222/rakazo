@@ -120,3 +120,17 @@ pick. App connections stay in the space you connected them in.
 
 For a service with only an API key or a website login, ask the bot to save it. See
 [Reusable credentials](./bot-secrets.md).
+
+## Organization policies
+
+Owners and admins can restrict connections in **Settings → Organization → Policies**.
+The restrictions apply to all of the organization's spaces, including private ones.
+Space owners can further limit available tools but cannot override the organization.
+
+- Turn off **Allow personal MCP servers** to use only servers shared by the organization.
+  This also blocks personal MCP presets and connectors bundled with personal plugins.
+- Turn off **Allow personal plugins** to block personal plugin skills and connectors.
+- Turn off **Allow custom API connections** to block custom OpenAPI and GraphQL tools.
+
+Previously connected tools remain saved for other organizations. These controls apply to
+Rakazo integrations. Use separate network controls for web access and commands on computers.

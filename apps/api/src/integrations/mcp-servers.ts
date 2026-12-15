@@ -33,12 +33,12 @@ import {
 import { ClientError, mcpAppLogo, mcpPresetLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow } from "@rakazo/db";
 import {
-  assertMcpServerAllowed,
+  assertMcpConnectionAllowed,
   assertNameFreeWhereAvailable,
+  assertPersonalToolAllowed,
   assertToolAllowed,
   lockManagedOrganization,
   managedOrganizationId,
-  mcpServerToolKeys,
   OrganizationAdminRequiredError,
   organizationServerAt,
   Prisma,
@@ -228,6 +228,18 @@ export function mcpStdioPolicy(deps: Pick<RouterDeps, "env">): McpStdioPolicy {
     stdioEnabled: deps.env.mcpStdioEnabled,
     allowedCommands: deps.env.mcpStdioAllowedCommands,
   };
+}
+
+export async function newMcpServerOwner(
+  deps: Pick<RouterDeps, "prisma">,
+  actor: Actor,
+  shared = false,
+) {
+  if (!shared) await assertPersonalToolAllowed(deps.prisma, actor.spaceId, "mcp");
+  await assertToolAllowed(deps.prisma, actor);
+  const organizationId = shared ? await managedOrganizationId(deps.prisma, actor) : undefined;
+  if (organizationId === null) throw new OrganizationAdminRequiredError();
+  return organizationId;
 }
 
 /** A stdio server runs with the API's and worker's own access, so only admins add or change one. */
@@ -430,7 +442,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
   ): Promise<McpServerRow> => {
     if (!deps.mcp || !row.enabled) return row;
     // A probe contacts the server, which a member may do only where the Space allows it.
-    const allowed = await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row)).then(
+    const allowed = await assertMcpConnectionAllowed(deps.prisma, actor, row).then(
       () => true,
       (error: unknown) => {
         if (error instanceof ToolNotAllowedError) return false;
@@ -485,6 +497,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     } = {},
   ) => {
     const { organizationId } = options;
+    if (!organizationId) await assertPersonalToolAllowed(tx, actor.spaceId, "mcp");
     const availability = organizationId
       ? null
       : (options.availability ?? (options.everywhere ? userAddedAvailability(actor) : null));
@@ -566,7 +579,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
         ),
       },
     });
-    if (server) await assertMcpServerAllowed(deps.prisma, actor, server.id);
+    if (server) await assertMcpConnectionAllowed(deps.prisma, actor, server);
     return server;
   }
 
