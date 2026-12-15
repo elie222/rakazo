@@ -38,6 +38,7 @@ import {
 } from "../../computers/computer-lifecycle.js";
 import { withComputerScreenAvailability } from "../../computers/screens/computer-screens.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import {
@@ -577,13 +578,26 @@ export async function retryRunSetup(
     const bot = await whileDatabaseDown("run setup", () =>
       deps.prisma.bot.findUnique({ where: { id: run.botId }, select: { name: true } }),
     );
-    await failRunBeforeTurn(
+    const finalized = await failRunBeforeTurn(
       deps,
       run,
       bot?.name ?? "",
       { attemptId: attempt.id, workerId, fence },
       setupMessage,
     );
+    if (
+      finalized &&
+      run.trigger === "routine" &&
+      run.routineId &&
+      (diskTooLarge || recoveryRequired)
+    ) {
+      await pauseRoutineAfterRepeatedFailures(deps, {
+        routineId: run.routineId,
+        userId: run.userId,
+        spaceId: run.spaceId,
+        botId: run.botId,
+      });
+    }
     return;
   }
   const retryDelay = providerOutage
