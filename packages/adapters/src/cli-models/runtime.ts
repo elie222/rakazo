@@ -1,8 +1,16 @@
-import type { AgentRunRequest, AgentRuntime, RealtimeFanout } from "@rakazo/adapter-kit";
+import { hash } from "node:crypto";
+import type {
+  AgentRunRequest,
+  AgentRuntime,
+  RealtimeFanout,
+  SecretStore,
+} from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystemInTransaction, runAsTenant } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
+import { readModelCredential } from "../models/model-credential-read.js";
+import { parseModelSecret } from "../models/model-secret.js";
 import type { RunRuntimeEnv } from "../runs/assembly/run-runtime.js";
 import { acpAgentRuntime } from "../runtime/acp/acp-runtime.js";
 import { ownerAssignedTicket } from "../tasks/ticket-wake.js";
@@ -23,6 +31,7 @@ export function cliModelRuntime(
   runtime: AgentRuntime,
   deps: {
     prisma: PrismaClient;
+    secretStore?: Pick<SecretStore, "load">;
     billingEnabled?: boolean;
     hostEligible?: PersonalCliHostCheck;
     realtime?: RealtimeFanout;
@@ -131,15 +140,33 @@ export function cliModelRuntime(
                   FOR SHARE OF sm, b`;
                 if (!member) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
                 const [current] = await tx.$queryRaw<
-                  Array<{ version: string }>
-                >`SELECT encode(sha256(convert_to(s.ciphertext, 'UTF8')), 'hex') AS version
+                  Array<{ ciphertext: string }>
+                >`SELECT s.ciphertext
                   FROM user_model_credentials c JOIN "user" u ON u.id = c."userId"
                   JOIN secrets s ON s.id = c."secretId" AND s."userId" = c."userId" AND s."spaceId" IS NULL
                   WHERE c.id = ${model.connectionId} AND c."userId" = ${profile.ownerId}
                     AND c.provider = ${descriptor.id} AND c."secretId" = ${profile.secretId}
                     AND u."deactivatedAt" IS NULL FOR SHARE OF c, u, s`;
-                if (!current || current.version !== profile.catalogVersion)
-                  throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                if (!current) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                // Refresh rewrites the secret even when the selected model is still available.
+                if (hash("sha256", current.ciphertext) !== profile.catalogVersion) {
+                  if (!deps.secretStore)
+                    throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                  const latest = parseModelSecret(
+                    await readModelCredential(
+                      deps.secretStore,
+                      current.ciphertext,
+                      profile.secretId,
+                      "run",
+                    ),
+                  );
+                  if (
+                    latest.kind !== "cli" ||
+                    latest.profileId !== profile.profileId ||
+                    !latest.enabledModelIds?.includes(model.id)
+                  )
+                    throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                }
                 if (routine) {
                   const [locked] = await tx.$queryRaw<
                     Array<{ id: string }>

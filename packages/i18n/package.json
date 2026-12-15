@@ -23,6 +23,7 @@
     "./identity-display": "./src/identity-display.ts",
     "./meeting": "./src/meeting.ts",
     "./meeting-status": "./src/meeting-status.ts",
+    "./model-refresh": "./src/model-refresh.ts",
     "./model-disconnect": "./src/model-disconnect.ts",
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",
