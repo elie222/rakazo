@@ -397,6 +397,12 @@ function fixture({
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
     space: {
+      findUniqueOrThrow: vi.fn(async () => ({
+        organization: {
+          allowNeverAsk: true,
+          allowPermanentApprovals: true,
+        },
+      })),
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
@@ -1354,6 +1360,38 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(f.pauseRunForInput).toHaveBeenCalledOnce();
       expect(save).not.toHaveBeenCalled();
     });
+  });
+
+  it("revokes Never ask and Always allow between calls in a run and offers only one-time approval", async () => {
+    const f = fixture({
+      name: "demo_send_message",
+      skipApprovals: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "demo_send_message" }],
+    });
+    f.setCalls([
+      { args: { id: "first" }, executionId: "call-1" },
+      { args: { id: "second" }, executionId: "call-2" },
+    ]);
+    f.execute.mockImplementationOnce(async function* () {
+      f.prisma.space.findUniqueOrThrow.mockResolvedValue({
+        organization: { allowNeverAsk: false, allowPermanentApprovals: false },
+      });
+      yield { type: "result" as const, data: { item: "first" } };
+    });
+    await f.run();
+    expect(f.execute).toHaveBeenCalledOnce();
+    expect(f.pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            actions: [
+              expect.objectContaining({ id: "allow" }),
+              expect.objectContaining({ id: "deny" }),
+            ],
+          }),
+        ],
+      }),
+    );
   });
 
   describe.each([false, true])("catalog = %s", (catalog) => {

@@ -5,7 +5,20 @@ import { lockOrganizationMembers, requireOrganizationManager } from "./organizat
 
 export const organizationPolicySelect = {
   allowGuests: true,
+  allowNeverAsk: true,
+  allowPermanentApprovals: true,
 } as const satisfies Record<keyof OrganizationPolicy, true>;
+
+export async function organizationPolicyForSpace(
+  db: Pick<PrismaClient, "space">,
+  spaceId: string,
+): Promise<OrganizationPolicy> {
+  const { organization } = await db.space.findUniqueOrThrow({
+    where: { id: spaceId },
+    select: { organization: { select: organizationPolicySelect } },
+  });
+  return organization;
+}
 
 export async function setOrganizationPolicy(
   prisma: PrismaClient,

@@ -4,6 +4,8 @@ import type { OrganizationPolicy } from "@rakazo/contracts";
 export function organizationPolicyRows(policy: OrganizationPolicy) {
   const labels: Record<keyof OrganizationPolicy, string> = {
     allowGuests: t`Allow new guests`,
+    allowNeverAsk: t`Allow Never ask mode`,
+    allowPermanentApprovals: t`Allow permanent approvals`,
   };
   return (Object.keys(labels) as (keyof OrganizationPolicy)[])
     .filter((key) => typeof policy[key] === "boolean")
