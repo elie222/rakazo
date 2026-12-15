@@ -6,6 +6,7 @@ const labels: Record<string, { id: string; message: string }> = {
   birds: /* i18n */ { id: "Birds", message: "Birds" },
   hat: /* i18n */ { id: "Headwear", message: "Headwear" },
   prop: /* i18n */ { id: "Accessory", message: "Accessory" },
+  accessories: /* i18n */ { id: "Accessories", message: "Accessories" },
   outfit: /* i18n */ { id: "Outfit", message: "Outfit" },
   mail: /* i18n */ { id: "Envelope", message: "Envelope" },
   search: /* i18n */ { id: "Magnifying glass", message: "Magnifying glass" },

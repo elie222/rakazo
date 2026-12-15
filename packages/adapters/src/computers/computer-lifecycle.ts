@@ -21,6 +21,7 @@ import {
   recordComputerRunStart,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { configureComputerBrowser } from "../browser/computer-browser-install.js";
 import { resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
@@ -202,8 +203,9 @@ export async function provisionComputer(
     }
   }
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
-  const { size, trial } = await planComputerStart(deps.prisma, computerId);
+  const { size, trial, browser } = await planComputerStart(deps.prisma, computerId);
 
+  let observedStopped = false;
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
   // A provider-confirmed live reference needs setup, not a new lifecycle claim.
   if (
@@ -217,6 +219,14 @@ export async function provisionComputer(
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
     providerReadyMs += performance.now() - checking;
+    observedStopped = running === false;
+    if (running === undefined && (browser || existing.hasOptionalBrowser)) {
+      // Check before connect can wake the guest. A failed probe alone cannot authorize closing live tabs.
+      observedStopped =
+        (await bestEffort("check stopped computer", deps.sandbox.isStopped?.(ref, context))) ===
+        true;
+      context.signal.throwIfAborted();
+    }
     if (running) {
       context.signal.throwIfAborted();
       const runningSince = existing.runningSince ?? new Date();
@@ -381,12 +391,17 @@ export async function provisionComputer(
       maintenanceId: existing.maintenanceId ?? null,
       ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
     },
-    data: { state: "booting", updatedAt: claimStamp },
+    data: {
+      state: "booting",
+      updatedAt: claimStamp,
+      ...(browser ? { hasOptionalBrowser: true } : {}),
+    },
   });
   if (claimed.count !== 1) throw busy("claim_lost");
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
+  let browserSetupPending = false;
   try {
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
@@ -566,6 +581,16 @@ export async function provisionComputer(
     // Bots deleted while this computer was not running could not remove their folders then.
     // Skip only plain reconnects; a provider may start or replace the computer during one.
     const startedComputer = !reconnecting || replacement || ref.started === true;
+    // Some providers resume in connect() without reporting started on the returned reference.
+    const applyBrowser =
+      (startedComputer || observedStopped) && (browser || existing.hasOptionalBrowser);
+    if (applyBrowser) {
+      browserSetupPending = true;
+      // Reserve time for cleanup and activation before another caller can reclaim this boot.
+      const remaining = BOOT_CLAIM_STALE_MS - Math.ceil(performance.now() - started) - 30_000;
+      await configureComputerBrowser(deps.sandbox, ref, browser, context, remaining);
+      browserSetupPending = false;
+    }
     if (existing.scope === "team" && startedComputer) {
       await removeDeletedBotWorkspaces(deps, ref, existing.spaceId, context).catch((error) => {
         // The run's cancellation cut it short; the next boot retries the cleanup.
@@ -598,6 +623,7 @@ export async function provisionComputer(
         },
         data: {
           state: "running",
+          ...(applyBrowser && !browser ? { hasOptionalBrowser: false } : {}),
           providerRef: ref.providerRef,
           kind: ref.kind,
           ownConnection: ref.ownConnection === true,
@@ -663,18 +689,27 @@ export async function provisionComputer(
     });
     // The one automatic recovery was spent or failed, so this machine waits for Recover.
     const damaged = recoverySpent && isSandboxDamagedError(error);
-    const rollback = provisionRollback(provisioned, reconnecting, damaged);
+    const keepLive = reconnecting && !browserSetupPending;
+    // A first start has no previous guest to displace. Park its partial download
+    // on disk for the next attempt, keeping the cleanup job until the reference is stored.
+    const retainForRetry =
+      browserSetupPending &&
+      !existing.providerRef &&
+      provisioned?.fresh === true &&
+      !isSandboxDamagedError(error);
+    const rollback = provisionRollback(provisioned, keepLive, damaged);
     const rollbackError = rollback
-      ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error)
+      ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error, retainForRetry)
       : undefined;
     const { kept, releaseControl, data } = failedProvision(existing, {
       provisioned,
-      reconnecting,
+      reconnecting: keepLive,
       pendingRevoke: Boolean(pendingRevoke),
       incomplete,
       damaged,
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
+      retainForRetry,
       reclaimed: reclaimStamp !== null,
     });
     let released = false;
@@ -733,10 +768,10 @@ async function confirmedRunning(
   sandbox: SandboxProvider,
   ref: ComputerRef,
   context: AdapterContext,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const running = (await sandbox.isRunning?.(ref, context)) === true;
+      const running = await sandbox.isRunning?.(ref, context);
       // Some status reads ignore the signal and answer after the run was cancelled.
       context.signal.throwIfAborted();
       return running;
@@ -745,7 +780,7 @@ async function confirmedRunning(
       const wait = RUNNING_CHECK_RETRY_MS[attempt];
       if (wait === undefined || !isRetryableError(error)) {
         getLogger().warn("computer.running_check", { provider: ref.kind, error });
-        return false;
+        return undefined;
       }
       await abortableDelay(wait, context.signal);
     }
@@ -817,6 +852,7 @@ async function rollbackProvisionedComputer(
   computer: ComputerRef,
   context: AdapterContext,
   cause: unknown,
+  retainForRetry: boolean,
 ): Promise<unknown | undefined> {
   // Never pass an already-aborted run signal to rollback; otherwise a cancelled provision leaks the sandbox.
   const cleanupContext = context.signal.aborted
@@ -824,7 +860,7 @@ async function rollbackProvisionedComputer(
     : context;
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
-    if (computer.fresh) {
+    if (computer.fresh && !retainForRetry) {
       if (isSandboxDamagedError(cause)) {
         await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
       } else {
