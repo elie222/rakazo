@@ -96,6 +96,7 @@ private struct WatchChats: View {
   let connection: WatchConnection
   @Environment(\.scenePhase) private var phase
   @State private var scope: UUID?
+  @State private var rosterVersion = 0
   @State private var chats: [WatchChatRow] = []
   @State private var path: [WatchChatRow.ID] = []
   @State private var failure: WatchFailure?
@@ -138,7 +139,7 @@ private struct WatchChats: View {
       .navigationDestination(for: WatchChatRow.ID.self) { id in
         if let scope, let row = chats.first(where: { $0.id == id }) {
           WatchConversation(
-            connection: connection, row: row, scope: scope, fallbackVoice: canTranscribe,
+            connection: connection, row: row, scope: scope, rosterVersion: rosterVersion, fallbackVoice: canTranscribe,
             listenFor: $listenFor
           ) {
             // Only a refreshed roster can establish that the open chat is gone.
@@ -243,6 +244,7 @@ private struct WatchChats: View {
         return
       }
       scope = reply.scope
+      rosterVersion += 1
       chats = reply.chats ?? []
       if let id = path.last, !chats.contains(where: { $0.id == id }) {
         path = []
@@ -323,6 +325,8 @@ private struct WatchConversation: View {
   let connection: WatchConnection
   let row: WatchChatRow
   let scope: UUID
+  let rosterVersion: Int
+  @State private var resumeAfterReload = false
   let fallbackVoice: Bool?
   @State private var canTranscribe: Bool?
   /// Set when a complication or shortcut opened the chat to speak a message.
@@ -400,6 +404,11 @@ private struct WatchConversation: View {
       .onChange(of: messages.last?.id) { proxy.scrollTo(Self.composer, anchor: .bottom) }
       .onChange(of: botWorking) { proxy.scrollTo(Self.composer, anchor: .bottom) }
     }
+    .onChange(of: rosterVersion) {
+      guard resumeAfterReload else { return }
+      resumeAfterReload = false
+      needsRefresh = true
+    }
     .onChange(of: connection.chatRevision) {
       guard phase == .active else { return }
       needsRefresh = true
@@ -463,6 +472,12 @@ private struct WatchConversation: View {
         } catch {
           guard !Task.isCancelled else { return }
           let reason = error as? WatchFailure ?? .unavailable
+          if reason == .reload {
+            // Read with the refreshed scope before resuming the live feed.
+            resumeAfterReload = true
+            await reloadChats()
+            return
+          }
           guard reason == .unavailable, delay > 0 else {
             failure = reason
             return
