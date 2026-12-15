@@ -180,14 +180,19 @@ describe("verifyVoiceHttpGet destination guard", () => {
   });
 
   it("refuses redirects instead of following them", async () => {
-    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.redirect !== "error") return Response.redirect("https://elsewhere.example/voices", 302);
+      throw new TypeError("redirect mode is 'error'");
+    });
     vi.stubGlobal("fetch", fetch);
-    await verifyVoiceHttpGet({
+    const result = await verifyVoiceHttpGet({
       url: "https://api.example/voices",
       headers: {},
       signal: new AbortController().signal,
       provider: "Example",
     });
+    expect(result.ok).toBe(false);
+    expect(fetch).toHaveBeenCalledOnce();
     expect(fetch.mock.calls[0]?.[1]?.redirect).toBe("error");
   });
 });
