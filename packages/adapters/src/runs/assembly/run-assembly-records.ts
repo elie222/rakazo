@@ -329,13 +329,19 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  // Only scheduled runs append watch data. A manual snapshot can contain the same text.
   const routineInstructions =
-    run.trigger === "routine" ? routineTaskInstructions(task.prompt) : undefined;
+    run.trigger !== "routine"
+      ? undefined
+      : task.routinePromptSnapshot
+        ? task.prompt
+        : routineTaskInstructions(task.prompt);
   // compat-shim(after v0.30.0): older schedulers queued the entire skill body.
   // Validate it against skills available to the caller, who may not own the routine.
   if (
     routineInstructions !== undefined &&
-    mayContainSkillBody(routineInstructions, task.routinePromptPluginFree) &&
+    !task.routinePromptPluginFree &&
+    (task.routinePromptSnapshot || mayContainSkillBody(routineInstructions)) &&
     !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
   ) {
     const saved =

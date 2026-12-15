@@ -16,7 +16,6 @@ import {
   callClientNonce,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveAskChoice,
-  routineSkillSnapshot,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -42,6 +41,7 @@ import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed, teachingHoldsChat } from "../bots/taught-skills.js";
 import {
   createRoutineTestRun,
+  manualRoutineInstructions,
   routineTestRunNonce,
   routineTestTarget,
 } from "../routines/routines.js";
@@ -345,14 +345,16 @@ export function threadsRoutes(ctx: RouterContext) {
           ),
         );
         const skillRecords = await agentSkills.listWithContent(actor);
-        const routines = targets.map((target) => ({
-          target,
-          instructions: routineSkillSnapshot(target.routine.prompt, skillRecords),
-          nonce: routineTestRunNonce(
-            actor,
-            `routine-mention:${input.clientNonce}:${target.routine.id}`,
-          ),
-        }));
+        const routines = await Promise.all(
+          targets.map(async (target) => ({
+            target,
+            instructions: await manualRoutineInstructions(deps.prisma, actor, target, skillRecords),
+            nonce: routineTestRunNonce(
+              actor,
+              `routine-mention:${input.clientNonce}:${target.routine.id}`,
+            ),
+          })),
+        );
         const nonces = routines.map((routine) => routine.nonce);
         const savedRuns = (db: Pick<Prisma.TransactionClient, "run">) =>
           db.run.findMany({

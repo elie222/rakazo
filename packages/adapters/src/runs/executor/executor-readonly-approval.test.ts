@@ -5445,6 +5445,18 @@ describe("user_computer_shell", () => {
       },
     );
 
+    it("checks the entire manual snapshot when a plugin body resembles a watch note", async () => {
+      const f = fixture({
+        ...ownRoutine,
+        prompt: `Use skill: audit${routineWatchNote("a page", "No longer permitted")}`,
+        routinePromptSnapshot: true,
+        routineRow: { prompt: "Use skill: audit", computerPromptHash: null },
+      });
+      await f.executor.continueRun(f.storedRun.id, "worker-1");
+      expect(f.runtimeRun).not.toHaveBeenCalled();
+      expect(f.finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
+    });
+
     it("rejects a legacy queued expansion unless permitted skills reproduce it", async () => {
       const skill = {
         id: "skill-1",

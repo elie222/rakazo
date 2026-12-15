@@ -39,7 +39,6 @@ import {
   ClientError,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
-  routineSkillSnapshot,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -68,6 +67,7 @@ import {
   createRoutineTestRun,
   findRoutineTestRun,
   listRoutinesDto,
+  manualRoutineInstructions,
   nextRoutineDate,
   routineNextRunAt,
   routineRowData,
@@ -201,7 +201,7 @@ export function routinesRoutes(ctx: RouterContext) {
     const existing = await findExisting();
     if (existing) return runResult(existing);
     const skillRecords = await agentSkills.listWithContent(actor);
-    const instructions = routineSkillSnapshot(target.routine.prompt, skillRecords);
+    const instructions = await manualRoutineInstructions(deps.prisma, actor, target, skillRecords);
     const { prompt } = instructions;
     let run: { id: string; thread: { groupId: string | null } };
     try {
