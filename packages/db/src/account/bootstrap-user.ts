@@ -22,10 +22,10 @@ function newId(): string {
 
 // Initial keys commit with the Space. Keep the ordinary database budget in
 // addition to the remote provider's deadline for each sequential wrap.
-export function spaceCreationOptions(db: PrismaClient, count = 1) {
+export function spaceCreationOptions(db: PrismaClient, count = 1, baseTimeoutMs = 5_000) {
   const ring = contentEncryptionOf(db)?.ring;
   const deadline = ring?.encryptWrites && ring.provider.wrapTimeoutMs;
-  return deadline ? { timeout: 5_000 + count * deadline } : {};
+  return { timeout: baseTimeoutMs + (deadline ? count * deadline : 0) };
 }
 
 export async function seedSpaceMemory(

@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { KMSClient } from "@aws-sdk/client-kms";
 import type { KeyProvider } from "@rakazo/adapter-kit";
-import { LocalKeyProvider, withLocalMasterKeys } from "@rakazo/db";
+import { createDb, LocalKeyProvider, spaceCreationOptions, withLocalMasterKeys } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   AwsKmsKeyProvider,
@@ -238,7 +238,7 @@ describe("moving space keys to a key manager", () => {
     );
   });
 
-  it("is selected by MASTER_KEY_PROVIDER, failing at startup on bad configuration", () => {
+  it("is selected by MASTER_KEY_PROVIDER, failing at startup on bad configuration", async () => {
     expect(contentKeyProviderFromEnv({})).toBeUndefined();
     expect(contentKeyProviderFromEnv({ MASTER_KEY_PROVIDER: "local" })).toBeUndefined();
     expect(() => contentKeyProviderFromEnv({ MASTER_KEY_PROVIDER: "vault" })).toThrow(
@@ -255,6 +255,17 @@ describe("moving space keys to a key manager", () => {
       MASTER_KEY_PROVIDER: "aws-kms",
       ENCRYPTION_KEY: "fake-encryption-key-for-tests-0000000000000000000000000000",
     });
+    const { prisma, pool } = createDb("postgres://rakazo:rakazo@127.0.0.1:9/rakazo", {
+      keyProvider: provider,
+      encryptContent: true,
+    });
+    try {
+      const deadline = aws().wrapTimeoutMs;
+      expect(spaceCreationOptions(prisma, 1, 15_000).timeout).toBe(15_000 + deadline);
+      expect(spaceCreationOptions(prisma, 2).timeout).toBe(5_000 + 2 * deadline);
+    } finally {
+      await pool.end();
+    }
     expect(provider?.activeKeyId()).toBe("aws-kms:1234abcd-12ab-34cd-56ef-1234567890ab");
   });
 });

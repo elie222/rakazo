@@ -126,6 +126,7 @@ export class LocalKeyProvider implements KeyProvider {
 export function withLocalMasterKeys(external: KeyProvider, local: LocalKeyProvider): KeyProvider {
   const owner = (masterKeyId: string) => (local.has(masterKeyId) ? local : external);
   return {
+    wrapTimeoutMs: external.wrapTimeoutMs,
     describe: () => external.describe(),
     activeKeyId: () => external.activeKeyId(),
     wrap: (dataKey, context) => external.wrap(dataKey, context),
@@ -138,6 +139,9 @@ export function lazyKeyProvider(create: () => KeyProvider): KeyProvider {
   let provider: KeyProvider | undefined;
   const get = () => (provider ??= create());
   return {
+    get wrapTimeoutMs() {
+      return get().wrapTimeoutMs;
+    },
     describe: () => get().describe(),
     activeKeyId: () => get().activeKeyId(),
     wrap: (dataKey, context) => get().wrap(dataKey, context),
