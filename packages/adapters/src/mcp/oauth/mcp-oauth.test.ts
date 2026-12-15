@@ -4,6 +4,8 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { needsMcpOAuthClient, recordMcpServerHealth } from "../mcp-server-health.js";
+import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "../mcp-transport.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { MCP_LOOPBACK_REDIRECT_URI, McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
@@ -19,8 +21,6 @@ import {
   McpReauthorizationRequiredError,
 } from "./mcp-oauth-errors.js";
 import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
-import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
-import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "./mcp-transport.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();

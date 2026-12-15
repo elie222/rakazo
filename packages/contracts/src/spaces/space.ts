@@ -49,6 +49,7 @@ export const SpaceGroupSchema = GroupSchema.pick({
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
 
 export const SpaceSchema = z.object({
+  paused: z.boolean().optional(),
   id: Id,
   name: z.string(),
   /** Member organization for an inbox Space, even without display labels. Omitted for guests. */
@@ -115,6 +116,7 @@ export type SpaceInvitePreview = z.infer<typeof SpaceInvitePreviewSchema>;
 
 export const SpaceNavigationSchema = z.object({
   current: z.object({
+    paused: z.boolean().optional(),
     id: Id,
     name: z.string(),
     bots: z.array(ListedBotSchema),

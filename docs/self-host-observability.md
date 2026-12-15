@@ -142,12 +142,16 @@ child commands do not receive them.
 
 ## Tracing
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` on the worker to enable optional OpenTelemetry traces
-(for example, `http://otel-collector:4318`). The OTLP/HTTP exporter appends `/v1/traces`
-to the base endpoint and honors standard `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated
-`key=value` pairs) and `OTEL_SERVICE_NAME` (default `rakazo-worker`). Compose workers
-read these settings from `.env`. With an empty or unset endpoint, no tracing SDK loads
-or initializes. No collector or hosted service is required to run Rakazo.
+To enable OpenTelemetry traces on the worker, set either endpoint in `.env`:
+
+- `OTEL_EXPORTER_OTLP_ENDPOINT` is a base URL (for example, `http://otel-collector:4318`).
+  The OTLP/HTTP exporter appends `/v1/traces`.
+- `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is the full trace URL. It takes precedence if both are set.
+
+The exporter honors `OTEL_EXPORTER_OTLP_HEADERS` (comma-separated `key=value` pairs),
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS` and `OTEL_SERVICE_NAME` (default `rakazo-worker`).
+If both endpoints are empty or unset, the worker does not load or initialize the tracing SDK.
+No collector or hosted service is required to run Rakazo.
 
 Traces contain a `rakazo.agent.run` span with `pi.ai.request` model-call spans and
 `pi.agent.tool` steps, including duration, token usage, cost when known, and success/error
@@ -161,9 +165,6 @@ Prompt, response, tool arguments and tool results are excluded by default.
 appropriate retention/access controls, since this content can contain secrets or personal
 data. Unknown attributes and exception messages/stacks stay excluded. Export is batched,
 best effort, and flushed when the worker shuts down; collector failures do not fail runs.
-
-The standard `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_TRACES_HEADERS` are
-also passed through, for a collector that takes traces at a different address.
 
 Traces are sent as JSON. For a collector that accepts only protobuf, set
 `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, or `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` to choose
