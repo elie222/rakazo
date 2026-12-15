@@ -4,6 +4,7 @@ import type {
   ComputerRef,
   UnreferencedMachineRecords,
 } from "@rakazo/adapter-kit";
+import { trimEndChars } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
 import { sandboxCommandArgv } from "../../../computers/sandbox/sandbox-command-environment.js";
 import {
@@ -57,9 +58,7 @@ export class CreateOSClient {
     private readonly ensureRunning: (id: string, context: AdapterContext) => Promise<void>,
   ) {
     const baseUrl = options.baseUrl?.trim() || DEFAULT_CREATEOS_BASE_URL;
-    let end = baseUrl.length;
-    while (end > 0 && baseUrl[end - 1] === "/") end--;
-    this.baseUrl = baseUrl.slice(0, end);
+    this.baseUrl = trimEndChars(baseUrl, "/");
     assertSecureCreateOSBaseUrl(this.baseUrl);
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   }
