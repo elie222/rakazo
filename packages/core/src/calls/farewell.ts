@@ -33,6 +33,8 @@ const FILLER = [
   "na dzisiaj",
   "na razie",
   "no to",
+  "prosze",
+  "please",
   "to",
 ];
 
@@ -53,6 +55,8 @@ const CLOSING = [
   "end the call",
   "end call",
   "hang up",
+  "you can hang up",
+  "you can end the call",
   "i'm done",
   "we're done",
   "nothing else",
@@ -86,15 +90,28 @@ const CLOSING = [
   "papa",
   "pa",
   "czesc pa",
+  "to na tyle",
   "rozlacz sie",
+  "rozlacz mnie",
+  "konczmy",
+  "skonczmy na tym",
+  "mozesz sie rozlaczyc",
+  "mozesz sie juz rozlaczyc",
+  "mozesz konczyc",
+  "mozesz juz konczyc",
   "zakoncz rozmowe",
+  "zakoncz polaczenie",
   "koncze",
   "konczymy",
 ];
 
 const filler = FILLER.join("|");
-// Whole-utterance only: a closing phrase alone, give or take filler on either side.
-const FAREWELL = new RegExp(`^(?:(?:${filler}) )*(?:${CLOSING.join("|")})(?: (?:${filler}))*$`);
+const closing = CLOSING.join("|");
+const and = "(?:(?:and|y|i) )?";
+// Whole-utterance only: closing phrases alone, give or take filler on either side.
+const FAREWELL = new RegExp(
+  `^(?:${and}(?:${filler}) )*${and}(?:${closing})(?: ${and}(?:${filler}|${closing}))*$`,
+);
 const MAX_WORDS = 8;
 
 /** True when the whole utterance is the caller saying goodbye, not a sentence mentioning one. */

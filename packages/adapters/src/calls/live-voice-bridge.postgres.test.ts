@@ -24,6 +24,7 @@ import {
 } from "../phone-calls/phone-call.test-support.js";
 import { userProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { returnHelperOutcome, startBackgroundHelper } from "../tasks/background-helpers.js";
+import { endCallFromTool } from "./call-request.js";
 import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 import { LiveVoiceBridge } from "./live-voice-bridge.js";
 
@@ -265,6 +266,21 @@ postgres("live voice bridge (PostgreSQL)", () => {
         });
         await realtime.publish(`thread:${threadId}`, "1");
       },
+      /** The bot's end_call tool, in a run that goes on with other work. */
+      endCall: async (runId: string, farewell: string) => {
+        await fixture(() =>
+          endCallFromTool(
+            { prisma, events } as never,
+            { id: runId, spaceId, threadId, botId, trigger: "user" },
+            threadId,
+            botId,
+            { title: "Rozmowa", farewell },
+            "call:call-1:live-words",
+            false,
+          ),
+        );
+        await realtime.publish(`thread:${threadId}`, "1");
+      },
       steered: () =>
         fixture(() =>
           prisma.steeringMessage.findFirst({
@@ -468,6 +484,19 @@ postgres("live voice bridge (PostgreSQL)", () => {
       "user: A nie, sprawdź jeszcze pogodę.",
     ]);
     expect(toClient.map(({ type }) => type)).not.toContain("closed");
+  });
+
+  it("closes a call the bot ended, after its goodbye and not its later work", async () => {
+    const { session, newestRun, endCall, toClient } = await connect({ delegates: true });
+    session.hear("Wystarczy na dziś, możemy już się pożegnać");
+    session.emit({ type: "delegation", callId: "d1" });
+    const run = await newestRun(1);
+    await endCall(run.id, "Do usłyszenia!");
+    await vi.waitFor(
+      () => expect(toClient.at(-1)).toEqual(expect.objectContaining({ type: "closed" })),
+      LULL,
+    );
+    expect(spoken(session)).toEqual([["d1", "Do usłyszenia!"]]);
   });
 
   it("keeps the last unfinished words when the caller hangs up", async () => {

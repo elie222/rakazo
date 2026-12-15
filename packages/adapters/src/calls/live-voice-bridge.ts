@@ -491,7 +491,7 @@ export class LiveVoiceBridge {
       const runs = new LiveVoiceRuns(
         this.deps,
         actor,
-        { threadId: setup.threadId, botId: setup.bot.id },
+        { threadId: setup.threadId, botId: setup.bot.id, voiceCallId: params.callId },
         (callId, news, stillTrue) => {
           const said = liveVoiceNewsText(news);
           const text =
@@ -509,6 +509,14 @@ export class LiveVoiceBridge {
             unprompted: !repliesToCaller(news),
             stillTrue,
           });
+        },
+        (callId, farewell) => {
+          const stillTrue = () => true;
+          if (farewell && !delegations?.acknowledged) {
+            const say = () => answer(callId, farewell, true);
+            floor.speak({ say, unprompted: false, stillTrue });
+          }
+          floor.speak({ say: () => void cleanup(), unprompted: true, stillTrue });
         },
         controller.signal,
       );
