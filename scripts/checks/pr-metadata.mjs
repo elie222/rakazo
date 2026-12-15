@@ -3,6 +3,7 @@
 import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { isSizeExempt } from "./file-kinds.mjs";
 import { loadRules, ruleBaselinePath, rulesPath } from "./ratchets.mjs";
 
 const REQUIRED_SECTIONS = ["What", "Why", "Changes", "Tested"];
@@ -189,7 +190,7 @@ export function parseChanges(raw) {
 export function sourceSizeProblems(rule, baseline, files, readBlob) {
   const problems = [];
   for (const { status, path, validPath, blob, mode } of files) {
-    if (status === "D" || !rule.matches(path)) continue;
+    if (status === "D" || mode === "160000" || !rule.matches(path) || isSizeExempt(path)) continue;
     if (mode === "120000") {
       problems.push(
         `Use a regular source file instead of a symbolic link at ${JSON.stringify(path)}.`,

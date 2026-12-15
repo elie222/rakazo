@@ -203,7 +203,7 @@ function globsToRegExp(globs) {
       return `\\${token}`;
     }),
   );
-  return new RegExp(`^(?:${sources.join("|")})$`);
+  return new RegExp(`^(?:${sources.join("|")})$`, "s");
 }
 
 async function main(args) {

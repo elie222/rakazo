@@ -19,7 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          persist-credentials: false
+          # Private repositories need the read-only checkout token for the merge ref fetch.
+          persist-credentials: ${{ github.event.repository.private }}
       - run: |
           git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
           test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"

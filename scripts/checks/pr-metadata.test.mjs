@@ -146,6 +146,22 @@ test("source links cannot pass by measuring the length of the target path", asyn
   assert.match(sourceSizeProblems(rule, {}, files, () => "target.txt")[0], /symbolic link/);
 });
 
+test("Git paths with line breaks count, but submodules and exempt links need no blob", async () => {
+  const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+  const files = parseChanges(
+    Buffer.from(
+      ":000000 100644 000 abc A\0odd\nfolder/new.ts\0:000000 160000 000 def A\0module.ts\0" +
+        ":000000 120000 000 aaa A\0linked.test.ts\0:000000 120000 000 bbb A\0packages/testkit/src/evals/linked.ts\0",
+    ),
+  );
+  const problems = sourceSizeProblems(rule, {}, files, (blob) => {
+    assert.equal(blob, "abc");
+    return "line\n".repeat(1001);
+  });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /1001 lines/);
+});
+
 test("distinct invalid UTF-8 names cannot transfer a real path's allowance", () => {
   const files = parseChanges(
     Buffer.from(":100644 100644 abc def R100\0\xff.ts\0\xfe.ts\0", "latin1"),
