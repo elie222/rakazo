@@ -1,4 +1,4 @@
-import type { ComputerStatus, ThreadSnapshot } from "@rakazo/contracts";
+import type { ThreadSnapshot } from "@rakazo/contracts";
 import { reconcileRefreshedThread, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useEffect, useRef } from "react";
@@ -38,32 +38,6 @@ export function takeInflightThread(
   return pending && withAbort(pending, signal);
 }
 
-// A live event can change one field while the server independently updates another.
-// Include keys removed locally so a dismissed warning or released lease stays cleared.
-function mergeComputerUpdates(
-  initial: ComputerStatus,
-  current: ComputerStatus,
-  fetched: ComputerStatus,
-) {
-  if (initial.computerId !== current.computerId || current.computerId !== fetched.computerId)
-    return fetched;
-  const merged = { ...fetched };
-  const keys = Object.keys({ ...initial, ...current }) as (keyof ComputerStatus)[];
-  const changed = new Set(keys.filter((key) => current[key] !== initial[key]));
-  // Ownership and the lease authorizing it must come from the same observation.
-  const ownership = [
-    "controlHolder",
-    "controlBotId",
-    "controlledByOther",
-    "controlLeaseId",
-  ] as const;
-  if (ownership.some((key) => changed.has(key))) {
-    for (const key of ownership) changed.add(key);
-  }
-  for (const key of changed) Object.assign(merged, { [key]: current[key] });
-  return merged;
-}
-
 /** Prefetch a chat's snapshot into the query cache; concurrent callers share one request. */
 export function prefetchThread(
   queries: SpaceQueries,
@@ -84,23 +58,18 @@ export function prefetchThread(
     sharedInflight(inflightThreads, key, async () => {
       const initial = queryClient.getQueryData<ThreadSnapshot>(queryKey);
       const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
+      // Cold prefetches need no merge. Read the latest cache again after the import.
+      const updates = !queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer
+        ? undefined
+        : await import("./reconcile-prefetch");
       const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
         if (!existing || existing.threadId !== snap.threadId) return snap;
-        // Computer updates (e.g. dismissing a disk warning) don't advance the transcript cursor.
-        // Apply them before reconciliation so a live takeover can still clear the busy flag.
-        const current = existing.computer;
-        let refreshed = snap;
-        const baseline = initial?.threadId === snap.threadId ? initial?.computer : undefined;
-        if (current && baseline && snap.computer && current !== baseline) {
-          refreshed = { ...snap, computer: mergeComputerUpdates(baseline, current, snap.computer) };
-        } else if (current && existing.cursor > snap.cursor && (!baseline || !snap.computer)) {
-          refreshed = { ...snap, computer: current };
-        }
+        const refreshed = updates?.withComputerUpdates(initial, existing, snap) ?? snap;
         // Progress can arrive before the request that carries the corresponding run record.
         const { snapshot, computer } = reconcileRefreshedThread(
           existing,
           refreshed,
-          current ?? null,
+          existing.computer ?? null,
         );
         return (snapshot.computer ?? null) === computer
           ? snapshot
