@@ -1,9 +1,9 @@
--- Reuse the manager's user-scoped organization subscription across all their Spaces.
+-- Only invalidate inventory reads, including when the manager has another Space open.
 -- NOTIFY delivers only after commit and coalesces identical envelopes in a transaction.
 CREATE FUNCTION signal_integration_inventory(team text) RETURNS void
 LANGUAGE sql STRICT SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT pg_notify('rakazo_events', json_build_object(
-    'topic', 'organization-changes:' || "userId", 'payload', ''
+    'topic', 'space-changes:inventory:' || "userId", 'payload', 'integrationInventory'
   )::text)
   FROM "member"
   WHERE "organizationId" = team AND role ~ '(^|,)\s*(owner|admin)\s*(,|$)';

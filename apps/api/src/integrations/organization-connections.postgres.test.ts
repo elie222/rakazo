@@ -176,6 +176,8 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
           { ...app, spaceId: main, userId: user("member"), provider: "private@example.test" },
           { ...app, spaceId: second, userId: user("member"), provider: "another-private-app" },
           { ...app, organizationId: team },
+          { ...app, organizationId: team, provider: "google-docs", displayName: "Documents" },
+          { ...app, spaceId: main, userId: user("member"), provider: "googledocs" },
           { ...app, organizationId: team, displayName: "Revoked", status: "revoked" },
           { ...app, organizationId: other, provider: "gmail" },
         ],
@@ -200,6 +202,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
         });
       for (const role of ["owner", "admin"] as const)
         expect(await router(role).organizations.integrations()).toEqual([
+          { name: "Google Docs", kind: "app", connectedMembers: 1, shared: 1 },
           { name: "Slack", kind: "app", connectedMembers: 1, shared: 1 },
           { name: null, kind: "app", connectedMembers: 1, shared: 0 },
           { name: null, kind: "mcp", connectedMembers: 1, shared: 0 },

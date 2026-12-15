@@ -43,6 +43,7 @@ import {
   findDefaultVoiceCredential,
   findModelCredential,
   findModelCredentialById,
+  integrationInventoryScope,
   isRecordNotFound,
   listApprovalRules,
   listAuditEvents,
@@ -535,6 +536,7 @@ export function accountRoutes(ctx: RouterContext) {
             | "pages"
             | "deploymentModel"
             | "preferences"
+            | "integrationInventory"
             | "vault",
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
           if (!followSpaceChanges) return;
@@ -553,6 +555,8 @@ export function accountRoutes(ctx: RouterContext) {
             scope = deploymentModelChangesScope;
           } else if (special === "preferences") {
             scope = accountPreferencesChangesScope(userId);
+          } else if (special === "integrationInventory") {
+            scope = integrationInventoryScope(userId);
           } else if (special === "vault") {
             scope = vaultChangesScope(userId);
           }
@@ -573,6 +577,7 @@ export function accountRoutes(ctx: RouterContext) {
                     spaceChange !== "deploymentModel" &&
                     spaceChange !== "botTemplates" &&
                     spaceChange !== "preferences" &&
+                    spaceChange !== "integrationInventory" &&
                     spaceChange !== "vault"
               )
                 yield { spaceChange };
@@ -595,6 +600,7 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal, "pages"),
             spaceChanges(signal, "deploymentModel"),
             spaceChanges(signal, "preferences"),
+            spaceChanges(signal, "integrationInventory"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
             userChanges(followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),

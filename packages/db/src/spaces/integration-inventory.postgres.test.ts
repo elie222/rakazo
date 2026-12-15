@@ -20,18 +20,22 @@ it.skipIf(!url)(
     const spaceId = randomUUID();
     const createdAt = new Date();
     const users = [owner, admin, userId, outsider];
-    const topics = users.map((id) => `organization-changes:${id}`);
+    const topics = users.map((id) => `space-changes:inventory:${id}`);
     const received: { topic: string; payload: string }[] = [];
     listener.on("notification", ({ payload }) => {
       if (!payload) return;
       const signal: { topic: string; payload: string } = JSON.parse(payload);
-      if (topics.includes(signal.topic)) received.push(signal);
+      if (
+        topics.includes(signal.topic) ||
+        users.some((id) => signal.topic === `organization-changes:${id}`)
+      )
+        received.push(signal);
     });
     async function expectSignals(expected = topics.slice(0, 2)) {
       // A round trip on the listener drains notifications from the preceding commits.
       await listener.query("SELECT 1");
       expect(received.splice(0).sort((a, b) => a.topic.localeCompare(b.topic))).toEqual(
-        [...expected].sort().map((topic) => ({ topic, payload: "" })),
+        [...expected].sort().map((topic) => ({ topic, payload: "integrationInventory" })),
       );
     }
     try {

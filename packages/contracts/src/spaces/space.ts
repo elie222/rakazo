@@ -162,6 +162,7 @@ export const SpaceChangeKind = z.enum([
   "memory",
   "messagePins",
   "integrations",
+  "integrationInventory",
   "vault",
   /** Work is waiting for one of the user's paired phones. */
   "deviceWork",
@@ -174,6 +175,5 @@ export const CAPABILITY_READ_PATHS = [
   "agentSkills/list",
   "agentSkills/get",
   "mcp/servers/list",
-  "organizations/integrations",
   "spacePolicy/get",
 ] as const;
