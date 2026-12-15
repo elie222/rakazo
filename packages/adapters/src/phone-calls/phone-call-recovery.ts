@@ -4,6 +4,7 @@ import {
   phoneCallHangupJobKey,
   phoneCallRecoverJob,
 } from "@rakazo/adapter-kit";
+import { retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 
@@ -70,7 +71,7 @@ export async function settleLateHangup(
   callId: string,
   externalId: string,
 ) {
-  await telephony.hangUp(externalId, AbortSignal.timeout(15_000));
+  await hangUpProviderCall(telephony, externalId);
   await runAsSystem("settle a late phone hangup", () =>
     prisma.$transaction(async (tx) => {
       await tx.phoneCall.updateMany({
@@ -80,4 +81,15 @@ export async function settleLateHangup(
       await jobs.cancelIn(tx, phoneCallHangupJobKey(callId));
     }),
   );
+}
+
+// The API may start before workers that recognize the durable hangup job.
+export async function hangUpProviderCall(telephony: TelephonyProvider, externalId: string) {
+  const signal = AbortSignal.timeout(15_000);
+  await retry(() => telephony.hangUp(externalId, signal), {
+    attempts: 2,
+    delayMs: 250,
+    signal,
+    retryable: () => true,
+  });
 }

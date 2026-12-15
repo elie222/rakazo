@@ -189,12 +189,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
     try {
       await calls.say(run, callId, "Later guidance");
       clock.mockReturnValue(base + 65_000);
+      socket.receive({ event: "stop" });
       session.emit({ type: "speech_started", itemId: "opening", audioStartMs: 1000 });
       session.emit({ type: "transcript", itemId: "opening", speaker: "party", text: "Hello" });
     } finally {
       clock.mockRestore();
     }
-    socket.receive({ event: "stop" });
     await bridge.drain();
     const { lines } = await calls.transcript(run, callId);
     expect(lines.map((line) => line.text)).toEqual(["Hello", "Later guidance"]);
@@ -586,14 +586,18 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(sessions[0]?.audio).toEqual([GREETING]);
   });
 
-  it("replays buffered speech before a deploy transfers a newly authenticated call", async () => {
-    const { bridge, socket, start, sessions, telephony, externalId } = await connect();
-    start();
-    socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
-    await bridge.drain();
-    expect(sessions[0]?.audio).toEqual([GREETING]);
-    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
-  });
+  it.each([false, true])(
+    "replays buffered speech before a deploy transfers a newly authenticated call (closed: %s)",
+    async (closed) => {
+      const { bridge, socket, start, sessions, telephony, externalId } = await connect();
+      start();
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      if (closed) socket.close(1006);
+      await bridge.drain();
+      expect(sessions[0]?.audio).toEqual([GREETING]);
+      expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+    },
+  );
 
   it("transfers a verified call if HTTP drain closed its socket during the initial lookup", async () => {
     const { bridge, socket, start, telephony, externalId, sessions } = await connect();
@@ -738,6 +742,31 @@ postgres("phone call bridge (PostgreSQL)", () => {
     },
   );
 
+  it("holds the follow-up across a hangup between media leases", async () => {
+    const { bridge, calls, started, callId, externalId, telephony, makeBridge, sessions, run } =
+      await connect();
+    await started();
+    await bridge.drain();
+    await calls.observe({ externalId, status: "completed" });
+    await calls.wakeAfterMedia(callId, run.threadId);
+    expect((await db.row(callId)).wakePending).toBe(true);
+    const next = makeBridge();
+    const socket = new FakeSocket();
+    next.accept(socket as unknown as WebSocket);
+    socket.receive({
+      event: "start",
+      start: {
+        streamSid: STREAM,
+        callSid: externalId,
+        customParameters: telephony.calls.get(externalId)?.redirects[0]?.parameters,
+      },
+    });
+    socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+    await next.drain();
+    expect(sessions[1]?.audio).toEqual([GREETING]);
+    expect((await db.row(callId)).wakePending).toBe(false);
+  });
+
   it("keeps the lease through the final transcript batch after redirect", async () => {
     const { run, bridge, calls, callId, socket, started } = await connect();
     const session = await started();
@@ -813,6 +842,16 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
     expect((await db.row(callId)).streamTokenHash).toBe(before.streamTokenHash);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
+  });
+
+  it("marks a queued reply interrupted when the caller cuts in", async () => {
+    const { bridge, calls, started, callId, run } = await connect();
+    const session = await started();
+    session.emit({ type: "audio", itemId: "reply", payload: GREETING });
+    session.emit({ type: "speech_started" });
+    session.emit({ type: "transcript", speaker: "agent", itemId: "reply", text: "A long reply" });
+    await bridge.drain();
+    expect((await calls.transcript(run, callId)).lines).toMatchObject([{ speaker: "note" }]);
   });
 
   it("matches late agent transcripts to their audio and flags a partial reply", async () => {

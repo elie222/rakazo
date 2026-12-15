@@ -22,13 +22,7 @@ import type {
   PhoneCallTranscript,
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
-import {
-  ClientError,
-  callableNumber,
-  displayPhoneNumber,
-  retry,
-  sliceWellFormed,
-} from "@rakazo/core";
+import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -53,6 +47,7 @@ import {
 import { callIdFor, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
+  hangUpProviderCall,
   phoneCallRecoverAt,
   publishPhoneCallId,
   renewPhoneCallRecovery,
@@ -158,9 +153,13 @@ export function placeCallCardSummary(
   };
 }
 
-async function leaseLive(prisma: Pick<PrismaClient, "$queryRaw">, key: string): Promise<boolean> {
+async function mediaPending(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  callId: string,
+): Promise<boolean> {
   const rows = await prisma.$queryRaw<unknown[]>`
-    SELECT 1 FROM "leases" WHERE "key" = ${key} AND "expiresAt" > clock_timestamp()`;
+    SELECT 1 FROM "leases" WHERE "key" = ${phoneCallLeaseKey(callId)} AND "expiresAt" > clock_timestamp()
+    UNION ALL SELECT 1 FROM phone_calls WHERE id = ${callId} AND "handoverUntil" > clock_timestamp()`;
   return rows.length > 0;
 }
 
@@ -650,8 +649,7 @@ export class PhoneCallService {
               ? "time_limit"
               : input.reason;
         // A remote hangup can arrive before the speech provider emits its last words.
-        const wakePending =
-          input.wake !== false && (await leaseLive(tx, phoneCallLeaseKey(callId)));
+        const wakePending = input.wake !== false && (await mediaPending(tx, callId));
         await tx.phoneCall.update({
           where: { id: callId },
           data: {
@@ -716,7 +714,7 @@ export class PhoneCallService {
           },
         });
         if (!call?.endReason) return;
-        if (await leaseLive(tx, phoneCallLeaseKey(callId))) {
+        if (await mediaPending(tx, callId)) {
           await this.deps.jobs.enqueueIn(
             tx,
             phoneCallWakeJob(callId, threadId, phoneCallRecoverAt()),
@@ -806,14 +804,7 @@ export class PhoneCallService {
     reason: "ended_by_user" | "completed" | "failed",
   ) {
     try {
-      // The API may start before workers that recognize the durable hangup job.
-      const signal = AbortSignal.timeout(15_000);
-      await retry(() => this.deps.telephony.hangUp(externalId, signal), {
-        attempts: 2,
-        delayMs: 250,
-        signal,
-        retryable: () => true,
-      });
+      await hangUpProviderCall(this.deps.telephony, externalId);
       await this.finish(callId, { reason, endedAt: new Date() });
     } catch (error) {
       await this.retryHangup(callId);
@@ -930,13 +921,13 @@ export class PhoneCallService {
     const reason = call.userHangupPending ? "ended_by_user" : call.endReason;
     if (reason === "ended_by_user" || reason === "completed" || reason === "failed") {
       if (call.externalId) {
-        await this.deps.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000));
+        await hangUpProviderCall(this.deps.telephony, call.externalId);
       }
       await this.finish(callId, { reason, unplaced: !call.externalId });
       return;
     }
     // A holder still renewing pushed this job forward; one that ran anyway leaves it alone.
-    if (await leaseLive(this.deps.prisma, phoneCallLeaseKey(callId))) {
+    if (await mediaPending(this.deps.prisma, callId)) {
       await renewPhoneCallRecovery(this.deps, callId);
       return;
     }
@@ -976,7 +967,7 @@ export class PhoneCallService {
             endReason: null,
             userHangupPending: false,
           },
-          data: { streamTokenHash: hashToken(token) },
+          data: { streamTokenHash: hashToken(token), handoverUntil: phoneCallRecoverAt() },
         });
         if (result.count)
           await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));

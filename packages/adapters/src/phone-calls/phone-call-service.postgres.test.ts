@@ -229,12 +229,16 @@ postgres("phone calls (PostgreSQL)", () => {
     await calls.end(run, id);
     await calls.recover(id);
     expect((await row(id)).status).toBe("ended");
-    const hangup = vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("offline"));
+    const hangup = vi
+      .spyOn(telephony, "hangUp")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("still offline"));
     await calls.started(id, externalId!);
+    expect(hangup).toHaveBeenCalledTimes(2);
     await calls.recover(id);
     await calls.recover(id);
     expect(telephony.calls.get(externalId!)?.status).toBe("completed");
-    expect(hangup).toHaveBeenCalledTimes(2);
+    expect(hangup).toHaveBeenCalledTimes(3);
     expect(await wakes(run)).toHaveLength(1);
   });
 
@@ -389,6 +393,21 @@ postgres("phone calls (PostgreSQL)", () => {
       status: "ended",
       durationSeconds: undefined,
     });
+  });
+
+  it("releases a pending follow-up if the replacement never connects", async () => {
+    const { calls } = service();
+    const run = await seed();
+    const id = await placed(calls, run);
+    const { externalId } = await row(id);
+    await calls.redirect(id, externalId!);
+    await calls.finish(id, { reason: "completed" });
+    expect(await wakes(run)).toHaveLength(0);
+    await fixture(() =>
+      db.prisma.phoneCall.update({ where: { id }, data: { handoverUntil: new Date(0) } }),
+    );
+    await calls.wakeAfterMedia(id, run.threadId);
+    expect(await wakes(run)).toHaveLength(1);
   });
 
   it("keeps the current stream token when redirect recovery cannot be saved", async () => {
