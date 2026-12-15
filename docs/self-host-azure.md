@@ -180,7 +180,8 @@ OBJECT_STORAGE_CLIENT_ID=<client id of the user-assigned identity>
 
 See [Bot homes in object storage](./self-host-storage.md#bot-homes-in-object-storage) for what is
 stored and how to expire old versions. Setting object storage from the first start is what lets
-`DATA_DIR` be scratch space.
+`DATA_DIR` be scratch space. Leave `HOME_STORAGE` at its default, `object`: `local` keeps homes
+under `DATA_DIR`, which is lost when a replica restarts.
 
 ## Key Vault
 
