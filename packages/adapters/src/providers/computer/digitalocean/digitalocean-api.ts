@@ -303,10 +303,14 @@ async function readExecStream(
   const decoder = new TextDecoder();
   let buffered = "";
   const reader = response.body.getReader();
+  let finished = false;
   try {
     while (true) {
       const { done, value: chunk } = await reader.read();
-      if (done) break;
+      if (done) {
+        finished = true;
+        break;
+      }
       buffered += decoder.decode(chunk, { stream: true });
       let boundary = buffered.search(/\r?\n\r?\n/);
       while (boundary >= 0) {
@@ -314,13 +318,15 @@ async function readExecStream(
         buffered = buffered.slice(boundary).replace(/^\r?\n\r?\n/, "");
         const exitCode = handleEvent(block, onOutput);
         if (exitCode !== undefined) {
-          cancelResponseBody(response);
           return exitCode;
         }
         boundary = buffered.search(/\r?\n\r?\n/);
       }
     }
   } finally {
+    if (!finished) {
+      await bestEffort("cancel DigitalOcean exec stream", reader.cancel());
+    }
     reader.releaseLock();
   }
   return handleEvent(buffered, onOutput);

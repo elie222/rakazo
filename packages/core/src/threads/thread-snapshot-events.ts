@@ -192,6 +192,10 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const knownInActive = Boolean(
       runId && prev.activeRuns?.some((candidate) => candidate.id === runId),
     );
+    const alreadyTerminal =
+      (knownInRun && prev.run && !isActive(prev.run.status as RunStatus)) ||
+      Boolean(runId && !knownInActive && prev.latestTerminal?.id === runId);
+    if (alreadyTerminal) return advanced();
     // Peer bot_message runs are omitted from snapshots while busy; the first wait
     // event is how an open thread learns they need ask/takeover UI.
     const needsInsert = Boolean(runId) && !knownInRun && !knownInActive;

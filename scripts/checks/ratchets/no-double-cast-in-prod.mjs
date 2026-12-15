@@ -12,4 +12,67 @@ export const exclude = [
   "apps/web/e2e/**",
 ];
 
-export const pattern = /\bas\s+unknown\s+as\b/g;
+// Strip comments and string literals while keeping line numbers intact so prose is never flagged.
+function stripCommentsAndStrings(source) {
+  let out = "";
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") {
+        out += " ";
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      out += "  ";
+      i += 2;
+      while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
+        out += source[i] === "\n" ? "\n" : " ";
+        i += 1;
+      }
+      if (i < source.length) {
+        out += "  ";
+        i += 2;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      const quote = ch;
+      out += " ";
+      i += 1;
+      while (i < source.length && source[i] !== quote) {
+        if (source[i] === "\\") {
+          out += "  ";
+          i += 2;
+          continue;
+        }
+        out += source[i] === "\n" ? "\n" : " ";
+        i += 1;
+      }
+      if (i < source.length) {
+        out += " ";
+        i += 1;
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+const DOUBLE_CAST = /\bas\s+unknown\s*\)?\s*as\b/g;
+
+export function count(text) {
+  const cleaned = stripCommentsAndStrings(text);
+  const lines = text.split("\n");
+  const hits = [];
+  for (const match of cleaned.matchAll(DOUBLE_CAST)) {
+    const line = cleaned.slice(0, match.index).split("\n").length;
+    hits.push({ line, text: (lines[line - 1] ?? "").trim() });
+  }
+  return hits;
+}
