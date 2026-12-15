@@ -143,6 +143,7 @@ export const INCLUDED_VOICE = "included";
 export function selectVoiceProvider(
   catalog: VoiceCatalogEntry[],
   status: VoiceStatus,
+  credentials: VoiceCredential[],
   ...preferred: (string | undefined)[]
 ): string {
   for (const id of preferred) {
@@ -150,7 +151,13 @@ export function selectVoiceProvider(
     if (id && catalog.some((entry) => entry.id === id)) return id;
   }
   if (status.included === "active") return INCLUDED_VOICE;
-  return catalog.find((entry) => entry.id === status.provider)?.id ?? catalog[0]?.id ?? "";
+  if (status.provider && catalog.some((entry) => entry.id === status.provider))
+    return status.provider;
+  // A saved voice needs an explicit selection to activate it, even when listed first.
+  const first = catalog[0]?.id;
+  return credentials.some((entry) => entry.provider === first && entry.voiceId)
+    ? ""
+    : (first ?? "");
 }
 
 export function voiceProviderSelection(

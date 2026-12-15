@@ -115,6 +115,7 @@ describe("useThreadVoiceCall hand-over", () => {
   beforeEach(async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.mocked(startCall).mockClear();
+    vi.mocked(setCallProviderTranscribe).mockClear();
     router.push.mockClear();
     vi.mocked(Alert.alert).mockClear();
     vi.mocked(takeShortcutVoiceChat).mockReset().mockReturnValue(false);
@@ -188,12 +189,13 @@ describe("useThreadVoiceCall hand-over", () => {
       await startVoiceCall?.();
       await flush();
       vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
-      expect(reads).toBe(1);
-      if (device)
+      expect(reads).toBe(device ? 2 : 1);
+      if (device) {
+        expect(setCallProviderTranscribe).toHaveBeenCalledWith(true, "call-1");
         expect(startCall).toHaveBeenCalledWith(
           expect.objectContaining({ realtime: false, transcribe: false }),
         );
-      else expect(startCall).not.toHaveBeenCalled();
+      } else expect(startCall).not.toHaveBeenCalled();
     },
   );
 
@@ -201,7 +203,6 @@ describe("useThreadVoiceCall hand-over", () => {
     vi.mocked(needsDeviceVoiceConfirmation).mockRejectedValueOnce(new Error("Locked"));
     vi.mocked(loadDeviceVoiceEnabled).mockClear();
     vi.mocked(saveDeviceVoiceEnabled).mockClear();
-    vi.mocked(setCallProviderTranscribe).mockClear();
     vi.mocked(rpc).mockImplementation((async (proc: string) => {
       if (proc !== "voice/status") throw new Error("Unauthorized");
       return { ready: true, transcribe: true, realtime: true };

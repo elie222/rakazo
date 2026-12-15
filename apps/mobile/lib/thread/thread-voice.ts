@@ -352,7 +352,8 @@ export function useThreadVoiceCall({
       });
       if (!startedCallId) return;
       if (plan.kind === "device" && !autoLanguage) {
-        void probeProviderTranscribe(loadVoiceStatus)
+        // Once playback is fixed to the device, a recovered status can enable transcription only.
+        void probeProviderTranscribe(() => rpc("voice/status"))
           .then((enabled) => {
             if (enabled) setCallProviderTranscribe(true, startedCallId);
           })

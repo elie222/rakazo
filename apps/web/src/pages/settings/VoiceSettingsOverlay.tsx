@@ -92,7 +92,7 @@ export function VoiceSettingsOverlay({
     const credentials = queryClient.getQueryData(queries.voice.credentials.queryKey(scoped));
     const status = queryClient.getQueryData(queries.voice.status.queryKey(scoped));
     if (!catalog || !credentials || !status) return null;
-    const provider = selectVoiceProvider(catalog, status);
+    const provider = selectVoiceProvider(catalog, status, credentials);
     const credential = credentials.find((entry) => entry.provider === provider);
     const voices = credential
       ? (queryClient.getQueryData(queries.voice.voices.queryKey({ input: { provider, scope } })) ??
@@ -266,10 +266,13 @@ export function VoiceSettingsOverlay({
     if (version !== readsVersion.current) return;
     const current = providerRef.current;
     const followingDefault =
-      status && current === selectVoiceProvider(catalog, status) && !edited.current.size;
+      status &&
+      current === selectVoiceProvider(catalog, status, credentials) &&
+      !edited.current.size;
     const selected = selectVoiceProvider(
       nextCatalog,
       nextStatus,
+      nextCredentials,
       nextProvider,
       followingDefault ? undefined : current,
     );
@@ -590,7 +593,8 @@ export function VoiceSettingsOverlay({
                   <OptionSelect
                     id={providerSelectId}
                     className="w-56 max-w-full"
-                    value={provider}
+                    value={provider || null}
+                    placeholder={t`Choose a provider`}
                     disabled={busy || signingIn}
                     options={[
                       ...includedVoiceOption(status),

@@ -84,7 +84,7 @@ function cachedVoiceSettings(target: SettingsTarget) {
   const credentials = queryClient.getQueryData(reads.credentials.queryKey);
   const status = queryClient.getQueryData(reads.status.queryKey);
   if (!catalog || !credentials || !status) return null;
-  const provider = selectVoiceProvider(catalog, status);
+  const provider = selectVoiceProvider(catalog, status, credentials);
   const credential = credentials.find((entry) => entry.provider === provider);
   const voices = credential ? queryClient.getQueryData(voicesRead(target, provider).queryKey) : [];
   return { catalog, credentials, status, provider, credential, voices: voices ?? [] };
@@ -185,7 +185,7 @@ export default function VoiceSettings() {
       ]);
       if (revision !== loadRevision.current) return;
       setLoadError(null);
-      const selected = selectVoiceProvider(nextCatalog, nextStatus, nextProvider);
+      const selected = selectVoiceProvider(nextCatalog, nextStatus, nextCredentials, nextProvider);
       if (selected !== selectedProvider.current) {
         edited.current.clear();
         setApiKey("");
@@ -652,6 +652,7 @@ export default function VoiceSettings() {
           <MenuPicker
             label={t`Provider`}
             disabled={pending !== null || !deviceVoiceReady}
+            placeholder={t`Choose a provider`}
             choices={providerChoices}
             value={showingDevice ? DEVICE_CHOICE : provider}
             onChange={(key) => {

@@ -1608,6 +1608,9 @@ it("follows cloud and personal defaults from another client and can reactivate t
     voice.status.mockResolvedValue(cloud);
     await act(async () => spaceChanged("preferences", client));
     expect(selects(container)[0]?.textContent).toContain("Cloud default");
+    voice.status.mockResolvedValue({ ready: false, provider: null });
+    await act(async () => spaceChanged("preferences", client));
+    expect(selects(container)[0]?.textContent).toContain("Choose a provider");
     await choose(selects(container)[0], "ElevenLabs");
     expect(voice.setVoice).toHaveBeenCalledExactlyOnceWith({
       scope: "account",

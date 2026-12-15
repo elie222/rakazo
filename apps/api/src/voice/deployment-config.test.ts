@@ -11,6 +11,7 @@ import {
   effectiveVoiceStatus,
   loadDefaultVoiceCredential,
   loadVoiceCredential,
+  resolveVoiceTarget,
   synthesizeVoice,
   transcribeInboundVoice,
   transcribeVoice,
@@ -325,6 +326,18 @@ describe("deployment speech default", () => {
     });
     expect(d.secrets.load).not.toHaveBeenCalled();
   });
+  it.each([
+    ["personal-only", config.voiceId],
+    ["alloy-test", "alloy-test"],
+  ])(
+    "uses a bot override only if the included provider offers it (%s)",
+    async (voiceId, expected) => {
+      const d = deps();
+      Object.assign(d.prisma, { bot: { findFirst: async () => ({ voiceId }) } });
+      expect((await resolveVoiceTarget(d, actor, { botId: "bot" })).voiceId).toBe(expected);
+    },
+  );
+
   it("returns the validated cloud voice without reading allowance again after the switch", async () => {
     const d = deps();
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });

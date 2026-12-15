@@ -31,7 +31,6 @@ import {
   findDefaultVoiceCredential,
   findVoiceCredential,
   findVoicePreference,
-  IsolationError,
   isDatabaseUnavailable,
   lockSpaceSettings,
   newestVoiceCredentialOrder,
@@ -39,10 +38,8 @@ import {
   remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
-  safeIsSpaceOwner,
   saveVoicePreference,
   selectVoicePreference,
-  visibleBotWhere,
   voicePreferenceTarget,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -63,6 +60,7 @@ import {
 } from "../voice/http-audio-input.js";
 import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
+import { loadBotVoiceId, supportedBotVoice } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -406,19 +404,22 @@ export async function resolveVoiceTarget(
   actor: Actor,
   input: { botId?: string; voiceId?: string; scope?: SettingsScope; signal?: AbortSignal },
 ) {
-  let botVoiceId: string | null = null;
-  if (input.botId) {
-    if (input.botId.includes("\u0000")) throw new IsolationError();
-    const visible = visibleBotWhere(actor.userId, await safeIsSpaceOwner(deps.prisma, actor));
-    const bot = await deps.prisma.bot.findFirst({
-      where: { id: input.botId, spaceId: actor.spaceId, AND: [visible] },
-      select: { voiceId: true },
-    });
-    if (!bot) throw new IsolationError();
-    botVoiceId = bot.voiceId;
-  }
+  let botVoiceId = input.botId ? await loadBotVoiceId(deps.prisma, actor, input.botId) : null;
   const loaded = await loadDefaultVoiceCredential(deps, actor, input.scope, input.signal);
   if (!loaded) throw new NoVoiceConfigured("key");
+  if (loaded.deployment && !input.voiceId && botVoiceId && botVoiceId !== loaded.cred.voiceId) {
+    const { provider, speechModel } = loaded.cred;
+    botVoiceId = await supportedBotVoice(
+      botVoiceId,
+      [provider, loaded.apiKey, speechModel],
+      async () =>
+        (await voiceProviderFor(deps, provider)).listVoices(
+          loaded.apiKey,
+          voiceContext(actor, AbortSignal.timeout(20_000)),
+          { model: speechModel },
+        ),
+    );
+  }
   const voiceId = input.voiceId || botVoiceId || loaded.cred.voiceId;
   if (!voiceId) throw new NoVoiceConfigured("voice");
   return { ...loaded, voiceId };
