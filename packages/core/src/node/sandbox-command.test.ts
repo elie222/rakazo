@@ -62,4 +62,12 @@ describe("BoundedCommandOutput", () => {
     output.append(`abc😀${"x".repeat(20)}😀def`);
     expect(output.text()).toBe(`abc${COMMAND_OUTPUT_OMITTED}def`);
   });
+
+  it("returns an empty string from recent when length is zero or negative", () => {
+    const output = new BoundedCommandOutput(10);
+    output.append("hello");
+    expect(output.recent(0)).toBe("");
+    expect(output.recent(-3)).toBe("");
+    expect(output.recent(2)).toBe("lo");
+  });
 });
