@@ -257,7 +257,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         WatchBot(
           id: entry.id, name: String(entry.name.prefix(60)),
           color: entry.color.flatMap { watchColor($0) ?? cachedAvatar(entry.id, $0)?.color },
-          space: space.map { String($0.prefix(40)) })
+          space: space)
       }
       avatars = avatars.filter { id, _ in rows.contains { $0.id == id } || bots.contains { $0.id == id } }
       // A watch message carries about 64 KB: drop pictures, then the oldest chats, to fit.
