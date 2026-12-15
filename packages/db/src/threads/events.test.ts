@@ -431,8 +431,8 @@ describe("finalizeRun", () => {
     });
   });
 
-  it("leaves other inbound models queued for their own turns", async () => {
-    const pending = ["first", "second", null, "first"].map((modelId, seq) => ({
+  it("batches only consecutive webhook deliveries with the same model", async () => {
+    const pending = ["first", "first", "second", "first"].map((modelId, seq) => ({
       id: `pending-${seq}`,
       userId: "user-1",
       originTrigger: "webhook",
@@ -461,16 +461,16 @@ describe("finalizeRun", () => {
         trigger: "webhook",
         modelId: "first",
         modelPinned: true,
-        sourceMessageId: "message-3",
+        sourceMessageId: "message-1",
       }),
     });
     expect(tx.message.updateMany).toHaveBeenCalledWith({
-      where: { threadId: "thread-1", id: { in: ["message-0", "message-3"] } },
+      where: { threadId: "thread-1", id: { in: ["message-0", "message-1"] } },
       data: { runId: "run" },
     });
     expect(tx.steeringMessage.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ["pending-0", "pending-3"] }, runId: null },
+        where: { id: { in: ["pending-0", "pending-1"] }, runId: null },
       }),
     );
   });

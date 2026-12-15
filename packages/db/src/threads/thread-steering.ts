@@ -4,11 +4,11 @@ import {
   BACKGROUND_RUN_TRIGGERS,
   blocksToAgentHistoryText,
   CHAT_WAITING_RUN_TRIGGERS,
-  groupByRoutineModel,
   HELPER_RESULT_TRIGGER,
   isConversationalRun,
   messagingChannelId,
   QUEUE_HOLDING_RUN_STATUSES,
+  routineModelKey,
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
@@ -369,11 +369,16 @@ export async function createPendingSteeringRun(
     origin = channel;
     automatic = false;
   }
-  const userId = pending.find((item) => steeringOrigin(item) === origin)!.userId;
-  // Leave the other models pending for their own continuations.
-  const batch = groupByRoutineModel(
-    pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId),
-  )[0]!;
+  const first = pending.find((item) => steeringOrigin(item) === origin)!;
+  const { userId } = first;
+  const model = routineModelKey(first);
+  const batch = [];
+  for (const item of pending) {
+    if (item.userId !== userId || steeringOrigin(item) !== origin) continue;
+    // Stop at the first model change so a later delivery cannot overtake it.
+    if (routineModelKey(item) !== model) break;
+    batch.push(item);
+  }
   const source = batch.at(-1)!;
   const { modelProvider, modelId, thinkingLevel } = source;
   const task = await tx.task.create({

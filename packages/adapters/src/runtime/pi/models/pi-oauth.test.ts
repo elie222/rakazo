@@ -1,6 +1,7 @@
 import type { Credential, OAuthCredential } from "@earendil-works/pi-ai";
 import type { ModelCredentialFailedState, ModelCredentialRetireReason } from "@rakazo/adapter-kit";
 import { isModelCredentialRejected } from "@rakazo/adapter-kit";
+import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError, containsSecret, redactSecrets } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -2638,7 +2639,7 @@ describe("PiOAuthLogins across API processes", () => {
     }
   });
 
-  it.each(["catalog", "unexpected", "handoff"])(
+  it.each(["catalog", "volume", "unexpected", "handoff"])(
     "discards an authorized CLI profile on %s failure before save",
     async (stage) => {
       const { rows, store } = handoffStore();
@@ -2654,6 +2655,7 @@ describe("PiOAuthLogins across API processes", () => {
             await authorize("https://example.test/sign-in");
             signal.addEventListener("abort", discard, { once: true });
             if (stage === "catalog") throw new ClientError("BAD_REQUEST", "No models");
+            if (stage === "volume") throw new ConnectionSetupError("Volume changed");
             if (stage === "unexpected") throw new Error("Private provider response");
             vi.mocked(store!.prisma.modelOAuthSession.updateMany).mockRejectedValueOnce(
               new Error("Save claim failed"),
@@ -2664,6 +2666,7 @@ describe("PiOAuthLogins across API processes", () => {
         await logins.submit(loginId, member, "fixture-code", vi.fn());
         await vi.waitFor(() => expect(rows.get(loginId)?.status).toBe("failed"));
         if (stage === "catalog") expect(rows.get(loginId)?.error).toBe("No models");
+        if (stage === "volume") expect(rows.get(loginId)?.error).toBe("Volume changed");
         if (stage === "unexpected")
           expect(rows.get(loginId)?.error).toBe("Sign-in failed. Start again.");
         expect(save).not.toHaveBeenCalled();

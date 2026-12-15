@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { AuthInteraction, Credential, OAuthCredential } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ModelSignInCancelReason } from "@rakazo/contracts";
-import { ClientError, retry } from "@rakazo/core";
+import { retry } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystem, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -691,7 +691,6 @@ export class PiOAuthLogins<T = unknown> {
     }
   }
 
-  /** Only a CLI's explicit client refusal is safe to display. Provider errors can quote secrets. */
   private async fail(session: Session<T>, error: unknown): Promise<void> {
     if (session.state !== "pending") return;
     const end = signInFailure(
@@ -699,10 +698,7 @@ export class PiOAuthLogins<T = unknown> {
     );
     const cli = agentCli(session.provider)?.signInOwner;
     session.state = "failed";
-    session.error =
-      cli && error instanceof ClientError && error.kind === "BAD_REQUEST"
-        ? error.message
-        : signInFailureText(end);
+    session.error = signInFailureText(end, cli ? error : undefined);
     if (cli) session.abort.abort();
     this.releaseLease(session);
     await session.setup.promise;

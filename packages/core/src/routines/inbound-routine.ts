@@ -7,21 +7,23 @@ import { canonicalPiProviderId, ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contr
 
 export type InboundRoutine = { name: string; prompt: string };
 
+type RoutineModel = {
+  modelProvider: string | null;
+  modelId: string | null;
+  thinkingLevel: string | null;
+};
+
 /** A turn has one model. Keep inherited choices separate from every explicit pin. */
-export function groupByRoutineModel<
-  T extends {
-    modelProvider: string | null;
-    modelId: string | null;
-    thinkingLevel: string | null;
-  },
->(items: readonly T[]): T[][] {
+export function routineModelKey({ modelProvider, modelId, thinkingLevel }: RoutineModel): string {
+  return modelProvider && modelId
+    ? JSON.stringify([canonicalPiProviderId(modelProvider), modelId, thinkingLevel])
+    : "";
+}
+
+export function groupByRoutineModel<T extends RoutineModel>(items: readonly T[]): T[][] {
   const groups = new Map<string, T[]>();
   for (const item of items) {
-    const { modelProvider, modelId, thinkingLevel } = item;
-    const key =
-      modelProvider && modelId
-        ? JSON.stringify([canonicalPiProviderId(modelProvider), modelId, thinkingLevel])
-        : "";
+    const key = routineModelKey(item);
     const group = groups.get(key);
     if (group) group.push(item);
     else groups.set(key, [item]);
