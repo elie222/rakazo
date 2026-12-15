@@ -35,6 +35,7 @@ const MeetingCalendarUpcomingSchema = z.object({
   connected: z.boolean(),
   connecting: z.boolean().optional(),
   disconnecting: z.boolean().optional(),
+  autoJoin: z.enum(["off", "this_bot", "another_bot"]).optional(),
   calendarLabel: z.string(),
   events: z.array(MeetingCalendarOccurrenceSchema),
 });
@@ -68,6 +69,7 @@ export const meetingCalendarRpc = {
         }),
       )
       .output(z.void()),
+    autoJoin: oc.input(bot.extend({ enabled: z.boolean() })).output(z.void()),
     select: oc
       .input(
         event.extend({

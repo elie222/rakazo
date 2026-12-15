@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { Actor, MeetingCalendarUpcoming } from "@rakazo/contracts";
+import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
@@ -22,6 +23,7 @@ import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-aut
 import {
   matchCalendarRule,
   meetingBookingKey,
+  saveCalendarSelection,
   selectedCalendarRule,
   syncScheduledTranscriptSharing,
 } from "./calendar-rules.js";
@@ -45,7 +47,6 @@ type Connection = Owner & {
   eventsDigest: string | null;
 };
 type Booking = { eventId: string; sessionId: string; startsAt: Date };
-type CalendarAction = "once" | "series" | "skip" | "removeSeries";
 
 export interface MeetingCalendarOptions {
   prisma: PrismaClient;
@@ -117,9 +118,9 @@ export class MeetingCalendarService {
           ? "skipped"
           : rule.botId !== botId
             ? "another_bot"
-            : rule.scope === "event"
-              ? "once"
-              : "series";
+            : rule.scope === "series"
+              ? "series"
+              : "once";
       events.push({
         id: event.id,
         title: event.title,
@@ -152,8 +153,10 @@ export class MeetingCalendarService {
         );
       });
     }
+    const automatic = rules.find((rule) => rule.scope === "calendar")?.botId;
     return {
       ...calendar,
+      autoJoin: !automatic ? "off" : automatic === botId ? "this_bot" : "another_bot",
       events: events.map((event) => ({
         ...event,
         quotaReached: waiting(event) && fullDays.has(meetingUtcDayStart(event.startsAt)),
@@ -161,11 +164,39 @@ export class MeetingCalendarService {
     };
   }
 
+  async setAutoJoin(actor: Owner, botId: string, enabled: boolean) {
+    this.requireEnabled(actor.spaceId);
+    const connection = await this.connection(actor);
+    if (!connection?.externalCalendarId || connection.disconnecting)
+      throw new ClientError("CONFLICT", "Connect a calendar first.");
+    const backup = this.backup(connection.id);
+    await this.options.prisma.$transaction(async (tx) => {
+      if (!(await this.lockConnectedCalendar(tx, connection.id)))
+        throw new ClientError("CONFLICT", "This calendar is disconnecting.");
+      const key = { connectionId: connection.id, scope: "calendar", targetId: "*" };
+      const where = { connectionId_scope_targetId: key };
+      if (enabled) {
+        const current = await tx.meetingCalendarRule.findUnique({ where });
+        if (current?.botId && current.botId !== botId)
+          throw new ClientError("CONFLICT", "Another bot already joins this calendar.");
+        await tx.meetingCalendarRule.upsert({
+          where,
+          create: { ...key, botId, shareTranscript: true },
+          update: { botId, shareTranscript: true },
+        });
+      } else {
+        await tx.meetingCalendarRule.deleteMany({ where: { ...key, botId } });
+      }
+      await this.options.jobs.enqueueIn(tx, backup);
+    });
+    await bestEffort("reconcile meeting calendar", this.runNow(backup));
+  }
+
   async updateSelection(
     actor: Owner,
     botId: string,
     eventId: string,
-    action: CalendarAction,
+    action: MeetingCalendarAction,
     shareTranscript = false,
   ) {
     this.requireEnabled(actor.spaceId);
@@ -178,51 +209,13 @@ export class MeetingCalendarService {
     if (!event || event.calendarId !== connection.externalCalendarId || !this.eligibleLink(event)) {
       throw new ClientError("NOT_FOUND", "This calendar meeting is no longer available.");
     }
-    const scope = action === "series" || action === "removeSeries" ? "series" : "event";
-    const targetId = scope === "series" ? event.seriesId : event.id;
-    if (!targetId) throw new ClientError("BAD_REQUEST", "This meeting does not repeat.");
-
     const backup = this.backup(connection.id);
     await prisma.$transaction(async (tx) => {
       // Lock this connection's row while recording the user's choices, so disconnect
       // and concurrent selections cannot leave rules on a calendar just removed.
       if (!(await this.lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
-      if (action === "removeSeries") {
-        await tx.meetingCalendarRule.deleteMany({
-          where: {
-            connectionId: connection.id,
-            botId,
-            OR: [
-              { scope, targetId },
-              { scope: "event", seriesId: targetId },
-            ],
-          },
-        });
-      } else {
-        const selected = {
-          botId: action === "skip" ? null : botId,
-          shareTranscript: action !== "skip" && shareTranscript,
-          eventStartsAt: scope === "event" ? event.startsAt : null,
-          seriesId: scope === "event" ? event.seriesId : null,
-        };
-        await tx.meetingCalendarRule.upsert({
-          where: { connectionId_scope_targetId: { connectionId: connection.id, scope, targetId } },
-          create: {
-            connectionId: connection.id,
-            scope,
-            targetId,
-            ...selected,
-          },
-          update: selected,
-        });
-        // Re-enable the visible instance when a series is selected from a skipped occurrence.
-        if (action === "series") {
-          await tx.meetingCalendarRule.deleteMany({
-            where: { connectionId: connection.id, scope: "event", targetId: event.id },
-          });
-        }
-      }
+      await saveCalendarSelection(tx, connection.id, botId, event, action, shareTranscript);
       await this.options.jobs.enqueueIn(tx, backup);
     });
     await bestEffort("reconcile meeting calendar", this.runNow(backup));

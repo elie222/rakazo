@@ -106,6 +106,17 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await expect(
         runAsTenant(second, () => service.updateSelection(second, botId, firstReview.id, "once")),
       ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+      expect((await listing(first)).autoJoin).toBe("off");
+      await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
+      expect((await listing(first)).autoJoin).toBe("this_bot");
+      expect((await listing(second)).autoJoin).toBe("off");
+      expect(emulator.scheduled(firstReview.id)).toBeTruthy();
+      expect(emulator.scheduled(lastReview.id)).toBeTruthy();
+      await runAsTenant(first, () => service.updateSelection(first, botId, firstReview.id, "skip"));
+      expect(emulator.scheduled(firstReview.id)).toBeUndefined();
+      expect(emulator.scheduled(lastReview.id)).toBeTruthy();
+      await runAsTenant(first, () => service.setAutoJoin(first, botId, false));
+      expect(emulator.scheduled(lastReview.id)).toBeUndefined();
       const teamsLink =
         "https://teams.microsoft.com/l/meetup-join/19%3Ameeting_Fake%2Bthread%40thread.v2/0?context=%7B%22Tid%22%3A%22fake-tenant%22%7D";
       emulator.revision(lastReview.id, { meeting_url: teamsLink });

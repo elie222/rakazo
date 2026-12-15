@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
+import type { MeetingCalendarAction } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 
 export type CalendarRule = { scope: string; targetId: string; botId: string | null };
@@ -10,7 +12,8 @@ export function matchCalendarRule<T extends CalendarRule>(
 ) {
   return (
     rules.find((rule) => rule.scope === "event" && rule.targetId === event.id) ??
-    rules.find((rule) => rule.scope === "series" && rule.targetId === event.seriesId)
+    rules.find((rule) => rule.scope === "series" && rule.targetId === event.seriesId) ??
+    rules.find((rule) => rule.scope === "calendar")
   );
 }
 
@@ -35,6 +38,7 @@ export async function selectedCalendarRule(
     where: {
       connectionId,
       OR: [
+        { scope: "calendar" },
         { scope: "event", targetId: event.id },
         ...(event.seriesId ? [{ scope: "series", targetId: event.seriesId }] : []),
       ],
@@ -62,4 +66,64 @@ export async function syncScheduledTranscriptSharing(
     },
     data: { shareTranscript },
   });
+}
+
+export async function saveCalendarSelection(
+  tx: Prisma.TransactionClient,
+  connectionId: string,
+  botId: string,
+  event: MeetingCalendarEvent,
+  action: MeetingCalendarAction,
+  shareTranscript: boolean,
+) {
+  const scope = action === "series" || action === "removeSeries" ? "series" : "event";
+  const targetId = scope === "series" ? event.seriesId : event.id;
+  if (!targetId) throw new ClientError("BAD_REQUEST", "This meeting does not repeat.");
+
+  if (action === "removeSeries") {
+    await tx.meetingCalendarRule.deleteMany({
+      where: {
+        connectionId,
+        botId,
+        OR: [
+          { scope, targetId },
+          { scope: "event", seriesId: targetId },
+        ],
+      },
+    });
+    // Removing a series must not silently fall back to recording every occurrence.
+    if (
+      await tx.meetingCalendarRule.findFirst({
+        where: { connectionId, scope: "calendar" },
+      })
+    ) {
+      await tx.meetingCalendarRule.createMany({
+        data: [{ connectionId, scope, targetId, botId: null }],
+        skipDuplicates: true,
+      });
+    }
+  } else {
+    const selected = {
+      botId: action === "skip" ? null : botId,
+      shareTranscript: action !== "skip" && shareTranscript,
+      eventStartsAt: scope === "event" ? event.startsAt : null,
+      seriesId: scope === "event" ? event.seriesId : null,
+    };
+    await tx.meetingCalendarRule.upsert({
+      where: { connectionId_scope_targetId: { connectionId, scope, targetId } },
+      create: {
+        connectionId,
+        scope,
+        targetId,
+        ...selected,
+      },
+      update: selected,
+    });
+    // Re-enable the visible instance when a series is selected from a skipped occurrence.
+    if (action === "series") {
+      await tx.meetingCalendarRule.deleteMany({
+        where: { connectionId, scope: "event", targetId: event.id },
+      });
+    }
+  }
 }

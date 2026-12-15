@@ -14,7 +14,12 @@ import {
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
-import { SettingsFooter, SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import {
+  SettingsFooter,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSwitch,
+} from "../components/settings/settings-group";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { useDateLocale } from "../lib/i18n/i18n";
@@ -24,7 +29,10 @@ import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
-type Action = { kind: "connect" | "disconnect" } | { kind: MeetingCalendarAction; eventId: string };
+type Action =
+  | { kind: "autoJoin"; enabled: boolean }
+  | { kind: "connect" | "disconnect" }
+  | { kind: MeetingCalendarAction; eventId: string };
 type UpcomingEvent = RpcOutput<"meetingCalendar/upcoming">["events"][number];
 
 export default function MeetingCalendarScreen() {
@@ -70,6 +78,8 @@ export default function MeetingCalendarScreen() {
           if (!code) throw new Error(t`Calendar sign-in did not complete.`);
           return send("meetingCalendar/complete", { state, code });
         }
+        case "autoJoin":
+          return send("meetingCalendar/autoJoin", { botId, enabled: action.enabled });
         case "disconnect":
           return send("meetingCalendar/disconnect", {});
         case "skip":
@@ -156,6 +166,26 @@ export default function MeetingCalendarScreen() {
         </SettingsGroup>
       ) : (
         <>
+          {data.autoJoin ? (
+            <SettingsGroup
+              footer={
+                data.autoJoin === "another_bot"
+                  ? undefined
+                  : t`Transcripts are shared with this Space.`
+              }
+            >
+              {data.autoJoin === "another_bot" ? (
+                <SettingsRow title={t`Another bot joins this calendar automatically.`} />
+              ) : (
+                <SettingsSwitch
+                  label={t`Join all eligible meetings`}
+                  value={data.autoJoin === "this_bot"}
+                  disabled={save.pending}
+                  onChange={(enabled) => save.run({ kind: "autoJoin", enabled })}
+                />
+              )}
+            </SettingsGroup>
+          ) : null}
           <SettingsGroup label={t`Upcoming meetings`}>
             {data.events.length ? (
               data.events.map((event) => {

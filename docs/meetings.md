@@ -19,6 +19,8 @@ Everyone in the Space can open the shared text file in **Artifacts**, filtered b
 
 ## Schedule a bot from your calendar
 
-If **Auto-join** is available under **Meetings**, connect Google Calendar and select a meeting or its recurring series. Admit the bot if the meeting platform prompts you.
+Open **Meetings → Auto-join** if available and connect Google Calendar. Choose a meeting or recurring series, or turn on **Join all eligible meetings** to cover current and future events with supported links. Connecting alone leaves automatic selection off.
+
+Get permission to record and share transcripts with the Space. Cancelled and declined meetings are excluded. You can skip individual meetings, and existing event and series choices take priority. Turning the switch off keeps those explicit choices. The meeting host may still need to admit the bot or allow recording.
 
 For your own deployment, see [Meeting bot setup](./self-host-meetings.md).
