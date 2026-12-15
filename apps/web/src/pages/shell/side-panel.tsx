@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { memo, Suspense } from "react";
 import { ErrorBoundary, SectionLoadFailed } from "../../components/ErrorBoundary";
+import { forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import type { RoutineEditor as RoutineEditorComponent } from "../routines/RoutineEditor";
@@ -50,6 +51,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineList,
   routineEditorProps,
   openBot,
+  onConnectModelProvider,
   modelFocusRequest,
   onClearBot,
   discardChatAttachments,
@@ -73,6 +75,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
   openBot: (botId: string) => void;
+  onConnectModelProvider?: (provider: string) => void;
   modelFocusRequest: number;
   onClearBot: (bot: Bot) => void;
   /** Drops a deleted chat's pending attachments with their previews. */
@@ -190,6 +193,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   }}
                   onRemove={async () => {
                     await rpc.groups.remove({ groupId: activeGroup.id });
+                    forgetUnsavedDrafts({ groupId: activeGroup.id });
                     discardChatAttachments(activeGroup.id);
                     const remainingGroups = groups.filter((group) => group.id !== activeGroup.id);
                     setGroups(remainingGroups);
@@ -209,6 +213,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                   view={botView}
                   onViewChange={setPanel}
                   onClose={() => setPanel(null)}
+                  onConnectProvider={onConnectModelProvider}
                   computer={computerPanel}
                   routines={routineList}
                   focusModel={modelFocusRequest}

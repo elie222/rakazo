@@ -146,6 +146,36 @@ export async function importBundle(input: {
         [landed],
       );
     }
+    if (!header.rehearsal && received.meeting_calendar_connections) {
+      // Only the destination provider can confirm an upcoming reservation. Its sync
+      // finds an existing participant by session before creating one.
+      await client.query(
+        `UPDATE meeting_calendar_bookings AS booking SET linked = false
+        FROM meeting_calendar_connections AS connection
+        WHERE booking."connectionId" = connection.id AND connection."spaceId" = ANY($1)
+          AND connection."accountCiphertext" IS NOT NULL AND booking."startsAt" > now()`,
+        [landed],
+      );
+      // A reused session bypasses the reservation path that normally creates its expiry job.
+      await client.query(
+        `SELECT graphile_worker.add_job('meeting.work',
+        json_build_object('sessionId', s.id, 'action', 'expire'), queue_name := 'meeting:' || s.id,
+        run_at := s."expiresAt", job_key := 'meeting:' || s.id || ':expire')
+        FROM meeting_sessions s
+        WHERE s."spaceId" = ANY($1) AND s."closedAt" IS NULL AND s."scheduledFor" IS NOT NULL
+          AND EXISTS (SELECT 1 FROM meeting_calendar_bookings b WHERE b."sessionId" = s.id)`,
+        [landed],
+      );
+      // The source's refresh jobs do not travel with password-based calendars.
+      await client.query(
+        `SELECT graphile_worker.add_job('meeting.calendar-sync',
+        json_build_object('connectionId', id), queue_name := 'meeting-calendar:' || id,
+        job_key := 'meeting-calendar:import:' || id)
+        FROM meeting_calendar_connections
+        WHERE "spaceId" = ANY($1) AND "accountCiphertext" IS NOT NULL`,
+        [landed],
+      );
+    }
     const dangling = await danglingReferences(client, catalog);
     clock.step("references checked");
     if (dangling.length)

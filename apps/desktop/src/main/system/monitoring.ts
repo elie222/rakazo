@@ -86,10 +86,7 @@ function deliver(
   tags?: Record<string, string>,
 ): void {
   const send = async () => {
-    const Sentry = await loadSdk().catch((failure: unknown) => {
-      loading = undefined;
-      throw failure;
-    });
+    const Sentry = await loadSdk();
     if (current !== generation || activeEndpoint === undefined) return;
     activeTransport ??= Sentry.makeElectronTransport({ ...transportOptions!, url: activeEndpoint });
     Sentry.captureException(error, {

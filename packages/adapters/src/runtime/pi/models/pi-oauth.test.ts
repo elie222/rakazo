@@ -5,6 +5,7 @@ import { containsSecret, redactSecrets } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
+import { Prisma } from "@rakazo/db";
 import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import type { Mock } from "vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1229,7 +1230,7 @@ describe("refreshExpiredModelCredential", () => {
     expect(secretStore.put).toHaveBeenCalledTimes(1);
     expect(update).toHaveBeenCalledWith({
       where: { id: "secret-1" },
-      data: { ciphertext: expect.any(String) },
+      data: { ciphertext: expect.any(String), modelDisplay: Prisma.DbNull },
     });
 
     // The stored credential is now fresh, so a queued second run is a no-op.

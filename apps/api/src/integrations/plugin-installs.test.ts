@@ -469,8 +469,8 @@ describe("plugin RPC boundary", () => {
     };
     prisma.capabilityInstall.findFirst.mockResolvedValue(installed as never);
     const fetchPinned = vi.fn(fetcher);
-    const removeServer = vi.fn();
-    const both = await setPluginParts({ ...deps, fetcher: fetchPinned, removeServer }, actor, {
+    const removeServers = vi.fn();
+    const both = await setPluginParts({ ...deps, fetcher: fetchPinned, removeServers }, actor, {
       id: installed.id,
       parts: ["skills", "connector"],
     });
@@ -487,14 +487,14 @@ describe("plugin RPC boundary", () => {
       config: { parts: ["skills", "connector"] },
     } as never);
     prisma.mcpServer.findMany.mockResolvedValue([{ id: "server-1", secretId: null }] as never);
-    const skillsOnly = await setPluginParts({ ...deps, removeServer }, actor, {
+    const skillsOnly = await setPluginParts({ ...deps, removeServers }, actor, {
       id: installed.id,
       parts: ["skills"],
     });
-    expect(removeServer).toHaveBeenCalledWith(prisma, { id: "server-1", secretId: null });
+    expect(removeServers).toHaveBeenCalledWith(prisma, [{ id: "server-1", secretId: null }]);
     expect(skillsOnly?.config).toMatchObject({ parts: ["skills"] });
     expect(
-      await setPluginParts({ ...deps, removeServer }, actor, { id: installed.id, parts: [] }),
+      await setPluginParts({ ...deps, removeServers }, actor, { id: installed.id, parts: [] }),
     ).toBeNull();
   });
   it("lists only the skills that installed when skills are added later", async () => {
@@ -521,7 +521,7 @@ describe("plugin RPC boundary", () => {
       digest,
       config: { parts: ["connector"], skills: stalePreview },
     } as never);
-    const result = await setPluginParts({ ...deps, removeServer: vi.fn() }, actor, {
+    const result = await setPluginParts({ ...deps, removeServers: vi.fn() }, actor, {
       id: "install-test",
       parts: ["connector", "skills"],
     });
@@ -539,7 +539,7 @@ describe("plugin RPC boundary", () => {
       config: { parts: ["skills"] },
     } as never);
     await expect(
-      setPluginParts({ ...deps, removeServer: vi.fn() }, actor, {
+      setPluginParts({ ...deps, removeServers: vi.fn() }, actor, {
         id: "install-test",
         parts: ["skills", "connector"],
       }),
@@ -557,7 +557,7 @@ describe("plugin RPC boundary", () => {
       config: ["skills"],
     } as never);
     await expect(
-      setPluginParts({ ...deps, removeServer: vi.fn() }, actor, {
+      setPluginParts({ ...deps, removeServers: vi.fn() }, actor, {
         id: "install-test",
         parts: ["skills"],
       }),
@@ -628,7 +628,7 @@ describe("plugin RPC boundary", () => {
       config: { parts: ["skills"] },
     } as never);
     const updated = await setPluginParts(
-      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServer: vi.fn() },
+      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServers: vi.fn() },
       actor,
       { id: "install-test", parts: ["skills", "connector"] },
     );
@@ -661,7 +661,7 @@ describe("plugin RPC boundary", () => {
       config: { parts: ["connector"], mcpServers: updated?.config.mcpServers },
     } as never);
     const withSkills = await setPluginParts(
-      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServer: vi.fn() },
+      { ...deps, inspectOAuth: inspectOAuthRequirements, removeServers: vi.fn() },
       actor,
       { id: "install-test", parts: ["connector", "skills"] },
     );

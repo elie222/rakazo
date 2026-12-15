@@ -1,4 +1,5 @@
 import type { DesktopMenuCommand, DesktopSetup, DesktopUpdateState } from "@rakazo/contracts";
+import type { BrowserWindow } from "electron";
 import { app, dialog, Menu } from "electron";
 import { desktop } from "../desktop-state.js";
 import { desktopLocale, t } from "../i18n.js";
@@ -96,8 +97,13 @@ export async function installUpdate() {
 /** Keeps the menu item's label and the Dock or taskbar progress bar in step with the updater. */
 export function followUpdateState(rebuildMenu: () => void) {
   let phase = desktop.desktopUpdater.state().phase;
+  let progressWindow: BrowserWindow | null = null;
   return desktop.desktopUpdater.subscribe((state) => {
     const window = desktop.mainWindow;
+    // On Windows and Linux each window shows its own bar; one left behind would stay stuck.
+    if (progressWindow !== window && progressWindow && !progressWindow.isDestroyed())
+      progressWindow.setProgressBar(-1);
+    progressWindow = window;
     if (window && !window.isDestroyed()) {
       window.setProgressBar(state.phase === "downloading" ? (state.percent ?? 0) / 100 : -1);
     }
@@ -168,6 +174,13 @@ function changeServerMenuItem(
         click: () => void switchServer(server, rebuildMenu),
       })),
       { type: "separator" },
+      {
+        label: t("Open Server in New Window"),
+        submenu: saved.map((server) => ({
+          label: new URL(server.serverUrl).host,
+          click: () => void switchServer(server, rebuildMenu, true),
+        })),
+      },
       { label: t("Add Server…"), ...openSetup },
     ],
   };

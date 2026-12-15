@@ -374,6 +374,13 @@ export function prepareRequestSecretArguments(raw: Record<string, unknown>) {
   };
 }
 
+function asksToReviewContent(question: string): boolean {
+  // Match confirmation of specific content without catching questions about how to create it.
+  return /^(?:(?:should|shall|can|may) (?:i|we) |do you want me to |(?:can|would|will) you |please )?(?:send|post|publish|share|submit|approve|review) (?:this (?:draft|email|letter|message|reply|post|proposal|version)(?: now| as is)?|[^?]*\blike this)[?.!]*$/i.test(
+    question.trim(),
+  );
+}
+
 function toAgentTool(
   tool: ConnectorTool,
   host: ToolHost,
@@ -394,9 +401,10 @@ function toAgentTool(
     // sequential. Remember also needs this to avoid competing revision writes, request_secret
     // so a sibling request cannot start after one pauses for its card and share its answer, and the
     // page and desktop tools so a page action is gated against the page it will act on, never one
-    // a sibling is about to change.
+    // a sibling is about to change. A handoff passes on files and work its siblings may still write.
     ...(SCHEDULE_TOOL_NAMES.has(tool.name) ||
     tool.name === "remember" ||
+    tool.name === "handoff_to_bot" ||
     tool.name === "request_secret" ||
     PAGE_CHANGING_TOOL_NAMES.has(tool.name)
       ? { executionMode: "sequential" as const }
@@ -613,6 +621,15 @@ function toAgentTool(
                 ) {
                   throw new Error(
                     "ask_user needs the actual question and choices for the person. If you do not need to ask, continue without it.",
+                  );
+                }
+                if (
+                  !(typeof args.detail === "string" && args.detail.trim()) &&
+                  !host.hasNarrated?.() &&
+                  asksToReviewContent(args.question)
+                ) {
+                  throw new Error(
+                    "ask_user needs the full content you are asking the person to review. Include it in detail and call ask_user again.",
                   );
                 }
                 host.pausePending = true;
@@ -892,6 +909,7 @@ export interface ToolHost {
   toolResultRecovery?: ToolResultRecovery;
   /** Model responses started by the main agent. Helpers reset it, so each of their calls counts. */
   modelResponses?: number;
+  hasNarrated?: () => boolean;
   /** Connector tools find_tool found this turn, by id, for use_tool to run. */
   foundConnectorTools?: Map<string, string>;
   /** The latest message_user call, which the next one waits for. */

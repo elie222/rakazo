@@ -5,7 +5,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 
-# Vendored from microsoft/playwright v1.64.1, utils/docker/seccomp_profile.json — the release the
+# Vendored from microsoft/playwright v1.66.0, utils/docker/seccomp_profile.json — the release the
 # image beside it is pinned to. Keeping it here means provisioning a protected browser needs no
 # network and cannot quietly pick up a different policy from a moved tag. Re-copy it when the
 # image moves to a newer Playwright.

@@ -1,16 +1,15 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   Group,
+  Me,
   NavLink,
   SwitchableAccount,
   WorkspaceAppDescriptor,
 } from "@rakazo/contracts";
 import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
-import { formatBillingDate } from "@rakazo/i18n/billing";
 import {
-  Button,
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
@@ -20,9 +19,17 @@ import {
 } from "@rakazo/ui-web";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
 import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
+
+const ProductChangelogCard = lazy(() =>
+  import("../../../components/account/ProductChangelogCard").then((m) => ({
+    default: m.ProductChangelogCard,
+  })),
+);
+
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
@@ -34,7 +41,7 @@ import {
   switchAccount,
 } from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
-import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
@@ -43,7 +50,7 @@ import { switchOrganization, useOrganizations } from "../../../lib/spaces/organi
 import { useWorkspaceApps } from "../../../lib/use-lab";
 import { ActivityList } from "../../space/ActivityList";
 import { SpaceSearchResults } from "../../space/SpaceSearch";
-import { SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
+import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
@@ -105,6 +112,8 @@ export function ShellSidebar({
   archived,
   footerLogos,
   user,
+  changelog,
+  billingEnabled,
   navLinks,
   openSettings,
   openIntegrations,
@@ -144,6 +153,8 @@ export function ShellSidebar({
   archived: ReactNode;
   footerLogos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
+  changelog?: { me: Me | null | undefined; rpc: RpcClient; onMeUpdated: (next: Me) => void };
+  billingEnabled?: boolean;
   navLinks: NavLink[];
   openSettings: (section: SettingsSection) => void;
   openIntegrations: () => void;
@@ -153,7 +164,8 @@ export function ShellSidebar({
 }) {
   const { t } = useLingui();
   const rail = useAppRail();
-  const hasWindowChrome = windowChromeKind(desktopBridge()) !== "none";
+  const wideRail = isWideAppRail();
+  const [onboardingVisible, setOnboardingVisible] = useState(true);
   const workspaceApps = useWorkspaceApps();
   const {
     query,
@@ -204,7 +216,7 @@ export function ShellSidebar({
               : // The sidebar is fixed to the window edge, so it steps aside for the rail there.
                 `h-full overflow-hidden border-sidebar-border ${
                   rail
-                    ? hasWindowChrome
+                    ? wideRail
                       ? "data-[side=left]:left-18 data-[side=right]:right-18"
                       : "data-[side=left]:left-13 data-[side=right]:right-13"
                     : ""
@@ -367,6 +379,7 @@ export function ShellSidebar({
           </div>
           <div className={mini ? "hidden" : "flex flex-col gap-2"}>
             <OnboardingChecklist
+              onVisibleChange={setOnboardingVisible}
               onWriteMessage={() => setMobileOpen(false)}
               onOpenIntegrations={() => {
                 setMobileOpen(false);
@@ -385,11 +398,58 @@ export function ShellSidebar({
               }}
             />
             <PasskeyOffer />
+            {changelog && !mini && !onboardingVisible ? (
+              <Suspense fallback={null}>
+                <ProductChangelogCard
+                  me={changelog.me}
+                  rpc={changelog.rpc}
+                  onMeUpdated={(next) =>
+                    changelog.onMeUpdated({
+                      ...(changelog.me ?? next),
+                      dismissedChangelogIds: [
+                        ...new Set([
+                          ...(changelog.me?.dismissedChangelogIds ?? []),
+                          ...(next.dismissedChangelogIds ?? []),
+                        ]),
+                      ],
+                    })
+                  }
+                  onOpenSettings={(section) => {
+                    setMobileOpen(false);
+                    openSettings(section);
+                  }}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenSkills={() => {
+                    setMobileOpen(false);
+                    openSkills();
+                  }}
+                  onOpenTemplates={() => {
+                    setMobileOpen(false);
+                    openTemplates();
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                />
+              </Suspense>
+            ) : null}
           </div>
           <ShellSidebarFooter
             mini={mini}
             logos={footerLogos}
             user={user}
+            billingEnabled={billingEnabled}
             workspaceApps={workspaceApps}
             navLinks={navLinks}
             closeMobileSidebar={() => setMobileOpen(false)}
@@ -410,6 +470,7 @@ function ShellSidebarFooter({
   mini,
   logos,
   user,
+  billingEnabled,
   workspaceApps,
   navLinks,
   closeMobileSidebar,
@@ -423,6 +484,7 @@ function ShellSidebarFooter({
   mini: boolean;
   logos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
+  billingEnabled?: boolean;
   workspaceApps: readonly WorkspaceAppDescriptor[];
   navLinks: NavLink[];
   closeMobileSidebar: () => void;
@@ -433,16 +495,10 @@ function ShellSidebarFooter({
   openTemplates: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const { organizations, activeOrganizationId } = useOrganizations();
-  const { status: billing, showPlans } = useBilling();
-  const freeUntil =
-    billing?.funding === "byok" &&
-    billing.byokFreeUntil &&
-    new Date(billing.byokFreeUntil) > new Date()
-      ? billing.byokFreeUntil
-      : null;
+  const { status: billing } = useBilling();
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
@@ -470,6 +526,7 @@ function ShellSidebarFooter({
     };
   }, [menuOpen]);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [creatingOrganization, setCreatingOrganization] = useState(false);
   const referral = billing?.referral;
   const [logOutError, setLogOutError] = useState<string | null>(null);
@@ -479,21 +536,8 @@ function ShellSidebarFooter({
     setLogOutError(message);
   });
   const { label: userName, initial: initials } = accountDisplay(user ?? {}, t`You`);
-  const day = freeUntil ? formatBillingDate(freeUntil, i18n.locale || "en") : "";
   return (
     <>
-      {freeUntil && !mini ? (
-        <div className="mx-2.5 flex items-center justify-between gap-2 ps-2.5 text-body text-muted-foreground">
-          <span className="min-w-0 truncate">
-            <Trans>Free plan ends {day}</Trans>
-          </span>
-          {billing?.canManage ? (
-            <Button variant="outline" size="sm" onClick={showPlans}>
-              <Trans>Upgrade</Trans>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
       <SidebarFooter
         mini={mini}
         logos={logos}
@@ -557,6 +601,14 @@ function ShellSidebarFooter({
               }
             : undefined
         }
+        onFeedback={
+          billingEnabled !== undefined
+            ? () => {
+                setMenuOpen(false);
+                setFeedbackOpen(true);
+              }
+            : undefined
+        }
         onLogOut={() => {
           setLogOutError(null);
           void logOut();
@@ -594,6 +646,14 @@ function ShellSidebarFooter({
             : undefined
         }
         servers={servers}
+        onOpenServerWindow={
+          desktopBridge()?.server?.openWindow
+            ? (serverUrl) => {
+                setMenuOpen(false);
+                void desktopBridge()?.server?.openWindow?.(serverUrl);
+              }
+            : undefined
+        }
         onSwitchServer={(serverUrl) => {
           setMenuOpen(false);
           void desktopBridge()?.server?.switch?.(serverUrl);
@@ -624,6 +684,13 @@ function ShellSidebarFooter({
       />
       {referral ? (
         <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      ) : null}
+      {billingEnabled !== undefined ? (
+        <FeedbackDialog
+          billingEnabled={billingEnabled}
+          open={feedbackOpen}
+          onOpenChange={setFeedbackOpen}
+        />
       ) : null}
     </>
   );

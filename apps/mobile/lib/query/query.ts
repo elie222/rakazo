@@ -51,6 +51,12 @@ function spaceScope(spaceId?: string): string[] {
   return [...sessionScope(), `space:${spaceId ?? selectedSpaceId() ?? ""}`];
 }
 
+/** Refuses to continue a read once its server, session or Space is no longer the current one. */
+export function assertSpaceScope(queryKey: QueryKey): void {
+  if (spaceScope().some((part, index) => queryKey[index] !== part))
+    throw new Error(t`Something went wrong. Try again.`);
+}
+
 /**
  * The scope of a pinned request, read from what the request itself carries: the server it goes
  * to, the session it presents and the Space it names.
@@ -59,6 +65,11 @@ function requestScope(context: ApiRequestContext, account: boolean): string {
   const session = [`server:${context.apiBase}`, `session:${context.sessionGeneration}`];
   const space = `space:${context.headers["x-rakazo-space-id"] ?? ""}`;
   return (account ? session : [...session, space]).join("\n");
+}
+
+/** Attaches TanStack Query's phantom data type to a composite query key. */
+export function taggedQueryKey<T>(key: QueryKey): DataTag<QueryKey, T, Error> {
+  return key as unknown as DataTag<QueryKey, T, Error>;
 }
 
 function scopedRpcQuery<P extends RpcPath>(
@@ -71,7 +82,7 @@ function scopedRpcQuery<P extends RpcPath>(
 ) {
   type T = RpcOutput<P>;
   const scope = scopeKey();
-  const queryKey = [...scope, proc, input ?? {}] as unknown as DataTag<QueryKey, T, Error>;
+  const queryKey = taggedQueryKey<T>([...scope, proc, input ?? {}]);
   const read: RpcReadMeta = {
     proc,
     input,
@@ -123,7 +134,7 @@ export function accountRpcQuery<P extends RpcPath>(
  */
 export function accountQuery<T>(name: string, read: () => Promise<T>) {
   const scope = sessionScope();
-  const queryKey = [...scope, name] as unknown as DataTag<QueryKey, T, Error>;
+  const queryKey = taggedQueryKey<T>([...scope, name]);
   const queryFn: QueryFunction<T> = async () => {
     const answer = await read();
     if (sessionScope().join("\n") !== scope.join("\n"))
@@ -157,7 +168,7 @@ export function formRead<T>(read: {
   queryFn: QueryFunction<T>;
 }) {
   return {
-    queryKey: [...read.queryKey, "form"] as unknown as DataTag<QueryKey, T, Error>,
+    queryKey: taggedQueryKey<T>([...read.queryKey, "form"]),
     queryFn: read.queryFn,
     gcTime: 0,
     refetchOnMount: "always" as const,
@@ -203,6 +214,8 @@ export function sendWith(requestContext: ApiRequestContext | undefined): SaveSen
  * shows nothing and skips `onSaved` and `onFailed`.
  */
 export function useSave<Input = void, Saved = unknown>(options: {
+  /** Keep credentials out of the pending and settled state exposed to the screen. */
+  sensitive?: boolean;
   save: (input: Input, send: SaveSend) => Promise<Saved>;
   /**
    * What the screen edits when it is not the selected Space: the Space its `rpcQuery` reads name,
@@ -221,7 +234,7 @@ export function useSave<Input = void, Saved = unknown>(options: {
   const namedSpace = target?.scope === "space" ? target.spaceId : undefined;
   const scopeKey = () => (account ? sessionScope() : spaceScope(namedSpace)).join("\n");
   const [saves, setSaves] = useState<
-    Record<string, { input: Input; pending: boolean; error: Error | null }>
+    Record<string, { input: Input | undefined; pending: boolean; error: Error | null }>
   >({});
   // React state is a render behind; this is what a second call in the same tick is checked against.
   const inFlight = useRef(new Set<string>());
@@ -249,12 +262,13 @@ export function useSave<Input = void, Saved = unknown>(options: {
       const scope = scopeKey();
       if (inFlight.current.has(scope)) return;
       inFlight.current.add(scope);
-      setSaves((now) => ({ ...now, [scope]: { input, pending: true, error: null } }));
+      const visibleInput = options.sensitive ? undefined : input;
+      setSaves((now) => ({ ...now, [scope]: { input: visibleInput, pending: true, error: null } }));
       const { save, stale = [], onSaved, onFailed, closesScreen } = options;
       const shown = () => mounted.current && shownScope.current() === scope;
       const finish = (error: Error | null) => {
         inFlight.current.delete(scope);
-        setSaves((now) => ({ ...now, [scope]: { input, pending: false, error } }));
+        setSaves((now) => ({ ...now, [scope]: { input: visibleInput, pending: false, error } }));
       };
       // Pinned in the tick `scope` was read in; an account save is sent with the Space selected now.
       const pinned = captureApiRequestContext(namedSpace).then(

@@ -1,8 +1,10 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
 import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
-import { Prisma } from "../database/client.js";
+import { isOwnerRole } from "../billing/billing.js";
+import { visibleBotWhere } from "../bots/bot-access.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
+import { Prisma as PrismaNamespace } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import { previewFromBlocks } from "../threads/thread-listing.js";
@@ -18,12 +20,34 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
   return {
     async listForSpaces(spaceIds: string[], userId: string): Promise<ExternalConversation[]> {
       if (spaceIds.length === 0) return [];
+      const memberships =
+        typeof prisma.spaceMember?.findMany === "function"
+          ? await prisma.spaceMember.findMany({
+              where: { spaceId: { in: spaceIds }, userId },
+              select: { spaceId: true, role: true },
+            })
+          : spaceIds.map((spaceId) => ({ spaceId, role: "owner" }));
+      const ownerSpaceIds = memberships.filter((m) => isOwnerRole(m.role)).map((m) => m.spaceId);
+      const memberSpaceIds = memberships.filter((m) => !isOwnerRole(m.role)).map((m) => m.spaceId);
+      if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
+      const where: Prisma.ExternalConversationWhereInput = {
+        thread: { isNot: null },
+        OR: [
+          ...(ownerSpaceIds.length > 0
+            ? [{ spaceId: { in: ownerSpaceIds }, bot: { archivedAt: null } }]
+            : []),
+          ...(memberSpaceIds.length > 0
+            ? [
+                {
+                  spaceId: { in: memberSpaceIds },
+                  bot: { archivedAt: null, AND: [visibleBotWhere(userId, false)] },
+                },
+              ]
+            : []),
+        ],
+      };
       const rows = await prisma.externalConversation.findMany({
-        where: {
-          spaceId: { in: spaceIds },
-          bot: { archivedAt: null },
-          thread: { isNot: null },
-        },
+        where,
         select: {
           id: true,
           spaceId: true,
@@ -44,7 +68,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       const senderRows =
         conversationIds.length === 0
           ? []
-          : await prisma.$queryRaw<ExternalBotSenderRow[]>(Prisma.sql`
+          : await prisma.$queryRaw<ExternalBotSenderRow[]>(PrismaNamespace.sql`
               SELECT e."externalConversationId", e."senderId", e."senderName"
               FROM unnest(${conversationIds}::text[]) AS c(id)
               CROSS JOIN LATERAL (
