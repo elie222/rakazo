@@ -28,7 +28,7 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   const seen = choices;
   const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
   if (stored) return stored === "1";
-  if (!(await hasLegacyDeviceVoice())) return false;
+  if ((await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) !== "1") return false;
   let ready: boolean;
   try {
     ready = (await rpc("voice/status", { scope: "account" })).ready;
@@ -41,13 +41,20 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
 }
 
 // Older builds copied both automatic and deliberate device choices into the opt-in key.
-export async function hasLegacyDeviceVoice(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) === "1";
+export async function needsDeviceVoiceConfirmation(): Promise<boolean> {
+  if (choiceSaving) await choiceSaving;
+  if ((await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) !== "1") return false;
+  return (await SecureStore.getItemAsync(DEVICE_VOICE_KEY)) !== "0";
 }
 
-export function saveDeviceVoiceEnabled(on: boolean): Promise<void> {
+export function saveDeviceVoiceEnabled(
+  on: boolean,
+  intent: "choose" | "restore" = "choose",
+): Promise<void> {
   choices += 1;
   const saved = write(on).then(async () => {
+    // Off already suppresses the prompt. A failed provider switch may still restore the old choice.
+    if (!on || intent === "restore") return;
     await bestEffort(
       "retire legacy device voice",
       SecureStore.deleteItemAsync(LEGACY_DEVICE_VOICE_KEY),

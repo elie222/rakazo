@@ -260,7 +260,14 @@ export function VoiceSettingsOverlay({
     ]);
     if (version !== readsVersion.current) return;
     const current = providerRef.current;
-    const selected = selectVoiceProvider(nextCatalog, nextStatus, nextProvider, current);
+    const followingDefault =
+      status && current === selectVoiceProvider(catalog, status) && !edited.current.size;
+    const selected = selectVoiceProvider(
+      nextCatalog,
+      nextStatus,
+      nextProvider,
+      followingDefault ? undefined : current,
+    );
     setCatalog(nextCatalog);
     setCredentials(nextCredentials);
     setStatus(nextStatus);

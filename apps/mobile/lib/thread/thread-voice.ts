@@ -34,8 +34,8 @@ import {
 } from "../calls/voice-call-entry";
 import { onShortcutVoiceChat, takeShortcutVoiceChat } from "../calls/voice-chat-intent";
 import {
-  hasLegacyDeviceVoice,
   loadDeviceVoiceEnabled,
+  needsDeviceVoiceConfirmation,
   saveDeviceVoiceEnabled,
 } from "../voice/device-voice";
 import { available as dictationAvailable } from "../voice/dictation";
@@ -232,15 +232,14 @@ export function useThreadVoiceCall({
       setupSession === currentSessionGeneration() &&
       selectedSpaceId() === spaceId;
     try {
-      let device = await loadDeviceVoiceEnabled().catch(() => true);
-      if (device && (await bestEffort("read legacy device voice", hasLegacyDeviceVoice()))) {
+      if (await bestEffort("read legacy device voice", needsDeviceVoiceConfirmation())) {
         const status = await bestEffort("check for included live voice", loadVoiceStatus());
         if (!stillHere()) return;
         if (status?.included === "active" && status.realtime) {
           const choice = await new Promise<boolean | null>((resolve) => {
             Alert.alert(
               t`Choose a voice for calls`,
-              t`Cloud default offers better voice quality.`,
+              t`Cloud default offers better voice quality. This device speaks replies locally, but call audio may still be sent for transcription.`,
               [
                 { text: t`Cloud default`, onPress: () => resolve(false) },
                 { text: t`This device`, onPress: () => resolve(true) },
@@ -250,7 +249,6 @@ export function useThreadVoiceCall({
           });
           if (choice === null || !stillHere()) return;
           await saveDeviceVoiceEnabled(choice);
-          device = choice;
         }
       }
       const {
@@ -261,7 +259,7 @@ export function useThreadVoiceCall({
         Promise.all([
           resolveVoiceCallPlan({
             autoLanguage,
-            loadDeviceVoiceEnabled: async () => device,
+            loadDeviceVoiceEnabled,
             dictationAvailable,
             loadVoiceStatus,
           }),

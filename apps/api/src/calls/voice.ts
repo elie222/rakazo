@@ -110,16 +110,23 @@ export function catalogEntry(provider: string) {
   return voiceCatalogEntry(provider);
 }
 
-export function toVoiceStatus(cred: { provider: string; voiceId: string } | null): VoiceStatus {
-  const entry = cred ? catalogEntry(cred.provider) : undefined;
-  return {
-    configured: Boolean(cred),
-    ready: Boolean(cred?.voiceId),
-    transcribe: Boolean(entry?.transcribe && cred),
-    realtime: Boolean(entry?.realtime && cred),
-    provider: cred?.provider ?? null,
-    voiceId: cred?.voiceId ?? "",
+export function toVoiceStatus(
+  cred: { provider: string; voiceId: string } | null,
+  included?: Awaited<ReturnType<typeof includedVoice>>,
+): VoiceStatus {
+  const active =
+    cred ?? (included?.synthesize || included?.transcribe ? included.deployment : null);
+  const entry = active ? catalogEntry(active.provider) : undefined;
+  const status: VoiceStatus = {
+    configured: Boolean(active),
+    ready: Boolean(active?.voiceId),
+    transcribe: Boolean(entry?.transcribe),
+    realtime: Boolean(entry?.realtime),
+    provider: active?.provider ?? null,
+    voiceId: active?.voiceId ?? "",
   };
+  if (included?.synthesize) status.included = cred ? "available" : "active";
+  return !cred && included ? deploymentVoiceStatus(status, included) : status;
 }
 
 export function toVoiceCredential(row: {
@@ -275,19 +282,9 @@ export async function includedVoice(
 /** Status must not decrypt a user's saved connection just to advertise capabilities. */
 export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
   const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  if (cred) {
-    const status = toVoiceStatus(cred);
-    // Only the account picker needs to check allowance when a personal voice is active.
-    if (scope === "account" && (await includedVoice(deps, actor, scope))?.synthesize) {
-      status.included = "available";
-    }
-    return status;
-  }
-  const included = await includedVoice(deps, actor, scope);
-  if (!included || (!included.synthesize && !included.transcribe)) return toVoiceStatus(null);
-  const status = toVoiceStatus(included.deployment);
-  if (included.synthesize) status.included = "active";
-  return deploymentVoiceStatus(status, included);
+  const included =
+    !cred || scope === "account" ? await includedVoice(deps, actor, scope) : undefined;
+  return toVoiceStatus(cred, included);
 }
 
 export async function loadDefaultVoiceCredential(

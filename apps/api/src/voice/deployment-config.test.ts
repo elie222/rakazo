@@ -5,6 +5,7 @@ import type * as Database from "@rakazo/db";
 import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { selectVoice } from "../calls/select-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import {
   effectiveVoiceStatus,
@@ -322,6 +323,28 @@ describe("deployment speech default", () => {
     });
     expect(d.secrets.load).not.toHaveBeenCalled();
   });
+  it("returns the validated cloud voice without reading allowance again after the switch", async () => {
+    const d = deps();
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    Object.assign(d.prisma, {
+      $transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+        run({ $queryRaw: async () => [{ locked: 1 }], userVoicePreference: { updateMany } }),
+    });
+    const selection = { scope: "account", useIncluded: true } as const;
+    vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(0n);
+    await expect(selectVoice(d, actor, selection)).rejects.toThrow("Included voice is unavailable");
+    expect(updateMany).not.toHaveBeenCalled();
+    vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(1000000n).mockResolvedValue(0n);
+    await expect(selectVoice(d, actor, selection)).resolves.toMatchObject({
+      included: "active",
+      ready: true,
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { userId: actor.userId, isDefault: true },
+      data: { isDefault: false },
+    });
+  });
+
   it("respects an empty Space override and explicit connection requests", async () => {
     expect(await loadDefaultVoiceCredential(deps(true), actor)).toBeNull();
     expect(await loadVoiceCredential(deps(), actor, "scripted")).toBeNull();

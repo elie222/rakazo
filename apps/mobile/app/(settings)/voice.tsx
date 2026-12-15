@@ -304,12 +304,13 @@ export default function VoiceSettings() {
     if (saved && next) await playCallCue("start").catch(() => undefined);
   }
 
-  async function saveDeviceVoice(next: boolean): Promise<boolean> {
+  async function saveDeviceVoice(next: boolean, intent?: "restore"): Promise<boolean> {
     deviceVoiceSaveInFlight.current = true;
     deviceVoiceRevision.current++;
     setDeviceVoice(next);
     try {
-      await saveDeviceVoiceEnabled(next);
+      if (intent) await saveDeviceVoiceEnabled(next, intent);
+      else await saveDeviceVoiceEnabled(next);
       return true;
     } catch (err) {
       setDeviceVoice(!next);
@@ -355,7 +356,7 @@ export default function VoiceSettings() {
         } catch (err) {
           selectedProvider.current = previousProvider;
           setProvider(previousProvider);
-          if (wasDeviceVoice && !(await saveDeviceVoice(true))) return;
+          if (wasDeviceVoice && !(await saveDeviceVoice(true, "restore"))) return;
           setError(errorText(err, t`Could not save that voice`));
           return;
         }

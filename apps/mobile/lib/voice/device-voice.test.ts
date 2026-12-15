@@ -73,18 +73,31 @@ describe("device voice preference", () => {
     expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
   });
 
+  it("checks eligibility without migrating and keeps confirmation pending after a failed switch", async () => {
+    const { DEVICE_VOICE_KEY, needsDeviceVoiceConfirmation, saveDeviceVoiceEnabled } = await import(
+      "./device-voice"
+    );
+    store.set("rakazo.device-voice", "1");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
+    expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
+    await saveDeviceVoiceEnabled(false);
+    expect(await needsDeviceVoiceConfirmation()).toBe(false);
+    await saveDeviceVoiceEnabled(true, "restore");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
+  });
+
   it("retires an already migrated automatic choice after confirming device voice", async () => {
     const {
       DEVICE_VOICE_KEY,
-      hasLegacyDeviceVoice,
+      needsDeviceVoiceConfirmation,
       saveDeviceVoiceEnabled,
       loadDeviceVoiceEnabled,
     } = await import("./device-voice");
     store.set("rakazo.device-voice", "1");
     store.set(DEVICE_VOICE_KEY, "1");
-    expect(await hasLegacyDeviceVoice()).toBe(true);
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
     await saveDeviceVoiceEnabled(true);
-    expect(await hasLegacyDeviceVoice()).toBe(false);
+    expect(await needsDeviceVoiceConfirmation()).toBe(false);
     expect(await loadDeviceVoiceEnabled()).toBe(true);
   });
 

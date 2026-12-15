@@ -1571,3 +1571,45 @@ describe("the API key stays with the server URL it was typed for", () => {
     }
   });
 });
+it("follows cloud and personal defaults from another client and can reactivate the saved voice", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const cloud = { ready: true, provider: "elevenlabs", included: "active" };
+  const personal = { ...cloud, included: "available" };
+  voice.catalog.mockResolvedValue([{ id: "elevenlabs", name: "ElevenLabs", transcribe: true }]);
+  voice.credentials.mockResolvedValue([eleven]);
+  voice.status.mockResolvedValue(cloud);
+  voice.voices.mockResolvedValue([{ id: "rachel", label: "Rachel" }]);
+  voice.setVoice.mockClear().mockResolvedValue(personal);
+  const client = new QueryClient();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />,
+          client,
+        ),
+      ),
+    );
+    expect(selects(container)[0]?.textContent).toContain("Cloud default");
+    voice.status.mockResolvedValue(personal);
+    await act(async () => spaceChanged("preferences", client));
+    expect(selects(container)[0]?.textContent).toContain("ElevenLabs");
+    voice.status.mockResolvedValue(cloud);
+    await act(async () => spaceChanged("preferences", client));
+    expect(selects(container)[0]?.textContent).toContain("Cloud default");
+    await choose(selects(container)[0], "ElevenLabs");
+    expect(voice.setVoice).toHaveBeenCalledExactlyOnceWith({
+      scope: "account",
+      provider: "elevenlabs",
+      voiceId: "rachel",
+    });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});

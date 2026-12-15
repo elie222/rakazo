@@ -14,8 +14,8 @@ import { getSnapshot as getCallSnapshot, startCall } from "../calls/call-session
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
 import { takeShortcutVoiceChat } from "../calls/voice-chat-intent";
 import {
-  hasLegacyDeviceVoice,
   loadDeviceVoiceEnabled,
+  needsDeviceVoiceConfirmation,
   saveDeviceVoiceEnabled,
 } from "../voice/device-voice";
 import { speakQueue, speakText } from "../voice/voice";
@@ -58,7 +58,7 @@ vi.mock("../calls/call-session", () => ({
 vi.mock("../calls/call-sounds", () => ({ loadCallGreetingEnabled: vi.fn(async () => true) }));
 vi.mock("../voice/device-voice", () => ({
   loadDeviceVoiceEnabled: vi.fn(async () => true),
-  hasLegacyDeviceVoice: vi.fn(async () => false),
+  needsDeviceVoiceConfirmation: vi.fn(async () => false),
   saveDeviceVoiceEnabled: vi.fn(async () => undefined),
 }));
 vi.mock("../voice/dictation", () => ({ available: async () => true }));
@@ -133,25 +133,39 @@ describe("useThreadVoiceCall hand-over", () => {
     expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ botId: "max", session }));
   });
 
-  it("waits for a legacy device choice before starting included live voice", async () => {
-    vi.mocked(hasLegacyDeviceVoice).mockResolvedValueOnce(true);
-    vi.mocked(rpc).mockImplementation((async (proc: string) => {
-      if (proc === "voice/status")
-        return { ready: true, transcribe: true, realtime: true, included: "active" };
-      throw new Error("Unauthorized");
-    }) as typeof rpc);
-    render("riley");
-    const call = startVoiceCall?.();
-    await flush();
-    expect(startCall).not.toHaveBeenCalled();
-    vi.mocked(Alert.alert)
-      .mock.calls[0]?.[2]?.find((button) => button.text === "Cloud default")
-      ?.onPress?.();
-    await call;
-    vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
-    expect(saveDeviceVoiceEnabled).toHaveBeenCalledWith(false);
-    expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ realtime: true }));
-  });
+  it.each(["Cancel", "Cloud default"])(
+    "waits for a legacy device choice before starting a call: %s",
+    async (choice) => {
+      vi.mocked(loadDeviceVoiceEnabled).mockClear();
+      vi.mocked(saveDeviceVoiceEnabled).mockClear();
+      vi.mocked(needsDeviceVoiceConfirmation).mockResolvedValueOnce(true);
+      vi.mocked(rpc).mockImplementation((async (proc: string) => {
+        if (proc === "voice/status")
+          return { ready: true, transcribe: true, realtime: true, included: "active" };
+        throw new Error("Unauthorized");
+      }) as typeof rpc);
+      render("riley");
+      const call = startVoiceCall?.();
+      await flush();
+      expect(startCall).not.toHaveBeenCalled();
+      expect(loadDeviceVoiceEnabled).not.toHaveBeenCalled();
+      if (choice === "Cloud default")
+        vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(false);
+      vi.mocked(Alert.alert)
+        .mock.calls[0]?.[2]?.find((button) => button.text === choice)
+        ?.onPress?.();
+      await call;
+      vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+      if (choice === "Cancel") {
+        expect(saveDeviceVoiceEnabled).not.toHaveBeenCalled();
+        expect(loadDeviceVoiceEnabled).not.toHaveBeenCalled();
+        expect(startCall).not.toHaveBeenCalled();
+        return;
+      }
+      expect(saveDeviceVoiceEnabled).toHaveBeenCalledWith(false);
+      expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ realtime: true }));
+    },
+  );
 
   it("starts a shortcut call with a fresh greeting", async () => {
     vi.mocked(takeShortcutVoiceChat).mockReturnValueOnce(true);

@@ -399,7 +399,7 @@ it.each([true, false])(
     expect(container.textContent).toContain("Could not save that voice");
     if (device) {
       selected("This device");
-      expect(state.save.mock.calls).toEqual([[false], [true]]);
+      expect(state.save.mock.calls).toEqual([[false], [true, "restore"]]);
       await click("Fish Audio");
     } else {
       expect(state.save.mock.calls).toEqual([[false]]);
