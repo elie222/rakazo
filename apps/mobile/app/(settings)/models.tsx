@@ -11,6 +11,7 @@ import {
   isFirstModelConnection,
   MAIN_MODEL_PROVIDER_OPTIONS,
   modelMark,
+  moreModelsSectionState,
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
@@ -360,19 +361,21 @@ export default function Models() {
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
   const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
-  const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
-  // The server answers as runs do. A model it could not check may not see, so computer-use shows up front.
-  const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
-  const hasImageModels = Boolean(media?.image.options.length);
-  const hasVideoModels = Boolean(media?.video.options.length);
-  const moreModelSummary = [
-    mainSeesImages ? t`Computer-use` : null,
-    hasImageModels ? t`Image` : null,
-    hasVideoModels ? t`Video` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const hasMoreModels = mainSeesImages || hasImageModels || hasVideoModels;
+  const {
+    mainSeesImages,
+    roles: moreModelRoles,
+    hasMoreModels,
+  } = moreModelsSectionState({
+    mainRole,
+    hasImageModels: Boolean(media?.image.options.length),
+    hasVideoModels: Boolean(media?.video.options.length),
+  });
+  const moreModelRoleLabels = {
+    computer: t`Computer-use`,
+    image: t`Image`,
+    video: t`Video`,
+  } as const;
+  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
   const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,

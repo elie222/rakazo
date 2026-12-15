@@ -11,6 +11,7 @@ import {
   connectionModels,
   connectionServesModel,
   isFirstModelConnection,
+  moreModelsSectionState,
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
@@ -166,8 +167,6 @@ export function ModelSettingsOverlay({
   const mainRole = useModelRole(me, scope, "main");
   const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
-  // The server answers as runs do. A model it could not check may not see, so computer-use shows up front.
-  const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
   const connectionIds = credentials.map((credential) => credential.id);
   const mainModelKey = mainChoice ? modelRoleChoiceKey(mainChoice) : undefined;
   const { data: mediaModels } = useMediaModels({
@@ -178,16 +177,23 @@ export function ModelSettingsOverlay({
     mainModelKey,
     enabled: Boolean(me && !firstConnection),
   });
-  const hasImageModels = Boolean(mediaModels?.image.options.length);
-  const hasVideoModels = Boolean(mediaModels?.video.options.length);
-  const moreModelSummary = [
-    mainSeesImages ? t`Computer-use` : null,
-    hasImageModels ? t`Image` : null,
-    hasVideoModels ? t`Video` : null,
-  ]
-    .filter(Boolean)
-    .join(", ");
-  const hasMoreModels = mainSeesImages || hasImageModels || hasVideoModels;
+  const {
+    mainSeesImages,
+    roles: moreModelRoles,
+    hasMoreModels,
+  } = moreModelsSectionState({
+    mainRole,
+    hasImageModels: Boolean(mediaModels?.image.options.length),
+    hasVideoModels: Boolean(mediaModels?.video.options.length),
+  });
+  const moreModelRoleLabels = {
+    computer: t`Computer-use`,
+    image: t`Image`,
+    video: t`Video`,
+  } as const;
+  const moreModelSummary = moreModelRoles.map((role) => moreModelRoleLabels[role]).join(", ");
+  // Keep an open inline connection form in place until it closes, even if Main's vision changes.
+  const promoteComputerModel = !mainSeesImages || (connectionAt === "computer" && !moreModelsOpen);
 
   // A hosted preset shares the compatible provider id with a saved local server.
   const connected = Boolean(
@@ -497,7 +503,7 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "approval" ? panelFor(true) : null}
             />
           ) : null}
-          {!firstConnection && !mainSeesImages ? computerModelSection : null}
+          {!firstConnection && promoteComputerModel ? computerModelSection : null}
           {scope === "space" || firstConnection ? null : (
             <ProvidersSection
               credentials={credentials}
@@ -527,7 +533,7 @@ export function ModelSettingsOverlay({
             >
               {moreModelsMounted ? (
                 <>
-                  {mainSeesImages ? computerModelSection : null}
+                  {!promoteComputerModel ? computerModelSection : null}
                   <MediaModelSettings
                     userId={me.userId}
                     spaceId={me.spaceId}
