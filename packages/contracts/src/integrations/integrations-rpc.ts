@@ -214,13 +214,27 @@ export const integrationsRpc = {
             name: z.string().trim().min(1).max(120),
             endpoint: McpRemoteEndpointSchema,
             card: AppOAuthCard.optional(),
+            account: z
+              .object({
+                id: Id,
+                addName: McpServerAccountInput.shape.name.optional(),
+                editClient: z.boolean().optional(),
+              })
+              .optional(),
+            offerSetup: z.boolean().optional(),
             botId: Id.optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,
             capturesLoopback: McpCapturesLoopbackSchema,
           }),
         )
-        .output(z.object({ server: McpServerSchema, signIn: McpOAuthBeginSchema })),
+        .output(
+          z.object({
+            server: McpServerSchema,
+            signIn: McpOAuthBeginSchema,
+            setupRequired: z.boolean().optional(),
+          }),
+        ),
       /** Adds another account to a personal remote server, with the same bots as it. */
       addAccount: oc.input(McpServerAccountInput).output(McpServerSchema),
       update: oc

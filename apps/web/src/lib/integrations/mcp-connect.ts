@@ -1,4 +1,4 @@
-import type { RpcInput } from "@rakazo/contracts";
+import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { MCP_SIGNIN_WINDOW_PREFIX } from "@rakazo/contracts";
 import { MCP_OAUTH_CALLBACK_PATH } from "../auth/sign-in-next";
 import { desktopBridge } from "../platform/desktop";
@@ -78,20 +78,26 @@ export async function connectMcpOauth(
 export async function connectMcpEndpoint(input: {
   name: string;
   card?: RpcInput<"mcp/servers/connect">["card"];
+  account?: RpcInput<"mcp/servers/connect">["account"];
+  offerSetup?: boolean;
+  onServer?: (result: RpcOutput<"mcp/servers/connect">) => void;
   endpoint: string;
   botId?: string;
   spaceId?: string | null;
   signal?: AbortSignal;
   onSlow?: () => void;
 }): Promise<McpOauthResult> {
-  const { spaceId, signal, onSlow, ...rest } = input;
+  const { spaceId, signal, onSlow, onServer, ...rest } = input;
   const client = spaceId === undefined ? rpc : createSpaceRpc(spaceId);
-  const { server, signIn: started } = await client.mcp.servers.connect({
+  const result = await client.mcp.servers.connect({
     ...rest,
     client: desktopBrowserClient(),
     redirectUri: mcpOAuthRedirectUri(),
     capturesLoopback: capturesLoopback(),
   });
+  onServer?.(result);
+  if (result.setupRequired) return "cancelled";
+  const { server, signIn: started } = result;
   if (started.status !== "authorization_required") return started.status;
   return await signIn(server.id, started, client, spaceId ?? selectedSpaceId(), { signal, onSlow });
 }

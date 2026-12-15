@@ -21,14 +21,16 @@ const calls = vi.hoisted(() => ({
       authorizationUrl: "https://identity.example.test/authorize",
     }),
   ),
-  mcpConnect: vi.fn(async () => ({
-    server: { id: "server-1" },
-    signIn: { status: "already_connected" as const },
-  })),
-  addAccount: vi.fn(async () => ({
-    id: "second",
-    endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
-  })),
+  mcpConnect: vi.fn(
+    async (): Promise<{
+      server: Record<string, unknown>;
+      setupRequired?: boolean;
+      signIn: { status: string };
+    }> => ({
+      server: { id: "server-1" },
+      signIn: { status: "already_connected" },
+    }),
+  ),
   mcpList: vi.fn(async () => [] as Array<Record<string, unknown>>),
   mcpUpdate: vi.fn(async () => ({ id: "server-1" })),
   approve: vi.fn(async () => ({ ok: true })),
@@ -51,7 +53,6 @@ vi.mock("../../../lib/query/rpc", () => {
     mcp: {
       oauth: { begin: calls.oauthBegin },
       servers: {
-        addAccount: calls.addAccount,
         connect: calls.mcpConnect,
         list: calls.mcpList,
         update: calls.mcpUpdate,
@@ -403,7 +404,11 @@ it("waits for a fresh list before offering replacement and closes setup on delet
     expect(host.textContent).not.toContain("Add another");
     refresh.resolve([account]);
     await vi.waitFor(() => expect(host.textContent).toContain(account.name));
-    calls.mcpList.mockResolvedValueOnce([account]);
+    calls.mcpConnect.mockResolvedValueOnce({
+      server: account,
+      setupRequired: true,
+      signIn: { status: "authorization_not_requested" },
+    });
     await act(async () =>
       Array.from(host.querySelectorAll("button"))
         .find((el) => el.textContent === "Edit OAuth client")
@@ -424,9 +429,11 @@ it("retries sign-in on the new inbox without creating another or authorizing the
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  calls.oauthBegin
-    .mockRejectedValueOnce(new Error("Sign-in failed"))
-    .mockResolvedValueOnce({ status: "already_connected" });
+  calls.mcpConnect.mockClear();
+  calls.mcpConnect.mockResolvedValueOnce({
+    server: { id: "second" },
+    signIn: { status: "authorization_not_requested" },
+  });
   try {
     await act(async () =>
       root.render(
@@ -461,16 +468,19 @@ it("retries sign-in on the new inbox without creating another or authorizing the
     });
     await act(async () => button("Connect").click());
     await act(async () => button("Connect").click());
-    expect(calls.addAccount).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        id: "original",
-        name: "Work",
-        card: { threadId: "chat", messageId: "card" },
-      }),
-    );
-    expect(calls.oauthBegin.mock.calls.slice(-2)).toEqual(
-      Array(2).fill([expect.objectContaining({ serverId: "second", botId: "bot" })]),
-    );
+    expect(calls.mcpConnect.mock.calls).toEqual([
+      [
+        expect.objectContaining({
+          account: expect.objectContaining({ id: "original", addName: "Work" }),
+          card: { botId: "bot", threadId: "chat", messageId: "card", appProvider: "gmail" },
+        }),
+      ],
+      [
+        expect.objectContaining({
+          account: expect.objectContaining({ id: "second", addName: undefined }),
+        }),
+      ],
+    ]);
     expect(host.textContent).toContain("Connected");
   } finally {
     await act(async () => root.unmount());
@@ -480,12 +490,10 @@ it("retries sign-in on the new inbox without creating another or authorizing the
 
 it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action) => {
   calls.mcpConnect.mockClear();
-  if (action === "Connect")
-    calls.mcpConnect.mockRejectedValueOnce(
-      Object.assign(new Error("Needs an OAuth client ID"), { code: "MCP_OAUTH_CLIENT_REQUIRED" }),
-    );
-  calls.mcpList.mockResolvedValueOnce([
-    {
+  calls.mcpConnect.mockResolvedValueOnce({
+    setupRequired: true,
+    signIn: { status: "authorization_not_requested" },
+    server: {
       id: "srv-gmail",
       spaceId: "space-1",
       slug: "gmail",
@@ -513,7 +521,7 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
       availability: { scope: "everywhere", botIds: [] },
       manageable: true,
     },
-  ]);
+  });
   calls.oauthBegin.mockResolvedValueOnce({ status: "already_connected" as const });
   calls.mcpUpdate.mockClear();
   calls.mark.mockClear();
@@ -549,7 +557,12 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
       (el) => el.textContent === action,
     );
     await act(async () => connectBtn?.click());
-    if (action === "Edit OAuth client") expect(calls.mcpConnect).not.toHaveBeenCalled();
+    if (action === "Edit OAuth client")
+      expect(calls.mcpConnect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          account: expect.objectContaining({ id: "srv-gmail", editClient: true }),
+        }),
+      );
 
     const form = await vi.waitFor(() => {
       const el = host.querySelector<HTMLFormElement>('[data-testid="mcp-oauth-client-setup"]');

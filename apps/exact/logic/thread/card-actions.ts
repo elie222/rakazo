@@ -4,6 +4,8 @@ import {
   appConnectedInput,
   appConnectRequest,
   isPendingTakeoverComputer,
+  MCP_PRESET_CONNECTOR_ID,
+  mcpPresetForBlock,
   OutgoingDraftValues,
   outgoingDraftAnswer,
   takeoverComputerSettledState,
@@ -152,6 +154,42 @@ export async function beginCardSignIn(
 ): Promise<{ url: string; connectionId: string }> {
   const { store, message, block } = card;
   if (block.kind === "app_connect") {
+    if (block.connectorId === MCP_PRESET_CONNECTOR_ID) {
+      const preset = mcpPresetForBlock(block);
+      if (!preset?.signIn || !preset.url || preset.deviceFlow)
+        throw new Refusal("Open this card on web or mobile to finish setup.");
+      const botId = message.botId ?? (card.kind === "bot" ? card.id : "");
+      if (!botId) throw new Refusal("This server cannot be assigned without a bot.");
+      const space = card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "";
+      const request = mcpSignInRequest(store, space);
+      const id = block.accountServerId ?? block.accountParentId;
+      const { server, signIn, setupRequired } = await rpc(
+        store,
+        "mcp/servers/connect",
+        {
+          name: preset.name,
+          endpoint: preset.url,
+          card: {
+            botId,
+            threadId: card.threadId,
+            messageId: message.id,
+            appProvider: block.provider,
+          },
+          ...(id ? { account: { id } } : {}),
+          offerSetup: true,
+          ...(native ? { client: "exact" } : {}),
+        },
+        request,
+      );
+      if (setupRequired || signIn.status === "authorization_not_requested")
+        throw new Refusal("Open this card on web or mobile to finish setup.");
+      const url = await mcpSignInUrl(store, request, server.id, signIn, native, {
+        kind: card.kind,
+        id: card.id,
+      });
+      if (!url) card.thread.stale = true;
+      return { url, connectionId: native ? "" : server.id };
+    }
     const request = appConnectRequest(block);
     const started =
       request.procedure === "connections/reconnectOrganization"
@@ -196,6 +234,12 @@ export async function beginCardSignIn(
  */
 export async function checkCardSignIn(card: Card, connectionId: string): Promise<string> {
   const { store, block } = card;
+  if (block.kind === "app_connect" && block.connectorId === MCP_PRESET_CONNECTOR_ID) {
+    if (block.status === "connected") return "connected";
+    const servers = await rpc(store, "mcp/servers/list", undefined);
+    const server = servers.find((entry) => entry.id === connectionId);
+    return !server ? "stopped" : server.oauthStatus === "connected" ? "connected" : "pending";
+  }
   if (block.kind === "mcp_approval") {
     const servers = await rpc(store, "mcp/servers/list", undefined);
     const server = servers.find((entry) => entry.id === block.serverId);

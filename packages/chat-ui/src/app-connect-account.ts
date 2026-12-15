@@ -1,12 +1,8 @@
-import type { McpServer, McpServerAccountInput, RpcInput } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import type { McpServer, RpcInput, RpcOutput } from "@rakazo/contracts";
 import type { AppConnectBlock } from "@rakazo/core";
 import {
-  errorCode,
-  findOAuthSetupServer,
   mcpEndpointRequiresOAuthClient,
   mcpPresetForBlock,
-  normalizeMcpEndpoint,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
 } from "@rakazo/core";
@@ -62,54 +58,27 @@ export function useAppConnectAccount(
   const accountId = missingAccount ? undefined : boundId;
   const adding = !accountId && accountName !== null;
   const canEdit = Boolean(
-    block.accountParentId && !missingAccount && !adding && mcpEndpointRequiresOAuthClient(endpoint),
+    (block.accountParentId || accountId) &&
+      !missingAccount &&
+      !adding &&
+      mcpEndpointRequiresOAuthClient(endpoint),
   );
 
-  async function authorizeAccount(actions: {
-    editClient?: boolean;
-    signal: AbortSignal;
-    add(input: McpServerAccountInput): Promise<McpServer>;
-    list(): Promise<McpServer[]>;
-    signIn(serverId?: string): Promise<string>;
-  }) {
-    if (missingAccount && !adding) return "unavailable";
-    let id = accountId ?? block.accountParentId;
-    if (adding && block.accountParentId) {
-      const server = await actions.add({
-        id: block.accountParentId,
-        name: accountName.trim(),
-        headers: {},
-        expectedEndpoint: endpoint,
-        ...(threadId && messageId ? { card: { threadId, messageId } } : {}),
-      });
-      if (actions.signal.aborted) return "cancelled";
-      setCreated(server);
-      id = server.id;
-    }
-    if (!actions.editClient) {
-      try {
-        const result = await actions.signIn(id);
-        if (actions.signal.aborted) return "cancelled";
-        return result;
-      } catch (error) {
-        if (actions.signal.aborted || errorCode(error) !== MCP_OAUTH_CLIENT_REQUIRED) throw error;
-      }
-    }
-    const servers = await actions.list();
-    if (actions.signal.aborted) return "cancelled";
-    const server = id
-      ? servers.find(
-          (row) =>
-            row.id === id &&
-            row.enabled &&
-            row.manageable !== false &&
-            !row.organization &&
-            normalizeMcpEndpoint(row.endpoint) === normalizeMcpEndpoint(endpoint),
-        )
-      : findOAuthSetupServer(servers, endpoint);
-    if (!server) return "unavailable";
-    setOauthSetupServer(server);
-    return "setup";
+  function accountRequest(editClient: boolean, signal: AbortSignal) {
+    const id = accountId ?? block.accountParentId;
+    return {
+      card: appCard,
+      account:
+        appCard && id
+          ? { id, addName: adding ? accountName.trim() : undefined, editClient }
+          : undefined,
+      offerSetup: true,
+      onServer: ({ server, setupRequired }: RpcOutput<"mcp/servers/connect">) => {
+        if (signal.aborted) return;
+        if (adding) setCreated(server);
+        if (setupRequired) setOauthSetupServer(server);
+      },
+    };
   }
   return {
     appCard,
@@ -120,13 +89,14 @@ export function useAppConnectAccount(
     adding,
     canEdit,
     showAccountActions: Boolean(
-      block.accountParentId && !oauthSetupServer && (!accountId || canEdit),
+      appCard && !oauthSetupServer && ((block.accountParentId && !accountId) || canEdit),
     ),
-    missingName: (missingAccount && !adding) || (adding && !accountName.trim()),
+    missingName:
+      (!!block.accountParentId && missingAccount && !adding) || (adding && !accountName.trim()),
     toggleAccount: () => setAccountName(adding ? null : ""),
     oauthSetupServer,
     setOauthSetupServer,
-    authorizeAccount,
+    accountRequest,
   };
 }
 

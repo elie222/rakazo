@@ -5,6 +5,7 @@ import {
   EncryptedSecretStore,
   lockMcpOAuthMaterial,
   McpOAuthBroker,
+  McpOAuthClientRequiredError,
   withSecretPersistence,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -194,15 +195,29 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         assignments.filter((row) => row.serverId === parent.id).map((row) => row.botId),
       ).toEqual([botIds[0]]);
       await rpc.mcp.servers.remove({ id: child.id });
-      const replacement = await rpc.mcp.servers.addAccount({ ...input, name: "Replacement" });
+      const card = { ...input.card, botId, appProvider: "gmail" };
+      const { oauth, servers } = client(actor, secrets, {
+        mcpOAuth,
+        connectors: new ConnectorRegistry([]),
+      }).mcp;
+      const request = { name: "Gmail", endpoint, card, offerSetup: true };
+      vi.mocked(mcpOAuth.begin).mockRejectedValueOnce(new McpOAuthClientRequiredError(1));
+      const { server: replacement, setupRequired } = await servers.connect({
+        ...request,
+        account: { id: parent.id, addName: "Replacement" },
+      });
+      expect(setupRequired).toBe(true);
+      expect(replacement.accountOfId).toBe(parent.id);
+      await expect(
+        servers.connect({
+          ...request,
+          endpoint: "https://changed.example.test/mcp",
+          account: { id: replacement.id, editClient: true },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
       expect(
         (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
       ).toMatchObject([{ accountServerId: replacement.id }]);
-      const card = { ...input.card, botId, appProvider: "gmail" };
-      const oauth = client(actor, secrets, {
-        mcpOAuth,
-        connectors: new ConnectorRegistry([]),
-      }).mcp.oauth;
       await expect(oauth.begin({ serverId: replacement.id, card })).rejects.toMatchObject({
         code: "CONFLICT",
       });
@@ -213,18 +228,36 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         code: "CONFLICT",
       });
       expect(await prisma.botMcpServer.count({ where: { botId, serverId: parent.id } })).toBe(0);
-      vi.spyOn(mcpOAuth, "complete").mockResolvedValue({
-        serverId: row.id,
-        revision: row.revision,
-        botId: null,
-        card,
-      });
+      vi.spyOn(mcpOAuth, "complete")
+        .mockResolvedValueOnce({
+          serverId: parent.id,
+          revision: parent.revision,
+          botId: null,
+          card,
+        })
+        .mockResolvedValue({
+          serverId: row.id,
+          revision: row.revision,
+          botId: null,
+          card,
+        });
+      await expect(
+        oauth.complete({ sessionId: "obsolete", code: "code", state: "state" }),
+      ).resolves.toEqual({ ok: true });
+      expect(await prisma.botMcpServer.count({ where: { botId, serverId: parent.id } })).toBe(0);
+      expect(await prisma.run.count({ where: { threadId: thread.id, trigger: "follow_up" } })).toBe(
+        0,
+      );
       await oauth.complete({ sessionId: "session", code: "code", state: "state" });
       expect(
         (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
       ).toMatchObject([{ status: "connected", accountServerId: row.id }]);
       expect(await prisma.botMcpServer.count({ where: { botId, serverId: row.id } })).toBe(1);
-      await oauth.begin({ serverId: row.id, card });
+      vi.mocked(mcpOAuth.begin).mockResolvedValue({ status: "authorization_not_requested" });
+      vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({ ...summary, hasBearerToken: true });
+      expect((await servers.connect({ ...request, account: { id: row.id } })).signIn.status).toBe(
+        "already_connected",
+      );
       const runs = await prisma.run.findMany({
         where: { threadId: thread.id, trigger: "follow_up" },
         include: { task: true },

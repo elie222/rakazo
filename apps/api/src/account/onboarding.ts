@@ -14,6 +14,7 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  allowSignedInMcpServer,
   appendEventInTransaction,
   changeMessageBlocks,
   createThreadMessageInTransaction,
@@ -27,6 +28,7 @@ import { requireBotThread } from "../bots/bot-thread.js";
 import { appConnectedPrompt } from "../bots/hidden-turns.prompt.js";
 import { assignMcpServer } from "../integrations/assign-mcp-server.js";
 import { queueConnectionFollowUp } from "../integrations/connection-follow-up.js";
+import { lockApprovalServers, lockMcpAssignments } from "../integrations/mcp-approval.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 
 /**
@@ -324,6 +326,12 @@ export async function chooseFocus(
   return true;
 }
 
+export class AppCardChangedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "The account or server address changed. Reopen the connection card.");
+  }
+}
+
 export async function markAppConnected(
   deps: OnboardingDeps & { jobs: Pick<JobPublisher, "enqueue"> },
   actor: Actor,
@@ -359,7 +367,7 @@ export async function markAppConnected(
         !preset.url ||
         normalizeMcpEndpoint(preset.url) !== normalizeMcpEndpoint(signedIn.endpoint)
       )
-        throw new IsolationError();
+        throw new AppCardChangedError();
     } else if (!(await isMcpPresetConnected(deps.prisma, actor, preset))) return;
     connectedSlug = preset.id;
     connectedName = signedIn?.name ?? preset.name;
@@ -398,6 +406,12 @@ export async function markAppConnected(
     connectedName = entry?.name ?? provider;
   }
   const committed = await deps.prisma.$transaction(async (tx) => {
+    if (signedIn) {
+      // Match the policy, assignment, server and thread lock order used by settings and deletion.
+      await allowSignedInMcpServer(tx, actor, signedIn.id);
+      await lockMcpAssignments(tx, actor);
+      await lockApprovalServers(tx, actor, [signedIn.id]);
+    }
     // Two authorizations may finish together on an onboarding message with multiple cards.
     await tx.$executeRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
     // Onboarding cards sit at the start of the chat and inline cards near the end;
@@ -463,12 +477,10 @@ export async function markAppConnected(
       if (
         block?.kind !== "app_connect" ||
         (message?.runId && runs.get(message.runId)?.botId !== bot.id) ||
-        (block.accountParentId && (block.accountServerId ?? block.accountParentId) !== signedIn.id)
+        ((block.accountServerId || block.accountParentId) &&
+          (block.accountServerId ?? block.accountParentId) !== signedIn.id)
       )
-        throw new ClientError(
-          "CONFLICT",
-          "The selected account changed. Reopen the connection card.",
-        );
+        throw new AppCardChangedError();
     }
     const changes = messages.flatMap((message) => {
       const requestingBotId = message.botId ?? bot.id;
@@ -478,7 +490,8 @@ export async function markAppConnected(
       const next = changeMessageBlocks(message, (block) => {
         if (
           block.kind === "app_connect" &&
-          (block.organizationConnectionId !== shared?.id || (block.accountParentId && !signedIn))
+          (block.organizationConnectionId !== shared?.id ||
+            ((block.accountParentId || block.accountServerId) && !signedIn))
         )
           return block;
         return connectedAppBlock(

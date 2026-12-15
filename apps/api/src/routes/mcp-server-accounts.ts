@@ -8,6 +8,7 @@ import {
 } from "@rakazo/contracts";
 import {
   ClientError,
+  customMcpServerInput,
   deriveMcpSlug,
   MCP_PRESET_CONNECTOR_ID,
   normalizeMcpEndpoint,
@@ -35,9 +36,10 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { markAppConnected } from "../account/onboarding.js";
+import { AppCardChangedError, markAppConnected } from "../account/onboarding.js";
 import type { McpMaterialUpdate, McpSecretMaterial } from "../integrations/mcp-material.js";
 import { buildMcpUpdateMaterial } from "../integrations/mcp-material.js";
+import { mcpServerDto, mcpViewer } from "../integrations/mcp-servers.js";
 import type { RouterDeps } from "../router.js";
 import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js";
 import type { RouterContext } from "./context.js";
@@ -49,14 +51,19 @@ export async function finishAppOAuth(
   actor: Actor,
   serverId: string,
   card: NonNullable<RpcInput<"mcp/oauth/begin">["card"]>,
-  revision?: number,
+  result: number | "already_connected" | "authorization_not_requested",
 ) {
+  const revision = typeof result === "number" ? result : undefined;
   if (!card.appProvider) throw new IsolationError();
   await assertThreadVisible(ctx.deps.prisma, actor, card.threadId);
   const server = await ctx.deps.prisma.mcpServer.findFirst({
     where: { id: serverId, revision, enabled: true, ...personalOrOrganizationItemIn(actor) },
   });
-  if (!server || (await ctx.mcpOAuth.summaryFor(server, actor)).status !== "connected")
+  if (!server) throw new AppCardChangedError();
+  const summary = await ctx.mcpOAuth.summaryFor(server, actor);
+  if (result === "authorization_not_requested") {
+    if (!summary.hasBearerToken) return false;
+  } else if (summary.status !== "connected")
     throw new ClientError("CONFLICT", "Sign in to this account before continuing.");
   await markAppConnected(
     ctx.onboardingDeps,
@@ -69,6 +76,22 @@ export async function finishAppOAuth(
     undefined,
     server,
   );
+  return true;
+}
+
+export async function completeAppOAuth(
+  ctx: RouterContext,
+  actor: Actor,
+  serverId: string,
+  card: NonNullable<RpcInput<"mcp/oauth/begin">["card"]>,
+  revision: number,
+) {
+  try {
+    await finishAppOAuth(ctx, actor, serverId, card, revision);
+  } catch (error) {
+    // The grant is committed. A stale chat must not turn a successful browser callback into a failure.
+    if (!(error instanceof AppCardChangedError || error instanceof IsolationError)) throw error;
+  }
 }
 
 const ACCOUNT_COPY_REASON = "copy the member's own bots and tool rules to their new MCP account";
@@ -260,7 +283,79 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     return announceMcpServer(row, actor);
   }
 
+  async function connectServer(
+    actor: Actor,
+    { name, endpoint: address, account, card }: RpcInput<"mcp/servers/connect">,
+  ) {
+    if (account) {
+      if (!card) throw new ClientError("BAD_REQUEST", "Choose an account from a connection card.");
+      if (account.addName)
+        return addAccount(actor, {
+          id: account.id,
+          name: account.addName,
+          headers: {},
+          expectedEndpoint: address,
+          card: { threadId: card.threadId, messageId: card.messageId },
+        });
+      const row = await deps.prisma.mcpServer.findFirst({
+        where: {
+          id: account.id,
+          ...personalOrOrganizationItemIn(actor),
+          userId: actor.userId,
+          enabled: true,
+        },
+        include: { availableIn: AVAILABILITY_SELECT },
+      });
+      if (!row || normalizeMcpEndpoint(row.endpoint) !== normalizeMcpEndpoint(address))
+        throw new AppCardChangedError();
+      return mcpServerDto(
+        row,
+        await ctx.mcpOAuth.summaryFor(row, actor),
+        await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
+      );
+    }
+    const config = McpServerConfigInput.parse(customMcpServerInput(name, address));
+    // The same address in another form ("https://host/" for "https://host") is the same server.
+    const endpoint = new URL(address).href;
+    const stored = await prepareMcpServer(actor, config);
+    const { row, created } = await persistPreparedSecret(
+      deps.prisma,
+      deps.secrets,
+      stored ?? undefined,
+      () =>
+        deps.prisma.$transaction(async (tx) => {
+          // Two connects to the same new address share one server.
+          await lockOwner(tx, actor.userId, "mcp-connect");
+          // The organization's server at this address counts as added; an account never
+          // stands in for the server the member chose.
+          const rows = await tx.mcpServer.findMany({
+            where: {
+              ...personalOrOrganizationItemIn(actor),
+              enabled: true,
+              endpoint: { not: null },
+              accountOfId: null,
+            },
+            include: { availableIn: AVAILABILITY_SELECT },
+            orderBy: { createdAt: "asc" },
+          });
+          const existing = rows.find((row) => normalizeMcpEndpoint(row.endpoint) === endpoint);
+          const row =
+            existing ?? (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
+          await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+          return { row, created: !existing };
+        }),
+    );
+    return created
+      ? await announceMcpServer(row, actor)
+      : mcpServerDto(
+          row,
+          await ctx.mcpOAuth.summaryFor(row, actor),
+          await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
+        );
+  }
+
   return {
+    connectServer,
     addAccount: authed.mcp.servers.addAccount.handler(({ context, input }) =>
       addAccount(context.actor, input),
     ),

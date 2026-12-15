@@ -225,16 +225,15 @@ export async function connectApp(
     ? (
         await deps.prisma.mcpServer.findMany({
           where: {
-            spaceId: context.spaceId,
+            ...personalOrOrganizationItemIn(context),
             userId: context.userId,
             organizationId: null,
             enabled: true,
-            installId: null,
             accountOfId: null,
             endpoint: { not: null },
             transport: { not: "stdio" },
           },
-          select: { id: true, endpoint: true },
+          select: { id: true, endpoint: true, spaceId: true, installId: true },
           orderBy: { createdAt: "asc" },
         })
       ).find(
@@ -244,7 +243,11 @@ export async function connectApp(
   const block = {
     ...appConnectCard({ ...entry, connected: false }),
     ...(orgOnly && reconnect ? { organizationConnectionId: shared.id } : {}),
-    ...(parent ? { accountParentId: parent.id } : {}),
+    ...(parent
+      ? parent.spaceId === context.spaceId && !parent.installId
+        ? { accountParentId: parent.id }
+        : { accountServerId: parent.id }
+      : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
@@ -268,7 +271,8 @@ export async function connectApp(
             matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
             candidate.status === "pending" &&
             candidate.organizationConnectionId === block.organizationConnectionId &&
-            candidate.accountParentId === block.accountParentId,
+            candidate.accountParentId === block.accountParentId &&
+            (block.accountParentId || candidate.accountServerId === block.accountServerId),
         ),
       )
     )

@@ -7,9 +7,9 @@ import {
   wakeRun,
   writeMcpServerHealth,
 } from "@rakazo/adapters";
-import type { Actor, RpcInput } from "@rakazo/contracts";
-import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
-import { ClientError, customMcpServerInput, normalizeMcpEndpoint } from "@rakazo/core";
+import type { Actor, McpServerConfigInput, RpcInput } from "@rakazo/contracts";
+import { MCP_OAUTH_REDIRECT_MISMATCH } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
@@ -517,12 +517,13 @@ export function mcpRoutes(ctx: RouterContext) {
     return (await managedOrganizationId(deps.prisma, actor)) === organizationId;
   }
 
+  const accountRoutes = accounts.mcpServerAccountRoutes(ctx);
   const defaultClientDeps = { ...deps, defaults: mcpOAuthDefaults };
 
   return {
     mcp: {
       servers: {
-        ...accounts.mcpServerAccountRoutes(ctx),
+        addAccount: accountRoutes.addAccount,
         list: authed.mcp.servers.list.handler(async ({ context }) => {
           const rows = await deps.prisma.mcpServer.findMany({
             where: personalOrOrganizationItemIn(context.actor),
@@ -568,57 +569,43 @@ export function mcpRoutes(ctx: RouterContext) {
         ),
         connect: authed.mcp.servers.connect.handler(async ({ context, input }) => {
           const { actor } = context;
-          const { name, endpoint: address, ...oauth } = input;
-          const config = McpServerConfigInput.parse(customMcpServerInput(name, address));
-          // The same address in another form ("https://host/" for "https://host") is the same server.
-          const endpoint = new URL(address).href;
-          const stored = await prepareMcpServer(actor, config);
-          const { row, created } = await persistPreparedSecret(
-            deps.prisma,
-            deps.secrets,
-            stored ?? undefined,
-            () =>
-              deps.prisma.$transaction(async (tx) => {
-                // Two connects to the same new address share one server.
-                await lockOwner(tx, actor.userId, "mcp-connect");
-                // The organization's server at this address counts as added; an account never
-                // stands in for the server the member chose.
-                const rows = await tx.mcpServer.findMany({
-                  where: {
-                    ...personalOrOrganizationItemIn(actor),
-                    enabled: true,
-                    endpoint: { not: null },
-                    accountOfId: null,
-                  },
-                  include: { availableIn: AVAILABILITY_SELECT },
-                  orderBy: { createdAt: "asc" },
-                });
-                const existing = rows.find(
-                  (row) => normalizeMcpEndpoint(row.endpoint) === endpoint,
-                );
-                const row =
-                  existing ??
-                  (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
-                await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
-                return { row, created: !existing };
-              }),
-          );
-          const server = created
-            ? await announceMcpServer(row, actor)
-            : mcpServerDto(
-                row,
-                await mcpOAuth.summaryFor(row, actor),
-                await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
-              );
-          const serverId = row.id;
+          const { name, endpoint, account, offerSetup, ...oauth } = input;
+          const server = await accountRoutes.connectServer(actor, {
+            name,
+            endpoint,
+            account,
+            card: input.card,
+          });
+          const serverId = server.id;
+          const setup = () => {
+            if (!server.manageable || server.organization) throw new IsolationError();
+            return {
+              server,
+              setupRequired: true,
+              signIn: { status: "authorization_not_requested" as const },
+            };
+          };
+          if (account?.editClient) return setup();
           const signIn = await beginMcpOAuth(actor, {
             serverId,
+            expectedEndpoint: endpoint,
             ...oauth,
             botId: input.card ? undefined : input.botId,
+          }).catch((error) => {
+            if (
+              offerSetup &&
+              error instanceof McpOAuthClientRequiredError &&
+              server.manageable &&
+              !server.organization
+            )
+              return null;
+            throw error;
           });
-          if (signIn.status === "already_connected" && input.card)
-            await accounts.finishAppOAuth(ctx, actor, serverId, input.card);
-          else if (!input.card && signIn.status !== "authorization_required" && input.botId)
+          if (!signIn) return setup();
+          if (signIn.status !== "authorization_required" && input.card) {
+            if (await accounts.finishAppOAuth(ctx, actor, serverId, input.card, signIn.status))
+              return { server, signIn: { status: "already_connected" as const } };
+          } else if (!input.card && signIn.status !== "authorization_required" && input.botId)
             await approveMcpAssignment(actor, { botId: input.botId, serverId });
           return { server, signIn };
         }),
@@ -902,9 +889,12 @@ export function mcpRoutes(ctx: RouterContext) {
             card: card?.appProvider || input.client === "exact" ? card : undefined,
           });
           // Browser callbacks use the bot saved on the OAuth session. An existing grant has no callback.
-          if (card?.appProvider && result.status === "already_connected")
-            await accounts.finishAppOAuth(ctx, context.actor, input.serverId, card);
-          else if (botId && result.status === "already_connected")
+          if (card?.appProvider && result.status !== "authorization_required") {
+            if (
+              await accounts.finishAppOAuth(ctx, context.actor, input.serverId, card, result.status)
+            )
+              return { status: "already_connected" as const };
+          } else if (botId && result.status === "already_connected")
             await approveMcpAssignment(context.actor, { botId, serverId: input.serverId });
           return result;
         }),
@@ -920,7 +910,7 @@ export function mcpRoutes(ctx: RouterContext) {
           // A retry after any other failure finds the server connected and can approve again.
           const approval = card ?? (botId ? { botId } : undefined);
           if (card?.appProvider)
-            await accounts.finishAppOAuth(ctx, context.actor, serverId, card, revision);
+            await accounts.completeAppOAuth(ctx, context.actor, serverId, card, revision);
           else if (approval)
             await approveMcpAssignment(context.actor, { ...approval, serverId }).catch((error) => {
               if (!(error instanceof IsolationError)) throw error;

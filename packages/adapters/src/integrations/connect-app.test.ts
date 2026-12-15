@@ -243,6 +243,7 @@ describe("built-in MCP presets", () => {
     installs: { source: string; secretId: string | null; config?: unknown }[] = [],
     servers: {
       id?: string;
+      spaceId?: string;
       endpoint: string | null;
       secretId: string | null;
       name?: string;
@@ -323,7 +324,14 @@ describe("built-in MCP presets", () => {
 
     const signedIn = presetFixture(
       [],
-      [{ id: "original", endpoint: "https://mcp.linear.app/mcp", secretId: "secret-1" }],
+      [
+        {
+          id: "original",
+          spaceId: "space",
+          endpoint: "https://mcp.linear.app/mcp",
+          secretId: "secret-1",
+        },
+      ],
     );
     expect(
       await connectApp(signedIn.deps, [], signedIn.context, signedIn.target, "linear", "e2", [
@@ -331,6 +339,16 @@ describe("built-in MCP presets", () => {
       ]),
     ).toMatchObject({ status: "pending" });
     expect(stored[0]?.blocks[0]).toMatchObject({ status: "pending", accountParentId: "original" });
+  });
+
+  it("reopens the available server from another Space without offering to add accounts there", async () => {
+    const f = presetFixture(
+      [],
+      [{ id: "other", spaceId: "other-space", endpoint: linearPreset.url!, secretId: "saved" }],
+    );
+    await connectApp(f.deps, [], f.context, f.target, "linear", "reopen", [linearPreset]);
+    expect(stored[0]?.blocks[0]).toMatchObject({ accountServerId: "other" });
+    expect(stored[0]?.blocks[0]).not.toHaveProperty("accountParentId");
   });
 
   it("offers editable-URL presets and treats them as connected once signed in", async () => {

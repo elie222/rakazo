@@ -20,7 +20,7 @@ import type { ViewProps } from "react-native";
 import { AppState, Linking, StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { appConnectPresentation } from "../../lib/cards/app-connect";
-import { finishMcpSignIn, signInToMcpServer } from "../../lib/integrations/mcp-oauth";
+import { finishMcpSignIn } from "../../lib/integrations/mcp-oauth";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { openExternalUrl } from "../../lib/platform/open-url";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
@@ -117,7 +117,7 @@ export function AppConnectCard({
     toggleAccount,
     oauthSetupServer,
     setOauthSetupServer,
-    authorizeAccount,
+    accountRequest,
   } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
   const [copiedCode, setCopiedCode] = useState(false);
   const [slowWaiting, setSlowWaiting] = useState(false);
@@ -192,37 +192,23 @@ export function AppConnectCard({
             return false;
           }
           if (presetAuthMode === "oauth") {
-            const result = await authorizeAccount({
-              editClient,
-              signal: controller.signal,
-              add: (input) => send("mcp/servers/addAccount", input),
-              list: () => send("mcp/servers/list", undefined),
-              signIn: async (serverId) => {
-                if (serverId)
-                  return signInToMcpServer(
-                    send,
-                    serverId,
-                    endpoint,
-                    controller.signal,
-                    botId,
-                    appCard,
-                  );
-                const started = await send("mcp/servers/connect", {
-                  name: preset.name,
-                  card: appCard,
-                  endpoint,
-                  client: "mobile",
-                  botId,
-                });
-                return finishMcpSignIn(send, started.signIn, controller.signal);
-              },
+            const { onServer, ...request } = accountRequest(!!editClient, controller.signal);
+            const started = await send("mcp/servers/connect", {
+              name: preset.name,
+              endpoint,
+              client: "mobile",
+              botId,
+              ...request,
             });
+            onServer(started);
+            if (started.setupRequired) return false;
+            const result = await finishMcpSignIn(send, started.signIn, controller.signal);
             if (controller.signal.aborted) return false;
             if (result === "connected" || result === "already_connected")
               return await completeCard();
             if (result === "authorization_not_requested")
               throw new Error(t`This server did not request browser authorization.`);
-            if (result === "unavailable") throw new Error(t`Could not load OAuth clients`);
+
             return false;
           }
           await send(

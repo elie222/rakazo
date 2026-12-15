@@ -162,30 +162,6 @@ export function normalizeMcpEndpoint(url: string | null | undefined): string | n
   }
 }
 
-/** Find the oldest manageable MCP server for a preset endpoint, matching `mcp/servers/connect`. */
-export function findOAuthSetupServer<
-  T extends {
-    endpoint: string | null;
-    enabled: boolean;
-    accountOfId?: string | null;
-    manageable?: boolean;
-    createdAt?: string;
-  },
->(servers: readonly T[], endpoint: string): T | undefined {
-  const normalized = normalizeMcpEndpoint(endpoint);
-  if (!normalized) return undefined;
-  let match: T | undefined;
-  for (const server of servers) {
-    if (!server.enabled || (server.accountOfId ?? null) !== null || server.manageable === false)
-      continue;
-    if (normalizeMcpEndpoint(server.endpoint) !== normalized) continue;
-    if (!match || (server.createdAt && (!match.createdAt || server.createdAt < match.createdAt))) {
-      match = server;
-    }
-  }
-  return match;
-}
-
 /** Shared completion input for inline cards on every client. */
 export function appConnectedInput(
   botId: string,

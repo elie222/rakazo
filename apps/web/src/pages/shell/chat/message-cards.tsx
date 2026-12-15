@@ -203,7 +203,7 @@ export function AppConnectCard({
     toggleAccount,
     oauthSetupServer,
     setOauthSetupServer,
-    authorizeAccount,
+    accountRequest,
   } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
   const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
@@ -278,34 +278,20 @@ export function AppConnectCard({
           return;
         }
         if (presetAuthMode === "oauth") {
-          const result = await authorizeAccount({
-            editClient,
+          const result = await connectMcpEndpoint({
+            name: preset.name,
+            endpoint,
+            botId,
+            spaceId,
             signal: controller.signal,
-            add: (input) => rpc.mcp.servers.addAccount(input),
-            list: () => rpc.mcp.servers.list(undefined, { signal: controller.signal }),
-            signIn: (serverId) =>
-              serverId
-                ? connectMcpOauth(serverId, spaceId, appCard, {
-                    expectedEndpoint: endpoint,
-                    botId,
-                    signal: controller.signal,
-                    onSlow: () => setBusy(false),
-                  })
-                : connectMcpEndpoint({
-                    name: preset.name,
-                    card: appCard,
-                    endpoint,
-                    botId,
-                    spaceId,
-                    signal: controller.signal,
-                    onSlow: () => setBusy(false),
-                  }),
+            onSlow: () => setBusy(false),
+            ...accountRequest(editClient, controller.signal),
           });
           if (controller.signal.aborted) return;
           if (result === "connected" || result === "already_connected") await finishConnect();
           else if (result === "authorization_not_requested")
             setError(t`This server did not request browser authorization.`);
-          else if (result === "unavailable") setError(t`Could not load OAuth clients`);
+
           return;
         }
         await rpc.capabilities.install(
