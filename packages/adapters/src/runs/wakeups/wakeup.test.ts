@@ -5,6 +5,7 @@ import {
   messagingInboundSettleJob,
   messagingSendJob,
   messagingSendJobKey,
+  routineWakeupJob,
 } from "@rakazo/adapter-kit";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -33,6 +34,8 @@ function handlers(): BackgroundJobHandlers {
     "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "phone_call.recover": vi.fn(async () => undefined),
+    "phone_call.hangup": vi.fn(async () => undefined),
+    "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
@@ -386,6 +389,55 @@ describe("InMemoryJobQueue", () => {
       undefined,
       LAST_ATTEMPT,
     );
+    await queue.close();
+  });
+
+  it("repairs a running occurrence only once its lock is stale", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const pending = deferred();
+    const wake = vi.fn(() => pending.promise);
+    await queue.start({ ...handlers(), "routine.wakeup": wake });
+    const job = routineWakeupJob("running", new Date());
+    try {
+      await queue.enqueue(job);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      const repair = () =>
+        queue.enqueue({
+          ...job,
+          keepExisting: true,
+          replaceLockedBefore: new Date(Date.now() - 1000),
+        });
+      await repair();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1000);
+      await repair();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledTimes(2);
+    } finally {
+      pending.resolve();
+      await queue.close();
+    }
+  });
+
+  it("runs the repaired routine at its new time even when a later timer exists", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const due = new Date(Date.now() + 1000);
+    await queue.enqueue(routineWakeupJob("edited", new Date(Date.now() + 5000)));
+    await queue.enqueue({ ...routineWakeupJob("edited", due), keepExisting: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledWith(
+      { routineId: "edited", scheduledFor: due.toISOString() },
+      undefined,
+      LAST_ATTEMPT,
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledTimes(1);
     await queue.close();
   });
 

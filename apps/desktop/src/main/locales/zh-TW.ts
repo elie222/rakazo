@@ -66,6 +66,11 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
     "無法驗證此更新項目。請從可信任的來源重新下載並安裝 Rakazo。",
   "The update could not be completed. Try again later.": "無法完成更新。請稍後再試一次。",
   "Could not reach the update server.": "無法連線到更新伺服器。",
+  "Let your voice provider read and control {app} while you talk?":
+    "允許語音服務供應商在你說話時讀取 {app} 的內容並控制該應用程式嗎？",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "供應商會收到你的音訊和視窗中的文字，也可能看到整個應用程式視窗的影像。",
+  "Start live control": "開始即時控制",
   "Allow local computer access?": "要允許存取本機電腦嗎？",
   "Allow bots to use this computer?": "要允許機器人使用這台電腦嗎？",
   "Let a bot browse through this computer?": "允許機器人透過這台電腦瀏覽網頁嗎？",

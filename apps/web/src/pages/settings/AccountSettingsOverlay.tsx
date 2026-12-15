@@ -68,6 +68,7 @@ import { remoteImagesPreference } from "../../lib/preferences/remote-images-pref
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { useOrganizations } from "../../lib/spaces/organizations";
 import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
@@ -176,6 +177,7 @@ export function GeneralSettingsPanels({
   const queries = useSpaceQueries();
   const queryUserId = useQueryUserId();
   const queryClient = useQueryClient();
+  const { organizations } = useOrganizations();
   const meRead = chatPreferencesQuery(queries, queryUserId);
   const { data: me, isLoading: loadingAccount } = useQuery(meRead);
   const chat = useChatPreferences(me?.chatPreferences);
@@ -405,6 +407,16 @@ export function GeneralSettingsPanels({
         ) : null}
       </SettingsGroup>
 
+      {organizations.length > 1 && me?.chatPreferences?.unifiedInbox !== undefined ? (
+        <SettingsGroup title={<Trans>Inbox</Trans>}>
+          <SettingsSwitchRow
+            label={<Trans>Unified inbox</Trans>}
+            checked={me.chatPreferences.unifiedInbox}
+            disabled={chatSaveDisabled}
+            onCheckedChange={(unifiedInbox) => chatSave.run({ unifiedInbox })}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup title={<Trans>Chat</Trans>}>
         <SettingsSwitchRow
           label={<Trans>Send with Enter</Trans>}

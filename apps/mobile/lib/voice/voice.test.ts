@@ -447,6 +447,21 @@ describe("hosted voice playback controls", () => {
     await expect(queueSpeech("Hello.", { owner })).resolves.toBe(false);
   });
 
+  it("keeps both the greeting and streamed replies on device if storage recovers during the call", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) =>
+      key === DEVICE_VOICE_KEY ? "cloud" : null,
+    );
+    const spoken: string[] = [];
+    vi.mocked(Speech.speak).mockImplementation((text, options) => {
+      spoken.push(text);
+      options?.onDone?.();
+    });
+    const options = { deviceOnly: true, owner: createSpeechOwner(), callId: "call" };
+    await speakText("Hello.", options);
+    await queueSpeech("Welcome.", options);
+    expect(spoken).toEqual(["Hello.", "Welcome."]);
+  });
+
   it("speaks a call's later text on this device once it is chosen mid-call", async () => {
     const requested: string[] = [];
     vi.stubGlobal(
