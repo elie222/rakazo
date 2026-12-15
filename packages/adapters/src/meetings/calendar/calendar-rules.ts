@@ -16,7 +16,8 @@ import { parseMeetingUrl } from "../meeting-link.js";
 // An empty digest keeps the provider cancellation retryable even after a session closes.
 export const pendingRemovalDigest = "";
 
-// Null predates series tracking. An empty string identifies a known one-off.
+// compat-shim(after v0.30.0) Older writers omit seriesId. Keep one-offs distinct
+// until existing reservations have been refreshed or expired.
 export function bookingSeriesId(event: MeetingCalendarEvent) {
   return event.seriesId ?? "";
 }
@@ -372,9 +373,10 @@ export async function refreshWithdrawals(
   owner: Owner,
   connectionId: string,
   now: Date,
+  change: "calendar" | "series" | { eventId: string },
 ) {
   const bookings = await tx.meetingCalendarBooking.findMany({
-    where: { connectionId, startsAt: { gt: now } },
+    where: { connectionId, startsAt: { gt: now }, ...(typeof change === "object" ? change : {}) },
     select: { eventId: true, seriesId: true, sessionId: true, withdrawn: true },
   });
   if (!bookings.length) return;
@@ -395,7 +397,17 @@ export async function refreshWithdrawals(
   const bots = new Map(sessions.map((s) => [s.id, s.botId]));
   const changed = bookings.filter((b) => {
     const rule = matchCalendarRule(rules, { id: b.eventId, seriesId: b.seriesId });
-    return b.withdrawn !== (rule?.botId !== bots.get(b.sessionId));
+    const botId = bots.get(b.sessionId);
+    // compat-shim(after v0.30.0) The previous version only booked explicit picks.
+    // A calendar toggle cannot override a series whose ID sync has yet to recover.
+    if (
+      change === "calendar" &&
+      b.seriesId === null &&
+      rule?.scope !== "event" &&
+      rules.some((r) => r.scope === "series" && r.botId === botId)
+    )
+      return false;
+    return b.withdrawn !== (rule?.botId !== botId);
   });
   for (const withdrawn of [true, false]) {
     const ids = changed.filter((b) => b.withdrawn !== withdrawn).map((b) => b.eventId);
