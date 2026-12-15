@@ -156,32 +156,31 @@ export function PointAskLayout({
           )}
         >
           {bots.length ? (
-            pointAsk.live &&
-            active &&
-            state.botId === active.id &&
-            state.liveDeviceId &&
-            state.sources.length === 1 &&
-            state.phase === "composing" &&
-            state.sources[0]?.source.role !== "region" ? (
-              <PointLive
-                key={JSON.stringify([state.session, active.id, state.liveDeviceId, picked])}
-                alternateApp={state.liveAlternate}
-                shareWindow={(enabled) => bridge.shareWindow?.(state.session, enabled)}
-                onHighlight={(label, window) =>
-                  void bridge.highlight?.(state.session, label, window)
-                }
-                selection={state.sources[0]!.source.label}
-                targetApp={state.liveApp ?? state.sources[0]!.source.app}
-                app={state.sources[0]!.source.app}
-                deviceId={state.liveDeviceId}
-                botId={active.id}
-                close={close}
-              >
-                {composer}
-              </PointLive>
-            ) : (
-              composer
-            )
+            <div className="flex items-center">
+              <div className="point-composer min-w-0 flex-1">{composer}</div>
+              {pointAsk.live &&
+              active &&
+              state.botId === active.id &&
+              state.liveDeviceId &&
+              state.sources.length === 1 &&
+              state.phase === "composing" &&
+              state.sources[0]?.source.role !== "region" ? (
+                <PointLive
+                  key={JSON.stringify([state.session, active.id, state.liveDeviceId, picked])}
+                  alternateApp={state.liveAlternate}
+                  shareWindow={(enabled) => bridge.shareWindow?.(state.session, enabled)}
+                  onHighlight={(label, window) =>
+                    void bridge.highlight?.(state.session, label, window)
+                  }
+                  selection={state.sources[0]!.source.label}
+                  targetApp={state.liveApp ?? state.sources[0]!.source.app}
+                  app={state.sources[0]!.source.app}
+                  deviceId={state.liveDeviceId}
+                  botId={active.id}
+                  close={close}
+                />
+              ) : null}
+            </div>
           ) : (
             <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
               <span className="flex-1">{t`Point and Ask needs a bot with private chats.`}</span>

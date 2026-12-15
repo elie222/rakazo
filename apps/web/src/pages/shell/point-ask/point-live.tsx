@@ -3,7 +3,6 @@ import type { ScreenApproval } from "@rakazo/contracts/voice-live";
 import { newClientId } from "@rakazo/core";
 import { Button, Input } from "@rakazo/ui-web";
 import { AudioLines, Mic, MicOff } from "lucide-react";
-import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { LiveVoiceClient } from "../../../lib/calls/live-voice-client";
 import { selectedSpaceId } from "../../../lib/query/rpc";
@@ -19,7 +18,6 @@ export function PointLive({
   deviceId,
   botId,
   close,
-  children,
 }: {
   app: string;
   targetApp: string;
@@ -30,7 +28,6 @@ export function PointLive({
   deviceId: string;
   botId: string;
   close: () => void;
-  children: ReactNode;
 }) {
   const { t } = useLingui();
   const [phase, setPhase] = useState<"idle" | "connecting" | "live" | "error">("idle");
@@ -101,21 +98,21 @@ export function PointLive({
     }
   }
 
+  if (phase === "idle")
+    return (
+      <Button
+        className="me-2 rounded-full"
+        variant="secondary"
+        size="sm"
+        onClick={() => void start()}
+      >
+        <AudioLines />
+        {t`Live`}
+      </Button>
+    );
   return (
-    <>
-      <div className={phase === "idle" ? "flex items-center" : "hidden"}>
-        <div className="min-w-0 flex-1">{children}</div>
-        <Button
-          className="me-2 rounded-full"
-          variant="secondary"
-          size="sm"
-          onClick={() => void start()}
-        >
-          <AudioLines />
-          {t`Live`}
-        </Button>
-      </div>
-      {phase === "idle" ? null : phase === "error" ? (
+    <div className="point-live-session min-w-0 flex-1">
+      {phase === "error" ? (
         <div className="flex flex-col gap-2 p-3 text-body-sm">
           <p className="break-words px-1">{error}</p>
           <div className="flex justify-end gap-2">
@@ -204,6 +201,6 @@ export function PointLive({
           )}
         </div>
       )}
-    </>
+    </div>
   );
 }

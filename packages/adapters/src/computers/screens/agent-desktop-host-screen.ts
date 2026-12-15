@@ -11,6 +11,7 @@ import {
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
+  LIVE_SCREEN_READ_MS,
   screenSnapshot,
   windowsScreenActionError,
 } from "./host-screen.js";
@@ -249,8 +250,9 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     return { name, windowId: window.id, ...(window.title ? { title: window.title } : {}) };
   }
 
-  async function rows(found: Target, signal: AbortSignal, query?: string) {
-    const scope = ["--window-id", found.windowId, "--timeout-ms", OBSERVE_TIMEOUT_MS];
+  async function rows(found: Target, signal: AbortSignal, live: boolean, query?: string) {
+    const timeout = live && query ? String(LIVE_SCREEN_READ_MS) : OBSERVE_TIMEOUT_MS;
+    const scope = ["--window-id", found.windowId, "--timeout-ms", timeout];
     const snapshotArgs = ["snapshot", ...scope, "--compact", "--max-depth", "40"];
     const read = (args: string[]) =>
       call(found.name, args, signal) as Promise<AgentDesktopRows | null>;
@@ -356,7 +358,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     live = false,
   ): Promise<HostScreenObservation> {
     const [{ tree, treeComplete, title, snapshot }, image] = await Promise.all([
-      rows(found, signal, query),
+      rows(found, signal, live, query),
       // The tree is what bots act on; a window that refuses capture still has one.
       live
         ? undefined

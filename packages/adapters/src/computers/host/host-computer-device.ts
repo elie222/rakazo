@@ -88,7 +88,9 @@ export function withHostComputerScreen(
           ]
         : paired;
     },
-    async pairedSince(userId) {
+    async pairedSince(userId, deviceId) {
+      if (deviceId === HOST_COMPUTER_DEVICE_ID) return enabledSince();
+      if (deviceId !== undefined) return devices?.pairedSince(userId, deviceId) ?? null;
       return (await devices?.pairedSince(userId)) ?? enabledSince();
     },
     async *request<T>(

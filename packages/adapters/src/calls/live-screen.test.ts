@@ -16,7 +16,7 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   const { devices } = fixture();
   const device = { deviceId: "laptop", name: "Laptop", platform: "win32" };
   devices.connected = async () => device;
-  devices.pairedSince = async () => new Date(0);
+  devices.pairedSince = async (_, id) => (id === device.deviceId ? new Date(0) : null);
   const target = { app: "Notes", deviceId: device.deviceId, liveGrant: "grant" };
   const rules: { effect: string; matchKind: string; matchValue: string }[] = [];
   let owner = "owner";
@@ -461,6 +461,35 @@ it.each(["- [1] AXButton", '- [1] AXButton "Delete"\n- [2] AXButton "delete"'])(
     expect(requests).toHaveLength(1);
   },
 );
+
+it("allows a search fallback after the initial read budget, but still bounds a stalled search", async () => {
+  vi.useFakeTimers();
+  const { session, devices, context, finish, view } = fixture();
+  try {
+    session.begin();
+    await context.promise;
+    const reading = deferred<AbortSignal>();
+    devices.request = async function* <T>(
+      _owner: string,
+      _request: HostComputerRequest,
+      signal: AbortSignal,
+    ) {
+      reading.resolve(signal);
+      await finish.promise;
+      yield view as T;
+    };
+    const search = session.tool({ kind: "observe", revision: 1, query: "Green" });
+    const signal = await reading.promise;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(signal.aborted).toBe(true);
+    expect(await search).toMatch(/unavailable/i);
+  } finally {
+    finish.resolve();
+    vi.useRealTimers();
+  }
+});
 
 it("releases typed input if a desktop ignores cancellation and discards its late view", async () => {
   vi.useFakeTimers();

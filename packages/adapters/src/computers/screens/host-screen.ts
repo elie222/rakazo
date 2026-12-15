@@ -4,6 +4,7 @@ import { z } from "zod";
 import { OMITTED_ROWS } from "./host-screen.prompt.js";
 
 const HOST_SCREEN_MAX_ACTIONS = 24;
+export const LIVE_SCREEN_READ_MS = 1500;
 /** Tree text the model reads per window; the driver walks at most this many elements. */
 export const HOST_SCREEN_MAX_TREE_CHARS = 40_000;
 export const HOST_SCREEN_MAX_ELEMENTS = 400;

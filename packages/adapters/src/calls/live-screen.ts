@@ -28,6 +28,7 @@ import type {
 import {
   EXPIRED_LIVE_GRANT_MESSAGE,
   hostScreenMethods,
+  LIVE_SCREEN_READ_MS,
   PRIVATE_WINDOW_MESSAGE,
   SENSITIVE_WINDOW_MESSAGE,
   STALE_WINDOW_MESSAGE,
@@ -131,7 +132,7 @@ export async function liveScreenApprovalId(
       select: { id: true },
     }),
     devices.connected(actor.userId, deviceId),
-    devices.pairedSince(actor.userId),
+    devices.pairedSince(actor.userId, deviceId),
     listApprovalRules(prisma, actor),
   ]);
   if (
@@ -296,8 +297,14 @@ export function liveScreenSession(input: {
 
   async function requestWindow<T>(request: HostComputerRequest, signal: AbortSignal) {
     // An action includes a follow-up read. Never replay it if the desktop fails to respond.
+    // A search can need both a locator and a compact snapshot, plus the device round trip.
+    const search = request.method === "screenObserve" && request.query;
     const deadline = requestDeadline(
-      request.method === "screenAct" ? 3000 : 1500,
+      search
+        ? 2 * LIVE_SCREEN_READ_MS + 1000
+        : request.method === "screenAct"
+          ? 3000
+          : LIVE_SCREEN_READ_MS,
       WINDOW_TIMEOUT_MESSAGE,
       signal,
     );

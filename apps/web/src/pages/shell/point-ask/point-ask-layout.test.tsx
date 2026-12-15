@@ -63,6 +63,58 @@ it.each(["composing", "panel"] as const)(
   },
 );
 
+it("keeps the focused draft when live control becomes available or goes away", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const active = { id: "bot", name: "Bot" };
+  const pointAsk = {
+    bridge: { layout: vi.fn(async () => {}) },
+    state: {
+      session: 2,
+      phase: "composing",
+      botId: active.id,
+      liveDeviceId: "device",
+      sources: [{ key: "pick", source: { app: "Notes", role: "text", label: "Title" } }],
+    },
+    active,
+    bots: [active],
+    navigate: vi.fn(),
+  } as unknown as PointAsk;
+  const show = (live: boolean) =>
+    act(async () =>
+      root.render(
+        <PointAskLayout
+          pointAsk={{ ...pointAsk, live }}
+          transcript={null}
+          composer={<textarea name="chat-message" />}
+        />,
+      ),
+    );
+  try {
+    await show(false);
+    const input = host.querySelector("textarea")!;
+    input.focus();
+    input.value = "unsent draft";
+    await show(true);
+    expect(host.querySelector("button")).not.toBeNull();
+    expect(document.activeElement).toBe(input);
+    await show(false);
+    expect(host.querySelector("textarea")?.value).toBe("unsent draft");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("types what the user typed over the picker once the composer can take it", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const insert = vi.fn(() => !host.querySelector("textarea")?.disabled);
