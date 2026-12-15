@@ -62,8 +62,6 @@ import { useAppRail } from "../shell/app-rail";
 
 type CalendarMode = "month" | "agenda";
 
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
 function toLocalDateTimeInput(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -90,8 +88,8 @@ function parseEndInputToIso(value: string, allDay: boolean): string | null {
   return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
 }
 
-function formatEntryTime(entry: CalendarEntry): string {
-  if (entry.allDay) return "All day";
+function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
+  if (entry.allDay) return allDayLabel;
   const start = new Date(entry.startsAt);
   const startLabel = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (!entry.endsAt) return startLabel;
@@ -129,7 +127,7 @@ function entryDotClasses(entry: CalendarEntry): string {
 }
 
 export function CalendarPage() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const rail = useAppRail();
   const workspaceApps = useWorkspaceApps();
   const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
@@ -308,9 +306,12 @@ export function CalendarPage() {
         ) : mode === "month" ? (
           <div className="flex min-h-0 flex-1 flex-col bg-background">
             <div className="grid shrink-0 grid-cols-7 border-b border-border bg-muted/30">
-              {WEEKDAY_LABELS.map((day) => (
-                <div key={day} className="px-2.5 py-2 text-label font-medium text-muted-foreground">
-                  {day}
+              {range.days.slice(0, 7).map((day) => (
+                <div
+                  key={day.getDay()}
+                  className="px-2.5 py-2 text-label font-medium text-muted-foreground"
+                >
+                  {i18n.date(day, { weekday: "short" })}
                 </div>
               ))}
             </div>
@@ -424,7 +425,7 @@ export function CalendarPage() {
                                 : t`Entry`}
                           </Badge>
                           <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry)}
+                            {formatEntryTime(entry, t`All day`)}
                           </span>
                         </div>
                       </button>
@@ -614,6 +615,11 @@ function CalendarEntryDetailDialog({
   onChanged: () => void;
 }) {
   const { t } = useLingui();
+  const statusLabels: Record<CalendarEntryStatus, string> = {
+    planned: t`Planned`,
+    done: t`Done`,
+    cancelled: t`Cancelled`,
+  };
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [title, setTitle] = useState(entry.title);
@@ -686,8 +692,10 @@ function CalendarEntryDetailDialog({
                     year: "numeric",
                   })}
                 </span>
-                <span>{formatEntryTime(entry)}</span>
-                {entry.status ? <Badge variant="secondary">{entry.status}</Badge> : null}
+                <span>{formatEntryTime(entry, t`All day`)}</span>
+                {entry.status ? (
+                  <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
+                ) : null}
               </div>
 
               {entry.notes ? (
@@ -754,11 +762,10 @@ function CalendarEntryDetailDialog({
                     id="cal-edit-status"
                     value={status}
                     onValueChange={(value) => value && setStatus(value)}
-                    options={[
-                      { value: "planned", label: t`Planned` },
-                      { value: "done", label: t`Done` },
-                      { value: "cancelled", label: t`Cancelled` },
-                    ]}
+                    options={Object.entries(statusLabels).map(([value, label]) => ({
+                      value: value as CalendarEntryStatus,
+                      label,
+                    }))}
                   />
                 </Field>
                 <Field orientation="horizontal">
