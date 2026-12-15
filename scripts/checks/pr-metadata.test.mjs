@@ -140,6 +140,17 @@ test("trusted size checks measure changed blobs even when allowances are unchang
   assert.deepEqual(sourceSizeProblems(rule, { "new.ts": 1 }, files, read), []);
 });
 
+test("shrinking or deleting an oversized file must retire unused lines", async () => {
+  const [rule] = await loadRules(undefined, "max-file-lines");
+  const files = parseChanges(
+    Buffer.from(":100644 100644 abc def M\0smaller.ts\0:100644 000000 abc 000 D\0gone.ts\0"),
+  );
+  const read = () => "line\n".repeat(1001);
+  const stale = { "smaller.ts": 2, "gone.ts": 1 };
+  assert.equal(sourceSizeProblems(rule, stale, files, read).length, 2);
+  assert.deepEqual(sourceSizeProblems(rule, { "smaller.ts": 1 }, files, read), []);
+});
+
 test("source links cannot pass by measuring the length of the target path", async () => {
   const [rule] = await loadRules(undefined, "max-file-lines");
   const files = parseChanges(Buffer.from(":000000 120000 000 abc A\0linked.ts\0"));

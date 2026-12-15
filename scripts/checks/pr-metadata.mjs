@@ -190,15 +190,20 @@ export function parseChanges(raw) {
 export function sourceSizeProblems(rule, baseline, files, readBlob) {
   const problems = [];
   for (const { status, path, validPath, blob, mode } of files) {
-    if (status === "D" || mode === "160000" || !rule.matches(path) || isSizeExempt(path)) continue;
-    if (mode === "120000") {
+    const allowed = validPath && Object.hasOwn(baseline, path) ? baseline[path] : 0;
+    const skipped =
+      status === "D" || mode === "160000" || !rule.matches(path) || isSizeExempt(path);
+    if (!skipped && mode === "120000") {
       problems.push(
         `Use a regular source file instead of a symbolic link at ${JSON.stringify(path)}.`,
       );
       continue;
     }
-    const allowed = validPath && Object.hasOwn(baseline, path) ? baseline[path] : 0;
-    const hits = rule.hits(readBlob(blob), path);
+    const hits = skipped ? [] : rule.hits(readBlob(blob), path);
+    if (hits.length < allowed)
+      problems.push(
+        `${JSON.stringify(path)}: run node scripts/checks/ratchets.mjs --tighten max-file-lines.`,
+      );
     if (hits.length > allowed)
       problems.push(`${JSON.stringify(path)}: ${hits[0].text}. Split the file.`);
   }

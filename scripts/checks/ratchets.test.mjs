@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { count as countDeadlineJoins } from "./ratchets/async/no-inline-deadline-signal.mjs";
-import { count as countFileLines } from "./ratchets/max-file-lines.mjs";
 import { count as countClientlessQueries } from "./ratchets/ui/mobile-queries-name-the-client.mjs";
 import {
   formatBaseline,
@@ -19,6 +18,7 @@ import {
 } from "./ratchets.mjs";
 
 const rules = await loadRules();
+const countFileLines = rules.find((rule) => rule.name === "max-file-lines").hits;
 const files = repoFiles();
 const found = scan(rules, files);
 
