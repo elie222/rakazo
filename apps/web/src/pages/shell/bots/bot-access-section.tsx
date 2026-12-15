@@ -35,7 +35,11 @@ export function BotAccessSection({
     save: (input: SetBotAccessInput | RpcInput<"bots/distribute">, rpc) =>
       "userId" in input ? rpc.bots.distribute(input) : rpc.bots.setAccess(input),
     failed: t`Could not update access`,
-    stale: () => [queries.bots.list.key(), queries.bots.get.key({ input: { botId } })],
+    stale: (input) => [
+      queries.bots.list.key(),
+      queries.bots.get.key({ input: { botId } }),
+      ...("userId" in input ? [queries.spaces.members.list.key()] : []),
+    ],
     onSaved: (updated) => {
       queryClient.setQueryData(accessOptions.queryKey, updated);
     },

@@ -184,10 +184,16 @@ export async function addableOrganizationMembers(
       role: { not: GUEST_ROLE },
       spaceMemberships: { none: { spaceId } },
     },
-    select: { userId: true, user: { select: { name: true, email: true, image: true } } },
+    select: {
+      userId: true,
+      _count: { select: { spaceMemberships: true } },
+      user: { select: { name: true, email: true, image: true } },
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  return others.map(({ userId, user }) => ({ userId, ...user }));
+  return others
+    .filter((row) => row._count.spaceMemberships < MAX_SPACES_PER_MEMBER)
+    .map(({ userId, user }) => ({ userId, ...user }));
 }
 
 /**
