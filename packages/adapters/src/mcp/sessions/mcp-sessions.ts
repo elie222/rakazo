@@ -156,7 +156,7 @@ export class McpSessions {
   >();
   /** Session keys whose npx package is being installed right now. */
   private readonly installing = new Set<string>();
-  private closed = false;
+  private readonly shutdown = new AbortController();
   private reaper?: ReturnType<typeof setInterval>;
   private resolvedPackagesRoot?: string;
   private readonly inFlight = new WeakMap<McpSession, number>();
@@ -251,7 +251,7 @@ export class McpSessions {
   }
 
   async close(probes: Iterable<Promise<unknown>> = []): Promise<void> {
-    this.closed = true;
+    this.shutdown.abort(new Error("MCP session cache has closed"));
     this.unsubscribe();
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
@@ -263,11 +263,11 @@ export class McpSessions {
   }
 
   get isClosed(): boolean {
-    return this.closed;
+    return this.shutdown.signal.aborted;
   }
 
   private assertOpen(): void {
-    if (this.closed) throw new Error("MCP session cache has closed");
+    this.shutdown.signal.throwIfAborted();
   }
 
   private packagesRoot(): string {
@@ -304,7 +304,7 @@ export class McpSessions {
 
   private startReaper(): void {
     const idleMs = this.options.idleMs ?? DEFAULT_MCP_STDIO_IDLE_MS;
-    if (this.closed || this.reaper || idleMs <= 0) return;
+    if (this.isClosed || this.reaper || idleMs <= 0) return;
     this.reaper = setInterval(
       () => void this.reapIdle(),
       Math.max(1_000, Math.min(idleMs / 2, 60_000)),
@@ -621,6 +621,7 @@ export class McpSessions {
             signal: context.signal,
           })
         : undefined;
+      this.assertOpen();
       let signature = plaintext === undefined ? undefined : signCredential(plaintext);
       material = plaintext === undefined ? {} : (JSON.parse(plaintext) as OAuthMaterial);
       const loaded = { material, ...(secret ? { secretId: secret.id } : {}) };
@@ -662,7 +663,7 @@ export class McpSessions {
               root: this.packagesRoot(),
               binName: npx.binName,
               timeoutMs: this.options.installTimeoutMs,
-              signal: context.signal,
+              signal: AbortSignal.any([context.signal, this.shutdown.signal]),
               env: installEnv,
               onSettled: async () => {
                 await marking;
@@ -674,6 +675,8 @@ export class McpSessions {
                   await this.clearInstallation(server);
               },
               onInstall: () => {
+                // The asynchronous package cache check can outlast this session manager.
+                this.assertOpen();
                 this.installing.add(installKey);
                 if (!recordInstallHealth) return;
                 const installing = { status: "installing", message: null } as const;
@@ -688,6 +691,7 @@ export class McpSessions {
             await marking;
             this.installing.delete(installKey);
           }
+          this.assertOpen();
         }
         let launchEnv = env;
         const files = material.files ?? {};

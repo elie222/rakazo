@@ -1711,6 +1711,9 @@ describe("MCP connector session cache", () => {
     });
 
     it("clears an interrupted save's installing marker before shutdown finishes", async () => {
+      const install = vi
+        .spyOn(installer, "ensureMcpPackage")
+        .mockRejectedValue(new Error("unexpected install"));
       const entered = deferred();
       const release = deferred();
       const writing = deferred();
@@ -1732,12 +1735,13 @@ describe("MCP connector session cache", () => {
             return "{}";
           },
         } as never,
-        { stdioEnabled: true, allowedCommands: ["node"] },
+        { stdioEnabled: true, allowedCommands: ["npx"] },
       );
       const server = {
         ...SERVER,
         transport: "stdio",
-        command: "node",
+        command: "npx",
+        args: ["-y", "@demo/mcp@1.0.0"],
         endpoint: null,
         secretId: "credential",
       };
@@ -1751,6 +1755,8 @@ describe("MCP connector session cache", () => {
       expect(closed).not.toHaveBeenCalled();
       finishWrite.resolve();
       await closing;
+      expect(install).not.toHaveBeenCalled();
+      install.mockRestore();
       expect(await pending).toEqual({ status: "unknown" });
       expect(updateMany).toHaveBeenCalledWith({
         where: { id: server.id, revision: server.revision, healthStatus: "installing" },
@@ -1760,13 +1766,14 @@ describe("MCP connector session cache", () => {
 
     it("leaves another worker's recovery intact when a detached install settles", async () => {
       const entered = deferred();
-      const release = deferred();
       let settle: (() => unknown) | undefined;
       vi.spyOn(installer, "ensureMcpPackage").mockImplementationOnce(async (_spec, options) => {
         options?.onInstall?.();
         settle = options?.onSettled;
         entered.resolve();
-        await release.promise;
+        await new Promise<void>((resolve) =>
+          options?.signal?.addEventListener("abort", () => resolve(), { once: true }),
+        );
         throw new Error("interrupted");
       });
       let status = "unknown";
@@ -1796,14 +1803,12 @@ describe("MCP connector session cache", () => {
         const pending = connector.probe(server as never, { spaceId: "w1", userId: "u1" });
         await entered.promise;
         const closing = connector.close();
-        release.resolve();
         await Promise.all([pending, closing]);
         expect(status).toBe("unknown");
         status = "ok";
         await settle?.();
         expect(status).toBe("ok");
       } finally {
-        release.resolve();
         vi.restoreAllMocks();
         await connector.close();
       }
