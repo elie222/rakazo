@@ -763,14 +763,17 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     }
     expect(sent.filter((message) => message.to === other)).toHaveLength(3);
 
-    // Someone else holding the link learns nothing and cannot join.
-    for (const path of ["preview", "accept"]) {
-      const refused = await call(stranger.actor, `organizations/invitations/${path}`, {
-        invitationId: latest,
-      });
-      expect(refused.status).toBe(403);
-      expect(JSON.stringify(refused.json)).not.toContain(invitee.email);
-    }
+    // A nonrecipient must be refused even while a membership change holds the lock.
+    await system.$transaction(async (tx) => {
+      await lockOrganizationMembers(tx, organizationId);
+      for (const path of ["preview", "accept"]) {
+        const refused = await call(stranger.actor, `organizations/invitations/${path}`, {
+          invitationId: latest,
+        });
+        expect(refused.status).toBe(403);
+        expect(JSON.stringify(refused.json)).not.toContain(invitee.email);
+      }
+    });
 
     const preview = await call(invitee.actor, "organizations/invitations/preview", {
       invitationId: latest,
