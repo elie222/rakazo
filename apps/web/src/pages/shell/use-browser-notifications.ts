@@ -208,7 +208,7 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
-          void refreshSpaceMembers();
+          if (!frame.chatOnly) void refreshSpaceMembers();
           void spaceChanged("browserRouting");
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();

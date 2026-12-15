@@ -42,11 +42,11 @@ async function follow(signal: AbortSignal) {
     const unfollowIdentity = followIdentity(abort);
     try {
       await subscribeRosterSignals(
-        () => {
+        (chatOnly) => {
           if (connection.signal.aborted) return;
           opened = true;
           void refreshOrganizationUnread();
-          void refreshRpcQueriesAfterInFlight("spaces/members/list");
+          if (!chatOnly) void refreshRpcQueriesAfterInFlight("spaces/members/list");
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
           for (const listener of rosterListeners) listener();

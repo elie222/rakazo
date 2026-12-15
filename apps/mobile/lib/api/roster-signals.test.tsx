@@ -10,7 +10,7 @@ import { useLiveStream, useRosterSignals, useSpaceChanges } from "./roster-signa
 const streams = vi.hoisted(
   () =>
     [] as Array<{
-      signal: () => void;
+      signal: (chatOnly?: boolean) => void;
       change: (kind: string) => void;
       organizations: () => void;
       end: () => void;
@@ -56,7 +56,7 @@ vi.mock("react-native", () => ({
 
 vi.mock("./api-live", () => ({
   subscribeRosterSignals: (
-    onSignal: () => void,
+    onSignal: (chatOnly?: boolean) => void,
     signal: AbortSignal,
     onSpaceChange: (kind: string) => void,
     onOrganizationsChange: () => void,
@@ -127,6 +127,8 @@ describe("useRosterSignals", () => {
     expect(watch.invalidateWatchChat).toHaveBeenCalledOnce();
     const key = ["scope", "spaces/members/list", {}];
     queryClient.setQueryData(key, {});
+    await act(async () => streams[0]!.signal(true));
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     await act(async () => streams[0]!.signal());
     expect(watch.invalidateWatchChat).toHaveBeenLastCalledWith("roster");
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
