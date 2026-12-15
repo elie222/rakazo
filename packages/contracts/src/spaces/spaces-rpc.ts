@@ -69,6 +69,16 @@ export const spacesRpc = {
     },
   },
   organizations: {
+    integrations: oc.output(
+      z.array(
+        z.object({
+          kind: z.enum(["app", "mcp"]),
+          name: z.string().nullable(),
+          connectedMembers: z.number().int().nonnegative(),
+          shared: z.number().int().nonnegative(),
+        }),
+      ),
+    ),
     vault: organizationVaultRpc,
     list: oc.output(OrganizationListSchema),
     create: oc

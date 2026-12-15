@@ -26,10 +26,11 @@ import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import type { Organization } from "../../lib/spaces/organizations";
 import { organizationsQuery, useOrganizations } from "../../lib/spaces/organizations";
+import { OrganizationIntegrations } from "./OrganizationIntegrations";
 import { OrganizationModelsSettings } from "./OrganizationModelsSettings";
 import { OrganizationVaultSettings } from "./OrganizationVaultSettings";
 
-export type OrganizationPage = "main" | "members" | "log" | "vault" | "models";
+export type OrganizationPage = "main" | "members" | "log" | "vault" | "models" | "integrations";
 
 /** The organization the app is showing: its name, its members and, for its owner, renaming. */
 export function OrganizationSettingsPanel({
@@ -154,6 +155,13 @@ function OrganizationSettings({
       />
     );
 
+  if (page === "integrations" && canManageOrganizationMembers(organization))
+    return (
+      <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
+        <OrganizationIntegrations onBack={() => onPageChange("main")} />
+      </SpaceRpcProvider>
+    );
+
   if (page === "vault" && canManageOrganizationMembers(organization))
     return (
       <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
@@ -217,6 +225,13 @@ function OrganizationSettings({
           <SettingsListRow
             label={<Trans>Models</Trans>}
             onClick={() => onPageChange("models")}
+            className="px-4 last:rounded-b-xl"
+          />
+        )}
+        {canManageOrganizationMembers(organization) && (
+          <SettingsListRow
+            label={<Trans>Integrations</Trans>}
+            onClick={() => onPageChange("integrations")}
             className="px-4 last:rounded-b-xl"
           />
         )}

@@ -432,6 +432,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/invites/accept", { token: "missing-token" }],
       ["spaces/invites/cancel", { spaceId: "missing-space" }],
       ["organizations/list"],
+      ["organizations/integrations"],
       ["organizations/vault/list"],
       ["organizations/vault/settings"],
       ["organizations/vault/revokeSession", { loginId: "missing-login" }],

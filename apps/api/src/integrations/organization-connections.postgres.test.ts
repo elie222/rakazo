@@ -63,7 +63,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
   };
   const publishSpaceChange = vi.fn(async () => {});
   const enqueueIn = vi.fn();
-  const client = (
+  const router = (
     role: (typeof people)[number],
     spaceId = main,
     messaging?: RouterDeps["messaging"],
@@ -78,7 +78,8 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
         env: { webOrigin: "https://rakazo.example.test" },
       } as unknown as RouterDeps),
       { context: { actor: identity(role, spaceId) } },
-    ).connections;
+    );
+  const client = (...args: Parameters<typeof router>) => router(...args).connections;
   const request = { connectorId: "fixture", provider: "mail", displayName: "Shared inbox" };
   let sharedId: string;
 
@@ -140,6 +141,76 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
       await db.pool.end();
     }),
   );
+
+  it("summarizes active services only for managers, without private labels or foreign accounts", async () => {
+    const app = {
+      connectorId: "fixture",
+      provider: "slack",
+      displayName: "private@example.test",
+      status: "connected",
+      providerRef: "private-reference",
+      metadata: { account: "private" },
+    };
+    const server = {
+      name: "Private server",
+      slug: "personal",
+      transport: "http",
+      endpoint: "https://example.test/private",
+    };
+    await runAsSystem("seed integration inventory", async () => {
+      await prisma.spaceMember.createMany({
+        skipDuplicates: true,
+        data: [main, second].map((spaceId) => ({
+          id: `${spaceId}-member`,
+          spaceId,
+          organizationId: team,
+          userId: user("member"),
+          createdAt: new Date(),
+        })),
+      });
+      await prisma.connection.createMany({
+        data: [
+          { ...app, spaceId: main, userId: user("member") },
+          { ...app, spaceId: second, userId: user("member") },
+          { ...app, spaceId: main, userId: user("guest") },
+          { ...app, spaceId: main, userId: user("member"), provider: "private@example.test" },
+          { ...app, organizationId: team },
+          { ...app, organizationId: team, displayName: "Revoked", status: "revoked" },
+          { ...app, organizationId: other, provider: "gmail" },
+        ],
+      });
+      await prisma.mcpServer.createMany({
+        data: [
+          { ...server, spaceId: second, userId: user("member") },
+          { ...server, organizationId: other },
+          { ...server, organizationId: team, enabled: false },
+        ],
+      });
+    });
+    try {
+      for (const role of ["member", "guest", "outsider"] as const)
+        await expect(router(role).organizations.integrations()).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
+      for (const role of ["owner", "admin"] as const)
+        expect(await router(role).organizations.integrations()).toEqual([
+          { name: "Slack", kind: "app", connectedMembers: 1, shared: 1 },
+          { name: null, kind: "app", connectedMembers: 1, shared: 0 },
+          { name: null, kind: "mcp", connectedMembers: 1, shared: 0 },
+        ]);
+    } finally {
+      await runAsSystem("remove integration inventory", async () => {
+        await prisma.connection.deleteMany({
+          where: {
+            OR: [{ organizationId: { in: [team, other] } }, { spaceId: { in: [main, second] } }],
+          },
+        });
+        await prisma.mcpServer.deleteMany({
+          where: { OR: [{ organizationId: { in: [team, other] } }, { spaceId: second }] },
+        });
+      });
+    }
+  });
 
   it("keeps a shared messaging app recognizable when the connector catalog is unavailable", async () => {
     const row = await runAsSystem("create shared messaging app fixture", () =>

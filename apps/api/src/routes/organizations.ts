@@ -13,6 +13,7 @@ import {
   leaveOrganizationSpaces,
   listMemberOrganizations,
   listOrganizationMembers,
+  organizationIntegrations,
   previewOrganizationInvitation,
   recordAuditEvent,
   recordAuditEventInTransaction,
@@ -58,6 +59,11 @@ export function organizationsRoutes(ctx: RouterContext) {
 
   return {
     organizations: {
+      integrations: authed.organizations.integrations.handler(({ context }) =>
+        runAsSystem("summarize integration counts for an organization administrator", () =>
+          organizationIntegrations(deps.prisma, context.actor),
+        ),
+      ),
       vault: organizationVaultRoutes(ctx),
       list: authed.organizations.list.handler(({ context }) =>
         runAsSystem("list the organizations a user belongs to", () =>
