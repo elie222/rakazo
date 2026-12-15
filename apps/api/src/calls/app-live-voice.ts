@@ -18,6 +18,7 @@ import { resolveThreadTarget } from "../threads/thread-target.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import { deploymentSupportsRealtime } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
+import { includedBotVoice } from "./bot-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
   loadDefaultVoiceCredential,
@@ -97,6 +98,17 @@ async function openInAppRealtime(
         "Deployment voice reservation is too small for a live call.",
       );
     }
+    const voiceId = deploymentPolicy
+      ? await includedBotVoice(
+          request.voiceId,
+          deploymentPolicy,
+          provider,
+          loaded.apiKey,
+          voiceContext(actor, request.signal),
+          "realtime",
+        )
+      : (request.voiceId ?? loaded.cred.voiceId);
+    request.signal?.throwIfAborted();
     const speechCostId = deploymentPolicy
       ? await admitSpeech(
           deps.prisma,
@@ -108,7 +120,7 @@ async function openInAppRealtime(
       : undefined;
     const session = await withVoiceConnection(providerId, loaded.linked, () =>
       provider.openRealtimeSession!(
-        { ...request, apiKey: loaded.apiKey, voiceId: request.voiceId ?? loaded.cred.voiceId },
+        { ...request, apiKey: loaded.apiKey, voiceId },
         voiceContext(actor, request.signal),
       ),
     );

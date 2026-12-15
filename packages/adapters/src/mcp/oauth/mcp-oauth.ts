@@ -3,8 +3,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { InvalidGrantError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { McpOAuthClientKind } from "@rakazo/contracts";
+import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { mcpOAuthStatePrefix } from "@rakazo/contracts";
+import { normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   personalOrOrganizationItemIn,
@@ -62,7 +63,7 @@ export {
 } from "./mcp-oauth-material.js";
 export { StoredMcpOAuthProvider } from "./mcp-oauth-provider.js";
 
-type McpOAuthCard = { botId: string; threadId: string; messageId: string };
+type McpOAuthCard = NonNullable<RpcInput<"mcp/oauth/begin">["card"]>;
 type OAuthSessionMaterial = OAuthMaterial & { approvalCard?: McpOAuthCard };
 
 type ServerRef = { id: string; endpoint: string | null; secretId: string | null };
@@ -180,21 +181,9 @@ export class McpOAuthBroker {
     return this.createProvider(server, context, material, { onPersisted, defaultClients });
   }
 
-  async begin(input: {
-    serverId: string;
-    spaceId: string;
-    userId: string;
-    redirectUri: string;
-    client?: McpOAuthClientKind;
-    botId?: string;
-    card?: McpOAuthCard;
-    /** The client can take the code from a loopback redirect, so a server that registers
-     * only loopback redirects (RFC 8252) is tried again on one when it refuses ours. */
-    capturesLoopback?: boolean;
-  }): Promise<
-    | { status: "authorization_required"; sessionId: string; authorizationUrl: string }
-    | { status: "already_connected" | "authorization_not_requested" }
-  > {
+  async begin(
+    input: ActorRef & RpcInput<"mcp/oauth/begin"> & { redirectUri: string; botId?: string },
+  ): Promise<RpcOutput<"mcp/oauth/begin">> {
     const server = await this.prisma.mcpServer.findFirst({
       where: {
         id: input.serverId,
@@ -203,6 +192,11 @@ export class McpOAuthBroker {
       },
     });
     if (!server) throw new McpOAuthRefusedError("MCP server endpoint is required for OAuth");
+    if (
+      input.expectedEndpoint &&
+      normalizeMcpEndpoint(server.endpoint) !== normalizeMcpEndpoint(input.expectedEndpoint)
+    )
+      throw new McpOAuthRefusedError("The server address changed. Reopen the connection card.");
     const context = { spaceId: input.spaceId, userId: input.userId };
     const loaded = await this.loadMaterial(server, context);
     // A stdio server has no MCP endpoint; OAuth runs against its authorization server.

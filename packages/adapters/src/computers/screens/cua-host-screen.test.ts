@@ -103,13 +103,17 @@ describe("Cua host screen", () => {
 
   it("reports driver and local truncation separately from the displayed text", async () => {
     const state = { ...windowState.structuredContent, truncated: false, tree_markdown: "Open" };
-    const { screen } = driver({
+    const { screen, calls } = driver({
       ...runningTextEdit,
       get_window_state: () => ({ structuredContent: state }),
     });
     const complete = async () =>
       (await screen.observe({ ...scope, live: true }, "TextEdit")).treeComplete;
     expect(await complete()).toBe(true);
+    expect(calls.at(-1)).toEqual([
+      "get_window_state",
+      expect.objectContaining({ include_screenshot: false }),
+    ]);
     state.truncated = true;
     expect(await complete()).toBe(false);
     state.truncated = false;

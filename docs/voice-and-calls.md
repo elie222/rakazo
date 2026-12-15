@@ -70,8 +70,9 @@ Text recognition can miss secrets. Avoid sensitive windows.
 
 Ask where a control is to hear directions. When a provider streams partial transcripts, Rakazo
 can highlight a uniquely named control as you speak. Partial transcripts never trigger clicks.
-You can ask it to click, scroll or fill a field. A direct “Click Green” request for a unique
-button can execute immediately when the provider ties the final transcript to the current request.
+You can ask it to click, scroll or fill a field. If you say “Click Download” and the model picks
+the only button named Download, Rakazo can skip confirmation when the provider ties the final
+transcript to the current request. A transcript alone never clicks a button.
 For providers without that link, spoken clicks require confirmation. Other clicks and field
 edits require **Allow once**. If the view is filtered or incomplete, or a target has no unique name,
 Rakazo can guide you but won’t click or edit it. Review the target and any replacement text first. If microphone

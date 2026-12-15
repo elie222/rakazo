@@ -370,6 +370,7 @@ export async function redeemMessagingLinkCode(
     inboundAt?: Date;
     spaceId?: string;
     installationId?: string;
+    userId?: string;
   },
   confirm?: (tx: Prisma.TransactionClient, redeemed: RedeemedMessagingLink) => Promise<void>,
 ): Promise<RedeemedMessagingLink | "refused" | null> {
@@ -378,6 +379,7 @@ export async function redeemMessagingLinkCode(
     !row ||
     row.expiresAt.getTime() < Date.now() ||
     (request.spaceId && row.spaceId !== request.spaceId) ||
+    (request.userId && row.userId !== request.userId) ||
     (await spacePaused(prisma, row.spaceId))
   )
     return null;

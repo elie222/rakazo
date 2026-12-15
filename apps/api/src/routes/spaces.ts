@@ -514,16 +514,17 @@ function spaceNavigationDto(
   );
 }
 
-function withAvatarFiles(navigation: SpaceNavigation, pausedSpaces: Set<string>): SpaceNavigation {
+function withAvatarFiles(navigation: SpaceNavigation): SpaceNavigation {
   function roster<
     T extends {
       id: string;
+      paused?: boolean;
       bots: { id: string; color: string }[];
       groups: SpaceNavigation["spaces"][number]["groups"];
     },
   >(space: T): T {
     // The roster remains readable in a paused Space, but its avatar file route is closed.
-    if (pausedSpaces.has(space.id)) return space;
+    if (space.paused) return space;
     return {
       ...space,
       bots: space.bots.map((bot) => ({
@@ -562,6 +563,7 @@ async function memberSpaceNavigation(
     },
     select: {
       spaceId: true,
+      organizationId: true,
       role: true,
       space: {
         select: {
@@ -652,6 +654,7 @@ async function memberSpaceNavigation(
     current: {
       id: actor.spaceId,
       name: currentMembership.space.name,
+      ...(currentMembership.space.pausedAt && { paused: true }),
       bots: currentBots,
       groups: currentGroups,
       externalConversations: externalConversations.filter(
@@ -671,6 +674,8 @@ async function memberSpaceNavigation(
         hasContent: spacesWithContent.has(membership.spaceId),
         shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),
+        inHomeOrganization: membership.organizationId === organizationId,
+        paused: Boolean(membership.space.pausedAt),
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,
         canDelete:
@@ -717,11 +722,7 @@ async function memberSpaceNavigation(
       };
     }),
   };
-  if (!avatarFiles) return navigation;
-  const pausedSpaces = new Set(
-    memberships.filter(({ space }) => space.pausedAt).map(({ spaceId }) => spaceId),
-  );
-  return withAvatarFiles(navigation, pausedSpaces);
+  return avatarFiles ? withAvatarFiles(navigation) : navigation;
 }
 
 function partitionBySpace<T extends { spaceId: string }>(rows: T[]): Map<string, T[]> {

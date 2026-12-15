@@ -118,7 +118,7 @@ const observe = z.strictObject({
 });
 const command = z.discriminatedUnion("kind", [
   observe,
-  z.strictObject({ kind: z.literal("click"), element }),
+  z.strictObject({ kind: z.literal("click"), element, label: z.string().max(160).optional() }),
   z.strictObject({ kind: z.literal("set"), element, value: z.string().max(4_000) }),
   z.strictObject({
     kind: z.literal("scroll"),
@@ -597,6 +597,8 @@ export function liveScreenSession(input: {
               )
             )
               return SCREEN_REPLIES.ambiguous;
+            if (action.kind === "click" && action.label !== undefined && action.label !== label)
+              return SCREEN_REPLIES.stale;
             const matchesRequest = (row: typeof control) => {
               const name = row.label?.toLowerCase();
               return (
@@ -619,7 +621,10 @@ export function liveScreenSession(input: {
             if (signal.aborted) return;
           }
         }
-        const result = await run(action, signal);
+        const result = await run(
+          action.kind === "click" ? { kind: "click", element: action.element } : action,
+          signal,
+        );
         return signal.aborted ? undefined : result;
       } finally {
         if (current === turn) busy = false;

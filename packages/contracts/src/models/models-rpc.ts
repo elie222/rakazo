@@ -278,10 +278,12 @@ export const modelsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     setVoice: oc
       .input(
-        settingsScopeInput.extend({
-          voiceId: z.string().min(1).max(120),
-          provider: z.string().optional(),
-        }),
+        settingsScopeInput
+          .extend({
+            voiceId: z.string().min(1).max(120),
+            provider: z.string().optional(),
+          })
+          .or(z.object({ scope: z.literal("account"), useIncluded: z.literal(true) })),
       )
       .output(VoiceStatusSchema),
     setSpeechModel: oc

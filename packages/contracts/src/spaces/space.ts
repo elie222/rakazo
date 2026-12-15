@@ -49,6 +49,7 @@ export const SpaceGroupSchema = GroupSchema.pick({
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
 
 export const SpaceSchema = z.object({
+  paused: z.boolean().optional(),
   id: Id,
   name: z.string(),
   isDefault: z.boolean(),
@@ -62,6 +63,8 @@ export const SpaceSchema = z.object({
   shared: z.boolean().optional(),
   /** True when someone from outside the Space's organization belongs to it. */
   hasGuests: z.boolean().optional(),
+  /** A guest Space can appear in this inbox but switch to another inbox when selected. */
+  inHomeOrganization: z.boolean().optional(),
   /** Every bot deleting the space removes, archived and other members' included. */
   botCount: z.number().int().nonnegative().optional(),
   bots: z.array(SpaceBotSchema),
@@ -112,6 +115,7 @@ export type SpaceInvitePreview = z.infer<typeof SpaceInvitePreviewSchema>;
 
 export const SpaceNavigationSchema = z.object({
   current: z.object({
+    paused: z.boolean().optional(),
     id: Id,
     name: z.string(),
     bots: z.array(ListedBotSchema),

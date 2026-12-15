@@ -79,6 +79,7 @@ export function openGoogleRealtimeSession(
   let interrupted = false;
   let awaitingCorrection = false;
   let agentTranscript = "";
+  let turn = 0;
 
   const screen = request.tools.some((tool) => tool.name === "screen");
   const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
@@ -90,7 +91,13 @@ export function openGoogleRealtimeSession(
     } else agentTranscript = "";
     // Input transcription has no turn ID and may arrive independently of model output.
     // Flushing for display cannot authorize a click on the current screen.
-    if (text) emit({ type: "transcript", speaker, text });
+    if (text)
+      emit({
+        type: "transcript",
+        speaker,
+        text,
+        ...(speaker === "agent" ? { itemId: String(turn) } : {}),
+      });
   };
 
   return openRealtimeSocket<RealtimeVoiceSession>(
@@ -180,9 +187,10 @@ export function openGoogleRealtimeSession(
         if (!content) return;
 
         if (content.interrupted) {
-          flushTranscript("agent");
           interrupted = true;
           emit({ type: "speech_started" });
+          flushTranscript("agent");
+          turn++;
         }
         if (content.inputTranscription?.text) {
           if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
@@ -202,6 +210,7 @@ export function openGoogleRealtimeSession(
             flushTranscript("party");
             emit({
               type: "audio",
+              itemId: String(turn),
               payload: encodeOutboundFromGemini(part.inlineData.data, format),
             });
           }
@@ -209,6 +218,7 @@ export function openGoogleRealtimeSession(
         if (content.turnComplete || content.generationComplete) {
           flushTranscript("party");
           flushTranscript("agent");
+          if (content.turnComplete) turn++;
         }
       },
       onClose: (closedOnPurpose, error) => {
@@ -219,8 +229,8 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
-      appendAudio: (payload) => {
-        handle.send(
+      appendAudio: (payload, boundedReplay) => {
+        return handle.send(
           {
             realtimeInput: {
               mediaChunks: [
@@ -231,9 +241,10 @@ export function openGoogleRealtimeSession(
               ],
             },
           },
-          { dropIfBackedUp: true },
+          { dropIfBackedUp: !boundedReplay },
         );
       },
+      finishInput: () => handle.finishInput({ realtimeInput: { audioStreamEnd: true } }),
       appendImage: (data) =>
         handle.send(
           { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
