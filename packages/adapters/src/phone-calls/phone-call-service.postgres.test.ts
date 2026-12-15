@@ -183,19 +183,41 @@ postgres("phone calls (PostgreSQL)", () => {
   });
 
   it("retries a user hangup without reporting completion before confirmation", async () => {
-    const { calls, telephony } = service();
+    const { calls, telephony, jobs } = service();
     const run = await seed();
     const callId = await placed(calls, run);
     const { externalId } = await row(callId);
     await calls.observe({ externalId: externalId!, status: "answered" });
     vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("unavailable"));
     await expect(calls.end(run, callId)).rejects.toThrow("unavailable");
+    const retry = jobs.enqueue.mock.calls.at(-1)?.[0];
+    expect(retry?.replaceKey).toBeTruthy();
+    expect(retry?.replaceKey).not.toBe(phoneCallRecoverJobKey(callId));
+    expect(jobs.enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ replaceKey: retry?.replaceKey, name: "phone_call.recover" }),
+    );
     expect(await calls.readForBot(run, callId)).toMatchObject({
       status: "connected",
       endReason: undefined,
     });
     await calls.recover(callId);
     expect(await row(callId)).toMatchObject({ status: "ended", endReason: "ended_by_user" });
+    expect(telephony.calls.get(externalId!)?.status).toBe("completed");
+  });
+
+  it("does not redirect when a hangup starts during the provider status check", async () => {
+    const { calls, telephony } = service();
+    const callId = await placed(calls, await seed());
+    const { externalId, streamTokenHash } = await row(callId);
+    vi.spyOn(telephony, "getCall").mockImplementationOnce(async (id) => {
+      await calls.requestHangup(callId, {});
+      return { externalId: id, status: "answered" };
+    });
+    await calls.recover(callId);
+    expect((await row(callId)).streamTokenHash).toBe(streamTokenHash);
+    expect(telephony.calls.get(externalId!)?.redirects).toHaveLength(0);
+    await calls.recover(callId);
     expect(telephony.calls.get(externalId!)?.status).toBe("completed");
   });
 

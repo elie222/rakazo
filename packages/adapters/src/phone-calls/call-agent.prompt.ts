@@ -64,6 +64,7 @@ export const CALL_AGENT_TOOL_REPLIES = {
   personAnswered: "You can be heard again. Greet them now.",
   asked:
     "Asked. Their answer will arrive as a message from them. Meanwhile tell the other side you are checking.",
+  hangupFailed: "Could not save the hangup request. Try end_call again.",
   hangingUp: "Hanging up.",
   unknown: (name: string) => `Unknown tool ${name}.`,
 };

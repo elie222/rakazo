@@ -240,6 +240,20 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(socket.closedWith).toBe(1000);
   });
 
+  it("keeps the agent live when the hangup request cannot be saved", async () => {
+    const { bridge, calls, telephony, externalId, started } = await connect();
+    const session = await started();
+    vi.spyOn(calls, "requestHangup").mockRejectedValueOnce(new Error("unavailable"));
+    session.emit({ type: "tool_call", callId: "first", name: "end_call", arguments: "{}" });
+    await vi.waitFor(() =>
+      expect(session.toolResults).toMatchObject([{ callId: "first", respond: true }]),
+    );
+    expect(telephony.calls.get(externalId)?.status).toBe("answered");
+    session.emit({ type: "tool_call", callId: "retry", name: "end_call", arguments: "{}" });
+    await bridge.drain();
+    expect(telephony.calls.get(externalId)?.status).toBe("completed");
+  });
+
   it("retries an unconfirmed agent hangup instead of reconnecting the call", async () => {
     const { bridge, calls, telephony, callId, externalId, started } = await connect();
     const session = await started();
