@@ -373,7 +373,10 @@ export function createBackgroundJobHandlers(deps: {
       );
       await deps.teamChat?.ambientJob(conversationId);
     },
-    "routine.wakeup": spaceWork(routine, async (payload, _execution, { spaceId }) => {
+    "routine.wakeup": asOwner(routine, async (payload, _execution, { spaceId }) => {
+      // nextRunAt stays due. Reconciliation republishes it on resume, without a pause
+      // delay that could be mistaken for backoff from an earlier failed attempt.
+      if (await spacePaused(deps.prisma, spaceId)) return;
       try {
         await deps.executor.wakeRoutine(payload.routineId, payload.scheduledFor);
       } finally {
