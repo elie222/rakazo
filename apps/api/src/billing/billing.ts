@@ -276,19 +276,15 @@ export function createBillingService(deps: {
           );
       }
     }
-    const previous = await prisma.billingAccount.findUnique({ where: { customerId } });
-    // Assigned in the callback, which control-flow narrowing does not follow.
-    let snapshot = null as BillingSubscriptionSnapshot | null;
-    const written = await syncBillingSnapshot(prisma, customerId, async () => {
-      snapshot = await provider.getCustomerSubscription(customerId);
-      return snapshot;
-    });
-    if (!written || !previous) {
+    const result = await syncBillingSnapshot(prisma, customerId, () =>
+      provider.getCustomerSubscription(customerId),
+    );
+    if (!result) {
       getLogger().warn("billing sync for unknown customer", { "billing.customer_id": customerId });
       return;
     }
-    const live = snapshot;
-    if (previous.seats !== (live?.seats ?? null))
+    const { previous, snapshot: live, applied } = result;
+    if (applied && previous.seats !== (live?.seats ?? null))
       await publishOrganizationChange(prisma, deps.realtime, previous.organizationId);
     // Measurement never decides whether a paid plan activates.
     if (live)

@@ -214,6 +214,29 @@ describePostgres("billing service (PostgreSQL)", () => {
     }
   });
 
+  it("notifies members when a refresh corrects an intervening seat write", async () => {
+    const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+    const changed = deferred<void>();
+    const unsubscribe = await realtime.subscribe(`organization-changes:${ownerId}`, () =>
+      changed.resolve(),
+    );
+    const lookup = emulator.getCustomerSubscription.bind(emulator);
+    const read = vi
+      .spyOn(emulator, "getCustomerSubscription")
+      .mockImplementationOnce(async (id) => {
+        await prisma.billingAccount.update({ where: { organizationId }, data: { seats: 1 } });
+        return lookup(id);
+      });
+    try {
+      await billing.sync(customerId);
+      await changed.promise;
+      expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
+    } finally {
+      read.mockRestore();
+      await unsubscribe();
+    }
+  });
+
   it("queues account deletion recounts in team order regardless of join order", async () => {
     const userId = `leaving-${suffix}`;
     const teams = ["b", "a"].map((prefix) => `${prefix}-${suffix}`);

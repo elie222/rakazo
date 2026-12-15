@@ -29,7 +29,6 @@ export {
   ABANDONED_LAST_ATTEMPT_MS,
   createDeadJobPruner,
   DEAD_JOB_RETENTION_DAYS,
-  recoverSeatUpdates,
 } from "./job-give-up.js";
 
 type RunLookup = Pick<PrismaClient, "run">;

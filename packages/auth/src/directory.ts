@@ -1,7 +1,11 @@
 import type { SCIMOptions } from "@better-auth/scim";
 import { displayName, isMessagingEmail } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { AccountBeingDeletedError, bootstrapSessionSpace } from "@rakazo/db";
+import {
+  AccountBeingDeletedError,
+  AccountDeactivatedError,
+  bootstrapSessionSpace,
+} from "@rakazo/db";
 import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -190,6 +194,8 @@ export function directoryAdmission(prisma: PrismaClient, enabled: boolean | unde
     } catch (error) {
       if (error instanceof AccountBeingDeletedError)
         throw new APIError("CONFLICT", { code: error.code, message: error.message });
+      if (error instanceof AccountDeactivatedError)
+        throw new APIError("FORBIDDEN", { code: error.code, message: error.message });
       throw error;
     }
   }

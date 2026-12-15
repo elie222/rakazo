@@ -129,7 +129,7 @@ export function createDeadJobPruner(
 // replace the keyed job so a late completion of the old attempt cannot delete the retry.
 // Give exhausted deliveries one more budget after backoff. A fresh membership change
 // replaces the payload, while a crashed delivery keeps the current recovery marker.
-export async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
+async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
   await pool.query(
     `
     SELECT graphile_worker.add_job($1::text,
