@@ -152,6 +152,8 @@ export class LiveVoiceRuns {
     const { prisma } = this.deps;
     const rows = await prisma.run.findMany({
       where: { id: { in: [...this.runs.keys()] } },
+      // The news about a subagent comes after that of the run that started it.
+      orderBy: { createdAt: "asc" },
       select: RUN_SELECT,
     });
     // Read after the runs, so a run seen as ended has already passed on what it did not read
