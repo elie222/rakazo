@@ -249,9 +249,13 @@ export async function acceptInboxSpace(
   rosterId: string,
   accountSpaceId: string,
 ) {
-  if (rosterId !== accountSpaceId || !(await selectionIsDurable(selection))) return false;
+  if (!(await selectionIsDurable(selection))) return false;
   if (selection !== currentSpaceSelectionGeneration()) return false;
-  if (selectedSpaceId()) return rosterId === selectedSpaceId();
+  // Two default-space reads can straddle a membership change. Surface a retryable load failure.
+  const current = selectedSpaceId();
+  if (rosterId !== accountSpaceId || (current && rosterId !== current))
+    throw new Error(t`Could not load bots`);
+  if (current) return true;
   if (!(await selectInitialSpace(accountSpaceId))) {
     throw new Error(t`Could not save the default space`);
   }

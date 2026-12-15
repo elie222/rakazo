@@ -1,7 +1,11 @@
 import { isServerUnreachable } from "@rakazo/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { selectedSpaceId, subscribeSessionRejected } from "../api/api";
-import { loadApiBase, subscribeConfirmedSpaceSwitch } from "../api/api-server";
+import {
+  loadApiBase,
+  loadOrganizationSpaces,
+  subscribeConfirmedSpaceSwitch,
+} from "../api/api-server";
 import {
   deferredFetch,
   jsonResponse,
@@ -81,11 +85,13 @@ describe("widget destinations", () => {
     expect(setHomeBots).toHaveBeenLastCalledWith(null);
   });
 
-  it("switches through the organization path and publishes the fresh destination roster", async () => {
+  it("remembers a paused space on a cold widget switch and publishes the destination roster", async () => {
     const store = await start("work");
     const epoch = organizationSwitchEpoch();
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      if (String(url).endsWith("/organizations/list"))
+      if (String(url).endsWith("/organizations/list")) {
+        if (new Headers(init.headers).get("x-rakazo-space-id") !== "team")
+          return rpcErrorResponse(403, "SPACE_PAUSED", "Space paused");
         return jsonResponse({
           json: {
             organizations: [
@@ -94,6 +100,7 @@ describe("widget destinations", () => {
             ],
           },
         });
+      }
       expect(new Headers(init.headers).get("x-rakazo-space-id")).toBe("team");
       // An inbox refresh in the old space completes during the tap.
       publishHomeBots(null);
@@ -101,6 +108,7 @@ describe("widget destinations", () => {
     });
     expect(await selectWidgetSpace("team", "planner", new AbortController().signal)).toBe(true);
     expect(store.get("rakazo.space_id")).toBe("team");
+    expect(await loadOrganizationSpaces()).toMatchObject({ old: "work" });
     expect(organizationSwitchEpoch()).toBe(epoch + 1);
     expect(setHomeBots).toHaveBeenLastCalledWith(expect.stringContaining("Planner"));
   });

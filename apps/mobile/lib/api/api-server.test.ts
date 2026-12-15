@@ -1412,6 +1412,10 @@ describe("mobile API server and Space selection", () => {
     await expect(acceptInboxSpace(selection, "team", "work")).resolves.toBe(false);
     await expect(acceptInboxSpace(selection, "work", "work")).resolves.toBe(false);
     expect(selectedSpaceId()).toBeNull();
+    await expect(
+      acceptInboxSpace(currentSpaceSelectionGeneration(), "team", "work"),
+    ).rejects.toThrow();
+    expect(selectedSpaceId()).toBeNull();
     await expect(acceptInboxSpace(currentSpaceSelectionGeneration(), "team", "team")).resolves.toBe(
       true,
     );
