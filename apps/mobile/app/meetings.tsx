@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
 import { canLeaveMeeting } from "@rakazo/contracts";
-import { showCalendarStatusRetry } from "@rakazo/core";
+import { meetingDestination, showCalendarStatusRetry } from "@rakazo/core";
 import { meetingPlatformLabel, meetingStatusLabel, meetingTime } from "@rakazo/i18n/meeting";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -52,7 +52,7 @@ export default function MeetingsScreen() {
             spaceId: match.spaceId,
             threadId: match.threadId,
             name: match.name,
-            conversationMode: match.conversationMode ?? "shared",
+            conversationMode: match.conversationMode,
           });
         }
       }),
@@ -103,7 +103,7 @@ export default function MeetingsScreen() {
       >
         <InPersonMeeting
           key={bot?.id}
-          bot={!library && bot ? { ...bot, threadId: threadId || bot.threadId } : undefined}
+          bot={!library && bot ? meetingDestination(bot, threadId) : undefined}
           onClose={() => setInPerson(false)}
         />
       </ScrollView>

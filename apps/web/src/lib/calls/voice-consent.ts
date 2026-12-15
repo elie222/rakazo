@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import type { AiRecipient, SettingsScope } from "@rakazo/contracts";
 import { ensureAiDataConsent } from "@rakazo/core";
 import { createSpaceRpc } from "../query/rpc";
@@ -76,11 +75,7 @@ export async function ensureVoiceConsent(
         { uses: ["voice"], ...(scope ? { settingsScope: scope } : {}) },
         { signal },
       ),
-    prompt: async (recipient, privacyUrl) => {
-      if (!(await promptDataConsent(recipient, privacyUrl, signal)))
-        throw new Error(t`Voice data sharing was not allowed.`);
-      return true;
-    },
+    prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
     allow: (input) => {
       signal?.throwIfAborted();
       return client.aiConsent.allow({ ...input, ...(scope ? { settingsScope: scope } : {}) });

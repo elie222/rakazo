@@ -1,12 +1,30 @@
+import type { Bot } from "@rakazo/contracts";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
+import { AiConsentBlocked } from "../account/ai-consent.js";
 import { wavHeader } from "../calls/pcm-wav.js";
 import { VOICE_RESPONSE_TIMEOUT_MS } from "../calls/voice-response.js";
 import { requestDeadline, withAbort } from "../primitives/async.js";
+import { ClientError } from "../primitives/client-error.js";
 import { newClientId } from "../primitives/client-id.js";
 
 const format = { sampleRate: VOICE_LIVE_SAMPLE_RATE, channels: 1 };
 const second = format.sampleRate * 2;
 const batch = 10;
+
+export function meetingDestination(
+  bot: Pick<Bot, "id" | "spaceId" | "threadId" | "name"> & {
+    conversationMode?: Bot["conversationMode"];
+  },
+  shownThreadId?: string,
+) {
+  const threadId = shownThreadId || bot.threadId;
+  return {
+    ...bot,
+    threadId,
+    conversationMode: threadId === bot.threadId ? bot.conversationMode : undefined,
+  };
+}
 
 export type Recording = {
   botId: string;
@@ -22,7 +40,7 @@ export type RecordingStore = {
   list(): Promise<Recording[]>;
   create(record: Recording): Promise<void>;
   sizes(id: string): Promise<number[]>;
-  append(id: string, index: number, pcm: Uint8Array): Promise<void>;
+  append(id: string, index: number, pcm: Uint8Array, signal: AbortSignal): Promise<void>;
   read(id: string, index: number): Promise<Uint8Array>;
   text(id: string, index: number): Promise<string | undefined>;
   saveText(id: string, index: number, text: string): Promise<void>;
@@ -34,6 +52,7 @@ type RecordingState = {
   text: string;
   transcribing: boolean;
   paused: boolean;
+  consentRequired: boolean;
   complete: boolean;
   storageFailed: boolean;
 };
@@ -60,6 +79,7 @@ export const emptyRecording: RecordingState = {
   text: "",
   transcribing: false,
   paused: false,
+  consentRequired: false,
   complete: false,
   storageFailed: false,
 };
@@ -71,6 +91,8 @@ export class LocalRecording {
   private used = 0;
   private quietBlocks = 0;
   private writes = Promise.resolve();
+  private pendingBlocks = 0;
+  private writeFailed = false;
   private stopNative?: () => Promise<void>;
   private sizes: number[] = [];
   private cursor = 0;
@@ -133,6 +155,7 @@ export class LocalRecording {
       this.used += count;
       offset += count;
       if (this.used === second) this.flush();
+      if (this.state.storageFailed) return;
     }
   }
 
@@ -140,13 +163,26 @@ export class LocalRecording {
     if (!this.used) return;
     const block = this.buffer.slice(0, this.used);
     this.used = 0;
-    this.writes = this.writes
-      .then(async () => {
-        if (this.state.storageFailed) return;
-        await this.store.append(this.record.id, this.sizes.length, block);
+    // Stop capture before slow storage can leave a meeting queued in memory.
+    if (this.pendingBlocks >= 5) return this.update({ storageFailed: true });
+    this.pendingBlocks++;
+    this.writes = this.writes.then(async () => {
+      if (this.writeFailed) return;
+      const deadline = requestDeadline(10_000, "Audio write timed out");
+      try {
+        await withAbort(
+          this.store.append(this.record.id, this.sizes.length, block, deadline.signal),
+          deadline.signal,
+        );
         this.committed(block);
-      })
-      .catch(() => this.update({ storageFailed: true }));
+      } catch {
+        this.writeFailed = true;
+        this.update({ storageFailed: true });
+      } finally {
+        deadline.dispose();
+        this.pendingBlocks--;
+      }
+    });
   }
 
   private committed(block: Uint8Array) {
@@ -187,7 +223,7 @@ export class LocalRecording {
   }
 
   retry() {
-    this.update({ paused: false });
+    this.update({ paused: false, consentRequired: false });
     return this.drain(true);
   }
 
@@ -231,8 +267,13 @@ export class LocalRecording {
         this.cursor = end;
         this.update({ text: [this.state.text, result].filter(Boolean).join(" ") });
       }
-    } catch {
-      this.update({ paused: true });
+    } catch (error) {
+      this.update({
+        paused: true,
+        consentRequired:
+          (error instanceof ClientError && error.code === "AI_CONSENT_REQUIRED") ||
+          (error instanceof AiConsentBlocked && error.message === AI_CONSENT_REQUIRED),
+      });
     } finally {
       this.update({
         transcribing: false,

@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meeting";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
 import { ClientError } from "@rakazo/core";
@@ -23,12 +24,24 @@ function database() {
 async function openStore(scope: string): Promise<RecordingStore> {
   const db = await database();
   db.onversionchange = () => db.close();
-  function run<T>(mode: IDBTransactionMode, operation: (store: IDBObjectStore) => IDBRequest<T>) {
+  function run<T>(
+    mode: IDBTransactionMode,
+    operation: (store: IDBObjectStore) => IDBRequest<T>,
+    signal?: AbortSignal,
+  ) {
     return new Promise<T>((resolve, reject) => {
       const tx = db.transaction("recordings", mode, { durability: "strict" });
       const request = operation(tx.objectStore("recordings"));
-      tx.oncomplete = () => resolve(request.result);
-      tx.onabort = () => reject(tx.error);
+      const abort = () => tx.abort();
+      signal?.addEventListener("abort", abort, { once: true });
+      tx.oncomplete = () => {
+        signal?.removeEventListener("abort", abort);
+        resolve(request.result);
+      };
+      tx.onabort = () => {
+        signal?.removeEventListener("abort", abort);
+        reject(tx.error);
+      };
     });
   }
   const range = (...path: string[]) => IDBKeyRange.bound([scope, ...path], [scope, ...path, []]);
@@ -53,11 +66,15 @@ async function openStore(scope: string): Promise<RecordingStore> {
         void bestEffort("retain local meeting audio", navigator.storage.persist());
       await run("readwrite", (s) => s.add(record, [scope, "index", record.id]));
     },
-    async append(id, index, pcm) {
-      await run("readwrite", (s) => {
-        s.add(pcm, [scope, id, "pcm", index]);
-        return s.add(pcm.length, [scope, id, "sizes", index]);
-      });
+    async append(id, index, pcm, signal) {
+      await run(
+        "readwrite",
+        (s) => {
+          s.add(pcm, [scope, id, "pcm", index]);
+          return s.add(pcm.length, [scope, id, "sizes", index]);
+        },
+        signal,
+      );
     },
     sizes: (id) => run("readonly", (s) => s.getAll(range(id, "sizes"))),
     read: (id, index) => run("readonly", (s) => s.get([scope, id, "pcm", index])),
@@ -126,7 +143,10 @@ export function browserMeetingDevice(
       });
       const body = await readTranscriptionBody(response, signal);
       if (!response.ok || typeof body.text !== "string") {
-        if (body.code === "AI_CONSENT_REQUIRED") invalidateVoiceConsent();
+        if (body.code === "AI_CONSENT_REQUIRED") {
+          invalidateVoiceConsent();
+          throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, body.code);
+        }
         throw new Error(t`Could not transcribe that recording.`);
       }
       return body.text;

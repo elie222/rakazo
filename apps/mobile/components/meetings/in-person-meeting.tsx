@@ -2,7 +2,12 @@ import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/in-person-meeting";
 import { useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
 
-import { meetingTime, recordingConsent, recordingStatus } from "@rakazo/i18n/meeting";
+import {
+  meetingTime,
+  recordingConsent,
+  recordingStatus,
+  transcriptionPaused,
+} from "@rakazo/i18n/meeting";
 import { useIsFocused, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Text } from "react-native";
@@ -31,20 +36,23 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
   const foreground = useAppForeground();
   const m = useInPersonMeeting(bot, device, send.run, foreground);
   const [signIn, setSignIn] = useState<() => void>();
-  const allowRemoval = usePreventRemove(m.active && !signIn, ({ data, repeat }) => {
-    const payload = data.action.payload;
-    if (payload && "name" in payload && payload.name === "sign-in") {
-      m.interrupt();
-      setSignIn(() => repeat);
-      allowRemoval();
-      return;
-    }
-    if (m.phase === "recording")
-      Alert.alert(t`Stop recording?`, undefined, [
-        { text: t`Keep recording`, style: "cancel" },
-        { text: t`Stop and save`, onPress: () => m.stop() },
-      ]);
-  });
+  const allowRemoval = usePreventRemove(
+    (m.active || m.exporting) && !signIn,
+    ({ data, repeat }) => {
+      const payload = data.action.payload;
+      if (payload && "name" in payload && payload.name === "sign-in") {
+        m.interrupt();
+        setSignIn(() => repeat);
+        allowRemoval();
+        return;
+      }
+      if (m.phase === "recording")
+        Alert.alert(t`Stop recording?`, undefined, [
+          { text: t`Keep recording`, style: "cancel" },
+          { text: t`Stop and save`, onPress: () => m.stop() },
+        ]);
+    },
+  );
   useEffect(() => {
     signIn?.();
   }, [signIn]);
@@ -100,7 +108,9 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
       ) : null}
       {m.needsRetry ? (
         <>
-          <Text style={{ color: tokens.mutedForeground }}>{t`Transcription paused`}</Text>
+          <Text style={{ color: tokens.mutedForeground }}>
+            {transcriptionPaused(m.consentRequired)}
+          </Text>
           <NativeActionButton
             prominence="secondary"
             label={t`Retry transcription`}
@@ -115,21 +125,13 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
           {errorText(send.error, t`Could not send transcript`)}
         </Text>
       ) : null}
+      {m.text ? (
+        <Text selectable style={{ color: tokens.foreground }}>
+          {m.active ? m.text.slice(-500) : m.text}
+        </Text>
+      ) : null}
       {m.capturing ? (
-        <>
-          {!m.paused ? (
-            <NativeActionButton
-              label={t`Stop and send`}
-              disabled={!m.savedMs}
-              onPress={() => m.stop(true)}
-            />
-          ) : null}
-          <NativeActionButton
-            prominence="secondary"
-            label={t`Stop and save`}
-            onPress={() => m.stop()}
-          />
-        </>
+        <NativeActionButton label={t`Stop and save`} onPress={() => m.stop()} />
       ) : null}
       {m.phase === "stopped" ? (
         <>
@@ -176,11 +178,6 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
             />
           </SettingsGroup>
         </>
-      ) : null}
-      {m.text ? (
-        <Text selectable style={{ color: tokens.foreground }}>
-          {m.active ? m.text.slice(-500) : m.text}
-        </Text>
       ) : null}
     </>
   );

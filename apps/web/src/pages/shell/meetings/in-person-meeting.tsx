@@ -1,7 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/in-person-meeting";
 import { useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
-import { meetingTime, recordingConsent, recordingStatus } from "@rakazo/i18n/meeting";
+import {
+  meetingTime,
+  recordingConsent,
+  recordingStatus,
+  transcriptionPaused,
+} from "@rakazo/i18n/meeting";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
@@ -38,7 +43,9 @@ export function InPersonMeeting({
     if (transcript.current && m.active)
       transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [m.text, m.active]);
-  useEventListener(m.active ? window : null, "beforeunload", (event) => event.preventDefault());
+  useEventListener(m.active || m.exporting ? window : null, "beforeunload", (event) =>
+    event.preventDefault(),
+  );
   useEventListener(m.active ? window : null, "pagehide", m.interrupt);
   const busy = send.pending || m.exporting;
   const status = recordingStatus(m);
@@ -91,9 +98,7 @@ export function InPersonMeeting({
       ) : null}
       {m.needsRetry ? (
         <div className="flex items-center justify-between gap-2">
-          <span>
-            <Trans>Transcription paused</Trans>
-          </span>
+          <span>{transcriptionPaused(m.consentRequired)}</span>
           <Button variant="outline" onClick={() => void m.retry()}>
             <Trans>Retry transcription</Trans>
           </Button>
@@ -116,11 +121,6 @@ export function InPersonMeeting({
           <Button variant="outline" onClick={() => m.stop()}>
             <Trans>Stop and save</Trans>
           </Button>
-          {!m.paused ? (
-            <Button disabled={!m.savedMs} onClick={() => m.stop(true)}>
-              <Trans>Stop and send</Trans>
-            </Button>
-          ) : null}
         </div>
       ) : null}
       {m.phase === "stopped" ? (

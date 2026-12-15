@@ -101,6 +101,7 @@ export * from "./locale/ui-locale.js";
 export * from "./meetings/calendar-availability.js";
 export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
+export * from "./meetings/meeting-transcript.prompt.js";
 export * from "./messages/attachments.js";
 export * from "./messages/events.js";
 export * from "./messages/markdown-plain.js";

@@ -7,7 +7,7 @@ Send a Rakazo bot to Zoom, Google Meet, or a Microsoft Teams work meeting. After
 1. Open a direct chat with the bot. Select **Meetings → Record meeting** on web or desktop, or **… → Record meeting** on mobile.
 2. Check who can see the chat and get everyone’s permission. Select **Start recording** and wait for the saved duration to advance. On iOS and Android you can then lock the phone or switch apps. Android shows an ongoing recording notification. On web and desktop, keep the recording screen open. Web recording requires HTTPS or localhost, microphone access, IndexedDB and Web Locks.
 3. Watch the saved duration. It advances when audio is written to this device. Your configured voice provider receives audio in roughly ten-second sections for transcription. Text appears as each section finishes.
-4. Select **Stop and send** to send the completed transcript to the bot, or **Stop and save** to keep it for later. Neither action deletes the local audio.
+4. Select **Stop and save**. Review the completed transcript, then choose **Send transcript** to share it with the bot. You can also keep it for later. Sending keeps the local audio.
 
 On mobile, the microphone saves audio independently of live captions. Captions can catch up when you return. Keep the recorder open inside Rakazo. Leaving that screen, starting a call, or force-quitting can interrupt recording.
 

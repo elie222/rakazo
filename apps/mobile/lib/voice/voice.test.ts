@@ -162,6 +162,28 @@ describe("mobile speech", () => {
     },
   );
 
+  it("lets another caller proceed while a canceled voice prompt is still open", async () => {
+    vi.mocked(rpc).mockResolvedValue({
+      scope: "account-space",
+      version: "2026-09-14",
+      recipients: [{ key: "speech", name: "Speech", use: "voice", detail: "", allowed: false }],
+    } as never);
+    const abandoned = deferred<boolean>();
+    vi.mocked(promptAiConsent).mockReturnValueOnce(abandoned.promise).mockResolvedValueOnce(true);
+    const first = new AbortController();
+    const context = await captureApiRequestContext();
+    const stopped = ensureVoiceConsent(context, undefined, first.signal);
+    await flush();
+    const other = ensureVoiceConsent(context);
+    await flush();
+    first.abort();
+    await expect(stopped).rejects.toBeDefined();
+    await other;
+    abandoned.resolve(true);
+    await flush();
+    expect(allowPromptedAiConsent).toHaveBeenCalledOnce();
+  });
+
   it("saves an allowed voice prompt the way that tells the permissions screen", async () => {
     const recipient = { key: "speech", name: "Speech", use: "voice", detail: "", allowed: false };
     vi.mocked(rpc).mockResolvedValue({

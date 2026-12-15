@@ -9,12 +9,13 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY, sendHasContent } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY, messageTextFits, sendHasContent } from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
   callClientNonce,
   expandSkillReferencesInPrompt,
+  meetingTranscriptMessage,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveAskChoice,
 } from "@rakazo/core";
@@ -315,9 +316,15 @@ export function threadsRoutes(ctx: RouterContext) {
           yield event;
         }
       }),
-      send: authed.threads.send.handler(({ context, input }) =>
-        send(context.actor, input, undefined, context.nativeSessionId),
-      ),
+      send: authed.threads.send.handler(({ context, input }) => {
+        const { meetingTranscript, ...message } = input;
+        if (meetingTranscript) {
+          message.text = meetingTranscriptMessage(meetingTranscript);
+          if (!messageTextFits(message.text))
+            throw new ClientError("BAD_REQUEST", "The transcript is too long for one message.");
+        }
+        return send(context.actor, message, undefined, context.nativeSessionId);
+      }),
       nativeCalendarPending: authed.threads.nativeCalendarPending.handler(({ context, input }) => {
         const device = calendarDevice(context, input.deviceKey);
         return device ? pendingNativeCalendar(deps.prisma, device, input.botId) : [];

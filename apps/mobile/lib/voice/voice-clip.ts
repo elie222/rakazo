@@ -1,6 +1,8 @@
 import { t } from "@lingui/core/macro";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import {
   abortableDelay,
+  ClientError,
   MAX_TRANSCRIPTION_RESPONSE_BYTES,
   readJsonObjectWithin,
   recognitionLocaleTag,
@@ -189,6 +191,8 @@ export async function transcribeClip(
     signal,
   });
   if (!res.ok) {
+    if (body.code === "AI_CONSENT_REQUIRED")
+      throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, body.code);
     throw new ExpectedTurnFailure(
       voiceAccountErrorText(body) ?? errorText(body.error ?? "", t`Could not transcribe that.`),
     );

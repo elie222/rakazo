@@ -1,23 +1,22 @@
-import type { Bot } from "@rakazo/contracts";
 import { messageTextFits } from "@rakazo/contracts";
-import type { Recording, RecordingStore } from "@rakazo/core";
+import type { meetingDestination, Recording, RecordingStore } from "@rakazo/core";
 import {
   ClientError,
   emptyRecording,
   LocalRecording,
+  meetingTranscriptMessage,
   newRecording,
-  parseMessagingCommand,
   transcriptTime,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { useTimeout } from "./hooks.js";
 
-export type MeetingBot = Pick<Bot, "id" | "spaceId" | "threadId" | "name" | "conversationMode">;
+export type MeetingBot = ReturnType<typeof meetingDestination>;
 export type MeetingMessage = {
   botId: string;
   expectedThreadId: string;
   clientNonce: string;
-  text: string;
+  meetingTranscript: string;
 };
 
 export type MeetingDevice = {
@@ -38,7 +37,7 @@ export function useInPersonMeeting(
   foreground = true,
 ) {
   const [records, setRecords] = useState<Recording[]>([]);
-  const [stage, setPhase] = useState<
+  const [phase, setPhase] = useState<
     "loading" | "ready" | "starting" | "recording" | "saving" | "stopped"
   >("loading");
   const [problem, setProblem] = useState<
@@ -49,8 +48,7 @@ export function useInPersonMeeting(
   const session = useRef<LocalRecording | undefined>(undefined);
   const release = useRef<(() => void) | undefined>(undefined);
   const capture = useRef<AbortController | undefined>(undefined);
-  const [submitWhenReady, setSubmitWhenReady] = useState(false);
-  const phase = stage === "stopped" && submitWhenReady && state.transcribing ? "saving" : stage;
+  const exportTask = useRef<Promise<void> | undefined>(undefined);
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -60,7 +58,6 @@ export function useInPersonMeeting(
     setRecords([]);
     setState(emptyRecording);
     setProblem(undefined);
-    setSubmitWhenReady(false);
     void device
       .open()
       .then(async (storage) => {
@@ -83,7 +80,7 @@ export function useInPersonMeeting(
       const pending = session.current?.close();
       const unlock = release.current;
       release.current = undefined;
-      void Promise.resolve(pending).then(() => {
+      void Promise.all([pending, exportTask.current]).then(() => {
         unlock?.();
         opened?.close?.();
       });
@@ -91,12 +88,11 @@ export function useInPersonMeeting(
     };
   }, [device]);
 
-  function stop(submit = false) {
+  function stop() {
     const current = session.current;
     if (!current || !capture.current) return;
     capture.current.abort();
     capture.current = undefined;
-    setSubmitWhenReady(submit);
     setPhase("saving");
     void current.finish().then(() => {
       if (session.current === current) setPhase("stopped");
@@ -159,6 +155,29 @@ export function useInPersonMeeting(
       if (!controller.signal.aborted) setPhase("recording");
     } catch (error) {
       if (controller.signal.aborted) return;
+      // Failed permission and busy starts create metadata before the first sample.
+      if (created) {
+        capture.current = undefined;
+        controller.abort();
+        setPhase("saving");
+        await current.close();
+        if (session.current !== current) return;
+        try {
+          if (!(await storage.sizes(record.id)).length) {
+            await storage.remove(record.id);
+            setRecords((old) => old.filter((item) => item.id !== record.id));
+          }
+        } catch {
+          setProblem("storage");
+          setPhase("stopped");
+          return;
+        }
+        if (session.current !== current) return;
+        release.current?.();
+        release.current = undefined;
+        session.current = undefined;
+        setPhase("ready");
+      }
       setProblem(
         error instanceof ClientError && error.code === "MICROPHONE_BUSY"
           ? "busy"
@@ -173,37 +192,37 @@ export function useInPersonMeeting(
   // A permission grant or a running timer is not proof that the microphone is delivering audio.
   useTimeout(interrupt, phase === "recording" && foreground ? 5000 : null, state.savedMs);
 
-  function submit() {
-    const record = session.current?.record;
-    if (
+  const record = session.current?.record;
+  const destinationChanged = Boolean(
+    record &&
       bot &&
+      (record.botId !== bot.id ||
+        record.spaceId !== bot.spaceId ||
+        record.threadId !== bot.threadId),
+  );
+  const tooLong = state.complete && !messageTextFits(meetingTranscriptMessage(state.text));
+  const canSend = Boolean(
+    bot?.conversationMode &&
       record &&
-      record.botId === bot.id &&
-      record.spaceId === bot.spaceId &&
-      record.threadId === bot.threadId &&
+      !destinationChanged &&
       state.complete &&
       state.text &&
-      messageTextFits(state.text)
-    ) {
-      send({
-        botId: bot.id,
-        expectedThreadId: record.threadId,
-        clientNonce: record.id,
-        // Quote spoken commands so the chat treats them as meeting content.
-        text: parseMessagingCommand(state.text) ? `> ${state.text}` : state.text,
-      });
-    }
+      !tooLong &&
+      phase === "stopped",
+  );
+  function submit() {
+    if (!canSend || !record) return;
+    send({
+      botId: record.botId,
+      expectedThreadId: record.threadId,
+      clientNonce: record.id,
+      meetingTranscript: state.text,
+    });
   }
-  useEffect(() => {
-    if (phase !== "stopped" || !submitWhenReady) return;
-    setSubmitWhenReady(false);
-    if (state.complete) submit();
-  }, [phase, submitWhenReady, state]);
 
   async function back(remove = false) {
     const current = session.current;
-    if (!current) return;
-    setSubmitWhenReady(false);
+    if (!current || exportTask.current) return;
     await current.close();
     if (remove) {
       try {
@@ -223,18 +242,17 @@ export function useInPersonMeeting(
   }
 
   async function download() {
-    if (!session.current) return;
+    const current = session.current;
+    if (!current || exportTask.current) return;
     setExporting(true);
-    try {
-      await device.download(session.current);
-    } catch {
-      setProblem("export");
-    } finally {
-      setExporting(false);
-    }
+    exportTask.current = device.download(current).catch(() => {
+      if (session.current === current) setProblem("export");
+    });
+    await exportTask.current;
+    exportTask.current = undefined;
+    setExporting(false);
   }
   const capturing = phase === "recording" || phase === "starting";
-  const tooLong = !messageTextFits(state.text);
   return {
     ...state,
     records: bot
@@ -263,7 +281,9 @@ export function useInPersonMeeting(
     duration: transcriptTime(state.savedMs),
     tooLong,
     capturing,
-    canSend: Boolean(bot && state.complete && state.text && !tooLong),
+    canSend,
+    destinationChanged,
+    audienceUnknown: Boolean(bot && !bot.conversationMode),
     active: capturing || phase === "saving",
   };
 }

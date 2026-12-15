@@ -82,7 +82,11 @@ function nameList(names: string[], locale: string) {
 export function recordingConsent({
   name,
   conversationMode,
-}: Pick<Bot, "name" | "conversationMode">) {
+}: Pick<Bot, "name"> & { conversationMode?: Bot["conversationMode"] }) {
+  if (!conversationMode)
+    return i18n._({
+      id: "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled.",
+    });
   return conversationMode === "private"
     ? i18n._({
         id: "Get permission to record, transcribe and send to your private chat with {name}. A copy of the audio is saved on this device.",
@@ -94,7 +98,15 @@ export function recordingConsent({
       });
 }
 
+export function transcriptionPaused(consentRequired: boolean) {
+  return consentRequired
+    ? i18n._({ id: "Review AI data sharing in Account settings to resume transcription." })
+    : i18n._({ id: "Transcription paused" });
+}
+
 export function recordingStatus(state: {
+  destinationChanged: boolean;
+  audienceUnknown: boolean;
   phase: "loading" | "ready" | "starting" | "recording" | "saving" | "stopped";
   problem?: "storage" | "busy" | "locked" | "microphone" | "interrupted" | "export";
   storageFailed: boolean;
@@ -158,6 +170,10 @@ export function recordingStatus(state: {
           values,
         })
       : i18n._({ id: "Waiting for microphone audio…", message: "Waiting for microphone audio…" });
+  if (state.destinationChanged || state.audienceUnknown)
+    return i18n._({
+      id: "The original chat could not be verified. Your recording is saved here and cannot be sent.",
+    });
   if (state.tooLong)
     return i18n._({
       id: "Transcript too long for one message. Copy the text to send in parts.",

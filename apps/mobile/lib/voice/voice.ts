@@ -652,6 +652,8 @@ export async function speakUtterance(
   return renderUtterance(text, opts, requestContext);
 }
 
+let consentRequest = 0;
+
 /** Asks before audio or text reaches a voice recipient the user has not allowed yet; throws AiConsentBlocked on a refusal. */
 export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
@@ -669,7 +671,7 @@ export async function ensureVoiceConsent(
       ),
     prompt: (recipient) => {
       signal?.throwIfAborted();
-      return promptAiConsent(recipient);
+      return withAbort(promptAiConsent(recipient), signal);
     },
     allow: (input) => {
       signal?.throwIfAborted();
@@ -679,7 +681,9 @@ export async function ensureVoiceConsent(
         signal,
       );
     },
-    coalesceKey: aiConsentCoalesceKey(requestContext),
+    coalesceKey: signal
+      ? JSON.stringify([aiConsentCoalesceKey(requestContext), ++consentRequest])
+      : aiConsentCoalesceKey(requestContext),
   });
 }
 
