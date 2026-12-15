@@ -62,6 +62,24 @@ describe("trackConnections", () => {
     await drained;
   });
 
+  it("flushes a buffered reply when another request finishes during shutdown", async () => {
+    const replies = new Map<string, ServerResponse>();
+    const { port, drain } = await start((req, res) => {
+      replies.set(req.url ?? "", res);
+    });
+    const clients = Promise.all([get(port), get(port, "*/*", "/large")]);
+    await vi.waitFor(() => expect(replies.size).toBe(2));
+
+    const drained = drain(5_000);
+    const payload = Buffer.alloc(8 * 1024 * 1024, "a");
+    replies.get("/")?.end("done");
+    replies.get("/large")?.end(payload);
+    const [small, large] = await clients;
+    expect(small.body).toBe("done");
+    expect(large.body).toHaveLength(payload.length);
+    await drained;
+  });
+
   it("lets a subscription still checking authorization return its error during a deploy", async () => {
     let pending: ServerResponse | undefined;
     const { port, drain } = await start((_req, res) => {

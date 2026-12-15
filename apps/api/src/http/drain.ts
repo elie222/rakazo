@@ -60,8 +60,8 @@ export function trackConnections(server: Server) {
     pending.add(response);
     response.once("close", () => {
       pending.delete(response);
-      // server.close() only reaps sockets that were idle when the drain started.
-      if (draining && response.writableFinished) server.closeIdleConnections();
+      // Node can count a response as idle after end() while its bytes are still buffered.
+      if (draining && pending.size === 0) server.closeIdleConnections();
     });
   });
 
