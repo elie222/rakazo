@@ -179,6 +179,21 @@ const sources = {
 };
 for (const [file, text] of Object.entries(sources)) writeFileSync(path.join(fixture, file), text);
 
+test("a single rule can run when an unrelated module cannot load", async () => {
+  const dir = path.join(fixture, "single");
+  mkdirSync(dir);
+  writeFileSync(path.join(dir, "broken.mjs"), 'throw new Error("unexpected import");');
+  writeFileSync(
+    path.join(dir, "no-sleep.mjs"),
+    readFileSync(path.join(fixture, "rules/no-sleep.mjs")),
+  );
+  const rules = await loadRules(dir, "no-sleep");
+  assert.deepEqual(
+    rules.map((rule) => rule.name),
+    ["no-sleep"],
+  );
+});
+
 async function scanFixture() {
   const fixtureRules = await loadRules(path.join(fixture, "rules"));
   const hits = scan(fixtureRules, [...Object.keys(sources), "src/deleted.ts"], fixture);

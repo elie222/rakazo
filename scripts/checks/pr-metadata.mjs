@@ -228,7 +228,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   problems.push(...allowances);
   if (!allowances.length) {
     // The workflow checks out only the trusted base. Never import rule code from the PR.
-    const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+    const [rule] = await loadRules(undefined, "max-file-lines");
     if (!rule) throw new Error("Missing trusted max-file-lines rule.");
     // Tightening an allowance alone must also check the unchanged source.
     const changed = new Set(files.filter((file) => file.validPath).map((file) => file.path));

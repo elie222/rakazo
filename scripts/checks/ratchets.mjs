@@ -30,9 +30,11 @@ function ruleFiles(dir) {
     .filter(ruleBaselinePath);
 }
 
-/** Loads every rule module in `dir`; a rule is named after its file, wherever it sits. */
-export async function loadRules(dir = rulesDir) {
-  const files = ruleFiles(dir).sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
+/** Select by filename before importing so a single check need not load unrelated rules. */
+export async function loadRules(dir = rulesDir, onlyName) {
+  const files = ruleFiles(dir)
+    .filter((file) => !onlyName || path.basename(file, ".mjs") === onlyName)
+    .sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
   const names = files.map((file) => path.basename(file, ".mjs"));
   const repeated = names.find((name, index) => names.indexOf(name) !== index);
   if (repeated) throw new Error(`Two rules are named ${repeated}; rule names must be unique`);

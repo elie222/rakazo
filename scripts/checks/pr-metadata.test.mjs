@@ -129,7 +129,7 @@ test("the file size rule and its regular baseline can move together but cannot c
 });
 
 test("trusted size checks measure changed blobs even when allowances are unchanged", async () => {
-  const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+  const [rule] = await loadRules(undefined, "max-file-lines");
   const files = parseChanges(
     Buffer.from(
       ":100644 100644 abc def R100\0old.ts\0new.ts\0:000000 100644 000 aaa A\0new.test.ts\0",
@@ -141,13 +141,13 @@ test("trusted size checks measure changed blobs even when allowances are unchang
 });
 
 test("source links cannot pass by measuring the length of the target path", async () => {
-  const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+  const [rule] = await loadRules(undefined, "max-file-lines");
   const files = parseChanges(Buffer.from(":000000 120000 000 abc A\0linked.ts\0"));
   assert.match(sourceSizeProblems(rule, {}, files, () => "target.txt")[0], /symbolic link/);
 });
 
 test("Git paths with line breaks count, but submodules and exempt links need no blob", async () => {
-  const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+  const [rule] = await loadRules(undefined, "max-file-lines");
   const files = parseChanges(
     Buffer.from(
       ":000000 100644 000 abc A\0odd\nfolder/new.ts\0:000000 160000 000 def A\0module.ts\0" +
