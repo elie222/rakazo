@@ -59,6 +59,7 @@ const sealedAccount = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
   homeUrls: z.array(z.url()).min(1),
+  attendeeEmails: z.array(z.string()),
 });
 const encodedEvent = z.tuple([z.string().min(1), z.string().nullable()]);
 
@@ -74,11 +75,6 @@ function isMeetingLink(candidate: string) {
     if (error instanceof ClientError) return false;
     throw error;
   }
-}
-
-/** The member's own addresses, so a declined invitation is not scheduled. */
-function attendeeEmails(account: CalDavAccount) {
-  return account.username.includes("@") ? [account.username] : [];
 }
 
 /**
@@ -128,12 +124,12 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     };
     try {
       const client = this.client(account);
-      const homeUrls = await client.discoverHomes(signal);
-      const calendars = await this.client({ ...account, homeUrls }).calendars(signal);
+      const discovered = await client.discoverAccount(signal);
+      const calendars = await this.client({ ...account, ...discovered }).calendars(signal);
       if (!calendars.length) {
         throw new MeetingCalendarConnectRejected("This account has no event calendars.");
       }
-      return JSON.stringify({ ...account, homeUrls } satisfies z.infer<typeof sealedAccount>);
+      return JSON.stringify({ ...account, ...discovered } satisfies z.infer<typeof sealedAccount>);
     } catch (error) {
       if (error instanceof MeetingCalendarConnectRejected) throw error;
       if (error instanceof CalDavAuthError) {
@@ -242,7 +238,7 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
           object.data,
           { ...window, timeZone: calendar.timeZone, onIncomplete },
           isMeetingLink,
-          attendeeEmails(account),
+          account.attendeeEmails,
         )) {
           yield this.toEvent(calendarId, calendar.url, object.url, occurrence);
         }
@@ -301,7 +297,7 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
         timeZone: calendar.timeZone,
       },
       isMeetingLink,
-      attendeeEmails(account),
+      account.attendeeEmails,
     );
     const match = occurrences.find(
       (occurrence) => (occurrence.recurrenceId ?? null) === decoded.recurrenceId,

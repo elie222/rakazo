@@ -140,7 +140,7 @@ export class CalDavClient {
     throw new CalDavProtocolError("The server did not name a CalDAV principal.");
   }
 
-  async discoverHomes(signal: AbortSignal): Promise<string[]> {
+  async discoverAccount(signal: AbortSignal) {
     const server = new URL(this.account.serverUrl);
     let principalUrl: URL;
     try {
@@ -158,19 +158,25 @@ export class CalDavClient {
     const home = await this.propfind(
       principalUrl,
       0,
-      "<c:calendar-home-set/>",
+      "<c:calendar-home-set/><c:calendar-user-address-set/>",
       signal,
       MAX_DISCOVERY_BYTES,
     );
     const homes = new Set<string>();
+    const attendeeEmails = new Set<string>();
+    if (this.account.username.includes("@"))
+      attendeeEmails.add(this.account.username.toLowerCase());
     for (const { props } of home) {
+      for (const href of asArray(asNode(props["calendar-user-address-set"])?.href).map(text)) {
+        if (href && /^mailto:/iu.test(href)) attendeeEmails.add(href.slice(7).toLowerCase());
+      }
       for (const href of asArray(asNode(props["calendar-home-set"])?.href).map(text)) {
         if (href) homes.add(new URL(href, principalUrl).href);
       }
     }
     if (!homes.size) throw new CalDavProtocolError("The server did not name a calendar home.");
     if (homes.size > MAX_CALENDARS) throw new CalDavProtocolError("Too many calendar homes.");
-    return [...homes];
+    return { homeUrls: [...homes], attendeeEmails: [...attendeeEmails] };
   }
 
   async calendars(signal: AbortSignal): Promise<CalDavCalendar[]> {
@@ -181,7 +187,7 @@ export class CalDavClient {
         if (!(error instanceof MissingCollection)) throw error;
       }
     }
-    return this.listHomes(await this.discoverHomes(signal), signal);
+    return this.listHomes((await this.discoverAccount(signal)).homeUrls, signal);
   }
 
   private async listHomes(homes: string[], signal: AbortSignal) {

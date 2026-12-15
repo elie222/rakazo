@@ -43,6 +43,7 @@ const objects = new Map<string, string>([
       "DTSTART:20261119T150000Z",
       "DTEND:20261119T160000Z",
       "SUMMARY:Review",
+      "ATTENDEE;PARTSTAT=DECLINED:mailto:alias@example.test",
       "LOCATION:https://example.zoom.us/j/123456789",
       "END:VEVENT",
     ),
@@ -66,12 +67,12 @@ function response(href: string, props: string) {
   return `<d:response><d:href>${href}</d:href><d:propstat><d:prop>${props}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>`;
 }
 
-function fakeServer(password = "app-password") {
+function fakeServer(password = "app-password", username = "me@example.test") {
   const requests: { method: string; url: string }[] = [];
   const fetch = vi.fn(async (url: URL, init: RequestInit) => {
     const method = init.method ?? "GET";
     requests.push({ method, url: url.href });
-    const expected = `Basic ${Buffer.from(`me@example.test:${password}`).toString("base64")}`;
+    const expected = `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
     if (new Headers(init.headers).get("authorization") !== expected) {
       return new Response("", { status: 401 });
     }
@@ -96,7 +97,10 @@ function fakeServer(password = "app-password") {
         multistatus(
           response(
             "/123/principal/",
-            "<c:calendar-home-set><d:href>/123/calendars/</d:href></c:calendar-home-set>",
+            "<c:calendar-home-set><d:href>/123/calendars/</d:href></c:calendar-home-set>" +
+              (username === "member" && body.includes("calendar-user-address-set")
+                ? "<c:calendar-user-address-set><d:href>urn:uuid:member</d:href><d:href>mailto:alias@example.test</d:href></c:calendar-user-address-set>"
+                : ""),
           ),
         ),
         { status: 207 },
@@ -150,8 +154,8 @@ function fakeServer(password = "app-password") {
   return { fetch, requests };
 }
 
-function setup(password?: string) {
-  const server = fakeServer(password);
+function setup(password?: string, username?: string) {
+  const server = fakeServer(password, username);
   const sealed = new Map<string, string>();
   const bots: ScheduledMeetingBots = {
     schedule: vi.fn(async () => "bot-1"),
@@ -167,13 +171,13 @@ function setup(password?: string) {
   return { provider, sealed, bots, ...server };
 }
 
-async function connected() {
-  const context = setup();
+async function connected(username = "me@example.test") {
+  const context = setup(undefined, username);
   const calendarId = randomUUID();
   context.sealed.set(
     calendarId,
     await context.provider.verifyAccount(
-      { serverUrl: ` ${origin} `, username: "me@example.test", password: "app-password" },
+      { serverUrl: ` ${origin} `, username, password: "app-password" },
       signal,
     ),
   );
@@ -200,7 +204,16 @@ describe("CalDavCalendarProvider", () => {
       username: "me@example.test",
       password: "app-password",
       homeUrls: [home],
+      attendeeEmails: ["me@example.test"],
     });
+  });
+
+  it("recognizes declined invitations for a non-email login at sync and recheck", async () => {
+    const { provider, calendarId } = await connected("member");
+    const events = await list(provider, calendarId);
+    const declined = events.find((event) => event.declined);
+    expect(declined).toBeDefined();
+    expect(await provider.getEvent(declined!.id, signal)).toMatchObject({ declined: true });
   });
 
   it("rediscovers a missing saved home before listing events", async () => {
