@@ -1,6 +1,6 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import type { ConnectionCatalogItem, McpSourcePreset, MessageBlock } from "@rakazo/contracts";
-import { MCP_PRESET_CONNECTOR_ID } from "@rakazo/core";
+import { MCP_PRESET_CONNECTOR_ID, userVisibleMessages } from "@rakazo/core";
 import type * as db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectApp } from "./connect-app.js";
@@ -350,6 +350,28 @@ describe("built-in MCP presets", () => {
     expect(stored).toHaveLength(1);
   });
 
+  it("shows the requester one personal card per run even if sign-in finishes mid-run", async () => {
+    const f = presetFixture();
+    const request = (runId: string, effect: string) =>
+      connectApp(f.deps, [], f.context, { ...f.target, id: runId }, "linear", effect, [
+        linearPreset,
+      ]);
+    await request("first", "show");
+    const message = { ...stored[0]!, id: "message" };
+    expect(userVisibleMessages([message], { viewerId: "teammate" })).toHaveLength(0);
+    expect(userVisibleMessages([message], { viewerId: f.context.userId })).toHaveLength(1);
+    const card = message.blocks[0];
+    if (card?.kind !== "app_connect") throw new Error("Missing app card");
+    card.status = "connected";
+    expect(await request("first", "repeat")).toMatchObject({
+      status: "connected",
+      accessVerified: false,
+    });
+    expect(stored).toHaveLength(1);
+    expect(await request("next", "retry")).toMatchObject({ status: "pending" });
+    expect(stored).toHaveLength(2);
+  });
+
   it("reopens the available server from another Space without offering to add accounts there", async () => {
     const f = presetFixture(
       [],
@@ -482,6 +504,22 @@ describe("built-in MCP presets", () => {
     expect(res).toMatchObject({ status: "pending" });
     expect("message" in res && res.message).toContain("OAuth client ID and secret");
     expect("message" in res && res.message).toContain("Composio");
+
+    const saved = presetFixture(
+      [],
+      [{ id: "saved", spaceId: "space", endpoint: gmailPreset.url!, secretId: "saved-client" }],
+    );
+    const retry = await connectApp(
+      saved.deps,
+      [],
+      saved.context,
+      { ...saved.target, id: "retry" },
+      "gmail",
+      "retry",
+      [gmailPreset, composioPreset],
+    );
+    expect(retry).toMatchObject({ status: "pending" });
+    expect("message" in retry && retry.message).not.toContain("OAuth client ID");
 
     const withDefault = presetFixture();
     const resDefault = await connectApp(

@@ -293,6 +293,48 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       await expect(
         servers.connect({ ...request, account: { id: replacement.id, editClient: true } }),
       ).resolves.toMatchObject({ setupRequired: true, server: { id: replacement.id } });
+      // Policy can change after setup opens but before the user submits a new client.
+      const membership = { spaceId: actor.spaceId, userId: actor.userId };
+      const original = await runAsSystem("restrict tools during setup", async () => {
+        const original = await prisma.spaceMember.findFirst({ where: membership });
+        await prisma.spaceMember.updateMany({ where: membership, data: { role: "member" } });
+        await prisma.spacePolicy.create({
+          data: { spaceId: actor.spaceId, restrictTools: true, allowedTools: [] },
+        });
+        return original;
+      });
+      try {
+        await expect(
+          servers.connect({ ...request, account: { id: replacement.id, editClient: true } }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        await expect(
+          servers.update({
+            id: replacement.id,
+            card,
+            expectedRevision: replacement.revision,
+            config: {
+              name: replacement.name,
+              slug: replacement.slug,
+              transport: "streamable_http",
+              endpoint,
+              headers: {},
+              oauthClient: { clientId: "blocked-client" },
+            },
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        expect(
+          await prisma.mcpServer.findUniqueOrThrow({ where: { id: replacement.id } }),
+        ).toMatchObject({ revision: replacement.revision, secretId: null });
+      } finally {
+        await runAsSystem("restore tool policy", async () => {
+          await prisma.spacePolicy.delete({ where: { spaceId: actor.spaceId } });
+          if (original)
+            await prisma.spaceMember.updateMany({
+              where: membership,
+              data: { role: original.role },
+            });
+        });
+      }
       await expect(
         servers.connect({
           ...request,

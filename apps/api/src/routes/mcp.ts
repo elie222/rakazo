@@ -28,6 +28,7 @@ import {
   isUniqueViolation,
   lockManagedOrganization,
   lockOwner,
+  lockSpacePolicy,
   managedOrganizationId,
   mcpServerToolKeys,
   OrganizationAdminRequiredError,
@@ -348,6 +349,10 @@ export function mcpRoutes(ctx: RouterContext) {
           // After the owner locks, as a create takes them before the Space policy's.
           const toolKeys = accounts.movedToolKeys(existing, accountMoves);
           if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, toolKeys);
+          if ("card" in input && input.card) {
+            await lockSpacePolicy(tx, actor.spaceId);
+            await assertToolAllowed(tx, actor, mcpServerToolKeys(existing));
+          }
           if (access && !access.allBots) await lockMcpAssignments(tx, actor);
           await accounts.lockServerAndMoves(tx, actor, input.id, accountMoves);
           const current = await tx.mcpServer.findFirst({

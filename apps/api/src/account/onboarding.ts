@@ -5,7 +5,6 @@ import type { Actor, ConnectionCatalogItem, MessageBlock } from "@rakazo/contrac
 import {
   APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
   appConnectCard,
-  ClientError,
   connectedAppBlock,
   MCP_PRESET_CONNECTOR_ID,
   matchAppCatalog,
@@ -26,7 +25,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { requireBotThread } from "../bots/bot-thread.js";
 import { appConnectedPrompt } from "../bots/hidden-turns.prompt.js";
-import { ensureAppServerAccess } from "../integrations/assign-mcp-server.js";
+import { AppCardChangedError, ensureAppServerAccess } from "../integrations/assign-mcp-server.js";
 import { queueConnectionFollowUp } from "../integrations/connection-follow-up.js";
 import { lockApprovalServers, lockMcpAssignments } from "../integrations/mcp-approval.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
@@ -324,12 +323,6 @@ export async function chooseFocus(
     },
   ]);
   return true;
-}
-
-export class AppCardChangedError extends ClientError {
-  constructor() {
-    super("CONFLICT", "This account or connection card changed. Ask for a new connection card.");
-  }
 }
 
 export async function markAppConnected(

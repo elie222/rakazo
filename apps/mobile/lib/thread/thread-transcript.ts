@@ -61,7 +61,11 @@ function retainMap<K, V>(previous: Map<K, V>, next: Map<K, V>): Map<K, V> {
  * mentions and reactions folded into the message they belong to, and choices the user dismissed
  * here hidden.
  */
-export function useThreadTranscript(messages: MobileMessage[] | undefined, inGroup: boolean) {
+export function useThreadTranscript(
+  messages: MobileMessage[] | undefined,
+  inGroup: boolean,
+  viewerId: string,
+) {
   const [dismissedChoiceQuestions, setDismissedChoiceQuestions] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
@@ -79,8 +83,8 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
     [inGroup, messages],
   );
   const peerTranscript = useMemo(
-    () => foldPeerReplies(messages ?? [], { includePeerReceipts: true }),
-    [messages],
+    () => foldPeerReplies(messages ?? [], { includePeerReceipts: true, viewerId }),
+    [messages, viewerId],
   );
   const prevReactionsRef = useRef<ReturnType<typeof projectMessageReactions>["reactions"]>(
     new Map(),

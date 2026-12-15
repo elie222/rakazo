@@ -20,6 +20,7 @@ import {
   allowConnectedTool,
   appendEventInTransaction,
   assertThreadVisible,
+  assertToolAllowed,
   changeMessageBlocks,
   IsolationError,
   isUniqueViolation,
@@ -37,7 +38,8 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { AppCardChangedError, markAppConnected } from "../account/onboarding.js";
+import { markAppConnected } from "../account/onboarding.js";
+import { AppCardChangedError } from "../integrations/assign-mcp-server.js";
 import type { McpMaterialUpdate, McpSecretMaterial } from "../integrations/mcp-material.js";
 import { buildMcpUpdateMaterial } from "../integrations/mcp-material.js";
 import { mcpServerDto, mcpViewer } from "../integrations/mcp-servers.js";
@@ -324,6 +326,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       });
       if (!row || normalizeMcpEndpoint(row.endpoint) !== normalizeMcpEndpoint(address))
         throw new AppCardChangedError();
+      if (account.editClient) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row));
       return mcpServerDto(
         row,
         await ctx.mcpOAuth.summaryFor(row, actor),

@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { assertEditableBotInSpace, IsolationError, personalOrOrganizationItemIn } from "@rakazo/db";
 
@@ -27,6 +28,12 @@ export async function assignMcpServer(
   });
 }
 
+export class AppCardChangedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "This account or connection card changed. Ask for a new connection card.");
+  }
+}
+
 /** Chat access suffices to use an existing grant. Only a new assignment edits the bot. */
 export async function ensureAppServerAccess(
   tx: Prisma.TransactionClient,
@@ -49,6 +56,6 @@ export async function ensureAppServerAccess(
       },
     },
   });
-  if (!server) throw new IsolationError();
+  if (!server) throw new AppCardChangedError();
   if (!server.allBots && !server.assignments.length) await assignMcpServer(tx, actor, input);
 }

@@ -233,7 +233,7 @@ export async function connectApp(
             endpoint: { not: null },
             transport: { not: "stdio" },
           },
-          select: { id: true, endpoint: true, spaceId: true, installId: true },
+          select: { id: true, endpoint: true, spaceId: true, installId: true, secretId: true },
           orderBy: { createdAt: "asc" },
         })
       ).find(
@@ -242,6 +242,7 @@ export async function connectApp(
     : undefined;
   const block = {
     ...appConnectCard({ ...entry, connected: false }),
+    ...(oauthEndpoint ? { requestedByUserId: context.userId } : {}),
     ...(orgOnly && reconnect ? { organizationConnectionId: shared.id } : {}),
     ...(parent
       ? parent.spaceId === context.spaceId && !parent.installId
@@ -254,27 +255,31 @@ export async function connectApp(
     const nonce = `connect-app:${effectId}`;
     const replayed = await tx.message.findFirst({
       where: { threadId: target.threadId, clientNonce: nonce },
-      select: { id: true },
-    });
-    if (replayed) return null;
-    // A later request needs a card tied to its own run, even when the app is the same.
-    const recent = await tx.message.findMany({
-      where: { threadId: target.threadId, runId: target.id },
       select: { id: true, blocks: true },
-      orderBy: { createdAt: "desc" },
-      take: RECENT_MESSAGES,
     });
-    if (
-      recent.some((message) =>
-        storedMessageBlocks(message).some(
-          (candidate) =>
-            matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
-            candidate.status === "pending" &&
-            candidate.organizationConnectionId === block.organizationConnectionId,
-        ),
-      )
-    )
-      return null;
+    // A later request needs a card tied to its own run, even when the app is the same.
+    const recent = replayed
+      ? [replayed]
+      : await tx.message.findMany({
+          where: {
+            threadId: target.threadId,
+            runId: target.id,
+            clientNonce: { startsWith: "connect-app:" },
+          },
+          select: { id: true, blocks: true },
+          orderBy: { createdAt: "desc" },
+          take: RECENT_MESSAGES,
+        });
+    for (const message of recent) {
+      for (const candidate of storedMessageBlocks(message)) {
+        if (
+          matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
+          candidate.organizationConnectionId === block.organizationConnectionId
+        )
+          return candidate.status;
+      }
+    }
+    if (replayed) return "pending" as const;
     const message = await createThreadMessageInTransaction(tx, {
       threadId: target.threadId,
       botId: target.botId,
@@ -293,20 +298,23 @@ export async function connectApp(
     });
     return event;
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
-  if (committed)
+  if (committed === "connected") return { status: "connected", accessVerified: false };
+  if (committed !== "pending")
     await deps.events.notify(
       target.threadId,
       committed.seq,
       committed.firstResponse ? target.id : undefined,
     );
-  const shown = committed ? "Connection card shown." : "Connection card already shown.";
+  const shown =
+    committed !== "pending" ? "Connection card shown." : "Connection card already shown.";
   if (reconnect) {
     return {
       status: "pending",
       message: `${shown} The saved connection gives this app no tools, so the user must reconnect it. Wait for them to do so.`,
     };
   }
-  const presetUrl = preset?.url;
+  // A saved secret may already contain a client. Let sign-in discover whether setup is needed.
+  const presetUrl = parent?.secretId ? undefined : preset?.url;
   const hasDefaultClient =
     presetUrl && mcpEndpointRequiresOAuthClient(presetUrl) && deps.hasDefaultMcpOAuthClient
       ? ((await bestEffort(

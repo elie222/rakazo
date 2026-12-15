@@ -51,8 +51,12 @@ export function useTranscriptView({
     [activeSnapshot, meId],
   );
   const transcript = useMemo(
-    () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
-    [activeSnapshot?.messages],
+    () =>
+      foldPeerReplies(activeSnapshot?.messages ?? [], {
+        includePeerReceipts: true,
+        viewerId: meId,
+      }),
+    [activeSnapshot?.messages, meId],
   );
   const artifactTarget = useMemo<ArtifactTarget>(
     () => (inGroup ? { groupId: groupId ?? "" } : { botId: active?.id ?? "" }),
