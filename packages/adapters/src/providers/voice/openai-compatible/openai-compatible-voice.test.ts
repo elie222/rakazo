@@ -455,6 +455,7 @@ describe("OpenAiCompatibleVoiceProvider", () => {
     );
     const missing = vi.fn().mockResolvedValue(new Response("Not Found", { status: 404 }));
     const fallback = await provider(missing).listVoices(keyless, ctx);
+    expect(await provider(missing).listVoices(keyless, ctx, { confirmedOnly: true })).toEqual([]);
     expect(fallback[0]).toEqual({
       id: "af_heart",
       label: "Heart",

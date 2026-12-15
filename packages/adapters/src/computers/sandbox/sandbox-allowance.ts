@@ -1,6 +1,7 @@
 import type { ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import {
-  ComputerSizeSchema,
+  DEV_SANDBOX_SIZE_HOURLY_COST_MICROS,
+  DevSandboxSizeSchema,
   SANDBOX_HOURLY_COST_MICROS,
   SANDBOX_SIZE_HOURLY_COST_MICROS,
 } from "@rakazo/contracts";
@@ -17,8 +18,8 @@ export function sandboxHourlyCostMicros(
 ): number {
   if (computer.ownConnection || sandboxKindCapabilities(computer.kind).runsOnUserMachine) return 0;
   if (!sandbox.billsWhileRunning?.(computer)) return 0;
-  const size = ComputerSizeSchema.safeParse(computer.size).data;
-  return size ? SANDBOX_SIZE_HOURLY_COST_MICROS[size] : SANDBOX_HOURLY_COST_MICROS;
+  const size = DevSandboxSizeSchema.safeParse(computer.size).data;
+  return size ? DEV_SANDBOX_SIZE_HOURLY_COST_MICROS[size] : SANDBOX_HOURLY_COST_MICROS;
 }
 
 /** Standard-hour equivalents keep the allowance and its breakdown in the same units. */

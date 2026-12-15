@@ -400,7 +400,7 @@ describe("model settings", () => {
         load: vi.fn(async () => plaintext),
         put: vi.fn(async (next: string) => {
           plaintext = next;
-          return { id: "secret-1", ciphertext: "sealed-again" };
+          return { id: "secret-1", ciphertext: "v2:sealed-again" };
         }),
       },
       env: {
@@ -470,7 +470,15 @@ describe("model settings", () => {
     });
     expect(tx.secret.update).toHaveBeenCalledWith({
       where: { id: "secret-1" },
-      data: { ciphertext: "sealed-again" },
+      data: {
+        ciphertext: "v2:sealed-again",
+        modelDisplay: {
+          version: expect.any(String),
+          kind: "api_key",
+          hasKey: true,
+          models: { "glm-5.3-flashx": { images: true, maxTokens: 8000 } },
+        },
+      },
     });
   });
 

@@ -1,7 +1,10 @@
 import { MAX_TRANSCRIPTION_RESPONSE_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { voiceWorkInProgress } from "./call-activity";
 import {
+  callInputAvailable,
+  dictation as composerDictation,
   Dictation,
   MAX_ENDPOINT_RECORDING_MS,
   transcriptionLanguage,
@@ -19,6 +22,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it("requires microphone capture for automatic language even with a transcription provider", () => {
+  stubRecorderFallback(vi.fn());
+  vi.stubGlobal("AudioContext", class {});
+  expect(callInputAvailable(true, true)).toBe(true);
+  vi.stubGlobal("navigator", { language: "en-US" });
+  expect(callInputAvailable(true, true)).toBe(false);
 });
 
 function stubRecorderFallback(fetchMock: ReturnType<typeof vi.fn>) {
@@ -56,14 +67,16 @@ describe("Dictation recorder fallback", () => {
     const fetchMock = vi.fn(async () => Response.json({ text: "Synthetic transcript" }));
     stubRecorderFallback(fetchMock);
     const onFinal = vi.fn();
-    const dictation = new Dictation();
+    const dictation = composerDictation;
     await dictation.listen({ mode: "hold", transcribe: true, onFinal });
     dictation.submitHold();
     await vi.advanceTimersByTimeAsync(VOICE_RESPONSE_TIMEOUT_MS + 1);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(dictation.state.status).toBe("transcribing");
+    expect(voiceWorkInProgress()).toBe(true);
     consent.resolve();
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("Synthetic transcript"));
+    expect(voiceWorkInProgress()).toBe(false);
   });
   it("does not upload audio when voice disclosure is refused", async () => {
     const fetchMock = vi.fn();
@@ -1147,12 +1160,17 @@ describe("dictation engine choice", () => {
     expect(webSpeechAvailable()).toBe(true);
   });
 
-  it("listens through the desktop app's system recognizer when it offers one", () => {
+  it.each([
+    ["http://192.168.1.10", false],
+    ["http://127.0.0.1:5173", true],
+    ["https://example.test", true],
+  ])("matches desktop speech permissions on %s", (href, available) => {
     vi.stubGlobal("window", {
+      location: { href },
       webkitSpeechRecognition: class {},
       rakazoDesktop: { platform: "darwin", speech: {} },
     });
-    expect(webSpeechAvailable()).toBe(true);
+    expect(callInputAvailable(false, false)).toBe(available);
   });
 
   it("treats Electron as having no usable Web Speech", () => {
@@ -1286,6 +1304,13 @@ describe("Dictation web speech", () => {
     await dictation.listen({ mode: "hold", onFinal: () => undefined });
 
     expect(instances[0]?.lang).toBe("nl-NL");
+  });
+
+  it("keeps the call language when the browser language differs", async () => {
+    vi.stubGlobal("navigator", { language: "es-CL" });
+    const dictation = new Dictation();
+    await dictation.listen({ mode: "endpoint", deviceLanguage: "fr-FR", onFinal: vi.fn() });
+    expect(instances[0]?.lang).toBe("fr-FR");
   });
 
   it("hears the browser's regional variant of the app's language", async () => {
@@ -1869,51 +1894,55 @@ describe("Dictation web speech", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it("submits retained speech when the microphone fails after fallback", async () => {
-    type ResultEvent = {
-      resultIndex: number;
-      results: ArrayLike<ArrayLike<{ transcript: string }>>;
-    };
-    const instances: FakeRecognition[] = [];
-    class FakeRecognition {
-      continuous = false;
-      interimResults = false;
-      lang = "";
-      onresult: ((event: ResultEvent) => void) | null = null;
-      onerror: ((event: { error?: string }) => void) | null = null;
-      onend: (() => void) | null = null;
-      start = vi.fn();
-      stop = vi.fn();
-      abort = vi.fn();
-      constructor() {
-        instances.push(this);
+  it.each(["Error", "NotAllowedError"])(
+    "submits retained speech on microphone fallback failure (%s)",
+    async (name) => {
+      type ResultEvent = {
+        resultIndex: number;
+        results: ArrayLike<ArrayLike<{ transcript: string }>>;
+      };
+      const instances: FakeRecognition[] = [];
+      class FakeRecognition {
+        continuous = false;
+        interimResults = false;
+        lang = "";
+        onresult: ((event: ResultEvent) => void) | null = null;
+        onerror: ((event: { error?: string }) => void) | null = null;
+        onend: (() => void) | null = null;
+        start = vi.fn();
+        stop = vi.fn();
+        abort = vi.fn();
+        constructor() {
+          instances.push(this);
+        }
       }
-    }
-    vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
-    vi.stubGlobal("navigator", {
-      mediaDevices: {
-        getUserMedia: vi.fn(async () => {
-          throw new Error("Microphone denied");
-        }),
-      },
-      language: "en-US",
-    });
+      vi.stubGlobal("window", { SpeechRecognition: FakeRecognition });
+      vi.stubGlobal("navigator", {
+        mediaDevices: {
+          getUserMedia: vi.fn(async () => {
+            throw Object.assign(new Error("Microphone denied"), { name });
+          }),
+        },
+        language: "en-US",
+      });
 
-    const onFinal = vi.fn();
-    const dictation = new Dictation();
-    await dictation.listen({ mode: "endpoint", transcribe: true, onFinal });
-    const rec = instances[0];
-    rec?.onresult?.({
-      resultIndex: 0,
-      results: [[{ transcript: "call me later" }]],
-    });
-    rec?.onerror?.({ error: "service-not-allowed" });
+      const onFinal = vi.fn();
+      const dictation = new Dictation();
+      await dictation.listen({ mode: "endpoint", transcribe: true, onFinal });
+      const rec = instances[0];
+      rec?.onresult?.({
+        resultIndex: 0,
+        results: [[{ transcript: "call me later" }]],
+      });
+      rec?.onerror?.({ error: "service-not-allowed" });
 
-    await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("call me later"));
-    expect(onFinal).toHaveBeenCalledOnce();
-    expect(dictation.state.status).toBe("idle");
-    expect(dictation.state.error).toBeUndefined();
-  });
+      await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("call me later"));
+      expect(onFinal).toHaveBeenCalledOnce();
+      expect(dictation.state.status).toBe("idle");
+      if (name === "NotAllowedError") expect(dictation.state.permissionDenied).toBe(true);
+      else expect(dictation.state.error).toBeUndefined();
+    },
+  );
 
   it("submits retained speech when transcription fails after fallback", async () => {
     type ResultEvent = {
@@ -2234,6 +2263,20 @@ describe("Dictation web speech", () => {
     expect(dictation.recording).toBe(true);
   });
 
+  it("keeps interrupted hold speech for review without submitting it", async () => {
+    const dictation = new Dictation();
+    const onFinal = vi.fn();
+    await dictation.listen({ mode: "hold", onFinal });
+    said(instances[0], "unfinished words");
+    instances[0]?.onerror?.({ error: "not-allowed" });
+    expect(dictation.state).toMatchObject({
+      status: "idle",
+      permissionDenied: true,
+      transcript: "unfinished words",
+    });
+    expect(onFinal).not.toHaveBeenCalled();
+  });
+
   it("keeps a Web Speech permission error when no server fallback applies", async () => {
     const instances: Array<{
       onerror: ((event: { error?: string }) => void) | null;
@@ -2267,7 +2310,7 @@ describe("Dictation web speech", () => {
     const dictation = new Dictation();
     await dictation.listen({ mode: "hold", transcribe: true, onFinal: () => undefined });
     instances[0]?.onerror?.({ error: "not-allowed" });
-    expect(dictation.state.error).toBe("Dictation failed: not-allowed");
+    expect(dictation.state.permissionDenied).toBe(true);
     expect(started).not.toHaveBeenCalled();
 
     const offline = new Dictation();

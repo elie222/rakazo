@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { listVaultItems } from "@rakazo/adapters";
+import { FakeSandboxProvider, listVaultItems } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -131,6 +131,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     installAuditEventStore(prisma);
     const deps = {
       prisma,
+      sandbox: new FakeSandboxProvider(),
       billing: { syncSeats },
       jobs: { cancel: cancelJob, enqueue: enqueueJob, enqueueManyIn: vi.fn(async () => undefined) },
       events: { ...createThreadEvents(prisma), notify },
@@ -244,6 +245,18 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         },
       }),
     ).resolves.toMatchObject({ role: "guest" });
+    const inbox = await call(invitee.actor, "spaces/list", { inbox: true });
+    expect(inbox.json.spaces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: invitee.spaceId,
+          inboxOrganizationId: invitee.organizationId,
+        }),
+      ]),
+    );
+    const guest = (inbox.json.spaces as { id: string }[]).find((space) => space.id === home);
+    expect(guest).toBeDefined();
+    expect(guest).not.toHaveProperty("inboxOrganizationId");
     // Joining one Space never opens the owner's personal default Space.
     await expect(
       system.spaceMember.findUnique({
@@ -735,12 +748,14 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const spaces = listed.json.spaces as Array<Record<string, unknown>>;
     expect(spaces.find((space) => space.id === invitee.spaceId)).toMatchObject({
       shared: false,
+      inHomeOrganization: true,
       isDefault: true,
       canRename: true,
     });
     expect(spaces.find((space) => space.id === home)).toMatchObject({
       name: "Home",
       shared: true,
+      inHomeOrganization: false,
       isDefault: false,
       canRename: false,
       canDelete: false,

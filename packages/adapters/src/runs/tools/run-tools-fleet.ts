@@ -1,11 +1,14 @@
 import { BotSettingsValuesSchema } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import {
   appendEventInTransaction,
+  assertCanChangeBot,
   canManageBotConversationMode,
   commitBotUpdate,
   createSpaceForMember,
   InstructionConflictError,
   InvalidSpaceNameError,
+  IsolationError,
   isPrivateBot,
   isRecordNotFound,
   recordAuditEvent,
@@ -309,6 +312,18 @@ export const fleetTools: ToolHandlers = {
       return call.finish(
         await updateChildBot({ ...deps, runSecrets: ctx.secrets }, ctx.fleetRun, args, ctx.context),
       );
+    }
+    try {
+      await assertCanChangeBot(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: member ?? run.userId },
+        bot,
+      );
+    } catch (error) {
+      if (error instanceof ClientError || error instanceof IsolationError) {
+        return call.finish({ error: error.message });
+      }
+      throw error;
     }
     // A held change (see prepareOwnBotUpdate) runs only once the owner or Auto Review approves it.
     if (typeof args.previousInstructions === "string") {

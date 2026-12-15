@@ -123,6 +123,24 @@ describe("GraphileJobPublisher.enqueue", () => {
     await publisher.close();
   });
 
+  it("retries makeWorkerUtils after an initial failure and closes cleanly", async () => {
+    const addJob = vi.fn(async () => undefined);
+    const release = vi.fn(async () => undefined);
+    vi.mocked(makeWorkerUtils)
+      .mockRejectedValueOnce(new Error("connection refused"))
+      .mockResolvedValueOnce({ addJob, release } as never);
+    const publisher = new GraphileJobPublisher({} as Pool);
+
+    await expect(publisher.enqueue(messagingReplyJob("run-1"))).rejects.toThrow(
+      "connection refused",
+    );
+    await publisher.enqueue(messagingReplyJob("run-2"));
+
+    expect(addJob).toHaveBeenCalledTimes(1);
+    await publisher.close();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   type KeyedJob = { attempts: number; maxAttempts: number; runAt: Date; lockedAt?: Date };
 
   // graphile-worker add_job: unsafe_dedupe on conflict bumps revision only.

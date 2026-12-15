@@ -8,6 +8,7 @@ import { mobileLogoAvatarActivity } from "../bots/logo-avatar-activity";
 import { activateUiLocale } from "../i18n/i18n";
 import type { InboxSpace } from "./inbox-spaces";
 import {
+  buildInboxListData,
   canDeleteInboxSpace,
   deleteSpaceTitle,
   inboxHasNoChats,
@@ -28,6 +29,9 @@ vi.mock("../api/api-server", () => ({
 }));
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
+  captureApiRequestContext: async (spaceId: string) => ({
+    headers: { "x-rakazo-space-id": spaceId },
+  }),
   selectedSpaceId: vi.fn(),
 }));
 
@@ -67,6 +71,65 @@ const bot: MobileBot = {
 };
 
 describe("spaceInboxItems", () => {
+  it("keeps origins for pins and guest chats and offers empty Spaces in the combined list", () => {
+    const spaces = [
+      space({ id: "first", hasContent: true, bots: [{ ...bot, pinned: true }] }),
+      space({ id: "other", hasGuests: true, bots: [{ ...bot, id: "guest" }] }),
+      space({ id: "empty" }),
+    ];
+    const labels = new Map([
+      ["first", "Home"],
+      ["other", "Work / Shared"],
+      ["empty", "Work / New"],
+    ]);
+    expect(buildInboxListData({ spaces, labels }, new Set(), "first", 0, false)).toMatchObject([
+      { type: "pinned", chats: [{ origin: "Home" }] },
+      { type: "heading", space: { hasGuests: true } },
+      { type: "bot", origin: "Work / Shared" },
+      { type: "heading", title: "Work / New", space: { id: "empty" } },
+    ]);
+  });
+  it("keeps guest pins above a folded Space while snoozed pins stay inside it", () => {
+    const guest = space({
+      id: "shared",
+      hasGuests: true,
+      bots: [
+        { ...bot, pinned: true },
+        { ...bot, id: "later", pinned: true, snoozedUntil: "2026-01-04T00:00:00Z" },
+      ],
+    });
+    const inbox = { spaces: [guest], labels: new Map([[guest.id, "Work / Shared"]]) };
+    expect(
+      buildInboxListData(inbox, new Set([spaceHeadingKey(guest.id)]), undefined, 0, false),
+    ).toMatchObject([
+      { type: "pinned", chats: [{ origin: "Work / Shared", bot: { id: bot.id } }] },
+      { type: "heading", collapsed: true, count: 1, space: { hasGuests: true } },
+    ]);
+  });
+
+  it("interleaves chats across organizations by activity while keeping snoozed chats folded", () => {
+    const now = Date.parse("2026-01-03T00:00:00Z");
+    const spaces = [
+      space({
+        id: "one",
+        bots: [bot, { ...bot, id: "later", snoozedUntil: "2026-01-04T00:00:00Z" }],
+      }),
+      space({
+        id: "two",
+        groups: [{ ...bot, id: "group", members: [], updatedAt: "2026-01-02T00:00:00Z" }],
+      }),
+    ];
+    const labels = new Map([
+      ["one", "Home"],
+      ["two", "Work"],
+    ]);
+    expect(buildInboxListData({ spaces, labels }, new Set(), undefined, now, false)).toMatchObject([
+      { type: "group", origin: "Work", group: { id: "group" } },
+      { type: "bot", origin: "Home", bot: { id: bot.id } },
+      { type: "heading", collapsed: true, count: 1 },
+    ]);
+  });
+
   it("keeps the heading that marks guests on a lone default Space", () => {
     const lone = space({ isDefault: true, bots: [bot] });
     expect(spaceInboxItems([lone]).some((item) => item.type === "heading")).toBe(false);
@@ -482,7 +545,11 @@ describe("removeInboxSpace", () => {
     expect(refresh).not.toHaveBeenCalled();
     finishSelection.resolve(true);
     await expect(removing).resolves.toBeNull();
-    expect(rpc).toHaveBeenCalledWith("spaces/remove", { spaceId: "space-work" });
+    expect(rpc).toHaveBeenCalledWith(
+      "spaces/remove",
+      { spaceId: "space-work" },
+      { requestContext: { headers: { "x-rakazo-space-id": "space-work" } } },
+    );
     expect(refresh).toHaveBeenCalledOnce();
   });
 
@@ -529,7 +596,7 @@ describe("removeInboxSpace", () => {
 
   it("selects an empty inbox without creating a bot or starting onboarding", async () => {
     const refresh = vi.fn(async () => undefined);
-    await expect(selectInboxSpace("space-work", refresh)).resolves.toBe(true);
+    await expect(selectInboxSpace("space-work", refresh, selectSpace)).resolves.toBe(true);
     expect(selectSpace).toHaveBeenCalledWith("space-work");
     expect(refresh).toHaveBeenCalledOnce();
     expect(rpc).not.toHaveBeenCalled();
@@ -538,7 +605,7 @@ describe("removeInboxSpace", () => {
   it("does not refresh when selecting an empty space fails", async () => {
     vi.mocked(selectSpace).mockResolvedValue(false);
     const refresh = vi.fn(async () => undefined);
-    await expect(selectInboxSpace("space-work", refresh)).resolves.toBe(false);
+    await expect(selectInboxSpace("space-work", refresh, selectSpace)).resolves.toBe(false);
     expect(refresh).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });

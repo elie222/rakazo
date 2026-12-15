@@ -13,6 +13,11 @@ The source's `ENCRYPTION_KEY`, `BETTER_AUTH_SECRET` and master keys never leave 
 destination's keys reach the source's export process, in memory only, so run it only between
 installs you operate.
 
+If the destination uses a different meeting provider account, disconnect auto-join calendars
+on the source before pausing the Spaces. Wait for cancellations to finish, then reconnect and
+select meetings on the destination after the move. The destination cannot cancel reservations
+owned by a different provider account.
+
 ## How it works
 
 1. `keys` runs on the destination and prints its `ENCRYPTION_KEY` and `ENCRYPTION_MASTER_KEYS`.

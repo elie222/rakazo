@@ -7,12 +7,15 @@ import type {
 import { integrationPageUrl } from "@rakazo/contracts";
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogContent,
   DialogFooter,
   DialogHeader,
   DialogTitle,
   Disclosure,
+  Field,
+  FieldLabel,
   SectionHeading,
   Spinner,
   Tabs,
@@ -24,7 +27,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { PluginLogo } from "../../components/integrations/plugin-marketplace";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -54,6 +57,8 @@ export function PluginSubmissionsPanel() {
   const [status, setStatus] = useState<PluginSubmissionStatus>("pending");
   const [rejecting, setRejecting] = useState<PluginSubmission | null>(null);
   const [reason, setReason] = useState("");
+  const [notify, setNotify] = useState(true);
+  const notifyId = useId();
   const submissions = useQuery(queries.marketplace.submissions.queryOptions({ input: { status } }));
   const counts = useQuery(queries.marketplace.submissionCounts.queryOptions());
   const review = useSave({
@@ -78,7 +83,12 @@ export function PluginSubmissionsPanel() {
   function reject(event: FormEvent) {
     event.preventDefault();
     if (!rejecting || !reason.trim()) return;
-    review.run({ id: rejecting.id, decision: "reject", reason: reason.trim() });
+    review.run({
+      id: rejecting.id,
+      decision: "reject",
+      reason: reason.trim(),
+      ...(notify ? {} : { notify: false }),
+    });
   }
 
   const list = submissions.data ?? [];
@@ -180,6 +190,7 @@ export function PluginSubmissionsPanel() {
                       disabled={review.pending}
                       onClick={() => {
                         setReason("");
+                        setNotify(true);
                         setRejecting(submission);
                       }}
                     >
@@ -251,6 +262,17 @@ export function PluginSubmissionsPanel() {
               autoFocus
               onChange={(event) => setReason(event.target.value)}
             />
+            <Field orientation="horizontal">
+              <Checkbox
+                id={notifyId}
+                checked={notify}
+                disabled={review.pending}
+                onCheckedChange={(checked) => setNotify(checked === true)}
+              />
+              <FieldLabel htmlFor={notifyId} className="font-normal text-muted-foreground">
+                <Trans>Email submitter</Trans>
+              </FieldLabel>
+            </Field>
             <DialogFooter>
               <Button
                 type="button"

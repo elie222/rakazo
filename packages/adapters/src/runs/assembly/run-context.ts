@@ -149,7 +149,7 @@ export interface ReplyState {
   /** What the bot wrote since its last step: empty means nothing follows the last step. */
   textSinceLastStep: string;
   /** The working line shows a note; tool status lines wait until the bot writes again. */
-  narrationStatusShowing: boolean;
+  narrationStatus: string | undefined;
   /**
    * Tool calls that land mid-sentence wait here until the narration catches up to a
    * sentence boundary, so the step chips never render in the middle of a clause.

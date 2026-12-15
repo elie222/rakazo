@@ -136,6 +136,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
 
   // Bots, chats and work
   bots: bySpace,
+  bot_members: bySpace,
   bot_sections: bySpace,
   bot_deletions: bySpace,
   bot_email_addresses: { space: `"botId" IN (${SPACE_BOTS})` },
@@ -264,7 +265,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   meeting_sessions: bySpace,
   meeting_allowance_uses: bySpace,
-  meeting_calendar_connections: bySpace,
+  meeting_calendar_connections: {
+    ...bySpace,
+    secrets: [{ column: "accountCiphertext", recordId: (row) => `meeting-calendar:${row.id}` }],
+  },
   meeting_calendar_rules: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },
@@ -273,6 +277,14 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
 
   // Left behind
+  dev_sandboxes: {
+    skip: "ephemeral dev sandboxes are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
+  dev_sandbox_templates: {
+    skip: "dev sandbox template snapshots are bound to the source install's provider",
+    ...leftWith(IN_SPACES),
+  },
   session: { skip: SIGN_IN, count: OWN },
   passkey: { skip: "a passkey is bound to the source's domain", count: OWN },
   verification: { skip: SIGN_IN },
@@ -291,6 +303,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   rateLimit: { skip: TRANSIENT },
   push_registrations: { skip: DEVICE, count: OWN },
   call_push_devices: { skip: DEVICE, count: OWN },
+  desktop_push_devices: { skip: DEVICE, count: OWN },
   work_activity_tokens: { skip: DEVICE, count: OWN },
   work_activity_start_tokens: { skip: DEVICE, count: OWN },
   user_devices: { skip: DEVICE, count: OWN },

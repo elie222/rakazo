@@ -4,7 +4,7 @@ import { summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { Button, cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
 import { isOnboardingChecklistIncomplete } from "../../lib/query/space-changes";
 
@@ -40,11 +40,13 @@ export function OnboardingChecklist({
   onOpenIntegrations,
   onOpenRoutines,
   onCreateBot,
+  onVisibleChange,
 }: {
   onWriteMessage: () => void;
   onOpenIntegrations: () => void;
   onOpenRoutines: () => void;
   onCreateBot: () => void;
+  onVisibleChange?: (visible: boolean) => void;
 }) {
   const { t } = useLingui();
   const userId = useQueryUserId();
@@ -65,7 +67,12 @@ export function OnboardingChecklist({
   });
 
   const data = checklist.data;
-  if (dismissed || !data?.eligible || !data.steps.length) return null;
+  const visible = Boolean(!dismissed && data?.eligible && data.steps.length);
+  const loadingOrVisible = !dismissed && (checklist.isPending || visible);
+  useEffect(() => {
+    onVisibleChange?.(loadingOrVisible);
+  }, [onVisibleChange, loadingOrVisible]);
+  if (!visible || !data) return null;
 
   const { completedCount, totalCount, allDone, progressPercent } = summarizeOnboardingChecklist(
     data.steps,

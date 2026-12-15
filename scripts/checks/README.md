@@ -38,6 +38,8 @@ It lowers that rule's counts to the current ones and drops files that are gone o
 
 Raising a count or adding a file is a hand edit that review will see. It is fine when the violations only moved: a file was renamed or split, so the total does not grow. Otherwise fix the code, or fix the rule if the hit is a false positive.
 
+The 1,000-line limit is stricter. Keep the `max-file-lines.mjs` rule name and its baseline together. A Git-detected source rename can transfer its existing allowance once. A split must keep each new file within the limit, even if the total excess shrinks.
+
 ## Unreferenced exports
 
 `no-unreferenced-exports.test.mjs` fails when an export in `apps/*` or `packages/*` is named in no other tracked file: delete the code, or drop `export` when only its own file uses it. Its baseline lists today's leftovers as `path:name`; the check also fails on a line that is already fixed, so run `node scripts/checks/no-unreferenced-exports.mjs --tighten` after a cleanup to drop it. Tightening never adds lines; adding one is a hand edit that review will see.
@@ -48,4 +50,6 @@ Code kept only so the previous release keeps working during a deploy carries `co
 
 ## Pull request metadata
 
-`pr-metadata.mjs` holds a pull request's title, description sections, public-text hygiene and file scope (CHANGELOG only in release PRs, translation catalogs only in translation PRs). The `PR metadata` workflow runs it on every pull request a person opens; its pure functions are tested in `pr-metadata.test.mjs` like the other checks.
+`pr-metadata.mjs` holds a pull request's title, description sections, public-text hygiene and file scope (CHANGELOG only in release PRs, translation catalogs only in translation PRs). The required `ci / Tests / Checks` job includes the size comparison against the merge commit’s first parent. Before running workspace code, it loads the default branch’s checker from that parent or fetches the default branch for other targets. Only the original pre-size checker blob triggers bootstrap from the proposed revision. The separate `PR metadata` workflow runs the trusted checker on the merge diff without checking out pull request code. Bots skip editorial checks. The checker reads changed source blobs directly from Git and measures them with the default branch’s size rule, even when a pull request edits the rule or its exclusions. Its pure functions are tested in `pr-metadata.test.mjs` like the other checks.
+
+Require up-to-date branches so the comparison runs again after the base moves. Use repository rules to require trusted review for changes to both workflow directories (`.github/workflows/` and `.depot/workflows/`) and the size policy under `scripts/checks/`. This includes `pr-metadata.mjs`, `ratchets.mjs`, `file-kinds.mjs`, the `max-file-lines` rule and baseline, and any helpers they import. A policy edit affects subsequent pull requests even if the edit itself changes no oversized files.

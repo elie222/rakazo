@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import { CalendarEntryStatusSchema } from "@rakazo/contracts";
 import { calendarOccurrences, ClientError } from "@rakazo/core";
+import { safeIsSpaceOwner, visibleBotWhere } from "../bots/bot-access.js";
 import { routineActorVisibleWhere } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
 import type { ThreadEvents } from "../threads/events.js";
@@ -164,12 +165,19 @@ function createRoutinesCalendarSource(prisma: PrismaClient): CalendarSource {
   return {
     id: "routines",
     async listEntries(query: CalendarRangeQuery): Promise<CalendarEntry[]> {
+      const spaceOwner = await safeIsSpaceOwner(prisma, {
+        spaceId: query.spaceId,
+        userId: query.userId,
+      });
       const routines = await prisma.routine.findMany({
         where: {
           spaceId: query.spaceId,
           active: true,
           crons: { isEmpty: false },
-          AND: [routineCalendarVisibilityWhere(query)],
+          AND: [
+            routineCalendarVisibilityWhere(query),
+            { bot: visibleBotWhere(query.userId, spaceOwner) },
+          ],
         },
         take: MAX_CALENDAR_ROUTINES,
         select: {

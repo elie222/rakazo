@@ -302,19 +302,32 @@ async function readExecStream(
   if (!response.body) throw new Error("DigitalOcean returned no command output");
   const decoder = new TextDecoder();
   let buffered = "";
-  for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
-    buffered += decoder.decode(chunk, { stream: true });
-    let boundary = buffered.search(/\r?\n\r?\n/);
-    while (boundary >= 0) {
-      const block = buffered.slice(0, boundary);
-      buffered = buffered.slice(boundary).replace(/^\r?\n\r?\n/, "");
-      const exitCode = handleEvent(block, onOutput);
-      if (exitCode !== undefined) {
-        cancelResponseBody(response);
-        return exitCode;
+  const reader = response.body.getReader();
+  let finished = false;
+  try {
+    while (true) {
+      const { done, value: chunk } = await reader.read();
+      if (done) {
+        finished = true;
+        break;
       }
-      boundary = buffered.search(/\r?\n\r?\n/);
+      buffered += decoder.decode(chunk, { stream: true });
+      let boundary = buffered.search(/\r?\n\r?\n/);
+      while (boundary >= 0) {
+        const block = buffered.slice(0, boundary);
+        buffered = buffered.slice(boundary).replace(/^\r?\n\r?\n/, "");
+        const exitCode = handleEvent(block, onOutput);
+        if (exitCode !== undefined) {
+          return exitCode;
+        }
+        boundary = buffered.search(/\r?\n\r?\n/);
+      }
     }
+  } finally {
+    if (!finished) {
+      await bestEffort("cancel DigitalOcean exec stream", reader.cancel());
+    }
+    reader.releaseLock();
   }
   return handleEvent(buffered, onOutput);
 }

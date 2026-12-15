@@ -14,6 +14,14 @@ export const EXACT_MEETING_CALENDAR_CALLBACK_URL = "rakazo-exact://meeting-calen
 export const MeetingCalendarOAuthErrorSchema = z.enum(["denied", "unavailable", "failed"]);
 export type MeetingCalendarOAuthError = z.infer<typeof MeetingCalendarOAuthErrorSchema>;
 
+export const MeetingCalendarAccountSchema = z.object({
+  serverUrl: z.string().trim().min(1).max(2048),
+  username: z.string().trim().min(1).max(320),
+  password: z.string().min(1).max(1024),
+});
+
+export type MeetingCalendarAccount = z.infer<typeof MeetingCalendarAccountSchema>;
+
 const bot = z.object({ botId: z.string().min(1).max(128) });
 const event = bot.extend({ eventId: z.string().min(1).max(256) });
 const MeetingCalendarOccurrenceSchema = z.object({
@@ -36,6 +44,8 @@ const MeetingCalendarUpcomingSchema = z.object({
   connecting: z.boolean().optional(),
   disconnecting: z.boolean().optional(),
   calendarLabel: z.string(),
+  /** `password` calendars connect with a server address and app password instead of OAuth. */
+  signIn: z.enum(["oauth", "password"]).optional(),
   events: z.array(MeetingCalendarOccurrenceSchema),
 });
 export type MeetingCalendarUpcoming = z.infer<typeof MeetingCalendarUpcomingSchema>;
@@ -68,6 +78,7 @@ export const meetingCalendarRpc = {
         }),
       )
       .output(z.void()),
+    connectAccount: oc.input(bot.extend(MeetingCalendarAccountSchema.shape)).output(z.void()),
     select: oc
       .input(
         event.extend({
