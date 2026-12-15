@@ -26,6 +26,7 @@ import {
   serverSecretOwner,
   spaceAvailability,
   spacePaused,
+  storedMessageBlocks,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { McpMaterialUpdate, McpSecretMaterial } from "../integrations/mcp-material.js";
@@ -260,11 +261,21 @@ async function bindAccountToCard(
     }))
   )
     throw new IsolationError();
+  // Only a deleted account may be replaced. A concurrent second click must roll back.
+  const previous = storedMessageBlocks(message).find(
+    (block) => block.kind === "app_connect" && block.accountParentId === parentId,
+  );
+  if (
+    previous?.kind === "app_connect" &&
+    previous.accountServerId &&
+    (await tx.mcpServer.findFirst({
+      where: { id: previous.accountServerId },
+      select: { id: true },
+    }))
+  )
+    throw new ClientError("CONFLICT", "This connection card changed. Reopen it to continue.");
   const next = changeMessageBlocks(message, (block) =>
-    block.kind === "app_connect" &&
-    block.status === "pending" &&
-    block.accountParentId === parentId &&
-    !block.accountServerId
+    block.kind === "app_connect" && block.status === "pending" && block.accountParentId === parentId
       ? { ...block, accountServerId: serverId }
       : block,
   );

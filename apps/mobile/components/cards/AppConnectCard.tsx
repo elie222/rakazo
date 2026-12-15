@@ -101,6 +101,9 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
+  const accountServers = useScreenQuery(rpcQuery("mcp/servers/list"), {
+    enabled: Boolean(block.accountServerId),
+  }).data;
   const {
     accountName,
     setAccountName,
@@ -114,7 +117,7 @@ export function AppConnectCard({
     oauthSetupServer,
     setOauthSetupServer,
     authorizeAccount,
-  } = useAppConnectAccount(block, endpoint, threadId, messageId);
+  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers);
   const [copiedCode, setCopiedCode] = useState(false);
   const [slowWaiting, setSlowWaiting] = useState(false);
   const connectionAttempt = useRef<AbortController | null>(null);
@@ -192,9 +195,9 @@ export function AppConnectCard({
               signal: controller.signal,
               add: (input) => send("mcp/servers/addAccount", input),
               list: () => send("mcp/servers/list", undefined),
-              approve: (serverId) => send("mcp/assignments/approve", { botId, serverId }),
               signIn: async (serverId) => {
-                if (serverId) return signInToMcpServer(send, serverId, endpoint, controller.signal);
+                if (serverId)
+                  return signInToMcpServer(send, serverId, endpoint, controller.signal, botId);
                 const started = await send("mcp/servers/connect", {
                   name: preset.name,
                   endpoint,

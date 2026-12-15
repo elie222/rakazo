@@ -428,6 +428,7 @@ it("shows inline OAuth client setup when a manageable server needs a client, cop
     "server-1",
     needsClient.endpoint,
     expect.any(AbortSignal),
+    undefined,
   );
 });
 

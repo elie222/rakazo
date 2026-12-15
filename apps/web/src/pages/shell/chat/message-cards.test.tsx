@@ -327,6 +327,43 @@ it("lets the user enter a URL for an editable-URL MCP preset card such as T3 Cod
   }
 });
 
+it.each([true, false])(
+  "restores a named inbox or allows replacement when deleted (exists: %s)",
+  async (exists) => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    calls.mcpList.mockResolvedValueOnce(exists ? [{ id: "work", name: "Gmail (Work)" }] : []);
+    try {
+      await act(async () =>
+        root.render(
+          <AppConnectCard
+            botId="bot"
+            threadId="chat"
+            messageId="saved-card"
+            block={{
+              kind: "app_connect",
+              connectorId: "mcp_preset",
+              provider: "gmail",
+              name: "Gmail",
+              description: "",
+              logo: null,
+              status: "pending",
+              accountParentId: "parent",
+              accountServerId: "work",
+            }}
+          />,
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(host.textContent).toContain(exists ? "Gmail (Work)" : "Add another"),
+      );
+      expect(host.querySelector("button")?.disabled).toBe(!exists);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
 it("retries sign-in on the new inbox without creating another or authorizing the original", async () => {
   const host = document.createElement("div");
   document.body.append(host);
@@ -375,9 +412,8 @@ it("retries sign-in on the new inbox without creating another or authorizing the
         card: { threadId: "chat", messageId: "card" },
       }),
     );
-    expect(calls.approve).toHaveBeenCalledWith({ botId: "bot", serverId: "second" });
     expect(calls.oauthBegin.mock.calls.slice(-2)).toEqual(
-      Array(2).fill([expect.objectContaining({ serverId: "second" })]),
+      Array(2).fill([expect.objectContaining({ serverId: "second", botId: "bot" })]),
     );
     expect(host.textContent).toContain("Connected");
   } finally {
@@ -480,7 +516,9 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
     expect(submit?.disabled).toBe(false);
     await act(async () => submit?.click());
 
-    expect(calls.approve).toHaveBeenCalledWith({ botId: "bot", serverId: "srv-gmail" });
+    expect(calls.oauthBegin).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: "bot", serverId: "srv-gmail" }),
+    );
     expect(calls.mcpUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "srv-gmail",

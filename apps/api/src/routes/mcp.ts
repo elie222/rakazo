@@ -7,9 +7,9 @@ import {
   wakeRun,
   writeMcpServerHealth,
 } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, RpcInput } from "@rakazo/contracts";
 import { MCP_OAUTH_REDIRECT_MISMATCH, McpServerConfigInput } from "@rakazo/contracts";
-import { ClientError, customMcpServerInput } from "@rakazo/core";
+import { ClientError, customMcpServerInput, normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
@@ -485,12 +485,7 @@ export function mcpRoutes(ctx: RouterContext) {
   }
 
   /** Starts a sign-in on the registered web callback; `botId` gets the server once it finishes. */
-  async function beginMcpOAuth(
-    actor: Actor,
-    input: Omit<Parameters<typeof mcpOAuth.begin>[0], "redirectUri" | "spaceId" | "userId"> & {
-      redirectUri?: string;
-    },
-  ) {
+  async function beginMcpOAuth(actor: Actor, input: RpcInput<"mcp/oauth/begin">) {
     const expectedRedirect = mcpOAuthCallbackUri(deps.env.webOrigin);
     // Native clients omit the redirect; the registered web callback is always used.
     if (input.redirectUri && new URL(input.redirectUri).toString() !== expectedRedirect) {
@@ -585,11 +580,10 @@ export function mcpRoutes(ctx: RouterContext) {
         ),
         connect: authed.mcp.servers.connect.handler(async ({ context, input }) => {
           const { actor } = context;
-          const config = McpServerConfigInput.parse(
-            customMcpServerInput(input.name, input.endpoint),
-          );
+          const { name, endpoint: address, ...oauth } = input;
+          const config = McpServerConfigInput.parse(customMcpServerInput(name, address));
           // The same address in another form ("https://host/" for "https://host") is the same server.
-          const endpoint = new URL(input.endpoint).href;
+          const endpoint = new URL(address).href;
           const stored = await prepareMcpServer(actor, config);
           const { row, created } = await persistPreparedSecret(
             deps.prisma,
@@ -612,7 +606,7 @@ export function mcpRoutes(ctx: RouterContext) {
                   orderBy: { createdAt: "asc" },
                 });
                 const existing = rows.find(
-                  (row) => URL.canParse(row.endpoint!) && new URL(row.endpoint!).href === endpoint,
+                  (row) => normalizeMcpEndpoint(row.endpoint) === endpoint,
                 );
                 const row =
                   existing ??
@@ -629,13 +623,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
               );
           const serverId = row.id;
-          const signIn = await beginMcpOAuth(actor, {
-            serverId,
-            redirectUri: input.redirectUri,
-            client: input.client,
-            botId: input.botId,
-            capturesLoopback: input.capturesLoopback,
-          });
+          const signIn = await beginMcpOAuth(actor, { serverId, ...oauth });
           if (signIn.status !== "authorization_required" && input.botId)
             await approveMcpAssignment(actor, { botId: input.botId, serverId });
           return { server, signIn };
@@ -913,10 +901,16 @@ export function mcpRoutes(ctx: RouterContext) {
               ...card,
               serverId: input.serverId,
             });
-          return beginMcpOAuth(context.actor, {
+          const botId = card ? undefined : input.botId;
+          const result = await beginMcpOAuth(context.actor, {
             ...input,
+            botId,
             card: input.client === "exact" ? card : undefined,
           });
+          // Browser callbacks use the bot saved on the OAuth session. An existing grant has no callback.
+          if (botId && result.status === "already_connected")
+            await approveMcpAssignment(context.actor, { botId, serverId: input.serverId });
+          return result;
         }),
         complete: authed.mcp.oauth.complete.handler(async ({ context, input }) => {
           const { serverId, revision, botId, card } = await mcpOAuth.complete({

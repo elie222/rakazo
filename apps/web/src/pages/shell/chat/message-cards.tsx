@@ -185,6 +185,11 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
+  const queries = useSpaceQueries();
+  const accountServers = useQuery(
+    queries.mcp.servers.list.queryOptions({ enabled: Boolean(block.accountServerId) }),
+    queryClient,
+  ).data;
   const {
     accountName,
     setAccountName,
@@ -198,14 +203,13 @@ export function AppConnectCard({
     oauthSetupServer,
     setOauthSetupServer,
     authorizeAccount,
-  } = useAppConnectAccount(block, endpoint, threadId, messageId);
+  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers);
   const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
   const readOnReturn = useRef<(() => void) | null>(null);
   const rpc = useSpaceRpc();
   const spaceId = useBoundSpaceId();
-  const queries = useSpaceQueries();
   const connections = useQuery(
     queries.connections.list.queryOptions({ enabled: Boolean(block.organizationConnectionId) }),
     queryClient,
@@ -277,11 +281,11 @@ export function AppConnectCard({
             signal: controller.signal,
             add: (input) => rpc.mcp.servers.addAccount(input),
             list: () => rpc.mcp.servers.list(undefined, { signal: controller.signal }),
-            approve: (serverId) => rpc.mcp.assignments.approve({ botId, serverId }),
             signIn: (serverId) =>
               serverId
                 ? connectMcpOauth(serverId, spaceId, undefined, {
                     expectedEndpoint: endpoint,
+                    botId,
                     signal: controller.signal,
                     onSlow: () => setBusy(false),
                   })

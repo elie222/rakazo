@@ -217,7 +217,7 @@ export async function connectApp(
       ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
       : undefined;
   const oauthEndpoint = preset?.signIn && !preset.deviceFlow && preset.url;
-  if (entry.connected && !reconnect && !provider && !oauthEndpoint)
+  if (entry.connected && !reconnect && (orgOnly || (!provider && !oauthEndpoint)))
     return { status: "connected", accessVerified: false };
 
   // A saved OAuth client alone can mark a preset connected, even before sign-in succeeds.

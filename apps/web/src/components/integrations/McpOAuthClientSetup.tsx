@@ -32,7 +32,7 @@ export function McpOAuthClientSetup({
   const { t } = useLingui();
   const baseId = useId();
   const boundSpaceId = useBoundSpaceId();
-  const saveClient = useOAuthClientSignIn(server, botId);
+  const { saveClient, storedClientId } = useOAuthClientSignIn(server);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [cancelledNotice, setCancelledNotice] = useState<ErrorDetails | null>(null);
@@ -40,7 +40,7 @@ export function McpOAuthClientSetup({
   const hint = mcpOAuthIssuerHint(authorizationServer ?? server.oauthAuthorizationServer);
   const redirectUri = server.oauthRedirectUri ?? mcpOAuthRedirectUri();
   const trimmedId = clientId.trim();
-  const keepsStoredSecret = Boolean(server.oauthClientId && trimmedId === server.oauthClientId);
+  const keepsStoredSecret = Boolean(storedClientId && trimmedId === storedClientId);
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
@@ -53,9 +53,9 @@ export function McpOAuthClientSetup({
         signIn: (signal) =>
           connectMcpOauth(server.id, input.spaceId, undefined, {
             signal,
+            botId,
             expectedEndpoint: server.endpoint ?? undefined,
           }),
-        approve: (assignment) => client.mcp.assignments.approve(assignment),
       });
     },
     // A cancelled or non-OAuth sign-in keeps the form open with its notice; the client is saved either way.

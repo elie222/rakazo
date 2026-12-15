@@ -11,12 +11,14 @@ export async function signInToMcpServer(
   serverId: string,
   expectedEndpoint?: string,
   signal?: AbortSignal,
+  botId?: string,
 ): Promise<McpSignIn> {
   return finishMcpSignIn(
     send,
     await send("mcp/oauth/begin", {
       serverId,
       client: "mobile",
+      ...(botId ? { botId } : {}),
       ...(expectedEndpoint ? { expectedEndpoint } : {}),
     }),
     signal,

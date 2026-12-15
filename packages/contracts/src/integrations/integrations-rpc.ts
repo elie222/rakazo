@@ -272,6 +272,7 @@ export const integrationsRpc = {
           z.object({
             serverId: Id,
             expectedEndpoint: z.string().url().optional(),
+            botId: Id.optional(),
             card: z.object({ botId: Id, threadId: Id, messageId: Id }).optional(),
             redirectUri: z.string().url().optional(),
             client: McpOAuthClientKindSchema,

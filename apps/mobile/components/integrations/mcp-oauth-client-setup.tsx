@@ -37,7 +37,7 @@ export function McpOAuthClientSetup({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
-  const saveClient = useOAuthClientSignIn(server, botId);
+  const { saveClient, storedClientId } = useOAuthClientSignIn(server);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [copied, copy] = useCopyConfirmation();
@@ -46,7 +46,7 @@ export function McpOAuthClientSetup({
   // Only the API knows the web origin its callback is served from; an older one leaves it out.
   const redirectUri = server.oauthRedirectUri;
   const trimmedId = clientId.trim();
-  const keepsStoredSecret = Boolean(server.oauthClientId && trimmedId === server.oauthClientId);
+  const keepsStoredSecret = Boolean(storedClientId && trimmedId === storedClientId);
   const missingSecret = Boolean(hint?.requiresClientSecret && !clientSecret && !keepsStoredSecret);
 
   const saveAndSignIn = useSave({
@@ -54,8 +54,7 @@ export function McpOAuthClientSetup({
       const result = await saveClient(input, {
         update: (edit) => send("mcp/servers/update", edit),
         signIn: (signal) =>
-          signInToMcpServer(send, server.id, server.endpoint ?? undefined, signal),
-        approve: (assignment) => send("mcp/assignments/approve", assignment),
+          signInToMcpServer(send, server.id, server.endpoint ?? undefined, signal, botId),
       });
       if (result === "authorization_not_requested") {
         throw new Error(t`This server did not request browser authorization.`);

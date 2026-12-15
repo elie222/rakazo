@@ -173,7 +173,13 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           expectedEndpoint: "https://other.example.test/mcp",
         }),
       ).rejects.toThrow(/address changed/);
-      await rpc.mcp.assignments.approve({ serverId: child.id, botId });
+      const mcpOAuth = new McpOAuthBroker(prisma, secrets);
+      vi.spyOn(mcpOAuth, "begin").mockResolvedValue({ status: "already_connected" });
+      await client(actor, secrets, { mcpOAuth }).mcp.oauth.begin({
+        serverId: child.id,
+        botId,
+        expectedEndpoint: endpoint,
+      });
       const assignments = await prisma.botMcpServer.findMany({
         where: { serverId: { in: [parent.id, child.id] } },
       });
@@ -186,6 +192,11 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(
         assignments.filter((row) => row.serverId === parent.id).map((row) => row.botId),
       ).toEqual([botIds[0]]);
+      await rpc.mcp.servers.remove({ id: child.id });
+      const replacement = await rpc.mcp.servers.addAccount({ ...input, name: "Replacement" });
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
+      ).toMatchObject([{ accountServerId: replacement.id }]);
     }));
 
   it("adds an account with the server's address and bots but its own client and tool names", () =>

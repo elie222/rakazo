@@ -151,6 +151,23 @@ it("falls back to the catalog when search does not recognize a featured alias", 
   });
 });
 
+it("does not start a personal sign-in for a working organization-only connection", async () => {
+  const f = fixture();
+  Object.assign(f.context, {
+    connectedConnections: [
+      {
+        id: "shared",
+        organizationId: "org",
+        connectorId: "fake",
+        externalId: "gmail",
+        providerRef: "work",
+      },
+    ],
+  });
+  expect(await f.call()).toMatchObject({ status: "connected", accessVerified: false });
+  expect(stored).toHaveLength(0);
+});
+
 it("offers another account through the provider already in use", async () => {
   const f = fixture();
   const providers = [
