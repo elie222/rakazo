@@ -950,9 +950,10 @@ it.each([false, true])(
   },
 );
 
-it.each([true, false])(
-  "keeps only connected history when a refresh races pagination (search: %s)",
-  async (search) => {
+it.each(["search", "ordinary", "failed"])(
+  "keeps only connected history when refreshing around a %s page request",
+  async (scenario) => {
+    const search = scenario === "search";
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const message = (seq: number) => ({
       id: `message-${seq}`,
@@ -1012,6 +1013,16 @@ it.each([true, false])(
     });
     expect(messages).toHaveBeenCalledOnce();
     await act(async () => void (await controls.refreshGroupThread("group-1")));
+    if (scenario === "failed") {
+      older.reject(new Error("offline"));
+      await act(async () => {
+        await expect(loading).rejects.toThrow("offline");
+      });
+      await act(async () => void (await controls.refreshGroupThread("group-1")));
+      act(() => root.unmount());
+      expect(queryClient.getQueryData(["thread"])).toEqual(latest);
+      return;
+    }
     const seq = search ? 4 : 40;
     older.resolve({ ...latest, messages: [message(seq)], olderCursor: seq });
     await act(async () => await loading);

@@ -147,6 +147,7 @@ export function useThreadSync({
 
   const threadRefreshEpoch = useRef(0);
   const groupRefreshEpoch = useRef(0);
+  const pendingHistory = useRef<{ threadId: string; epoch: number } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const readerScrollEpoch = useRef(0);
   const pendingSnaps = useRef(new Set<number>());
@@ -178,11 +179,19 @@ export function useThreadSync({
     return queries.threads.get.queryKey({ input: target });
   }
 
+  function readingHistory(threadId: string) {
+    const pending = pendingHistory.current;
+    return (
+      expandedHistoryThread.current === threadId ||
+      (pending?.threadId === threadId && pending.epoch === historyEpoch.current)
+    );
+  }
+
   function reconcileLatestPage(snap: ThreadSnapshot) {
     const pin = pinnedAroundRef.current;
     // Compare the original search page. A live message appended later cannot bridge a gap.
     const preserveHistory =
-      expandedHistoryThread.current === snap.threadId &&
+      readingHistory(snap.threadId) &&
       (pin?.threadId !== snap.threadId || historyConnects(pin.messages, snap.messages));
     const reconciled = reconcileRefreshedThread(
       snapshotRef.current,
@@ -303,7 +312,7 @@ export function useThreadSync({
       stickToEnd &&
       readerEpoch === readerScrollEpoch.current &&
       (transcriptRemounted || !scrollElement || transcriptIsNearEnd(scrollElement)) &&
-      expandedHistoryThread.current !== snap.threadId
+      !readingHistory(snap.threadId)
     ) {
       snapTranscriptToEndAfterFrame();
     }
@@ -353,7 +362,7 @@ export function useThreadSync({
       stickToEnd &&
       readerEpoch === readerScrollEpoch.current &&
       (transcriptRemounted || !scrollElement || transcriptIsNearEnd(scrollElement)) &&
-      expandedHistoryThread.current !== snap.threadId
+      !readingHistory(snap.threadId)
     ) {
       snapTranscriptToEndAfterFrame();
     }
@@ -400,7 +409,8 @@ export function useThreadSync({
       activeBotId.current === targetBotId &&
       activeGroupId.current === targetGroupId;
     // Keep the page boundary stable across an overlapping refresh from the first request.
-    expandedHistoryThread.current = snapshot.threadId;
+    const request = { threadId: snapshot.threadId, epoch };
+    pendingHistory.current = request;
     setLoadingOlder(true);
     try {
       const page = await rpc.threads.messages({
@@ -408,7 +418,15 @@ export function useThreadSync({
         before,
       });
       // A refresh can replace a search window while this page is in flight.
-      if (!stillCurrent() || snapshotRef.current?.olderCursor !== before) return;
+      if (
+        pendingHistory.current !== request ||
+        !stillCurrent() ||
+        snapshotRef.current?.threadId !== request.threadId ||
+        snapshotRef.current.olderCursor !== before ||
+        page.threadId !== snapshot.threadId
+      )
+        return;
+      expandedHistoryThread.current = page.threadId;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;
@@ -420,7 +438,10 @@ export function useThreadSync({
             : element.scrollHeight - previousHeight;
       });
     } finally {
-      setLoadingOlder(false);
+      if (pendingHistory.current === request) {
+        pendingHistory.current = null;
+        setLoadingOlder(false);
+      }
     }
   }
 

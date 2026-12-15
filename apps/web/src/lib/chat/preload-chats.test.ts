@@ -132,6 +132,29 @@ describe("preload-chats", () => {
     },
   );
 
+  it("combines a live computer wake with a disk warning dismissed elsewhere", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-wake");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const initial = {
+      ...snap(target),
+      computer: { ...target, state: "suspended", diskFullPercent: 95 },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    queryClient.setQueryData(key, {
+      ...initial,
+      computer: { ...initial.computer!, state: "running" },
+    });
+    pending.resolve({ ...initial, computer: { ...target, state: "suspended" } } as ThreadSnapshot);
+    await expect(prefetched).resolves.toEqual({
+      ...initial,
+      computer: { ...target, state: "running" },
+    });
+  });
+
   it("keeps a live takeover request when a prefetch has the same cursor", async () => {
     const pending = deferred<ThreadSnapshot>();
     const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
