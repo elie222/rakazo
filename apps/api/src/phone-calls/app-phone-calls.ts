@@ -10,6 +10,7 @@ import { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { apiLiveVoice } from "../calls/app-live-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import type { AppEnv } from "../env.js";
+import { allowPhoneHandover } from "../http/drain.js";
 import { mountPhoneCallWebhooks } from "./phone-call-routes.js";
 import { openPhoneCallRealtime } from "./phone-call-voice.js";
 
@@ -42,6 +43,7 @@ export async function apiPhoneCalls(
       jobs: deps.jobs,
       realtime: deps.realtime,
       service,
+      onAuthenticated: allowPhoneHandover,
       openRealtime: (owner, request) => openPhoneCallRealtime(deps, owner, request),
     });
   let closeLiveVoice: (() => Promise<void>) | undefined;
