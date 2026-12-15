@@ -44,8 +44,8 @@ import {
   applyMessagingOutboundStatus,
   MESSAGING_DM_OUTBOUND_CAP,
   MESSAGING_QUEUE_BACKUP_MS,
-  MESSAGING_QUEUE_STALE_MS,
   MESSAGING_QUEUE_SEND_TIMEOUT_MS,
+  MESSAGING_QUEUE_STALE_MS,
 } from "./messaging-outbound-queue.js";
 import { messagingPlatformsFromEnv } from "./messaging-platforms.js";
 
@@ -956,7 +956,9 @@ describe("deliverRun to a 1:1 chat", () => {
     expect(backup).toEqual(
       expect.objectContaining({ name: "messaging.send", payload: { outboundId: row!.id } }),
     );
-    expect(backup.availableAt!.getTime()).toBeGreaterThanOrEqual(before + MESSAGING_QUEUE_BACKUP_MS);
+    expect(backup.availableAt!.getTime()).toBeGreaterThanOrEqual(
+      before + MESSAGING_QUEUE_BACKUP_MS,
+    );
     expect(t.jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), messagingSendJobKey(row!.id));
     expect([...t.jobs.scheduled.keys()]).toEqual([]);
     expect(t.world.identities[0]!.outboundSinceInbound).toBe(1);
