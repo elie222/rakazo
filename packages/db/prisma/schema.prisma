@@ -2376,6 +2376,8 @@ model Connection {
 }
 
 model CapabilityInstall {
+  /// Personal MCP sources can change home Space. Keep their origin private to that organization.
+  inventoryOrganizationId String?
   id        String   @id @default(cuid())
   spaceId   String?
   space     Space?    @relation(fields: [spaceId], references: [id], onDelete: Cascade)

@@ -9,6 +9,11 @@ LANGUAGE sql STRICT SET search_path = pg_catalog, public, pg_temp AS $$
   WHERE "organizationId" = team AND role ~ '(^|,)\s*(owner|admin)\s*(,|$)';
 $$;
 
+-- MCP sources added through Integrations can also move to another Space.
+ALTER TABLE capability_installs ADD COLUMN "inventoryOrganizationId" TEXT;
+CREATE TRIGGER capability_inventory_origin BEFORE INSERT OR UPDATE OF "inventoryOrganizationId"
+ON capability_installs FOR EACH ROW WHEN (NEW.kind = 'mcp') EXECUTE FUNCTION mcp_inventory_origin();
+
 -- Match personal items to the same current, non-guest membership as the inventory.
 -- A server moved outside its original organization must not signal the destination.
 CREATE FUNCTION signal_integration_item() RETURNS trigger
@@ -19,9 +24,14 @@ DECLARE
   origin text;
   renamed boolean := false;
 BEGIN
-  IF TG_TABLE_NAME = 'mcp_servers' THEN
-    before_active := OLD.enabled;
-    after_active := NEW.enabled;
+  IF TG_TABLE_NAME IN ('mcp_servers', 'capability_installs') THEN
+    IF TG_TABLE_NAME = 'mcp_servers' THEN
+      before_active := OLD.enabled;
+      after_active := NEW.enabled;
+    ELSE
+      before_active := OLD.kind = 'mcp';
+      after_active := NEW.kind = 'mcp';
+    END IF;
     origin := coalesce(OLD."inventoryOrganizationId", NEW."inventoryOrganizationId");
     IF origin IS NULL AND coalesce(OLD."organizationId", NEW."organizationId") IS NULL THEN
       RETURN NULL;
@@ -64,12 +74,23 @@ CREATE TRIGGER inventory_server_change
 AFTER INSERT OR DELETE OR UPDATE OF enabled, "organizationId", "spaceId", "userId"
 ON mcp_servers FOR EACH ROW EXECUTE FUNCTION signal_integration_item();
 
+CREATE TRIGGER inventory_source_change
+AFTER INSERT OR DELETE OR UPDATE OF kind, "organizationId", "spaceId", "userId"
+ON capability_installs FOR EACH ROW EXECUTE FUNCTION signal_integration_item();
+
 -- Membership can change in bulk. Notify the managers once per affected organization.
 CREATE FUNCTION signal_inventory_membership() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   PERFORM signal_integration_inventory(team)
   FROM (SELECT DISTINCT "organizationId" AS team FROM changed_members) affected;
+  -- A removed member may have another Space open and still be using this landing Space.
+  IF TG_OP = 'DELETE' THEN
+    PERFORM pg_notify('rakazo_events', json_build_object(
+      'topic', 'organization-changes:' || "userId", 'payload', ''
+    )::text)
+    FROM (SELECT DISTINCT "userId" FROM changed_members) removed;
+  END IF;
   RETURN NULL;
 END;
 $$;

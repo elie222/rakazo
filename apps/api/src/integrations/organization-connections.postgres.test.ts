@@ -209,6 +209,20 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
           { ...app, organizationId: other, provider: "gmail" },
         ],
       });
+      const source = {
+        kind: "mcp",
+        source: "https://example.test",
+        name: "Private source",
+        allSpaces: true,
+      };
+      await prisma.capabilityInstall.createMany({
+        data: [
+          { ...source, spaceId: main, userId: user("admin") },
+          { ...source, spaceId: main, userId: user("member") },
+          { ...source, spaceId: main, userId: user("guest") },
+          { ...source, spaceId: main, userId: user("owner"), kind: "api" },
+        ],
+      });
       // Moving a server's home cannot expose its owner in the destination inventory.
       const moved = await prisma.mcpServer.create({
         data: { ...server, spaceId: outside, userId: user("owner"), slug: "moved" },
@@ -229,14 +243,15 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
         });
       for (const role of ["owner", "admin"] as const)
         expect(await router(role).organizations.integrations()).toEqual([
+          { name: null, kind: "mcp", connectedMembers: 2, shared: 0 },
           { name: "Google Docs", kind: "app", connectedMembers: 1, shared: 1 },
           { name: "Slack", kind: "app", connectedMembers: 1, shared: 1 },
           { name: null, kind: "app", connectedMembers: 1, shared: 0 },
-          { name: null, kind: "mcp", connectedMembers: 1, shared: 0 },
         ]);
       expect(connector.listConnectedRefs).not.toHaveBeenCalled();
     } finally {
       await runAsSystem("remove integration inventory", async () => {
+        await prisma.capabilityInstall.deleteMany({ where: { spaceId: main } });
         await prisma.connection.deleteMany({
           where: {
             OR: [{ organizationId: { in: [team, other] } }, { spaceId: { in: [main, second] } }],

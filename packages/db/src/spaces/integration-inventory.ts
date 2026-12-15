@@ -25,7 +25,17 @@ export async function getOrganizationIntegrations(
   return db.$transaction(
     async (tx) => {
       const organizationId = await managedOrganizationId(tx, actor);
-      if (!organizationId) throw new OrganizationAdminRequiredError();
+      const membership =
+        organizationId &&
+        (await tx.spaceMember.findUnique({
+          where: {
+            spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId },
+            organizationId,
+            space: { pausedAt: null },
+          },
+          select: { id: true },
+        }));
+      if (!membership) throw new OrganizationAdminRequiredError();
 
       // This inventory reflects saved status. Opening it must not contact members’ providers.
       // Personal integrations count only where they were created. Account-wide availability
@@ -51,6 +61,10 @@ export async function getOrganizationIntegrations(
       SELECT NULL, m."userId" FROM mcp_servers m
       JOIN owners o ON o."spaceId" = m."spaceId" AND o."userId" = m."userId"
       WHERE m."organizationId" IS NULL AND m.enabled AND m."inventoryOrganizationId" = ${organizationId}
+      UNION ALL
+      SELECT NULL, i."userId" FROM capability_installs i
+      JOIN owners o ON o."spaceId" = i."spaceId" AND o."userId" = i."userId"
+      WHERE i.kind = 'mcp' AND i."organizationId" IS NULL AND i."inventoryOrganizationId" = ${organizationId}
       UNION ALL
       SELECT provider, NULL FROM connections
       WHERE "organizationId" = ${organizationId} AND status = 'connected'

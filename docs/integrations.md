@@ -138,7 +138,7 @@ The inventory uses the last saved status without contacting providers. A provide
 revocation appears when the saved connection is updated.
 
 Each person counts once per row. **Other apps** groups unrecognized providers without
-showing private names. **MCP servers** includes enabled personal servers only when their
-current Space belongs to the organization where they were created. Older personal servers
-with no recorded origin are omitted. Moving a server to a different organization does not
-expose it there. Shared servers are counted separately.
+showing private names. **MCP servers** includes enabled personal servers and installed MCP
+sources only when their current Space belongs to the organization where they were created.
+Older servers and sources with no recorded origin are omitted. Moving a server to another
+organization does not expose it there. Shared servers are counted separately.

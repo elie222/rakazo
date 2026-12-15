@@ -66,6 +66,13 @@ it.skipIf(!url)(
       });
       await system.space.createMany({
         data: [
+          {
+            id: organizationId,
+            organizationId,
+            name: "Default",
+            isDefault: true,
+            createdByUserId: owner,
+          },
           { id: spaceId, organizationId, createdByUserId: owner, name: "First" },
           { id: other, organizationId: other, createdByUserId: outsider, name: "Other" },
         ],
@@ -114,6 +121,25 @@ it.skipIf(!url)(
       await expectSignals();
       await system.mcpServer.delete({ where });
       await expectSignals([]);
+      const installed = await runAsTenant({ spaceId, userId }, () =>
+        db.prisma.capabilityInstall.create({
+          data: {
+            spaceId,
+            userId,
+            kind: "mcp",
+            name: "Private source",
+            source: "https://example.test",
+            allSpaces: true,
+          },
+        }),
+      );
+      await expectSignals();
+      expect(installed.inventoryOrganizationId).toBe(organizationId);
+      const installedWhere = { id: installed.id };
+      await system.capabilityInstall.update({ where: installedWhere, data: { spaceId: other } });
+      await expectSignals();
+      await system.capabilityInstall.delete({ where: installedWhere });
+      await expectSignals([]);
       const shared = await system.mcpServer.create({
         data: { organizationId, slug: "shared", name: "Shared", transport: "streamable_http" },
       });
@@ -121,10 +147,14 @@ it.skipIf(!url)(
       await system.mcpServer.delete({ where: { id: shared.id } });
       await expectSignals();
       await system.spaceMember.deleteMany({ where: { spaceId, userId } });
-      await expectSignals();
+      await expectSignals([...topics.slice(0, 2), `organization-changes:${userId}`]);
+      const actor = { spaceId, userId: admin };
       const landing = [`organization-changes:${admin}`];
       await setSpacePaused(system, spaceId, true);
       await expectSignals(landing);
+      await expect(getOrganizationIntegrations(system, actor)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
       await setSpacePaused(system, spaceId, true);
       await expectSignals([]);
       await setSpacePaused(system, spaceId, false);
@@ -134,16 +164,12 @@ it.skipIf(!url)(
       await system.space.update({ where: { id: spaceId }, data: { deletingAt: null } });
       await expectSignals([...landing, ...topics.slice(0, 2)]);
 
-      await system.space.create({
-        data: {
-          id: organizationId,
-          organizationId,
-          name: "Default",
-          isDefault: true,
-          createdByUserId: owner,
-        },
+      // An organization admin may have been removed from the request Space.
+      await expect(
+        getOrganizationIntegrations(system, { spaceId: organizationId, userId: admin }),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
       });
-      const actor = { spaceId: organizationId, userId: admin };
       // Commit the demotion and a new connection between the role check and the counts.
       const racing = db.prisma.$extends({
         query: {
