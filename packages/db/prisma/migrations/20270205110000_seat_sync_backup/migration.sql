@@ -18,9 +18,9 @@ BEGIN
   ) THEN
     PERFORM graphile_worker.add_job(
       'billing.sync-seats', json_build_object('organizationId', org_id),
-      -- One billing request (30 seconds) plus dispatch margin. The seat lease
-      -- serializes recovery with a live attempt that needs multiple requests.
-      run_at => clock_timestamp() + interval '45 seconds',
+      -- Allow a seat update and a refresh (30 seconds each) plus dispatch margin.
+      -- The lease still protects a writer recounting concurrent membership changes.
+      run_at => clock_timestamp() + interval '75 seconds',
       job_key => 'billing.sync-seats:' || org_id
     );
   END IF;

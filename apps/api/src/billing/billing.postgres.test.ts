@@ -188,7 +188,7 @@ describePostgres("billing service (PostgreSQL)", () => {
 
   async function seatBackup() {
     const [job] = await prisma.$queryRaw<{ due: boolean; timely: boolean }[]>`
-      SELECT run_at <= now() AS due, run_at <= now() + interval '1 minute' AS timely
+      SELECT run_at <= now() AS due, run_at <= now() OR run_at BETWEEN now() + interval '60 seconds' AND now() + interval '90 seconds' AS timely
       FROM graphile_worker.jobs
       WHERE key = ${`billing.sync-seats:${organizationId}`}
     `;

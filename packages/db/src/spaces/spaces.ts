@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ClientError, displayName } from "@rakazo/core";
 import {
+  lockWorkspaceSetup,
   seedSpaceMemory,
   spaceCreationOptions,
   waitForWorkspaceSetup,
@@ -198,6 +199,7 @@ export async function createSpaceForMember(
             AND "userId" = ${input.userId} FOR UPDATE
         `;
         if (!member || member.role === GUEST_ROLE) throw new SpaceCreationForbiddenError();
+        await lockWorkspaceSetup(tx, input.userId);
         const deleting = await tx.space.count({
           where: {
             organizationId,
