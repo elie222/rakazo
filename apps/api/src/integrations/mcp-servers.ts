@@ -411,18 +411,24 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       status: "unknown" | "installing",
       message: string | null,
     ): Promise<McpServerRow> => {
-      await recordMcpServerHealth(deps.prisma, row.id, { status, message }, row.revision);
+      const observedAt = new Date();
+      await recordMcpServerHealth(
+        deps.prisma,
+        row.id,
+        { status, message, observedAt },
+        row.revision,
+      );
       return {
         ...row,
         healthStatus: status,
         healthMessage: message,
         healthToolCount: null,
-        healthCheckedAt: new Date(),
+        healthCheckedAt: observedAt,
       };
     };
     if (await mcpAwaitsOAuth(row, actor, oauth)) return shown("unknown", MCP_OAUTH_PENDING_MESSAGE);
     const display = row.transport === "stdio" ? await shown("installing", null) : row;
-    void probeMcpServer(row, actor, { oauth });
+    void probeMcpServer(display, actor, { oauth });
     return display;
   };
   const prepareMcpServer = async (actor: Actor, input: McpServerConfigInput) => {

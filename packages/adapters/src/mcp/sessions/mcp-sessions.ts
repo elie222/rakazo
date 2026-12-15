@@ -229,7 +229,9 @@ export class McpSessions {
   async clearInstallation(server: McpServer) {
     // A detached install can settle after shutdown or another worker's successful check.
     const marker = this.healthWrites.get(server.id);
+    let healthCheckedAt = server.healthCheckedAt ?? null;
     if (marker?.status === "installing" && marker.revision === server.revision) {
+      healthCheckedAt = new Date(marker.at);
       await marker.pending;
       if (this.healthWrites.get(server.id) !== marker) return;
       this.healthWrites.delete(server.id);
@@ -239,7 +241,12 @@ export class McpSessions {
       // Removing a marker is not a new observation. Preserve the timestamp so a
       // probe that already finished but is still closing its session can publish.
       this.prisma.mcpServer.updateMany({
-        where: { id: server.id, revision: server.revision, healthStatus: "installing" },
+        where: {
+          id: server.id,
+          revision: server.revision,
+          healthStatus: "installing",
+          healthCheckedAt,
+        },
         data: { healthStatus: "unknown", healthMessage: null, healthToolCount: null },
       }),
     );

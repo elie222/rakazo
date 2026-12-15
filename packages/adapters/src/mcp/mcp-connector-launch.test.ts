@@ -94,7 +94,7 @@ describe("MCP connector managed stdio launch", () => {
   let args: string[] | undefined;
   const updateMany = vi.fn(
     async (_args: {
-      where?: { revision?: number; healthStatus?: string };
+      where?: { revision?: number; healthStatus?: string; healthCheckedAt?: Date };
       data: Record<string, unknown>;
     }) => ({
       count: 1,
@@ -609,16 +609,20 @@ describe("MCP connector managed stdio launch", () => {
   });
 
   it.each([
+    { revision: 1, healthStatus: "installing" },
     { revision: 2, healthStatus: "installing" },
     { revision: 1, healthStatus: "ok" },
   ])(
     "preserves another worker's $healthStatus result on revision $revision after a late install",
     async (newer) => {
       const stored = { revision: 1, healthStatus: "unknown" as unknown };
+      let checkedAt = 0;
       updateMany.mockImplementation(async (args) => {
         const revision = args.where?.revision;
         if (revision !== undefined && revision !== stored.revision) return { count: 0 };
         if (args.where?.healthStatus && args.where.healthStatus !== stored.healthStatus)
+          return { count: 0 };
+        if (args.where?.healthCheckedAt && args.where.healthCheckedAt.getTime() !== checkedAt)
           return { count: 0 };
         stored.healthStatus = args.data.healthStatus;
         return { count: 1 };
@@ -645,6 +649,7 @@ describe("MCP connector managed stdio launch", () => {
           signal: controller.signal,
         });
         await vi.waitFor(() => expect(finishInstall).toBeDefined());
+        checkedAt = Number(healthWrites()[0]?.healthCheckedAt) + 1;
         Object.assign(stored, newer);
         controller.abort(new Error("cancelled"));
         await discovery;

@@ -1786,7 +1786,12 @@ describe("MCP connector session cache", () => {
       install.mockRestore();
       expect(await pending).toEqual({ status: "unknown" });
       expect(updateMany).toHaveBeenCalledWith({
-        where: { id: server.id, revision: server.revision, healthStatus: "installing" },
+        where: {
+          id: server.id,
+          revision: server.revision,
+          healthStatus: "installing",
+          healthCheckedAt: null,
+        },
         data: expect.objectContaining({ healthStatus: "unknown" }),
       });
     });
