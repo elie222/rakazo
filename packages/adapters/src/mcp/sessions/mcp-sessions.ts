@@ -31,7 +31,7 @@ import {
   parseNpxLaunch,
 } from "../mcp-package-installer.js";
 import type { McpServerHealthUpdate } from "../mcp-server-health.js";
-import { recordMcpServerHealth, writeMcpServerHealth } from "../mcp-server-health.js";
+import { recordMcpServerHealth } from "../mcp-server-health.js";
 import { McpSession, mcpStdioRefusal } from "../mcp-transport.js";
 import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "../oauth/mcp-oauth-material.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
@@ -236,11 +236,12 @@ export class McpSessions {
     }
     await bestEffort(
       "clear MCP installation status",
-      writeMcpServerHealth(
-        this.prisma,
-        { id: server.id, revision: server.revision, healthStatus: "installing" },
-        { status: "unknown" },
-      ),
+      // Removing a marker is not a new observation. Preserve the timestamp so a
+      // probe that already finished but is still closing its session can publish.
+      this.prisma.mcpServer.updateMany({
+        where: { id: server.id, revision: server.revision, healthStatus: "installing" },
+        data: { healthStatus: "unknown", healthMessage: null, healthToolCount: null },
+      }),
     );
   }
 
@@ -267,11 +268,13 @@ export class McpSessions {
       options.revision ?? null,
     ]);
     const last = this.healthWrites.get(serverId);
-    const now = update.observedAt?.getTime() ?? Date.now();
+    const observedAt = update.observedAt ?? new Date();
+    const now = observedAt.getTime();
     if (last && last.revision === options.revision && last.at > now) return;
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
     // Keep a slow installing write ahead of its result without delaying stdio startup.
-    const persist = () => recordMcpServerHealth(this.prisma, serverId, update, options.revision);
+    const persist = () =>
+      recordMcpServerHealth(this.prisma, serverId, { ...update, observedAt }, options.revision);
     const pending = last?.pending ? last.pending.then(persist) : persist();
     this.healthWrites.set(serverId, {
       value,
@@ -290,11 +293,14 @@ export class McpSessions {
     this.unsubscribe();
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
-    await Promise.allSettled([...probes]);
-    await Promise.allSettled([...this.connecting.values()].map(({ promise }) => promise));
-    await Promise.all([...this.installCleanups].map((cleanup) => cleanup()));
-    await Promise.all([...this.sessions.values()].map((entry) => closeEntry(entry)));
+    const cached = [...this.sessions.values()];
     this.sessions.clear();
+    await Promise.allSettled([
+      ...cached.map((entry) => closeEntry(entry)),
+      ...probes,
+      ...[...this.connecting.values()].map(({ promise }) => promise),
+      ...[...this.installCleanups].map((cleanup) => cleanup()),
+    ]);
     this.connecting.clear();
   }
 
@@ -569,6 +575,10 @@ export class McpSessions {
             await closeEntry({ session, credentialDir });
             throw new McpSecretChangedError();
           }
+        }
+        if (this.isClosed) {
+          await closeEntry({ session, credentialDir });
+          this.assertOpen();
         }
         connected = {
           session,

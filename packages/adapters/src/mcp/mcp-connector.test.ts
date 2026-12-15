@@ -1489,10 +1489,10 @@ describe("MCP connector session cache", () => {
             where,
             data,
           }: {
-            where: { revision?: number };
+            where: { AND: [{ revision?: number }] };
             data: { healthStatus: string };
           }) => {
-            if (where.revision !== undefined && where.revision !== row.revision)
+            if (where.AND[0].revision !== undefined && where.AND[0].revision !== row.revision)
               return { count: 0 };
             row.healthStatus = data.healthStatus;
             return { count: 1 };
@@ -1538,7 +1538,7 @@ describe("MCP connector session cache", () => {
         {} as never,
         { network: TEST_NETWORK },
       );
-      const revisions = () => writes.mock.calls.map(([call]) => call.where.revision);
+      const revisions = () => writes.mock.calls.map(([call]) => call.where.AND[0].revision);
       try {
         await connector.discoverTools(context);
         await connector.discoverTools(context);
@@ -4002,6 +4002,26 @@ describe("MCP connector tool list cache", () => {
       expect(state.lists).toBe(2);
     } finally {
       await connector.close();
+    }
+  });
+
+  it("closes cached transports while a probe is still writing health", async () => {
+    vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }));
+    const sessions = new McpSessions({} as never, {} as never, { network: TEST_NETWORK });
+    const session = await sessions.withSession(
+      SERVER as never,
+      context,
+      async (current) => current,
+    );
+    const close = vi.spyOn(session, "close");
+    const writing = deferred();
+    const closing = sessions.close([writing.promise]);
+    try {
+      await flush();
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      writing.resolve();
+      await closing;
     }
   });
 

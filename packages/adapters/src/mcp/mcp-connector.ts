@@ -362,6 +362,7 @@ export class McpConnector implements ConnectorProvider {
               },
             }));
         } catch (error) {
+          const observedAt = new Date();
           if (error instanceof McpDiscoveryTimeoutError) listing.abort(error);
           // Local shutdown says nothing about the server. Skip failure reporting and backoff.
           if (this.sessions.isClosed) return [];
@@ -402,7 +403,7 @@ export class McpConnector implements ConnectorProvider {
           if (!superseded && !context.signal.aborted && !this.sessions.isInstalling(key)) {
             void this.sessions.recordHealth(
               assignment.server.id,
-              { status: "error", message: reason },
+              { status: "error", message: reason, observedAt },
               { revision: server.revision },
             );
             const delayMs = Math.min(

@@ -533,8 +533,12 @@ describe("MCP connector managed stdio launch", () => {
       const tools = await connector.discoverTools(contextFor());
       expect(tools).toHaveLength(1);
       expect(healthWrites().map((write) => write.healthStatus)).toEqual(["installing"]);
+      const beforeRelease = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(beforeRelease + 10_000);
       release.resolve();
       await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("ok"));
+      expect(Number(healthWrites().at(-1)?.healthCheckedAt)).toBeLessThanOrEqual(beforeRelease);
     } finally {
       release.resolve();
       await connector.close();
@@ -557,6 +561,7 @@ describe("MCP connector managed stdio launch", () => {
     await started.promise;
     await connector.close();
     expect(healthWrites().at(-1)?.healthStatus).toBe("unknown");
+    expect(healthWrites().at(-1)?.healthCheckedAt).toBeUndefined();
     await discovery;
   });
 
