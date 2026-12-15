@@ -16,31 +16,48 @@ import {
   recordMcpServerHealth,
   removeMcpServersInTransaction,
 } from "@rakazo/adapters";
-import type { Actor, McpServer, McpServerConfigInput, SpaceAvailability } from "@rakazo/contracts";
+import type {
+  Actor,
+  McpServer,
+  McpServerConfigInput,
+  RpcInput,
+  SpaceAvailability,
+} from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   MCP_SERVER_IN_ORGANIZATION,
   McpServerSchema,
+  McpToolNamesSchema,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
 import { ClientError, mcpAppLogo, mcpPresetLogo } from "@rakazo/core";
-import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
+import type { McpServer as McpServerRow } from "@rakazo/db";
 import {
+  assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertToolAllowed,
+  lockManagedOrganization,
   managedOrganizationId,
   mcpServerToolKeys,
+  OrganizationAdminRequiredError,
   organizationServerAt,
+  Prisma,
+  personalOrManagedOrganizationItemIn,
+  readJsonColumn,
   serverSecretIn,
   spaceAvailability,
   ToolNotAllowedError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { markExpectedFailure } from "@rakazo/logging/hono";
 import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
 import { userAddedAvailability } from "../spaces/name-claims.js";
-import { signalSpaceCapabilities } from "../spaces/organization-capabilities.js";
+import {
+  signalCapabilitiesChange,
+  signalSpaceCapabilities,
+} from "../spaces/organization-capabilities.js";
 import type { McpSecretMaterial } from "./mcp-material.js";
 import { legacyMcpArgs } from "./mcp-material.js";
 
@@ -61,6 +78,7 @@ export function mcpServerDto(
     id: string;
     spaceId: string | null;
     organizationId?: string | null;
+    organizationTools?: unknown;
     slug: string;
     name: string;
     description: string;
@@ -139,6 +157,19 @@ export function mcpServerDto(
     }),
     allBots: row.allBots ?? false,
     organization: organizationId !== null,
+    ...(organizationId && manageable
+      ? {
+          organizationTools:
+            row.organizationTools == null
+              ? null
+              : readJsonColumn(
+                  McpToolNamesSchema,
+                  row.organizationTools,
+                  { table: "mcp_servers", column: "organizationTools", id: row.id },
+                  { fallback: [] },
+                ),
+        }
+      : {}),
     manageable,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -524,7 +555,71 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       await mcpViewer(deps.prisma, actor, deps.env.webOrigin),
     );
   };
+
+  async function managedMcpServer(actor: Actor, id: string) {
+    const server = await deps.prisma.mcpServer.findFirst({
+      where: {
+        id,
+        ...personalOrManagedOrganizationItemIn(
+          actor,
+          await managedOrganizationId(deps.prisma, actor),
+        ),
+      },
+    });
+    if (server) await assertMcpServerAllowed(deps.prisma, actor, server.id);
+    return server;
+  }
+
+  async function listMcpPermissionTools(actor: Actor, id: string) {
+    const server = await managedMcpServer(actor, id);
+    if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
+    if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
+      throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
+    }
+    const probe = await probeMcpServer(server, actor, { recordHealth: false });
+    if (
+      server.organizationId &&
+      (await managedOrganizationId(deps.prisma, actor)) !== server.organizationId
+    ) {
+      throw new ClientError("NOT_FOUND", "Resource not found");
+    }
+    if (!probe.tools) {
+      // The server failing to start or list is its own state, already in the message.
+      markExpectedFailure();
+      throw new ClientError(
+        "SERVICE_UNAVAILABLE",
+        probe.message ?? "Could not check this MCP server",
+      );
+    }
+    return probe.tools;
+  }
+
+  async function saveOrganizationTools(
+    actor: Actor,
+    input: RpcInput<"mcp/servers/organizationTools">,
+  ) {
+    const organizationId = await deps.prisma.$transaction(async (tx) => {
+      const organizationId = await lockManagedOrganization(tx, actor);
+      if (!organizationId) throw new OrganizationAdminRequiredError();
+      const result = await tx.mcpServer.updateMany({
+        where: { id: input.id, organizationId, revision: input.expectedRevision },
+        data: {
+          organizationTools: input.tools === null ? Prisma.DbNull : [...new Set(input.tools)],
+          revision: { increment: 1 },
+        },
+      });
+      if (!result.count)
+        throw new ClientError("CONFLICT", "This server changed. Reopen it to edit tool access.");
+      return organizationId;
+    });
+    signalCapabilitiesChange(deps.prisma, deps.events, actor.spaceId, organizationId);
+    return { ok: true as const };
+  }
+
   return {
+    managedMcpServer,
+    listMcpPermissionTools,
+    saveOrganizationTools,
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,

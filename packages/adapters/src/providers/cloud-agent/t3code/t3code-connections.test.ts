@@ -22,6 +22,8 @@ const ctx: AdapterContext = {
 };
 
 type Row = Pick<McpServer, "id" | "userId" | "enabled" | "endpoint" | "secretId"> & {
+  organizationId?: string;
+  organizationTools?: string[];
   name: string;
   token?: string;
   scope?: string;
@@ -366,6 +368,24 @@ describe("T3 Code environments connected as MCP servers", () => {
       expect(error).toBeInstanceOf(CloudAgentRequestRejected);
       expect((error as CloudAgentRequestRejected).reason).toBe("expired");
     }
+  });
+
+  it("applies organization access to discovery and already connected protocol calls", async () => {
+    const row = server("t3", { organizationId: "org" });
+    const f = fakes([row]);
+    const m = new T3McpEmulator();
+    const connections = new T3CodeConnections(f.prisma, f.oauth, {
+      ...f.transport,
+      fetch: m.fetch,
+    });
+    const connection = (await connections.forActor(actor))!;
+    row.organizationTools = ["t3_thread_launch"];
+    expect(await connections.listForActor(actor)).toEqual([]);
+    expect(await connections.forActor({ ...actor, botIds: ["bot-1"] })).toBeNull();
+    await expect(connection.provider.get("thread-1", ctx)).rejects.toMatchObject({
+      reason: "expired",
+    });
+    expect(m.calls).toEqual([]);
   });
 
   it("honors explicit allowlists even on an all-bots server", async () => {

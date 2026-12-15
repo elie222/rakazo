@@ -93,6 +93,7 @@ export interface T3CodeCloudAgentOptions
   endpoint: string;
   /** The connection's access token; none once it needs a reconnect. */
   token: string | undefined;
+  authorizeTool?: (tool: string) => Promise<void>;
   /** T3 Code refused the token. Resolves only if a new one replaced it. */
   onTokenRejected?: () => Promise<unknown>;
 }
@@ -345,6 +346,7 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
   ) {
     // Without a token nothing can reach T3 Code until the user reconnects it.
     if (!this.token) throw new CloudAgentRequestRejected("expired");
+    await this.options.authorizeTool?.(tool);
     let envelope: unknown;
     try {
       envelope = await callRemoteMcpTool({ ...this.transport, signal }, tool, args);

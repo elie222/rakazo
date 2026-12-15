@@ -355,6 +355,28 @@ it("lists the server's tools for their approvals only once they are opened", asy
   expect(container.textContent).toContain("Default");
 });
 
+it("saves an explicit organization selection without changing personal approvals", async () => {
+  server = { ...remote, organization: true, manageable: true, organizationTools: null };
+  await render();
+  await tap("Tool permissions");
+  await act(flush);
+  await tap("Edit organization access");
+  for (const label of ["Allow all current and future tools", "Create issue"]) {
+    await act(async () =>
+      container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.click(),
+    );
+  }
+  await tap("Save organization access");
+  await act(flush);
+  expect(writes()).toEqual([
+    ["mcp/servers/tools", { id: "srv-1" }],
+    [
+      "mcp/servers/organizationTools",
+      { id: "srv-1", expectedRevision: 1, tools: ["create_issue"] },
+    ],
+  ]);
+});
+
 it("lets the server's startup deadline govern the tools request", async () => {
   await render();
   await tap("Tool permissions");

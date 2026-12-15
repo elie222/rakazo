@@ -39,7 +39,6 @@ import {
   withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { markExpectedFailure } from "@rakazo/logging/hono";
 import {
   checkMcpSignInCard,
   lockApprovalServers,
@@ -653,11 +652,8 @@ export function mcpRoutes(ctx: RouterContext) {
             id: input.id,
             ...personalOrManagedOrganizationItemIn(actor, organizationId),
           });
-          const server = await deps.prisma.mcpServer.findFirst({
-            where: scopeFor(await managedOrganizationId(deps.prisma, actor)),
-          });
+          const server = await ctx.managedMcpServer(actor, input.id);
           if (!server) throw new IsolationError();
-          await assertMcpServerAllowed(deps.prisma, actor, server.id);
           const oauth = await mcpOAuth.summaryFor(server, actor);
           let healthUpdate: McpServerHealthUpdate;
           if (!deps.mcp) {
@@ -704,39 +700,12 @@ export function mcpRoutes(ctx: RouterContext) {
             return finish();
           }
         }),
-        tools: authed.mcp.servers.tools.handler(async ({ context, input }) => {
-          const { actor } = context;
-          const server = await deps.prisma.mcpServer.findFirst({
-            where: {
-              id: input.id,
-              ...personalOrManagedOrganizationItemIn(
-                actor,
-                await managedOrganizationId(deps.prisma, actor),
-              ),
-            },
-          });
-          if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
-          await assertMcpServerAllowed(deps.prisma, actor, server.id);
-          if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
-            throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
-          }
-          const probe = await probeMcpServer(server, actor, { recordHealth: false });
-          if (
-            server.organizationId &&
-            (await managedOrganizationId(deps.prisma, actor)) !== server.organizationId
-          ) {
-            throw new ClientError("NOT_FOUND", "Resource not found");
-          }
-          if (!probe.tools) {
-            // The server failing to start or list is its own state, already in the message.
-            markExpectedFailure();
-            throw new ClientError(
-              "SERVICE_UNAVAILABLE",
-              probe.message ?? "Could not check this MCP server",
-            );
-          }
-          return probe.tools;
-        }),
+        tools: authed.mcp.servers.tools.handler(({ context, input }) =>
+          ctx.listMcpPermissionTools(context.actor, input.id),
+        ),
+        organizationTools: authed.mcp.servers.organizationTools.handler(({ context, input }) =>
+          ctx.saveOrganizationTools(context.actor, input),
+        ),
         agents: authed.mcp.servers.agents.handler(async ({ context, input }) => {
           const owner = { spaceId: context.actor.spaceId, userId: context.actor.userId };
           const { server, assignments, seqs } = await withMcpApprovalTransaction(

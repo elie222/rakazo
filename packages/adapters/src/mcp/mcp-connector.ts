@@ -587,7 +587,7 @@ export class McpConnector implements ConnectorProvider {
                     return lookupMcpApprovalActions(
                       this.prisma,
                       server,
-                      tool.name,
+                      { wrapper: tool.name, lookup: name },
                       lookupContext,
                       (current) =>
                         this.invokeMcpTool(current, lookupContext, (session) =>
@@ -773,7 +773,7 @@ export class McpConnector implements ConnectorProvider {
       server,
       context,
       async (session) => {
-        if (call.approvalBinding && server.organizationId) {
+        if (server.organizationId) {
           const current = await currentMcpAssignment(this.prisma, server.id, context);
           if (
             !current ||

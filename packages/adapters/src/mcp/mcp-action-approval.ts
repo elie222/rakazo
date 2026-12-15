@@ -18,7 +18,7 @@ export class McpApprovalConnectionChanged extends Error {
 export async function lookupMcpApprovalActions(
   prisma: PrismaClient,
   expected: Pick<McpServer, "id" | "revision">,
-  wrapper: string,
+  { wrapper, lookup }: { wrapper: string; lookup: string },
   context: AdapterContext,
   invoke: (server: McpServer) => Promise<McpToolOutcome>,
 ) {
@@ -26,7 +26,8 @@ export async function lookupMcpApprovalActions(
   if (
     !assignment ||
     assignment.server.revision !== expected.revision ||
-    !mcpToolAllowed(assignment, wrapper)
+    !mcpToolAllowed(assignment, wrapper) ||
+    !mcpToolAllowed(assignment, lookup)
   )
     return undefined;
 

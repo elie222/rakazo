@@ -1,4 +1,5 @@
 import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
+import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.js";
 
 /**
  * The save rules web and mobile share for a remote MCP server's form. A form edits one header,
@@ -242,4 +243,28 @@ function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
     params: edit.oauthParams,
     stored: server,
   });
+}
+
+/** Only the current catalog can be selected. Saving drops names the server retired. */
+export function mcpToolAccess(
+  server: McpServer,
+  tools: AppPermissionTool[],
+  draft: string[] | null | undefined,
+) {
+  const saved = server.organizationTools;
+  const names = [...new Set(tools.map((tool) => tool.name))];
+  const selected = draft === undefined ? saved : draft;
+  return {
+    personal: tools.filter((tool) => tool.approvalKey && (!saved || saved.includes(tool.name))),
+    names,
+    toggle: (name: string) =>
+      selected?.includes(name)
+        ? selected.filter((item) => item !== name)
+        : [...(selected ?? []), name],
+    request: {
+      id: server.id,
+      expectedRevision: server.revision,
+      tools: selected ? names.filter((name) => selected.includes(name)) : null,
+    },
+  };
 }

@@ -144,15 +144,8 @@ export function createRouterContext(deps: RouterDeps) {
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
   const mcpOAuthDefaults =
     deps.mcpOAuthDefaults ?? new McpOAuthDefaultClientSettings(deps.prisma, deps.secrets);
-  const {
-    mcpAwaitsOAuth,
-    probeMcpServer,
-    beginMcpProbe,
-    removeMcpServersInTransaction,
-    prepareMcpServer,
-    insertMcpServer,
-    announceMcpServer,
-  } = createMcpServers(deps, mcpOAuth);
+  const mcpServers = createMcpServers(deps, mcpOAuth);
+  const { prepareMcpServer, insertMcpServer } = mcpServers;
   const announceRoutine = createRoutineAnnouncer(deps);
   const codexCatalog = deps.codexCatalog ?? new CodexCatalogCache();
   const { verifyModelConnection, connectModelCredential } = createModelConnector(
@@ -784,13 +777,7 @@ export function createRouterContext(deps: RouterDeps) {
     onboardingDeps,
     mcpOAuth,
     mcpOAuthDefaults,
-    mcpAwaitsOAuth,
-    probeMcpServer,
-    beginMcpProbe,
-    removeMcpServersInTransaction,
-    prepareMcpServer,
-    insertMcpServer,
-    announceMcpServer,
+    ...mcpServers,
     announceRoutine,
     codexCatalog,
     connectModelCredential,

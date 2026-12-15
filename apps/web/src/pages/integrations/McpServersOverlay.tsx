@@ -3,16 +3,19 @@ import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BotMcpServer, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
+  appToolLabel,
   connectionSharingOrganization,
   isRetryableError,
   mcpServerAccountInput,
   mcpServerTakesAccounts,
+  mcpToolAccess,
   organizationOfSpace,
   sameMcpServerAccess,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
+  Checkbox,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -20,6 +23,9 @@ import {
   DropdownMenuTrigger,
   Empty,
   EmptyDescription,
+  Field,
+  FieldLabel,
+  FormActions,
   Spinner,
   toast,
 } from "@rakazo/ui-web";
@@ -622,7 +628,7 @@ export function McpServersOverlay({
         }
       >
         {toolsServer ? (
-          <McpServerTools key={toolsServer.id} server={toolsServer} />
+          <McpServerTools key={toolsServer.revision} server={toolsServer} />
         ) : accountOf ? (
           <McpServerAccountForm
             server={accountOf}
@@ -686,6 +692,14 @@ function McpServerTools({ server }: { server: McpServer }) {
     // A failure is the server's own, and asking again would launch it a second time.
     retry: false,
   });
+  const [draft, setDraft] = useState<string[] | null>();
+  const access = mcpToolAccess(server, tools.data ?? [], draft);
+  const save = useSave({
+    save: (_: undefined, rpc) => rpc.mcp.servers.organizationTools(access.request),
+    stale: [queries.mcp.servers.list.key()],
+    onSaved: () => setDraft(undefined),
+    failed: t`Could not save tool access`,
+  });
   if (tools.isError)
     return <Notice tone="error">{errorText(tools.error, t`Could not load permissions`)}</Notice>;
   if (!tools.data)
@@ -698,5 +712,54 @@ function McpServerTools({ server }: { server: McpServer }) {
         </EmptyDescription>
       </Empty>
     );
-  return <ToolPermissions tools={tools.data} slug={server.slug} compact />;
+  if (draft !== undefined)
+    return (
+      <div className="space-y-3">
+        <Field orientation="horizontal">
+          <Checkbox
+            id="organization-all-tools"
+            checked={draft === null}
+            disabled={save.pending}
+            onCheckedChange={(all) => setDraft(all ? null : (server.organizationTools ?? []))}
+          />
+          <FieldLabel htmlFor="organization-all-tools">
+            <Trans>Allow all current and future tools</Trans>
+          </FieldLabel>
+        </Field>
+        {draft !== null &&
+          access.names.map((name, index) => (
+            <Field key={name} orientation="horizontal">
+              <Checkbox
+                id={`organization-tool-${index}`}
+                checked={draft.includes(name)}
+                disabled={save.pending}
+                onCheckedChange={() => setDraft(access.toggle(name))}
+              />
+              <FieldLabel htmlFor={`organization-tool-${index}`}>
+                {appToolLabel(name, server.slug)}
+              </FieldLabel>
+            </Field>
+          ))}
+        <FormActions>
+          <Button variant="secondary" disabled={save.pending} onClick={() => setDraft(undefined)}>
+            <Trans>Cancel</Trans>
+          </Button>
+          <Button disabled={save.pending} onClick={() => save.run(undefined)}>
+            <Trans>Save organization access</Trans>
+          </Button>
+        </FormActions>
+      </div>
+    );
+  return (
+    <>
+      {server.organizationTools !== undefined ? (
+        <Button variant="secondary" size="sm" onClick={() => setDraft(server.organizationTools)}>
+          <Trans>Edit organization access</Trans>
+        </Button>
+      ) : null}
+      {access.personal.length ? (
+        <ToolPermissions tools={access.personal} slug={server.slug} compact />
+      ) : null}
+    </>
+  );
 }

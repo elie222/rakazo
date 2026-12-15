@@ -1,11 +1,14 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import type { McpServer } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
-import type { McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
+import type { AppPermissionTool, McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
 import {
+  appToolLabel,
   mcpAdvancedInUse,
   mcpHeaderEditValid,
   mcpServerTakesAccounts,
+  mcpToolAccess,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,
@@ -274,7 +277,7 @@ function McpServerScreen({ id }: { id: string }) {
               </Text>
             ) : tools.data ? (
               tools.data.length > 0 ? (
-                <ToolPermissions tools={tools.data} slug={server.slug} compact />
+                <ServerTools key={server.revision} server={server} tools={tools.data} />
               ) : (
                 <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
               )
@@ -494,4 +497,70 @@ function createStyles() {
     segment: { paddingHorizontal: 16, paddingVertical: 10 },
     error: { color: mobileTokens().destructive, fontSize: 13 },
   });
+}
+
+function ServerTools({ server, tools }: { server: McpServer; tools: AppPermissionTool[] }) {
+  const { t } = useLingui();
+  const [draft, setDraft] = useState<string[] | null>();
+  const access = mcpToolAccess(server, tools, draft);
+  const save = useSave({
+    save: (_: undefined, send) => send("mcp/servers/organizationTools", access.request),
+    stale: [rpcQuery("mcp/servers/list").queryKey],
+    onSaved: () => setDraft(undefined),
+  });
+  if (draft !== undefined)
+    return (
+      <SettingsGroup
+        label={t`Organization access`}
+        footer={save.error ? errorText(save.error, t`Could not save tool access`) : undefined}
+      >
+        <SettingsSwitch
+          key="all"
+          label={t`Allow all current and future tools`}
+          value={draft === null}
+          disabled={save.pending}
+          onChange={(all) => setDraft(all ? null : (server.organizationTools ?? []))}
+        />
+        {draft !== null
+          ? access.names.map((name) => (
+              <SettingsSwitch
+                key={`tool-${name}`}
+                label={appToolLabel(name, server.slug)}
+                value={draft.includes(name)}
+                disabled={save.pending}
+                onChange={() => setDraft(access.toggle(name))}
+              />
+            ))
+          : null}
+        <SettingsRow
+          key="save"
+          title={t`Save organization access`}
+          tinted
+          disabled={save.pending}
+          onPress={() => save.run(undefined)}
+        />
+        <SettingsRow
+          key="cancel"
+          title={t`Cancel`}
+          disabled={save.pending}
+          onPress={() => setDraft(undefined)}
+        />
+      </SettingsGroup>
+    );
+  return (
+    <>
+      {server.organizationTools !== undefined ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Edit organization access`}
+            tinted
+            onPress={() => setDraft(server.organizationTools)}
+          />
+        </SettingsGroup>
+      ) : null}
+      {access.personal.length ? (
+        <ToolPermissions tools={access.personal} slug={server.slug} compact />
+      ) : null}
+    </>
+  );
 }

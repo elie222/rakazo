@@ -5,14 +5,24 @@ import { usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 
+export function organizationToolAllowed(server: { organizationTools: unknown }, tool: string) {
+  const allowed = server.organizationTools;
+  return allowed == null || (Array.isArray(allowed) && allowed.includes(tool));
+}
+
 /** The same assignment policy applies to ordinary MCP calls and protocol bridges. */
 export function mcpToolAllowed(
-  assignment: { allowAllTools: boolean; allowedTools: unknown },
+  assignment: {
+    allowAllTools: boolean;
+    allowedTools: unknown;
+    server: { organizationTools: unknown };
+  },
   tool: string,
 ): boolean {
   return (
-    assignment.allowAllTools ||
-    (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes(tool))
+    organizationToolAllowed(assignment.server, tool) &&
+    (assignment.allowAllTools ||
+      (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes(tool)))
   );
 }
 
@@ -96,7 +106,12 @@ export function mcpToolName(slug: string, toolName: string): string {
 
 /** A server's tools as its approval list shows them, under the names the approval gate checks. */
 export function mcpPermissionTools(
-  server: { slug: string; endpoint: string | null; transport: string },
+  server: {
+    slug: string;
+    endpoint: string | null;
+    transport: string;
+    organizationId?: string | null;
+  },
   tools: Tool[],
   peer?: string,
 ) {
@@ -105,13 +120,14 @@ export function mcpPermissionTools(
       peer,
     });
     // A batch tool's rules apply to the actions it names, and a continuation asks every time.
-    if (fields.batch || mcpContinuationApproval(tool.name).explicitApproval) return [];
+    const configurable = !fields.batch && !mcpContinuationApproval(tool.name).explicitApproval;
+    if (!configurable && !server.organizationId) return [];
     return [
       {
         name: tool.name,
         description: tool.description ?? tool.name,
         readOnly: fields.readOnly,
-        approvalKey: mcpToolName(server.slug, tool.name),
+        approvalKey: configurable ? mcpToolName(server.slug, tool.name) : undefined,
       },
     ];
   });

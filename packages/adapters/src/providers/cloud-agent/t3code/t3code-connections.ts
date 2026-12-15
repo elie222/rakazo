@@ -11,7 +11,7 @@ import type {
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../../cloud-agents/cloud-agent-factory.js";
 import type { McpOAuthBroker } from "../../../mcp/mcp-oauth.js";
 import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/mcp-oauth.js";
-import { mcpToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
+import { mcpToolAllowed, organizationToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
 import { listRemoteMcpTools } from "../../../mcp/remote-mcp.js";
 import { credentialDigest } from "../../../secrets/credential-digest.js";
 import type { T3CodeCloudAgentOptions } from "./t3code-cloud-agent.js";
@@ -113,6 +113,7 @@ export class T3CodeConnections implements UserCloudAgents {
   }
 
   private async connect(server: McpServer, actor: CloudAgentActor, connectedOnly: boolean) {
+    if (connectedOnly && !protocolAllowed(server)) return null;
     const oauth = await this.oauth.providerFor(server, actor);
     if (!oauth) return null;
     const discovery = oauth.discoveryState();
@@ -157,6 +158,16 @@ export class T3CodeConnections implements UserCloudAgents {
       ...this.transport,
       endpoint: server.endpoint!,
       token,
+      authorizeTool: server.organizationId
+        ? async (tool) => {
+            const current = await this.prisma.mcpServer.findFirst({
+              where: { id: server.id, ...(await this.usable(actor)) },
+              select: { organizationTools: true },
+            });
+            if (!current || !organizationToolAllowed(current, tool))
+              throw new CloudAgentRequestRejected("expired");
+          }
+        : undefined,
       onTokenRejected: () => oauth.replaceRejectedToken(),
     });
     const authorize = async (context: AdapterContext) => {
@@ -204,8 +215,10 @@ export class T3CodeConnections implements UserCloudAgents {
         botIds.every((botId) => {
           const assignment = server.assignments.find((item) => item.botId === botId);
           // An explicit assignment overrides allBots, just as the MCP connector does.
-          if (!assignment) return server.allBots;
-          return Object.keys(PROTOCOL).every((tool) => mcpToolAllowed(assignment, tool));
+          if (!assignment) return server.allBots && protocolAllowed(server);
+          return Object.keys(PROTOCOL).every((tool) =>
+            mcpToolAllowed({ ...assignment, server }, tool),
+          );
         }),
     );
   }
@@ -369,4 +382,8 @@ function acceptsInput(
       (typeof value.maxLength !== "number" || input.length <= value.maxLength)
     );
   return typeof input === "boolean" && value.type === "boolean";
+}
+
+function protocolAllowed(server: McpServer) {
+  return Object.keys(PROTOCOL).every((tool) => organizationToolAllowed(server, tool));
 }

@@ -3231,6 +3231,8 @@ model McpServer {
   availableIn   McpServerSpace[]
   /// Every agent of its owner can use it; otherwise only agents with an assignment.
   allBots       Boolean           @default(false)
+  /// Null allows all tools. An empty array allows none.
+  organizationTools Json?
 
   @@unique([spaceId, userId, slug])
   @@unique([organizationId, slug])

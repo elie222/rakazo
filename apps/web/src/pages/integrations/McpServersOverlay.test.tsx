@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   createForOrganization: vi.fn(),
   test: vi.fn(),
   tools: vi.fn(),
+  organizationTools: vi.fn(),
   update: vi.fn(),
   agents: vi.fn(),
   addAccount: vi.fn(),
@@ -94,6 +95,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "FieldGroup",
       "FieldLabel",
       "FieldTitle",
+      "FormActions",
       "SectionHeading",
       "Spinner",
       "Tabs",
@@ -263,6 +265,49 @@ function oauthServer(id: string) {
     headerKeys: [],
   } as unknown as McpServer;
 }
+
+it("keeps newly listed tools off when editing organization access", async () => {
+  mocks.list.mockReset().mockResolvedValue([
+    {
+      ...oauthServer("tracker"),
+      slug: "tracker",
+      organization: true,
+      manageable: true,
+      organizationTools: ["resume"],
+      revision: 3,
+      health: { status: "ok", toolCount: 2 },
+    },
+  ]);
+  mocks.tools.mockResolvedValue([
+    { name: "resume", description: "Resume" },
+    { name: "new_action", description: "New action", approvalKey: "mcp__tracker__new_action" },
+  ]);
+  mocks.organizationTools.mockResolvedValue({ ok: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const click = async (label: string) => {
+    const button = await vi.waitFor(() => {
+      const found = [...host.querySelectorAll("button")].find((item) => item.textContent === label);
+      expect(found).toBeDefined();
+      return found!;
+    });
+    await act(async () => button.click());
+  };
+  try {
+    await act(async () => root.render(overlay()));
+    await click("Tool permissions");
+    await click("Edit organization access");
+    expect(host.querySelector("#organization-tool-1")?.getAttribute("aria-pressed")).toBe("false");
+    await click("Save organization access");
+    expect(mocks.organizationTools).toHaveBeenCalledWith({
+      id: "tracker",
+      expectedRevision: 3,
+      tools: ["resume"],
+    });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 it("disconnecting also empties the server's own sign-in browser", async () => {
   const clear = vi.fn().mockResolvedValue(undefined);

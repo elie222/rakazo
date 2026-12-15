@@ -4843,11 +4843,14 @@ describe("allowlistDrift", () => {
   });
 });
 
-function scopedMcpFixture(organizationId: string | null = null) {
+function scopedMcpFixture(
+  organizationId: string | null = null,
+  organizationTools: string[] | null = null,
+) {
   const path = "tools.demo.renameNote";
   const assignment = {
     ...ASSIGNMENT,
-    server: { ...SERVER, name: "Notes", organizationId },
+    server: { ...SERVER, name: "Notes", organizationId, organizationTools },
   };
   const toolResult = vi.fn(
     (): Record<string, unknown> => ({
@@ -4889,6 +4892,42 @@ function scopedMcpFixture(organizationId: string | null = null) {
   };
   return { assignment, path, toolResult, connector, context, findFirst, state };
 }
+
+it("filters organization tools and rejects a previously discovered call after revocation", async () => {
+  const { assignment, connector, context, toolResult } = scopedMcpFixture("org", ["describe"]);
+  try {
+    const tools = await connector.discoverTools(context);
+    expect(tools.map((tool) => tool.route?.toolName)).toEqual(["describe"]);
+    assignment.server.organizationTools = [];
+    const events = [];
+    for await (const event of connector.execute(
+      {
+        tool: tools[0]!.name,
+        route: tools[0]!.route,
+        args: {},
+        executionId: "revoked",
+      },
+      context,
+    ))
+      events.push(event);
+    expect(events).toMatchObject([{ type: "error" }]);
+    expect(toolResult).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
+
+it("does not invoke an excluded metadata tool for a permitted wrapper", async () => {
+  const { connector, context, path, toolResult } = scopedMcpFixture("org", ["call"]);
+  try {
+    const tools = await connector.discoverTools(context);
+    const scope = tools.find((tool) => tool.route?.toolName === "call")!.batch!.approvalScope!;
+    await scope.resolve([path], context.signal);
+    expect(toolResult).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
 
 it("resolves a scoped batch against the MCP connection that advertises it", async () => {
   const { connector, context, path, toolResult } = scopedMcpFixture();
