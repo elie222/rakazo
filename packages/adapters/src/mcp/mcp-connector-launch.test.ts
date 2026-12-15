@@ -402,6 +402,8 @@ describe("MCP connector managed stdio launch", () => {
       };
       vi.useFakeTimers({ toFake: ["Date"] });
       const failure = Date.now();
+      const closing = deferred();
+      const release = deferred();
       const evict = McpSessions.prototype.evictOnFailure;
       vi.spyOn(McpSessions.prototype, "evictOnFailure").mockImplementationOnce(async function (
         this: McpSessions,
@@ -409,10 +411,15 @@ describe("MCP connector managed stdio launch", () => {
       ) {
         await evict.apply(this, args);
         vi.setSystemTime(failure + 2_000);
+        closing.resolve();
+        await release.promise;
       });
       const launches = vi.spyOn(McpSession.prototype, "connectStdio");
       const connector = connectorFor({ server, discoveryTimeoutMs: 5_000 });
+      const first = connector.discoverTools(contextFor());
       try {
+        await closing.promise;
+        // Other turns must respect the retry deadline while the first session drains.
         expect(await connector.discoverTools(contextFor())).toMatchObject([
           { name: "mcp__mail__unavailable" },
         ]);
@@ -433,7 +440,12 @@ describe("MCP connector managed stdio launch", () => {
           "mcp__mail__hello",
         ]);
         expect(launches).toHaveBeenCalledTimes(2);
+        release.resolve();
+        await first;
+        expect(healthWrites().at(-1)?.healthStatus).toBe("ok");
       } finally {
+        release.resolve();
+        await first;
         await connector.close();
       }
     });

@@ -391,8 +391,8 @@ export class McpConnector implements ConnectorProvider {
                 "connector.id": assignment.server.id,
               },
             );
-          // Cleanup must not turn one server's failure into losing every server's tools.
-          await this.sessions.evictOnFailure(key, error, context.signal);
+          // Publish the failure before cleanup yields, so another turn sees the retry deadline
+          // and a later recovery cannot be overwritten when this session finishes closing.
           // A rotation can also exhaust the retry without leaving a usable replacement.
           const superseded =
             error instanceof McpSecretChangedError &&
@@ -422,6 +422,7 @@ export class McpConnector implements ConnectorProvider {
               reason,
             });
           }
+          await this.sessions.evictOnFailure(key, error, context.signal);
           await this.recordDiscoveryFailure(
             assignment.server.slug,
             error,
