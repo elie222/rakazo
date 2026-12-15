@@ -11,7 +11,11 @@ import { blockText } from "../api/mobile-types";
 import { clearSessionToken, currentSessionGeneration, saveSessionToken } from "../api/session";
 import { saveCallAutoLanguage } from "../calls/call-language-preference";
 import type { CallState } from "../calls/call-session";
-import { getSnapshot as getCallSnapshot, startCall } from "../calls/call-session";
+import {
+  getSnapshot as getCallSnapshot,
+  setCallProviderTranscribe,
+  startCall,
+} from "../calls/call-session";
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
 import { takeShortcutVoiceChat } from "../calls/voice-chat-intent";
 import {
@@ -193,11 +197,15 @@ describe("useThreadVoiceCall hand-over", () => {
     },
   );
 
-  it("keeps a call local when the confirmation preference cannot be read", async () => {
+  it("keeps playback local and checks the transcription fallback when storage is locked", async () => {
     vi.mocked(needsDeviceVoiceConfirmation).mockRejectedValueOnce(new Error("Locked"));
     vi.mocked(loadDeviceVoiceEnabled).mockClear();
     vi.mocked(saveDeviceVoiceEnabled).mockClear();
-    vi.mocked(rpc).mockClear();
+    vi.mocked(setCallProviderTranscribe).mockClear();
+    vi.mocked(rpc).mockImplementation((async (proc: string) => {
+      if (proc !== "voice/status") throw new Error("Unauthorized");
+      return { ready: true, transcribe: true, realtime: true };
+    }) as typeof rpc);
     render("riley");
     await startVoiceCall?.();
     await flush();
@@ -206,7 +214,8 @@ describe("useThreadVoiceCall hand-over", () => {
     );
     expect(loadDeviceVoiceEnabled).not.toHaveBeenCalled();
     expect(saveDeviceVoiceEnabled).not.toHaveBeenCalled();
-    expect(vi.mocked(rpc).mock.calls.some(([method]) => method === "voice/status")).toBe(false);
+    vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    expect(setCallProviderTranscribe).toHaveBeenCalledExactlyOnceWith(true, "call-1");
   });
 
   it("keeps automatic transcription available with local replies when storage is locked", async () => {
@@ -229,27 +238,37 @@ describe("useThreadVoiceCall hand-over", () => {
     }
   });
 
-  it("ignores a chooser answer after leaving and reopening the same chat", async () => {
-    vi.mocked(saveDeviceVoiceEnabled).mockClear();
-    vi.mocked(needsDeviceVoiceConfirmation).mockResolvedValueOnce(true);
-    vi.mocked(rpc).mockImplementationOnce((async () => ({
-      ready: true,
-      transcribe: true,
-      realtime: true,
-      included: "active",
-    })) as typeof rpc);
-    render("riley");
-    const call = startVoiceCall?.();
-    await flush();
-    const choice = vi.mocked(Alert.alert).mock.calls[0]?.[2]?.[0];
-    expect(choice).toBeDefined();
-    render("max");
-    render("riley");
-    choice?.onPress?.();
-    await call;
-    expect(saveDeviceVoiceEnabled).not.toHaveBeenCalled();
-    expect(startCall).not.toHaveBeenCalled();
-  });
+  it.each(["reopening the chat", "answering a call"])(
+    "ignores a chooser answer after %s",
+    async (event) => {
+      vi.mocked(saveDeviceVoiceEnabled).mockClear();
+      vi.mocked(needsDeviceVoiceConfirmation).mockResolvedValueOnce(true);
+      vi.mocked(rpc).mockImplementationOnce((async () => ({
+        ready: true,
+        transcribe: true,
+        realtime: true,
+        included: "active",
+      })) as typeof rpc);
+      render("riley");
+      const call = startVoiceCall?.();
+      await flush();
+      const choice = vi.mocked(Alert.alert).mock.calls[0]?.[2]?.[0];
+      expect(choice).toBeDefined();
+      if (event === "answering a call") {
+        vi.mocked(getCallSnapshot).mockReturnValueOnce({
+          botId: "max",
+          phase: "speaking",
+        } as CallState);
+      } else {
+        render("max");
+        render("riley");
+      }
+      choice?.onPress?.();
+      await call;
+      expect(saveDeviceVoiceEnabled).not.toHaveBeenCalled();
+      expect(startCall).not.toHaveBeenCalled();
+    },
+  );
 
   it("starts a shortcut call with a fresh greeting", async () => {
     vi.mocked(takeShortcutVoiceChat).mockReturnValueOnce(true);

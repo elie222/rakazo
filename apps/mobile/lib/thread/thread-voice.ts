@@ -224,7 +224,7 @@ export function useThreadVoiceCall({
    * sign-in to another account meanwhile must not start this account's call with the new session.
    */
   async function startVoiceCall(switchedHere = false, setupSession = currentSessionGeneration()) {
-    if (readOnly || !navigation.isFocused()) return;
+    if (readOnly || !navigation.isFocused() || getCallSnapshot()) return;
     const generation = focusGeneration.current;
     const targetBotId = botId;
     if (!targetBotId || voiceCallStarting.current) return;
@@ -239,7 +239,8 @@ export function useThreadVoiceCall({
       navigation.isFocused() &&
       activeBotId.current === targetBotId &&
       setupSession === currentSessionGeneration() &&
-      selectedSpaceId() === spaceId;
+      selectedSpaceId() === spaceId &&
+      !getCallSnapshot();
     try {
       const confirmation = await bestEffort("read voice choice", needsDeviceVoiceConfirmation());
       // An unreadable preference cannot authorize hosted reply playback, even if storage recovers mid-call.
@@ -350,7 +351,7 @@ export function useThreadVoiceCall({
         },
       });
       if (!startedCallId) return;
-      if (!deviceOnly && plan.kind === "device" && !autoLanguage) {
+      if (plan.kind === "device" && !autoLanguage) {
         void probeProviderTranscribe(loadVoiceStatus)
           .then((enabled) => {
             if (enabled) setCallProviderTranscribe(true, startedCallId);

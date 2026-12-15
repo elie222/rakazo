@@ -145,6 +145,16 @@ test "A saved voice can replace the included voice from the same provider"
   clock data
   clock settle
   expect tree has "voice-use-saved"
+  answer fetch "https://rakazo.test/rpc/voice/setVoice" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm","included":"available"}}
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm","included":"available"}}
+  tap "voice-use-saved"
+  clock data
+  expect tree missing "voice-use-saved"
+  answer fetch "https://rakazo.test/rpc/voice/status" with 200 {"json":{"configured":true,"ready":true,"transcribe":true,"provider":"speech-fixture","voiceId":"warm","included":"active"}}
+  tap "voice-use-included"
+  clock data
+  expect tree missing "voice-use-included"
+  expect tree has "voice-use-saved"
 
 test "The included voice offers a sample without a saved connection"
   answer fetch "https://rakazo.test/rpc/voice/catalog" with 200 {"json":[]}
