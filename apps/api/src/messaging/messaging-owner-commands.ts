@@ -45,6 +45,7 @@ export async function tryRedeemLinkCode(
       inboundAt,
       spaceId: event.installationSpaceId,
       installationId: event.installationId,
+      userId: event.installationUserId,
     },
     async (tx, linked) => {
       const bot = await tx.bot.findUnique({
