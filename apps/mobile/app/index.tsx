@@ -40,15 +40,16 @@ import {
   OnboardingChecklist,
   useOnboardingChecklist,
 } from "../components/inbox/onboarding-checklist";
+import { InboxOrganizationFilter } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
-import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import {
   currentReadySessionGeneration,
+  currentSessionAccountGeneration,
   currentSessionGeneration,
   settledSessionToken,
   subscribeSessionGeneration,
@@ -64,6 +65,7 @@ import { useUiLocale } from "../lib/i18n/i18n";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
+import { creationSpace } from "../lib/inbox/create-chooser";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../lib/inbox/inbox-retention";
 import type { InboxItem, InboxSpace } from "../lib/inbox/inbox-spaces";
@@ -90,6 +92,7 @@ import { useInbox, useInboxPrompts } from "../lib/inbox/use-inbox";
 import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
+import { useInboxView } from "../lib/inbox/use-inbox-view";
 import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
@@ -102,8 +105,12 @@ import { iosAtLeast } from "../lib/native/native-controls";
 import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
 import { registerPushToken } from "../lib/notifications/push";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
-import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
-import { organizationSwitchEpoch, subscribeOrganizationSwitch } from "../lib/spaces/organizations";
+import {
+  openInboxChat,
+  organizationSwitchEpoch,
+  selectSpaceAcrossOrganizations,
+  subscribeOrganizationSwitch,
+} from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
 /** A row counts as on screen as soon as any of it shows. */
@@ -111,12 +118,8 @@ const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 // A list narrower than this, beside an open chat, uses tighter rows.
 const COMPACT_LIST_WIDTH = 360;
 
-async function openMobileSpace(spaceId: string | undefined, open: () => void) {
-  if (spaceId && !(await selectSpace(spaceId))) {
-    Alert.alert(t`Could not switch spaces`, t`Try again.`);
-    return;
-  }
-  open();
+function openMobileSpace(spaceId: string | undefined, open: () => void) {
+  return openInboxChat(spaceId, open, () => Alert.alert(t`Could not switch spaces`, t`Try again.`));
 }
 
 export default function HomeRoute() {
@@ -135,35 +138,42 @@ export function InboxPane(props: InboxPaneProps) {
   return <HomeSession embedded {...props} />;
 }
 
-export function HomeSession({
-  embedded = false,
-  visible = true,
-  onSelectSpace,
-  onShareSelect,
-}: InboxPaneProps & { embedded?: boolean }) {
+type HomeProps = InboxPaneProps & { embedded?: boolean };
+
+export function HomeSession(props: HomeProps) {
+  const account = useSyncExternalStore(subscribeSessionGeneration, currentSessionAccountGeneration);
+  return <AccountInbox key={account} {...props} />;
+}
+
+function AccountInbox({ embedded = false, visible = true, ...props }: HomeProps) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
+  const inboxFilter = useState<string | null>(null);
   const organizationEpoch = useSyncExternalStore(
     subscribeOrganizationSwitch,
     organizationSwitchEpoch,
   );
   return (
     <Home
-      key={`${generation}:${ready}:${organizationEpoch}`}
       embedded={embedded}
       visible={visible}
-      onSelectSpace={onSelectSpace}
-      onShareSelect={onShareSelect}
+      inboxFilter={inboxFilter}
+      key={`${generation}:${ready}:${organizationEpoch}`}
+      {...props}
     />
   );
 }
 
 function Home({
+  inboxFilter: [filter, setFilter],
   embedded,
   visible: sidebarVisible = true,
   onSelectSpace,
   onShareSelect,
-}: InboxPaneProps & { embedded: boolean }) {
+}: InboxPaneProps & {
+  embedded: boolean;
+  inboxFilter: [string | null, (id: string | null) => void];
+}) {
   const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
   const styles = useThemedStyles(createInboxStyles);
@@ -280,7 +290,6 @@ function Home({
     [paneVisible, refreshBots],
   );
 
-  const archivedCount = useArchivedCount(me?.spaceId, hasSession);
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
     unreadOverrides,
@@ -355,7 +364,16 @@ function Home({
           : [],
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
-  usePublishSearchInbox(inboxSpaces, me !== null);
+  const inbox = useInboxView(inboxSpaces, me !== null, filter);
+  useEffect(() => {
+    if (filter && !inboxLoading && inboxLoaded.current && !inbox.selected) setFilter(null);
+  }, [filter, inbox.selected, inboxLoaded, inboxLoading, setFilter]);
+  const archivedCount = useArchivedCount(
+    me?.spaceId,
+    hasSession,
+    inbox.spaces,
+    inbox.selected?.value,
+  );
   const snoozeNow = useSnoozeClock(
     inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
   );
@@ -364,9 +382,9 @@ function Home({
       currentSpaceId: me?.spaceId,
       baseBots: bots,
       baseSpaces: spaces,
-      displaySpaces: inboxSpaces,
+      displaySpaces: inbox.spaces,
       now: snoozeNow,
-      disabled: Boolean(onShareSelect || activityMode),
+      disabled: Boolean(onShareSelect || activityMode || inbox.labels.size),
       loadBots,
     });
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
@@ -378,28 +396,8 @@ function Home({
   );
   if (spaceSections !== keptSections) setKeptSections(spaceSections);
   const listData = useMemo(
-    () =>
-      buildInboxListData({
-        inboxSpaces,
-        shownSpaces,
-        visible,
-        visibleGroups,
-        currentSpaceId: me?.spaceId,
-        collapsed,
-        snoozeNow,
-        sharing: Boolean(onShareSelect),
-      }),
-    [
-      inboxSpaces,
-      collapsed,
-      me?.spaceId,
-      shownSpaces,
-      visible,
-      visibleGroups,
-      locale,
-      onShareSelect,
-      snoozeNow,
-    ],
+    () => buildInboxListData(inbox, collapsed, me?.spaceId, snoozeNow, Boolean(onShareSelect)),
+    [inbox, collapsed, me?.spaceId, locale, onShareSelect, snoozeNow],
   );
   // The first chats the inbox lists open from a saved copy on their first tap.
   useEffect(() => {
@@ -550,7 +548,7 @@ function Home({
         const selected =
           spaceActionRef.current.recoveryId === spaceId
             ? await retryInboxSpaceFallback(spaceId, refresh)
-            : await selectInboxSpace(spaceId, refresh);
+            : await selectInboxSpace(spaceId, refresh, selectSpaceAcrossOrganizations);
         if (!selected) throw new Error(t`Could not switch spaces`);
       } catch (err) {
         const message = errorText(err, t`Could not switch spaces`);
@@ -634,24 +632,24 @@ function Home({
     [router],
   );
 
-  const newBot = useCallback(
-    (spaceId?: string) =>
-      openCreate({
-        pathname: "/new-bot",
-        params: { avatarSet: me?.botAvatarSet, ...(spaceId ? { spaceId } : {}) },
-      }),
-    [me?.botAvatarSet, openCreate],
-  );
-
+  const filteredTarget = creationSpace(inbox, me?.spaceId);
   const runCreateAction = useCallback(
-    (action: CreateAction) => {
-      if (action === "bot") newBot();
-      else if (action === "section") {
-        if (Platform.OS === "ios" && spaces.length === 1) promptCreateSection();
-        else openCreate("/new-section");
-      } else openCreate(action === "group" ? "/new-group" : "/new-space");
+    (action: CreateAction, spaceId = filteredTarget) => {
+      if (action === "section" && Platform.OS === "ios" && spaces.length === 1 && !spaceId)
+        return promptCreateSection();
+      openCreate({
+        pathname: `/new-${action}`,
+        params: {
+          ...(spaceId ? { spaceId } : {}),
+          ...(action === "bot" ? { avatarSet: me?.botAvatarSet } : {}),
+        },
+      });
     },
-    [newBot, openCreate, promptCreateSection, spaces.length],
+    [filteredTarget, me?.botAvatarSet, openCreate, promptCreateSection, spaces.length],
+  );
+  const newBot = useCallback(
+    (spaceId?: string) => runCreateAction("bot", spaceId),
+    [runCreateAction],
   );
 
   const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);
@@ -670,21 +668,21 @@ function Home({
   const openBot = useCallback(
     (bot: MobileBot | SpaceBot) => {
       if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-      void openMobileSpace(bot.spaceId, () => {
+      void openMobileSpace(bot.spaceId ?? me?.spaceId, () => {
         if (onShareSelect) onShareSelect(bot);
         else openChat({ pathname: "/thread", params: { botId: bot.id, name: bot.name } });
       });
     },
-    [openChat, onShareSelect],
+    [openChat, onShareSelect, me?.spaceId],
   );
   const openGroup = useCallback(
     (group: MobileGroup | SpaceGroup) => {
       if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-      void openMobileSpace(group.spaceId, () =>
+      void openMobileSpace(group.spaceId ?? me?.spaceId, () =>
         openChat({ pathname: "/group-thread", params: { groupId: group.id, name: group.name } }),
       );
     },
-    [openChat],
+    [openChat, me?.spaceId],
   );
   const organize = useCallback(
     async (kind: "bot" | "group", chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup) => {
@@ -783,11 +781,13 @@ function Home({
   const showChecklist =
     !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
   const rows = activityView || showLoadFailure ? [] : listData;
+  const showFilter = !onShareSelect && !activityView && inbox.options.length > 1;
   const hasListHeader = Boolean(
-    inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
+    showFilter || inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
   );
   const listHeader = (
     <>
+      {showFilter ? <InboxOrganizationFilter inbox={inbox} setFilter={setFilter} /> : null}
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
       {spaceRecoveryId ? (
         <Pressable
@@ -808,7 +808,7 @@ function Home({
           onOpenRoutines={() => {
             const first = visible[0];
             if (!first) return newBot();
-            void openMobileSpace(first.spaceId, () =>
+            void openMobileSpace(first.spaceId ?? me?.spaceId, () =>
               router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
             );
           }}
@@ -859,6 +859,7 @@ function Home({
           ? () => newBot()
           : undefined
       }
+      organizationId={inbox.selected?.value}
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );

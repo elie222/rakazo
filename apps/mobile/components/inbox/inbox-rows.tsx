@@ -50,6 +50,7 @@ export const SelectedChatContext = createContext<string | null>(null);
 
 export function ConversationRow({
   chatId,
+  origin,
   title,
   preview,
   time,
@@ -63,6 +64,7 @@ export function ConversationRow({
   accessibilityHint,
 }: {
   chatId?: string;
+  origin?: string;
   title: string;
   preview: string;
   time: string;
@@ -114,6 +116,11 @@ export function ConversationRow({
             <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">
               {title}
             </Text>
+            {origin ? (
+              <Text style={[styles.time, styles.origin]} numberOfLines={1}>
+                {origin}
+              </Text>
+            ) : null}
           </View>
           <View style={styles.rowMeta}>
             {time ? <Text style={styles.time}>{time}</Text> : null}
@@ -296,7 +303,9 @@ export const PinnedTiles = memo(function PinnedTiles({
             >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={unread ? [name, t`unread`].join(", ") : name}
+                accessibilityLabel={[name, chat.origin, unread ? t`unread` : null]
+                  .filter(Boolean)
+                  .join(", ")}
                 accessibilityState={{ selected: selectedId === id }}
                 accessibilityActions={actions.map((action) => ({
                   name: action,
@@ -339,6 +348,11 @@ export const PinnedTiles = memo(function PinnedTiles({
                     {name}
                   </Text>
                 </View>
+                {chat.origin ? (
+                  <Text numberOfLines={1} style={styles.time}>
+                    {chat.origin}
+                  </Text>
+                ) : null}
               </Pressable>
             </ChatTileMenu>
           );
@@ -453,6 +467,7 @@ export function ChatSwipe({
 }
 
 export const BotRow = memo(function BotRow({
+  origin,
   bot,
   day,
   now,
@@ -465,6 +480,7 @@ export const BotRow = memo(function BotRow({
   onSnooze,
   onReorder,
 }: {
+  origin?: string;
   bot: MobileBot | SpaceBot;
   day: number;
   /** The snooze clock, so a row redraws when its chat wakes. */
@@ -481,6 +497,7 @@ export const BotRow = memo(function BotRow({
   // Spelled out because an explicit label replaces the one built from the row's children.
   const label = [
     bot.name,
+    origin,
     working ? t`Working…` : null,
     waiting ? t`Needs attention` : null,
     bot.notifyOnFinish === false ? t`notifications silenced` : null,
@@ -493,6 +510,7 @@ export const BotRow = memo(function BotRow({
   const runAction = (action: InboxRowAction) => onAction?.(action, bot);
   const row = (
     <ConversationRow
+      origin={origin}
       chatId={bot.id}
       title={bot.name}
       preview={preview}
@@ -540,6 +558,7 @@ export const BotRow = memo(function BotRow({
 });
 
 export const GroupRow = memo(function GroupRow({
+  origin,
   group,
   day,
   now,
@@ -551,6 +570,7 @@ export const GroupRow = memo(function GroupRow({
   onEditSection,
   onSnooze,
 }: {
+  origin?: string;
   group: MobileGroup | SpaceGroup;
   day: number;
   /** The snooze clock, so a row redraws when its chat wakes. */
@@ -566,12 +586,13 @@ export const GroupRow = memo(function GroupRow({
   const runAction = (action: InboxRowAction) => onAction?.(action, group);
   const row = (
     <ConversationRow
+      origin={origin}
       chatId={group.id}
       title={group.name}
       preview={preview}
       time={time}
       unread={group.unread}
-      accessibilityLabel={[group.name, group.unread ? t`unread` : null, time, preview]
+      accessibilityLabel={[group.name, origin, group.unread ? t`unread` : null, time, preview]
         .filter(Boolean)
         .join(", ")}
       accessibilityHint={

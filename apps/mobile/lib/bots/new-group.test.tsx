@@ -28,7 +28,13 @@ const {
 } = vi.hoisted(() => ({
   rpc: vi.fn(),
   hapticSuccess: vi.fn(),
-  session: { generation: 4, apiBase: "http://api.test", focused: true, selectedSpace: "space-1" },
+  session: {
+    target: undefined as string | undefined,
+    generation: 4,
+    apiBase: "http://api.test",
+    focused: true,
+    selectedSpace: "space-1",
+  },
   groupPreview: vi.fn(),
   addToSearchInbox: vi.fn(),
   back: vi.fn(),
@@ -59,6 +65,7 @@ vi.mock("../search/search-inbox", () => ({
 }));
 vi.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 56 }));
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ spaceId: session.target }),
   useNavigation: () => ({ isFocused: () => session.focused }),
   Stack: {
     Screen: ({
@@ -108,7 +115,6 @@ vi.mock("expo-router", () => ({
     ),
   },
   useRouter: () => ({ back, push, replace, canDismiss: () => false, canGoBack: () => false }),
-  useLocalSearchParams: () => ({ groupId: "group-1" }),
 }));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
@@ -251,6 +257,7 @@ beforeEach(() => {
   queryClient.clear();
   nativeHeader.current = false;
   Object.assign(session, {
+    target: undefined,
     generation: 4,
     apiBase: "http://api.test",
     focused: true,
@@ -401,6 +408,19 @@ it("enforces ten picks with only an accessibility announcement and permits remov
   await click("Bot 10");
   expect(button("Remove Bot 10")).toBeDefined();
 });
+it("reads members, creates and opens a group in the filtered Space", async () => {
+  session.target = "work";
+  await start();
+  await pickPair();
+  await click("Skip");
+  expect(rpc).toHaveBeenCalledWith("bots/list", undefined, sentFor("work"));
+  expect(rpc).toHaveBeenCalledWith("groups/create", expect.anything(), sentFor("work"));
+  expect(replace).toHaveBeenCalledWith({
+    pathname: "/group-thread",
+    params: { groupId: "group-1", name: "Created", spaceId: "work" },
+  });
+});
+
 it("Skip posts the default name in pick order and routes to the group", async () => {
   await start();
   await pickPair();
@@ -484,6 +504,7 @@ it("does not confirm group creation after the session changes", async () => {
   await click("Skip");
   session.generation += 1;
   await act(async () => finish.resolve({ id: "group-1", name: "Created" }));
+  expect(replace).not.toHaveBeenCalled();
   expect(hapticSuccess).not.toHaveBeenCalled();
 });
 it.each(["header", "native header", "hardware"])(
