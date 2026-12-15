@@ -126,10 +126,17 @@ export default function MeetingCalendarScreen() {
         },
       );
     } else {
-      Alert.alert(title, message, [
-        { text: t`Cancel`, style: "cancel" },
-        ...actions.map(({ label, kind }) => ({ text: label, onPress: () => dispatch(kind) })),
-      ]);
+      // Android alerts fit three buttons. Back or tapping outside cancels a full menu.
+      const buttons = actions.map(({ label, kind }) => ({
+        text: label,
+        onPress: () => dispatch(kind),
+      }));
+      Alert.alert(
+        title,
+        message,
+        buttons.length === 3 ? buttons : [{ text: t`Cancel`, style: "cancel" }, ...buttons],
+        { cancelable: true },
+      );
     }
   }
 

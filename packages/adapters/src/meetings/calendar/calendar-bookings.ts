@@ -1,17 +1,25 @@
-import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
+import type { Prisma } from "@rakazo/db";
 import { meetingUtcDayStart } from "../meeting-service.js";
 import type { CalendarRule } from "./calendar-rules.js";
 import { matchCalendarRule, selectedCalendarRule } from "./calendar-rules.js";
 
-// Only displace a future default on this same calendar. A shared reservation
-// could be supporting another member's explicit choice.
-export async function reclaimableBooking(
-  db: PrismaClient,
-  connection: { id: string; spaceId: string; userId: string; rules: CalendarRule[] },
+export type Booking = { eventId: string; sessionId: string; startsAt: Date };
+export type AdmissionCandidates = {
+  events: MeetingCalendarEvent[];
+  bookings: Map<string, Booking>;
+  rules: CalendarRule[];
+};
+
+// An empty digest keeps the provider cancellation retryable after the local swap commits.
+export const displacedDigest = "";
+
+// Recheck ownership under the admission and calendar locks before replacing a default.
+export async function displaceAutomaticBooking(
+  db: Prisma.TransactionClient,
+  connection: { id: string; spaceId: string; userId: string },
   selected: MeetingCalendarEvent,
-  events: MeetingCalendarEvent[],
-  bookings: Map<string, { eventId: string; startsAt: Date; sessionId: string }>,
+  { events, bookings, rules }: AdmissionCandidates,
   now: Date,
 ) {
   const day = meetingUtcDayStart(selected.startsAt.getTime());
@@ -21,9 +29,10 @@ export async function reclaimableBooking(
       !booking ||
       booking.startsAt <= now ||
       meetingUtcDayStart(booking.startsAt.getTime()) !== day ||
-      matchCalendarRule(connection.rules, event)?.scope !== "calendar"
+      matchCalendarRule(rules, event)?.scope !== "calendar"
     )
       continue;
+    await db.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${booking.sessionId} FOR UPDATE`;
     const session = await db.meetingSession.findFirst({
       where: { id: booking.sessionId, status: "scheduled", receivedAt: null, closedAt: null },
       select: { botId: true },
@@ -34,20 +43,27 @@ export async function reclaimableBooking(
     )
       continue;
     const current = await selectedCalendarRule(db, connection, event);
-    if (current?.scope === "calendar" && current.botId === session.botId) return booking;
+    if (current?.scope !== "calendar" || current.botId !== session.botId) continue;
+    await db.meetingSession.update({
+      where: { id: booking.sessionId },
+      data: { status: "ended", activeKey: null, closedAt: now },
+    });
+    await db.meetingCalendarBooking.update({
+      where: { connectionId_eventId: { connectionId: connection.id, eventId: booking.eventId } },
+      data: { linked: false, configDigest: displacedDigest },
+    });
+    return booking;
   }
 }
 
 export async function syncScheduledTranscriptSharing(
   tx: Pick<Prisma.TransactionClient, "meetingSession" | "meetingCalendarBooking">,
-  owner: { userId: string; spaceId: string },
   id: string,
 ) {
-  // A private occurrence vetoes sharing for all duplicates booked by the same owner.
+  // A private occurrence vetoes sharing across all calendars attached to this session.
   const shareTranscript = !(await tx.meetingCalendarBooking.findFirst({
     where: {
       sessionId: id,
-      connection: { userId: owner.userId, spaceId: owner.spaceId },
       shareTranscript: false,
     },
     select: { eventId: true },
@@ -55,10 +71,8 @@ export async function syncScheduledTranscriptSharing(
   await tx.meetingSession.updateMany({
     where: {
       id,
-      userId: owner.userId,
-      spaceId: owner.spaceId,
-      status: "scheduled",
-      receivedAt: null,
+      closedAt: null,
+      ...(shareTranscript && { status: "scheduled", receivedAt: null }),
       shareTranscript: !shareTranscript,
     },
     data: { shareTranscript },
@@ -101,7 +115,7 @@ export async function reconcileBookingOwner(
     )
     .map(({ connection }) => ({ userId: connection.userId }));
   if (bookers.some(({ userId }) => userId === session.userId))
-    return syncScheduledTranscriptSharing(tx, session, sessionId);
+    return syncScheduledTranscriptSharing(tx, sessionId);
   const members = await tx.spaceMember.findMany({
     where: {
       spaceId: session.spaceId,
@@ -114,6 +128,33 @@ export async function reconcileBookingOwner(
   const owner = bookers.find(({ userId }) => active.has(userId));
   if (owner) {
     await tx.meetingSession.update({ where: { id: sessionId }, data: owner });
-    await syncScheduledTranscriptSharing(tx, { ...owner, spaceId: session.spaceId }, sessionId);
+    await syncScheduledTranscriptSharing(tx, sessionId);
   }
+}
+
+export async function shouldCancelPastBooking(
+  db: Prisma.TransactionClient,
+  provider: MeetingCalendarProvider,
+  connection: { id: string; spaceId: string; userId: string },
+  calendarId: string,
+  booking: Booking,
+  cleanupSince: number,
+  signal: AbortSignal,
+) {
+  const session = await db.meetingSession.findFirst({
+    where: { id: booking.sessionId, closedAt: null },
+    select: { botId: true, status: true },
+  });
+  // Honor a pre-start cancellation delayed by the calendar lease. Later opt-outs
+  // also cancel pending admissions, but leave an ongoing recording alone.
+  if (
+    !session ||
+    (booking.startsAt.getTime() <= cleanupSince &&
+      !["scheduled", "joining", "waiting"].includes(session.status))
+  )
+    return false;
+  const event = await provider.getEvent(booking.eventId, signal);
+  const rule =
+    event?.calendarId === calendarId ? await selectedCalendarRule(db, connection, event) : null;
+  return !rule?.botId || rule.botId !== session.botId;
 }

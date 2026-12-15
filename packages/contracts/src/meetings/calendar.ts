@@ -23,6 +23,7 @@ const MeetingCalendarOccurrenceSchema = z.object({
   endsAt: z.number(),
   platform: MeetingPlatformSchema,
   recurring: z.boolean(),
+  automatic: z.boolean().optional(),
   selection: z.enum(["none", "once", "series", "skipped", "another_bot"]),
   scheduled: z.boolean(),
   quotaReached: z.boolean().optional(),

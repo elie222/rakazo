@@ -21,9 +21,12 @@ import {
   meetingUtcDayStart,
 } from "../meeting-service.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
+import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";
 import {
-  reclaimableBooking,
+  displaceAutomaticBooking,
+  displacedDigest,
   reconcileBookingOwner,
+  shouldCancelPastBooking,
   syncScheduledTranscriptSharing,
 } from "./calendar-bookings.js";
 import {
@@ -53,7 +56,6 @@ type Connection = Owner & {
   createdAt: Date;
   eventsDigest: string | null;
 };
-type Booking = { eventId: string; sessionId: string; startsAt: Date };
 
 export interface MeetingCalendarOptions {
   prisma: PrismaClient;
@@ -139,6 +141,7 @@ export class MeetingCalendarService {
         platform: link.platform,
         recurring: event.seriesId !== null,
         selection,
+        ...(rule?.scope === "calendar" && rule.botId === botId && { automatic: true }),
         scheduled: scheduled.has(event.id),
       });
     }
@@ -371,6 +374,11 @@ export class MeetingCalendarService {
           const bookings = new Map(
             connection.bookings.map((booking) => [booking.eventId, booking]),
           );
+          for (const booking of bookings.values()) {
+            if (booking.configDigest !== displacedDigest) continue;
+            await this.removeBooking(connectionId, booking, lease);
+            bookings.delete(booking.eventId);
+          }
           for (const event of events) {
             const previous = bookings.get(event.id);
             bookings.delete(event.id);
@@ -425,25 +433,21 @@ export class MeetingCalendarService {
                   await this.removeBooking(connectionId, previous, lease);
               }
 
-              const reserve = () =>
-                this.reserve(connection, event, bot.id, link.platform, reservation, lease);
-              let sessionId = await reserve();
-              if (sessionId === false && rule.scope !== "calendar") {
-                const candidate = await reclaimableBooking(
-                  prisma,
-                  connection,
-                  event,
-                  events,
-                  bookings,
-                  this.now(),
-                );
-                if (candidate && candidate.startsAt > this.now()) {
-                  await this.removeBooking(connectionId, candidate, lease);
-                  bookings.delete(candidate.eventId);
-                  sessionId = await reserve();
-                }
+              const admitted = await this.reserve(
+                connection,
+                event,
+                bot.id,
+                link.platform,
+                reservation,
+                lease,
+                { events, bookings, rules: connection.rules },
+              );
+              if (!admitted) continue;
+              const { id: sessionId, displaced } = admitted;
+              if (displaced) {
+                await this.removeBooking(connectionId, displaced, lease);
+                bookings.delete(displaced.eventId);
               }
-              if (!sessionId) continue;
 
               const booking = { eventId: event.id, sessionId, startsAt: event.startsAt };
               const request = await this.options.buildJoin({
@@ -548,21 +552,20 @@ export class MeetingCalendarService {
           for (const booking of bookings.values()) {
             if (booking.startsAt > this.now())
               await this.removeBooking(connectionId, booking, lease);
-            else if (cleanupSince !== undefined && booking.startsAt.getTime() > cleanupSince) {
-              // The cleanup may have waited behind a sync until the event left the upcoming window.
-              const event = await provider.getEvent(booking.eventId, lease.signal);
-              const rule =
-                event?.calendarId === calendarId
-                  ? await selectedCalendarRule(prisma, connection, event)
-                  : null;
-              const session = await prisma.meetingSession.findFirst({
-                where: { id: booking.sessionId },
-                select: { botId: true },
-              });
-              if (!rule?.botId || rule.botId !== session?.botId)
-                await this.removeBooking(connectionId, booking, lease);
-              else past.push(booking.sessionId);
-            } else past.push(booking.sessionId);
+            else if (
+              cleanupSince !== undefined &&
+              (await shouldCancelPastBooking(
+                prisma,
+                provider,
+                connection,
+                calendarId,
+                booking,
+                cleanupSince,
+                lease.signal,
+              ))
+            )
+              await this.removeBooking(connectionId, booking, lease);
+            else past.push(booking.sessionId);
           }
           if (past.length) {
             await prisma.$transaction(async (tx) => {
@@ -731,6 +734,7 @@ export class MeetingCalendarService {
       linkedSessionId?: string;
     },
     lease: HeldLease,
+    candidates?: AdmissionCandidates,
   ) {
     const { prisma, provider } = this.options;
     const { id: eventId, startsAt } = event;
@@ -756,12 +760,21 @@ export class MeetingCalendarService {
             await this.recordSkippedEvent(tx, connection.id, eventId, startsAt);
             return null;
           }
+          let displaced: Booking | undefined;
           if (
             !existing &&
             (await countSpaceMeetingsForDay(tx, connection.spaceId, startsAt)) >=
               MEETING_DAILY_LIMIT
           ) {
-            return false as const;
+            if (!candidates || rule.scope === "calendar" || startsAt <= this.now()) return null;
+            displaced = await displaceAutomaticBooking(
+              tx,
+              connection,
+              event,
+              candidates,
+              this.now(),
+            );
+            if (!displaced) return null;
           }
           const id = existing?.id ?? randomUUID();
           if (!existing) {
@@ -808,8 +821,8 @@ export class MeetingCalendarService {
               shareTranscript,
             },
           });
-          if (existing) await syncScheduledTranscriptSharing(tx, connection, id);
-          return id;
+          if (existing) await syncScheduledTranscriptSharing(tx, id);
+          return { id, displaced };
         }),
     );
   }
