@@ -32,13 +32,17 @@ export function failedProvision(
     damaged: boolean;
     unsafeStop: boolean;
     rollbackFailed: boolean;
+    retainForRetry?: boolean;
     reclaimed: boolean;
   },
 ) {
   const { provisioned: ref, reconnecting, incomplete, damaged, unsafeStop, rollbackFailed } = input;
   // A failed cleanup normally leaves a replacement under its cleanup job. Take responsibility
   // for it when there was no live workspace, or when resuming it would be unsafe.
-  const kept = rollbackFailed && (!reconnecting || (unsafeStop && ref?.fresh)) ? ref : undefined;
+  const kept =
+    input.retainForRetry || (rollbackFailed && (!reconnecting || (unsafeStop && ref?.fresh)))
+      ? ref
+      : undefined;
   const releaseControl = damaged && !rollbackFailed;
   let state: ComputerState;
   if (damaged || ((reconnecting || rollbackFailed) && unsafeStop)) {

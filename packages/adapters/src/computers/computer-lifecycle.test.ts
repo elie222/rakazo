@@ -2278,6 +2278,28 @@ describe("the record of a machine a start created", () => {
     expect(writes).toEqual(["in transaction: running", `in transaction: cancel ${key}`]);
   });
 
+  it("parks a new guest with a partial browser download and transfers cleanup to its record", async () => {
+    const { row, writes, sandbox, run } = start();
+    vi.mocked(planComputerStart).mockResolvedValueOnce({
+      size: "standard",
+      trial: false,
+      browser: "camouwolf",
+    });
+    sandbox.stop = vi.fn().mockResolvedValue(undefined);
+    sandbox.execute = async function* () {
+      yield { type: "exit", code: 124 };
+    };
+    await expect(run()).rejects.toThrow("Could not set up the computer browser");
+    expect(sandbox.stop).toHaveBeenCalledOnce();
+    expect(sandbox.destroy).not.toHaveBeenCalled();
+    expect(row).toMatchObject({
+      state: "error",
+      providerRef: ref.providerRef,
+      restorePending: true,
+    });
+    expect(writes).toEqual(["in transaction: error", `in transaction: cancel ${key}`]);
+  });
+
   it("stays when the start fails and deletes the machine itself", async () => {
     const { row, jobs, sandbox, run } = start({
       prepare: () => Promise.reject(new Error("setup failed")),
@@ -2429,6 +2451,16 @@ describe("Team Computer wake", () => {
       expect(activation(harness)?.hasOptionalBrowser).toBe(false);
     },
   );
+
+  it("keeps an existing session when neither browser wake probe can confirm a stop", async () => {
+    const harness = wakeHarness("running", undefined, {}, { hasOptionalBrowser: true });
+    harness.sandbox.isRunning = harness.sandbox.isStopped = async () => {
+      throw new Error("unavailable");
+    };
+    await boot(harness);
+    expect(activation(harness)).toBeDefined();
+    expect(harness.execute.mock.calls.some(([, request]) => request.outsideWorkspace)).toBe(false);
+  });
 
   it("retries browser setup after a provider resumed a supposedly running computer", async () => {
     const harness = wakeHarness(

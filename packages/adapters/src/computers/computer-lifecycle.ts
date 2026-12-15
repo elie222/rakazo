@@ -222,7 +222,10 @@ export async function provisionComputer(
     observedStopped = running === false;
     if (running === undefined && (browser || existing.hasOptionalBrowser)) {
       // Check before connect can wake the guest. A failed probe alone cannot authorize closing live tabs.
-      observedStopped = (await deps.sandbox.isStopped?.(ref, context)) === true;
+      observedStopped =
+        (await bestEffort("check stopped computer", deps.sandbox.isStopped?.(ref, context))) ===
+        true;
+      context.signal.throwIfAborted();
     }
     if (running) {
       context.signal.throwIfAborted();
@@ -687,9 +690,16 @@ export async function provisionComputer(
     // The one automatic recovery was spent or failed, so this machine waits for Recover.
     const damaged = recoverySpent && isSandboxDamagedError(error);
     const keepLive = reconnecting && !browserSetupPending;
+    // A first start has no previous guest to displace. Park its partial download
+    // on disk for the next attempt, keeping the cleanup job until the reference is stored.
+    const retainForRetry =
+      browserSetupPending &&
+      !existing.providerRef &&
+      provisioned?.fresh === true &&
+      !isSandboxDamagedError(error);
     const rollback = provisionRollback(provisioned, keepLive, damaged);
     const rollbackError = rollback
-      ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error)
+      ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error, retainForRetry)
       : undefined;
     const { kept, releaseControl, data } = failedProvision(existing, {
       provisioned,
@@ -699,6 +709,7 @@ export async function provisionComputer(
       damaged,
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
       rollbackFailed: Boolean(rollbackError),
+      retainForRetry,
       reclaimed: reclaimStamp !== null,
     });
     let released = false;
@@ -841,6 +852,7 @@ async function rollbackProvisionedComputer(
   computer: ComputerRef,
   context: AdapterContext,
   cause: unknown,
+  retainForRetry: boolean,
 ): Promise<unknown | undefined> {
   // Never pass an already-aborted run signal to rollback; otherwise a cancelled provision leaks the sandbox.
   const cleanupContext = context.signal.aborted
@@ -848,7 +860,7 @@ async function rollbackProvisionedComputer(
     : context;
   try {
     await sandbox.releaseScreen?.(computer, cleanupContext).catch(() => undefined);
-    if (computer.fresh) {
+    if (computer.fresh && !retainForRetry) {
       if (isSandboxDamagedError(cause)) {
         await sandbox.destroy(computer, cleanupContext, { discardUnsaved: true });
       } else {
