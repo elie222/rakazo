@@ -57,6 +57,32 @@ describe("Google Gemini realtime session", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
+  it("starts one screen turn when a transcript follows an interruption", async () => {
+    const session = await openGoogleRealtimeSession(
+      {
+        apiKey: "test",
+        instructions: "Guide the caller.",
+        tools: [
+          { name: "screen", description: "Guide", parameters: { type: "object", properties: {} } },
+        ],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    for (const serverContent of [
+      { interrupted: true },
+      { inputTranscription: { text: "Hello" } },
+      { turnComplete: true },
+    ]) {
+      sockets[0]!.send(JSON.stringify({ serverContent }));
+    }
+    while (!events.some((e) => e.type === "transcript"))
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(events.filter((e) => e.type === "speech_started")).toHaveLength(1);
+    await session.close();
+  });
+
   it("sends setup, resamples 24 kHz audio to 16 kHz, and maps transcripts, barge-in, and tool calls", async () => {
     const session = await openGoogleRealtimeSession(
       {

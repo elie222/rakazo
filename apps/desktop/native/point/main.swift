@@ -130,7 +130,7 @@ func overlayCovers(_ pid: pid_t, _ point: CGPoint) -> (covers: Bool, code: Int) 
   return (shown.contains(point), code)
 }
 
-func topWindow(at point: CGPoint) -> (pid: pid_t, bounds: CGRect, title: String?, over: [String: Any]?)? {
+func topWindow(at point: CGPoint) -> (pid: pid_t, number:CGWindowID, bounds: CGRect, title: String?, over: [String: Any]?)? {
   guard
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
       as? [[String: Any]]
@@ -155,7 +155,8 @@ func topWindow(at point: CGPoint) -> (pid: pid_t, bounds: CGRect, title: String?
         "owner": window[kCGWindowOwnerName as String] as? String ?? "",
       ]
     }
-    return (pid, bounds, window[kCGWindowName as String] as? String, over)
+    guard let number = window[kCGWindowNumber as String] as? CGWindowID else { continue }
+    return (pid, number, bounds, window[kCGWindowName as String] as? String, over)
   }
   return nil
 }
@@ -272,15 +273,14 @@ func windows(_ id: Int, _ rect: CGRect) {
 }
 
 // Locate a uniquely named visible control without moving the pointer or reading its value.
-func highlight(_ id: Int, _ pid: pid_t, _ label: String) {
+func highlight(_ id: Int, _ pid: pid_t, _ label: String, _ number: CGWindowID) {
   let none: [String: Any] = ["id": id, "status": "none"]
   guard pid > 0, pid != ownPid, !screenLocked(), AXIsProcessTrusted(), !label.isEmpty else {
     return emit(none)
   }
   let app = AXUIElementCreateApplication(pid)
   AXUIElementSetMessagingTimeout(app, 0.15)
-  guard let window = elements(app, kAXWindowsAttribute)?.first else { return emit(none) }
-  var stack = [window]
+  guard var stack = elements(app, kAXWindowsAttribute) else { return emit(none) }
   var match: CGRect?
   var seen = 0
   while let item = stack.popLast() {
@@ -292,7 +292,7 @@ func highlight(_ id: Int, _ pid: pid_t, _ label: String) {
     if title == label || name == label, let box = frame(of: item) {
       let rect = CGRect(x: box["x"]!, y: box["y"]!, width: box["width"]!, height: box["height"]!)
       if !rect.isEmpty, let top = topWindow(at: CGPoint(x: rect.midX, y: rect.midY)),
-        top.pid == pid, top.over == nil, top.bounds.contains(rect)
+        top.pid == pid, top.number == number, top.over == nil, top.bounds.contains(rect)
       {
         if match != nil { return emit(none) }
         match = rect
@@ -376,7 +376,7 @@ while let line = readLine(strippingNewline: true) {
   let number = { (key: String) in (request[key] as? NSNumber)?.doubleValue ?? .nan }
   switch op {
   case "highlight":
-    highlight(id, (request["pid"] as? NSNumber)?.int32Value ?? 0, request["label"] as? String ?? "")
+    highlight(id, (request["pid"] as? NSNumber)?.int32Value ?? 0, request["label"] as? String ?? "", CGWindowID(request["window"] as? String ?? "") ?? 0)
   case "hit":
     let x = number("x")
     let y = number("y")

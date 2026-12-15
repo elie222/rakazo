@@ -75,14 +75,17 @@ export function openGoogleRealtimeSession(
   const voiceName = request.voiceId?.trim() || DEFAULT_VOICE;
   const toolNameByCallId = new Map<string, string>();
   let partyTranscript = "";
+  let interrupted = false;
   let agentTranscript = "";
 
   const screen = request.tools.some((tool) => tool.name === "screen");
   const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
   const flushTranscript = (speaker: "party" | "agent") => {
     const text = (speaker === "party" ? partyTranscript : agentTranscript).trim();
-    if (speaker === "party") partyTranscript = "";
-    else agentTranscript = "";
+    if (speaker === "party") {
+      partyTranscript = "";
+      interrupted = false;
+    } else agentTranscript = "";
     if (text) emit({ type: "transcript", speaker, text });
   };
 
@@ -167,10 +170,11 @@ export function openGoogleRealtimeSession(
 
         if (content.interrupted) {
           flushTranscript("agent");
+          interrupted = true;
           emit({ type: "speech_started" });
         }
         if (content.inputTranscription?.text) {
-          if (screen && !partyTranscript && !content.interrupted) emit({ type: "speech_started" });
+          if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
           if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
         }

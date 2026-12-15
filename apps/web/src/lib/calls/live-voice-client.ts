@@ -2,6 +2,7 @@ import type {
   LiveScreenTarget,
   LiveVoiceClientMessage,
   LiveVoiceServerMessage,
+  ScreenApproval,
 } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -12,6 +13,7 @@ const MAX_UPLOAD_BUFFERED_BYTES = 256 * 1024;
 const AUDIO_RESUME_TIMEOUT_MS = 500;
 
 export interface LiveVoiceClient {
+  decide?(id: string, allow: boolean): void;
   setMuted(muted: boolean): void;
   sendText(text: string): void;
   close(): void;
@@ -19,7 +21,8 @@ export interface LiveVoiceClient {
 
 interface LiveVoiceSessionHost {
   screen?: LiveScreenTarget;
-  onHighlight?: (label: string) => void;
+  onApproval?: (action?: ScreenApproval) => void;
+  onHighlight?: (label: string, window?: string) => void;
   botId: string;
   callId: string;
   spaceId?: string | null;
@@ -43,6 +46,7 @@ interface LiveVoiceSessionHost {
 export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClient {
   return openLiveVoiceClient({
     screen: host.screen,
+    onApproval: host.onApproval,
     onHighlight: host.onHighlight,
     botId: host.botId,
     callId: host.callId,
@@ -82,7 +86,8 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
 
 interface LiveVoiceClientOptions {
   screen?: LiveScreenTarget;
-  onHighlight?: (label: string) => void;
+  onApproval?: (action?: ScreenApproval) => void;
+  onHighlight?: (label: string, window?: string) => void;
   botId: string;
   callId: string;
   spaceId?: string | null;
@@ -271,7 +276,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   const startCapture = async (): Promise<boolean> => {
     if (closed || !navigator.mediaDevices?.getUserMedia) {
       options.onMicError("Microphone access is not available in this browser.");
-      teardown({ error: "Microphone access is not available in this browser." });
+      if (!options.screen)
+        teardown({ error: "Microphone access is not available in this browser." });
       return false;
     }
     try {
@@ -286,7 +292,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     } catch {
       if (!closed) {
         options.onMicError("Allow microphone access to talk.");
-        teardown({ error: "Allow microphone access to talk." });
+        if (!options.screen) teardown({ error: "Allow microphone access to talk." });
       }
       return false;
     }
@@ -325,7 +331,10 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       silentGain.connect(audioCtx.destination);
       return true;
     } catch {
-      teardown({ error: "Could not initialize browser audio for live voice." });
+      if (options.screen) {
+        stopCapture();
+        options.onMicError("Could not initialize audio.");
+      } else teardown({ error: "Could not initialize browser audio for live voice." });
       return false;
     }
   };
@@ -340,14 +349,24 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       return;
     }
     switch (msg.type) {
+      case "select_screen":
+        if (options.screen) send({ type: "screen", target: options.screen });
+        return;
+      case "approval":
+        options.onApproval?.(msg.action);
+        return;
       case "ready":
-        if (options.screen) {
-          if (!msg.screen)
-            return teardown({ error: "Live control is unavailable on this server." });
-          send({ type: "screen", target: options.screen });
-        }
+        if (options.screen && !msg.screen)
+          return teardown({ error: "Live control is unavailable on this server." });
         void startCapture().then((ok) => {
-          if (!ok || closed) return;
+          if (closed || (!ok && !options.screen)) return;
+          if (!ok && !audioCtx && typeof AudioContext !== "undefined") {
+            try {
+              audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
+            } catch {
+              /* Text replies remain available. */
+            }
+          }
           ready = true;
           options.onReady();
         });
@@ -356,7 +375,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         schedulePlayback(msg.payload);
         return;
       case "highlight":
-        options.onHighlight?.(msg.label);
+        options.onHighlight?.(msg.label, msg.window);
         return;
       case "speech_started":
         options.onHighlight?.("");
@@ -391,6 +410,9 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   };
 
   return {
+    decide(id, allow) {
+      if (ready && options.screen) send({ type: "decision", id, allow });
+    },
     sendText(text) {
       if (ready && options.screen) {
         options.onHighlight?.("");

@@ -65,7 +65,10 @@ chat. Avoid sensitive windows.
 
 Ask where a control is to hear directions. When a provider streams partial transcripts, Rakazo
 can highlight a uniquely named control as you speak. Partial transcripts never trigger clicks.
-Ask it to click, scroll or fill a field to act in that app. Speak again to interrupt, type a
+You can ask it to click, scroll or fill a field. A direct “Click Green” request for a unique
+button can execute immediately when the final transcript is available. Other clicks and field
+edits require **Allow once**. Review the target and any replacement text first. If microphone
+access is unavailable, type requests and read replies in the panel. Speak again to interrupt, type a
 request and press Enter, or choose **Stop** to end the session. Interrupting cannot undo actions
 the app already received. Live control uses accessibility information, so controls drawn only as
 pixels may be unavailable.

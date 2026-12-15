@@ -362,7 +362,9 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
       app: found.name,
       ...(title ? { title } : {}),
       tree,
-      ...(live ? { snapshot: screenSnapshot(found.windowId, snapshot) } : {}),
+      ...(live
+        ? { guideWindow: found.title, snapshot: screenSnapshot(found.windowId, snapshot) }
+        : {}),
       ...(image ? { image } : {}),
     };
   }

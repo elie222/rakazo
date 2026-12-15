@@ -8,10 +8,13 @@ export type LiveScreenTarget = {
   app: string;
   deviceId: string;
   selection?: string;
-  shareImages?: boolean;
+  imageGrant?: string;
+  alternateApp?: string;
 };
 
+export type ScreenApproval = { id: string; control: string; value?: string };
 export type LiveVoiceClientMessage =
+  | { type: "decision"; id: string; allow: boolean }
   | { type: "screen"; target: LiveScreenTarget }
   | { type: "text"; text: string }
   /** Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. */
@@ -20,7 +23,9 @@ export type LiveVoiceClientMessage =
   | { type: "end" };
 
 export type LiveVoiceServerMessage =
-  | { type: "highlight"; label: string }
+  | { type: "select_screen" }
+  | { type: "approval"; action?: ScreenApproval }
+  | { type: "highlight"; label: string; window?: string }
   /** Live session is ready to receive and play audio. */
   | { type: "ready"; callId: string; provider: string; screen?: boolean }
   /** Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. */

@@ -29,7 +29,12 @@ export interface CuaToolClient {
 }
 
 export interface CuaHostScreenOptions {
-  watch?: (pid: number, windowId: number, signal: AbortSignal) => AsyncIterable<string>;
+  watch?: (
+    pid: number,
+    windowId: number,
+    signal: AbortSignal,
+    grant: string,
+  ) => AsyncIterable<string>;
   /** Starts a driver process. Called again after the previous one exits or idles out. */
   connect: () => Promise<CuaToolClient>;
   /** Resolves once the OS lets this app read and drive other apps; throws a HostScreenError otherwise. */
@@ -104,7 +109,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   let client: Promise<CuaToolClient> | undefined;
   let idle: NodeJS.Timeout | undefined;
   let active = 0;
-  let watched: { app: string; found: Target } | undefined;
+  const watched = new Map<number, { app: string; pid: number }>();
   // The latest snapshot per window: element numbers in actions refer to it.
   const snapshots = new Map<number, string>();
 
@@ -112,7 +117,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     const current = client;
     client = undefined;
     snapshots.clear();
-    watched = undefined;
+    watched.clear();
     void current?.then((c) => c.close()).catch(() => undefined);
   }
 
@@ -264,7 +269,12 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       ...(title ? { title } : {}),
       tree,
       ...(live && options.watch ? { canWatch: true } : {}),
-      ...(live ? { snapshot: screenSnapshot(found.windowId, snapshot) } : {}),
+      ...(live
+        ? {
+            guideWindow: String(found.windowId),
+            snapshot: screenSnapshot(found.windowId, snapshot),
+          }
+        : {}),
       ...(!live && image?.data && size
         ? {
             image: {
@@ -359,10 +369,17 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
 
   return {
     async *watch(scope, app) {
-      if (!scope.snapshot || !options.watch || watched?.app !== app) return;
-      const { found } = watched;
-      checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
-      yield* options.watch(found.pid, found.windowId, scope.signal);
+      if (!scope.snapshot || !options.watch || !scope.imageGrant) return;
+      for (const [windowId, entry] of watched) {
+        if (
+          entry.app !== app ||
+          screenSnapshot(windowId, snapshots.get(windowId)) !== scope.snapshot
+        )
+          continue;
+        scope.signal.throwIfAborted();
+        yield* options.watch(entry.pid, windowId, scope.signal, scope.imageGrant);
+        return;
+      }
     },
     async observe(scope, app, observeOptions) {
       const found = await target(app, scope.signal);
@@ -372,7 +389,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         observeOptions?.query,
         scope.live,
       );
-      if (observation.canWatch) watched = { app, found };
+      if (observation.canWatch) watched.set(found.windowId, { app, pid: found.pid });
       return observation;
     },
     act(scope, app, actions) {
@@ -386,13 +403,17 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
           await perform(found, action, scope.signal);
         },
-        async () =>
-          observeTarget(
-            await target(app, scope.signal),
+        async () => {
+          const found = await target(app, scope.signal);
+          const result = await observeTarget(
+            found,
             scope.signal,
             undefined,
             Boolean(scope.snapshot),
-          ),
+          );
+          if (result.canWatch) watched.set(found.windowId, { app, pid: found.pid });
+          return result;
+        },
         Boolean(scope.snapshot),
       );
     },

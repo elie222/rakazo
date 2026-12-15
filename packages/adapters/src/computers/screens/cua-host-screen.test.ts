@@ -58,12 +58,15 @@ describe("Cua host screen", () => {
     const { snapshot } = await screen.observe({ ...scope, live: true }, "TextEdit");
     const read = async (app: string, token = snapshot) => {
       const values = [];
-      for await (const frame of screen.watch!({ ...scope, snapshot: token }, app))
+      for await (const frame of screen.watch!(
+        { ...scope, imageGrant: "grant", snapshot: token },
+        app,
+      ))
         values.push(frame);
       return values;
     };
     expect(await read("Other")).toEqual([]);
-    await expect(read("TextEdit", "stale")).rejects.toThrow(HostScreenError);
+    expect(await read("TextEdit", "stale")).toEqual([]);
     expect(await read("TextEdit")).toEqual(["41/8"]);
     await screen.close();
   });

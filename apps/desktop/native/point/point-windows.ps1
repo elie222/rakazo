@@ -171,7 +171,7 @@ public static class RakazoPoint {
       if (Locked()) { reply["status"] = "locked"; return Json.Serialize(reply); }
       string op = Convert.ToString(request["op"]);
       if (op == "hit") Hit(reply, Convert.ToInt32(request["x"]), Convert.ToInt32(request["y"]), ownPid);
-      else if (op == "highlight") Highlight(reply, Convert.ToInt32(request["pid"]), Convert.ToString(request["label"]), ownPid);
+      else if (op == "highlight") Highlight(reply, Convert.ToInt32(request["pid"]), Convert.ToString(request["label"]), Convert.ToString(request["window"]), ownPid);
       else if (op == "windows") ListWindows(reply, request, ownPid);
       else if (op == "front") Front(reply, ownPid);
       else if (op == "restore") Restore(reply);
@@ -216,13 +216,25 @@ public static class RakazoPoint {
     reply["status"] = "ok";
   }
 
-  static void Highlight(Dictionary<string, object> reply, int target, string label, int ownPid) {
+  static void Highlight(Dictionary<string, object> reply, int target, string label, string title, int ownPid) {
     reply["status"] = "none";
     var above = new List<RECT>();
     foreach (var window in Windows(ownPid)) {
       uint pid;
       GetWindowThreadProcessId(window.Key, out pid);
       if ((int)pid != target) { above.Add(window.Value); continue; }
+      var actual = new StringBuilder(514);
+      GetWindowText(window.Key, actual, actual.Capacity);
+      if (actual.ToString() != title || String.IsNullOrEmpty(title)) return;
+      foreach (var other in Windows(ownPid)) {
+        if (other.Key == window.Key) continue;
+        uint owner;
+        GetWindowThreadProcessId(other.Key, out owner);
+        if ((int)owner != target) continue;
+        actual.Clear();
+        GetWindowText(other.Key, actual, actual.Capacity);
+        if (actual.ToString() == title) return;
+      }
       var named = new PropertyCondition(AutomationElement.NameProperty, label);
       var matches = AutomationElement.FromHandle(window.Key).FindAll(TreeScope.Descendants, named);
       if (matches.Count != 1) return;

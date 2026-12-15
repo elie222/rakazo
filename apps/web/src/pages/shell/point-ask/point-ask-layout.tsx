@@ -153,7 +153,11 @@ export function PointAskLayout({
             state.sources[0]?.source.role !== "region" ? (
               <PointLive
                 key={JSON.stringify([state.session, active.id, state.liveDeviceId, picked])}
-                onHighlight={(label) => void bridge.highlight?.(state.session, label)}
+                alternateApp={state.liveAlternate}
+                shareWindow={(enabled) => bridge.shareWindow?.(state.session, enabled)}
+                onHighlight={(label, window) =>
+                  void bridge.highlight?.(state.session, label, window)
+                }
                 selection={state.sources[0]!.source.label}
                 targetApp={state.liveApp ?? state.sources[0]!.source.app}
                 app={state.sources[0]!.source.app}

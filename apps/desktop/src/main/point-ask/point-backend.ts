@@ -37,7 +37,12 @@ export type PointBackend = {
   available?: boolean;
   hit(point: Point, signal: AbortSignal): Promise<RawHit>;
   windowsIn(rect: Rect, signal: AbortSignal): Promise<CoveredWindow[] | null>;
-  highlight?(pid: number, label: string, signal: AbortSignal): Promise<Rect | undefined>;
+  highlight?(
+    pid: number,
+    label: string,
+    signal: AbortSignal,
+    window: string,
+  ): Promise<Rect | undefined>;
   haptic?(): void;
   remember?(): Promise<void>;
   restore?(): Promise<void>;
@@ -141,8 +146,8 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
   const toDevice = (point: Point) => (scale ? scale.toDevice(point) : point);
   const place = (rect: Rect) => (scale ? scale.fromDeviceRect(rect) : rect);
   return {
-    async highlight(pid, label, signal) {
-      const reply = await helper.request({ op: "highlight", pid, label }, signal);
+    async highlight(pid, label, signal, window) {
+      const reply = await helper.request({ op: "highlight", pid, label, window }, signal);
       const frame = reply.status === "ok" && readRect(reply.frame);
       return frame ? place(frame) : undefined;
     },

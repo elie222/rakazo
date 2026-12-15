@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ScreenApproval } from "@rakazo/contracts/voice-live";
 import { newClientId } from "@rakazo/core";
 import { Button, Input } from "@rakazo/ui-web";
 import { AudioLines, Mic, MicOff } from "lucide-react";
@@ -10,6 +11,8 @@ import { selectedSpaceId } from "../../../lib/query/rpc";
 export function PointLive({
   app,
   targetApp,
+  alternateApp,
+  shareWindow,
   selection,
   onHighlight,
   deviceId,
@@ -19,8 +22,10 @@ export function PointLive({
 }: {
   app: string;
   targetApp: string;
+  alternateApp?: string;
+  shareWindow: (enabled: boolean) => Promise<string | undefined> | undefined;
   selection: string;
-  onHighlight: (label: string) => void;
+  onHighlight: (label: string, window?: string) => void;
   deviceId: string;
   botId: string;
   close: () => void;
@@ -29,11 +34,15 @@ export function PointLive({
   const { t } = useLingui();
   const [phase, setPhase] = useState<"idle" | "confirm" | "connecting" | "live" | "error">("idle");
   const [error, setError] = useState("");
+  const [approval, setApproval] = useState<ScreenApproval>();
+  const [noMic, setNoMic] = useState(false);
+  const [caption, setCaption] = useState("");
   const [muted, setMuted] = useState(false);
   const client = useRef<LiveVoiceClient | null>(null);
   const active = useRef(false);
 
   function stop() {
+    if (active.current) void shareWindow(false);
     active.current = false;
     client.current?.close();
     client.current = null;
@@ -44,6 +53,9 @@ export function PointLive({
     if (active.current) return;
     active.current = true;
     setPhase("connecting");
+    setApproval(undefined);
+    setNoMic(false);
+    setCaption("");
     setMuted(false);
     const spaceId = selectedSpaceId();
     function fail(message?: string) {
@@ -55,15 +67,20 @@ export function PointLive({
     try {
       const { startLiveVoiceSession } = await import("../../../lib/calls/live-voice-client");
       if (!active.current) return;
+      const imageGrant = await shareWindow(true);
+      if (!active.current) return;
       client.current = startLiveVoiceSession({
         botId,
         spaceId,
         callId: newClientId(),
-        screen: { app: targetApp, selection, deviceId, shareImages: true },
+        screen: { app: targetApp, selection, deviceId, imageGrant, alternateApp },
+        onApproval: setApproval,
         onHighlight,
         isActive: () => active.current,
         isMuted: () => false,
         onUpdate: (patch) => {
+          if (patch.microphoneError) setNoMic(true);
+          if (patch.caption) setCaption(patch.caption);
           if (patch.connectedAt) setPhase("live");
         },
         onFallback: fail,
@@ -113,18 +130,20 @@ export function PointLive({
             <span className="min-w-0 flex-1 truncate text-body-sm">
               {phase === "connecting" ? t`Connecting to ${app}…` : t`Controlling ${app}`}
             </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={phase !== "live"}
-              aria-label={muted ? t`Unmute` : t`Mute`}
-              onClick={() => {
-                client.current?.setMuted(!muted);
-                setMuted(!muted);
-              }}
-            >
-              {muted ? <MicOff /> : <Mic />}
-            </Button>
+            {!noMic && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={phase !== "live"}
+                aria-label={muted ? t`Unmute` : t`Mute`}
+                onClick={() => {
+                  client.current?.setMuted(!muted);
+                  setMuted(!muted);
+                }}
+              >
+                {muted ? <MicOff /> : <Mic />}
+              </Button>
+            )}
             <Button
               variant="destructive"
               size="sm"
@@ -135,6 +154,29 @@ export function PointLive({
               }}
             >{t`Stop`}</Button>
           </div>
+          {noMic && caption && (
+            <p className="max-h-24 overflow-auto break-words px-2 text-body-sm">{caption}</p>
+          )}
+          {approval && (
+            <div className="flex flex-col gap-2 px-2 text-body-sm">
+              <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words">
+                {approval.value === undefined
+                  ? t`Click ${approval.control}?`
+                  : t`Replace the contents of ${approval.control} with “${approval.value}”?`}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => client.current?.decide?.(approval.id, false)}
+                >{t`Cancel`}</Button>
+                <Button
+                  size="sm"
+                  onClick={() => client.current?.decide?.(approval.id, true)}
+                >{t`Allow once`}</Button>
+              </div>
+            </div>
+          )}
           {phase === "live" && (
             <form
               onSubmit={(event) => {

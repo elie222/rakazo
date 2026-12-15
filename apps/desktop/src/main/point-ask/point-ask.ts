@@ -102,11 +102,21 @@ function registerPointAsk(deps: {
       return state;
     if (desktop.currentSetup?.mode === "new")
       return desktop.hostComputer?.isEnabled() && url === desktop.localStack.webUrl()
-        ? { ...state, liveApp: point.liveApp(), liveDeviceId: "this-computer" }
+        ? {
+            ...state,
+            liveApp: point.liveApp(),
+            liveAlternate: point.liveAlternate(),
+            liveDeviceId: "this-computer",
+          }
         : state;
     const device = desktop.userDevices?.state(new URL(url).origin);
     return device?.allowed && device.deviceId
-      ? { ...state, liveApp: point.liveApp(), liveDeviceId: device.deviceId }
+      ? {
+          ...state,
+          liveApp: point.liveApp(),
+          liveAlternate: point.liveAlternate(),
+          liveDeviceId: device.deviceId,
+        }
       : state;
   }
 
@@ -221,7 +231,12 @@ function registerPointAsk(deps: {
   handleIpc("desktop.pointAsk.setBots", (_event, list, current, scope) =>
     point.setBots(list, current, scope),
   );
-  handleIpc("desktop.pointAsk.highlight", (_event, id, label) => point.highlight(id, label));
+  handleIpc("desktop.pointAsk.shareWindow", (_event, id, enabled) =>
+    point.shareWindow(id, enabled),
+  );
+  handleIpc("desktop.pointAsk.highlight", (_event, id, label, window) =>
+    point.highlight(id, label, window),
+  );
   handleIpc("desktop.pointAsk.layout", (_event, height) => point.layout(height));
   handleIpc("desktop.pointAsk.sent", (_event, id) => point.sent(id));
   handleIpc("desktop.pointAsk.close", () => point.invalidate(true));

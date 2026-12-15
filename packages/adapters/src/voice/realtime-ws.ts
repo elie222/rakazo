@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
@@ -157,6 +158,7 @@ interface ServerEvent {
   transcript?: string;
   error?: { type?: string; code?: string; message?: string };
   response?: {
+    id?: string;
     status?: string;
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
   };
@@ -190,6 +192,9 @@ export function openOpenAiStyleRealtimeSession(
   const log = getLogger();
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
   let speechItem: string | undefined;
+  let responseId: string | undefined;
+  let imageId: string | undefined;
+  let viewId: string | undefined;
 
   return openRealtimeSocket<RealtimeVoiceSession>(
     {
@@ -216,7 +221,11 @@ export function openOpenAiStyleRealtimeSession(
           case "response.audio.delta":
             if (event.delta) emit({ type: "audio", payload: event.delta });
             return;
+          case "response.created":
+            responseId = event.response?.id;
+            return;
           case "input_audio_buffer.speech_started":
+            responseId = undefined;
             speechItem = event.item_id;
             emit({ type: "speech_started" });
             return;
@@ -231,17 +240,24 @@ export function openOpenAiStyleRealtimeSession(
               emit({ type: "speech_partial", delta: event.delta });
             return;
           case "conversation.item.input_audio_transcription.completed": {
+            if (config.screen && event.item_id && speechItem !== event.item_id) return;
             if (event.item_id === speechItem) speechItem = undefined;
             const text = event.transcript?.trim();
             if (text) emit({ type: "transcript", speaker: "party", text });
             return;
           }
           case "response.done":
-            if (event.response?.status && event.response.status !== "completed") return;
+            if (config.screen && event.response?.id && responseId !== event.response.id) return;
+            if (
+              event.response?.status === "cancelled" ||
+              (config.screen && event.response?.status && event.response.status !== "completed")
+            )
+              return;
             for (const item of event.response?.output ?? []) {
               if (item.type !== "function_call" || !item.call_id || !item.name) continue;
               emit({
                 type: "tool_call",
+                ...(config.screen && responseId ? { currentResponse: true } : {}),
                 callId: item.call_id,
                 name: item.name,
                 arguments: item.arguments ?? "{}",
@@ -266,20 +282,37 @@ export function openOpenAiStyleRealtimeSession(
         handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
       appendImage: config.screen
         ? (jpeg) => {
+            if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
+            imageId = randomUUID().replaceAll("-", "");
             const image = { type: "input_image", image_url: `data:image/jpeg;base64,${jpeg}` };
             handle.send(
               {
                 type: "conversation.item.create",
-                item: { type: "message", role: "user", content: [image] },
+                item: { id: imageId, type: "message", role: "user", content: [image] },
               },
               { dropIfBackedUp: true },
             );
           }
         : undefined,
       appendText: (text, respond) => {
+        if (respond) {
+          responseId = undefined;
+          speechItem = undefined;
+        }
+        if (config.screen && !respond) {
+          if (viewId) handle.send({ type: "conversation.item.delete", item_id: viewId });
+          if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
+          imageId = undefined;
+          viewId = randomUUID().replaceAll("-", "");
+        }
         handle.send({
           type: "conversation.item.create",
-          item: { type: "message", role: "user", content: [{ type: "input_text", text }] },
+          item: {
+            id: config.screen && !respond ? viewId : undefined,
+            type: "message",
+            role: "user",
+            content: [{ type: "input_text", text }],
+          },
         });
         if (respond) handle.send({ type: "response.create" });
       },

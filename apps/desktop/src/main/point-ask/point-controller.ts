@@ -40,6 +40,18 @@ import type { HitOutcome, PickTarget, Refusal } from "./point-target.js";
 import { acceptHit } from "./point-target.js";
 
 const MAX_BOTS = 50;
+
+// Only the active Point and Ask panel can issue a grant. A remote screen request cannot.
+let sharing: { pid: number; grant: string; controller: AbortController } | undefined;
+
+export function windowSharingSignal(pid: number, grant: string): AbortSignal | undefined {
+  return sharing?.pid === pid && sharing.grant === grant ? sharing.controller.signal : undefined;
+}
+
+function stopSharing() {
+  sharing?.controller.abort();
+  sharing = undefined;
+}
 const HEX = /^#[0-9a-f]{6}$/i;
 const FADE_MS = 300;
 const SPARE_MS = 1_000;
@@ -418,7 +430,7 @@ export function createPointController(host: PointHost) {
     guide = undefined;
   }
 
-  async function highlight(id: unknown, label: unknown) {
+  async function highlight(id: unknown, label: unknown, window?: unknown) {
     const pick = picks[0];
     if (
       id !== sessionId ||
@@ -432,12 +444,12 @@ export function createPointController(host: PointHost) {
       return;
     clearGuide();
     render();
-    if (!label) return;
+    if (!label || typeof window !== "string" || !window || window.length > 512) return;
     const pid = Number(pick.windowKey.split(":")[0]);
     if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
     lookup = new AbortController();
     const signal = AbortSignal.any([lookup.signal, deadlineSignal(1500)]);
-    const rect = await bestEffort("point.highlight", backend.highlight(pid, label, signal));
+    const rect = await bestEffort("point.highlight", backend.highlight(pid, label, signal, window));
     if (!rect || signal.aborted || host.locked() || phase !== "composing" || picks[0] !== pick)
       return;
     guide = { ...pick, rect, source: { ...pick.source, label } };
@@ -449,6 +461,7 @@ export function createPointController(host: PointHost) {
   }
 
   function endSession() {
+    stopSharing();
     clearGuide();
     capture?.abort();
     capture = null;
@@ -634,6 +647,27 @@ export function createPointController(host: PointHost) {
     state,
     sendState,
     sent,
+    shareWindow(id: unknown, enabled: unknown) {
+      if (id !== sessionId || platform !== "darwin") return;
+      stopSharing();
+      if (
+        enabled !== true ||
+        phase !== "composing" ||
+        picks.length !== 1 ||
+        !picks[0] ||
+        host.locked()
+      )
+        return;
+      const pid = Number(picks[0].windowKey.split(":")[0]);
+      if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
+      sharing = { pid, grant: randomUUID(), controller: new AbortController() };
+      return sharing.grant;
+    },
+    liveAlternate() {
+      const identifier = picks[0]?.windowKey.split(":")[1];
+      if (!identifier) return;
+      return platform === "win32" ? `${identifier}.exe` : identifier;
+    },
     liveApp() {
       return platform === "win32" ? picks[0]?.windowKey.split(":")[1] : picks[0]?.source.app;
     },

@@ -108,8 +108,22 @@ describe("OpenAI realtime session", () => {
         content: [{ type: "input_image", image_url: "data:image/jpeg;base64,/9j/test" }],
       },
     });
+    session.appendImage?.("/9j/next");
+    const first = received[1]?.item as { id: string };
+    expect(await nextMessage("conversation.item.delete")).toMatchObject({ item_id: first.id });
     const socket = sockets[0]!;
+    socket.send(JSON.stringify({ type: "response.created", response: { id: "past" } }));
     socket.send(JSON.stringify({ type: "input_audio_buffer.speech_started", item_id: "new" }));
+    socket.send(
+      JSON.stringify({
+        type: "response.done",
+        response: {
+          id: "past",
+          status: "completed",
+          output: [{ type: "function_call", name: "screen", call_id: "obsolete", arguments: "{}" }],
+        },
+      }),
+    );
     for (const item_id of ["old", "new"])
       socket.send(
         JSON.stringify({

@@ -35,7 +35,7 @@ export const LIVE_VOICE_TOOLS: RealtimeVoiceTool[] = [
 export const LIVE_SCREEN_TOOL: RealtimeVoiceTool = {
   name: "screen",
   description:
-    "Observe the selected app or act on one numbered element in the latest view. For actions include its revision and element. To show where to click, use highlight with revision and exact label, then explain aloud. Set replaces a field's entire value. Scroll requires direction. Omit unrelated fields.",
+    "Observe the selected app or act on one numbered element in the latest view. Always include its revision. Actions also need an element. To show where to click, use highlight with revision and exact label, then explain aloud. Set replaces a field's entire value. Scroll requires direction. Omit unrelated fields.",
   parameters: {
     type: "object",
     properties: {
@@ -46,6 +46,6 @@ export const LIVE_SCREEN_TOOL: RealtimeVoiceTool = {
       value: { type: "string" },
       direction: { type: "string", enum: ["up", "down", "left", "right"] },
     },
-    required: ["kind"],
+    required: ["kind", "revision"],
   },
 };

@@ -23,7 +23,7 @@ import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { authorizeLiveScreen, liveScreenSession } from "./live-screen.js";
+import { authorizeLiveScreen, LiveScreenDenied, liveScreenSession } from "./live-screen.js";
 import {
   LIVE_VOICE_TOOL_REPLIES,
   liveVoiceInstructions,
@@ -236,6 +236,7 @@ export class LiveVoiceBridge {
     let closed = false;
     let hasUserSpoken = false;
     let lastTyped = -Infinity;
+    let selecting = false;
     let screen: ReturnType<typeof liveScreenSession> | undefined;
     let transcriptChain = Promise.resolve();
 
@@ -368,7 +369,12 @@ export class LiveVoiceBridge {
         );
       };
 
-      const handleBotTool = async (toolCallId: string, name: string, rawArgs: string) => {
+      const handleBotTool = async (
+        toolCallId: string,
+        name: string,
+        rawArgs: string,
+        currentResponse = false,
+      ) => {
         const args = parseJsonObject(rawArgs) ?? {};
 
         if (name === "end_call") {
@@ -381,7 +387,7 @@ export class LiveVoiceBridge {
         }
 
         if (params.screen && name === "screen" && screen && hasUserSpoken) {
-          const result = await screen.tool(args);
+          const result = await screen.tool(args, currentResponse);
           providerSession?.toolResult(
             toolCallId,
             result ?? SCREEN_REPLIES.stale,
@@ -461,6 +467,7 @@ export class LiveVoiceBridge {
             const speaker = event.speaker === "party" ? "user" : "bot";
             if (speaker === "user") {
               if (!hasUserSpoken) screen?.begin();
+              screen?.transcript(event.text);
               hasUserSpoken = true;
             }
             sendClient({ type: "transcript", speaker, text: event.text });
@@ -470,7 +477,7 @@ export class LiveVoiceBridge {
           case "tool_call":
             void bestEffort(
               "live-voice.tool-call",
-              handleBotTool(event.callId, event.name, event.arguments),
+              handleBotTool(event.callId, event.name, event.arguments, event.currentResponse),
             );
             return;
           case "closed":
@@ -519,7 +526,13 @@ export class LiveVoiceBridge {
         if (params.screen && !screen) {
           const devices = this.deps.userDevices;
           if (
+            selecting ||
             parsed.type !== "screen" ||
+            (parsed.target?.imageGrant !== undefined &&
+              (typeof parsed.target.imageGrant !== "string" ||
+                parsed.target.imageGrant.length > 64)) ||
+            (parsed.target?.alternateApp !== undefined &&
+              typeof parsed.target.alternateApp !== "string") ||
             !devices ||
             !providerSession?.appendText ||
             typeof parsed.target?.app !== "string" ||
@@ -530,26 +543,58 @@ export class LiveVoiceBridge {
             void cleanup("Screen control is unavailable.");
             return;
           }
+          selecting = true;
           const target = parsed.target;
-          screen = liveScreenSession({
-            devices,
-            actor,
-            botId: setup.bot.id,
-            target,
-            signal: controller.signal,
-            authorize: async () => {
-              const [thread, allowed] = await Promise.all([
-                this.deps.resolveBotThread(actor, setup.bot.id),
-                authorizeLiveScreen(this.deps.prisma, devices, actor, setup.bot.id, target),
-                this.deps.assertCanSend?.(actor, setup.bot.id),
-              ]);
-              return thread?.threadId === setup.threadId && allowed;
-            },
-            highlight: (label) => sendClient({ type: "highlight", label }),
-            image: providerSession.appendImage?.bind(providerSession),
-            context: (text) => providerSession?.appendText?.(SCREEN_REPLIES.context(text), false),
-            refused: () => void cleanup("Allow this app in a bot chat before using live control."),
-          });
+          const authorize = async () => {
+            const [thread, allowed] = await Promise.all([
+              this.deps.resolveBotThread(actor, setup.bot.id),
+              authorizeLiveScreen(this.deps.prisma, devices, actor, setup.bot.id, target),
+              this.deps.assertCanSend?.(actor, setup.bot.id),
+            ]);
+            return allowed && thread?.threadId === setup.threadId;
+          };
+          const session = providerSession;
+          void runAsTenant(actor, async () => {
+            if (!(await authorize())) {
+              // Dispatch by the exact approved identifier. Never transfer an alias's grant.
+              if (!target.alternateApp) throw new LiveScreenDenied();
+              target.app = target.alternateApp;
+              if (!(await authorize())) throw new LiveScreenDenied();
+            }
+            if (closed) return;
+            screen = liveScreenSession({
+              devices,
+              actor,
+              botId: setup.bot.id,
+              target,
+              signal: controller.signal,
+              authorize,
+              highlight: (label, window) => sendClient({ type: "highlight", label, window }),
+              approval: (action) => sendClient({ type: "approval", action }),
+              image: session.appendImage?.bind(session),
+              context: (text) => session.appendText?.(SCREEN_REPLIES.context(text), false),
+              refused: (error) => void cleanup(error.message),
+            });
+            sendClient({
+              type: "ready",
+              callId: params.callId,
+              provider: opened.provider,
+              screen: true,
+            });
+          }).catch((error) =>
+            cleanup(
+              error instanceof LiveScreenDenied ? error.message : "Screen control is unavailable.",
+            ),
+          );
+          return;
+        }
+        if (
+          screen &&
+          parsed.type === "decision" &&
+          typeof parsed.id === "string" &&
+          typeof parsed.allow === "boolean"
+        ) {
+          screen.decide(parsed.id, parsed.allow);
           return;
         }
         if (
@@ -566,6 +611,7 @@ export class LiveVoiceBridge {
           hasUserSpoken = true;
           persistTranscript("user", parsed.text);
           screen.begin(() => providerSession?.appendText?.(parsed.text, true));
+          screen.transcript(parsed.text);
           return;
         }
         if (
@@ -577,12 +623,11 @@ export class LiveVoiceBridge {
         }
       });
 
-      sendClient({
-        type: "ready",
-        callId: params.callId,
-        provider: opened.provider,
-        ...(params.screen ? { screen: true } : {}),
-      });
+      sendClient(
+        params.screen
+          ? { type: "select_screen" }
+          : { type: "ready", callId: params.callId, provider: opened.provider },
+      );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not start live voice.";
       log.warn("live voice session failed to start", { reason: message });

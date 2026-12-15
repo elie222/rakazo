@@ -99,7 +99,10 @@ export function createHostComputerRunner(options: {
         await options.browserEgress(input, context.signal);
         break;
       case "screenWatch": {
-        const frames = screen().watch?.({ ...scope, snapshot: input.snapshot }, input.app);
+        const frames = screen().watch?.(
+          { ...scope, snapshot: input.snapshot, imageGrant: input.imageGrant },
+          input.app,
+        );
         if (frames) yield* frames;
         break;
       }

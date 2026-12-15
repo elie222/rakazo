@@ -52,6 +52,7 @@ export interface RakazoDesktopPointAskState {
   typed?: string;
   liveDeviceId?: string;
   liveApp?: string;
+  liveAlternate?: string;
 }
 
 export interface RakazoDesktopPointAskPrefs {
@@ -82,7 +83,8 @@ export interface RakazoDesktopPointAsk {
   state: () => Promise<RakazoDesktopPointAskState | null>;
   onState: (listener: (state: RakazoDesktopPointAskState) => void) => () => void;
   setBots: (bots: RakazoDesktopPointBot[], current: string | null, owner: string) => Promise<void>;
-  highlight?: (session: number, label: string) => Promise<void>;
+  shareWindow?: (session: number, enabled: boolean) => Promise<string | undefined>;
+  highlight?: (session: number, label: string, window?: string) => Promise<void>;
   layout: (height: number) => Promise<void>;
   sent: (session: number) => Promise<void>;
   close: () => Promise<void>;

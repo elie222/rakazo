@@ -106,6 +106,7 @@ export const hostScreenMethods = {
 /** One app window: what the model sees and the numbered elements it can act on. */
 export interface HostScreenObservation {
   canWatch?: boolean;
+  guideWindow?: string;
   app: string;
   title?: string;
   /** Numbered accessibility rows; `[N]` is the element number actions take. */
@@ -127,6 +128,7 @@ export type HostScreenScope = {
   botId: string;
   signal: AbortSignal;
   live?: boolean;
+  imageGrant?: string;
   snapshot?: string;
 };
 

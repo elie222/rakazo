@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PointBackend } from "./point-backend.js";
 import type { PointHost } from "./point-controller.js";
-import { createPointController } from "./point-controller.js";
+import { createPointController, windowSharingSignal } from "./point-controller.js";
 import type { OverlayFrame } from "./point-overlays.js";
 import type { RawHit } from "./point-target.js";
 
@@ -34,7 +34,7 @@ const cell = (x: number): RawHit => ({
 const bots = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ id: `bot-${index}`, name: `Bot ${index}` }));
 
-function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
+function setup(options: { enabled?: boolean; wayland?: boolean; mac?: boolean } = {}) {
   let enabled = options.enabled ?? true;
   let panel: Panel | null = null;
   const opened: Panel[] = [];
@@ -83,7 +83,7 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
     hide: () => restore,
   };
   const host: PointHost = {
-    platform: "win32",
+    platform: options.mac ? "darwin" : "win32",
     wayland: options.wayland ?? false,
     ownPids: new Set([1]),
     permissions: {
@@ -149,13 +149,26 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("Point and Ask controller", () => {
+  it("ties image access to the panel session and selected process", async () => {
+    const { point, ask } = setup({ mac: true });
+    const { session } = await ask(150);
+    expect(point.shareWindow(session - 1, true)).toBeUndefined();
+    const grant = point.shareWindow(session, true)!;
+    const signal = windowSharingSignal(4242, grant);
+    expect(signal?.aborted).toBe(false);
+    expect(windowSharingSignal(4243, grant)).toBeUndefined();
+    expect(windowSharingSignal(4242, "wrong")).toBeUndefined();
+    point.invalidate();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it("guides within the selected process without changing the source or applying stale requests", async () => {
     const { point, backend, ask, frames } = setup();
     const state = await ask(150);
     await point.highlight(state.session - 1, "File");
     expect(backend.highlight).not.toHaveBeenCalled();
-    await point.highlight(state.session, "File");
-    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal));
+    await point.highlight(state.session, "File", "8");
+    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal), "8");
     expect(frames.at(-1)?.picks[0]).toMatchObject({ label: "File", rect: { x: 450 } });
     expect(point.state()).toEqual(state);
     await vi.advanceTimersByTimeAsync(3000);

@@ -153,7 +153,10 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
           },
           setBots: (bots, current, owner) =>
             ipcRenderer.invoke("desktop.pointAsk.setBots", bots, current, owner),
-          highlight: (id, label) => ipcRenderer.invoke("desktop.pointAsk.highlight", id, label),
+          shareWindow: (id, enabled) =>
+            ipcRenderer.invoke("desktop.pointAsk.shareWindow", id, enabled),
+          highlight: (id, label, window) =>
+            ipcRenderer.invoke("desktop.pointAsk.highlight", id, label, window),
           layout: (height) => ipcRenderer.invoke("desktop.pointAsk.layout", height),
           sent: (session) => ipcRenderer.invoke("desktop.pointAsk.sent", session),
           close: () => ipcRenderer.invoke("desktop.pointAsk.close"),

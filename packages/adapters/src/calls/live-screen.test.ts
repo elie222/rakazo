@@ -43,12 +43,13 @@ it("requires the caller's private bot, a matching app grant and no block on eith
 
 function fixture(shareImages = false) {
   const image = vi.fn();
+  const approval = vi.fn();
   const requests: HostComputerRequest[] = [];
   const dispatch = deferred<AbortSignal>();
   const finish = deferred<void>();
   const view = {
     app: "Notes",
-    tree: "- [1] textfield",
+    tree: '- [1] AXButton "Green"',
     snapshot: "private-token",
     canWatch: true,
     image: { data: "pixels" },
@@ -87,8 +88,9 @@ function fixture(shareImages = false) {
     actor,
     devices,
     botId: "bot",
-    target: { app: "Notes", deviceId: "laptop", shareImages },
+    target: { app: "Notes", deviceId: "laptop", imageGrant: shareImages ? "grant" : undefined },
     image,
+    approval,
     signal: controller.signal,
     authorize,
     refused,
@@ -98,6 +100,7 @@ function fixture(shareImages = false) {
   return {
     devices,
     image,
+    approval,
     view,
     highlight,
     session,
@@ -116,9 +119,9 @@ it("only guides to a label from the current view without clicking", async () => 
   session.begin();
   await context.promise;
   await session.tool({ kind: "highlight", revision: 1, label: "unknown" });
-  await session.tool({ kind: "highlight", revision: 0, label: "textfield" });
-  await session.tool({ kind: "highlight", revision: 1, label: "textfield" });
-  expect(highlight).toHaveBeenCalledExactlyOnceWith("textfield");
+  await session.tool({ kind: "highlight", revision: 0, label: "Green" });
+  await session.tool({ kind: "highlight", revision: 1, label: "Green" });
+  expect(highlight).toHaveBeenCalledExactlyOnceWith("Green", undefined);
   expect(requests).toHaveLength(1);
 });
 
@@ -130,11 +133,12 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
   expect(JSON.parse(await context.promise)).toEqual({
     revision: 1,
     app: "Notes",
-    tree: "- [1] textfield",
+    tree: '- [1] AXButton "Green"',
   });
   await session.tool({ ...click, app: "Other" });
   await session.tool({ ...click, element: 2 });
   await session.tool({ ...click, revision: 0 });
+  session.transcript("Click the green button.");
   const action = session.tool(click);
   await dispatch.promise;
   await session.tool(click);
@@ -159,6 +163,7 @@ it.each(["stop", "interrupt"])(
     const { session, controller, context, dispatch, finish } = fixture();
     session.begin();
     await context.promise;
+    session.transcript("Click the green button.");
     const action = session.tool(click);
     const signal = await dispatch.promise;
     if (reason === "stop") controller.abort();
@@ -174,6 +179,7 @@ it("rechecks permission after observing and fails closed when revoked", async ()
   session.begin();
   await context.promise;
   authorize.mockResolvedValue(false);
+  session.transcript("Click Green");
   await session.tool(click);
   expect(requests).toHaveLength(1);
   expect(refused).toHaveBeenCalledOnce();
@@ -218,6 +224,67 @@ it("previews a unique spoken control even if speech precedes the tree, without a
   expect(highlight).not.toHaveBeenCalled();
   session.preview("en button?");
   session.preview(" Green");
-  expect(highlight).toHaveBeenCalledExactlyOnceWith("Green");
+  expect(highlight).toHaveBeenCalledExactlyOnceWith("Green", undefined);
   expect(requests).toHaveLength(1);
+});
+
+it("requires a one-use decision for an indirect click and revokes it on interruption", async () => {
+  const { session, approval, requests, context } = fixture();
+  session.begin();
+  await context.promise;
+  const pending = session.tool(click);
+  const id = approval.mock.calls[0]?.[0].id;
+  expect(id).toBeTruthy();
+  session.decide("wrong", true);
+  session.begin();
+  session.decide(id, true);
+  expect(await pending).toBeUndefined();
+  expect(requests.some((r) => r.method === "screenAct")).toBe(false);
+});
+
+it("rejects element numbers embedded in a label and old observations", async () => {
+  const { session, approval, requests, context, view } = fixture();
+  view.tree = '- [2] AXButton "Do [1]"';
+  session.begin();
+  await context.promise;
+  await session.tool(click);
+  expect(await session.tool({ kind: "observe", revision: 0 })).toBeUndefined();
+  const fresh = await session.tool({ kind: "click", element: 2, revision: 0 }, true);
+  expect(JSON.parse(fresh!)).toMatchObject({ revision: 1, tree: view.tree });
+  expect(await session.tool({ kind: "observe", revision: 0 }, true)).toBeUndefined();
+  expect(approval).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+});
+
+it("authorizes the proposed field value once and ignores repeated approvals", async () => {
+  const { session, approval, requests, context, finish, dispatch } = fixture();
+  session.begin();
+  await context.promise;
+  const action = session.tool({ kind: "set", element: 1, value: "Example", revision: 1 });
+  expect(approval.mock.calls[0]?.[0]).toMatchObject({ control: "Green", value: "Example" });
+  expect(requests).toHaveLength(1);
+  const id = approval.mock.calls[0]?.[0].id;
+  session.decide(id, true);
+  session.decide(id, true);
+  await dispatch.promise;
+  finish.resolve();
+  await action;
+  expect(requests.filter((r) => r.method === "screenAct")).toHaveLength(1);
+});
+
+it("retires a window stream before switching to the post-action view", async () => {
+  const { session, dispatch, view, finish, controller, requests } = fixture(true);
+  session.begin();
+  const initial = await dispatch.promise;
+  session.transcript("Click Green");
+  const result = session.tool(click);
+  expect(initial.aborted).toBe(true);
+  view.snapshot = "next-window";
+  finish.resolve();
+  await result;
+  expect(requests.filter((r) => r.method === "screenWatch").map((r) => r.snapshot)).toEqual([
+    "private-token",
+    "next-window",
+  ]);
+  controller.abort();
 });
