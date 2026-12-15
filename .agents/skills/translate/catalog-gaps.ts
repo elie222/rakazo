@@ -8,7 +8,8 @@
 //
 // A key is the msgid, or `msgctxt\u0004msgid` when the entry has a context, prefixed with
 // `explicit-id:` for messages declared with an explicit id. `apply` only
-// writes entries that are still empty, so it never overwrites a translation.
+// writes entries that are still empty, so it never overwrites a translation, and
+// skips a translation whose placeholders do not match its English source.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,18 +79,29 @@ const poString = (value: string) =>
     .map((line) => JSON.stringify(line))
     .join("\n");
 
-export function applyTranslations(po: string, translations: Record<string, unknown>) {
+// With `sourceTranslations` (the English catalog's), a translation that breaks a placeholder,
+// tag or plural `#` is skipped and counted as rejected instead of written.
+export function applyTranslations(
+  po: string,
+  translations: Record<string, unknown>,
+  sourceTranslations?: Readonly<Record<string, string>>,
+) {
   let filled = 0;
+  let rejected = 0;
   const blocks = po.split("\n\n").map((block) => {
     const entry = parseEntry(block);
     if (entry?.msgstr !== "") return block;
     const value = translations[entry.key];
     if (typeof value !== "string" || !value.trim()) return block;
+    if (sourceTranslations && !matchesSource(sourceOf(entry, sourceTranslations), value)) {
+      rejected++;
+      return block;
+    }
     filled++;
     const [start, end] = entry.msgstrAt;
     return `${block.slice(0, start)}msgstr ${poString(value)}${block.slice(end)}`;
   });
-  return { po: blocks.join("\n\n"), filled };
+  return { po: blocks.join("\n\n"), filled, rejected };
 }
 
 // A plural shows its number through `#`; a translation may add one but must not drop it.
@@ -105,23 +117,25 @@ function tokens(text: string) {
   return JSON.stringify([[...names].sort(), tags.sort()]);
 }
 
+const sourceOf = (entry: Entry, sourceTranslations: Readonly<Record<string, string>>) =>
+  entry.explicitId ? sourceTranslations[entry.key] : entry.msgid;
+
+const matchesSource = (source: string | undefined, msgstr: string) =>
+  source !== undefined &&
+  tokens(source) === tokens(msgstr) &&
+  !(showsCount(source) && !showsCount(msgstr)) &&
+  msgstr.split("{").length === msgstr.split("}").length;
+
 export function findMismatches(po: string, sourceTranslations: Readonly<Record<string, string>>) {
   const mismatches: string[] = [];
   for (const block of po.split("\n\n")) {
     const entry = parseEntry(block);
     if (!entry?.msgstr) continue;
-    const { explicitId, key, msgid, msgstr } = entry;
-    const source = explicitId ? sourceTranslations[key] : msgid;
+    const source = sourceOf(entry, sourceTranslations);
     if (source === undefined) {
-      mismatches.push(`${JSON.stringify(key)} has no source text in the English catalog`);
-      continue;
-    }
-    if (
-      tokens(source) !== tokens(msgstr) ||
-      (showsCount(source) && !showsCount(msgstr)) ||
-      msgstr.split("{").length !== msgstr.split("}").length
-    ) {
-      mismatches.push(`${JSON.stringify(key)} -> ${JSON.stringify(msgstr)}`);
+      mismatches.push(`${JSON.stringify(entry.key)} has no source text in the English catalog`);
+    } else if (!matchesSource(source, entry.msgstr)) {
+      mismatches.push(`${JSON.stringify(entry.key)} -> ${JSON.stringify(entry.msgstr)}`);
     }
   }
   return mismatches;
@@ -146,9 +160,10 @@ function main([command, ...args]: string[]) {
     const translations: Record<string, unknown> = args[1].endsWith(".po")
       ? translationsOf(source)
       : JSON.parse(source);
-    const result = applyTranslations(readFileSync(path, "utf8"), translations);
+    const sourceTranslations = translationsOf(readFileSync(catalogPath(SOURCE_LOCALE), "utf8"));
+    const result = applyTranslations(readFileSync(path, "utf8"), translations, sourceTranslations);
     writeFileSync(path, result.po);
-    console.log(`${args[0]}: filled ${result.filled}`);
+    console.log(`${args[0]}: filled ${result.filled}, rejected ${result.rejected}`);
     return 0;
   }
   if (command === "check") {
