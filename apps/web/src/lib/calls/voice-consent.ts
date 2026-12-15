@@ -39,8 +39,14 @@ export function promptDataConsent(
   signal?: AbortSignal,
 ): Promise<boolean> {
   signal?.throwIfAborted();
-  return new Promise((resolve) => {
-    const cancel = () => request.finish(false);
+  return new Promise((resolve, reject) => {
+    const cancel = () => {
+      if (!requests.includes(request)) return;
+      requests = requests.filter((item) => item !== request);
+      signal?.removeEventListener("abort", cancel);
+      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+      emit();
+    };
     const request: VoiceConsentRequest = {
       recipient,
       privacyUrl,
