@@ -5,6 +5,7 @@ import { ConnectionSetupError } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { cliEnv, stopProcessTree } from "../../../cli-models/cli-process.js";
 import { ownerCliEnvironment } from "../../../cli-models/owner-cli-profile.js";
+import { withCliPath } from "./cli-environment.js";
 
 /** The CLI owns the OAuth exchange. Only its Google link and the member's answer cross the UI. */
 export async function signInOwner(
@@ -15,7 +16,7 @@ export async function signInOwner(
   signal.throwIfAborted();
   const child = spawn("agy", ["acp", "--gemini-dir", join(home, ".gemini"), "--login"], {
     cwd: home,
-    env: ownerCliEnvironment(home, cliEnv(process.env)),
+    env: ownerCliEnvironment(home, withCliPath(cliEnv(process.env))),
     detached: true,
     stdio: ["pipe", "pipe", "ignore"],
   });

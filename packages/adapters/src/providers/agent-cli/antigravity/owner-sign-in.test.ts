@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnectionSetupError } from "@rakazo/contracts";
@@ -12,12 +12,18 @@ it.skipIf(process.platform === "win32").each([
   ["pending", 1],
 ] as const)("settles sign-in with authorization %s and exit code %i", async (state, exitCode) => {
   const answered = state === "answered";
-  const home = await mkdtemp(join(tmpdir(), "cli-login-"));
+  const root = await mkdtemp(join(tmpdir(), "cli-login-"));
   const code = deferred<string>();
   try {
+    const home = join(root, "member");
+    const bin = join(root, ".antigravity", "antigravity", "bin");
+    await mkdir(home);
+    await mkdir(bin, { recursive: true });
+    vi.stubEnv("HOME", root);
     await writeFile(
-      join(home, "agy"),
+      join(bin, "agy"),
       `#!/bin/sh
+test "$HOME" -ef . || exit 1
 echo https://accounts.google.com/fixture
 ${answered ? 'read -r code && test "$code" = fixture' : `exit ${exitCode}`}
 `,
@@ -32,6 +38,6 @@ ${answered ? 'read -r code && test "$code" = fixture' : `exit ${exitCode}`}
   } finally {
     code.resolve("late");
     vi.unstubAllEnvs();
-    await rm(home, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
   }
 });

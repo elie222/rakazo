@@ -96,6 +96,7 @@ describe("antigravityAgent", () => {
         });
         expect(launch.env).toMatchObject({
           HOME: home,
+          PATH: join(root, ".antigravity", "antigravity", "bin"),
           XDG_RUNTIME_DIR: join(home, "run"),
           DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(home, "run", "bus")}`,
         });
