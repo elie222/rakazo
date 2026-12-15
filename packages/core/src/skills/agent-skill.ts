@@ -33,6 +33,7 @@ export type SkillCatalogEntry = {
 
 export type SkillRecord = SkillCatalogEntry & {
   id?: string;
+  organization?: boolean;
   content: string;
 };
 
@@ -504,16 +505,13 @@ function stringifySkillField(value: unknown): string {
   return stringifyScalar(value).trim();
 }
 
-/** Keep a confirmed snapshot independent of later edits unless it embeds revocable plugin content. */
+/** Only personal plugin bodies can be revoked by the organization's personal plugin switch. */
 export function routineSkillSnapshot(original: string, skills: readonly SkillRecord[]) {
   const prompt = expandSkillReferencesInPrompt(original, skills);
+  const permitted = skills.filter((skill) => skill.source !== "plugin" || skill.organization);
   const routinePromptPluginFree =
     prompt === original ||
-    !skills.some((skill) => skill.source === "plugin") ||
-    prompt ===
-      expandSkillReferencesInPrompt(
-        original,
-        skills.filter((skill) => skill.source !== "plugin"),
-      );
+    permitted.length === skills.length ||
+    prompt === expandSkillReferencesInPrompt(original, permitted);
   return { prompt, routinePromptPluginFree };
 }

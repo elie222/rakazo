@@ -87,12 +87,17 @@ it("keeps confirmed user skills independent of routine edits and rechecks plugin
     readOnly: false,
   };
   const plugin = { ...skill, source: "plugin" as const, name: "reports", content: "Read reports" };
-  const skills = [skill, plugin];
+  const shared = { ...plugin, organization: true, name: "team", content: "Read team updates" };
+  const skills = [skill, plugin, shared];
+  expect(routineSkillSnapshot("Run @team", skills)).toEqual({
+    prompt: expect.stringContaining(shared.content),
+    routinePromptPluginFree: true,
+  });
   expect(routineSkillSnapshot("Run @audit", skills)).toEqual({
     prompt: expect.stringContaining(skill.content),
     routinePromptPluginFree: true,
   });
-  expect(routineSkillSnapshot("Run @audit and @reports", skills)).toEqual({
+  expect(routineSkillSnapshot("Run @team and @reports", skills)).toEqual({
     prompt: expect.stringContaining(plugin.content),
     routinePromptPluginFree: false,
   });
