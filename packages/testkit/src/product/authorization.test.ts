@@ -554,6 +554,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ],
       ["bots/update", { botId: "missing-bot", name: "Nope" }],
       ["bots/getAccess", { botId: "missing-bot" }],
+      [
+        "bots/distribute",
+        { botId: "missing-bot", userId: "missing-user", expectedUpdatedAt: "stale" },
+      ],
       ["bots/setAccess", { botId: "missing-bot", access: "space" }],
       ["bots/archive", { botId: "missing-bot" }],
       ["bots/restore", { botId: "missing-bot" }],
@@ -1157,6 +1161,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["bots/duplicate", { botId: ownerBot.id }],
       ["bots/update", { botId: ownerBot.id, name: "Stolen Bot" }],
       ["bots/getAccess", { botId: ownerBot.id }],
+      [
+        "bots/distribute",
+        { botId: ownerBot.id, userId: "missing-user", expectedUpdatedAt: "stale" },
+      ],
       ["bots/setAccess", { botId: ownerBot.id, access: "space" }],
       ["bots/archive", { botId: ownerBot.id }],
       ["bots/restore", { botId: ownerBot.id }],

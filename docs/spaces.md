@@ -83,6 +83,25 @@ their own chat, memory and computer with the bot, and can reach it from their ow
 a bot learns something useful for the whole team in a private chat, it can suggest it as team
 know-how, which the bot's creator or a space owner approves before it reaches every member's chat.
 
+### Manage a bot for organization members
+
+An organization owner or admin who owns the space can distribute a bot from its **Share** settings
+on web, desktop or mobile. Use a dedicated space if colleagues should only see this bot. Adding a
+person gives them access to the space's other shared content too.
+
+1. Set **Conversations** to **Private per member**. The bot's creator and space owner manage its
+   settings. Each colleague starts a separate chat with the same bot.
+2. Under **Who can use**, keep **Everyone in Space** or choose **Selected people**. To limit access,
+   first remove the bot from group chats and give it its own computer.
+3. Choose **Organization members → Add to Space** and confirm the person's email and space. The
+   picker appears when eligible colleagues are outside the space. For someone already in the space,
+   use **Add person** under **Selected people**.
+
+Remove a selected person to revoke their bot access. They remain in the space until removed from
+its member list. Switching to shared conversations keeps earlier private chats private. In shared
+mode, **Can use** allows chatting and **Can edit** also allows changing settings. Only the bot
+creator or space owner can change sharing or conversation mode.
+
 ### Leaving
 
 The owner can remove people, and anyone else can **Leave**. What a person who leaves made in the

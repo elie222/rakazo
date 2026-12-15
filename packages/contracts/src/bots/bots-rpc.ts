@@ -120,6 +120,9 @@ export const botsRpc = {
     reorder: oc.input(ReorderBotsInput).output(z.object({ ok: z.literal(true) })),
     update: oc.input(UpdateBotInput).output(BotSchema),
     getAccess: oc.input(botId).output(BotAccessDetailsSchema),
+    distribute: oc
+      .input(z.object({ botId: Id, userId: Id, expectedUpdatedAt: z.string() }))
+      .output(BotAccessDetailsSchema),
     setAccess: oc.input(SetBotAccessInput).output(BotAccessDetailsSchema),
     restoreInstructions: oc
       .input(

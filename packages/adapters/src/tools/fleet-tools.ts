@@ -3,7 +3,6 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CreateRoutineInput,
   FLEET_WRITE_TOOL_NAMES,
-  isAttachmentImageMimeType,
   ThinkingLevelSchema,
   TimeZoneSchema,
 } from "@rakazo/contracts";
@@ -15,7 +14,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  artifactVisibilityFilters,
+  assertCanChangeLockedBot,
   commitBotUpdate,
   InstructionConflictError,
   isRecordNotFound,
@@ -26,7 +25,11 @@ import {
 import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
-import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
+import {
+  attachedImageArtifactIds,
+  resolveUpdateBotAvatar,
+  spaceImageLoader,
+} from "../bots/bot-avatar.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
@@ -52,7 +55,7 @@ import {
   singleLine,
   text,
 } from "./fleet/fleet-fields.js";
-import { prepareCreateGroup, prepareUpdateGroup } from "./fleet/fleet-groups.js";
+import { prepareCreateGroup, prepareUpdateGroup, repoRefusal } from "./fleet/fleet-groups.js";
 import { instructionsVersionOf, modelLabel } from "./fleet/fleet-list.js";
 import type { ScheduleToolDeps } from "./schedule-tools.js";
 import {
@@ -653,32 +656,6 @@ function formatTime(date: Date, timezone: string): string {
   return `${local} ${timezone}`;
 }
 
-/** Reads an image artifact of the space as bytes, or null when it is missing or not an image. */
-export function spaceImageLoader(
-  deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
-  spaceId: string,
-  context: AdapterContext,
-  userId?: string,
-) {
-  return async (id: string) => {
-    if (!deps.artifacts) return null;
-    const actorUserId = userId ?? context.userId;
-    const visibility = actorUserId
-      ? await artifactVisibilityFilters(deps.prisma, { spaceId, userId: actorUserId })
-      : [];
-    const row = await deps.prisma.artifact.findFirst({
-      where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
-      select: { mimeType: true, storageKey: true },
-    });
-    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-    try {
-      return await deps.artifacts.get(row.storageKey, context);
-    } catch {
-      return null;
-    }
-  };
-}
-
 /** update_bot on the calling bot's own profile. */
 export async function updateOwnBotFromTool(
   deps: ExecutorDeps,
@@ -719,18 +696,24 @@ export async function updateOwnBotFromTool(
         "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
     };
   }
-  const updated = await deps.prisma.bot.update({
-    where: { id: bot.id },
-    data: patch,
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-    },
-  });
+  const updated = await deps.prisma
+    .$transaction(async (tx) => {
+      await assertCanChangeLockedBot(tx, run, bot.id);
+      return tx.bot.update({
+        where: { id: bot.id },
+        data: patch,
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          color: true,
+          notifyOnFinish: true,
+          dailyCheckIns: true,
+        },
+      });
+    })
+    .catch(repoRefusal);
+  if ("error" in updated) return updated;
   try {
     await deps.events.append({
       spaceId: run.spaceId,
