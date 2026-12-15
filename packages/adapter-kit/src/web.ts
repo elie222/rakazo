@@ -173,7 +173,9 @@ export type BrowserActStep =
       text: string;
       origin: string;
       merchantAccountId: string;
-    };
+    }
+  /** Closes one tab. With `url`, a background tab for that site and path; otherwise the current tab. */
+  | { kind: "close_tab"; url?: string; ref?: undefined };
 
 export interface BrowserActRequest {
   actions: BrowserActStep[];

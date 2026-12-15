@@ -223,7 +223,7 @@ class Tabs:
             self.opened: list[Any] = list(last.get("opened") or []) if self.known is not None else []
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             self.known, self.opened = None, []
-        self.closed = self.trimmed = 0
+        self.closed = self.trimmed = self.swept = 0
         self.start: set[Any] = set()
         self.deadline: float | None = None
 
@@ -237,6 +237,14 @@ class Tabs:
             # Kept as known, so it is not counted as page-opened and trimmed later.
             self.known.add(keep)
             tabs = self.close_flood(tabs, self.known, keep)
+        # Blank leftovers and extra copies of one URL, including ones a restarted browser restored.
+        # Distinct pages stay open. The front real page is the one that stays.
+        keeper = next((tab.get("id") for tab in tabs if not is_blank(str(tab.get("url") or ""))),
+                      tabs[0].get("id") if tabs else None)
+        extra = leftover_ids(tabs, {keeper} if isinstance(keeper, str) else set())
+        if extra:
+            self.swept += len(self.close(extra, keeper))
+            tabs = page_tabs(self.port)
         self.start = {tab.get("id") for tab in tabs}
 
     def end(self, own: str, ours: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
@@ -310,7 +318,10 @@ class Tabs:
         trimmed = None if not self.trimmed else (
             f"Closed the oldest tab a page had opened, to keep at most {MAX_OPENED_TABS}." if self.trimmed == 1
             else f"Closed the {self.trimmed} oldest tabs pages had opened, to keep at most {MAX_OPENED_TABS}.")
-        return " ".join(filter(None, [closed, trimmed, tab_note(opened, tabs, shown_url)])) or None
+        swept = None if not self.swept else (
+            "Closed an extra tab that was blank or already open on the same page." if self.swept == 1
+            else f"Closed {self.swept} extra tabs that were blank or already open on the same page.")
+        return " ".join(filter(None, [closed, trimmed, swept, tab_note(opened, tabs, shown_url)])) or None
 
 
 def tab_named(tab: dict[str, Any]) -> str:
@@ -336,6 +347,149 @@ def tab_note(opened: list[dict[str, Any]], tabs: list[dict[str, Any]], shown_url
 
 def internal(url: str) -> bool:
     return urlsplit(url).scheme in INTERNAL_SCHEMES
+
+
+# The same rules as rakazo-browser's live opener (browser_tabs.keep_in_step). A tab matches a URL
+# when its site and path match; the query and fragment stay so two records on one path can both be open.
+def page_parts(url: str) -> tuple[str, str, int, str, str, str] | None:
+    """scheme, host, port, path, query, fragment. None for anything that is not an http(s) page."""
+    if not isinstance(url, str) or not url:
+        return None
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    if port is None:
+        port = 443 if parts.scheme == "https" else 80
+    path = parts.path or "/"
+    if len(path) > 1:
+        path = path.rstrip("/")
+    return parts.scheme, host, port, path, parts.query, parts.fragment
+
+
+def page_path(url: str) -> tuple[str, str, int, str] | None:
+    """The site and path, without the query or fragment."""
+    parts = page_parts(url)
+    return parts[:4] if parts else None
+
+
+def page_identity(url: str) -> tuple[str, str, int, str, str, str] | None:
+    """The whole address, so only a real copy of the same URL counts as a duplicate."""
+    return page_parts(url)
+
+
+def is_blank(url: str) -> bool:
+    """A tab with nothing on it: a blank page, or the browser's own new-tab page."""
+    if not isinstance(url, str):
+        return False
+    if url == "about:blank" or url.startswith(("about:blank#", "about:blank?")):
+        return True
+    parts = urlsplit(url)
+    return parts.scheme == "chrome" and parts.netloc in ("newtab", "new-tab-page") and parts.path in ("", "/")
+
+
+def page_entries(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [page for page in pages
+            if isinstance(page, dict) and isinstance(page.get("id"), str) and page.get("type") in (None, "page")]
+
+
+def focus_target(pages: list[dict[str, Any]], url: str) -> dict[str, Any] | None:
+    """The tab to bring forward for url. An exact address wins, else the same site and path.
+
+    Chromium lists the most recently focused tab first, so the first match is the one the person last saw.
+    """
+    want_path, want_exact = page_path(url), page_identity(url)
+    if want_path is None:
+        return None
+    same = None
+    for page in page_entries(pages):
+        current = page.get("url")
+        if not isinstance(current, str) or is_blank(current):
+            continue
+        if page_identity(current) == want_exact:
+            return page
+        if same is None and page_path(current) == want_path:
+            same = page
+    return same
+
+
+def leftover_ids(pages: list[dict[str, Any]], keep: set[str]) -> list[str]:
+    """Blank tabs and extra copies of one exact URL, except ids in `keep`. One page tab always stays."""
+    entries = page_entries(pages)
+    if len(entries) < 2:
+        return []
+    closing: list[str] = []
+
+    def still(entry: dict[str, Any]) -> bool:
+        return entry["id"] not in closing
+
+    groups: dict[Any, list[dict[str, Any]]] = {}
+    for entry in entries:
+        current = entry.get("url")
+        if not isinstance(current, str) or is_blank(current):
+            continue
+        ident = page_identity(current)
+        if ident is not None:
+            groups.setdefault(ident, []).append(entry)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        chosen = next((entry for entry in group if entry["id"] in keep), group[0])
+        closing.extend(entry["id"] for entry in group if entry is not chosen)
+
+    def nonblank_remains() -> bool:
+        return any(still(entry) and not is_blank(str(entry.get("url") or "")) for entry in entries)
+
+    blanks = [entry for entry in entries if is_blank(str(entry.get("url") or ""))]
+    if nonblank_remains():
+        closing.extend(entry["id"] for entry in blanks if entry["id"] not in keep and entry["id"] not in closing)
+    elif len([entry for entry in blanks if still(entry)]) > 1:
+        held = [entry for entry in blanks if still(entry)]
+        chosen = next((entry for entry in held if entry["id"] in keep), held[0])
+        closing.extend(entry["id"] for entry in held if entry is not chosen)
+    remaining = [entry for entry in entries if entry["id"] not in closing]
+    if not remaining and closing:
+        closing = closing[:-1]
+    return closing
+
+
+def tab_to_close(pages: list[dict[str, Any]], current_id: str, url: str | None) -> dict[str, Any] | None:
+    """One tab a bot may close. Never the last one. With a URL, a background match is preferred."""
+    entries = page_entries(pages)
+    if len(entries) < 2:
+        return None
+    if url:
+        want = page_path(url)
+        if want is None:
+            return None
+        matches = [entry for entry in entries if page_path(str(entry.get("url") or "")) == want]
+        if not matches:
+            return None
+        background = [entry for entry in matches if entry["id"] != current_id]
+        return background[-1] if background else matches[0]
+    return next((entry for entry in entries if entry["id"] == current_id), entries[0])
+
+
+def close_target(port: int, tab: str) -> None:
+    """Close one tab, tried twice: a lost answer must not leave the blank it replaced."""
+    last: Exception | None = None
+    for _ in range(2):
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/json/close/{tab}", timeout=5).close()
+            return
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            time.sleep(0.05)
+    if last:
+        raise last
+
+
+LAST_TAB = "The last tab stays open. Open the next page in it with browser_navigate."
+NO_MATCHING_TAB = "No open tab matches that page."
 
 
 def check_url(url: str) -> None:
@@ -1272,7 +1426,33 @@ class PageBrowser:
         if (done.get("result") or {}).get("kept") is False:
             raise KeysNotKept(NOT_KEPT)
 
+    def close_one_tab(self, url: Any) -> dict[str, Any]:
+        """Close one tab the bot no longer needs. The last tab stays, and the browser stays running."""
+        if url is not None and not isinstance(url, str):
+            raise RuntimeError("close_tab url must be a string")
+        if isinstance(url, str) and url:
+            check_url(url)
+        else:
+            url = None
+        tabs = page_tabs(self.port)
+        victim = tab_to_close(tabs, self.target, url)
+        if victim is None:
+            message = LAST_TAB if len(page_entries(tabs)) < 2 else NO_MATCHING_TAB
+            return {"ok": False, "completed": 0, "uncertain": False, "error": message}
+        keep = next(str(tab["id"]) for tab in page_entries(tabs) if tab["id"] != victim["id"])
+        # Move the session off the tab before it closes: agent-browser stops answering otherwise.
+        self.ab.use_tab(keep)
+        try:
+            close_target(self.port, str(victim["id"]))
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "completed": 0, "uncertain": False, "error": "That tab could not be closed."}
+        self.target = keep
+        snap = self.snapshot(0.0)
+        return {**snap, "ok": True, "completed": 1, "note": "Closed that tab."}
+
     def act(self, actions: list[dict[str, Any]]) -> dict[str, Any]:
+        if len(actions) == 1 and isinstance(actions[0], dict) and actions[0].get("kind") == "close_tab":
+            return self.close_one_tab(actions[0].get("url"))
         validate_actions(actions)
         completed = 0
         uncertain = False
@@ -2739,26 +2919,42 @@ def run(argv: list[str]) -> int:
                     browser.deadline = None
                 # Only once it knows the tabs the call began with: without them, every tab would look new.
                 tabs = started
-        target, address = front_tab(port)
+        listed = page_tabs(port)
+        if not listed:
+            raise RuntimeError(NO_TAB)
+        target, address = str(listed[0]["id"]), str(listed[0].get("url") or "")
         if args.get("downloads") is not None:
             client = CdpClient(discover_ws_url(port))
             client.connect()
             downloads = Downloads(client, args["downloads"])
-        if internal(address):
-            if command != "navigate":
-                raise RuntimeError(INTERNAL_PAGE)
-            # agent-browser cannot drive Chromium's own pages, so the site opens in a tab of its own,
-            # in front, and an empty new tab page it replaces is closed.
+        if command == "navigate":
             url = str(args.get("url") or "")
             check_url(url)
-            (tab,) = browser.batch([["tab", "new", url]], timeout=NAVIGATE_SECONDS)
-            if urlsplit(address).netloc in ("newtab", "new-tab-page"):
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/json/close/{target}", timeout=5.0).close()
-            # The tab it opened, by its id: a pop-up the site opens as it loads may already be in front.
-            target = str(tab.get("targetId") or "") or front_tab(port)[0]
-            # The new tab is already on the site: navigating it again would go unseen by the request log
-            # it has only just started.
-            opened = True
+            match = focus_target(listed, url)
+            if match is not None:
+                # The page is already open: focus that tab instead of opening another copy.
+                target = str(match["id"])
+                address = str(match.get("url") or "")
+                with contextlib.suppress(Exception):
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}/json/activate/{target}", timeout=5).close()
+                # The same address, fragment included, is already showing: do not reload it.
+                opened = page_identity(address) == page_identity(url)
+            elif is_blank(address) and not internal(address):
+                # about:blank can be driven, so the URL replaces it instead of leaving the blank behind.
+                opened = False
+            elif internal(address):
+                # agent-browser cannot drive Chromium's own pages, so the site opens in a tab of its own,
+                # in front, and an empty new tab page it replaces is closed.
+                (tab,) = browser.batch([["tab", "new", url]], timeout=NAVIGATE_SECONDS)
+                if is_blank(address):
+                    close_target(port, target)
+                # The tab it opened, by its id: a pop-up the site opens as it loads may already be in front.
+                target = str(tab.get("targetId") or "") or front_tab(port)[0]
+                # The new tab is already on the site: navigating it again would go unseen by the request log
+                # it has only just started.
+                opened = True
+        elif internal(address):
+            raise RuntimeError(INTERNAL_PAGE)
         # A check of screen presses only reads the tab over CDP: a slow agent-browser must not fail it, since
         # a failed check asks. Only a click's ref needs agent-browser's session on the tab.
         refs = args.get("actions") if isinstance(args.get("actions"), list) else []

@@ -1638,5 +1638,96 @@ class XcaptureKeyTest(unittest.TestCase):
             """).replace("__KEYS__", table)
 
 
+class LiveBrowserOpenTest(unittest.TestCase):
+    """A browser that is already running focuses a matching tab instead of opening another."""
+
+    def opener(self):
+        text = Path(__file__).with_name("rakazo-browser").read_text()
+        return text.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+
+    def run_open(self, pages, url):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.reply()
+
+            def do_PUT(self):
+                self.reply()
+
+            def reply(self):
+                state = self.server
+                state.hits.append((self.command, self.path.split("?", 1)[0]))
+                if self.path.startswith("/json/list"):
+                    body = json.dumps(state.pages).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+                if self.path.startswith("/json/close/"):
+                    tab = self.path.rsplit("/", 1)[1]
+                    state.pages[:] = [page for page in state.pages if page.get("id") != tab]
+                elif self.path.startswith("/json/new"):
+                    state.pages.insert(0, {"type": "page", "id": "opened", "url": state.target})
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *_args):
+                return
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.pages = pages
+        server.hits = []
+        server.target = url
+        port = server.server_address[1]
+        thread = __import__("threading").Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        profile = f"/tmp/rakazo-browser-test-{port}"
+        proc = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)",
+             f"--user-data-dir={profile}", f"--remote-debugging-port={port}"],
+        )
+        def stop():
+            server.shutdown()
+            server.server_close()
+            proc.kill()
+            proc.wait(timeout=2)
+
+        self.addCleanup(stop)
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", self.opener(), str(proc.pid), profile, url],
+            capture_output=True, text=True, timeout=5,
+        )
+        return result, server.hits, server.pages
+
+    def test_the_same_site_and_path_is_focused_and_a_blank_tab_is_closed(self):
+        pages = [
+            {"type": "page", "id": "app", "url": "https://app.example.test/webapp/#/home"},
+            {"type": "page", "id": "blank", "url": "about:blank"},
+            {"type": "page", "id": "docs", "url": "https://docs.example.test/"},
+        ]
+        result, hits, left = self.run_open(pages, "https://app.example.test/webapp/#/orders")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        paths = [path for _method, path in hits]
+        self.assertIn("/json/activate/app", paths)
+        self.assertIn("/json/close/blank", paths)
+        self.assertFalse(any(path.startswith("/json/new") for path in paths))
+        self.assertTrue(any(page.get("id") == "docs" for page in left))
+
+    def test_a_new_page_opens_once_and_the_blank_tab_does_not_stay(self):
+        pages = [
+            {"type": "page", "id": "blank", "url": "chrome://newtab/"},
+            {"type": "page", "id": "docs", "url": "https://docs.example.test/"},
+        ]
+        result, hits, left = self.run_open(pages, "https://app.example.test/webapp/")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        paths = [path for _method, path in hits]
+        self.assertEqual(sum(path.startswith("/json/new") for path in paths), 1)
+        self.assertIn("/json/close/blank", paths)
+        self.assertNotIn("/json/close/opened", paths)
+        self.assertTrue(any(page.get("id") == "opened" for page in left))
+
+
 if __name__ == "__main__":
     unittest.main()
