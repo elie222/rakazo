@@ -18,9 +18,11 @@ import { deferred as held } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  contentEncryptionOf,
   createDb,
   createPool,
   heldLeases,
+  OUTBOUND_KEY_SCOPE,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
@@ -45,9 +47,12 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
   const continued: string[] = [];
 
   beforeAll(async () => {
-    db = createDb(databaseUrl!);
+    db = createDb(databaseUrl!, { encryptContent: true });
     owner = createPool(ownerUrl!);
     system = asSystem(db.prisma);
+    await runAsSystem("activate messaging encryption", () =>
+      contentEncryptionOf(db.prisma)!.ring.current(OUTBOUND_KEY_SCOPE),
+    );
     graphile = new GraphileJobPublisher(db.pool);
     identity = await runAsSystem("teamchat fixture", () =>
       provisionMessagingIdentity(db.prisma, { provider: "email", address }),
@@ -89,12 +94,14 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
   function bridge(
     chat = teamChat(),
     storeAttachment?: ConstructorParameters<typeof TeamChatBridge>[0]["storeAttachment"],
+    fetchThreadHistory?: ConstructorParameters<typeof TeamChatBridge>[0]["fetchThreadHistory"],
   ) {
     return new TeamChatBridge({
       prisma: system,
       teamChat: chat,
       jobs,
       storeAttachment,
+      fetchThreadHistory,
       providerId: "slack",
       botId: identity.botId,
     });
@@ -182,6 +189,31 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       transcript: Boolean(recorded.threadMessageId),
       backup: await job(teamChatEngageJobKey(recorded.id)),
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
+  });
+
+  it("seals both the live mention and the earlier messages it brings in", async () => {
+    const conversationKey = `channel:history-${randomUUID()}`;
+    const earlier = message({ conversationKey, kind: "ambient", content: "Earlier release notes" });
+    const live = message({ conversationKey, replyThreadId: earlier.eventId });
+    const received = await runAsSystem("teamchat history", () =>
+      bridge(teamChat(), undefined, async () => [earlier]).receive(live),
+    );
+    const current = await row(received.externalMessageId);
+    expect(current.content).toBe(live.content);
+    const history = await system.externalMessage.findFirstOrThrow({
+      where: {
+        externalConversationId: current.externalConversationId,
+        providerEventId: earlier.eventId,
+      },
+    });
+    expect(history).toMatchObject({ content: earlier.content, engagementReason: "thread_history" });
+    expect(history.threadMessageId).toBeTruthy();
+    const stored = await owner.query(
+      'SELECT content FROM external_messages WHERE "externalConversationId" = $1',
+      [current.externalConversationId],
+    );
+    expect(stored.rows).toHaveLength(2);
+    for (const record of stored.rows) expect(record.content).toMatch(/^rkz1:/);
   });
 
   it("schedules the end of routine routing as a job that hands the message to the agent", async () => {
@@ -541,6 +573,15 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       await row(first.externalMessageId),
       await row(second.externalMessageId),
     ];
+    expect(question.batchContext).toContain("Morning");
+    const stored = await owner.query(
+      'SELECT "batchContext", "engagementReason" FROM external_messages WHERE id = $1',
+      [question.id],
+    );
+    expect(stored.rows[0]).toEqual({
+      batchContext: expect.stringMatching(/^rkz1:/),
+      engagementReason: expect.stringMatching(/^rkz1:/),
+    });
     expect({
       judged: judge.decide.mock.calls.length,
       morning: morning.status,
