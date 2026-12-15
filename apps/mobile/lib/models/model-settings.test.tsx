@@ -1146,6 +1146,11 @@ it("offers the image models the member's keys make and saves the one chosen", as
   await remount(async () => {
     await act(async () => root.render(createElement(Models)));
   });
+  expect(container.textContent).not.toContain("Image model");
+  const moreModels = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("More models"),
+  )!;
+  await act(async () => moreModels.click());
   expect(container.textContent).not.toContain("Video model");
   const row = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Draw 2"),
@@ -1170,6 +1175,21 @@ it("offers the image models the member's keys make and saves the one chosen", as
       ),
     ).toBe(true),
   );
+});
+
+it("promotes the computer-use model when the main model cannot see images", async () => {
+  saved.roleSettings = {
+    primary: { provider: "openai-compatible", modelId: "model-fixture", credentialId: "key" },
+    backups: [],
+    seesImages: false,
+  };
+  await remount(async () => {
+    await act(async () => root.render(createElement(Models)));
+  });
+  await vi.waitFor(() => expect(container.textContent).toContain("Computer-use model"));
+  const text = container.textContent ?? "";
+  expect(text.indexOf("Computer-use model")).toBeLessThan(text.indexOf("Providers"));
+  expect(text).not.toContain("More models");
 });
 
 it("offers a retry when the first load fails, then shows the model lists", async () => {
