@@ -4,7 +4,12 @@ import {
   previewSkillSource,
   skillStoreUrl,
 } from "@rakazo/adapters";
-import { ClientError, findSkillByName, looksLikeCredential } from "@rakazo/core";
+import {
+  ClientError,
+  containsRandomToken,
+  findSkillByName,
+  looksLikeCredential,
+} from "@rakazo/core";
 import {
   accountPreferencesChangesScope,
   deploymentModelChangesScope,
@@ -77,7 +82,7 @@ export function skillLibraryRoutes({ authed, deps }: RouterContext) {
     publish: skills.publish.handler(async ({ context, input }) => {
       await requireAdmin(deps, context.actor.userId);
       const skill = resolveSkillContent(input);
-      if (looksLikeCredential(skill.content))
+      if (looksLikeCredential(skill.content) || containsRandomToken(skill.content))
         throw new ClientError("BAD_REQUEST", "Remove credentials before publishing.");
       if (findSkillByName(builtinAgentSkillRecords(), skill.name))
         throw new ClientError("CONFLICT", "A built-in skill already uses that name.");
@@ -85,10 +90,22 @@ export function skillLibraryRoutes({ authed, deps }: RouterContext) {
         await runAsSystem("publish an admin-reviewed skill to all users", () =>
           prisma.$transaction(async (tx) => {
             await lockOwner(tx, "instance", "shared-skills");
-            if ((await tx.instanceSkill.count()) >= 100)
+            const catalog = await tx.instanceSkill.findMany({
+              select: { name: true, description: true },
+            });
+            if (catalog.length >= 100)
               throw new ClientError(
                 "BAD_REQUEST",
                 "Remove a shared skill before publishing another.",
+              );
+            const characters = [...catalog, skill].reduce(
+              (total, entry) => total + entry.name.length + entry.description.length,
+              0,
+            );
+            if (characters > 8000)
+              throw new ClientError(
+                "BAD_REQUEST",
+                "Shared skill names and descriptions can total at most 8,000 characters. Shorten the catalog before publishing.",
               );
             await tx.instanceSkill.create({
               data: { ...skill, nameKey: skill.name.toLowerCase() },

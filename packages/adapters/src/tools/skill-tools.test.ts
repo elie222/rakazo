@@ -4,6 +4,7 @@ import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import {
   listAgentSkillRecords,
+  loadSharedReferences,
   skillCreateFromTool,
   skillDeleteFromTool,
   skillReadFromTool,
@@ -731,4 +732,26 @@ describe("skill tools", () => {
       }),
     ).toEqual({ error: "Skill name must be at most 80 characters." });
   });
+});
+
+it("loads referenced instance instructions only when a turn needs them", async () => {
+  const findMany = vi.fn(async () => [{ id: "one", content: "Full text" }]);
+  const prisma = { instanceSkill: { findMany } } as never;
+  const skills = ["one", "two"].map((name) => ({
+    source: "instance" as const,
+    id: `instance:${name}`,
+    name,
+    description: name,
+    content: "",
+    readOnly: true,
+  }));
+  expect(await loadSharedReferences(prisma, "Hello", skills)).toEqual(skills);
+  expect(findMany).not.toHaveBeenCalled();
+  for (const prompt of ["/one", "Use @one"]) {
+    const records = await loadSharedReferences(prisma, prompt, skills);
+    expect(records.map((record) => record.content)).toEqual(["Full text", ""]);
+    expect(findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: { in: ["one"] } } }),
+    );
+  }
 });

@@ -4,6 +4,7 @@ import {
   AGENT_IMPORT_ARCHIVE_LIMITS,
   buildSkillMd,
   ClientError,
+  isTimeoutError,
   looksLikeCredential,
   openAgentImportArchive,
   parseSkillMd,
@@ -11,7 +12,7 @@ import {
 import { z } from "zod";
 import { githubSource } from "../providers/skill-source/github/source.js";
 import { gitlabSource } from "../providers/skill-source/gitlab/source.js";
-import { fetchSafeWebBytes, isBlockedHostname } from "../web/web-ssrf.js";
+import { fetchSafeWebBytes, isBlockedHostname, WebHttpError } from "../web/web-ssrf.js";
 
 const MAX_SKILLS = 100;
 const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
@@ -92,6 +93,15 @@ export async function previewSkillSource(
     }
   } catch (error) {
     if (error instanceof ClientError || signal?.aborted) throw error;
+    if (
+      isTimeoutError(error) ||
+      (error instanceof WebHttpError && (error.status >= 500 || error.status === 429))
+    ) {
+      throw new ClientError(
+        "SERVICE_UNAVAILABLE",
+        "The skill source is unavailable. Try again later.",
+      );
+    }
     throw invalid(
       "Could not read the skill source. Check the URL, access token or ZIP (8 MB maximum).",
     );
@@ -99,6 +109,7 @@ export async function previewSkillSource(
   if (!contents.length) throw invalid("No SKILL.md files found.");
   const names = new Set<string>();
   let size = 0;
+  let outputSize = 0;
   return contents.map((content) => {
     size += Buffer.byteLength(content);
     if (size > MAX_CONTENT_BYTES || content.length > 100_000 || content.includes("\0"))
@@ -110,6 +121,8 @@ export async function previewSkillSource(
     if (names.has(key)) throw invalid("Duplicate skill names. Choose a smaller folder.");
     names.add(key);
     const normalized = buildSkillMd(parsed);
+    outputSize += Buffer.byteLength(normalized);
+    if (outputSize > MAX_CONTENT_BYTES) throw invalid("The formatted skills exceed 2 MiB.");
     if (
       looksLikeCredential(normalized) ||
       ("token" in input && input.token && normalized.includes(input.token))

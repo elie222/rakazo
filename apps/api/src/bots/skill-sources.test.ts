@@ -121,3 +121,30 @@ it("rejects NUL characters decoded from YAML before previewing", async () => {
     previewSkillSource({ archive: Buffer.from(archive).toString("base64") }),
   ).rejects.toThrow("frontmatter");
 });
+
+it("keeps a nested GitLab tree marker inside the selected folder", async () => {
+  const body = zipSync({
+    "repo/a/-/tree/b/SKILL.md": strToU8(content),
+    "repo/a/SKILL.md": strToU8(content),
+  });
+  const skills = await previewSkillSource(
+    { url: "https://gitlab.com/team/repo/-/tree/main/a/-/tree/b" },
+    undefined,
+    async () => response(body),
+  );
+  expect(skills).toMatchObject([{ content }]);
+});
+
+it("reads a GitLab raw catalog directly and reports temporary outages separately", async () => {
+  const url = "https://gitlab.com/team/repo/-/raw/main/catalog.json";
+  const skills = await previewSkillSource({ url }, undefined, async (target) => {
+    expect(target).toBe(url);
+    return response(strToU8(JSON.stringify({ skills: [{ content }] })));
+  });
+  expect(skills).toMatchObject([{ content }]);
+  await expect(
+    previewSkillSource({ url }, undefined, async () => {
+      throw new DOMException("timeout", "TimeoutError");
+    }),
+  ).rejects.toMatchObject({ kind: "SERVICE_UNAVAILABLE" });
+});

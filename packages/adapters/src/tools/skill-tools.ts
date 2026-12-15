@@ -3,6 +3,7 @@ import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
+  extractForcedSkillName,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -253,6 +254,7 @@ async function visibleSkillListQuery(prisma: PrismaClient, owner: SkillOwner) {
 async function listVisibleSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
+  includeSharedContent = true,
 ): Promise<Array<SkillRecord & { id: string }>> {
   const [rows, defaults] = await Promise.all([
     prisma.agentSkill.findMany({
@@ -260,19 +262,59 @@ async function listVisibleSkillRecords(
       // Reference files are read one at a time through skill_read, never with the catalog.
       omit: { files: true },
     }),
-    defaultSkillRecords(prisma, owner.userId),
+    defaultSkillRecords(prisma, owner.userId, includeSharedContent),
   ]);
   return mergeBuiltinSkills<SkillRecord & { id: string }>(defaults, rows.map(toRecord));
 }
 
-export async function listAgentSkillRecords(prisma: PrismaClient, owner: SkillOwner) {
-  const records = await listVisibleSkillRecords(prisma, owner);
+export async function listAgentSkillRecords(
+  prisma: PrismaClient,
+  owner: SkillOwner,
+  includeSharedContent = true,
+) {
+  const records = await listVisibleSkillRecords(prisma, owner, includeSharedContent);
   const seen = new Set<string>();
   return records.filter((skill) => {
     const name = skill.name.trim().toLowerCase();
     if (seen.has(name)) return false;
     seen.add(name);
     return true;
+  });
+}
+
+/** Load only shared instructions that will be expanded into this turn. */
+export async function loadSharedReferences(
+  prisma: PrismaClient,
+  prompt: string,
+  skills: SkillRecord[],
+) {
+  const shared = skills.filter((skill) => skill.source === "instance");
+  if (!shared.length) return skills;
+  const forced = extractForcedSkillName(prompt);
+  const mentions = routineSkillMentionSequence(
+    prompt,
+    skills.map((skill) => skill.name),
+  );
+  if (forced) mentions.push(forced.name);
+  const ids = mentions.flatMap((name) => {
+    const match = findSkillByName(shared, name);
+    return match?.id ? [match.id.slice("instance:".length)] : [];
+  });
+  if (!ids.length) return skills;
+  const rows = await prisma.instanceSkill.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, content: true },
+  });
+  const contents = new Map(rows.map((row) => [`instance:${row.id}`, row.content]));
+  return skills.flatMap((skill) => {
+    if (
+      !skill.id ||
+      !ids.includes(skill.id.slice("instance:".length)) ||
+      skill.source !== "instance"
+    )
+      return [skill];
+    const content = contents.get(skill.id);
+    return content ? [{ ...skill, content }] : [];
   });
 }
 
@@ -338,7 +380,7 @@ export async function skillReadFromTool(
       ...(await visibleSkillListQuery(prisma, owner)),
       select: { id: true, name: true },
     }),
-    defaultSkillRecords(prisma, owner.userId),
+    defaultSkillRecords(prisma, owner.userId, false),
   ]);
   // Builtins already have a document. Stored entries have only a name and ID here.
   const catalog = mergeBuiltinSkills<SkillKey | (SkillRecord & { id: string })>(defaults, keys);
@@ -346,6 +388,14 @@ export async function skillReadFromTool(
   if (!key) return { error: "Skill not found." };
 
   const builtin = "readOnly" in key ? key : undefined;
+  if (builtin?.source === "instance") {
+    const row = await prisma.instanceSkill.findUnique({
+      where: { id: builtin.id.slice("instance:".length) },
+      select: { content: true },
+    });
+    if (!row) return { error: "Skill not found." };
+    builtin.content = row.content;
+  }
   const row = builtin
     ? null
     : await prisma.agentSkill.findFirst({

@@ -84,6 +84,9 @@ describePostgres("instance skills and personal stores", () => {
       expect(await member.stores()).toEqual([]);
       await expect(member.shared()).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(member.publish({ content })).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        owner.publish({ content: content + "\n" + "Ab3dE5gH".repeat(5) }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
       await owner.publish({ content });
       await expect(owner.publish({ content })).rejects.toMatchObject({ code: "CONFLICT" });
       const row = await fixtures.instanceSkill.findUniqueOrThrow({ where: { nameKey: id } });

@@ -5,11 +5,20 @@ import { skillFolder } from "../../../integrations/skill-source-request.js";
 
 export function gitlabSource(url: URL): SkillSourceRequest | undefined {
   if (
+    url.pathname.includes("/-/raw/") ||
+    url.pathname.includes("/-/archive/") ||
+    url.pathname.startsWith("/api/v4/")
+  )
+    return;
+  if (
     url.hostname === "gitlab.com" ||
     url.pathname.includes("/-/tree/") ||
     /\.git\/?$/.test(url.pathname)
   ) {
-    const [project, tree] = url.pathname.slice(1).replace(/\/$/, "").split("/-/tree/");
+    const [project, tree] = url.pathname
+      .slice(1)
+      .replace(/\/$/, "")
+      .split(/\/-\/tree\/(.*)/s);
     const path = project?.replace(/\.git$/, "");
     if (!path || !/^[\w.-]+(?:\/[\w.-]+)+$/.test(path))
       throw new ClientError("BAD_REQUEST", "Enter a GitLab project URL.");

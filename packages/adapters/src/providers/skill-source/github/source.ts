@@ -4,6 +4,7 @@ import { skillFolder } from "../../../integrations/skill-source-request.js";
 
 export function githubSource(url: URL): SkillSourceRequest | undefined {
   if (url.hostname !== "github.com") return;
+  if (/^\/[^/]+\/[^/]+\/(raw|archive|releases)\//.test(url.pathname)) return;
   const tree = /^(\/[^/]+\/[^/]+\/tree\/[^/]+)\/(.+)$/.exec(url.pathname.replace(/\/$/, ""));
   const repo = new URL(url);
   if (tree?.[1]) repo.pathname = tree[1];

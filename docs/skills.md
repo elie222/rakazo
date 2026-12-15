@@ -61,7 +61,8 @@ In **Admin** → **Shared skills**, preview a source as above. Review the instru
 private information before choosing **Publish for everyone**. All current and future
 accounts can read and use the published copy. They cannot see the admin's saved stores
 or access token. Personal, organization and plugin skills with the same name take
-precedence. Built-in names are reserved. Shared skills stay on this server when a
+precedence. Built-in names are reserved. To limit chat context, the server accepts up to
+100 shared skills with 8,000 characters across all their names and descriptions. Shared skills stay on this server when a
 Space is transferred. Channels and team chats classified as non-owner runs keep
 their built-in-only catalog because participants can include people outside the
 instance. Routines using the owner's computer keep their approved instructions.

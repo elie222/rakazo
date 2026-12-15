@@ -231,8 +231,7 @@ it("keeps an edit made after a save when the saved status arrives late", async (
         onReact={vi.fn()}
       />,
     );
-  await act(async () => render(draft));
-  await act(() => vi.dynamicImportSettled());
+  act(() => render(draft));
   const card = () => container.querySelector('[data-testid="skill-draft-card"]')!;
   const button = () =>
     [...card().querySelectorAll("button")].find((b) => /^Save/.test(b.textContent ?? ""))!;

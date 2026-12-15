@@ -43,10 +43,14 @@ export async function taskCatalogFromTool(deps: TaskCatalogToolDeps, input: Task
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
       select: { id: true, name: true, goal: true, status: true },
     }),
-    listAgentSkillRecords(deps.prisma, {
-      spaceId: input.spaceId,
-      userId: input.userId,
-    }),
+    listAgentSkillRecords(
+      deps.prisma,
+      {
+        spaceId: input.spaceId,
+        userId: input.userId,
+      },
+      false,
+    ),
   ]);
 
   return {
