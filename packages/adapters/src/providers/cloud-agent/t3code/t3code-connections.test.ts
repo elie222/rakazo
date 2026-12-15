@@ -429,6 +429,42 @@ describe("T3 Code environments connected as MCP servers", () => {
     expect(m.calls).toEqual([]);
   });
 
+  it.each([undefined, "org"])(
+    "rechecks bot grants at dispatch on server %s",
+    async (organizationId) => {
+      const row = server("t3", { organizationId });
+      const f = fakes([row]);
+      const m = new T3McpEmulator();
+      let revokeAfter = 0;
+      const connections = new T3CodeConnections(f.prisma, f.oauth, {
+        ...f.transport,
+        fetch: async (input, init) => {
+          const response = await m.fetch(input, init);
+          if (response.headers.has("mcp-session-id") && --revokeAfter === 0)
+            row.assignments = [
+              { botId: "bot-1", allowAllTools: false, allowedTools: ["t3_thread_read"] },
+            ];
+          return response;
+        },
+      });
+      const connection = (await preferred(connections, actor))!;
+      const { provider } = connection;
+      const { id } = await provider.launch({ prompt: "Task", idempotencyKey: "first" }, ctx);
+      m.complete(id);
+      revokeAfter = 1;
+      await expect(
+        provider.launch({ prompt: "Task", idempotencyKey: "next" }, ctx),
+      ).rejects.toBeInstanceOf(CloudAgentPermissionDenied);
+      row.assignments = [];
+      // Let the pre-send read succeed, then narrow the bot's grant during send initialization.
+      revokeAfter = 2;
+      await expect(provider.reply(id, { prompt: "Next" }, ctx)).rejects.toBeInstanceOf(
+        CloudAgentPermissionDenied,
+      );
+      expect(m.calls.map((call) => call.tool)).toEqual(["t3_thread_launch", "t3_thread_read"]);
+    },
+  );
+
   it("uses a reply-only server only when no environment can launch", async () => {
     const rows = [
       server("reply", {

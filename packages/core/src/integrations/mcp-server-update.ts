@@ -265,7 +265,9 @@ export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], dra
   });
   const selected = new Set(edit.names);
   const allowed =
-    saved === undefined && server.organization ? new Set<string>() : saved && new Set(saved);
+    saved === undefined && server.organization && server.manageable !== true
+      ? new Set<string>()
+      : saved && new Set(saved);
   return {
     personal: tools.filter((tool) => tool.approvalKey && (!allowed || allowed.has(tool.name))),
     choices: choices.map(({ name, label }) => ({

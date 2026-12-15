@@ -200,7 +200,11 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
     const signal = request.signal ?? context.signal;
     // Read first: no fallible call after the send, and a failed read means nothing was sent.
     const thread = await this.read(id, signal).catch((error) => {
-      if (error instanceof CloudAgentRequestRejected || error instanceof CloudAgentRetryLater)
+      if (
+        error instanceof CloudAgentPermissionDenied ||
+        error instanceof CloudAgentRequestRejected ||
+        error instanceof CloudAgentRetryLater
+      )
         throw error;
       throw new CloudAgentRetryLater("unavailable");
     });

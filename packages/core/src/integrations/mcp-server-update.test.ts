@@ -133,6 +133,9 @@ it("keeps unlisted grants revocable and distinguishes tools with the same displa
     mcpToolAccess({ ...server, organization: true, organizationTools: undefined }, catalog)
       .personal,
   ).toEqual([]);
+  // Older APIs report management rights but omit the organization selection.
+  const legacy = { ...server, organization: true, manageable: true, organizationTools: undefined };
+  expect(mcpToolAccess(legacy, catalog).personal).toEqual([catalog[0]]);
   expect(access.choices).toEqual([
     { name: "delete_item", label: "Delete item (delete_item)", checked: false },
     { name: "tracker_delete_item", label: "Delete item (tracker_delete_item)", checked: true },

@@ -201,18 +201,10 @@ export async function callRemoteMcpTool(
   const long = options.longToolCalls === true;
   return withScopedMcpClient(
     options,
-    async (client, signal, router) => {
-      if (options.authorizeTool) await options.authorizeTool(toolName);
-      return callMcpTool(
-        client,
-        signal,
-        router,
-        options.asker,
-        toolName,
-        args,
-        long,
-        projectResult,
-      );
+    (client, signal, router) => {
+      const dispatch = () =>
+        callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult);
+      return options.authorizeTool ? options.authorizeTool(toolName).then(dispatch) : dispatch();
     },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
     long ? null : MCP_TIMEOUT_MS,

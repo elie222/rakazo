@@ -158,10 +158,14 @@ export class T3CodeConnections implements UserCloudAgents {
         return null;
       if (!(await this.fingerprint(server, token!))) return null;
     }
-    const provider = new T3CodeCloudAgentProvider({
+    const options = {
       ...this.transport,
       endpoint: server.endpoint!,
       token,
+      onTokenRejected: () => oauth.replaceRejectedToken(),
+    };
+    const provider = new T3CodeCloudAgentProvider({
+      ...options,
       authorizeTool: server.organizationId
         ? async (tool) => {
             const current = await this.prisma.mcpServer.findFirst({
@@ -169,32 +173,24 @@ export class T3CodeConnections implements UserCloudAgents {
               select: { organizationTools: true },
             });
             if (!current) throw new CloudAgentRequestRejected("expired");
-            if (
-              !organizationToolAllowed(current, tool) ||
-              ((tool === "t3_thread_launch" || tool === "t3_thread_send") &&
-                !organizationToolAllowed(current, "t3_thread_read"))
-            ) {
-              // Revocation pauses tracking and cancellation without losing the remote run.
-              if (
-                tool === "t3_thread_read" ||
-                tool === "t3_thread_interrupt" ||
-                tool === "t3_queue"
-              )
-                throw new CloudAgentRetryLater("unavailable");
-              throw new CloudAgentPermissionDenied();
-            }
+            // Revocation pauses tracking and cancellation without losing the remote run.
+            if (!organizationToolAllowed(current, tool))
+              throw new CloudAgentRetryLater("unavailable");
           }
         : undefined,
-      onTokenRejected: () => oauth.replaceRejectedToken(),
     });
-    const authorize = async (context: AdapterContext, operation: "launch" | "reply") => {
-      if (
-        context.userId !== actor.userId ||
-        context.spaceId !== actor.spaceId ||
-        !context.botId ||
-        !(await this.authorized(server.id, actor, [context.botId], operation))
-      )
+    // Keep each request's bot bound to its own transport through initialization and retries.
+    const forWork = (context: AdapterContext, operation: "launch" | "reply") => {
+      const { botId } = context;
+      if (context.userId !== actor.userId || context.spaceId !== actor.spaceId || !botId)
         throw new CloudAgentPermissionDenied();
+      return new T3CodeCloudAgentProvider({
+        ...options,
+        authorizeTool: async (tool) => {
+          if (!(await this.authorized(server.id, actor, [botId], operation, tool)))
+            throw new CloudAgentPermissionDenied();
+        },
+      });
     };
     return {
       key: `${USER_CLOUD_AGENT_KEY_PREFIX}${server.id}`,
@@ -205,14 +201,10 @@ export class T3CodeConnections implements UserCloudAgents {
           const descriptor = provider.describe();
           return { ...descriptor, capabilities: { ...descriptor.capabilities, launch, reply } };
         },
-        launch: async (...args: Parameters<typeof provider.launch>) => {
-          await authorize(args[1], "launch");
-          return provider.launch(...args);
-        },
-        reply: async (...args: Parameters<typeof provider.reply>) => {
-          await authorize(args[2], "reply");
-          return provider.reply(...args);
-        },
+        launch: async (...args: Parameters<typeof provider.launch>) =>
+          forWork(args[1], "launch").launch(...args),
+        reply: async (...args: Parameters<typeof provider.reply>) =>
+          forWork(args[2], "reply").reply(...args),
         // Revocation prevents new instructions while allowing status and cleanup.
         get: provider.get.bind(provider),
         cancel: provider.cancel.bind(provider),
@@ -225,6 +217,7 @@ export class T3CodeConnections implements UserCloudAgents {
     actor: CloudAgentActor,
     botIds: string[],
     operation: "launch" | "reply",
+    tool?: string,
   ) {
     if (!botIds.length) return false;
     const server = await this.prisma.mcpServer.findFirst({
@@ -238,6 +231,7 @@ export class T3CodeConnections implements UserCloudAgents {
     return Boolean(
       server &&
         operationAllowed(server, operation) &&
+        (!tool || organizationToolAllowed(server, tool)) &&
         botIds.every((botId) => {
           const assignment = server.assignments.find((item) => item.botId === botId);
           // An explicit assignment overrides allBots, just as the MCP connector does.
