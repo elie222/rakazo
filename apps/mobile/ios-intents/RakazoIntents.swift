@@ -633,6 +633,7 @@ private struct BotRoutines: Decodable {
   let routines: [Routine]
 }
 struct ThreadEventSummary: Decodable {
+  let seq: Int?
   let runId: String?
   let type: String
 }

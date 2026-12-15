@@ -24,7 +24,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// Small avatar copies of the listed chats, kept with a fingerprint of the picture they came
   /// from, so reloads skip decoding.
   private var avatars: [String: (source: Int, picture: WatchPicture?)] = [:]
-  private var waiting: Task<Bool, Error>?
+  private var waiting: Task<(changed: Bool, through: Int), Error>?
 
   private enum Change: String { case chat, roster, space, sessionUnavailable, sessionReady }
 
@@ -306,16 +306,22 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       guard let cursor = cursors[chat.id] else { return WatchReply(changed: true) }
       // The watch shows one chat at a time, so a new wait replaces the last.
       waiting?.cancel()
-      let wait = Task {
+      let wait = Task { () -> (changed: Bool, through: Int) in
+        var through = cursor
         // Under the time a watch message and a background wake allow.
-        try await session.waitForThreadEvent(
+        let changed = try await session.waitForThreadEvent(
           target, after: cursor, spaceId: spaceId, timeout: 20
-        ) { Self.changes.contains($0.type) }
+        ) { event in
+          if Self.changes.contains(event.type) { return true }
+          if let seq = event.seq { through = max(through, seq) }
+          return false
+        }
+        return (changed, through)
       }
       waiting = wait
-      let changed: Bool
+      let result: (changed: Bool, through: Int)
       do {
-        changed = try await wait.value
+        result = try await wait.value
       } catch MessageBotError.signedOut {
         _ = try await session.currentUserId()
         throw WatchFailure.reload
@@ -324,7 +330,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         throw WatchFailure.reload
       }
       try verify(session, revision: revision)
-      return WatchReply(changed: changed ? true : nil)
+      // Only advance past ignored events if no newer read replaced the snapshot.
+      if !result.changed, cursors[chat.id] == cursor { cursors[chat.id] = result.through }
+      return WatchReply(changed: result.changed ? true : nil)
     }
 
     guard let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines),
