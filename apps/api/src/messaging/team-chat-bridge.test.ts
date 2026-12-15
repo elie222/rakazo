@@ -279,14 +279,13 @@ function setup(
           throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
         return structuredClone(insert(data));
       },
-      upsert: async ({
-        where,
-        create,
-      }: {
-        where: Where;
-        create: Partial<ExternalMessageRow>;
-        update: object;
-      }) => query([...externalMessages.values()], { where })[0] ?? structuredClone(insert(create)),
+      createMany: async ({ data }: { data: Partial<ExternalMessageRow>[] }) => {
+        for (const item of data) {
+          const { externalConversationId, providerEventId } = item;
+          if (!query(externalRows(), { where: { externalConversationId, providerEventId } }).length)
+            insert(item);
+        }
+      },
       update: async ({ where, data }: { where: { id: string }; data: object }) => {
         const row = externalMessages.get(where.id);
         if (!row) throw new Error(`No external message ${where.id}`);
@@ -1256,7 +1255,7 @@ describe("TeamChatBridge thread history", () => {
     const second = chat.bridge.receive({ ...mention, eventId: "100.10" });
     const ambient = chat.bridge.receive({ ...mention, kind: "ambient", eventId: "100.11" });
     await new Promise((resolve) => setImmediate(resolve));
-    expect(chat.rows().map(({ providerEventId }) => providerEventId)).toEqual(["100.1"]);
+    expect(chat.rows().map(({ providerEventId }) => providerEventId)).toEqual(["100.1", "100.2"]);
     expect(chat.sendUserMessage).not.toHaveBeenCalled();
     blocked.resolve();
     await Promise.all([first, second, ambient]);

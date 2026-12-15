@@ -1,4 +1,4 @@
-import { isEvalFile, isTestFile } from "../file-kinds.mjs";
+import { isSizeExempt } from "../file-kinds.mjs";
 
 const SOURCE_LIMIT = 1000;
 
@@ -10,7 +10,7 @@ export const exclude = ["apps/www/src/i18n/**"];
 
 /** Each excess line counts toward the baseline. They share one diagnostic. */
 export function count(text, file) {
-  if (isTestFile(file) || isEvalFile(file)) return [];
+  if (isSizeExempt(file)) return [];
   let lines = text.endsWith("\n") || text === "" ? 0 : 1;
   for (let at = text.indexOf("\n"); at !== -1; at = text.indexOf("\n", at + 1)) lines += 1;
   if (lines <= SOURCE_LIMIT) return [];

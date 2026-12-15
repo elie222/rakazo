@@ -62,6 +62,7 @@ async function follow(signal: AbortSignal) {
           if (affectsAvatarGeneration(kind))
             void refreshRpcQueriesAfterInFlight("botAvatars/generation");
           if (kind === "capabilities") refreshCapabilities();
+          if (kind === "browserRouting") void refreshRpcQueries("spaceSettings/browser");
           if (kind === "runs") {
             invalidateWatchChat();
             void refreshRpcQueries("mail/threads");
@@ -125,6 +126,7 @@ async function follow(signal: AbortSignal) {
         () => {
           if (connection.signal.aborted) return;
           signalSpaceAvailabilityChange();
+          for (const listener of rosterListeners) listener();
           void refreshOrganizationReads();
           refreshCapabilities();
         },

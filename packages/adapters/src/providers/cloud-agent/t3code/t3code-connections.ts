@@ -11,11 +11,11 @@ import {
   CloudAgentPermissionDenied,
   USER_CLOUD_AGENT_KEY_PREFIX,
 } from "../../../cloud-agents/cloud-agent-factory.js";
-import type { McpOAuthBroker } from "../../../mcp/mcp-oauth.js";
-import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/mcp-oauth.js";
 import { mcpToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
+import type { McpOAuthBroker } from "../../../mcp/oauth/mcp-oauth.js";
+import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/oauth/mcp-oauth.js";
 import { listRemoteMcpTools } from "../../../mcp/remote-mcp.js";
-import { credentialDigest } from "../../../secrets/credential-digest.js";
+import { mcpCacheKey } from "../../../mcp/sessions/mcp-session-fingerprint.js";
 import type { T3CodeCloudAgentOptions } from "./t3code-cloud-agent.js";
 import { T3CodeCloudAgentProvider } from "./t3code-cloud-agent.js";
 
@@ -222,8 +222,8 @@ export class T3CodeConnections implements UserCloudAgents {
     return { endpoint: { not: null }, AND: [await usableMcpServerIn(this.prisma, actor)] };
   }
 
-  private fingerprint(server: McpServer, token: string): Promise<boolean> {
-    const key = credentialDigest(
+  private async fingerprint(server: McpServer, token: string): Promise<boolean> {
+    const key = await mcpCacheKey(
       JSON.stringify([server.id, server.revision, server.endpoint, token]),
     );
     const cached = this.fingerprints.get(key);

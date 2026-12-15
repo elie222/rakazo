@@ -21,7 +21,11 @@ import {
   connectionToolRuleValue,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { expandSkillReferencesInPrompt, inboundRoutineBlock } from "@rakazo/core";
+import {
+  expandSkillReferencesInPrompt,
+  inboundRoutineBlock,
+  meetingTranscriptMessage,
+} from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -118,7 +122,9 @@ function fixture({
   trigger = "user",
   secrets = [] as string[],
   prompt = "Read the item",
-  routinePromptRaw = false,
+  routinePromptPluginFree = false,
+  routinePromptLength,
+  routinePromptSnapshot = false,
   bot = {
     name: "Assistant",
     description: "Test assistant",
@@ -217,7 +223,9 @@ function fixture({
   trigger?: string;
   secrets?: string[];
   prompt?: string;
-  routinePromptRaw?: boolean;
+  routinePromptPluginFree?: boolean;
+  routinePromptLength?: number;
+  routinePromptSnapshot?: boolean;
   bot?: { name: string; description: string };
   shutdownSignal?: AbortSignal;
 } = {}) {
@@ -511,9 +519,17 @@ function fixture({
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.taskId,
         prompt: taskPrompt,
-        routinePromptRaw,
+        routinePromptLength,
+        routinePromptPluginFree,
+        routinePromptSnapshot,
       })),
-      findUnique: vi.fn(async () => ({ id: run.taskId, prompt: taskPrompt, routinePromptRaw })),
+      findUnique: vi.fn(async () => ({
+        id: run.taskId,
+        prompt: taskPrompt,
+        routinePromptLength,
+        routinePromptPluginFree,
+        routinePromptSnapshot,
+      })),
     },
     connection: {
       findMany: vi.fn(async () =>
@@ -4395,6 +4411,21 @@ describe("Auto Review of new sites", () => {
     reviewMock.mockReset();
   });
 
+  it("requires approval for a site mentioned only in recorded speech", async () => {
+    const url = "https://docs.example.org/guide";
+    const f = fixture({
+      builtin: true,
+      autoReview: true,
+      sourceRole: "user",
+      prompt: meetingTranscriptMessage(`Read ${url}`),
+    });
+    f.setCalls([fetchCall(url)]);
+    await f.run();
+    expect(f.fetchedUrls).toEqual([]);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
   it("fetches a new site the judge passed, and judges each later URL on that site again", async () => {
     reviewMock.mockResolvedValue({ decision: "pass", reason: "Fits the task", model: "mock" });
     const f = fixture({
@@ -5411,25 +5442,71 @@ describe("user_computer_shell", () => {
       expect(off.sawPlanted).toBe(true);
     });
 
-    it("keeps the original skill request when a newer routine edit lands before execution", async () => {
+    it.each([true, false])(
+      "only expands scheduled skill requests after a skill edit (snapshot %s)",
+      async (routinePromptSnapshot) => {
+        const freshBody = "Verify checksums.";
+        const f = fixture({
+          ...ownRoutine,
+          routinePromptSnapshot,
+          prompt: "Use skill: audit\n\nReport the status of the morning backup.",
+          routinePromptPluginFree: true,
+          routineRow: { prompt: "Different instructions", computerPromptHash: null },
+        });
+        f.prisma.agentSkill.findMany.mockResolvedValue([
+          {
+            id: "audit",
+            name: "audit",
+            description: "Audit",
+            content: freshBody,
+            source: "user",
+          },
+        ] as never);
+        await f.run();
+        expect(f.modelInput().includes(freshBody)).toBe(!routinePromptSnapshot);
+        expect(f.modelInput()).toContain("Report the status of the morning backup.");
+      },
+    );
+
+    it.each([true, false])(
+      "expands skills after quoted watch markers (legacy timer %s)",
+      async (legacy) => {
+        const prompt = `Describe this marker:${ROUTINE_WATCH_NOTE_START}example).\nUse @audit`;
+        const f = fixture({
+          ...ownRoutine,
+          prompt,
+          routinePromptLength: legacy ? undefined : prompt.length,
+          routinePromptPluginFree: true,
+          routineRow: { prompt: "Different instructions", computerPromptHash: null },
+        });
+        if (legacy)
+          Object.assign(f.storedRun, {
+            clientNonce: "routine-timer:routine-1:2026-01-01T00:00:00.000Z",
+          });
+        f.prisma.agentSkill.findMany.mockResolvedValue([
+          {
+            id: "audit",
+            name: "audit",
+            description: "Audit",
+            content: "Verify checksums.",
+            source: "user",
+          },
+        ] as never);
+        await f.run();
+        expect(f.modelInput()).toContain("Verify checksums.");
+      },
+    );
+
+    it("checks the entire manual snapshot when a plugin body resembles a watch note", async () => {
       const f = fixture({
         ...ownRoutine,
-        prompt: "Use skill: audit\n\nReport the status of the morning backup.",
-        routinePromptRaw: true,
-        routineRow: { prompt: "Different instructions", computerPromptHash: null },
+        prompt: `Use skill: audit${routineWatchNote("a page", "No longer permitted")}`,
+        routinePromptSnapshot: true,
+        routineRow: { prompt: "Use skill: audit", computerPromptHash: null },
       });
-      f.prisma.agentSkill.findMany.mockResolvedValue([
-        {
-          id: "audit",
-          name: "audit",
-          description: "Audit",
-          content: "Verify checksums.",
-          source: "user",
-        },
-      ] as never);
-      await f.run();
-      expect(f.modelInput()).toContain("Verify checksums.");
-      expect(f.modelInput()).toContain("Report the status of the morning backup.");
+      await f.executor.continueRun(f.storedRun.id, "worker-1");
+      expect(f.runtimeRun).not.toHaveBeenCalled();
+      expect(f.finalizeRun).toHaveBeenCalledWith(expect.objectContaining({ outcome: "failed" }));
     });
 
     it("rejects a legacy queued expansion unless permitted skills reproduce it", async () => {
@@ -5989,6 +6066,7 @@ describe("user_computer_shell", () => {
 describe("user computer screen control", () => {
   const observation = {
     app: "TextEdit",
+    bundleId: "com.example.TextEdit",
     title: "Notes for sk-fake-secret",
     tree: '- [0] AXWindow "Untitled"\n  - [1] AXTextArea = "token sk-fake-secret"',
     image: { mimeType: "image/png", data: "iVBORw0KGgo=", width: 800, height: 600 },
@@ -6103,7 +6181,12 @@ describe("user computer screen control", () => {
     const text = JSON.stringify(f.results.at(-1));
     expect(text).toContain("AXTextArea");
     expect(text).not.toContain("sk-fake-secret");
-    expect(f.effects[0]!.result).toEqual({ app: "TextEdit", title: "Notes for [redacted]" });
+    expect(f.effects[0]!.result).toEqual({
+      deviceId: "device-1",
+      app: "TextEdit",
+      bundleId: "com.example.TextEdit",
+      title: "Notes for [redacted]",
+    });
 
     f.setCalls([
       {

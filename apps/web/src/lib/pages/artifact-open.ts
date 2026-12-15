@@ -71,7 +71,7 @@ export function downloadArtifactBytes(name: string, mimeType: string, bytes: Uin
   downloadBlob(name, new Blob([new Uint8Array(bytes)], { type: mimeType }));
 }
 
-function downloadBlob(name: string, blob: Blob): void {
+export function downloadBlob(name: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   downloadArtifactUrl(name, url);
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);

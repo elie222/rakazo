@@ -5,6 +5,7 @@ import { fromPageAppShell } from "../page-apps/app/page-app-shell.js";
 import { fromPointOverlay } from "../point-ask/point-overlays.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { fromAppFrame } from "../windows/app-frame.js";
+import { fromOfflineFrame } from "../windows/offline-recovery.js";
 import { serverWindowTarget } from "../windows/server-windows.js";
 import type {
   IpcArgs,
@@ -36,6 +37,7 @@ export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
   try {
     if (window === "pageApp") return fromPageAppShell(desktop.pageAppWindow, event);
     if (window === "pointOverlay") return fromPointOverlay(event);
+    if (window === "offline") return fromOfflineFrame(event);
     if (window === "pointAsk") return fromAppFrame(pointAskTarget(), event);
     if (window === "appOrPoint" || window === "backgroundOrPoint")
       return (

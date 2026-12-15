@@ -223,6 +223,15 @@ export function passwordChangeInFlight() {
   return passwordChangesInFlight > 0;
 }
 const headerRecord = (headers: HeadersInit | undefined) => Object.fromEntries(new Headers(headers));
+export async function rejectAccountSession(context: ApiRequestContext) {
+  if (
+    context.headers.authorization &&
+    context.apiBase === currentApiBase() &&
+    context.sessionGeneration === currentSessionGeneration() &&
+    !passwordChangesInFlight
+  )
+    await rejectSession();
+}
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
   init: RequestInit,
@@ -237,15 +246,7 @@ export async function fetchAuthenticatedAccountJson<T>(
     },
     context.apiBase,
     async (response, signal) => {
-      if (
-        response.status === 401 &&
-        context.headers.authorization &&
-        context.apiBase === currentApiBase() &&
-        context.sessionGeneration === currentSessionGeneration() &&
-        !passwordChangesInFlight
-      ) {
-        await rejectSession();
-      }
+      if (response.status === 401) await rejectAccountSession(context);
       if (!response.ok || init.method === "DELETE") {
         cancelResponseBody(response);
         return { response, body: invalidJsonFallback };
@@ -733,12 +734,12 @@ async function request(
             ),
           options.timeoutMs ?? RPC_TIMEOUT_MS,
         );
-  // Bind recovery to the Space + selection epoch this request was sent with:
-  // a 401 arriving after the user switched Spaces — including A → B → A —
-  // belongs to a stale request and must not touch the current selection.
-  const requestHeaders = consentContext?.headers ?? (await authHeaders());
-  const requestSpaceId = requestHeaders["x-rakazo-space-id"];
   try {
+    // Bind recovery to the Space + selection epoch this request was sent with:
+    // a 401 arriving after the user switched Spaces — including A → B → A —
+    // belongs to a stale request and must not touch the current selection.
+    const requestHeaders = consentContext?.headers ?? (await authHeaders());
+    const requestSpaceId = requestHeaders["x-rakazo-space-id"];
     if (
       consentContext?.sessionGeneration !== undefined &&
       consentContext.sessionGeneration !== currentSessionGeneration()
@@ -816,6 +817,8 @@ async function request(
       if (
         unauthorized &&
         !requestSpaceId &&
+        !controller.signal.aborted &&
+        requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
         canRecover &&
         !passwordChangesInFlight &&
@@ -823,13 +826,10 @@ async function request(
       ) {
         await rejectSession();
       }
-      // After a delete where SecureStore could not clear the stale id, restart
-      // reloads it and the first RPCs 401. Probe once without a Space header:
-      // success means the selection was inaccessible (clear it); failure means
-      // the session itself is bad (restore the selection; it stays until
-      // sign-in resets it). Never replay a mutation against the default
-      // Space — only safe reads may retry as themselves; other procs probe
-      // with spaces/list, then fail the original call.
+      // A stale Space id in SecureStore can cause a 401 on restart. Probe without it
+      // to distinguish lost Space access from a bad session. Restore the selection
+      // if the session is bad. Only retry safe reads. For mutations, probe with
+      // spaces/list and fail the original call to avoid writing to the default Space.
       const previousSpaceId = selectedSpaceId();
       // Clear stale selection records, then re-persist a Space selected while
       // cleanup was in flight: check-then-clear cannot be atomic on

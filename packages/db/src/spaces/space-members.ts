@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
+import { TRANSFERRED_WATCH_ROUTE } from "@rakazo/contracts";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
 import type { RetiredMemberComputer } from "../computers/computers.js";
@@ -623,19 +624,16 @@ async function departSpace(
             data: { active: false, nextRunAt: null, resumeOnRestore: false },
           });
           // Paused: the owner's accounts must not start running someone else's prompt unasked.
-          await tx.routine.updateMany({
-            where: { spaceId, userId, memberUserId: null },
-            // A watch restarts from the owner's accounts, not the departed person's results.
-            // Backoff earned on their accounts does not hold the owner back either.
-            data: {
-              userId: ownerId,
-              active: false,
-              nextRunAt: null,
-              watchState: Prisma.DbNull,
-              accountFailures: 0,
-              resumeOnRestore: false,
-            },
-          });
+          // Drop the departed member's routing pins along with their last reading and backoff.
+          await tx.$executeRaw`
+            UPDATE routines
+            SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL,
+                watch = CASE WHEN watch->>'kind' = 'tool'
+                  THEN (watch - 'installId' - 'installName') || jsonb_build_object('routeKey', ${TRANSFERRED_WATCH_ROUTE}::text)
+                  ELSE watch END,
+                "watchState" = NULL, "accountFailures" = 0, "resumeOnRestore" = false, "updatedAt" = now()
+            WHERE "spaceId" = ${spaceId} AND "userId" = ${userId} AND "memberUserId" IS NULL
+          `;
 
           const own = { spaceId, userId };
           await tx.botSecret.deleteMany({ where: own });

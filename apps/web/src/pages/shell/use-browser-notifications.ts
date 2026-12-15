@@ -212,6 +212,7 @@ export function useBrowserNotifications(
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
           signalSpaceAvailabilityChange();
+          rosterRef.current?.changed();
           void organizationsChanged();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");

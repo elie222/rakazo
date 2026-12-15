@@ -364,13 +364,18 @@ export async function buildTurnPrompt(
     .join("\n\n");
   const taskPrompt =
     routinePrompt === undefined ? expandSkillReferencesInPrompt(input, runAgentSkills) : input;
-  const invokedSkill = runSavedSkills.find(
-    (skill) =>
-      // Taught skills are the space's. Only a person's own message may pull in one someone
-      // else taught; any other run, a routine included, follows only those its own person taught.
-      ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&
-      promptInvokesSkill(parts.records.routineInstructions ?? taskPrompt, skill.name || skill.goal),
-  );
+  const invokedSkill =
+    !task.routinePromptSnapshot &&
+    runSavedSkills.find(
+      (skill) =>
+        // Taught skills are the space's. Only a person's own message may pull in one someone
+        // else taught; any other run, a routine included, follows only those its own person taught.
+        ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&
+        promptInvokesSkill(
+          parts.records.routineInstructions ?? taskPrompt,
+          skill.name || skill.goal,
+        ),
+    );
   const basePrompt = invokedSkill
     ? `${formatSkillRunPrompt(
         invokedSkill.name || invokedSkill.goal.slice(0, 80),

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { deadlineSignal, pointSourceBlocks, withAbort } from "@rakazo/core";
+import { deadlineSignal, isPrivateSurface, pointSourceBlocks, withAbort } from "@rakazo/core";
 import type { DesktopCapturerSource } from "electron";
 import type { CoveredWindow, PointBackend } from "./point-backend.js";
 import type { Point, PointDisplay, Rect } from "./point-geometry.js";
 import { clipTo, deviceSize, MAX_SCREEN_PIXELS } from "./point-geometry.js";
 import type { Refusal } from "./point-target.js";
-import { acceptHit, isPrivateSurface } from "./point-target.js";
+import { acceptHit } from "./point-target.js";
 
 export const MIN_REGION = 12;
 const MAX_CROP_EDGE = 1600;

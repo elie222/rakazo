@@ -131,6 +131,7 @@ export function writeSavedInbox(
           parentBotId,
           notifyOnFinish,
           threadId,
+          conversationMode,
           updatedAt,
         }) =>
           ({
@@ -147,6 +148,7 @@ export function writeSavedInbox(
             parentBotId,
             notifyOnFinish,
             threadId,
+            conversationMode,
             updatedAt,
           }) as MobileBot,
       ),

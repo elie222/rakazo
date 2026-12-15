@@ -179,7 +179,7 @@ export function useSpaceRoster({
       // An implicit landing Space can change during a pause. Keep this chat's roster.
       const options = { context: { spaceId: openSpaceId.current } };
       const [navigation, archived, archivedGroupList] = await Promise.all([
-        rpc.spaces.list({ avatarFiles: true }, options),
+        rpc.spaces.list({ avatarFiles: true, inbox: true }, options),
         includeArchived ? rpc.bots.listArchived(undefined, options) : Promise.resolve(null),
         includeArchived ? rpc.groups.listArchived(undefined, options) : Promise.resolve(null),
       ]);
@@ -481,7 +481,17 @@ export function useSpaceBootstrap({
       const { me, chat, ...lists } = state;
       const previous = queryClient.getQueryData(spaceSeedKey(userId ?? null, me.spaceId));
       if (!previous) return;
-      saveSeed(seedOnLeave(previous, { ...lists, me }, chat, snapshotRef.current), chat);
+      // A pinned search page can have the latest cursor while omitting recent messages.
+      saveSeed(
+        seedOnLeave(
+          previous,
+          { ...lists, me },
+          chat,
+          snapshotRef.current,
+          thread.pinnedAroundRef.current?.threadId,
+        ),
+        chat,
+      );
     };
   }, []);
 

@@ -293,7 +293,11 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
       });
       expect(
         await system.message.count({
-          where: { threadId: identity.threadId, clientNonce: `stuck-expired:${waiting.id}` },
+          where: {
+            threadId: identity.threadId,
+            runId: null,
+            role: "system",
+          },
         }),
       ).toBe(1);
     } finally {
