@@ -45,9 +45,6 @@ const ci = parse(readFileSync(path.join(workflowsDir, "ci.yml"), "utf8")) as {
   concurrency: { group: string; "cancel-in-progress": string };
   jobs: Record<string, WorkflowJob>;
 };
-const suites = parse(readFileSync(path.join(workflowsDir, "test-suites.yml"), "utf8")) as {
-  jobs: Record<string, WorkflowJob>;
-};
 const publisher = parse(publisherText) as { runs: { steps: WorkflowStep[] } };
 const publicationAction = "./.github/actions/publish-image";
 
@@ -146,13 +143,16 @@ describe("server image publish workflow", () => {
     expect(ci.jobs.tests?.uses).toBe("./.github/workflows/test-suites.yml");
   });
 
-  it("lets main revisions validate independently and retains pending release work", () => {
+  it("keeps a whole main push running while newer pushes replace only the waiting run", () => {
     for (const concurrency of [ci.concurrency, workflow.concurrency]) {
       expect(concurrency.group).toContain("github.run_id");
       expect(concurrency.group).toContain("github.event.pull_request.number");
       // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
       expect(concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
     }
+    expect(ci.concurrency.group).toContain("github.run_attempt == '1' && 'main'");
+    expect(ci.concurrency).not.toHaveProperty("queue");
+    expect(ci.jobs["publish-server-image"]?.concurrency).toBeUndefined();
     for (const job of [
       ci.jobs["deploy-production"],
       ci.jobs["publish-mobile-update"],
@@ -164,39 +164,14 @@ describe("server image publish workflow", () => {
     }
   });
 
-  it("deploys a queued main revision only while it is still main's head", () => {
-    const [check, ...rest] = ci.jobs["deploy-production"]?.steps ?? [];
-    expect(check?.id).toBe("head");
-    expect(check?.run).toContain('"$head" == "$GITHUB_SHA"');
-    for (const step of rest) expect(step.if).toBe("steps.head.outputs.current == 'true'");
-  });
-
-  it("lets only the newest waiting main revision replace a queued one, never a running one", () => {
-    const locks = [
-      suites.jobs["static-checks"],
-      suites.jobs["unit-tests-shard"],
-      suites.jobs["unit-tests-processes"],
-      suites.jobs["test-integration-shard"],
-      ci.jobs["publish-server-image"],
-    ].map((job) => job?.concurrency);
-    expect(new Set(locks.map((lock) => lock?.group)).size).toBe(locks.length);
-    for (const lock of locks) {
-      expect(lock?.group).toMatch(/main/);
-      expect(lock?.queue).toBeUndefined();
-      expect(lock?.["cancel-in-progress"]).toBeUndefined();
-    }
-    // Release prerequisites start with their run, so they reach these locks in push order and an
-    // older revision cannot replace a newer one that is already waiting.
-    for (const name of ["tests", "publish-server-image"]) {
-      expect(ci.jobs[name]?.needs, name).toBeUndefined();
-    }
-    for (const name of [
-      "static-checks",
-      "unit-tests-shard",
-      "unit-tests-processes",
-      "test-integration-shard",
-    ]) {
-      expect(suites.jobs[name]?.needs, name).toBeUndefined();
+  it("sends the tested commit to the production launcher even when main moves", () => {
+    const deploy = ci.jobs["deploy-production"];
+    expect(deploy?.if).toContain("github.ref == 'refs/heads/main'");
+    const steps = deploy?.steps ?? [];
+    expect(steps.at(-1)?.run).toContain('"deploy-main $GITHUB_SHA"');
+    for (const step of steps) {
+      expect(step.if).toBeUndefined();
+      expect(step.run ?? "").not.toContain("ls-remote");
     }
   });
 
