@@ -1228,7 +1228,7 @@ msgstr "एक्सेस टोकन (वैकल्पिक)"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Accessory"
-msgstr ""
+msgstr "एक्सेसरी"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
@@ -2274,7 +2274,7 @@ msgstr "आर्टिफ़ैक्ट"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Artist"
-msgstr ""
+msgstr "कलाकार"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
@@ -2454,7 +2454,7 @@ msgstr "शेल कमांड के लिए {commandVariable} के र�
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Avatar"
-msgstr ""
+msgstr "अवतार"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -2569,7 +2569,7 @@ msgstr "बीनी टोपी"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Beanie"
-msgstr ""
+msgstr "बीनी टोपी"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -2612,12 +2612,12 @@ msgstr "बिलिंग अवधि"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Bind it in your desktop"
-msgstr ""
+msgstr "इसे अपने डेस्कटॉप में सेट करें"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Birds"
-msgstr ""
+msgstr "पक्षी"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -2644,7 +2644,7 @@ msgstr "बोर्ड"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
-msgstr ""
+msgstr "किताब"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -2752,7 +2752,7 @@ msgstr "बॉट टेम्पलेट"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Bot to ask"
-msgstr ""
+msgstr "पूछने के लिए बॉट"
 
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Bot's model"
@@ -2893,7 +2893,7 @@ msgstr "कैश्ड"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Calendar"
-msgstr ""
+msgstr "कैलेंडर"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
@@ -2990,7 +2990,7 @@ msgstr "कॉल, डिक्टेशन और ज़ोर से पढ़
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
-msgstr ""
+msgstr "कैमरा"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Camera"
@@ -3223,7 +3223,7 @@ msgstr "प्रतिलिपि:"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Change"
-msgstr ""
+msgstr "बदलें"
 
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -3284,7 +3284,7 @@ msgstr "चैनल"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Chart"
-msgstr ""
+msgstr "चार्ट"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -3792,7 +3792,7 @@ msgstr "{host} से मिला कोड"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
-msgstr ""
+msgstr "कॉफ़ी"
 
 #. placeholder {0}: headerName(group)
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -6168,7 +6168,7 @@ msgstr "आपका वॉलेट अपडेट नहीं हो सक�
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Couldn't use that shortcut. Another app may have it."
-msgstr ""
+msgstr "वह शॉर्टकट इस्तेमाल नहीं हो सका। शायद कोई दूसरा ऐप उसे इस्तेमाल कर रहा है।"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -6436,7 +6436,7 @@ msgstr "कस्टम सर्वर {host}"
 
 #: apps/mobile/components/bots/avatar-pack-picker.tsx
 msgid "Custom…"
-msgstr ""
+msgstr "कस्टम…"
 
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -7087,7 +7087,7 @@ msgstr "प्रदर्शित नाम"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "DJ"
-msgstr ""
+msgstr "DJ"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Docs"
@@ -7100,7 +7100,7 @@ msgstr "दस्तावेज़ बदल गया है। नवीन�
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Doing some reading"
-msgstr ""
+msgstr "पढ़ रहा है"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -7347,7 +7347,7 @@ msgstr "ईमेल सेटअप गाइड"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Email submitter"
-msgstr ""
+msgstr "सबमिट करने वाले को ईमेल करें"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -7496,7 +7496,7 @@ msgstr "इवेंट का शीर्षक"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Envelope"
-msgstr ""
+msgstr "लिफ़ाफ़ा"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7918,7 +7918,7 @@ msgstr "फूल"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Flower"
-msgstr ""
+msgstr "फूल"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
@@ -8020,7 +8020,7 @@ msgstr "फ़ुलस्क्रीन"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Gardener"
-msgstr ""
+msgstr "माली"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -8049,11 +8049,11 @@ msgstr "बनाएँ"
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Generate a matching set"
-msgstr ""
+msgstr "मेल खाता सेट बनाएँ"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate a portrait"
-msgstr ""
+msgstr "पोर्ट्रेट बनाएँ"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -8105,7 +8105,7 @@ msgstr "तैयार हो रहा है"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Gift"
-msgstr ""
+msgstr "उपहार"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
@@ -8131,7 +8131,7 @@ msgstr "किसी दोस्त को {weeks} हफ़्ते मुफ
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Globe"
-msgstr ""
+msgstr "ग्लोब"
 
 #: apps/web/src/pages/NotFound.tsx
 msgid "Go home"
@@ -8156,7 +8156,7 @@ msgstr "अनुमति दी जा रही है…"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Graphic"
-msgstr ""
+msgstr "ग्राफ़िक"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "GraphQL endpoint"
@@ -8299,12 +8299,12 @@ msgstr "हेडफ़ोन"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headphones"
-msgstr ""
+msgstr "हेडफ़ोन"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headwear"
-msgstr ""
+msgstr "टोपी"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -8521,7 +8521,7 @@ msgstr "अगर कुछ गलत हो जाए"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
-msgstr ""
+msgstr "अगर Wayland पर शॉर्टकट काम नहीं करता, तो अपने डेस्कटॉप से यह कमांड चलवाएँ। GNOME पर, इसे सेटिंग्स, कीबोर्ड, कस्टम शॉर्टकट में जोड़ें।"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
@@ -9003,7 +9003,7 @@ msgstr "कुंजी विकल्प"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Keyboard shortcut"
-msgstr ""
+msgstr "कीबोर्ड शॉर्टकट"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
@@ -9052,7 +9052,7 @@ msgstr "भाषा"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Laptop"
-msgstr ""
+msgstr "लैपटॉप"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Large"
@@ -9464,7 +9464,7 @@ msgstr "बॉट्स ने बनाई"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Magnifying glass"
-msgstr ""
+msgstr "आवर्धक लेंस"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
@@ -9639,7 +9639,7 @@ msgstr "मार्केटिंग"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Matte"
-msgstr ""
+msgstr "मैट"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Max"
@@ -9922,7 +9922,7 @@ msgstr "माइक्रोफ़ोन विफल"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Minimal"
-msgstr ""
+msgstr "न्यूनतम"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Minimal"
@@ -10544,7 +10544,7 @@ msgstr "नहीं"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
-msgstr ""
+msgstr "कोई एक्सेसरी नहीं"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -10631,7 +10631,7 @@ msgstr "अभी कोई CRM सूची नहीं है"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No headwear"
-msgstr ""
+msgstr "कोई टोपी नहीं"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10848,7 +10848,7 @@ msgstr "वेबसाइट और पासवर्ड कॉलम नह�
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "None"
-msgstr ""
+msgstr "कोई नहीं"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -11345,7 +11345,7 @@ msgstr "नई विंडो में खोलें"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Open in Rakazo"
-msgstr ""
+msgstr "Rakazo में खोलें"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
@@ -11488,7 +11488,7 @@ msgstr "मूल"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Original"
-msgstr ""
+msgstr "मूल"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -11537,7 +11537,7 @@ msgstr "स्टॉक में नहीं"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Outfit"
-msgstr ""
+msgstr "पोशाक"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11936,7 +11936,7 @@ msgstr "एक MCP सर्वर चुनें"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Pilot"
-msgstr ""
+msgstr "पायलट"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
@@ -12041,11 +12041,11 @@ msgstr "प्लगइन"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Point and Ask"
-msgstr ""
+msgstr "पॉइंट करके पूछें"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Point and Ask needs a bot with private chats."
-msgstr ""
+msgstr "पॉइंट करके पूछें के लिए निजी चैट वाला बॉट चाहिए।"
 
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
@@ -12085,11 +12085,11 @@ msgstr "ट्रांसक्रिप्ट तैयार हो रहा
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Press keys…"
-msgstr ""
+msgstr "कुंजियाँ दबाएँ…"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Press the new shortcut, or Esc to cancel"
-msgstr ""
+msgstr "नया शॉर्टकट दबाएँ, या रद्द करने के लिए Esc दबाएँ"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12314,7 +12314,7 @@ msgstr "अपने बॉट को काम पर लगाएँ"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Putting it together"
-msgstr ""
+msgstr "जवाब तैयार कर रहा है"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
@@ -12350,7 +12350,7 @@ msgstr "उद्धरण"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Rain hat"
-msgstr ""
+msgstr "बारिश की टोपी"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
@@ -12372,7 +12372,7 @@ msgstr "rakazo-shared और bot- से शुरू होने वाली 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Ranger"
-msgstr ""
+msgstr "रेंजर"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
@@ -12538,7 +12538,7 @@ msgstr "फिर से कनेक्ट करने पर इस कने
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Record"
-msgstr ""
+msgstr "विनाइल रिकॉर्ड"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -13351,7 +13351,7 @@ msgstr "दाएँ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Rocket"
-msgstr ""
+msgstr "रॉकेट"
 
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -13501,7 +13501,7 @@ msgstr "जब इस बॉट को इस प्रोवाइडर से
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sailor"
-msgstr ""
+msgstr "नाविक"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -14376,7 +14376,7 @@ msgstr "छोटे संदेश"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Shortcut keys"
-msgstr ""
+msgstr "शॉर्टकट कुंजियाँ"
 
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -14418,11 +14418,11 @@ msgstr "चैट दिखाएँ"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
-msgstr ""
+msgstr "मेन्यू बार में दिखाएँ"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the tray menu"
-msgstr ""
+msgstr "ट्रे मेन्यू में दिखाएँ"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Show key"
@@ -14951,7 +14951,7 @@ msgstr "अंकुर"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
-msgstr ""
+msgstr "अंकुर"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/AccountAccess.tsx
@@ -15327,7 +15327,7 @@ msgstr "नियंत्रण लें"
 
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Talk hands-free"
-msgstr ""
+msgstr "हैंड्स-फ़्री बात करें"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
@@ -15659,11 +15659,11 @@ msgstr "उन्हें {weeks} हफ़्ते मुफ़्त मि�
 
 #: apps/web/src/pages/shell/point-ask/point-ask-send.ts
 msgid "Things picked on screen can only be sent to one bot."
-msgstr ""
+msgstr "स्क्रीन पर चुनी गई चीज़ें केवल एक बॉट को भेजी जा सकती हैं।"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-send.ts
 msgid "Things picked on screen can only be sent to your own chat with a bot."
-msgstr ""
+msgstr "स्क्रीन पर चुनी गई चीज़ें केवल किसी बॉट के साथ आपकी अपनी चैट में भेजी जा सकती हैं।"
 
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -15817,7 +15817,7 @@ msgstr "इससे इस आर्टिफ़ैक्ट के सभी {
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "This desktop didn't take the shortcut. Add it in your system settings."
-msgstr ""
+msgstr "इस डेस्कटॉप ने शॉर्टकट स्वीकार नहीं किया। इसे अपनी सिस्टम सेटिंग्स में जोड़ें।"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "This device"
@@ -15829,11 +15829,11 @@ msgstr "यह ड्राफ़्ट उपलब्ध नहीं है"
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "This draft will be lost if you reload the page."
-msgstr ""
+msgstr "पेज रीलोड करने पर यह ड्राफ़्ट खो जाएगा।"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "This draft will be lost if you restart the app."
-msgstr ""
+msgstr "ऐप दोबारा शुरू करने पर यह ड्राफ़्ट खो जाएगा।"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
@@ -16214,7 +16214,7 @@ msgstr "एक्सपोर्ट करने के लिए बहुत �
 
 #: apps/web/src/pages/shell/point-ask/point-ask-send.ts
 msgid "Too many attachments. Remove one and try again."
-msgstr ""
+msgstr "बहुत ज़्यादा अटैचमेंट हैं। एक हटाएँ और फिर से कोशिश करें।"
 
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
@@ -17380,7 +17380,7 @@ msgstr "{names} के बिना"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Wizard hat"
-msgstr ""
+msgstr "जादूगर की टोपी"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -17406,7 +17406,7 @@ msgstr "काम जारी"
 #. placeholder {0}: phrase[1]
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Working in {0}"
-msgstr ""
+msgstr "{0} में काम कर रहा है"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Working instructions"
@@ -17414,7 +17414,7 @@ msgstr "काम के निर्देश"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Working on your computer"
-msgstr ""
+msgstr "आपके कंप्यूटर पर काम कर रहा है"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/sign-in.tsx

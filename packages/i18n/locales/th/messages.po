@@ -1222,7 +1222,7 @@ msgstr "Access token (ไม่บังคับ)"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Accessory"
-msgstr ""
+msgstr "เครื่องประดับ"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
@@ -2268,7 +2268,7 @@ msgstr "อาร์ติแฟกต์"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Artist"
-msgstr ""
+msgstr "ศิลปิน"
 
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
@@ -2448,7 +2448,7 @@ msgstr "ใช้ได้กับคำสั่งเชลล์ในชื
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Avatar"
-msgstr ""
+msgstr "อวตาร"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -2563,7 +2563,7 @@ msgstr "หมวกไหมพรม"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Beanie"
-msgstr ""
+msgstr "หมวกไหมพรม"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -2606,12 +2606,12 @@ msgstr "รอบการเรียกเก็บเงิน"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Bind it in your desktop"
-msgstr ""
+msgstr "ตั้งค่าในเดสก์ท็อปของคุณ"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Birds"
-msgstr ""
+msgstr "นก"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
@@ -2638,7 +2638,7 @@ msgstr "บอร์ด"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Book"
-msgstr ""
+msgstr "หนังสือ"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -2746,7 +2746,7 @@ msgstr "เทมเพลตบอท"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Bot to ask"
-msgstr ""
+msgstr "บอทที่จะถาม"
 
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Bot's model"
@@ -2887,7 +2887,7 @@ msgstr "แคช"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Calendar"
-msgstr ""
+msgstr "ปฏิทิน"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
@@ -2984,7 +2984,7 @@ msgstr "การโทร การพิมพ์ด้วยเสียง �
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Camera"
-msgstr ""
+msgstr "กล้อง"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Camera"
@@ -3217,7 +3217,7 @@ msgstr "สำเนา:"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Change"
-msgstr ""
+msgstr "เปลี่ยน"
 
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
@@ -3278,7 +3278,7 @@ msgstr "แชนแนล"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Chart"
-msgstr ""
+msgstr "แผนภูมิ"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -3786,7 +3786,7 @@ msgstr "รหัสจาก {host}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Coffee"
-msgstr ""
+msgstr "กาแฟ"
 
 #. placeholder {0}: headerName(group)
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -6162,7 +6162,7 @@ msgstr "อัปเดตวอลเล็ทไม่สำเร็จ"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Couldn't use that shortcut. Another app may have it."
-msgstr ""
+msgstr "ใช้แป้นพิมพ์ลัดนั้นไม่ได้ แอปอื่นอาจใช้อยู่แล้ว"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -6430,7 +6430,7 @@ msgstr "เซิร์ฟเวอร์แบบกำหนดเอง {host
 
 #: apps/mobile/components/bots/avatar-pack-picker.tsx
 msgid "Custom…"
-msgstr ""
+msgstr "กำหนดเอง…"
 
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -7081,7 +7081,7 @@ msgstr "ชื่อที่แสดง"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "DJ"
-msgstr ""
+msgstr "ดีเจ"
 
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Docs"
@@ -7094,7 +7094,7 @@ msgstr "เอกสารมีการเปลี่ยนแปลง เ�
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Doing some reading"
-msgstr ""
+msgstr "กำลังอ่านข้อมูล"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -7341,7 +7341,7 @@ msgstr "คู่มือตั้งค่าอีเมล"
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Email submitter"
-msgstr ""
+msgstr "แจ้งผู้ส่งทางอีเมล"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -7490,7 +7490,7 @@ msgstr "ชื่อรายการ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Envelope"
-msgstr ""
+msgstr "ซองจดหมาย"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7912,7 +7912,7 @@ msgstr "ดอกไม้"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Flower"
-msgstr ""
+msgstr "ดอกไม้"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
@@ -8014,7 +8014,7 @@ msgstr "เต็มหน้าจอ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Gardener"
-msgstr ""
+msgstr "คนสวน"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
@@ -8043,11 +8043,11 @@ msgstr "สร้าง"
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Generate a matching set"
-msgstr ""
+msgstr "สร้างชุดที่เข้าชุดกัน"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate a portrait"
-msgstr ""
+msgstr "สร้างภาพพอร์ตเทรต"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -8099,7 +8099,7 @@ msgstr "กำลังเตรียมพร้อม"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Gift"
-msgstr ""
+msgstr "ของขวัญ"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
@@ -8125,7 +8125,7 @@ msgstr "มอบ {weeks} สัปดาห์ฟรีให้เพื่อ
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Globe"
-msgstr ""
+msgstr "ลูกโลก"
 
 #: apps/web/src/pages/NotFound.tsx
 msgid "Go home"
@@ -8150,7 +8150,7 @@ msgstr "กำลังมอบสิทธิ์…"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Graphic"
-msgstr ""
+msgstr "กราฟิก"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "GraphQL endpoint"
@@ -8293,12 +8293,12 @@ msgstr "หูฟัง"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headphones"
-msgstr ""
+msgstr "หูฟัง"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headwear"
-msgstr ""
+msgstr "หมวก"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -8515,7 +8515,7 @@ msgstr "หากเกิดปัญหา"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
-msgstr ""
+msgstr "หากแป้นพิมพ์ลัดใช้งานบน Wayland ไม่ได้ ให้ตั้งเดสก์ท็อปให้รันคำสั่งนี้ บน GNOME ให้เพิ่มไว้ที่ การตั้งค่า, แป้นพิมพ์, แป้นพิมพ์ลัดที่กำหนดเอง"
 
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
@@ -8997,7 +8997,7 @@ msgstr "ตัวเลือกคีย์"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Keyboard shortcut"
-msgstr ""
+msgstr "แป้นพิมพ์ลัด"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
@@ -9046,7 +9046,7 @@ msgstr "ภาษา"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Laptop"
-msgstr ""
+msgstr "แล็ปท็อป"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Large"
@@ -9458,7 +9458,7 @@ msgstr "สร้างโดยบอท"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Magnifying glass"
-msgstr ""
+msgstr "แว่นขยาย"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
@@ -9633,7 +9633,7 @@ msgstr "การตลาด"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Matte"
-msgstr ""
+msgstr "ผิวด้าน"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Max"
@@ -9916,7 +9916,7 @@ msgstr "ไมโครโฟนขัดข้อง"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Minimal"
-msgstr ""
+msgstr "มินิมอล"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Minimal"
@@ -10538,7 +10538,7 @@ msgstr "ไม่ใช่"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No accessory"
-msgstr ""
+msgstr "ไม่มีเครื่องประดับ"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
@@ -10625,7 +10625,7 @@ msgstr "ยังไม่มีรายการ CRM"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "No headwear"
-msgstr ""
+msgstr "ไม่มีหมวก"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10842,7 +10842,7 @@ msgstr "ไม่พบคอลัมน์เว็บไซต์และร
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "None"
-msgstr ""
+msgstr "ไม่มี"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -11339,7 +11339,7 @@ msgstr "เปิดในหน้าต่างใหม่"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Open in Rakazo"
-msgstr ""
+msgstr "เปิดใน Rakazo"
 
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
@@ -11482,7 +11482,7 @@ msgstr "ต้นฉบับ"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Original"
-msgstr ""
+msgstr "ต้นฉบับ"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -11531,7 +11531,7 @@ msgstr "สินค้าหมด"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Outfit"
-msgstr ""
+msgstr "ชุด"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11930,7 +11930,7 @@ msgstr "เลือกเซิร์ฟเวอร์ MCP"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Pilot"
-msgstr ""
+msgstr "นักบิน"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
@@ -12035,11 +12035,11 @@ msgstr "ปลั๊กอิน"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Point and Ask"
-msgstr ""
+msgstr "ชี้แล้วถาม"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Point and Ask needs a bot with private chats."
-msgstr ""
+msgstr "ชี้แล้วถามต้องใช้บอทที่มีแชทส่วนตัว"
 
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
@@ -12079,11 +12079,11 @@ msgstr "กำลังเตรียมบทถอดความ…"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Press keys…"
-msgstr ""
+msgstr "กดปุ่ม…"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Press the new shortcut, or Esc to cancel"
-msgstr ""
+msgstr "กดแป้นพิมพ์ลัดใหม่ หรือกด Esc เพื่อยกเลิก"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12308,7 +12308,7 @@ msgstr "ปล่อยบอทให้ทำงาน"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Putting it together"
-msgstr ""
+msgstr "กำลังเรียบเรียงคำตอบ"
 
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
@@ -12344,7 +12344,7 @@ msgstr "การอ้างถึง"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Rain hat"
-msgstr ""
+msgstr "หมวกกันฝน"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
@@ -12366,7 +12366,7 @@ msgstr "rakazo-shared และ ID ที่ขึ้นต้นด้วย bo
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Ranger"
-msgstr ""
+msgstr "เจ้าหน้าที่พิทักษ์ป่า"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
@@ -12532,7 +12532,7 @@ msgstr "การเชื่อมต่อใหม่จะไม่กู้
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Record"
-msgstr ""
+msgstr "แผ่นเสียง"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -13345,7 +13345,7 @@ msgstr "ขวา"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Rocket"
-msgstr ""
+msgstr "จรวด"
 
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -13495,7 +13495,7 @@ msgstr "รันเมื่อบอทนี้ได้รับข้อค
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sailor"
-msgstr ""
+msgstr "กะลาสี"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -14370,7 +14370,7 @@ msgstr "ข้อความสั้น"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Shortcut keys"
-msgstr ""
+msgstr "ปุ่มลัด"
 
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
@@ -14412,11 +14412,11 @@ msgstr "แสดงแชท"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the menu bar"
-msgstr ""
+msgstr "แสดงในแถบเมนู"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Show in the tray menu"
-msgstr ""
+msgstr "แสดงในเมนูถาด"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Show key"
@@ -14945,7 +14945,7 @@ msgstr "ต้นอ่อน"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
-msgstr ""
+msgstr "ต้นอ่อน"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/AccountAccess.tsx
@@ -15321,7 +15321,7 @@ msgstr "เข้าควบคุม"
 
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Talk hands-free"
-msgstr ""
+msgstr "คุยแบบแฮนด์ฟรี"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
@@ -15653,11 +15653,11 @@ msgstr "พวกเขาจะได้ใช้ฟรี {weeks} สัปด
 
 #: apps/web/src/pages/shell/point-ask/point-ask-send.ts
 msgid "Things picked on screen can only be sent to one bot."
-msgstr ""
+msgstr "สิ่งที่เลือกบนหน้าจอส่งให้บอทได้เพียงตัวเดียว"
 
 #: apps/web/src/pages/shell/point-ask/point-ask-send.ts
 msgid "Things picked on screen can only be sent to your own chat with a bot."
-msgstr ""
+msgstr "สิ่งที่เลือกบนหน้าจอส่งได้เฉพาะในแชทของคุณเองกับบอทเท่านั้น"
 
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
@@ -15811,7 +15811,7 @@ msgstr "ระบบจะลบเวอร์ชันทั้งหมด {c
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "This desktop didn't take the shortcut. Add it in your system settings."
-msgstr ""
+msgstr "เดสก์ท็อปนี้ไม่รับแป้นพิมพ์ลัด โปรดเพิ่มในการตั้งค่าระบบ"
 
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "This device"
@@ -15823,11 +15823,11 @@ msgstr "ฉบับร่างนี้ไม่พร้อมใช้งา
 
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "This draft will be lost if you reload the page."
-msgstr ""
+msgstr "ฉบับร่างนี้จะหายไปหากโหลดหน้าซ้ำ"
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "This draft will be lost if you restart the app."
-msgstr ""
+msgstr "ฉบับร่างนี้จะหายไปหากรีสตาร์ทแอป"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
@@ -16208,7 +16208,7 @@ msgstr "ใหญ่เกินกว่าจะส่งออกได้: {
 
 #: apps/web/src/pages/shell/point-ask/point-ask-send.ts
 msgid "Too many attachments. Remove one and try again."
-msgstr ""
+msgstr "ไฟล์แนบมากเกินไป นำออกหนึ่งไฟล์แล้วลองอีกครั้ง"
 
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
@@ -17374,7 +17374,7 @@ msgstr "ไม่รวม {names}"
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Wizard hat"
-msgstr ""
+msgstr "หมวกพ่อมด"
 
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
@@ -17400,7 +17400,7 @@ msgstr "กำลังทำงาน"
 #. placeholder {0}: phrase[1]
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Working in {0}"
-msgstr ""
+msgstr "กำลังทำงานใน {0}"
 
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Working instructions"
@@ -17408,7 +17408,7 @@ msgstr "คำสั่งการทำงาน"
 
 #: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Working on your computer"
-msgstr ""
+msgstr "กำลังทำงานบนคอมพิวเตอร์ของคุณ"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/sign-in.tsx
