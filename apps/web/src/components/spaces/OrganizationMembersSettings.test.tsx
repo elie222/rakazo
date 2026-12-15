@@ -20,7 +20,7 @@ const { rpc, toast } = vi.hoisted(() => ({
         setRole: vi.fn(),
         remove: vi.fn(),
       },
-      invitations: { create: vi.fn(), cancel: vi.fn() },
+      invitations: { createMany: vi.fn(), cancel: vi.fn() },
     },
   },
   toast: Object.assign(vi.fn(), { error: vi.fn() }),

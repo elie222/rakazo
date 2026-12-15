@@ -3,7 +3,8 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { OrganizationInvitation, OrganizationMember } from "@rakazo/contracts";
 import { parseCreditBudget } from "@rakazo/contracts";
-import { accountDisplay } from "@rakazo/core";
+import type { MemberFilter } from "@rakazo/core";
+import { accountDisplay, filterOrganizationMembers, invitationAddresses } from "@rakazo/core";
 import { memberUsageSummary } from "@rakazo/i18n/member-usage";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -48,6 +49,8 @@ export default function OrganizationMembersScreen() {
   // Someone else's change to the members reaches this screen as a signal on the live stream.
   useLiveStream(useIsFocused());
   const members = query.data ?? null;
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<MemberFilter>("all");
   const [email, setEmail] = useState("");
   const loadError =
     query.error && !query.isFetching ? errorText(query.error, t`Could not load members`) : null;
@@ -56,7 +59,10 @@ export default function OrganizationMembersScreen() {
     target: ACCOUNT_SETTINGS,
     save: async (ask: Change, send) => {
       if (ask.kind === "invite") {
-        return send("organizations/invitations/create", { organizationId, email: ask.email });
+        return send("organizations/invitations/createMany", {
+          organizationId,
+          emails: invitationAddresses(ask.email),
+        });
       }
       if (ask.kind === "cancel") {
         await send("organizations/invitations/cancel", {
@@ -78,9 +84,13 @@ export default function OrganizationMembersScreen() {
     stale: [read.queryKey],
     onSaved: async (sent, ask) => {
       if (ask.kind !== "invite" || !sent) return;
-      setEmail("");
-      // Without an email from this server, the link goes to them by hand.
-      if (!sent.emailed) await shareLink(sent.url);
+      setEmail(sent.failed.join(", "));
+      if (sent.failed.length || sent.manual.length > 1)
+        Alert.alert(
+          sent.failed.length ? t`Could not invite the remaining addresses` : t`Invited`,
+          sent.manual.length ? t`Share unsent links from Invited` : undefined,
+        );
+      else if (sent.manual.length) await shareLink(sent.manual[0]!.url);
     },
     onFailed: (err, ask) =>
       Alert.alert(
@@ -161,6 +171,17 @@ export default function OrganizationMembersScreen() {
   }
 
   const canManage = members?.canManage === true;
+  const visible = filterOrganizationMembers(members, search, filter);
+  const filters: { id: MemberFilter; title: string }[] = [
+    { id: "all", title: t`Everyone` },
+    { id: "owner", title: t`Owner` },
+    { id: "admin", title: t`Admin` },
+    { id: "member", title: t`Member` },
+  ];
+  if (canManage) {
+    filters.push({ id: "guest", title: t`Guest` }, { id: "invited", title: t`Invited` });
+  }
+  const selected = filters.find((option) => option.id === filter);
   const allowedDomains = members?.allowedDomains ?? [];
   return (
     <ScrollView
@@ -176,16 +197,16 @@ export default function OrganizationMembersScreen() {
           <SettingsInputRow
             key="email"
             accessibilityLabel={t`Email`}
-            placeholder={t`Email`}
+            placeholder={t`Emails separated by commas`}
             autoCapitalize="none"
-            autoComplete="email"
+            multiline
             autoCorrect={false}
             keyboardType="email-address"
-            textContentType="emailAddress"
             returnKeyType="send"
             editable={!change.pending}
             value={email}
             onChangeText={setEmail}
+            submitBehavior="submit"
             onSubmitEditing={invite}
           />
           <SettingsRow
@@ -199,8 +220,8 @@ export default function OrganizationMembersScreen() {
                 color={tokens.link}
               />
             }
-            disabled={change.pending || !email.trim()}
-            dimmed={!email.trim()}
+            disabled={change.pending || !invitationAddresses(email).length}
+            dimmed={!invitationAddresses(email).length}
             accessibilityRole="button"
             onPress={invite}
           />
@@ -208,7 +229,30 @@ export default function OrganizationMembersScreen() {
       ) : null}
       {members ? (
         <SettingsGroup accessibilityLabel={t`Members`}>
-          {members.members.map((member) => {
+          <SettingsInputRow
+            key="search"
+            accessibilityLabel={t`Search members`}
+            placeholder={t`Search members`}
+            value={search}
+            onChangeText={setSearch}
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <MenuView
+            key="filter"
+            colorScheme={appearance}
+            actions={filters}
+            onPressAction={({ nativeEvent }) => {
+              const next = filters.find((option) => option.id === nativeEvent.event);
+              if (next) setFilter(next.id);
+            }}
+          >
+            <SettingsRow title={t`Filter members`} value={selected?.title} />
+          </MenuView>
+          {!visible.members.length && !visible.invitations.length ? (
+            <SettingsRow key="empty" title={t`No matches`} />
+          ) : null}
+          {visible.members.map((member) => {
             const display = accountDisplay(member, member.email);
             const row = (
               <SettingsRow
@@ -264,7 +308,7 @@ export default function OrganizationMembersScreen() {
               </MenuView>
             );
           })}
-          {members.invitations.map((invitation) => (
+          {visible.invitations.map((invitation) => (
             <MenuView
               key={invitation.id}
               shouldOpenOnLongPress
@@ -300,9 +344,9 @@ export default function OrganizationMembersScreen() {
           ))}
         </SettingsGroup>
       ) : null}
-      {canManage && members?.members.some((member) => member.monthlyUsage) ? (
+      {canManage && visible.members.some((member) => member.monthlyUsage) ? (
         <SettingsGroup label={t`Usage this month (UTC)`}>
-          {members.members.map((member) => {
+          {visible.members.map((member) => {
             const usage = member.monthlyUsage;
             if (!usage) return null;
             const { userId } = member;

@@ -483,6 +483,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
         { organizationId: "missing-organization", email: "nobody@example.test" },
       ],
       [
+        "organizations/invitations/createMany",
+        { organizationId: "missing-organization", emails: ["nobody@example.test"] },
+      ],
+      [
         "organizations/invitations/cancel",
         { organizationId: "missing-organization", invitationId: "missing-invitation" },
       ],

@@ -120,6 +120,14 @@ export const spacesRpc = {
       create: oc
         .input(z.object({ organizationId: Id, email: z.email().max(254) }))
         .output(z.object({ url: z.string().url(), emailed: z.boolean() })),
+      createMany: oc
+        .input(z.object({ organizationId: Id, emails: z.array(z.email().max(254)).min(1).max(50) }))
+        .output(
+          z.object({
+            failed: z.array(z.string()),
+            manual: z.array(z.object({ email: z.string(), url: z.string().url() })),
+          }),
+        ),
       cancel: oc
         .input(z.object({ organizationId: Id, invitationId: Id }))
         .output(z.object({ ok: z.literal(true) })),
