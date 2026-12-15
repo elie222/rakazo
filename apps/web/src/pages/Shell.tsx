@@ -731,6 +731,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         }
         footerLogos={footerLogos}
         user={session.data?.user}
+        changelog={{ me: bootstrapMe, rpc, onMeUpdated: setBootstrapMe }}
         billingEnabled={bootstrapMe?.billingEnabled}
         navLinks={desktopBridge() ? [] : (bootstrapMe?.navLinks ?? [])}
         openSettings={openSettings}
@@ -740,7 +741,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         openAgentImport={() => setOverlay({ kind: "import" })}
         openSpaceChat={openSpaceChat}
       />
-
       <ChatColumn
         pinTarget={groupId ? { groupId } : active ? { botId: active.id } : undefined}
         onJumpToMessage={jumpToReplyMessage}

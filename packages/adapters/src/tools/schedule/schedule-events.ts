@@ -1,13 +1,19 @@
 import { ClientError } from "@rakazo/core";
-import { inboundRoutineModelRefusal } from "../models/model-roles.js";
-import type { RoutineEvents } from "../routines/routine-triggers.js";
+import { inboundRoutineModelRefusal } from "../../models/model-roles.js";
+import type { RoutineEvents } from "../../routines/routine-triggers.js";
 import {
+  hasRoutineEvents,
   NO_ROUTINE_EVENTS,
   resolveRoutineEvents,
+  routineEventsView,
   storeBotWebhookKey,
   toolEventsFromArg,
-} from "../routines/routine-triggers.js";
-import type { ScheduleToolDeps } from "./schedule-tools.js";
+} from "../../routines/routine-triggers.js";
+import {
+  ROUTINE_CHAT_TRIGGER_NOTE,
+  ROUTINE_WEBHOOK_SETUP_NOTE,
+} from "../../routines/routine-triggers.prompt.js";
+import type { ScheduleToolDeps } from "../schedule-tools.js";
 
 export function triggerSaveError(error: unknown) {
   if (error instanceof ClientError) return { error: error.message };
@@ -87,4 +93,14 @@ export async function ensureWebhookKey(
     { replace: false },
   );
   return undefined;
+}
+
+/** What a created or changed routine's events tell the bot. */
+export function eventsResult(events: Parameters<typeof routineEventsView>[0]) {
+  if (!hasRoutineEvents(events)) return {};
+  return {
+    on: routineEventsView(events),
+    ...(events.webhookEnabled || events.githubEnabled ? { setup: ROUTINE_WEBHOOK_SETUP_NOTE } : {}),
+    ...(events.messageProvider ? { chatNote: ROUTINE_CHAT_TRIGGER_NOTE } : {}),
+  };
 }
