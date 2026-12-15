@@ -16,6 +16,7 @@ import {
   isPeerReceiptBlocks,
   liveActivityLine,
   liveMessageComposing,
+  MODEL_RETRY_ACTIVITY,
   peerExchangeLines,
   projectBotMentions,
   projectMessageReactions,
@@ -348,7 +349,9 @@ export const Transcript = memo(function Transcript({
     : items;
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
-  const activityLine = liveActivityLine(messages, t`Retrying the model request…`);
+  const activity = liveActivityLine(messages);
+  const retrying = activity === MODEL_RETRY_ACTIVITY;
+  const activityLine = retrying ? t`Retrying the model request…` : activity;
   const workingLabel =
     activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
@@ -909,9 +912,11 @@ export const Transcript = memo(function Transcript({
             );
           })}
           {running &&
-          !messages.some(
-            (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-          ) ? (
+          (retrying ||
+            !messages.some(
+              (message) =>
+                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
+            )) ? (
             pointPanel ? (
               <pointPanel.Working bots={workingBots} activity={activityLine} messages={messages} />
             ) : (

@@ -455,7 +455,6 @@ export function fallbackAwareModelStream(
       }
       try {
         for await (const event of stream) {
-          if (event.type !== "start" && event.type !== "error") setRetrying(false);
           if (event.type === "error") paceSlot?.release();
           if (event.type === "done")
             paceSlot?.settle(event.message.usage.input + event.message.usage.cacheRead);
@@ -846,6 +845,8 @@ export function fallbackAwareModelStream(
                 break;
               }
             }
+            // A completed tool call or final-only reply can be the first usable output.
+            setRetrying(false);
             for (const pending of buffered) output.push(pending);
             buffered = [];
             output.push(event);
@@ -857,6 +858,7 @@ export function fallbackAwareModelStream(
             content: event.partial.content.map((part) => ({ ...part })),
           };
           if (eventHasVisibleText(event, blankIsEmpty)) {
+            setRetrying(false);
             sawVisibleOutput = true;
             for (const pending of buffered) output.push(pending);
             buffered = [];

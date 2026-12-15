@@ -453,15 +453,21 @@ export function liveMessageComposing(blocks: readonly MessageBlock[]): boolean {
 
 export const MODEL_RETRY_ACTIVITY = "Retrying the model request…";
 
-/** The tool status line the newest live message is showing ("Searching the web: …"), if any. */
+/** A retry stays visible across concurrent runs. Otherwise only the newest run supplies activity. */
 export function liveActivityLine(
   messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
   retryLabel = MODEL_RETRY_ACTIVITY,
 ): string | undefined {
+  const retrying = messages.some((message) => {
+    if (!message.id.startsWith("progress:")) return false;
+    const tail = message.blocks.at(-1);
+    return tail?.kind === "progress" && tail.activity && tail.text === MODEL_RETRY_ACTIVITY;
+  });
+  if (retrying) return retryLabel;
   const live = messages.findLast((message) => message.id.startsWith("progress:"));
   const tail = live?.blocks.at(-1);
   if (tail?.kind !== "progress" || !tail.activity) return undefined;
-  return tail.text === MODEL_RETRY_ACTIVITY ? retryLabel : tail.text.trim() || undefined;
+  return tail.text.trim() || undefined;
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";

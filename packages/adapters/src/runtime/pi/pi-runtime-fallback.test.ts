@@ -4075,9 +4075,10 @@ describe("Pi runtime empty replies", () => {
 
     expect(providers()).toEqual([primary.provider, primary.provider, primary.provider]);
     expect(providerState.delay.mock.calls.map(([delay]) => delay)).toEqual([2_000, 8_000]);
-    expect(
-      events.filter((event) => event.type === "progress" && event.modelRetry && event.text),
-    ).toHaveLength(2);
+    expect(events.filter((event) => event.type === "progress" && event.modelRetry)).toMatchObject([
+      { text: expect.stringMatching(/.+/) },
+      { text: "" },
+    ]);
     expect(events.filter((event) => event.type === "text")).toEqual([
       { type: "text", text: "Recovered." },
     ]);
@@ -4129,6 +4130,27 @@ describe("Pi runtime empty replies", () => {
       { type: "text", text: "Recovered." },
     ]);
     expect(events.at(-1)).toEqual({ type: "done", text: "Recovered." });
+  });
+
+  it("keeps the retry line while the next attempt has only buffered whitespace", async () => {
+    vi.useFakeTimers();
+    const pending = new AssistantMessageEventStream();
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [], "stop")))
+      .mockImplementation(() => pending);
+    const events: AgentRuntimeEvent[] = [];
+    const result = run(request(), events);
+    const partial = message(primary, [{ type: "text", text: " " }], "stop");
+    pending.push({ type: "text_delta", contentIndex: 0, delta: " ", partial });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(providerState.stream).toHaveBeenCalledTimes(2);
+    const updates = () => events.filter((event) => event.type === "progress" && event.modelRetry);
+    expect(updates()).toMatchObject([{ text: expect.stringMatching(/.+/) }]);
+    const final = message(primary, [{ type: "text", text: " Done." }], "stop");
+    pending.push({ type: "done", reason: "stop", message: final });
+    pending.end(final);
+    await result;
+    expect(updates().at(-1)).toMatchObject({ text: "" });
   });
 
   it("sends held-back whitespace once when real text follows it", async () => {
