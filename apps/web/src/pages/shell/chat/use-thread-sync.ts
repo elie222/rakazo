@@ -10,6 +10,7 @@ import type {
 import {
   activeThreadRuns,
   createRefreshCoalescer,
+  historyConnects,
   isRunTerminalEvent,
   isRunWorking,
   isThreadSnapshotEvent,
@@ -178,18 +179,20 @@ export function useThreadSync({
   }
 
   function reconcileLatestPage(snap: ThreadSnapshot) {
+    const pin = pinnedAroundRef.current;
+    // Compare the original search page. A live message appended later cannot bridge a gap.
+    const preserveHistory =
+      expandedHistoryThread.current === snap.threadId &&
+      (pin?.threadId !== snap.threadId || historyConnects(pin.messages, snap.messages));
     const reconciled = reconcileRefreshedThread(
       snapshotRef.current,
       snap,
       computerRef.current,
-      expandedHistoryThread.current === snap.threadId,
+      preserveHistory,
     );
     // An accepted latest page includes the tail even when it overlaps loaded history.
     // A stale response that only hydrated a run still leaves the search window in place.
-    if (
-      pinnedAroundRef.current?.threadId === snap.threadId &&
-      reconciled.snapshot.cursor === snap.cursor
-    ) {
+    if (pin?.threadId === snap.threadId && reconciled.snapshot.cursor === snap.cursor) {
       pinnedAroundRef.current = null;
     }
     return reconciled;

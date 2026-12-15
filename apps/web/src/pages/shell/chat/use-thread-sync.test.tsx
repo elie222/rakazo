@@ -959,17 +959,33 @@ it.each([false, true])(
   },
 );
 
-it("caches the latest page once a refresh replaces a search window", async () => {
+it("caches a contiguous latest page when a live message follows a disconnected search window", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const message = (seq: number) => ({
+    id: `message-${seq}`,
+    threadId: "thread-1",
+    seq,
+    role: "user" as const,
+    blocks: [],
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+  const hit = message(6);
+  const live = message(43);
   const latest = {
     groupId: "group-1",
     threadId: "thread-1",
-    messages: [],
+    messages: [message(42), live],
     cursor: 43,
     run: null,
-    olderCursor: 30,
+    olderCursor: 42,
   };
-  const input = syncInput({ inGroup: true, get: async () => latest, commitSnapshot: vi.fn() });
+  const input = syncInput({
+    inGroup: true,
+    get: async () => latest,
+    commitSnapshot: (next) => {
+      input.thread.snapshotRef.current = next;
+    },
+  });
   let controls!: ReturnType<typeof useThreadSync>;
   function Probe() {
     controls = useThreadSync(input);
@@ -980,14 +996,15 @@ it("caches the latest page once a refresh replaces a search window", async () =>
   input.thread.expandedHistoryThread.current = latest.threadId;
   input.thread.pinnedAroundRef.current = {
     threadId: latest.threadId,
-    messageId: "search-hit",
-    messages: [],
+    messageId: hit.id,
+    messages: [hit],
     olderCursor: 5,
   };
-  input.thread.snapshotRef.current = { ...latest, cursor: 42, olderCursor: 5 };
+  input.thread.snapshotRef.current = { ...latest, messages: [hit, live], olderCursor: 5 };
   await act(async () => void (await controls.refreshGroupThread("group-1")));
   expect(queryClient.setQueryData).toHaveBeenCalledWith(["thread"], latest);
   act(() => root.unmount());
+  expect(queryClient.setQueryData).toHaveBeenLastCalledWith(["thread"], latest);
 });
 
 it("skips threads.get on revisit when threads.head matches the cached snapshot cursor", async () => {
