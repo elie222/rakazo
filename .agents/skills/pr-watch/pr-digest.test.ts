@@ -698,6 +698,12 @@ describe("pr-digest", () => {
       expect(result.stdout).toContain("VERDICT green");
     });
 
+    it("waits for pending metadata alongside static required checks", () => {
+      const status = { context: "PR metadata #1", state: "pending" };
+      const result = runDigest({ required: ["tests"], statuses: [[status]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
     it("waits for the requested Web E2E result even before it registers", () => {
       const passed = { ...running, name: "tests", status: "completed", conclusion: "success" };
       const result = runDigest({ required: ["tests"], check: passed }, "--web-e2e", "1");

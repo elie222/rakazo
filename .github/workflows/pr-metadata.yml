@@ -39,6 +39,7 @@ jobs:
   check:
     outputs:
       digest: ${{ steps.metadata.outputs.digest }}
+      base: ${{ steps.validate.outputs.base }}
     permissions:
       contents: read
       pull-requests: read
@@ -64,13 +65,14 @@ jobs:
           digest=$(jq -c "$METADATA" "$RUNNER_TEMP/pr.json" | sha256sum)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           test "$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" = "$PR_HEAD"
-      - run: |
+      - id: validate
+        run: |
           git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
           test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
           BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
-          # The base can advance while this job queues. Only the checker must still match.
-          git diff --quiet HEAD "$BASE_SHA" -- .github/workflows/pr-metadata.yml \
-            scripts/checks/{pr-metadata,ratchets,file-kinds}.mjs 'scripts/checks/ratchets/*max-file-lines.mjs'
+          # Apply the trusted default-branch policy to the actual target's diff and allowances.
+          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          test "$BASE_SHA" = "$(jq -r .base.sha "$RUNNER_TEMP/pr.json")"
           export BASE_SHA
           PR_TITLE="$(jq -r .title "$RUNNER_TEMP/pr.json")"
           PR_BODY="$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json")"
@@ -97,12 +99,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHECKED: ${{ needs.check.outputs.digest }}
+          BASE_SHA: ${{ needs.check.outputs.base }}
         run: |
-          if ! current=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" | jq -c "$METADATA" | sha256sum); then
+          if ! gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/current.json"; then
             echo "STATE=error" >> "$GITHUB_ENV"
             exit 1
           fi
+          current=$(jq -c "$METADATA" "$RUNNER_TEMP/current.json" | sha256sum)
           if [[ "$current" != "$CHECKED" ]]; then
             echo "STALE=true" >> "$GITHUB_ENV"
+          elif [[ "$STATE" == success && "$BASE_SHA" != "$(jq -r .base.sha "$RUNNER_TEMP/current.json")" ]]; then
+            echo "STATE=error" >> "$GITHUB_ENV"
+            echo "::error::The base advanced during validation. Rerun the workflow."
+            exit 1
           fi
       - *publish

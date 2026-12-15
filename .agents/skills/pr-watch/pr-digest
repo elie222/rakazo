@@ -180,7 +180,8 @@ pending_count() {
     --argjson workflows "$3" --argjson all "$ALL_CHECKS" --argjson web "$WEB_E2E" \
     --arg web_check "$WEB_E2E_CHECK" '
     ($all == 1 or ($req | length == 0)) as $all_pending
-    | ($req + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
+    | ([$statuses[].context | select(test("^PR metadata #[0-9]+$"))]) as $metadata
+    | ($req + $metadata + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
     | ([$watched[] as $c
        | ([$runs[] | select(.name == $c)]) as $r
        | ([$statuses[] | select(.context == $c)]) as $s
