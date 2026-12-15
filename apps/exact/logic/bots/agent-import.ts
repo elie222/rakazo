@@ -528,6 +528,7 @@ const SKIP_REASONS: Record<AgentImportPlan["skipped"][number]["reason"], string>
   invalid_skill: "Not a valid skill",
   builtin: "Built-in",
   unsupported: "Not supported in Rakazo",
+  organization_policy: "Blocked by your organization",
   connected: "Already connected",
   invalid_file: "Could not read these files",
   default: "",

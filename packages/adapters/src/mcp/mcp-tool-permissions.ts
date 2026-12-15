@@ -10,7 +10,16 @@ export function organizationToolAllowed(server: { organizationTools: unknown }, 
   return allowed == null || (Array.isArray(allowed) && allowed.includes(tool));
 }
 
-/** The same assignment policy applies to ordinary MCP calls and protocol bridges. */
+export function botToolAllowed(
+  assignment: { allowAllTools: boolean; allowedTools: unknown },
+  tool: string,
+): boolean {
+  return (
+    assignment.allowAllTools ||
+    (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes(tool))
+  );
+}
+
 export function mcpToolAllowed(
   assignment: {
     allowAllTools: boolean;
@@ -19,11 +28,7 @@ export function mcpToolAllowed(
   },
   tool: string,
 ): boolean {
-  return (
-    organizationToolAllowed(assignment.server, tool) &&
-    (assignment.allowAllTools ||
-      (Array.isArray(assignment.allowedTools) && assignment.allowedTools.includes(tool)))
-  );
+  return organizationToolAllowed(assignment.server, tool) && botToolAllowed(assignment, tool);
 }
 
 /** A server every agent may use acts as an assignment that allows all its tools. */

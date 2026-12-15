@@ -266,6 +266,15 @@ function oauthServer(id: string) {
   } as unknown as McpServer;
 }
 
+async function clickToolButton(host: HTMLElement, label: string) {
+  const button = await vi.waitFor(() => {
+    const found = [...host.querySelectorAll("button")].find((item) => item.textContent === label);
+    expect(found).toBeDefined();
+    return found!;
+  });
+  await act(async () => button.click());
+}
+
 it("keeps newly listed tools off when editing organization access", async () => {
   mocks.list.mockReset().mockResolvedValue([
     {
@@ -285,25 +294,59 @@ it("keeps newly listed tools off when editing organization access", async () => 
   mocks.organizationTools.mockResolvedValue({ ok: true });
   const host = document.createElement("div");
   const root = createRoot(host);
-  const click = async (label: string) => {
-    const button = await vi.waitFor(() => {
-      const found = [...host.querySelectorAll("button")].find((item) => item.textContent === label);
-      expect(found).toBeDefined();
-      return found!;
-    });
-    await act(async () => button.click());
-  };
   try {
     await act(async () => root.render(overlay()));
-    await click("Tool permissions");
-    await click("Edit organization access");
+    await clickToolButton(host, "Tool permissions");
+    await clickToolButton(host, "Edit organization access");
     expect(host.querySelector("#organization-tool-1")?.getAttribute("aria-pressed")).toBe("false");
-    await click("Save organization access");
+    await clickToolButton(host, "Save organization access");
     expect(mocks.organizationTools).toHaveBeenCalledWith({
       id: "tracker",
       expectedRevision: 3,
       tools: ["resume"],
     });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("refreshes a stale revision and can deny every tool while the shared server is offline", async () => {
+  const shared = {
+    ...oauthServer("tracker"),
+    slug: "tracker",
+    organization: true,
+    manageable: true,
+    organizationTools: null,
+    revision: 3,
+    health: { status: "error", toolCount: null },
+  };
+  mocks.list
+    .mockReset()
+    .mockResolvedValueOnce([shared])
+    .mockResolvedValue([{ ...shared, revision: 4 }]);
+  mocks.tools.mockClear();
+  mocks.organizationTools
+    .mockReset()
+    .mockRejectedValueOnce(Object.assign(new Error("Changed"), { code: "CONFLICT" }))
+    .mockResolvedValue({ ok: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(overlay()));
+    await clickToolButton(host, "Tool permissions");
+    for (const expectedRevision of [3, 4]) {
+      await clickToolButton(host, "Edit organization access");
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>("#organization-all-tools")!.click(),
+      );
+      await clickToolButton(host, "Save organization access");
+      expect(mocks.organizationTools).toHaveBeenLastCalledWith({
+        id: "tracker",
+        expectedRevision,
+        tools: [],
+      });
+    }
+    expect(mocks.tools).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
   }

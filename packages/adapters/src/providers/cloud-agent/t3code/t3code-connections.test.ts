@@ -1,5 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
+import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { CloudAgentConnection } from "../../../cloud-agents/cloud-agent-factory.js";
@@ -382,10 +382,55 @@ describe("T3 Code environments connected as MCP servers", () => {
     row.organizationTools = ["t3_thread_launch"];
     expect(await connections.listForActor(actor)).toEqual([]);
     expect(await connections.forActor({ ...actor, botIds: ["bot-1"] })).toBeNull();
-    await expect(connection.provider.get("thread-1", ctx)).rejects.toMatchObject({
-      reason: "expired",
-    });
+    await expect(connection.provider.get("thread-1", ctx)).rejects.toBeInstanceOf(
+      CloudAgentRetryLater,
+    );
     expect(m.calls).toEqual([]);
+  });
+
+  it("uses only the approved tools needed for scratch launches, updates and cancellation", async () => {
+    const row = server("t3", {
+      organizationId: "org",
+      organizationTools: ["t3_thread_launch", "t3_thread_read"],
+    });
+    const f = fakes([row]);
+    const m = new T3McpEmulator();
+    const connections = new T3CodeConnections(f.prisma, f.oauth, {
+      ...f.transport,
+      fetch: m.fetch,
+    });
+    const bot = { ...actor, botIds: ["bot-1"] };
+    const connection = (await connections.forActor(bot))!;
+    const launched = await connection.provider.launch(
+      { prompt: "Task", idempotencyKey: "first" },
+      ctx,
+    );
+    await expect(
+      connection.provider.launch(
+        {
+          prompt: "Repository",
+          idempotencyKey: "second",
+          repository: "https://github.com/example/demo",
+        },
+        ctx,
+      ),
+    ).rejects.toBeInstanceOf(CloudAgentRequestRejected);
+    expect(m.calls.some((call) => call.tool === "t3_project_list")).toBe(false);
+    expect(await connections.forKey(connection.key, bot)).toBeNull();
+    row.organizationTools = ["t3_thread_read", "t3_thread_send"];
+    m.complete(launched.id);
+    const reply = (await connections.forKey(connection.key, bot))!;
+    const sent = await reply.provider.reply(launched.id, { prompt: "More" }, ctx);
+    await expect(reply.provider.cancel(launched.id, ctx, sent.latestRunId)).rejects.toBeInstanceOf(
+      CloudAgentRetryLater,
+    );
+    expect(m.calls.some((call) => call.tool === "t3_thread_interrupt")).toBe(false);
+    row.organizationTools = [];
+    await expect(reply.provider.get(launched.id, ctx)).rejects.toBeInstanceOf(CloudAgentRetryLater);
+    row.organizationTools = ["t3_thread_read", "t3_thread_interrupt"];
+    expect((await reply.provider.get(launched.id, ctx)).status).toBe("running");
+    await reply.provider.cancel(launched.id, ctx, sent.latestRunId);
+    expect(m.calls.some((call) => call.tool === "t3_thread_interrupt")).toBe(true);
   });
 
   it("honors explicit allowlists even on an all-bots server", async () => {

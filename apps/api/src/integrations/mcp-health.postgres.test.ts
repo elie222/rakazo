@@ -149,6 +149,11 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
     }));
     const before = await sharedRow();
 
+    await expect(
+      runAsTenant(actorOf(people.member), () =>
+        servers(people.member, probe).tools({ id: sharedId }),
+      ),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(check(people.member, sharedId, probe)).rejects.toMatchObject({
       name: "IsolationError",
     });

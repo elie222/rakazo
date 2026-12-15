@@ -71,7 +71,9 @@ which bots can use each one.
 - **Organization access** — On a server your organization owns, owners and admins can open
   **Tool permissions** and choose **Edit organization access**. Turn off **Allow all current and
   future tools**, select the tools members can use, and save. Selecting none blocks every tool.
-  New tools stay blocked until selected. This limit applies to the server’s named tools, including
+  You can block all tools even when the server is offline or has no tools yet. Saved selections
+  stay visible if the server returns only part of its list. New tools stay blocked until selected.
+  This limit applies to the server’s named tools, including
   batch tools as a whole. Bot access and personal approval rules still apply.
 - **Pre-registered OAuth**: if an MCP server or plugin doesn't support dynamic client registration,
   Rakazo prompts inline for your client credentials and shows the copyable Redirect URI upfront.

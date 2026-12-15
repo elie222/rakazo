@@ -1,4 +1,5 @@
 import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
+import { appToolLabel } from "../messages/events.js";
 import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.js";
 
 /**
@@ -245,26 +246,41 @@ function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
   });
 }
 
-/** Only the current catalog can be selected. Saving drops names the server retired. */
-export function mcpToolAccess(
-  server: McpServer,
-  tools: AppPermissionTool[],
-  draft: string[] | null | undefined,
-) {
+export type McpToolDraft = { all: boolean; names: string[] };
+
+export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], draft?: McpToolDraft) {
   const saved = server.organizationTools;
-  const names = [...new Set(tools.map((tool) => tool.name))];
-  const selected = draft === undefined ? saved : draft;
+  const edit = draft ?? { all: saved === null, names: saved ?? [] };
+  // Probes can be offline or partial. Every saved grant remains visible and revocable.
+  const names = new Set([...tools.map((tool) => tool.name), ...(saved ?? []), ...edit.names]);
+  const labels = new Map<string, number>();
+  const choices = Array.from(names, (name) => {
+    const label = appToolLabel(name, server.slug);
+    labels.set(label, (labels.get(label) ?? 0) + 1);
+    return { name, label };
+  });
+  const selected = new Set(edit.names);
+  const allowed =
+    saved === undefined && server.organization ? new Set<string>() : saved && new Set(saved);
   return {
-    personal: tools.filter((tool) => tool.approvalKey && (!saved || saved.includes(tool.name))),
-    names,
-    toggle: (name: string) =>
-      selected?.includes(name)
-        ? selected.filter((item) => item !== name)
-        : [...(selected ?? []), name],
+    personal: tools.filter((tool) => tool.approvalKey && (!allowed || allowed.has(tool.name))),
+    choices: choices.map(({ name, label }) => ({
+      name,
+      label: labels.get(label) === 1 ? label : `${label} (${name})`,
+      checked: selected.has(name),
+    })),
+    edit,
+    setAll: (all: boolean) => ({ ...edit, all }),
+    toggle: (name: string) => ({
+      all: false,
+      names: selected.has(name)
+        ? edit.names.filter((item) => item !== name)
+        : [...edit.names, name],
+    }),
     request: {
       id: server.id,
       expectedRevision: server.revision,
-      tools: selected ? names.filter((name) => selected.includes(name)) : null,
+      tools: edit.all ? null : edit.names,
     },
   };
 }

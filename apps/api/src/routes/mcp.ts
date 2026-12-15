@@ -18,6 +18,7 @@ import {
   assertCanChangeBot,
   assertEditableBotInSpace,
   assertMcpConnectionAllowed,
+  assertMcpOrganizationPolicy,
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
@@ -31,6 +32,7 @@ import {
   managedOrganizationId,
   mcpServerToolKeys,
   OrganizationAdminRequiredError,
+  organizationMcpServerWhere,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
   serverSecretIn,
@@ -113,10 +115,11 @@ export function mcpRoutes(ctx: RouterContext) {
           assertEditableBotInSpace(tx, actor, input.botId, { ignorePrivateMode: true }),
           tx.mcpServer.findFirst({
             where: { id: input.serverId, ...personalOrOrganizationItemIn(actor), enabled: true },
-            select: { id: true },
+            select: { id: true, installId: true, organizationId: true },
           }),
         ]);
         if (!server) throw new IsolationError();
+        await assertMcpConnectionAllowed(tx, actor, server);
         const owner = { botId: bot.id, serverId: server.id, userId: actor.userId };
         const assignment = await tx.botMcpServer.upsert({
           where: { botId_serverId_userId: owner },
@@ -357,6 +360,7 @@ export function mcpRoutes(ctx: RouterContext) {
             where: { id: input.id, ...managed },
           });
           if (!current) throw new IsolationError();
+          if (material) await assertMcpOrganizationPolicy(tx, actor, current);
           if (
             current.revision !== existing.revision ||
             current.secretId !== existing.secretId ||
@@ -595,12 +599,12 @@ export function mcpRoutes(ctx: RouterContext) {
               deps.prisma.$transaction(async (tx) => {
                 // Two connects to the same new address share one server.
                 await lockOwner(tx, actor.userId, "mcp-connect");
-                // The organization's server at this address counts as added; an account never
-                // stands in for the server the member chose.
+                // Skip blocked servers and secondary accounts at this address.
                 const rows = await tx.mcpServer.findMany({
                   where: {
                     ...personalOrOrganizationItemIn(actor),
                     enabled: true,
+                    AND: [organizationMcpServerWhere(actor.spaceId)],
                     endpoint: { not: null },
                     accountOfId: null,
                   },
@@ -613,7 +617,6 @@ export function mcpRoutes(ctx: RouterContext) {
                 const row =
                   existing ??
                   (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
-                if (existing) await assertMcpConnectionAllowed(tx, actor, existing);
                 await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
                 return { row, created: !existing };
               }),

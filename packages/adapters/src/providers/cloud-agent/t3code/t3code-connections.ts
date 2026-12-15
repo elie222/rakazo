@@ -1,7 +1,7 @@
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
-import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
+import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { usableMcpServerIn } from "@rakazo/db";
+import { enabledMcpServerIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   CloudAgentActor,
@@ -11,7 +11,7 @@ import type {
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../../cloud-agents/cloud-agent-factory.js";
 import type { McpOAuthBroker } from "../../../mcp/mcp-oauth.js";
 import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/mcp-oauth.js";
-import { mcpToolAllowed, organizationToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
+import { botToolAllowed, organizationToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
 import { listRemoteMcpTools } from "../../../mcp/remote-mcp.js";
 import { credentialDigest } from "../../../secrets/credential-digest.js";
 import type { T3CodeCloudAgentOptions } from "./t3code-cloud-agent.js";
@@ -72,7 +72,7 @@ export class T3CodeConnections implements UserCloudAgents {
     const found = await Promise.all(
       servers.map(async (server) => {
         try {
-          if (botIds && !(await this.authorized(server.id, actor, botIds))) return null;
+          if (botIds && !(await this.authorized(server.id, actor, botIds, "launch"))) return null;
           return await this.connect(server, actor, true);
         } catch (error) {
           // One unreadable server must not hide the others or the deployment's provider.
@@ -94,11 +94,21 @@ export class T3CodeConnections implements UserCloudAgents {
   ): Promise<CloudAgentConnection | null> {
     if (!key.startsWith(USER_CLOUD_AGENT_KEY_PREFIX)) return null;
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length), ...(await this.usable(actor)) },
+      // Existing agents retain status and cleanup. Both launch and reply recheck current policy.
+      where: {
+        id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length),
+        endpoint: { not: null },
+        ...(await enabledMcpServerIn(this.prisma, actor)),
+      },
     });
     if (
       actor.botIds &&
-      !(await this.authorized(key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length), actor, actor.botIds))
+      !(await this.authorized(
+        key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length),
+        actor,
+        actor.botIds,
+        "reply",
+      ))
     )
       return null;
     // A server its owner removed, disabled or disconnected refuses every call, so its agents
@@ -113,7 +123,7 @@ export class T3CodeConnections implements UserCloudAgents {
   }
 
   private async connect(server: McpServer, actor: CloudAgentActor, connectedOnly: boolean) {
-    if (connectedOnly && !protocolAllowed(server)) return null;
+    if (connectedOnly && !operationAllowed(server, "launch")) return null;
     const oauth = await this.oauth.providerFor(server, actor);
     if (!oauth) return null;
     const discovery = oauth.discoveryState();
@@ -164,18 +174,27 @@ export class T3CodeConnections implements UserCloudAgents {
               where: { id: server.id, ...(await this.usable(actor)) },
               select: { organizationTools: true },
             });
-            if (!current || !organizationToolAllowed(current, tool))
-              throw new CloudAgentRequestRejected("expired");
+            if (!current) throw new CloudAgentRequestRejected("expired");
+            if (!organizationToolAllowed(current, tool)) {
+              // Revocation pauses tracking and cancellation without losing the remote run.
+              if (
+                tool === "t3_thread_read" ||
+                tool === "t3_thread_interrupt" ||
+                tool === "t3_queue"
+              )
+                throw new CloudAgentRetryLater("unavailable");
+              throw new CloudAgentRequestRejected("invalid");
+            }
           }
         : undefined,
       onTokenRejected: () => oauth.replaceRejectedToken(),
     });
-    const authorize = async (context: AdapterContext) => {
+    const authorize = async (context: AdapterContext, operation: "launch" | "reply") => {
       if (
         context.userId !== actor.userId ||
         context.spaceId !== actor.spaceId ||
         !context.botId ||
-        !(await this.authorized(server.id, actor, [context.botId]))
+        !(await this.authorized(server.id, actor, [context.botId], operation))
       )
         throw new CloudAgentRequestRejected("expired");
     };
@@ -186,11 +205,11 @@ export class T3CodeConnections implements UserCloudAgents {
       provider: {
         describe: () => provider.describe(),
         launch: async (...args: Parameters<typeof provider.launch>) => {
-          await authorize(args[1]);
+          await authorize(args[1], "launch");
           return provider.launch(...args);
         },
         reply: async (...args: Parameters<typeof provider.reply>) => {
-          await authorize(args[2]);
+          await authorize(args[2], "reply");
           return provider.reply(...args);
         },
         // Revocation prevents new instructions while allowing status and cleanup.
@@ -200,7 +219,12 @@ export class T3CodeConnections implements UserCloudAgents {
     };
   }
 
-  private async authorized(serverId: string, actor: CloudAgentActor, botIds: string[]) {
+  private async authorized(
+    serverId: string,
+    actor: CloudAgentActor,
+    botIds: string[],
+    operation: "launch" | "reply",
+  ) {
     if (!botIds.length) return false;
     const server = await this.prisma.mcpServer.findFirst({
       where: { id: serverId, ...(await this.usable(actor)) },
@@ -212,13 +236,12 @@ export class T3CodeConnections implements UserCloudAgents {
     });
     return Boolean(
       server &&
+        operationAllowed(server, operation) &&
         botIds.every((botId) => {
           const assignment = server.assignments.find((item) => item.botId === botId);
           // An explicit assignment overrides allBots, just as the MCP connector does.
-          if (!assignment) return server.allBots && protocolAllowed(server);
-          return Object.keys(PROTOCOL).every((tool) =>
-            mcpToolAllowed({ ...assignment, server }, tool),
-          );
+          if (!assignment) return server.allBots;
+          return Object.keys(PROTOCOL).every((tool) => botToolAllowed(assignment, tool));
         }),
     );
   }
@@ -384,6 +407,11 @@ function acceptsInput(
   return typeof input === "boolean" && value.type === "boolean";
 }
 
-function protocolAllowed(server: McpServer) {
-  return Object.keys(PROTOCOL).every((tool) => organizationToolAllowed(server, tool));
+// Both operations need tracking. Project lookup, model fallback and cancellation are
+// checked only if the provider actually needs them.
+function operationAllowed(server: McpServer, operation: "launch" | "reply") {
+  return (
+    organizationToolAllowed(server, "t3_thread_read") &&
+    organizationToolAllowed(server, operation === "launch" ? "t3_thread_launch" : "t3_thread_send")
+  );
 }

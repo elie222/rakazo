@@ -517,8 +517,7 @@ export class McpConnector implements ConnectorProvider {
         const catalogGroup = catalogGroups.get(server.id);
         const key = this.sessionKey(server, context);
         const live = this.sessions.get(key)?.revision === server.revision;
-        // As an idle connection that is closed and reopened would, a session nobody used for
-        // `idleMs` lists again, so tools added without `list_changed` reach the next conversation.
+        // Relist idle sessions to pick up tools added without a list_changed notification.
         const idleMs = this.options.idleMs ?? DEFAULT_MCP_STDIO_IDLE_MS;
         const lastUsedAt = this.sessions.get(key)?.lastUsedAt;
         const idle = idleMs > 0 && lastUsedAt !== undefined && Date.now() - lastUsedAt >= idleMs;
@@ -589,10 +588,11 @@ export class McpConnector implements ConnectorProvider {
                       server,
                       { wrapper: tool.name, lookup: name },
                       lookupContext,
-                      (current) =>
-                        this.invokeMcpTool(current, lookupContext, (session) =>
-                          session.callTool(name, args, { signal }),
-                        ),
+                      (current, recheck) =>
+                        this.invokeMcpTool(current, lookupContext, async (session) => {
+                          await recheck();
+                          return session.callTool(name, args, { signal });
+                        }),
                     );
                   },
                 },

@@ -67,7 +67,7 @@ const ASSIGNMENT = {
   spaceId: "w1",
   userId: "u1",
   allowAllTools: true,
-  allowedTools: [],
+  allowedTools: [] as string[],
   server: SERVER,
 };
 
@@ -4923,6 +4923,38 @@ it("does not invoke an excluded metadata tool for a permitted wrapper", async ()
     const tools = await connector.discoverTools(context);
     const scope = tools.find((tool) => tool.route?.toolName === "call")!.batch!.approvalScope!;
     await scope.resolve([path], context.signal);
+    expect(toolResult).not.toHaveBeenCalled();
+  } finally {
+    await connector.close();
+  }
+});
+
+it.each([null, "org"])("resolves internal metadata for a wrapper-only bot on %s", async (owner) => {
+  const { assignment, connector, context, path, toolResult } = scopedMcpFixture(owner);
+  assignment.allowAllTools = false;
+  assignment.allowedTools = ["call"];
+  try {
+    const tools = await connector.discoverTools(context);
+    expect(tools.map((tool) => tool.route?.toolName)).toEqual(["call"]);
+    await expect(
+      tools[0]!.batch!.approvalScope!.resolve([path], context.signal),
+    ).resolves.toBeDefined();
+    expect(toolResult).toHaveBeenCalledExactlyOnceWith("describe", { paths: [path] });
+  } finally {
+    await connector.close();
+  }
+});
+
+it("rechecks organization metadata access after acquiring the session", async () => {
+  const { assignment, connector, context, path, toolResult, findFirst } = scopedMcpFixture("org");
+  try {
+    const tools = await connector.discoverTools(context);
+    findFirst.mockResolvedValueOnce(assignment).mockResolvedValueOnce({
+      ...assignment,
+      server: { ...assignment.server, organizationTools: ["call"] },
+    });
+    const scope = tools.find((tool) => tool.route?.toolName === "call")!.batch!.approvalScope!;
+    await expect(scope.resolve([path], context.signal)).resolves.toBeUndefined();
     expect(toolResult).not.toHaveBeenCalled();
   } finally {
     await connector.close();

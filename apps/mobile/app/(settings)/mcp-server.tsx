@@ -2,9 +2,13 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
 import { mcpServerConnection, mcpServerNeedsSignIn } from "@rakazo/contracts";
-import type { AppPermissionTool, McpServerAccess, RemoteMcpServerEdit } from "@rakazo/core";
+import type {
+  AppPermissionTool,
+  McpServerAccess,
+  McpToolDraft,
+  RemoteMcpServerEdit,
+} from "@rakazo/core";
 import {
-  appToolLabel,
   mcpAdvancedInUse,
   mcpHeaderEditValid,
   mcpServerTakesAccounts,
@@ -43,7 +47,7 @@ import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
-import { formRead, rpcQuery, useSave } from "../../lib/query/query";
+import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 
 type Draft = RemoteMcpServerEdit & { access: McpServerAccess };
@@ -86,12 +90,13 @@ function McpServerScreen({ id }: { id: string }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const autoOpenedAdvanced = useRef(false);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
+  const probe = manageable && server?.health.status === "ok" && Boolean(server.health.toolCount);
+  const showTools = probe || (manageable && server?.organizationTools !== undefined);
   // Listing can start a server. Use the server's probe deadline and fetch only on demand.
   const toolsRead = rpcQuery("mcp/servers/tools", { id }, undefined, { timeoutMs: null });
   const tools = useScreenQuery(
     { ...toolsRead, queryKey: [...toolsRead.queryKey, server?.revision] },
-    { enabled: toolsOpen && Boolean(toolCount), onFocus: false, onForeground: false },
+    { enabled: toolsOpen && probe, onFocus: false, onForeground: false },
   );
   const saved = server ? remoteMcpServerEdit(server) : null;
   const draft: Draft = {
@@ -239,7 +244,7 @@ function McpServerScreen({ id }: { id: string }) {
               value={test.pending ? t`Checking…` : mcpServerStatusLabel(state)}
               detail={state === "not_working" ? (server.health.message ?? undefined) : undefined}
             />
-            {toolCount ? (
+            {showTools ? (
               <SettingsRow
                 key="tools"
                 title={t`Tool permissions`}
@@ -270,24 +275,13 @@ function McpServerScreen({ id }: { id: string }) {
               />
             ) : null}
           </SettingsGroup>
-          {toolCount && toolsOpen ? (
-            tools.error ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {errorText(tools.error, t`Could not load permissions`)}
-              </Text>
-            ) : tools.data ? (
-              tools.data.length > 0 ? (
-                <ServerTools key={server.revision} server={server} tools={tools.data} />
-              ) : (
-                <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
-              )
-            ) : (
-              <LoadingIndicator
-                accessible
-                accessibilityRole="progressbar"
-                accessibilityLabel={t`Loading tool permissions…`}
-              />
-            )
+          {showTools && toolsOpen ? (
+            <ServerTools
+              key={server.revision}
+              server={server}
+              tools={probe ? tools.data : []}
+              error={probe ? tools.error : null}
+            />
           ) : null}
           <SettingsGroup label={t`Accounts`}>
             {accounts.map((account) => (
@@ -499,14 +493,25 @@ function createStyles() {
   });
 }
 
-function ServerTools({ server, tools }: { server: McpServer; tools: AppPermissionTool[] }) {
+function ServerTools({
+  server,
+  tools,
+  error,
+}: {
+  server: McpServer;
+  tools: AppPermissionTool[] | undefined;
+  error: Error | null;
+}) {
+  const styles = useThemedStyles(createStyles);
   const { t } = useLingui();
-  const [draft, setDraft] = useState<string[] | null>();
-  const access = mcpToolAccess(server, tools, draft);
+  const [draft, setDraft] = useState<McpToolDraft>();
+  const access = mcpToolAccess(server, tools ?? [], draft);
   const save = useSave({
     save: (_: undefined, send) => send("mcp/servers/organizationTools", access.request),
     stale: [rpcQuery("mcp/servers/list").queryKey],
     onSaved: () => setDraft(undefined),
+    onFailed: () =>
+      queryClient.invalidateQueries({ queryKey: rpcQuery("mcp/servers/list").queryKey }),
   });
   if (draft !== undefined)
     return (
@@ -517,16 +522,16 @@ function ServerTools({ server, tools }: { server: McpServer; tools: AppPermissio
         <SettingsSwitch
           key="all"
           label={t`Allow all current and future tools`}
-          value={draft === null}
+          value={draft.all}
           disabled={save.pending}
-          onChange={(all) => setDraft(all ? null : (server.organizationTools ?? []))}
+          onChange={(all) => setDraft(access.setAll(all))}
         />
-        {draft !== null
-          ? access.names.map((name) => (
+        {!draft.all
+          ? access.choices.map(({ name, label, checked }) => (
               <SettingsSwitch
                 key={`tool-${name}`}
-                label={appToolLabel(name, server.slug)}
-                value={draft.includes(name)}
+                label={label}
+                value={checked}
                 disabled={save.pending}
                 onChange={() => setDraft(access.toggle(name))}
               />
@@ -554,11 +559,23 @@ function ServerTools({ server, tools }: { server: McpServer; tools: AppPermissio
           <SettingsRow
             title={t`Edit organization access`}
             tinted
-            onPress={() => setDraft(server.organizationTools)}
+            onPress={() => setDraft(access.edit)}
           />
         </SettingsGroup>
       ) : null}
-      {access.personal.length ? (
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {errorText(error, t`Could not load permissions`)}
+        </Text>
+      ) : !tools ? (
+        <LoadingIndicator
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={t`Loading tool permissions…`}
+        />
+      ) : !tools.length && server.organizationTools === undefined ? (
+        <SettingsFooter>{t`No configurable tools.`}</SettingsFooter>
+      ) : access.personal.length ? (
         <ToolPermissions tools={access.personal} slug={server.slug} compact />
       ) : null}
     </>

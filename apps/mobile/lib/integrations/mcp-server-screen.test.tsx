@@ -377,6 +377,29 @@ it("saves an explicit organization selection without changing personal approvals
   ]);
 });
 
+it("blocks future tools without probing a shared server with no tools", async () => {
+  server = {
+    ...remote,
+    organization: true,
+    manageable: true,
+    organizationTools: null,
+    health: { ...remote.health, toolCount: 0 },
+  };
+  await render();
+  await tap("Tool permissions");
+  await tap("Edit organization access");
+  await act(async () =>
+    container
+      .querySelector<HTMLInputElement>('input[aria-label="Allow all current and future tools"]')!
+      .click(),
+  );
+  await tap("Save organization access");
+  await act(flush);
+  expect(writes()).toEqual([
+    ["mcp/servers/organizationTools", { id: "srv-1", expectedRevision: 1, tools: [] }],
+  ]);
+});
+
 it("lets the server's startup deadline govern the tools request", async () => {
   await render();
   await tap("Tool permissions");
