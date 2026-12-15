@@ -506,6 +506,8 @@ it("searches a truncated view with a bounded query", async () => {
   expect(JSON.parse(cached!)).toMatchObject({ revision: 2, treeComplete: false });
   expect(await session.tool({ ...click, revision: 2 })).toMatch(/ambiguous/i);
   expect(requests.at(-1)).toMatchObject({ method: "screenObserve", query: "Green" });
+  const unfiltered = await session.tool({ kind: "observe", revision: 2 });
+  expect(JSON.parse(unfiltered!)).toMatchObject({ revision: 3, treeComplete: true });
 });
 
 it("previews a unique spoken control even if speech precedes the tree, without acting", async () => {
