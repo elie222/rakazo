@@ -4075,6 +4075,9 @@ describe("Pi runtime empty replies", () => {
 
     expect(providers()).toEqual([primary.provider, primary.provider, primary.provider]);
     expect(providerState.delay.mock.calls.map(([delay]) => delay)).toEqual([2_000, 8_000]);
+    expect(
+      events.filter((event) => event.type === "progress" && event.modelRetry && event.text),
+    ).toHaveLength(2);
     expect(events.filter((event) => event.type === "text")).toEqual([
       { type: "text", text: "Recovered." },
     ]);

@@ -432,6 +432,10 @@ describe("a reply cut off by a dropped connection", () => {
     expect(providerState.stream).toHaveBeenCalledTimes(2);
     expect(providerState.delay).not.toHaveBeenCalled();
     expect(texts(events).join("")).toBe("Part one. Part two.");
+    expect(events.filter((event) => event.type === "progress")).toMatchObject([
+      { modelRetry: true, text: expect.stringMatching(/.+/) },
+      { modelRetry: true, text: "" },
+    ]);
     expect(events.some((event) => event.type === "turn")).toBe(false);
     expect(events.at(-1)).toEqual({ type: "done", text: "Part one. Part two." });
     // The model gets its cut text back as its own turn, then the continuation note.

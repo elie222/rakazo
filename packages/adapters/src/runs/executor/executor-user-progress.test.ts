@@ -2703,6 +2703,27 @@ describe("a kept partial reply in later history", () => {
 });
 
 describe("public coarse thinking lifecycle", () => {
+  it("keeps thinking active when the recovered request clears its retry line", async () => {
+    const result = await runTurn("", false, "", [], "request", {
+      runtimeEvents: [
+        { type: "thinking", active: true },
+        { type: "progress", activity: true, modelRetry: true, text: "" },
+        { type: "thinking_delta", text: "Working" },
+        { type: "thinking", active: false },
+        { type: "done" },
+      ],
+    });
+    expect(
+      result.savedEvents
+        .filter((event) => event.type === "thread.meta" || event.type === "thread.progress")
+        .map((event) => event.payload),
+    ).toMatchObject([
+      { activity: { thinking: true } },
+      { activity: true, text: "" },
+      { thinkingDelta: "Working" },
+      { activity: { thinking: false } },
+    ]);
+  });
   it("coalesces explicit boundaries and keeps activity out of messages", async () => {
     const result = await runTurn("", false, "", [], "request", {
       runtimeEvents: [

@@ -149,7 +149,7 @@ export async function consumeRunEvents(
       if (
         (event.type === "text" && event.text.length > 0) ||
         event.type === "tool" ||
-        event.type === "progress" ||
+        (event.type === "progress" && !(event.modelRetry && !event.text)) ||
         event.type === "ask" ||
         event.type === "takeover" ||
         event.type === "turn" ||

@@ -356,12 +356,23 @@ function applyLiveUpdate(
   update: LiveMessageUpdate,
   ownsSteps = true,
 ): MessageBlock[] {
+  // A status may sit above a sentence still being written. Resume that sentence on
+  // the next update, keeping its shown flag and any steps waiting for punctuation.
+  const status = blocks.at(-1);
+  const overlay =
+    status?.kind === "progress" && status.activity && blocks.at(-2)?.kind === "progress"
+      ? blocks.pop()
+      : undefined;
   const last = blocks.at(-1);
   const tail = last?.kind === "progress" ? last : undefined;
   if (tail) blocks.pop();
   if (update.type === "progress" && typeof update.payload?.thinkingDelta === "string") {
     const delta = update.payload.thinkingDelta;
-    const keepTail = !delta || tail?.activity === true || !!tail?.pendingToolNames?.length;
+    const keepTail =
+      !delta ||
+      tail?.activity === true ||
+      !!tail?.pendingToolNames?.length ||
+      (tail && !endsSentence(tail.text));
     if (tail && !keepTail) pushText(blocks, tail.text);
     if (delta) {
       const prior = blocks.at(-1);
@@ -372,6 +383,7 @@ function applyLiveUpdate(
       });
     }
     if (tail && keepTail) blocks.push(tail);
+    if (overlay) blocks.push(overlay);
     return blocks;
   }
 
@@ -383,8 +395,12 @@ function applyLiveUpdate(
   }
   // A live status is a standalone line. It never includes or replaces earlier reply text.
   if (update.type === "progress" && update.payload?.activity === true && !reset) {
-    if (tail && !tail.activity) pushText(blocks, tail.text);
-    if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+    if (tail && !tail.activity && !endsSentence(tail.text)) {
+      blocks.push(tail);
+    } else {
+      if (tail && !tail.activity) pushText(blocks, tail.text);
+      if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+    }
     const text = progressMessageText(update.payload);
     if (text) blocks.push({ kind: "progress", text, activity: true });
     return blocks;

@@ -83,7 +83,7 @@ export interface FallbackStreamState {
    */
   cutReplies?: WeakMap<AssistantMessage["content"], CutReplyReason>;
   /** The next call continues a cut reply, so a dropped connection there is not continued again. */
-  continuingCutReply?: boolean;
+  continuingCutReply?: CutReplyReason;
   /**
    * Whether an empty reply now would leave the user with nothing at all. Such a reply is repeated
    * and then tried on the backups. Once the run has shown text or run tools, the runtime handles
@@ -354,8 +354,9 @@ export function fallbackAwareModelStream(
       emptyRetries = 0;
       buffered = [];
     };
-    const continuingCutReply = Boolean(state.continuingCutReply);
-    state.continuingCutReply = false;
+    const continuingCutReply = state.continuingCutReply;
+    state.continuingCutReply = undefined;
+    if (continuingCutReply === "connection" && !signalAborted()) setRetrying(true);
     while (!signalAborted()) {
       const remainingMs = timeoutMs - (Date.now() - startedAt);
       const failure = sizingFailure ?? firstRetryableError;
@@ -697,7 +698,7 @@ export function fallbackAwareModelStream(
               };
               state.selfRecoveries += 1;
               state.cutReplies.set(cut.content, "connection");
-              state.continuingCutReply = true;
+              state.continuingCutReply = "connection";
               for (const pending of buffered) output.push(pending);
               buffered = [];
               output.push({ type: "done", reason: "stop", message: cut });
@@ -770,7 +771,7 @@ export function fallbackAwareModelStream(
               if (message.stopReason === "stop") {
                 state.selfRecoveries += 1;
                 state.cutReplies.set(message.content, "limit");
-                state.continuingCutReply = true;
+                state.continuingCutReply = "limit";
                 state.nextCallRecovery = lengthRecovery(
                   target,
                   sentMaxTokens,
@@ -827,6 +828,7 @@ export function fallbackAwareModelStream(
               // A cancellation while waiting must not carry the discarded call's thinking.
               lastPartial = undefined;
               if (emptyRetries < EMPTY_REPLY_RETRIES) {
+                setRetrying(true);
                 await abortableDelay(MODEL_PROVIDER_RETRY_DELAYS_MS[emptyRetries] ?? 0, signal);
                 if (failIfAborted(target)) return;
                 emptyRetries += 1;
