@@ -2,7 +2,9 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { deadlineSignal, sliceWellFormed } from "@rakazo/core";
+import { createInterface } from "node:readline";
+import type { HostScreenScope } from "@rakazo/adapters/host-screen";
+import { deadlineSignal, isPrivateSurface, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { app, screen } from "electron";
 import type { LinuxDesktop, LinuxWindow } from "./linux.js";
@@ -21,7 +23,6 @@ import { fromLayoutRect, toLayout } from "./linux-placer.js";
 import type { Point, PointDisplay, Rect } from "./point-geometry.js";
 import { clipTo, displayAt, surfaceOrigin } from "./point-geometry.js";
 import type { RawElement, RawHit } from "./point-target.js";
-import { isPrivateSurface } from "./point-target.js";
 
 export type CoveredWindow = {
   pid: number;
@@ -34,8 +35,15 @@ export type CoveredWindow = {
 
 export type PointBackend = {
   available?: boolean;
+  application?: HostScreenScope["application"];
   hit(point: Point, signal: AbortSignal): Promise<RawHit>;
   windowsIn(rect: Rect, signal: AbortSignal): Promise<CoveredWindow[] | null>;
+  highlight?(
+    pid: number,
+    label: string,
+    signal: AbortSignal,
+    window: string,
+  ): Promise<Rect | undefined>;
   haptic?(): void;
   remember?(): Promise<void>;
   restore?(): Promise<void>;
@@ -139,6 +147,11 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
   const toDevice = (point: Point) => (scale ? scale.toDevice(point) : point);
   const place = (rect: Rect) => (scale ? scale.fromDeviceRect(rect) : rect);
   return {
+    async highlight(pid, label, signal, window) {
+      const reply = await helper.request({ op: "highlight", pid, label, window }, signal);
+      const frame = reply.status === "ok" && readRect(reply.frame);
+      return frame ? place(frame) : undefined;
+    },
     async hit(point, signal) {
       const device = toDevice(point);
       const reply = await helper.request(
@@ -154,6 +167,19 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
     ...(scale
       ? {}
       : {
+          async application(pid: number, signal: AbortSignal) {
+            const reply = await helper.request({ op: "application", pid }, signal);
+            if (
+              reply.status !== "ok" ||
+              reply.pid !== pid ||
+              typeof reply.appId !== "string" ||
+              !reply.appId ||
+              typeof reply.app !== "string" ||
+              !reply.app
+            )
+              return;
+            return { appId: reply.appId, name: reply.app };
+          },
           haptic() {
             void bestEffort("point.haptic", helper.request({ op: "haptic" }, deadlineSignal(500)));
           },
@@ -451,6 +477,37 @@ function pointHelperPath(file: string): string {
     : file === "rakazo-point"
       ? path.join(app.getAppPath(), "build", "point", file)
       : path.join(app.getAppPath(), "native", "point", file);
+}
+
+export async function* liveWindowFrames(pid: number, windowId: number, signal: AbortSignal) {
+  const file = pointHelperPath("rakazo-point");
+  if (signal.aborted || !existsSync(file)) return;
+  const helper = quiet(file, ["--live-window", String(pid), String(windowId)]);
+  const lines = createInterface({ input: helper.stdout });
+  helper.once("error", () => lines.close());
+  helper.stderr.resume();
+  const stop = () => helper.kill();
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    for await (const frame of lines) {
+      if (signal.aborted) return;
+      let parsed: { jpeg: unknown; text: unknown; recognized: unknown };
+      try {
+        parsed = JSON.parse(frame);
+      } catch {
+        // A stopped capture can leave a partial line containing private text.
+        return;
+      }
+      const { jpeg, text, recognized } = parsed;
+      if (typeof jpeg !== "string" || typeof text !== "string" || typeof recognized !== "string")
+        return;
+      yield { jpeg, text, recognized };
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    lines.close();
+    stop();
+  }
 }
 
 function quiet(file: string, args: string[]) {

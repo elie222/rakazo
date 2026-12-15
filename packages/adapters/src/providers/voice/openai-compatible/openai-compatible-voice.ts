@@ -343,7 +343,8 @@ function voiceInfo(id: string, name?: string): VoiceInfo {
       .slice(0, MAX_VOICE_LABEL_LENGTH);
     return { id, label: label || id };
   }
-  const [, lang, gender, base] = kokoro as unknown as [string, string, string, string];
+  const [, lang, gender, base] = kokoro;
+  if (!lang || !gender || !base) return { id, label: id };
   return {
     id,
     label: base.charAt(0).toUpperCase() + base.slice(1),
@@ -478,8 +479,13 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     }
   }
 
-  async listVoices(apiKey: string, context: AdapterContext): Promise<VoiceInfo[]> {
+  async listVoices(
+    apiKey: string,
+    context: AdapterContext,
+    options?: Parameters<VoiceProvider["listVoices"]>[2],
+  ): Promise<VoiceInfo[]> {
     const secret = parseOpenAiCompatibleVoiceSecret(apiKey);
+    const fallback = () => (options?.confirmedOnly ? [] : fallbackVoices(secret.ttsModel));
     try {
       const res = await this.fetch(
         `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(secret.ttsModel)}`,
@@ -490,15 +496,15 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
       );
       if (!res.ok) {
         await res.body?.cancel().catch(() => undefined);
-        return fallbackVoices(secret.ttsModel);
+        return fallback();
       }
       const voices = parseCompatibleVoiceList(await readVoiceJson(res));
-      return voices.length ? voices : fallbackVoices(secret.ttsModel);
+      return voices.length ? voices : fallback();
     } catch (error) {
       // A server that cannot list voices still speaks; a blocked address is a real error.
       if (context.signal.aborted || !(error instanceof Error) || !isNetworkError(error))
         throw error;
-      return fallbackVoices(secret.ttsModel);
+      return fallback();
     }
   }
 

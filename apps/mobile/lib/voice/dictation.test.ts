@@ -621,4 +621,13 @@ describe("mobile dictation", () => {
       { source: "dictation" },
     );
   });
+
+  it("removes its abort listener from opts.signal when a turn stops", async () => {
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    await listen({ onFinal: vi.fn(), signal: controller.signal });
+    fake.hear("hello");
+    vi.advanceTimersByTime(ENDPOINT_SILENCE_MS);
+    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+  });
 });

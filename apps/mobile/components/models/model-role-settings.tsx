@@ -7,6 +7,7 @@ import type {
   ModelCredential,
   ModelRole,
   ModelRoleChoice,
+  ModelRoleView,
   RpcInput,
   RpcPath,
   ModelRoleSettings as Settings,
@@ -94,6 +95,7 @@ export function ModelRoleSettings({
   onManage,
   onManageModel,
   onChanged,
+  onSettingsChange,
 }: {
   userId: string;
   /** The Space the calls go to; a Space scope edits its override. */
@@ -118,6 +120,8 @@ export function ModelRoleSettings({
   onManageModel: (credential: ModelCredential, modelId: string) => void;
   /** The main model's first slot is the space default, which other settings read. */
   onChanged?: () => void;
+  /** Lets the parent screen react to the loaded role view (e.g. whether the main model sees images). */
+  onSettingsChange?: (settings: ModelRoleView | null) => void;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -147,6 +151,9 @@ export function ModelRoleSettings({
   }, [error]);
 
   const settings = state.settings;
+  useEffect(() => {
+    onSettingsChange?.(settings);
+  }, [onSettingsChange, settings]);
   const primary = settings?.primary ?? null;
   const backups = settings?.backups ?? [];
   const rows = primary ? [primary, ...backups] : backups;
@@ -643,7 +650,7 @@ export function ModelRoleSettings({
   );
 }
 
-function RowMenuButton({
+export function RowMenuButton({
   title,
   connection,
   actions,
@@ -736,7 +743,7 @@ export function RowMenu({
   );
 }
 
-const rowMenuStyles = StyleSheet.create({
+export const rowMenuStyles = StyleSheet.create({
   fullWidth: { width: "100%" },
   row: { flexDirection: "row", alignItems: "center" },
   content: { flex: 1 },

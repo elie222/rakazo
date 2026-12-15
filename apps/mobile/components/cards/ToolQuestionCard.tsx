@@ -30,6 +30,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
+  picker: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+  },
 });
 
 const KEYBOARDS = {
@@ -76,19 +81,23 @@ function QuestionField({
   if (field.type === "choice")
     return (
       <View style={styles.field}>
-        <MenuPicker
-          label={field.label}
-          plain
-          // The native menu shows its first entry when nothing is chosen, so an optional choice
-          // offers "None" first rather than looking picked.
-          choices={[
-            ...(field.required ? [] : [{ key: "", label: t`None` }]),
-            ...field.options.map((option) => ({ key: option.value, label: option.label })),
-          ]}
-          value={typeof value === "string" ? value : ""}
-          disabled={disabled}
-          onChange={onChange}
-        />
+        {label}
+        <View style={[styles.picker, { borderColor: tokens.border }]}>
+          <MenuPicker
+            label={field.label}
+            showLabel={false}
+            plain
+            // The native menu shows its first entry when nothing is chosen, so an optional choice
+            // offers "None" first rather than looking picked.
+            choices={[
+              ...(field.required ? [] : [{ key: "", label: t`None` }]),
+              ...field.options.map((option) => ({ key: option.value, label: option.label })),
+            ]}
+            value={typeof value === "string" ? value : ""}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        </View>
         {description}
       </View>
     );
@@ -173,6 +182,7 @@ export function ToolQuestionCard({
           <ThreadCardActions>
             <NativeActionButton
               label={t`Accept`}
+              fill={false}
               busy={answer.pending && answer.input?.action === "accept"}
               disabled={answer.pending}
               onPress={() => answer.run({ action: "accept", values })}

@@ -350,6 +350,48 @@ describe("pr-digest", () => {
       expect(result.stdout).not.toContain("\x07");
     });
 
+    it("shows Qodo advice without requiring a reply and keeps serious findings open", () => {
+      const rule = ["📘 Rule violation", "⚙ Maintainability"];
+      const advice = [
+        finding(1, "Move the helper", [...rule, "⭐ New"]),
+        finding(2, "Low impact", [...bug, "🟢 Low"]),
+        finding(3, "Minor regression", [...bug, "Medium"]),
+      ];
+      const quiet = runDigest({ conversation: [sticky(advice)] });
+      expect(quiet.status).toBe(0);
+      expect(quiet.stdout).toContain("advisory (qodo 1) Move the helper");
+      expect(quiet.stdout).toContain("advisory (qodo 3) Minor regression");
+
+      const mixed = runDigest({
+        conversation: [
+          sticky([
+            ...advice,
+            finding(4, "Exposes credentials", [...rule, "Security"]),
+            finding(5, "Drops writes", [...rule, "🔴 High"]),
+            finding(6, "Low severity in title only", ["Unknown"]),
+            finding(7, "Unexpected classification", [...rule, "Blocker"]),
+            finding(8, "Unrecognized impact", ["Medium", "Unknown"]),
+            finding(9, "Conflicting categories", [...rule, ...bug]),
+          ]),
+        ],
+      });
+      expect(mixed.status).toBe(11);
+      expect(mixed.stdout).toContain("6 open · 0 answered");
+      expect(mixed.stdout).toContain("Exposes credentials [");
+      expect(mixed.stdout).toContain("Drops writes [");
+      expect(mixed.stdout).toContain("Low severity in title only [");
+    });
+
+    it("shows advice without claiming a completed review when the commit marker is missing", () => {
+      const review = sticky([
+        finding(1, "Move the helper", ["📘 Rule violation", "⚙ Maintainability"]),
+      ]);
+      review.body = review.body.replace(/<!-- .*? -->/, "");
+      const result = runDigest({ conversation: [review] });
+      expect(result.stdout).toContain("advisory (qodo 1) Move the helper");
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
     it("stops blocking on a finding your reply quotes, even after Qodo edits the comment", () => {
       const current = sticky([
         finding(1, "Don&#x27;t drop the key", bug),
@@ -647,6 +689,22 @@ describe("pr-digest", () => {
       expect(result.stdout).toContain("VERDICT failures");
     });
 
+    it("ignores sibling metadata on the same commit and links the watched failure", () => {
+      const sibling = { context: "PR metadata #12", state: "failure" };
+      const run = "https://github.com/example/project/actions/runs/123";
+      const own = { context: "PR metadata #1", state: "failure", target_url: run };
+      const passed = runDigest({ statuses: [[sibling, { ...own, state: "success" }]] });
+      expect(passed.stdout).toContain("VERDICT green");
+      const failed = runDigest(
+        { statuses: [[], [sibling], [sibling, own]], check: running },
+        "--watch",
+        "1",
+      );
+      expect(failed.stdout).toContain("VERDICT failures");
+      expect(failed.stdout).toContain(`STATUS PR metadata #1 failure ${run}`);
+      expect(failed.stdout).not.toContain(sibling.context);
+    });
+
     const deployAuth = {
       context: "Vercel",
       state: "failure",
@@ -680,6 +738,20 @@ describe("pr-digest", () => {
         "1",
       );
       expect(result.stdout).toContain("VERDICT green");
+    });
+
+    it("waits for metadata to register even when the required size checks finish first", () => {
+      const name = "ci / Tests / Checks";
+      const check = { ...running, name, status: "completed", conclusion: "success" };
+      const sibling = { context: "PR metadata #12", state: "success" };
+      const result = runDigest({ required: [name], check, statuses: [[sibling]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("waits for pending metadata alongside static required checks", () => {
+      const status = { context: "PR metadata #1", state: "pending" };
+      const result = runDigest({ required: ["tests"], statuses: [[status]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
     });
 
     it("waits for the requested Web E2E result even before it registers", () => {

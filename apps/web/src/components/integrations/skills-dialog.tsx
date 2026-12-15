@@ -220,7 +220,7 @@ export function SkillsDialog({
                           <span className="text-body-sm text-muted-foreground">
                             <Trans>Organization</Trans>
                           </span>
-                        ) : count && count > 1 ? (
+                        ) : description && count && count > 1 ? (
                           <Badge
                             variant="secondary"
                             className="rounded-full px-1.5 py-0 text-caption font-normal text-muted-foreground"
