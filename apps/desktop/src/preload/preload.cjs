@@ -226,6 +226,21 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   },
 });
 
+// The bundled offline recovery page loads in the app window over file://; remote pages never see this bridge.
+if (typeof window !== "undefined" && window.location?.protocol === "file:") {
+  contextBridge.exposeInMainWorld("rakazoOffline", {
+    platform: process.platform,
+    state: () => ipcRenderer.invoke("desktop.offline.state"),
+    retry: () => ipcRenderer.invoke("desktop.offline.retry"),
+    changeServer: () => ipcRenderer.invoke("desktop.offline.changeServer"),
+    onState: (listener) => {
+      const handler = (_event, state) => listener(state);
+      ipcRenderer.on("desktop.offline.stateChanged", handler);
+      return () => ipcRenderer.off("desktop.offline.stateChanged", handler);
+    },
+  });
+}
+
 // A mouse's side buttons step through history, as in a browser. Windows and Linux report them to
 // the main process as app commands; macOS only hands them to the page.
 if (process.platform === "darwin") {

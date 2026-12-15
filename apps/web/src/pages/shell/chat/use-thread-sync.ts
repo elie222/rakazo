@@ -10,6 +10,7 @@ import type {
 import {
   activeThreadRuns,
   createRefreshCoalescer,
+  historyConnects,
   isRunTerminalEvent,
   isRunWorking,
   isThreadSnapshotEvent,
@@ -146,6 +147,7 @@ export function useThreadSync({
 
   const threadRefreshEpoch = useRef(0);
   const groupRefreshEpoch = useRef(0);
+  const pendingHistory = useRef<{ threadId: string; epoch: number } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const readerScrollEpoch = useRef(0);
   const pendingSnaps = useRef(new Set<number>());
@@ -175,6 +177,41 @@ export function useThreadSync({
    */
   function cachedThreadKey(target: { botId: string } | { groupId: string }) {
     return queries.threads.get.queryKey({ input: target });
+  }
+
+  function readingHistory(threadId: string) {
+    const pending = pendingHistory.current;
+    return (
+      expandedHistoryThread.current === threadId ||
+      (pending?.threadId === threadId && pending.epoch === historyEpoch.current)
+    );
+  }
+
+  function reconcileLatestPage(snap: ThreadSnapshot) {
+    const pin = pinnedAroundRef.current;
+    // Compare the original search page. A live message appended later cannot bridge a gap.
+    const preserveHistory =
+      readingHistory(snap.threadId) &&
+      (pin?.threadId !== snap.threadId || historyConnects(pin.messages, snap.messages));
+    const reconciled = reconcileRefreshedThread(
+      snapshotRef.current,
+      snap,
+      computerRef.current,
+      preserveHistory,
+    );
+    // An accepted latest page includes the tail even when it overlaps loaded history.
+    // A stale response that only hydrated a run still leaves the search window in place.
+    if (pin?.threadId === snap.threadId && reconciled.snapshot.cursor === snap.cursor) {
+      pinnedAroundRef.current = null;
+    }
+    return reconciled;
+  }
+
+  function cacheLatestThread(threadKey: ReturnType<typeof cachedThreadKey>, value: ThreadSnapshot) {
+    // A search window carries the latest cursor even when it omits the latest messages.
+    if (pinnedAroundRef.current?.threadId === value.threadId) return;
+    queryClient.setQueryData(threadKey, value);
+    noteThreadCached(threadKey);
   }
 
   function snapTranscriptToEndAfterFrame() {
@@ -243,76 +280,50 @@ export function useThreadSync({
     });
   }
 
-  async function refreshGroupThread(
+  function refreshGroupThread(
     id: string,
     signal?: AbortSignal,
-    { joinPrefetch = false }: { joinPrefetch?: boolean } = {},
+    options?: { joinPrefetch?: boolean },
   ) {
-    const readerEpoch = readerScrollEpoch.current;
-    const preRequestElement = messageScroll.current;
-    const stickToEnd = !preRequestElement || transcriptIsNearEnd(preRequestElement);
-    markOnce("rk:renderer:thread-request-start");
-    const request = ++groupRefreshEpoch.current;
-    const threadKey = cachedThreadKey({ groupId: id });
-    const snap = await ((joinPrefetch ? takeInflightThread(threadKey, signal) : undefined) ??
-      rpc.threads.get({ groupId: id }, signal ? { signal } : undefined));
-    markOnce("rk:renderer:thread-response");
-    if (activeGroupId.current !== id || request !== groupRefreshEpoch.current) return snap;
-    const reconciled = reconcileRefreshedThread(
-      snapshotRef.current,
-      snap,
-      computerRef.current,
-      expandedHistoryThread.current === snap.threadId,
-    );
-    // Re-read the scroller: the await gave a chat switch time to remount the
-    // transcript, so the pre-request element may now be detached. The replacement
-    // can start at the top; only stick if no scroll occurred during the load.
-    const scrollElement = messageScroll.current;
-    const transcriptRemounted = scrollElement !== null && scrollElement !== preRequestElement;
-    webLogoAvatarActivity.reconcile(snap);
-    commitSnapshot(reconciled.snapshot);
-    queryClient.setQueryData(threadKey, reconciled.snapshot);
-    noteThreadCached(threadKey);
-    if (!computerOpenRef.current) commitComputer(null);
-    setRoutines([]);
-    setRoutinesBotId(null);
-    // Keep the search-jump viewport; expandedHistoryThread merge still accepts live messages.
-    if (
-      stickToEnd &&
-      readerEpoch === readerScrollEpoch.current &&
-      (transcriptRemounted || !scrollElement || transcriptIsNearEnd(scrollElement)) &&
-      expandedHistoryThread.current !== snap.threadId
-    ) {
-      snapTranscriptToEndAfterFrame();
-    }
-    return snap;
+    return refreshChat({ groupId: id }, signal, options);
   }
 
   /** `readScreen: false` leaves the screen to a caller that already reads it. */
-  async function refreshThread(
+  function refreshThread(
     id: string,
+    signal?: AbortSignal,
+    options?: { readScreen?: boolean; joinPrefetch?: boolean },
+  ) {
+    return refreshChat({ botId: id }, signal, options);
+  }
+
+  async function refreshChat(
+    target: { botId: string } | { groupId: string },
     signal?: AbortSignal,
     {
       readScreen = true,
       joinPrefetch = false,
     }: { readScreen?: boolean; joinPrefetch?: boolean } = {},
   ) {
+    const group = "groupId" in target;
+    const id = group ? target.groupId : target.botId;
+    const generation = group ? groupRefreshEpoch : threadRefreshEpoch;
     const readerEpoch = readerScrollEpoch.current;
     const preRequestElement = messageScroll.current;
     const stickToEnd = !preRequestElement || transcriptIsNearEnd(preRequestElement);
     markOnce("rk:renderer:thread-request-start");
     const epoch = historyEpoch.current;
-    const request = ++threadRefreshEpoch.current;
+    const request = ++generation.current;
     // Apply threads.get as soon as it returns so stop/takeover status is not held behind
     // routines/skills/screen fetches (progress can advance the cursor meanwhile).
-    const threadKey = cachedThreadKey({ botId: id });
+    const threadKey = cachedThreadKey(target);
     const snap = await ((joinPrefetch ? takeInflightThread(threadKey, signal) : undefined) ??
-      rpc.threads.get({ botId: id }, signal ? { signal } : undefined));
+      rpc.threads.get(target, signal ? { signal } : undefined));
     markOnce("rk:renderer:thread-response");
     if (
-      activeBotId.current !== id ||
-      epoch !== historyEpoch.current ||
-      request !== threadRefreshEpoch.current
+      (group ? activeGroupId : activeBotId).current !== id ||
+      (!group && epoch !== historyEpoch.current) ||
+      request !== generation.current
     ) {
       return snap;
     }
@@ -321,27 +332,27 @@ export function useThreadSync({
     // can start at the top; only stick if no scroll occurred during the load.
     const scrollElement = messageScroll.current;
     const transcriptRemounted = scrollElement !== null && scrollElement !== preRequestElement;
-    const reconciled = reconcileRefreshedThread(
-      snapshotRef.current,
-      snap,
-      computerRef.current,
-      expandedHistoryThread.current === snap.threadId,
-    );
+    const reconciled = reconcileLatestPage(snap);
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
-    queryClient.setQueryData(threadKey, reconciled.snapshot);
-    noteThreadCached(threadKey);
-    commitComputer(reconciled.computer);
-    cacheComputerFor(id, { computer: reconciled.computer });
+    cacheLatestThread(threadKey, reconciled.snapshot);
+    if (group) {
+      if (!computerOpenRef.current) commitComputer(null);
+      setRoutines([]);
+      setRoutinesBotId(null);
+    } else {
+      commitComputer(reconciled.computer);
+      cacheComputerFor(id, { computer: reconciled.computer });
+    }
     if (
       stickToEnd &&
       readerEpoch === readerScrollEpoch.current &&
       (transcriptRemounted || !scrollElement || transcriptIsNearEnd(scrollElement)) &&
-      expandedHistoryThread.current !== snap.threadId
+      !readingHistory(snap.threadId)
     ) {
       snapTranscriptToEndAfterFrame();
     }
-    loadBotSideData(id, epoch, request, { readScreen });
+    if (!group) loadBotSideData(id, epoch, request, { readScreen });
     return snap;
   }
 
@@ -370,7 +381,7 @@ export function useThreadSync({
       loadingOlder
     )
       return;
-    pinnedAroundRef.current = null;
+    // Prepending older messages to a search window still leaves its newer messages missing.
     const scrollElement = messageScroll.current;
     // Hold the first visible row steady: a plain height delta would also count
     // content appended at the bottom while the older page was loading.
@@ -383,13 +394,24 @@ export function useThreadSync({
       epoch === historyEpoch.current &&
       activeBotId.current === targetBotId &&
       activeGroupId.current === targetGroupId;
+    // Keep the page boundary stable across an overlapping refresh from the first request.
+    const request = { threadId: snapshot.threadId, epoch };
+    pendingHistory.current = request;
     setLoadingOlder(true);
     try {
       const page = await rpc.threads.messages({
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         before,
       });
-      if (!stillCurrent()) return;
+      // A refresh can replace a search window while this page is in flight.
+      if (
+        pendingHistory.current !== request ||
+        !stillCurrent() ||
+        snapshotRef.current?.threadId !== request.threadId ||
+        snapshotRef.current.olderCursor !== before ||
+        page.threadId !== snapshot.threadId
+      )
+        return;
       expandedHistoryThread.current = page.threadId;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
       window.requestAnimationFrame(() => {
@@ -402,7 +424,10 @@ export function useThreadSync({
             : element.scrollHeight - previousHeight;
       });
     } finally {
-      setLoadingOlder(false);
+      if (pendingHistory.current === request) {
+        pendingHistory.current = null;
+        setLoadingOlder(false);
+      }
     }
   }
 
@@ -413,6 +438,7 @@ export function useThreadSync({
       pinnedAroundRef.current = null;
     }
     showCachedComputer(active.id);
+    const initialComputer = computerRef.current;
     expandedHistoryThread.current = null;
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ botId: active.id });
@@ -450,7 +476,13 @@ export function useThreadSync({
             "check bot thread head",
             rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
           );
+          // Another tab can dismiss a warning without advancing the chat cursor.
+          const local = computerRef.current;
+          const verifyWarning =
+            local?.botId === active.id &&
+            local.diskFullPercent !== paintedCached.computer?.diskFullPercent;
           if (
+            !verifyWarning &&
             head &&
             head.threadId === paintedCached.threadId &&
             head.cursor === paintedCached.cursor
@@ -555,8 +587,12 @@ export function useThreadSync({
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
       if (left?.botId === active.id && !left.groupId) {
-        queryClient.setQueryData(threadKey, left);
-        noteThreadCached(threadKey);
+        // Live computer events update the panel independently of the transcript.
+        const computer = computerRef.current;
+        if (computer?.botId === active.id && computer !== initialComputer) {
+          cacheComputerFor(active.id, { computer });
+          cacheLatestThread(threadKey, { ...left, computer });
+        } else cacheLatestThread(threadKey, left);
       }
     };
   }, [active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId]);
@@ -667,8 +703,7 @@ export function useThreadSync({
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
       if (left?.groupId === groupId) {
-        queryClient.setQueryData(threadKey, left);
-        noteThreadCached(threadKey);
+        cacheLatestThread(threadKey, left);
       }
     };
   }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);

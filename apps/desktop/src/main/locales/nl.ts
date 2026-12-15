@@ -152,8 +152,6 @@ export const NL_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Dat adres is niet bereikbaar.",
   "A connection attempt is already running.": "Er loopt al een verbindingspoging.",
   "Could not open that server. {detail}": "Die server kon niet worden geopend. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Kon niet opnieuw verbinden met de bewaarde server. {detail}",
   "The server page did not become ready.": "De serverpagina werd niet gereed.",
   "Page failed to load.": "De pagina kon niet worden geladen.",
   "Renderer stopped ({reason}).": "De renderer is gestopt ({reason}).",
@@ -290,4 +288,8 @@ export const NL_MESSAGES: Record<string, string> = {
     "Sta Rakazo toe in Systeeminstellingen > Privacy en beveiliging > Toegankelijkheid om te kiezen.",
   "Turn on accessibility support to pick.":
     "Zet ondersteuning voor toegankelijkheid aan om te kiezen.",
+  "Can’t reach Rakazo Cloud": "Kan Rakazo Cloud niet bereiken",
+  "Can’t reach {host}": "Kan {host} niet bereiken",
+  "Reconnecting…": "Opnieuw verbinden…",
+  "Switch server": "Server wisselen",
 };

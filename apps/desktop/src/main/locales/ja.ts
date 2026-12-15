@@ -153,8 +153,6 @@ export const JA_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "そのアドレスに接続できませんでした。",
   "A connection attempt is already running.": "接続の試行がすでに進行中です。",
   "Could not open that server. {detail}": "そのサーバを開けませんでした。{detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "保存したサーバに再接続できませんでした。{detail}",
   "The server page did not become ready.": "サーバのページが準備完了になりませんでした。",
   "Page failed to load.": "ページを読み込めませんでした。",
   "Renderer stopped ({reason}).": "レンダラが停止しました（{reason}）。",
@@ -289,4 +287,8 @@ export const JA_MESSAGES: Record<string, string> = {
     "選択するには、システム設定 > プライバシーとセキュリティ > アクセシビリティ で Rakazo を許可してください。",
   "Turn on accessibility support to pick.":
     "選択するには、アクセシビリティのサポートをオンにしてください。",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloudに接続できません",
+  "Can’t reach {host}": "{host}に接続できません",
+  "Reconnecting…": "再接続しています…",
+  "Switch server": "サーバーを切り替え",
 };

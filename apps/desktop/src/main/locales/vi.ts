@@ -146,8 +146,6 @@ export const VI_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Không kết nối được địa chỉ đó.",
   "A connection attempt is already running.": "Đang có một lượt kết nối chạy.",
   "Could not open that server. {detail}": "Không mở được máy chủ đó. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Không kết nối lại được máy chủ đã lưu. {detail}",
   "The server page did not become ready.": "Trang của máy chủ chưa sẵn sàng.",
   "Page failed to load.": "Không tải được trang.",
   "Renderer stopped ({reason}).": "Trình hiển thị đã dừng ({reason}).",
@@ -279,4 +277,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "Để chọn, hãy cho phép Rakazo trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Trợ năng.",
   "Turn on accessibility support to pick.": "Bật hỗ trợ trợ năng để chọn.",
+  "Can’t reach Rakazo Cloud": "Không thể kết nối tới Rakazo Cloud",
+  "Can’t reach {host}": "Không thể kết nối tới {host}",
+  "Reconnecting…": "Đang kết nối lại…",
+  "Switch server": "Đổi máy chủ",
 };

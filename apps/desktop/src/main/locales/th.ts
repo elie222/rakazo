@@ -141,8 +141,6 @@ export const TH_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "เข้าถึงที่อยู่นั้นไม่สำเร็จ",
   "A connection attempt is already running.": "มีการพยายามเชื่อมต่ออยู่แล้ว",
   "Could not open that server. {detail}": "เปิดเซิร์ฟเวอร์นั้นไม่สำเร็จ {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "เชื่อมต่อกลับไปยังเซิร์ฟเวอร์ที่บันทึกไว้ไม่สำเร็จ {detail}",
   "The server page did not become ready.": "หน้าเซิร์ฟเวอร์ยังไม่พร้อม",
   "Page failed to load.": "โหลดหน้าไม่สำเร็จ",
   "Renderer stopped ({reason}).": "ตัวแสดงผลหยุดทำงาน ({reason})",
@@ -269,4 +267,8 @@ export const TH_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "หากต้องการเลือก ให้อนุญาต Rakazo ใน การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > การช่วยการเข้าถึง",
   "Turn on accessibility support to pick.": "เปิดการรองรับการช่วยการเข้าถึงเพื่อเลือก",
+  "Can’t reach Rakazo Cloud": "ไม่สามารถเชื่อมต่อกับ Rakazo Cloud ได้",
+  "Can’t reach {host}": "ไม่สามารถเชื่อมต่อกับ {host} ได้",
+  "Reconnecting…": "กำลังเชื่อมต่อใหม่…",
+  "Switch server": "เปลี่ยนเซิร์ฟเวอร์",
 };

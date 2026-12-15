@@ -148,8 +148,6 @@ export const TR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Bu adrese ulaşılamadı.",
   "A connection attempt is already running.": "Zaten devam eden bir bağlantı denemesi var.",
   "Could not open that server. {detail}": "Bu sunucu açılamadı. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Kayıtlı sunucuya yeniden bağlanılamadı. {detail}",
   "The server page did not become ready.": "Sunucu sayfası hazır hâle gelmedi.",
   "Page failed to load.": "Sayfa yüklenemedi.",
   "Renderer stopped ({reason}).": "Oluşturucu durdu ({reason}).",
@@ -282,4 +280,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "Seçmek için Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik'te Rakazo'ya izin verin.",
   "Turn on accessibility support to pick.": "Seçmek için erişilebilirlik desteğini açın.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud adresine ulaşılamıyor",
+  "Can’t reach {host}": "{host} adresine ulaşılamıyor",
+  "Reconnecting…": "Yeniden bağlanılıyor…",
+  "Switch server": "Sunucuyu değiştir",
 };

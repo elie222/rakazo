@@ -162,8 +162,6 @@ export const PL_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Nie udało się połączyć z tym adresem.",
   "A connection attempt is already running.": "Próba połączenia już trwa.",
   "Could not open that server. {detail}": "Nie udało się otworzyć tego serwera. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Nie udało się ponownie połączyć z zapisanym serwerem. {detail}",
   "The server page did not become ready.": "Strona serwera nie jest gotowa.",
   "Page failed to load.": "Nie udało się wczytać strony.",
   "Renderer stopped ({reason}).": "Proces renderowania zatrzymał się ({reason}).",
@@ -300,4 +298,8 @@ export const PL_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "Aby wybierać, zezwól Rakazo w Ustawienia systemowe > Prywatność i ochrona > Dostępność.",
   "Turn on accessibility support to pick.": "Włącz obsługę dostępności, aby wybierać.",
+  "Can’t reach Rakazo Cloud": "Nie można połączyć z Rakazo Cloud",
+  "Can’t reach {host}": "Nie można połączyć z {host}",
+  "Reconnecting…": "Ponowne łączenie…",
+  "Switch server": "Zmień serwer",
 };

@@ -150,8 +150,6 @@ export const UK_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Не вдалося зв'язатися з цією адресою.",
   "A connection attempt is already running.": "Уже триває спроба з'єднання.",
   "Could not open that server. {detail}": "Не вдалося відкрити цей сервер. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Не вдалося повторно з'єднатися зі збереженим сервером. {detail}",
   "The server page did not become ready.": "Сторінка сервера не стала готовою.",
   "Page failed to load.": "Не вдалося завантажити сторінку.",
   "Renderer stopped ({reason}).": "Рендерер зупинився ({reason}).",
@@ -283,4 +281,8 @@ export const UK_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "Щоб вибирати, дозвольте Rakazo в Системні параметри > Приватність і безпека > Доступність.",
   "Turn on accessibility support to pick.": "Увімкніть підтримку доступності, щоб вибирати.",
+  "Can’t reach Rakazo Cloud": "Не вдається підключитися до Rakazo Cloud",
+  "Can’t reach {host}": "Не вдається підключитися до {host}",
+  "Reconnecting…": "Повторне підключення…",
+  "Switch server": "Змінити сервер",
 };

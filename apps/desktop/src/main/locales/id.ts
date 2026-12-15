@@ -159,8 +159,6 @@ export const ID_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Tidak dapat menjangkau alamat tersebut.",
   "A connection attempt is already running.": "Upaya koneksi sudah berjalan.",
   "Could not open that server. {detail}": "Tidak dapat membuka server tersebut. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Tidak dapat menyambung ulang ke server tersimpan. {detail}",
   "The server page did not become ready.": "Halaman server tidak kunjung siap.",
   "Page failed to load.": "Halaman gagal dimuat.",
   "Renderer stopped ({reason}).": "Renderer berhenti ({reason}).",
@@ -297,4 +295,8 @@ export const ID_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "Untuk memilih, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Aksesibilitas.",
   "Turn on accessibility support to pick.": "Aktifkan dukungan aksesibilitas untuk memilih.",
+  "Can’t reach Rakazo Cloud": "Tidak dapat menjangkau Rakazo Cloud",
+  "Can’t reach {host}": "Tidak dapat menjangkau {host}",
+  "Reconnecting…": "Menyambungkan kembali…",
+  "Switch server": "Ganti server",
 };
