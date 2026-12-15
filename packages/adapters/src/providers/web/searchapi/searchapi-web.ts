@@ -10,6 +10,7 @@ const responseSchema = z.union([
         snippet: z.string().nullish(),
       }),
     ),
+    error: z.never().optional(),
   }),
   // A query with no hits answers HTTP 200 with this `error` and no `organic_results`.
   z.object({ error: z.literal("Google didn't return any results.") }),

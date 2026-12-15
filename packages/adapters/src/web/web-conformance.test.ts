@@ -191,6 +191,7 @@ describe("web provider conformance", () => {
     { answer: "another error", body: { ...succeeded, error: "Search failed." } },
     { answer: "an empty object", body: {} },
     { answer: "a result without a link", body: { ...succeeded, organic_results: [{}] } },
+    { answer: "results next to an error", body: { organic_results: [], error: "Search failed." } },
   ])("fails when SearchApi answers 200 with $answer", async ({ body }) => {
     await expect(searchapiHits(body)).rejects.toThrow("Invalid SearchApi search response");
   });
