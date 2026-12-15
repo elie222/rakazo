@@ -40,17 +40,18 @@ export function cookieChangeFrom(setCookie: string): CookieChange | null {
   const [pair = "", ...parts] = setCookie.split(";");
   const equals = pair.indexOf("=");
   if (equals <= 0) return null;
+  const name = pair.slice(0, equals).trim();
+  if (!name) return null;
   const attributes = new Map<string, string>();
   for (const part of parts) {
     const [key = "", ...value] = part.trim().split("=");
     attributes.set(key.toLowerCase(), value.join("="));
   }
-  const name = pair.slice(0, equals).trim();
-  const maxAge = Number(attributes.get("max-age"));
+  const rawMaxAge = attributes.get("max-age")?.trim();
+  const hasMaxAge = rawMaxAge !== undefined && /^-?\d+$/.test(rawMaxAge);
+  const maxAge = hasMaxAge ? Number(rawMaxAge) : Number.NaN;
   const expires = attributes.has("expires") ? Date.parse(attributes.get("expires")!) : Number.NaN;
-  const ends =
-    (attributes.has("max-age") && (!Number.isFinite(maxAge) || maxAge <= 0)) ||
-    (!attributes.has("max-age") && expires <= Date.now());
+  const ends = (hasMaxAge && maxAge <= 0) || (!hasMaxAge && expires <= Date.now());
   if (ends) return { remove: { name } };
   return {
     set: {
@@ -63,10 +64,8 @@ export function cookieChangeFrom(setCookie: string): CookieChange | null {
       sameSite:
         SAME_SITE[attributes.get("samesite")?.toLowerCase() as keyof typeof SAME_SITE] ??
         "unspecified",
-      expirationDate: attributes.has("max-age")
-        ? Number.isFinite(maxAge)
-          ? Date.now() / 1000 + maxAge
-          : undefined
+      expirationDate: hasMaxAge
+        ? Date.now() / 1000 + maxAge
         : Number.isFinite(expires)
           ? expires / 1000
           : undefined,

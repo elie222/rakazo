@@ -128,6 +128,24 @@ describe("cookieChangeFrom", () => {
   it("ignores a line that names no cookie", () => {
     expect(cookieChangeFrom("")).toBeNull();
     expect(cookieChangeFrom("=v; Path=/")).toBeNull();
+    expect(cookieChangeFrom("   =v; Path=/")).toBeNull();
+  });
+
+  it("ignores non-numeric Max-Age instead of treating the cookie as removed", () => {
+    expect(cookieChangeFrom("better-auth.session_token=v; Max-Age=abc; Path=/")).toMatchObject({
+      set: { name: "better-auth.session_token", value: "v", expirationDate: undefined },
+    });
+    expect(
+      cookieChangeFrom(
+        "better-auth.session_token=v; Max-Age=invalid; Expires=Fri, 01 Jan 2100 00:00:00 GMT",
+      ),
+    ).toMatchObject({
+      set: {
+        name: "better-auth.session_token",
+        value: "v",
+        expirationDate: Date.parse("Fri, 01 Jan 2100 00:00:00 GMT") / 1000,
+      },
+    });
   });
 });
 
