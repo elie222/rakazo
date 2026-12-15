@@ -2,7 +2,6 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   AgentImportMemoryDestination,
   AgentImportPlan,
-  AgentImportSkipReason,
   AgentImportStatus,
   AgentImportWarning,
 } from "@rakazo/contracts";
@@ -110,9 +109,9 @@ export function AgentImportPlanReview({
     </li>
   );
 
-  const defaultNote = i18n._(importSkipMessage("default", plan.source));
+  const defaultNote = i18n._(importSkipMessage({ reason: "default" }, plan.source));
   // Never the matched text: the expanded item shows the user's own text, unchanged.
-  const keyNote = i18n._(importSkipMessage("contains_key", plan.source));
+  const keyNote = i18n._(importSkipMessage({ reason: "contains_key" }, plan.source));
   // A label that itself looks like a key is replaced by its kind and position.
   const safeLabel = (label: string, containsKey: boolean | undefined, fallback: string) =>
     containsKey && looksLikeCredential(label) ? fallback : label;
@@ -129,9 +128,9 @@ export function AgentImportPlanReview({
     const position = index + 1;
     return t`Skill ${position}`;
   };
-  const skipReason = (reason: AgentImportSkipReason) =>
-    reason === "not_copied" ? "" : i18n._(importSkipMessage(reason, plan.source));
-  const skippedLabel = ({ path, reason }: { path: string; reason: AgentImportSkipReason }) =>
+  const skipReason = (entry: AgentImportPlan["skipped"][number]) =>
+    entry.reason === "not_copied" ? "" : i18n._(importSkipMessage(entry, plan.source));
+  const skippedLabel = ({ path, reason }: AgentImportPlan["skipped"][number]) =>
     reason !== "not_copied" ? path : path === "files" ? t`Workspace files` : t`Chat history`;
   const warningText = (warning: AgentImportWarning) =>
     warning === "runs_code"
@@ -483,9 +482,7 @@ export function AgentImportPlanReview({
                 {plan.skipped.map((entry, index) => (
                   <li key={`${index}:${entry.path}`} className="py-1">
                     <span>{skippedLabel(entry)}</span>
-                    <span className="ml-2 text-muted-foreground/70">
-                      {skipReason(entry.reason)}
-                    </span>
+                    <span className="ml-2 text-muted-foreground/70">{skipReason(entry)}</span>
                   </li>
                 ))}
               </ul>

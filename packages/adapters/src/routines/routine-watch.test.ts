@@ -240,7 +240,12 @@ describe("tickRoutineWatch", () => {
     const deps = {
       prisma: {
         routine: { updateMany },
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findFirst: vi.fn(async () => null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn(async () => []) },
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -905,7 +910,12 @@ describe("tool results", () => {
     async (_case, data, reported) => {
       const deps = {
         prisma: {
-          space: { findFirst: vi.fn(async () => null) },
+          space: {
+            findFirst: vi.fn(async () => null),
+            findUniqueOrThrow: async () => ({
+              organization: { allowPersonalMcp: true, allowCustomApis: true },
+            }),
+          },
           connection: { findMany: vi.fn(async () => []) },
           spacePolicy: { findUnique: async () => null },
           spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -2077,7 +2087,12 @@ describe("watch tool guard", () => {
     });
     const deps = {
       prisma: {
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findFirst: vi.fn(async () => null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn(async () => []) },
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },
@@ -2279,7 +2294,13 @@ it("loads authorized connection context for discovery, creation validation and c
   });
   const deps = {
     prisma: {
-      space: { findFirst: vi.fn(async () => null) },
+      space: {
+        findFirst: vi.fn(async () => null),
+        findUniqueOrThrow: async () => ({
+          organization: { allowPersonalMcp: true, allowCustomApis: true },
+        }),
+      },
+      capabilityInstall: { findMany: async () => [] },
       spacePolicy: { findUnique: async () => policy },
       connection: {
         findMany: vi.fn(async () => [

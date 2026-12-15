@@ -1,4 +1,4 @@
-import type { AgentImportNeed, AgentImportSkipReason, AgentImportSource } from "@rakazo/contracts";
+import type { AgentImportNeed, AgentImportPlan, AgentImportSource } from "@rakazo/contracts";
 
 type ImportNeedMessage = { id: string; message: string; values?: Record<string, string> };
 
@@ -68,10 +68,10 @@ export function englishImportNeed({ message, values }: ImportNeedMessage): strin
 }
 
 export function importSkipMessage(
-  reason: AgentImportSkipReason,
+  entry: Pick<AgentImportPlan["skipped"][number], "reason" | "blockedByOrganization">,
   source: AgentImportSource,
 ): ImportNeedMessage {
-  switch (reason) {
+  switch (entry.reason) {
     case "runtime":
       return /* i18n */ { id: "90AAFu", message: "Not used by Rakazo" };
     case "invalid_skill":
@@ -79,9 +79,9 @@ export function importSkipMessage(
     case "builtin":
       return /* i18n */ { id: "-7fBMP", message: "Built-in" };
     case "unsupported":
-      return /* i18n */ { id: "kR-emp", message: "Not supported in Rakazo" };
-    case "organization_policy":
-      return /* i18n */ { id: "JNsT-o", message: "Blocked by your organization" };
+      return entry.blockedByOrganization
+        ? /* i18n */ { id: "JNsT-o", message: "Blocked by your organization" }
+        : /* i18n */ { id: "kR-emp", message: "Not supported in Rakazo" };
     case "connected":
       return /* i18n */ { id: "R6lLw5", message: "Already connected" };
     case "invalid_file":

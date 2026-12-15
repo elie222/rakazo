@@ -1704,6 +1704,8 @@ model Task {
   thread    Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
   userId    String
   prompt    String
+  /// The scheduler saved the instructions as written, without expanding skill references.
+  routinePromptRaw Boolean @default(false)
   status    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

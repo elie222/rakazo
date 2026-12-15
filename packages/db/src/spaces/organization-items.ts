@@ -119,7 +119,7 @@ export async function managedOrganizationId(
   scope: Scope,
 ): Promise<string | null> {
   const space = await db.space.findUnique({
-    where: { id: scope.spaceId },
+    where: { id: scope.spaceId, deletingAt: null },
     select: { organizationId: true },
   });
   if (!space) return null;

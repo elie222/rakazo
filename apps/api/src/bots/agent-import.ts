@@ -269,7 +269,7 @@ async function buildPlan(
   const mcpServers: AgentImportPlan["mcpServers"] = [];
   for (const server of settings.mcpServers) {
     if (!allowServers) {
-      skipped.push({ path: server.title, reason: "organization_policy" });
+      skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
       continue;
     }
     const slug = freeSlug(server.config.slug, slugs);

@@ -698,9 +698,14 @@ function reviewOf(prepared: Prepared, readId: string, spaceId: string): Review {
     name: plan.suggestedName,
     sections,
     secrets: prepared.secretsAvailable,
-    skipped: plan.skipped.map(({ path, reason }) => ({
-      label: reason !== "not_copied" ? path : path === "files" ? "Workspace files" : "Chat history",
-      reason: importSkipMessage(reason, plan.source).message,
+    skipped: plan.skipped.map((entry) => ({
+      label:
+        entry.reason !== "not_copied"
+          ? entry.path
+          : entry.path === "files"
+            ? "Workspace files"
+            : "Chat history",
+      reason: importSkipMessage(entry, plan.source).message,
     })),
   };
 }

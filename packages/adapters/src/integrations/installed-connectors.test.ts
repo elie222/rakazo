@@ -400,6 +400,15 @@ describe("OpenAPI connector import", () => {
     expect(resolvedA?.tool.name).toBe("installed__install-A__delete_item");
     expect(resolvedB?.tool.name).toBe("installed__install-B__delete_item");
     expect(resolvedA?.tool.name).not.toBe(resolvedB?.tool.name);
+    // When B disappears (for example, by policy), A no longer needs the prefix.
+    prisma.capabilityInstall.findMany.mockResolvedValue([installs[0]]);
+    const saved = (tool: string) =>
+      provider.resolveCall({ tool, args: { target: "a" }, executionId: "saved-watch" }, context);
+    await expect(saved("installed__install-A__delete_item")).resolves.toMatchObject({
+      call: { route: { resourceId: "install-A", toolName: "delete_item" } },
+      tool: { name: "delete_item", previousName: "installed__install-A__delete_item" },
+    });
+    await expect(saved("installed__install-B__delete_item")).resolves.toBeUndefined();
   });
 
   it("exposes 20 installed tools directly and switches at 21", async () => {

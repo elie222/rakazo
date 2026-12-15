@@ -142,6 +142,33 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
     }),
   );
 
+  it("opens inventory through a live Space when the default is paused and refuses a deleting Space", async () => {
+    await runAsSystem("change inventory Space availability", async () => {
+      const membership = await prisma.spaceMember.create({
+        data: {
+          id: randomUUID(),
+          spaceId: second,
+          organizationId: team,
+          userId: user("admin"),
+          createdAt: new Date(),
+        },
+      });
+      try {
+        await prisma.space.update({ where: { id: main }, data: { pausedAt: new Date() } });
+        const { organizations } = router("admin", second);
+        const list = await organizations.list();
+        expect(list.organizations.find((org) => org.id === team)?.defaultSpaceId).toBe(second);
+        await expect(organizations.integrations()).resolves.toEqual([]);
+        await prisma.space.update({ where: { id: second }, data: { deletingAt: new Date() } });
+        await expect(organizations.integrations()).rejects.toMatchObject({ code: "FORBIDDEN" });
+      } finally {
+        await prisma.space.update({ where: { id: main }, data: { pausedAt: null } });
+        await prisma.space.update({ where: { id: second }, data: { deletingAt: null } });
+        await prisma.spaceMember.delete({ where: { id: membership.id } });
+      }
+    });
+  });
+
   it("counts unique members per inventory row for managers without disclosing private or foreign accounts", async () => {
     const app = {
       connectorId: "fixture",

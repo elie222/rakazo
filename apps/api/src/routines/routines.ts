@@ -437,6 +437,7 @@ export async function createRoutineTestRun(
       threadId,
       userId: actor.userId,
       prompt,
+      routinePromptRaw: prompt === routine.prompt,
       status: "queued",
     },
   });

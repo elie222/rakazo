@@ -6,7 +6,12 @@ import {
   spaceToolAllowed,
   spaceToolKey,
 } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  expandSkillReferencesInPrompt,
+  isMessagingChannelRun,
+  messagingChannelId,
+} from "@rakazo/core";
 import {
   connectionListIn,
   effectiveMemoryScope,
@@ -15,6 +20,7 @@ import {
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
+  organizationPolicyForSpace,
   privateMemberOfRun,
   readMessageBlocks,
   readSpacePolicy,
@@ -51,6 +57,7 @@ import {
   personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
+import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import {
   restoreComputerModels,
@@ -63,6 +70,7 @@ import {
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
+import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
 import {
@@ -321,6 +329,28 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  const routineInstructions =
+    run.trigger === "routine" ? routineTaskInstructions(task.prompt) : undefined;
+  // compat-shim(after v0.30.0): older schedulers queued the entire skill body.
+  // Validate it against skills available to the caller, who may not own the routine.
+  if (
+    routineInstructions !== undefined &&
+    mayContainSkillBody(routineInstructions, task.routinePromptRaw) &&
+    !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
+  ) {
+    const saved =
+      run.routineId &&
+      (await deps.prisma.routine.findUnique({
+        where: { id: run.routineId, spaceId: run.spaceId, botId: run.botId },
+        select: { prompt: true },
+      }));
+    if (
+      !saved ||
+      (routineInstructions !== saved.prompt &&
+        routineInstructions !== expandSkillReferencesInPrompt(saved.prompt, agentSkills))
+    )
+      throw new RunOriginUnauthorizedError();
+  }
   // Team chat reaches people besides the owner, so their runs get a group channel's limits.
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
@@ -423,6 +453,7 @@ export async function loadRunRecords(
     computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
     historyReach,
     ownerComputerRoutine,
+    routineInstructions,
     routineItems,
     origin,
     conversationRun,
