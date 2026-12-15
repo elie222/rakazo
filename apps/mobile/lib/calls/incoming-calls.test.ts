@@ -113,6 +113,7 @@ import { endCall, hangUp, setMuted } from "./call-session";
 import {
   endedStreamCallCount,
   getIncomingCall,
+  respondInApp,
   respondToMobileCall,
   startIncomingCalls,
   stopIncomingCalls,
@@ -256,6 +257,19 @@ describe("mobile incoming calls", () => {
     status.resolve({ ready: true, transcribe: true });
     await result;
     expect(fake.rpc.mock.calls.some(([path]) => path === "threads/answerCall")).toBe(false);
+  });
+
+  it("answers in the app after an answer on the lock screen failed", async () => {
+    const call = await ring();
+    fake.native.incomingState.mockResolvedValue({
+      token: "",
+      actions: [{ action: "end", callId: "call-1", botId: bot.id, expiresAt: block().expiresAt }],
+    });
+    fake.onAppState?.("active");
+    await tick();
+    await expect(respondToMobileCall(call, "answer")).rejects.toThrow("no longer ringing");
+    await respondInApp(call, "answer");
+    expect(fake.startCall).toHaveBeenCalledTimes(1);
   });
 
   it("ends the current call when a native answer arrives during it", async () => {

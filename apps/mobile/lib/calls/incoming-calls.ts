@@ -308,6 +308,12 @@ async function appOnScreen(expiresAt: string): Promise<void> {
   });
 }
 
+/** An answer or decline tapped in the app: a fresh try, even after one from the lock screen failed. */
+export function respondInApp(call: IncomingBotCall, action: "answer" | "decline") {
+  if (!responding) nativeEnded.delete(call.incomingCall.callId);
+  return respondToMobileCall(call, action);
+}
+
 export async function respondToMobileCall(call: IncomingBotCall, action: "answer" | "decline") {
   if (responding) return;
   responding = true;

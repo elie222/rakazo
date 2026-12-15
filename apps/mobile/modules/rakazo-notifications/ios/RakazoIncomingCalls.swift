@@ -55,22 +55,14 @@ final class IncomingCalls: NSObject, PKPushRegistryDelegate, CXProviderDelegate,
     ) { _ in Self.keepSettingsReadableWhileLocked() }
   }
 
-  /// Answering on a locked phone reads the session and the call settings, which expo-secure-store
-  /// saved as readable only while unlocked. Only those become readable after the first unlock.
+  /// Answering on a locked phone starts the app there, which reads its session and settings.
+  /// expo-secure-store saves them as readable only while unlocked, and one it cannot read makes
+  /// the app look signed out, so all of them become readable after the first unlock.
   private static func keepSettingsReadableWhileLocked() {
-    for key in [
-      "rakazo.session_token", "rakazo.api_base", "rakazo.space_id", "rakazo.server_headers",
-      "rakazo.device-voice.opt-in", "rakazo.device-voice", "rakazo.call-auto-language",
-    ] {
-      for service in ["app:no-auth", "app"] {
-        SecItemUpdate(
-          [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: Data(key.utf8),
-          ] as CFDictionary,
-          [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock] as CFDictionary)
-      }
+    for service in ["app:no-auth", "app"] {
+      SecItemUpdate(
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary,
+        [kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock] as CFDictionary)
     }
   }
 

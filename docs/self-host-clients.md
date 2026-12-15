@@ -158,7 +158,7 @@ again, so a backgrounded iPhone rings until the call expires. Declining from the
 Its session is kept in the device keychain with access after first unlock, on that device
 only, so a locked phone can reject the call; sign-out clears it and revokes delivery.
 With a live voice provider, answering on a locked iPhone starts the conversation without
-unlocking it, so the app's saved session and call settings are also readable after the first
+unlocking it, so the app's saved session and settings are also readable after the first
 unlock. Turn-based calls start once the app is open.
 Payloads contain only the call ID, bot ID/name, and expiry, never message content or credentials.
 
