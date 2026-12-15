@@ -112,6 +112,7 @@ describe("withAppIntents prebuild", () => {
       "Rakazo/VoiceMessageRecorder.swift",
       "Rakazo/VoiceMessageActivity.swift",
       "RakazoWidgets.swift",
+      "HomeBots.swift",
       "WorkLiveActivity.swift",
       "VoiceMessageActivity.swift",
       "WorkActivityAttributes.swift",
@@ -120,13 +121,15 @@ describe("withAppIntents prebuild", () => {
     expect(added.slice(3).every((input) => input.targetUuid === "widget-target")).toBe(true);
     expect(added.slice(3).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
     expect(widgetSettings).toMatchObject({
+      CODE_SIGN_ENTITLEMENTS: "RakazoWidgets/RakazoWidgets.entitlements",
+      RAKAZO_APP_ID: "com.example.app",
       CURRENT_PROJECT_VERSION: "7",
       MARKETING_VERSION: "2.0.0",
     });
   });
 });
 
-describe("voice message Live Activity", () => {
+describe("widget extension", () => {
   // EAS signs only the extensions app.json lists, under the bundle id the plugin gives them.
   it("lists the widget extension for EAS signing", () => {
     const app = JSON.parse(read("app.json")).expo;
@@ -135,5 +138,8 @@ describe("voice message Live Activity", () => {
     );
     expect(read("plugins/with-app-intents.js")).toContain(`"${extension.targetName}"`);
     expect(extension.bundleIdentifier).toBe(`${app.ios.bundleIdentifier}.widgets`);
+    expect(extension.entitlements["com.apple.security.application-groups"]).toEqual([
+      `group.${app.ios.bundleIdentifier}`,
+    ]);
   });
 });

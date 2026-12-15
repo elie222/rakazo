@@ -29,6 +29,7 @@ import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { ensureOrganizations } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
+import { publishHomeBots } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
 
 /** The account this launch has saved its language to (see the inbox load). */
@@ -149,6 +150,7 @@ export function useInbox(
           })
           .catch(() => undefined);
       }
+      publishHomeBots(navigation);
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
