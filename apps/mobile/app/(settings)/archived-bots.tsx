@@ -6,7 +6,6 @@ import { ArchivedBotList } from "../../components/inbox/archived-bot-list";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { captureApiRequestContext, rpc } from "../../lib/api/api";
-import { selectSpace } from "../../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import {
@@ -27,7 +26,6 @@ import { useMobileTokens } from "../../lib/native/native";
 import { useConfirmationGuard } from "../../lib/native/use-confirmation-guard";
 import { addToSearchInbox, searchInboxSession } from "../../lib/search/search-inbox";
 import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
-import { selectSpaceAcrossOrganizations } from "../../lib/spaces/organizations";
 
 export default function ArchivedBots() {
   const sideInsets = useSideInsets();
@@ -239,24 +237,15 @@ export default function ArchivedBots() {
       generation !== focusGeneration.current || isDeleting(bot.id, pendingBotDeletions());
     const askedIn = searchInboxSession();
     try {
-      if (
-        bot.spaceId &&
-        !(await selectSpaceAcrossOrganizations(
-          bot.spaceId,
-          async (id) => !abandoned() && selectSpace(id),
-        ))
-      ) {
-        throw new Error(t`Could not switch spaces`);
-      }
-      if (abandoned()) return;
-      await rpc("threads/get", { botId: bot.id });
+      // Only the focused thread route should switch the session to the archived chat's Space.
+      await rpc("threads/get", { botId: bot.id }, await requestOptions(bot.spaceId));
       // Left or dismissed while loading, even if back since: a later sheet must not close for it.
       if (abandoned()) return;
       addToSearchInbox({ kind: "bot", bot }, askedIn);
       // The thread is not a settings page, so it opens on the root stack once the sheet closes.
       openFromSettingsSheet(router, {
         pathname: "/thread",
-        params: { botId: bot.id, name: bot.name, readOnly: "1" },
+        params: { botId: bot.id, name: bot.name, readOnly: "1", spaceId: bot.spaceId },
       });
     } catch (cause) {
       if (abandoned()) return;

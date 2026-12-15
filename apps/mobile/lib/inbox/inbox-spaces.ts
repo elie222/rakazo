@@ -18,6 +18,7 @@ export type InboxSpace = Pick<
   | "id"
   | "name"
   | "isDefault"
+  | "paused"
   | "inboxOrganization"
   | "hasContent"
   | "canDelete"

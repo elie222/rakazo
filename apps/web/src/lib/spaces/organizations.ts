@@ -33,17 +33,22 @@ export function useOrganizations() {
 
 type SettingsSpace = Pick<Space, "id" | "inboxOrganizationId" | "inboxOrganization">;
 
-function memberOrganization(space: SettingsSpace) {
-  return space.inboxOrganizationId ?? space.inboxOrganization?.id;
-}
-
 /** Guest Spaces appear alongside the active organization but cannot anchor a new private Space. */
 export function spaceSettingsScope<T extends SettingsSpace>(
   spaces: T[],
   edited: T | null,
   activeOrganizationId: string | null,
-  currentSpaceId?: string,
+  currentSpaceId: string | undefined,
+  organizations: readonly Organization[],
 ) {
+  function memberOrganization(space: SettingsSpace) {
+    return (
+      space.inboxOrganizationId ??
+      space.inboxOrganization?.id ??
+      organizationOfSpace(organizations, space.id)?.id
+    );
+  }
+
   const editedOrganization = edited && memberOrganization(edited);
   const organizationId = editedOrganization ?? activeOrganizationId;
   const visible = spaces.filter(

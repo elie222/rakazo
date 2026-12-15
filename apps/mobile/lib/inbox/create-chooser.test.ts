@@ -48,3 +48,11 @@ it("targets the filtered organization's default Space when the active one is hid
   expect(creationSpace({ spaces, selected }, "side")).toBeUndefined();
   expect(creationSpace({ spaces }, "home")).toBeUndefined();
 });
+
+it("skips a paused default even when it is the current Space and never falls back to another organization", () => {
+  const paused = { id: "work", isDefault: true, paused: true };
+  const side = { id: "side", isDefault: false };
+  const selected = { value: "team" };
+  expect(creationSpace({ spaces: [paused, side], selected }, "work")).toBe("side");
+  expect(creationSpace({ spaces: [paused], selected }, "home")).toBe("work");
+});

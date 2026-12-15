@@ -179,12 +179,13 @@ export function SettingsOverlays({
   openNewSpace: (spaceId: string) => void;
   onOpenBot: (bot: Bot) => void;
 }) {
-  const { activeOrganizationId } = useOrganizations();
+  const { activeOrganizationId, organizations } = useOrganizations();
   const { spaces: settingsSpaces, creationSpaceId } = spaceSettingsScope(
     spaces,
     settingsSpace,
     activeOrganizationId,
     bootstrapMe?.spaceId,
+    organizations,
   );
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
