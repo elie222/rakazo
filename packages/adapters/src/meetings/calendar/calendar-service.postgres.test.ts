@@ -20,6 +20,7 @@ import {
   countSpaceMeetingsInPastDay,
   MeetingService,
 } from "../meeting-service.js";
+import { verifyAutoJoinRaces, verifySeriesPrivacy } from "./calendar-races.test-support.js";
 import { MeetingCalendarService } from "./calendar-service.js";
 
 const postgres =
@@ -133,7 +134,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       const secondCalendar = await runAsTenant(second, () =>
         prisma.meetingCalendarConnection.findFirstOrThrow({ where: second }),
       );
-      await runAsTenant(second, () => service.setAutoJoin(second, otherBot, true));
+      await verifyAutoJoinRaces(prisma, service, emulator, second, otherBot, secondCalendar.id);
       expect(emulator.scheduled(secondReview.id)).toBeTruthy();
       const cleaned = deferred();
       await runAsTenant(first, () =>
@@ -274,27 +275,15 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         service.updateSelection(first, botId, firstReview.id, "removeSeries"),
       );
       expect((await listing(first)).events[0]?.selection).toBe("another_bot");
-      // Selecting a later occurrence must protect the first before sync can run.
-      const earlierBot = emulator.scheduled(firstReview.id);
-      expect(earlierBot).toBeTruthy();
-      const earlierSession = () =>
-        runAsTenant(first, () =>
-          prisma.meetingSession.findFirstOrThrow({
-            where: { externalId: earlierBot, status: "scheduled" },
-          }),
-        );
-      expect((await earlierSession()).shareTranscript).toBe(true);
-      await runAsSystem("delay calendar reconciliation during a private series selection", () =>
-        withLease(prisma, `meeting-calendar:${firstCalendar.id}`, { ttlMs: 30_000 }, () =>
-          runAsTenant(first, () =>
-            service.updateSelection(first, otherBot, lastReview.id, "series"),
-          ),
-        ),
-      );
-      expect((await earlierSession()).shareTranscript).toBe(false);
-      await runAsTenant(first, () =>
-        service.updateSelection(first, otherBot, lastReview.id, "series", true),
-      );
+      await verifySeriesPrivacy(prisma, service, first, otherBot, firstCalendar.id, {
+        externalId: emulator.scheduled(firstReview.id),
+        startsAt: firstReview.startsAt,
+        laterId: lastReview.id,
+        now,
+        setClock(date) {
+          clock = date;
+        },
+      });
       // Two provider events for one meeting share a single recording.
       emulator.revision(lastReview.id, {
         start_time: new Date(firstReview.startsAt).toISOString(),

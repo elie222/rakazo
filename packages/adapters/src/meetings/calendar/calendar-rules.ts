@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
+import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
 import type { MeetingCalendarAction } from "@rakazo/core";
-import { ClientError } from "@rakazo/core";
+import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystemInTransaction, safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
 
@@ -83,6 +83,33 @@ async function lockActiveBot(tx: Prisma.TransactionClient, owner: Owner, botId: 
     throw new ClientError("NOT_FOUND", "This bot is no longer available.");
 }
 
+// Reservations made before series IDs were stored need a provider lookup, even for past calls.
+export async function privateSeriesEvents(
+  db: Prisma.TransactionClient,
+  provider: MeetingCalendarProvider,
+  connectionId: string,
+  event: MeetingCalendarEvent,
+  startsThrough: Date,
+) {
+  const ids = [event.id];
+  const oldest = await db.meetingCalendarBooking.findFirst({
+    where: { connectionId, seriesId: null },
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true },
+  });
+  if (oldest) {
+    const window = { upcoming: new Date(oldest.startsAt.getTime() - 1), startsThrough };
+    for await (const item of provider.listEvents(
+      event.calendarId,
+      window,
+      deadlineSignal(15_000),
+    )) {
+      if (item.seriesId === event.seriesId) ids.push(item.id);
+    }
+  }
+  return ids;
+}
+
 export async function saveCalendarSelection(
   tx: Prisma.TransactionClient,
   owner: Owner,
@@ -150,13 +177,20 @@ export async function saveCalendarSelection(
               tx,
               owner,
               await tx.meetingCalendarRule.findMany({
-                where: { connectionId, scope: "event", targetId: { in: occurrences } },
+                where: { connectionId, scope: "event" },
               }),
             )
           : [];
-      const eventId = { in: occurrences, notIn: overrides.map((rule) => rule.targetId) };
+      const affected = {
+        connectionId,
+        OR: [
+          { eventId: { in: occurrences } },
+          ...(action === "series" ? [{ seriesId: targetId }] : []),
+        ],
+        eventId: { notIn: overrides.map((rule) => rule.targetId) },
+      };
       const bookings = await tx.meetingCalendarBooking.findMany({
-        where: { connectionId, eventId },
+        where: affected,
         select: { sessionId: true },
       });
       if (!bookings.length) return;
@@ -178,7 +212,7 @@ export async function saveCalendarSelection(
         },
       );
       await tx.meetingCalendarBooking.updateMany({
-        where: { connectionId, eventId, sessionId: { in: sessions } },
+        where: { ...affected, sessionId: { in: sessions } },
         data: { shareTranscript: false },
       });
     }
