@@ -808,13 +808,19 @@ export interface VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
   /**
-   * Filter by language or speech model when the provider supports it.
+   * Filter by language, speech model or live call model when the provider supports it.
    * `confirmedOnly` excludes suggested voices when the server cannot list its own.
    */
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string; model?: string; confirmedOnly?: boolean; realtime?: boolean },
+    options?: {
+      language?: string;
+      model?: string;
+      realtimeModel?: string;
+      confirmedOnly?: boolean;
+      realtime?: boolean;
+    },
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
