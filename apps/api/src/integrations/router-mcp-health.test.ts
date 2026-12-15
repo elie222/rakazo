@@ -343,6 +343,16 @@ describe("MCP server health", () => {
       expect(tested.health.checkedAt).not.toBeNull();
     });
 
+    it("preserves the previous observation when shutdown interrupts a manual probe", async () => {
+      const h = harness({
+        row: baseRow({ healthStatus: "ok", healthToolCount: 4 }),
+        probe: async () => ({ status: "unknown" }),
+      });
+      const tested = await h.client.mcp.servers.test({ id: "server-1" });
+      expect(tested.health).toMatchObject({ status: "ok", toolCount: 4 });
+      expect(h.updateMany).not.toHaveBeenCalled();
+    });
+
     it("refuses another user's server without probing it", async () => {
       const { clientFor, probe } = harness();
 

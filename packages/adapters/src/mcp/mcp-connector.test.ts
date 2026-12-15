@@ -3924,7 +3924,7 @@ describe("MCP connector tool list cache", () => {
     },
   );
 
-  it("refreshes health after a shared probe times out while checking credentials", async () => {
+  function credentialedConnector() {
     const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
     vi.stubGlobal("fetch", mcpFetch(state));
     const server = { ...SERVER, secretId: "credential" };
@@ -3945,6 +3945,37 @@ describe("MCP connector tool list cache", () => {
     const connector = new McpConnector(prisma as never, { load } as never, {
       network: TEST_NETWORK,
     });
+    return { connector, state, server, load, health };
+  }
+
+  it.each(["discovery", "probe"])(
+    "keeps the last server health when shutdown interrupts %s",
+    async (operation) => {
+      const { connector, server, load, health } = credentialedConnector();
+      await connector.discoverTools(context);
+      const entered = deferred();
+      const release = deferred();
+      load.mockImplementationOnce(async () => {
+        entered.resolve();
+        await release.promise;
+        return "{}";
+      });
+      const pending =
+        operation === "probe"
+          ? connector.probe(server as never, context)
+          : connector.discoverTools(context);
+      await entered.promise;
+      const closing = connector.close();
+      release.resolve();
+      const result = await pending;
+      await closing;
+      expect(result).toEqual(operation === "probe" ? { status: "unknown" } : []);
+      expect(health).toEqual(["ok"]);
+    },
+  );
+
+  it("refreshes health after a shared probe times out while checking credentials", async () => {
+    const { connector, state, server, load, health } = credentialedConnector();
     try {
       await connector.discoverTools(context);
       const controller = new AbortController();

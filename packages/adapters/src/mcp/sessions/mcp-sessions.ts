@@ -241,6 +241,10 @@ export class McpSessions {
     this.connecting.clear();
   }
 
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
   private assertOpen(): void {
     if (this.closed) throw new Error("MCP session cache has closed");
   }

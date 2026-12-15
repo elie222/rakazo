@@ -361,6 +361,8 @@ export class McpConnector implements ConnectorProvider {
             }));
         } catch (error) {
           if (error instanceof McpDiscoveryTimeoutError) listing.abort(error);
+          // Local shutdown says nothing about the server. Skip failure reporting and backoff.
+          if (this.sessions.isClosed) return [];
           // Capture material before eviction so the audited reason stays redacted, the
           // same reason execute() captures it before callTool.
           const material = (entry ?? this.sessions.get(key))?.material;
@@ -658,6 +660,7 @@ export class McpConnector implements ConnectorProvider {
       this.probes.set(probeKey, promise);
     }
     const update = await promise;
+    if (update.status === "unknown") return update;
     if (recordHealth) {
       await this.sessions.recordHealth(server.id, update, {
         force: true,
@@ -729,6 +732,7 @@ export class McpConnector implements ConnectorProvider {
         tools: mcpPermissionTools(server, tools, peer),
       };
     } catch (error) {
+      if (this.sessions.isClosed) return { status: "unknown" };
       // Like discovery: a shared session that cannot list its tools is dropped.
       if (shared) await this.sessions.evictOnFailure(key, error, context.signal);
       update = { status: "error", message: sanitizeConnectorError(error, secrets) };

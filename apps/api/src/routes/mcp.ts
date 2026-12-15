@@ -659,7 +659,7 @@ export function mcpRoutes(ctx: RouterContext) {
           if (!server) throw new IsolationError();
           await assertMcpServerAllowed(deps.prisma, actor, server.id);
           const oauth = await mcpOAuth.summaryFor(server, actor);
-          let healthUpdate: McpServerHealthUpdate;
+          let healthUpdate: McpServerHealthUpdate | undefined;
           if (!deps.mcp) {
             healthUpdate = {
               status: "error",
@@ -668,7 +668,8 @@ export function mcpRoutes(ctx: RouterContext) {
           } else if (await mcpAwaitsOAuth(server, actor, oauth)) {
             healthUpdate = { status: "unknown", message: MCP_OAUTH_PENDING_MESSAGE };
           } else {
-            healthUpdate = await probeMcpServer(server, actor, { recordHealth: false, oauth });
+            const probe = await probeMcpServer(server, actor, { recordHealth: false, oauth });
+            if (probe.status !== "unknown") healthUpdate = probe;
           }
           const observedAt = new Date();
           // Management access may have changed during the probe. Hold it through the write.
