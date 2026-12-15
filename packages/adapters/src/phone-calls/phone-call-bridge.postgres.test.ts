@@ -800,7 +800,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect((await db.row(callId)).wakePending).toBe(true);
     const next = makeBridge();
     const socket = new FakeSocket();
-    next.accept(socket as unknown as WebSocket);
+    const ready = deferred();
+    next.accept(socket as unknown as WebSocket, () => ready.resolve());
     socket.receive({
       event: "start",
       start: {
@@ -809,7 +810,9 @@ postgres("phone call bridge (PostgreSQL)", () => {
         customParameters: telephony.calls.get(externalId)?.redirects[0]?.parameters,
       },
     });
+    await ready.promise;
     socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+    socket.receive({ event: "stop" });
     await next.drain();
     expect(sessions[1]?.audio).toEqual([GREETING]);
     expect((await db.row(callId)).wakePending).toBe(false);
@@ -936,7 +939,26 @@ postgres("phone call bridge (PostgreSQL)", () => {
     },
   );
 
-  it("matches late agent transcripts to their audio and flags a partial reply", async () => {
+  it("only quotes replies acknowledged before the playback queue was cleared", async () => {
+    const { bridge, calls, started, callId, run, socket } = await connect();
+    const session = await started();
+    for (const text of ["Heard", "Still queued"]) {
+      session.emit({ type: "audio", itemId: text, payload: GREETING });
+      session.emit({ type: "transcript", itemId: text, speaker: "agent", text });
+      const mark = JSON.parse(socket.sent.at(-1)!);
+      expect(mark.event).toBe("mark");
+      if (text === "Still queued") session.emit({ type: "speech_started" });
+      socket.receive(mark);
+    }
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+    expect((await calls.transcript(run, callId)).lines).toMatchObject([
+      { speaker: "agent", text: "Heard" },
+      { speaker: "note" },
+    ]);
+  });
+
+  it("flags late replies with unconfirmed or partial playback", async () => {
     const { bridge, calls, started, callId, run } = await connect();
     const session = await started();
     session.emit({ type: "audio", itemId: "a", payload: GREETING });
@@ -948,7 +970,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     };
     await bridge.drain();
     expect((await calls.transcript(run, callId)).lines).toMatchObject([
-      { speaker: "agent", text: "Hello" },
+      { speaker: "note" },
       { speaker: "note" },
     ]);
   });
@@ -987,9 +1009,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await calls.say(run, callId, "Ask for a window seat");
     const session = await started();
     session.emit({ type: "transcript", speaker: "party", text: "Hello" });
-    await vi.waitFor(() =>
-      expect(session.instructions).toEqual([`From ${CALLER_NAME}: Ask for a window seat`]),
-    );
+    expect(session.instructions).toEqual([`From ${CALLER_NAME}: Ask for a window seat`]);
 
     socket.receive({ event: "stop" });
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));

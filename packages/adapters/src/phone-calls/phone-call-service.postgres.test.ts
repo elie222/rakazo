@@ -1,11 +1,15 @@
 import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { clearThread, LeaseLostError, withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
-import { PHONE_CALL_LEASE_MS, renewPhoneCallRecovery } from "./phone-call-recovery.js";
+import {
+  PHONE_CALL_LEASE_MS,
+  phoneCallLeaseKey,
+  renewPhoneCallRecovery,
+} from "./phone-call-recovery.js";
 import type { PlaceCallRun } from "./phone-call-service.js";
-import { phoneCallLeaseKey } from "./phone-call-service.js";
 import { createPhoneCallWakeReconciler } from "./phone-call-wakes.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -408,7 +412,9 @@ postgres("phone calls (PostgreSQL)", () => {
     const run = await seed();
     const id = await placed(calls, run);
     const { externalId } = await row(id);
-    await calls.redirect(id, externalId!);
+    await withLease(db.prisma, phoneCallLeaseKey(id), { ttlMs: PHONE_CALL_LEASE_MS }, (lease) =>
+      calls.redirect(id, externalId!, { lease }),
+    );
     await calls.finish(id, { reason: "completed" });
     expect(await wakes(run)).toHaveLength(0);
     await fixture(() =>
@@ -423,7 +429,37 @@ postgres("phone calls (PostgreSQL)", () => {
     const callId = await placed(calls, await seed());
     const { externalId, streamTokenHash } = await row(callId);
     jobs.enqueueIn.mockRejectedValueOnce(new Error("queue unavailable"));
-    await expect(calls.redirect(callId, externalId!)).rejects.toThrow("queue unavailable");
+    await expect(
+      withLease(db.prisma, phoneCallLeaseKey(callId), { ttlMs: PHONE_CALL_LEASE_MS }, (lease) =>
+        calls.redirect(callId, externalId!, { lease }),
+      ),
+    ).rejects.toThrow("queue unavailable");
+    expect((await row(callId)).streamTokenHash).toBe(streamTokenHash);
+    expect(telephony.calls.get(externalId!)?.redirects).toHaveLength(0);
+  });
+
+  it("leaves a bridge that connected during the provider lookup in control", async () => {
+    const { calls, telephony } = service();
+    const callId = await placed(calls, await seed());
+    const { externalId, streamTokenHash } = await row(callId);
+    const looking = deferred();
+    const resume = deferred();
+    vi.spyOn(telephony, "getCall").mockImplementationOnce(async (id) => {
+      looking.resolve();
+      await resume.promise;
+      return { externalId: id, status: "answered" };
+    });
+    const recovery = calls.recover(callId);
+    await looking.promise;
+    await withLease(
+      db.prisma,
+      phoneCallLeaseKey(callId),
+      { ttlMs: PHONE_CALL_LEASE_MS },
+      async () => {
+        resume.resolve();
+        await recovery;
+      },
+    );
     expect((await row(callId)).streamTokenHash).toBe(streamTokenHash);
     expect(telephony.calls.get(externalId!)?.redirects).toHaveLength(0);
   });

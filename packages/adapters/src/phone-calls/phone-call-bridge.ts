@@ -32,9 +32,13 @@ import {
 import { CALL_AGENT_TOOLS } from "./call-agent.tool-definition.js";
 import { phoneCallTokenMatches } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
-import { PHONE_CALL_LEASE_MS, renewPhoneCallRecovery } from "./phone-call-recovery.js";
+import {
+  PHONE_CALL_LEASE_MS,
+  phoneCallLeaseKey,
+  renewPhoneCallRecovery,
+} from "./phone-call-recovery.js";
 import type { PhoneCallService } from "./phone-call-service.js";
-import { PHONE_CALL_ROUTES, phoneCallLeaseKey, phoneCallTopic } from "./phone-call-service.js";
+import { PHONE_CALL_ROUTES, phoneCallTopic } from "./phone-call-service.js";
 
 /** The call's owner, whose voice connection the call agent speaks through. */
 export type PhoneCallOwner = { userId: string; spaceId: string; botId: string };
@@ -155,7 +159,8 @@ export class PhoneCallBridge {
         if (stopped.signal.aborted) return;
         if (event.type === "stop") {
           stopMedia();
-        } else if (event.type === "audio") {
+        } else if (event.type === "playback") listener?.(event);
+        else if (event.type === "audio") {
           input.firstAudioAt ??= Date.now();
           if (listener) listener(event);
           else if (early && early.length < EARLY_EVENTS) early.push(event);
@@ -216,11 +221,7 @@ export class PhoneCallBridge {
       socket.close(1008, "unknown call");
       return;
     }
-    if (call.status === "ended" && call.wakePending) {
-      // A replacement stream may already have buffered speech while the old lease deferred
-      // the wake. Freeze input before taking the lease, just as for a late terminal callback.
-      input.stopMedia();
-    } else if (call.status === "ended") {
+    if (call.status === "ended" && !call.wakePending) {
       // Ended, for example by the user, before the far end answered: nobody should stay on.
       await bestEffort(
         "hang up an ended call",
@@ -355,8 +356,9 @@ export class PhoneCallBridge {
       );
     }
     if (call.status === "ended" || call.endReason) {
-      // A terminal callback that saw this lease waits for its buffered speech. Stop
-      // accepting new frames and tools, then let listen replay only what was queued.
+      // The terminal webhook may beat the last frames on a replacement stream.
+      if (call.status === "ended" && call.wakePending && !signal.aborted)
+        await abortableDelay(REDIRECT_TAIL_MS, AbortSignal.any([stopped, signal]));
       input.stopMedia();
       if ((call.status === "ended" && !call.wakePending) || signal.aborted) return false;
     }
@@ -455,7 +457,15 @@ export class PhoneCallBridge {
     const speechStarts = new Map<string | undefined, number>();
     const sentAudio = new Set<string | undefined>();
     const droppedAudio = new Set<string | undefined>();
+    const awaitingPlayback = new Map<string, PhoneCallLine>();
+    const interruptPending = () => {
+      // Clearing the queue also echoes its marks. Discard them before sending clear.
+      for (const line of awaitingPlayback.values())
+        void record({ speaker: "note", text: CALL_AGENT_INTERRUPTED_NOTE, atMs: line.atMs });
+      awaitingPlayback.clear();
+    };
     const clearPlayback = () => {
+      interruptPending();
       // The transport cannot tell us how much queued audio the caller heard.
       for (const item of sentAudio) {
         droppedAudio.add(item);
@@ -514,6 +524,13 @@ export class PhoneCallBridge {
               // A final transcript can include words never sent. The provider gives no word offsets.
               if (played)
                 void record({ speaker: "note", text: CALL_AGENT_INTERRUPTED_NOTE, atMs: now });
+              return;
+            }
+            if (played && !muted()) {
+              const id = randomUUID();
+              awaitingPlayback.set(id, { speaker: "agent", text: event.text, atMs: at });
+              if (!stopped.aborted && socket.readyState === socket.OPEN)
+                send(codec.mark(streamId, id));
               return;
             }
           }
@@ -685,7 +702,8 @@ export class PhoneCallBridge {
             service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
           );
         }
-        stop();
+        if (!fresh) stop();
+        else input.stopMedia();
         return;
       }
       const userLines = readPhoneCallLines(fresh).filter((line) => line.speaker === "user");
@@ -707,8 +725,20 @@ export class PhoneCallBridge {
     let sweep: ReturnType<typeof setInterval> | undefined;
     let warning: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Replay opening audio before a terminal status read can stop the session.
+      // Guidance sent while ringing must precede any audio that can trigger a reply.
+      if (!stopped.aborted) {
+        unsubscribe = await this.deps.realtime?.subscribe(phoneCallTopic(call.id), () => {
+          void deliverUserLines();
+        });
+        await deliverUserLines();
+      }
       listen((event) => {
+        if (event.type === "playback") {
+          const line = awaitingPlayback.get(event.id);
+          if (line) void record(line);
+          awaitingPlayback.delete(event.id);
+          return;
+        }
         if (signal.aborted || (done.signal.aborted && lifecycle.phase !== "handover")) return;
         if (event.type === "audio") {
           heardAudio = true;
@@ -719,10 +749,6 @@ export class PhoneCallBridge {
         if (this.draining && input.ended.aborted) redirected = await redirect();
         return redirected;
       }
-      unsubscribe = await this.deps.realtime?.subscribe(phoneCallTopic(call.id), () => {
-        void deliverUserLines();
-      });
-      await deliverUserLines();
       // A missed signal must not lose the user's reply for the rest of the call.
       sweep = setInterval(() => void deliverUserLines(), PHONE_CALL_LEASE_MS / 2);
 
@@ -776,6 +802,7 @@ export class PhoneCallBridge {
       }
       listen(undefined);
       await closeSession();
+      interruptPending();
       // Closing can deliver final lines. Keep the lease until the next owner can read them.
       await writing;
       if (!redirected && socket.readyState === socket.OPEN) socket.close(1000, "done");

@@ -54,8 +54,11 @@ import { callIdFor, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   hangUpProviderCall,
+  mediaPending,
+  phoneCallLeaseKey,
   phoneCallRecoverAt,
   publishPhoneCallId,
+  recoverPhoneMedia,
   renewPhoneCallRecovery,
   settleLateHangup,
 } from "./phone-call-recovery.js";
@@ -73,14 +76,10 @@ export const PHONE_CALL_ROUTES = {
 export const PHONE_LINE_INBOUND_MESSAGE =
   "This number only places calls for an assistant and cannot take calls. Goodbye.";
 
-type MediaHolder = { stopped: AbortSignal; lease: HeldLease };
+type MediaHolder = { stopped?: AbortSignal; lease: HeldLease };
 
 const RING_SECONDS = 45;
 const MAX_FACTS = 12;
-
-export function phoneCallLeaseKey(callId: string): string {
-  return `phone-call:${callId}`;
-}
 
 /** Topic a call's holder listens on for new user lines and hang-ups; the payload names nothing. */
 export const phoneCallTopic = phoneCallLeaseKey;
@@ -161,16 +160,6 @@ export function placeCallCardSummary(
     ],
     onceOnly: true,
   };
-}
-
-async function mediaPending(
-  prisma: Pick<PrismaClient, "$queryRaw">,
-  callId: string,
-): Promise<boolean> {
-  const rows = await prisma.$queryRaw<unknown[]>`
-    SELECT 1 FROM "leases" WHERE "key" = ${phoneCallLeaseKey(callId)} AND "expiresAt" > clock_timestamp()
-    UNION ALL SELECT 1 FROM phone_calls WHERE id = ${callId} AND "handoverUntil" > clock_timestamp()`;
-  return rows.length > 0;
 }
 
 const ENDED_BY: Record<
@@ -962,11 +951,14 @@ export class PhoneCallService {
       await renewPhoneCallRecovery(this.deps, callId);
       return;
     }
-    await this.redirect(callId, call.externalId);
+    const externalId = call.externalId;
+    await recoverPhoneMedia(this.deps, callId, (lease) =>
+      this.redirect(callId, externalId, { lease }),
+    );
   }
 
   /** Points the call's audio back at this deployment under a fresh token. */
-  async redirect(callId: string, externalId: string, holder?: MediaHolder) {
+  async redirect(callId: string, externalId: string, holder: MediaHolder) {
     const token = randomBytes(32).toString("base64url");
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -979,21 +971,20 @@ export class PhoneCallService {
           },
           data: { streamTokenHash: hashToken(token), handoverUntil: phoneCallRecoverAt() },
         });
-        if (result.count)
+        if (result.count) {
           await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
-        if (holder && result.count) {
           await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: holder.lease.fence });
           holder.lease.signal.throwIfAborted();
-          holder.stopped.throwIfAborted();
+          holder.stopped?.throwIfAborted();
         }
         return result.count;
       }),
     );
-    if (!rotated || holder?.stopped.aborted) return false;
+    if (!rotated || holder.stopped?.aborted) return false;
     await this.deps.telephony.redirectCall(
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },
-      deadlineSignal(15_000, holder?.lease.signal),
+      deadlineSignal(15_000, holder.lease.signal),
     );
     return true;
   }

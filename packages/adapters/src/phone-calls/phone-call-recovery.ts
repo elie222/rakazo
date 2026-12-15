@@ -5,14 +5,54 @@ import {
   phoneCallRecoverJob,
 } from "@rakazo/adapter-kit";
 import { retry } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import type { HeldLease, PrismaClient } from "@rakazo/db";
+import { LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 
 /** How long a holder's lease outlives its last renewal; the recover job waits a little longer. */
 export const PHONE_CALL_LEASE_MS = 30_000;
 const RECOVER_MARGIN_MS = 15_000;
 export function phoneCallRecoverAt(now = Date.now()): Date {
   return new Date(now + PHONE_CALL_LEASE_MS + RECOVER_MARGIN_MS);
+}
+
+export function phoneCallLeaseKey(callId: string): string {
+  return `phone-call:${callId}`;
+}
+
+export async function mediaPending(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  callId: string,
+  ownFence = 0,
+): Promise<boolean> {
+  const rows = await prisma.$queryRaw<unknown[]>`
+    SELECT 1 FROM "leases" WHERE "key" = ${phoneCallLeaseKey(callId)} AND "fence" <> ${ownFence} AND "expiresAt" > clock_timestamp()
+    UNION ALL SELECT 1 FROM phone_calls WHERE id = ${callId} AND "handoverUntil" > clock_timestamp()`;
+  return rows.length > 0;
+}
+
+// The provider lookup can outlast a new bridge or even a complete handover.
+export async function recoverPhoneMedia(
+  deps: { prisma: PrismaClient; jobs: JobPublisher },
+  callId: string,
+  redirect: (lease: HeldLease) => Promise<boolean>,
+) {
+  try {
+    await withLease(
+      deps.prisma,
+      phoneCallLeaseKey(callId),
+      { ttlMs: PHONE_CALL_LEASE_MS },
+      async (lease) => {
+        if (await mediaPending(deps.prisma, callId, lease.fence)) {
+          await renewPhoneCallRecovery(deps, callId);
+          return;
+        }
+        await redirect(lease);
+      },
+    );
+  } catch (error) {
+    if (!(error instanceof LeaseHeldError)) throw error;
+    await renewPhoneCallRecovery(deps, callId);
+  }
 }
 
 /** Serialize renewal with the hangup transaction that cancels the recovery job. */
@@ -85,11 +125,10 @@ export async function settleLateHangup(
 
 // The API may start before workers that recognize the durable hangup job.
 export async function hangUpProviderCall(telephony: TelephonyProvider, externalId: string) {
-  const signal = AbortSignal.timeout(15_000);
-  await retry(() => telephony.hangUp(externalId, signal), {
+  // Reserve time for a second attempt even if the first one times out.
+  await retry(() => telephony.hangUp(externalId, AbortSignal.timeout(7_000)), {
     attempts: 2,
     delayMs: 250,
-    signal,
     retryable: () => true,
   });
 }
