@@ -572,11 +572,14 @@ describe("MCP connector managed stdio launch", () => {
     const connector = connectorFor();
     const discovery = connector.discoverTools(contextFor());
     await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
-    await connector.close();
-    await publish();
-    expect(healthWrites().at(-1)?.healthStatus).toBe("unknown");
-    expect(healthWrites().at(-1)?.healthCheckedAt).toBeUndefined();
-    await discovery;
+    try {
+      await connector.close();
+      expect(healthWrites().at(-1)?.healthStatus).toBe("unknown");
+      expect(healthWrites().at(-1)?.healthCheckedAt).toBeUndefined();
+    } finally {
+      await publish();
+      await discovery;
+    }
   });
 
   it("resets installing health after a cancelled discovery's shared install settles", async () => {
@@ -634,7 +637,9 @@ describe("MCP connector managed stdio launch", () => {
           signal: controller.signal,
         });
         await vi.waitFor(() => expect(healthWrites()[0]?.healthStatus).toBe("installing"));
-        checkedAt = Number(healthWrites()[0]?.healthCheckedAt) + 1;
+        // Change one guard at a time so each independently protects the newer result.
+        checkedAt = Number(healthWrites()[0]?.healthCheckedAt);
+        if (newer.revision === 1 && newer.healthStatus === "installing") checkedAt++;
         Object.assign(stored, newer);
         controller.abort(new Error("cancelled"));
         await discovery;
