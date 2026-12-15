@@ -3,8 +3,13 @@ import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
 import type { TransactionalEmail } from "./notifications.js";
 
+// Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
+export const SEAT_SYNC_TASK = "billing.sync-seats" as const;
+export const SEAT_JOB_PREFIX = `${SEAT_SYNC_TASK}:`;
+export const SEAT_LEASE_PREFIX = "billing-seats:";
+
 export interface BackgroundJobPayloads {
-  "billing.sync-seats": { organizationId: string };
+  [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
   "page.revise": { requestId: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
@@ -277,7 +282,7 @@ const lifecycleEmailPayload = z.object({
 });
 
 const payloadSchemas = {
-  "billing.sync-seats": z.object({ organizationId: z.string().min(1) }),
+  [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),

@@ -1,4 +1,5 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
+import { SEAT_JOB_PREFIX, SEAT_SYNC_TASK } from "@rakazo/adapter-kit";
 import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
 import { settleWithTimeout } from "@rakazo/core";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
@@ -62,7 +63,7 @@ export function createSeatReconciliation(
     // A concurrent join replaces the same key. Only settle the revision this attempt covers.
     const [job] = await prisma.$queryRaw<{ id: bigint; revision: number }[]>`
       SELECT id, revision FROM graphile_worker.jobs
-      WHERE key = ${`billing.sync-seats:${where.organizationId}`} AND locked_at IS NULL
+      WHERE key = ${SEAT_JOB_PREFIX + where.organizationId} AND locked_at IS NULL
     `;
     if (!job) return updateSeats(where);
     try {
@@ -125,7 +126,7 @@ export async function startSeatWorker(
   });
   try {
     await host.start({
-      "billing.sync-seats": ({ organizationId }) => billing.syncSeats(organizationId),
+      [SEAT_SYNC_TASK]: ({ organizationId }) => billing.syncSeats(organizationId),
     });
   } catch (error) {
     await settleWithTimeout(listenerPool?.end(), drainTimeoutMs);

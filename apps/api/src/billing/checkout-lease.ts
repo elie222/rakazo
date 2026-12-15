@@ -1,4 +1,4 @@
-import { BILLING_REQUEST_TIMEOUT_MS } from "@rakazo/adapter-kit";
+import { BILLING_REQUEST_TIMEOUT_MS, SEAT_LEASE_PREFIX } from "@rakazo/adapter-kit";
 import { ClientError, retry } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -67,7 +67,7 @@ export function withSeatLease(
   organizationId: string,
   work: (assertCurrent: () => Promise<void>) => Promise<void>,
 ) {
-  return withBillingLease(prisma, `billing-seats:${organizationId}`, (lease) =>
+  return withBillingLease(prisma, SEAT_LEASE_PREFIX + organizationId, (lease) =>
     work(async () => {
       lease.signal.throwIfAborted();
       // Budget one timeout for the check and one for dispatch even if automatic renewals stop.

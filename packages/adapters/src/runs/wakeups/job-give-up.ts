@@ -1,3 +1,4 @@
+import { SEAT_JOB_PREFIX, SEAT_LEASE_PREFIX, SEAT_SYNC_TASK } from "@rakazo/adapter-kit";
 import { bestEffort, getLogger, unwrapJobPayload } from "@rakazo/logging";
 import type { Job } from "graphile-worker";
 import type { Pool } from "pg";
@@ -125,19 +126,22 @@ export function createDeadJobPruner(
 // Graphile keeps a crashed API's job locked for four hours. Once its seat lease is gone,
 // replace the keyed job so a late completion of the old attempt cannot delete the retry.
 export async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
-  await pool.query(`
-    SELECT graphile_worker.add_job('billing.sync-seats', jobs.payload, job_key => jobs.key)
+  await pool.query(
+    `
+    SELECT graphile_worker.add_job($1::text, jobs.payload, job_key => jobs.key)
     FROM graphile_worker._private_jobs AS jobs
     JOIN graphile_worker._private_tasks AS tasks ON tasks.id = jobs.task_id
-    WHERE tasks.identifier = 'billing.sync-seats'
-      AND jobs.key = 'billing.sync-seats:' || (jobs.payload->>'organizationId')
+    WHERE tasks.identifier = $1::text
+      AND jobs.key = $2::text || (jobs.payload->>'organizationId')
       AND jobs.locked_at < now() - interval '5 minutes'
       AND NOT EXISTS (
-        SELECT 1 FROM leases WHERE key = 'billing-seats:' || (jobs.payload->>'organizationId')
+        SELECT 1 FROM leases WHERE key = $3::text || (jobs.payload->>'organizationId')
           AND "expiresAt" > now()
       )
     LIMIT 1000 FOR UPDATE OF jobs SKIP LOCKED
-  `);
+  `,
+    [SEAT_SYNC_TASK, SEAT_JOB_PREFIX, SEAT_LEASE_PREFIX],
+  );
 }
 
 /** Reports before it fails, so a crash in between repeats a report rather than losing one. */

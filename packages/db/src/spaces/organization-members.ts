@@ -729,12 +729,8 @@ export async function acceptOrganizationInvitation(
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const target = await tx.invitation.findUnique({
-          where: { id: input.invitationId, status: PENDING },
-          select: { organizationId: true },
-        });
-        if (!target) throw new OrganizationInvitationNotFoundError();
-        const { organizationId } = target;
+        // Reject invalid links before contending with other membership changes.
+        const { organizationId } = await findInvitation(tx, input);
         if (!(await lockOrganizationJoin(tx, organizationId, input)))
           throw new OrganizationInvitationNotFoundError();
         // Validate the invitation and address under the locks. Read committed also sees
