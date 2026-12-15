@@ -116,11 +116,14 @@ export async function startSeatWorker(
     await owned?.end();
     throw error;
   }
-  return async () => {
-    try {
-      await host.stop();
-    } finally {
-      await owned?.end();
-    }
+  return {
+    down: () => host.jobsDownSince() !== undefined,
+    async stop() {
+      try {
+        await host.stop();
+      } finally {
+        await owned?.end();
+      }
+    },
   };
 }
