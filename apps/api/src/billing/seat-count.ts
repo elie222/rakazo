@@ -1,7 +1,7 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
 import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
-import { createPool, organizationSeatCount } from "@rakazo/db";
+import { createListenerPool, organizationSeatCount } from "@rakazo/db";
 import type { BillingService } from "./billing.js";
 import { withSeatLease } from "./checkout-lease.js";
 
@@ -95,6 +95,16 @@ export function createSeatReconciliation(
   };
 }
 
+// The membership trigger writes durable billing jobs on migrated databases even
+// when this API handles ordinary run wakeups in memory.
+export async function migratedSeatPool(pool?: Pool) {
+  if (!pool) return;
+  const { rows } = await pool.query<{ installed: boolean }>(
+    "SELECT to_regnamespace('graphile_worker') IS NOT NULL AS installed",
+  );
+  return rows[0]?.installed ? pool : undefined;
+}
+
 // The general worker has no billing credentials. Only a configured API claims this task.
 export async function startSeatWorker(
   pool: Pool | undefined,
@@ -105,7 +115,7 @@ export async function startSeatWorker(
   if (!pool || !billing) return;
   // Graphile needs a session for LISTEN, which a transaction pooler cannot provide.
   const listenerPool = directUrl
-    ? createPool(directUrl, { poolMax: 1, applicationName: "rakazo-api-seat-listener" })
+    ? createListenerPool(directUrl, "rakazo-api-seat-listener")
     : undefined;
   const host = new GraphileJobWorkerHost(pool, {
     listenerPool,

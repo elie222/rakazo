@@ -427,6 +427,37 @@ describePostgres("billing service (PostgreSQL)", () => {
     });
   });
 
+  it("waits for an in-flight membership before the first checkout counts seats", async () => {
+    const id = `${organizationId}-first`;
+    const createdAt = new Date();
+    await prisma.organization.create({ data: { id, name: "New", slug: id, createdAt } });
+    try {
+      const checkout = deferred<void>();
+      const roster = prisma.$transaction(async (tx) => {
+        await tx.member.create({
+          data: { id, organizationId: id, userId: ownerId, role: "owner", createdAt },
+        });
+        const [row] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        checkout.resolve();
+        await vi.waitFor(async () => {
+          const [waiting] = await tx.$queryRaw<{ blocked: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+              WHERE ${row!.pid}::int = ANY(pg_blocking_pids(pid))) AS blocked
+          `;
+          expect(waiting?.blocked).toBe(true);
+        });
+      });
+      await Promise.race([checkout.promise, roster]);
+      await Promise.all([
+        roster,
+        createBillingAccount(prisma, { organizationId: id, customerId: `cus-${id}` }),
+      ]);
+      expect(await prisma.member.count({ where: { organizationId: id } })).toBe(1);
+    } finally {
+      await prisma.organization.deleteMany({ where: { id } });
+    }
+  });
+
   it("keeps the first customer when two creates race", async () => {
     const raced = `${organizationId}-race`;
     await prisma.organization.create({

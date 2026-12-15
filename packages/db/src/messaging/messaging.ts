@@ -99,11 +99,7 @@ export async function provisionMessagingIdentity(
       });
   }
 
-  const membership = await prisma.spaceMember.findFirst({
-    where: { userId: user.id, space: { deletingAt: null } },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const spaceId = membership?.spaceId ?? (await bootstrapSessionSpace(prisma, user)).spaceId;
+  const { spaceId } = await bootstrapSessionSpace(prisma, user);
 
   // A previous attempt may have died between createBot and the identity row;
   // messaging users only ever get bots here, so an existing bot is theirs.

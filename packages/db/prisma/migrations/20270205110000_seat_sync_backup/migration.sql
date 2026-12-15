@@ -8,7 +8,9 @@ BEGIN
     OR to_regnamespace('graphile_worker') IS NULL THEN
     RETURN NULL;
   END IF;
-  -- A checkout can activate and count seats before this membership commits.
+  -- Either checkout sees this membership at its first count or we see its
+  -- account and schedule recovery. Concurrent membership changes can overlap.
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('seat-account:' || org_id, 0));
   IF EXISTS (
     SELECT 1 FROM billing_accounts
     WHERE "organizationId" = org_id
@@ -29,3 +31,15 @@ $seat$;
 CREATE TRIGGER member_schedule_seat_sync
 AFTER INSERT OR UPDATE OF role OR DELETE ON member
 FOR EACH ROW EXECUTE FUNCTION schedule_seat_sync();
+
+CREATE FUNCTION lock_seat_account_creation() RETURNS trigger
+LANGUAGE plpgsql AS $seat$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('seat-account:' || NEW."organizationId", 0));
+  RETURN NEW;
+END;
+$seat$;
+
+CREATE TRIGGER billing_account_first_count
+BEFORE INSERT ON billing_accounts
+FOR EACH ROW EXECUTE FUNCTION lock_seat_account_creation();
