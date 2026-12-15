@@ -65,8 +65,8 @@ function zoneOffsetMs(utc: number, timeZone: string) {
 function toUtc(time: ICAL.Time, calendarZone?: string): Date {
   // ical.js keeps the unresolved TZID here; its typings omit it.
   const tzid = (time as ICAL.Time & { timezone?: unknown }).timezone || calendarZone;
-  if (typeof tzid !== "string") return time.toJSDate();
-  if (time.isDate || time.zone?.tzid !== "floating" || !tzid) return time.toJSDate();
+  if (time.isDate || time.zone?.tzid !== "floating") return time.toJSDate();
+  if (typeof tzid !== "string" || !tzid) throw new Error("Floating calendar time has no zone.");
   const wall = Date.UTC(time.year, time.month - 1, time.day, time.hour, time.minute, time.second);
   // An unknown zone makes the object incomplete. Never guess the server’s local time.
   // RFC 5545 uses the first instance of a repeated time and the pre-gap offset for missing times.
@@ -199,7 +199,10 @@ export function expandCalendarObject(
   const byUid = new Map<string, { master?: ICAL.Component; exceptions: ICAL.Component[] }>();
   for (const vevent of vevents) {
     const uid = textValue(vevent, "uid");
-    if (!uid) continue;
+    if (!uid.trim()) {
+      incomplete("missing_uid");
+      continue;
+    }
     const group = byUid.get(uid) ?? { exceptions: [] };
     if (vevent.hasProperty("recurrence-id")) group.exceptions.push(vevent);
     else group.master ??= vevent;

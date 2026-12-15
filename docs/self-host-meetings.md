@@ -57,6 +57,8 @@ In **Auto-join**, each member enters the server's CalDAV address, their username
 
 Rakazo reads every event calendar in the account. It finds the Zoom, Google Meet, or Microsoft Teams link in an event's URL, location, or notes, and reserves a meeting bot with the provider's scheduled-join API. CalDAV servers send no change notifications, so Rakazo reads each connected calendar every 10 minutes and before each scheduled meeting. Selections, limits, and transcript sharing work as described above. An invitation the member declined is skipped when their username is the email address the invitation was sent to.
 
+Give timed events a timezone or set a default timezone on the calendar. Rakazo skips floating times it cannot resolve. If you move a calendar or event to a different server path, review your join and skip selections. They are scoped to the original calendar and event addresses so a copied invitation cannot inherit another calendar’s choices.
+
 Use a public HTTPS address. Rakazo sends credentials only to that origin or, for iCloud, its assigned calendar server. Private network addresses and HTTP redirects are blocked.
 
 Before changing `MEETING_CALENDAR_PROVIDER` or removing calendar credentials, have members disconnect their calendars and wait for cleanup to finish. If you switched too early, restore the previous provider and credentials on the API and worker, finish disconnecting, then switch again. Only the previous provider can cancel its reservations. Account, organization, and Space deletion require confirmed calendar cleanup before cancelling billing or removing content. If billing cancellation fails and you keep the account or organization, reconnect the calendar and select its meetings again.

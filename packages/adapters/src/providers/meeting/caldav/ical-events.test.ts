@@ -292,10 +292,15 @@ describe("time zones without VTIMEZONE", () => {
       )[0]?.startsAt,
     ).toEqual(new Date("2026-10-25T00:30:00Z"));
   });
-  it("keeps an unresolved floating time out of the schedule", () => {
+
+  it.each([
+    { reason: "missing UID", uid: [], timeZone: "Europe/Brussels" },
+    { reason: "unknown timezone", uid: ["UID:custom"], timeZone: "Private/Unknown" },
+    { reason: "missing timezone", uid: ["UID:custom"], timeZone: undefined },
+  ])("preserves bookings on an incomplete read ($reason)", ({ uid, timeZone }) => {
     const text = calendar(
       "BEGIN:VEVENT",
-      "UID:custom",
+      ...uid,
       "DTSTART:20261120T100000",
       "DTEND:20261120T110000",
       "END:VEVENT",
@@ -306,7 +311,7 @@ describe("time zones without VTIMEZONE", () => {
         text,
         {
           ...window,
-          timeZone: "Private/Unknown",
+          timeZone,
           onIncomplete: () => {
             incomplete = true;
           },

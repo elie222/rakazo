@@ -35,6 +35,11 @@ export class RecallScheduledBots {
     const scheduleDigest = createHash("sha256").update(JSON.stringify(config)).digest("hex");
     const body = { ...config, metadata: { ...config.metadata, scheduleDigest } };
     const found = await this.options.meeting.find(request.sessionId, signal);
+    if (found?.status === "failed" || found?.status === "ended" || found?.status === "processing") {
+      throw new MeetingCalendarScheduleRejected(
+        "The scheduled participant is no longer available.",
+      );
+    }
     if (found?.scheduleDigest === scheduleDigest) return found.externalId;
     const existing = found?.externalId;
     if (existing) {
