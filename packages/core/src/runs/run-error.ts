@@ -642,6 +642,7 @@ export function normalizeRunError(
   } else if (
     status === 403 ||
     payload.code === "model_terms_required" ||
+    (status === 400 && /^Model \S+ (?:is not|isn['’]t) included in /i.test(message)) ||
     (!(status !== undefined && status >= 500) &&
       /\b(?:trains?|training) on (?:request|prompt|user|your) data\b/i.test(message))
   ) {

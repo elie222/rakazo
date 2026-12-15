@@ -477,7 +477,17 @@ export function useSpaceBootstrap({
       const { me, chat, ...lists } = state;
       const previous = queryClient.getQueryData(spaceSeedKey(userId ?? null, me.spaceId));
       if (!previous) return;
-      saveSeed(seedOnLeave(previous, { ...lists, me }, chat, snapshotRef.current), chat);
+      // A pinned search page can have the latest cursor while omitting recent messages.
+      saveSeed(
+        seedOnLeave(
+          previous,
+          { ...lists, me },
+          chat,
+          snapshotRef.current,
+          thread.pinnedAroundRef.current?.threadId,
+        ),
+        chat,
+      );
     };
   }, []);
 
