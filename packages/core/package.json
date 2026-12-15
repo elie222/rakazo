@@ -265,6 +265,11 @@
       "development": "./src/calls/voice-response.ts",
       "default": "./src/calls/voice-response.ts"
     },
+    "./reconcile-prefetch": {
+      "types": "./src/threads/reconcile-prefetch.ts",
+      "development": "./src/threads/reconcile-prefetch.ts",
+      "default": "./src/threads/reconcile-prefetch.ts"
+    },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",
       "development": "./src/threads/thread-cards.ts",
