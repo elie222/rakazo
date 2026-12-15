@@ -1,4 +1,5 @@
 import { emailMatchesAllowedDomains } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -21,27 +22,28 @@ export async function enrollOrganizationMember(
   },
 ) {
   const { organizationId, userId, email, source } = input;
-  return withTransactionRetry(() =>
+  const result = await withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
         const domains = await lockOrganizationJoin(tx, organizationId, input);
-        if (!domains || !emailMatchesAllowedDomains(email, domains)) return false;
+        if (!domains) return { skipped: "organization_unavailable" };
+        if (!emailMatchesAllowedDomains(email, domains)) return { skipped: "domain_mismatch" };
         // A second sign-in can have passed the session hook before the first one committed.
         // Read again after the membership lock, even if an admin has since removed the person.
         if (await tx.spaceMember.findFirst({ where: { userId }, select: { id: true } }))
-          return false;
+          return { skipped: "workspace_exists" };
         const [user] = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "user" WHERE id = ${userId} AND email = ${email}
             AND "emailVerified" AND "deactivatedAt" IS NULL FOR SHARE
         `;
-        if (!user) return false;
+        if (!user) return { skipped: "account_ineligible" };
         if (source === "scim") {
           const [provisioned] = await tx.$queryRaw<Array<{ id: string }>>`
             SELECT id FROM scim_users WHERE "userId" = ${userId} AND active
               AND "connectionId" = 'directory' AND lower(trim("primaryEmail")) = ${normalizeEmail(email)}
             FOR SHARE
           `;
-          if (!provisioned) return false;
+          if (!provisioned) return { skipped: "directory_mismatch" };
         }
         if (
           await tx.member.findUnique({
@@ -49,7 +51,7 @@ export async function enrollOrganizationMember(
             select: { id: true },
           })
         )
-          return false;
+          return { skipped: "membership_exists" };
         // Leave a live invitation and its chosen role for the recipient to accept.
         if (
           await tx.invitation.findFirst({
@@ -62,7 +64,7 @@ export async function enrollOrganizationMember(
             select: { id: true },
           })
         )
-          return false;
+          return { skipped: "invitation_pending" };
         // Record this before seeding encrypted memory. A failed audit must not allocate
         // keys for Spaces that will roll back. A later join failure rolls back the audit too.
         await input.recordAudit(tx, {
@@ -78,4 +80,10 @@ export async function enrollOrganizationMember(
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
+  if (typeof result !== "object" || !("skipped" in result)) return result;
+  getLogger().info("organization.enrollment.skipped", {
+    "enrollment.source": source,
+    "enrollment.reason": result.skipped,
+  });
+  return false;
 }

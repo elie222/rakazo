@@ -81,6 +81,11 @@ explicitly shared with the whole organization. The audit
 log records `organization.member.joined`. Existing accounts keep their roles. Subsequent
 sign-ins do not restore removed members. Disabling enrollment does not remove anyone.
 
+If an enrollment attempt skips a person, check the API log for `organization.enrollment.skipped`.
+The event records the sign-in source and reason without an email address or account ID.
+For `organization_unavailable`, check the configured team ID and whether deletion has started.
+For `directory_mismatch`, check that the active SCIM record matches the verified email.
+
 ## Email verification and sign-in codes
 
 With a nonempty signup allowlist and SMTP configured, users—including existing accounts—must
