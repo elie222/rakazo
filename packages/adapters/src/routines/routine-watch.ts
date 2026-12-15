@@ -47,7 +47,6 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { connectedContextFor } from "../integrations/connection-context.js";
-import { isBlockedApiTool } from "../integrations/installed-api-tools.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -588,6 +587,7 @@ async function readTool(
   }
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
+    const { isBlockedApiTool } = await import("../integrations/installed-api-tools.js");
     if (await isBlockedApiTool(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }

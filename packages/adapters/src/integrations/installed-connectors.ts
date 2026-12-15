@@ -59,14 +59,16 @@ import {
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
 import { executeGraphqlOperation, GraphqlConfigSchema } from "./graphql-connectors.js";
-import type { ApiOperation } from "./installed-api-tools.js";
-import { ApiConfigSchema } from "./installed-api-tools.js";
 import {
   installDiscoveryFailed,
   isUnavailableInstallCall,
   unavailableInstallError,
 } from "./installed-connector-unavailable.js";
 
+const ModelHeaderName = HeaderName.refine(
+  (name) => !isSensitiveHeader(name),
+  "Sensitive headers cannot be model-controlled",
+);
 const McpAuthSchema = z
   .object({
     type: z.enum(["none", "bearer", "header"]).default("none"),
@@ -101,6 +103,36 @@ const McpConfigSchema = z.object({
   headers: PublicHeadersSchema,
 });
 
+const ApiOperationSchema = z.object({
+  id: z.string().min(1).max(160),
+  name: z.string().min(1).max(160).optional(),
+  description: z.string().max(2_000).optional(),
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+  path: z.string().startsWith("/").max(2_048),
+  inputSchema: z.record(z.string(), z.unknown()).default({
+    type: "object",
+    properties: {},
+  }),
+  readOnly: z.boolean().default(false),
+  queryParameters: z.array(z.string().min(1).max(120)).default([]),
+  formObjectQueryParameters: z.array(z.string().min(1).max(120)).optional(),
+  commaSeparatedQueryParameters: z.array(z.string().min(1).max(120)).optional(),
+  headerParameters: z.array(ModelHeaderName).default([]),
+  /** The JSON media type the request body is sent as, when the API does not take `application/json`. */
+  bodyMediaType: z
+    .string()
+    .regex(/^application\/[\w.+-]+$/)
+    .max(120)
+    .optional(),
+});
+
+export const ApiConfigSchema = z.object({
+  auth: AuthSchema,
+  headers: PublicHeadersSchema,
+  operations: z.array(ApiOperationSchema).min(1).max(100),
+});
+
+type ApiOperation = z.infer<typeof ApiOperationSchema>;
 type InstalledRow = {
   id: string;
   kind: string;
