@@ -336,7 +336,9 @@ async function openDesktop(
           }
         };
         for (let index = 0; index < files.length; index += FILE_CONCURRENCY) {
-          await Promise.all(
+          // Every upload of the batch settles before a failure is reported, so none still writes
+          // while the caller tears the computer down.
+          const settled = await Promise.allSettled(
             files.slice(index, index + FILE_CONCURRENCY).map(async (file) => {
               const data = new Uint8Array(file.data);
               if (data.byteLength <= box.maxWriteBytes) return write(file.path, data);
@@ -374,6 +376,10 @@ async function openDesktop(
               }
             }),
           );
+          const failed = settled.find(
+            (result): result is PromiseRejectedResult => result.status === "rejected",
+          );
+          if (failed) throw failed.reason;
         }
       },
     },
