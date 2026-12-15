@@ -8,8 +8,11 @@ import {
   botSecretDestinationSchema,
   commandVariableName,
   commandVariableProblem,
+  decodeCardSecret,
+  decodeContactSecret,
   decodeLoginSecret,
   encodeLoginSecret,
+  UnreadableSecretError,
   LOGIN_FIELD_LIMIT,
   LoginFieldLabels,
   loginCardFields,
@@ -760,5 +763,19 @@ describe("authenticatorKey", () => {
     const fields = [{ label: "Password", value: "fake-pass", hidden: true }];
     expect(() => decodeLoginSecret(JSON.stringify({ fields, otp: `${K}G` }))).toThrow();
     expect(decodeLoginSecret(JSON.stringify({ fields, otp: K }))).toEqual({ fields, otp: K });
+  });
+});
+
+describe("unreadable stored secrets", () => {
+  it("refuses malformed JSON with a domain error, not a raw SyntaxError", () => {
+    expect(() => decodeLoginSecret("{not json")).toThrowError(UnreadableSecretError);
+    expect(() => decodeLoginSecret("{not json")).not.toThrow(SyntaxError);
+    expect(() => decodeCardSecret("{not json")).toThrowError(UnreadableSecretError);
+    expect(() => decodeContactSecret("{not json")).toThrowError(UnreadableSecretError);
+  });
+
+  it("refuses valid JSON of the wrong shape with the same domain error", () => {
+    expect(() => decodeCardSecret(JSON.stringify({ nope: true }))).toThrowError(UnreadableSecretError);
+    expect(() => decodeContactSecret(JSON.stringify([1, 2, 3]))).toThrowError(UnreadableSecretError);
   });
 });
