@@ -1,7 +1,8 @@
-import { homeBots } from "@rakazo/core";
+import { homeBots, isServerUnreachable, isUnauthorizedError } from "@rakazo/core";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import {
   captureApiRequestContext,
+  checkAccountSession,
   currentApiBase,
   currentSpaceSelectionGeneration,
   rpc,
@@ -10,7 +11,6 @@ import {
 import { selectSpace } from "../api/api-server";
 import type { MobileSpaceNavigation } from "../api/mobile-types";
 import { currentSessionGeneration, sessionOnlyInMemory } from "../api/session";
-
 import { selectSpaceAcrossOrganizations } from "../spaces/organizations";
 
 const widgets = requireOptionalNativeModule<{ setHomeBots?(json: string | null): void }>(
@@ -45,11 +45,25 @@ export async function selectWidgetSpace(spaceId: string, botId: string, signal: 
     requestContext.sessionGeneration === currentSessionGeneration() &&
     requestContext.apiBase === currentApiBase();
   const canCommit = () => sameSession() && selection === currentSpaceSelectionGeneration();
-  const navigation = await rpc("spaces/list", {}, { requestContext, signal });
+  const alreadySelected = selectedSpaceId() === spaceId;
+  let navigation: MobileSpaceNavigation;
+  try {
+    navigation = await rpc("spaces/list", {}, { requestContext, signal });
+  } catch (error) {
+    if (!canCommit()) return false;
+    if (isUnauthorizedError(error)) await checkAccountSession(signal);
+    return alreadySelected && isServerUnreachable(error);
+  }
   if (!canCommit() || navigation.current.id !== spaceId) return false;
   const target = navigation.spaces.find((space) => space.id === spaceId);
-  if (!target || target.paused || !navigation.current.bots.some((bot) => bot.id === botId))
-    return false;
+  const available = Boolean(
+    target && !target.paused && navigation.current.bots.some((bot) => bot.id === botId),
+  );
+  if (alreadySelected) {
+    publishHomeBots(navigation);
+    return available;
+  }
+  if (!available) return false;
   const switched = await selectSpaceAcrossOrganizations(spaceId, (id) =>
     canCommit() ? selectSpace(id, canCommit) : Promise.resolve(false),
   );

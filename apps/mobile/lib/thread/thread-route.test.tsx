@@ -152,3 +152,11 @@ it("draws the next chat in its first commit once a chat confirmed the account", 
 
   expect(container.textContent).toBe("thread:user-1");
 });
+
+it("does not mount an editable chat for an archived widget pick in the selected space", async () => {
+  state.params = { spaceId: "space-1", botId: "archived", widget: "1" };
+  state.selectSpace.mockResolvedValue(false);
+  await render();
+  expect(container.querySelector("main")).toBeNull();
+  expect(container.textContent).toContain("Could not open this chat");
+});

@@ -64,9 +64,21 @@ export default function ThreadRoute() {
   if (focusSync.activeSpaceId !== activeSpaceId) setActiveSpaceId(focusSync.activeSpaceId);
   if (focusSync.switchFailed !== switchFailed) setSwitchFailed(focusSync.switchFailed);
   const request = threadSpaceRequest(spaceId, focusSync.activeSpaceId);
+  const widgetKey =
+    widget === "1" && botId && typeof spaceId === "string"
+      ? JSON.stringify([generation, spaceId, botId])
+      : null;
+  const [verifiedWidget, setVerifiedWidget] = useState<string | null>(null);
+  const needsValidation = widgetKey !== null && verifiedWidget !== widgetKey;
+  const requestedSpaceId =
+    request.action === "switch"
+      ? request.spaceId
+      : needsValidation && request.action === "show"
+        ? focusSync.activeSpaceId
+        : null;
 
   useEffect(() => {
-    if (!focused || generation !== ready || request.action !== "show") return;
+    if (!focused || generation !== ready || request.action !== "show" || needsValidation) return;
     const apiBase = currentApiBase();
     let cancelled = false;
     let notified = false;
@@ -118,21 +130,15 @@ export default function ThreadRoute() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [focused, generation, ready, request.action]);
+  }, [focused, generation, needsValidation, ready, request.action]);
   useEffect(() => {
     if (!focused || generation !== ready) return;
-    const next = threadSpaceRequest(spaceId, activeSpaceId);
-    if (next.action === "show") {
-      setSwitchFailed(false);
-      return;
-    }
-    if (next.action === "unavailable") {
-      setSwitchFailed(true);
+    if (!requestedSpaceId) {
+      setSwitchFailed(request.action === "unavailable");
       return;
     }
     const controller = new AbortController();
     setSwitchFailed(false);
-    const requestedSpaceId = next.spaceId;
     const apiBase = currentApiBase();
     const select = async () => {
       const session = await settledSessionSnapshot();
@@ -147,7 +153,7 @@ export default function ThreadRoute() {
         replaceWithSignIn();
         return false;
       }
-      return widget === "1" && botId
+      return widgetKey && botId
         ? selectWidgetSpace(requestedSpaceId, botId, controller.signal)
         : selectSpaceAcrossOrganizations(requestedSpaceId);
     };
@@ -156,6 +162,7 @@ export default function ThreadRoute() {
         if (controller.signal.aborted) return;
         // selectSpace commits the id before it resolves; a failed write rolls it back.
         if (threadSpaceSwitchResult(requestedSpaceId, switched, selectedSpaceId()) === "ready") {
+          setVerifiedWidget(widgetKey);
           setActiveSpaceId(requestedSpaceId);
           return;
         }
@@ -165,9 +172,9 @@ export default function ThreadRoute() {
         if (!controller.signal.aborted) setSwitchFailed(true);
       });
     return () => controller.abort();
-  }, [activeSpaceId, botId, focused, generation, ready, spaceId, widget]);
+  }, [botId, focused, generation, ready, request.action, requestedSpaceId, widgetKey]);
 
-  if (request.action === "show" && !focusSync.switchFailed)
+  if (request.action === "show" && !needsValidation && !focusSync.switchFailed)
     return (
       <>
         {owner?.generation !== generation ? <ActivityIndicator color={tokens.foreground} /> : null}
@@ -185,12 +192,12 @@ export default function ThreadRoute() {
         backgroundColor: tokens.background,
       }}
     >
-      {request.action === "switch" && !focusSync.switchFailed ? (
+      {(request.action === "switch" || needsValidation) && !focusSync.switchFailed ? (
         <ActivityIndicator color={tokens.foreground} />
       ) : (
         <View style={{ alignItems: "center", gap: 12 }}>
           <Text style={{ color: tokens.foreground, fontSize: 16 }}>
-            {t`Could not switch spaces`}
+            {widgetKey ? t`Could not open this chat` : t`Could not switch spaces`}
           </Text>
           <Pressable accessibilityRole="button" onPress={() => router.replace("/")}>
             <Text style={{ color: tokens.foreground, fontSize: 16 }}>{t`Return to inbox`}</Text>

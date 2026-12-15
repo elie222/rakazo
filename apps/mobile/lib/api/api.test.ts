@@ -5,6 +5,11 @@ vi.mock("../settings/ai-consent", () => ({
   promptAiConsent: vi.fn(),
   promptPageRevisionConsent: vi.fn(),
 }));
+const setHomeBots = vi.hoisted(() => vi.fn());
+vi.mock("expo-modules-core", () => ({
+  requireOptionalNativeModule: (name: string) =>
+    name === "RakazoNotifications" ? { setHomeBots } : null,
+}));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 
 import type { RpcInput } from "@rakazo/contracts";
@@ -14,9 +19,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listUserDevices, removeUserDevice } from "../account/user-devices";
 import { artifactContentRead } from "../artifacts/artifact-detail-read";
 import { changePassword } from "../auth/api-auth.js";
+import {
+  invalidateHomeBotsForSpace,
+  publishHomeBots,
+  selectWidgetSpace,
+} from "../inbox/publish-home-bots";
 import { resumeLiveNotifications } from "../notifications/live-notifications.js";
 import { queryClient } from "../query/query";
 import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
+import { organizationSwitchEpoch } from "../spaces/organizations";
 import type { UnsentDisk } from "../thread/send/thread-feedback.js";
 import { configureUnsentSends } from "../thread/send/thread-feedback.js";
 import {
@@ -1236,5 +1247,114 @@ describe("mobile API requests", () => {
     expect(fetchMock.mock.calls[0]![1].headers["x-rakazo-space-id"]).toBe("space-support");
     expect(String(fetchMock.mock.calls[1]![0])).toContain("/rpc/spaces/list");
     expect(fetchMock.mock.calls[1]![1].headers["x-rakazo-space-id"]).toBeUndefined();
+  });
+});
+
+describe("widget destinations", () => {
+  const team = {
+    id: "team",
+    inHomeOrganization: true,
+    bots: [{ id: "planner", name: "Planner", color: "#abc", status: "idle" }],
+  };
+  async function start(space: string) {
+    const store = new Map([
+      ["rakazo.session_token", "session"],
+      ["rakazo.space_id", space],
+    ]);
+    mockSecureStore(store);
+    await restoreSessionToken("session");
+    await loadApiBase();
+    queryClient.clear();
+    return store;
+  }
+  it("keeps the roster within an organization but clears it immediately on entering a guest chat", () => {
+    setHomeBots.mockClear();
+    const current = {
+      id: "work",
+      name: "Work",
+      bots: [],
+      groups: [],
+      botSections: [],
+      externalConversations: [],
+      isDefault: false,
+      hasContent: false,
+      inHomeOrganization: true,
+    };
+    const spaces = [
+      current,
+      { ...current, id: "team" },
+      { ...current, id: "guest", inHomeOrganization: false },
+    ];
+    publishHomeBots({ current, spaces, firstBotDue: false });
+    invalidateHomeBotsForSpace("team");
+    expect(setHomeBots).toHaveBeenCalledTimes(1);
+    invalidateHomeBotsForSpace("guest");
+    expect(setHomeBots).toHaveBeenLastCalledWith(null);
+  });
+
+  it("switches through the organization path and publishes the fresh destination roster", async () => {
+    const store = await start("work");
+    const epoch = organizationSwitchEpoch();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (String(url).endsWith("/organizations/list"))
+        return jsonResponse({
+          json: {
+            organizations: [
+              { id: "old", spaceIds: ["work"] },
+              { id: "new", spaceIds: ["team"] },
+            ],
+          },
+        });
+      expect(new Headers(init.headers).get("x-rakazo-space-id")).toBe("team");
+      return jsonResponse({ json: { current: team, spaces: [team] } });
+    });
+    expect(await selectWidgetSpace("team", "planner", new AbortController().signal)).toBe(true);
+    expect(store.get("rakazo.space_id")).toBe("team");
+    expect(organizationSwitchEpoch()).toBe(epoch + 1);
+    expect(setHomeBots).toHaveBeenLastCalledWith(expect.stringContaining("Planner"));
+  });
+  it.each([true, false])(
+    "distinguishes expired credentials from revoked space access (expired %s)",
+    async (expired) => {
+      const store = await start("work");
+      const spaces: (string | null)[] = [];
+      vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+        const space = new Headers(init.headers).get("x-rakazo-space-id");
+        spaces.push(space);
+        return space || expired
+          ? rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized")
+          : jsonResponse({ json: { spaces: [] } });
+      });
+      const rejected = vi.fn();
+      const unsubscribe = subscribeSessionRejected(rejected);
+      try {
+        const result = selectWidgetSpace("team", "planner", new AbortController().signal);
+        if (expired) await expect(result).rejects.toMatchObject({ status: 401 });
+        else await expect(result).resolves.toBe(false);
+        expect(spaces).toEqual(["team", null]);
+        expect(rejected).toHaveBeenCalledTimes(expired ? 1 : 0);
+        expect(store.has("rakazo.session_token")).toBe(!expired);
+        if (!expired) expect(selectedSpaceId()).toBe("work");
+      } finally {
+        unsubscribe();
+      }
+    },
+  );
+  it("refuses paused destinations and archived picks but permits cached same-space history offline", async () => {
+    await start("work");
+    const signal = new AbortController().signal;
+    vi.stubGlobal("fetch", async () =>
+      jsonResponse({ json: { current: team, spaces: [{ ...team, paused: true }] } }),
+    );
+    expect(await selectWidgetSpace("team", "planner", signal)).toBe(false);
+    expect(selectedSpaceId()).toBe("work");
+    const current = { id: "work", bots: [] };
+    vi.stubGlobal("fetch", async () => jsonResponse({ json: { current, spaces: [current] } }));
+    expect(await selectWidgetSpace("work", "planner", signal)).toBe(false);
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Network request failed");
+    });
+    expect(await selectWidgetSpace("work", "planner", signal)).toBe(true);
+    expect(await selectWidgetSpace("team", "planner", signal)).toBe(false);
   });
 });

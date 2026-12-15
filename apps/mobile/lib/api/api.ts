@@ -689,10 +689,14 @@ export type RpcArgs<P extends RpcPath> =
 export function rpc<P extends RpcPath>(proc: P, ...[body, options]: RpcArgs<P>) {
   return request(proc, body, options) as Promise<RpcOutput<P>>;
 }
+/** Check a rejected destination without changing the selected space. Only a second 401 signs out. */
+export async function checkAccountSession(signal: AbortSignal): Promise<void> {
+  await request("spaces/list", {}, { signal, withoutSpace: true });
+}
 async function request(
   proc: RpcPath,
   body: unknown = {},
-  options: RpcOptions = {},
+  options: RpcOptions & { withoutSpace?: boolean } = {},
 ): Promise<unknown> {
   syncMobileAvatarSession(currentApiBase(), currentSessionGeneration());
   const avatarSnapshotOrder = proc === "threads/get" ? newMobileAvatarSnapshotRequest() : 0;
@@ -734,7 +738,8 @@ async function request(
   // Bind recovery to the Space + selection epoch this request was sent with:
   // a 401 arriving after the user switched Spaces — including A → B → A —
   // belongs to a stale request and must not touch the current selection.
-  const requestHeaders = consentContext?.headers ?? (await authHeaders());
+  const requestHeaders =
+    consentContext?.headers ?? (await authHeaders(options.withoutSpace ? null : selectedSpaceId()));
   const requestSpaceId = requestHeaders["x-rakazo-space-id"];
   try {
     if (
@@ -806,6 +811,8 @@ async function request(
       if (
         unauthorized &&
         !requestSpaceId &&
+        !controller.signal.aborted &&
+        requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
         !options.requestContext &&
         !passwordChangesInFlight &&
