@@ -321,7 +321,13 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         ) { Self.changes.contains($0.type) }
       }
       waiting = wait
-      let changed = try await wait.value
+      let changed: Bool
+      do {
+        changed = try await wait.value
+      } catch MessageBotError.rejected(let status, _) where status == 403 || status == 404 {
+        // Recheck access through the normal thread read, which refreshes the roster on denial.
+        changed = true
+      }
       try verify(session, revision: revision)
       return WatchReply(changed: changed ? true : nil)
     }

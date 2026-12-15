@@ -329,6 +329,12 @@ private struct WatchConversation: View {
   @FocusState private var typing: Bool
   @State private var waits = 0
 
+  private var followCursor: Int? {
+    guard waits > 0, failure == nil || failure == .sendUnconfirmed,
+      connection.reachable, phase == .active else { return nil }
+    return waits
+  }
+
   private var chat: WatchChat { row.chat }
   private var tint: Color { row.color.flatMap(Color.init(hex:)) ?? Color.gray }
 
@@ -430,8 +436,8 @@ private struct WatchConversation: View {
       }
     }
     // The phone's active Space may differ, so follow the visible chat even while idle.
-    .task(id: waits > 0 && failure == nil && connection.reachable && phase == .active ? waits : nil) {
-      guard waits > 0, failure == nil, connection.reachable, phase == .active else { return }
+    .task(id: followCursor) {
+      guard followCursor != nil else { return }
       for delay in [1, 2, 4, 0] {
         do {
           let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
