@@ -69,6 +69,12 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   }),
   z.object({ ...base, method: z.literal("writeFile"), file }),
   z.object({ ...base, method: z.literal("screenObserve"), ...hostScreenMethods.screenObserve }),
+  z.object({
+    ...base,
+    method: z.literal("screenWatch"),
+    app: hostScreenMethods.screenObserve.app,
+    snapshot: z.string().min(1).max(512),
+  }),
   z.object({ ...base, method: z.literal("screenAct"), ...hostScreenMethods.screenAct }),
   z.object({
     ...base,
@@ -126,6 +132,7 @@ export function hostComputerFileTooLargeLimit(message: string): number | undefin
 
 /** Leave time for the command timeout event and final response to cross the bridge. */
 export function hostComputerDeadlineMs(request: HostComputerRequest) {
+  if (request.method === "screenWatch") return 10_000;
   if (request.method === "execute")
     return boundedSandboxCommandTimeoutMs(request.command.timeoutMs) + 30_000;
   return request.method.startsWith("screen") ? 2 * 60_000 : 10 * 60_000;

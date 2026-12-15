@@ -40,6 +40,7 @@ export function openOpenAIRealtimeSession(
   const language = voiceLanguageHint(request.language);
   const voice =
     request.voiceId && REALTIME_VOICES.has(request.voiceId) ? request.voiceId : DEFAULT_VOICE;
+  const screen = request.tools.some((tool) => tool.name === "screen");
   const format = realtimeAudioFormatSpec(request.audioFormat);
 
   return openOpenAiStyleRealtimeSession(
@@ -49,6 +50,7 @@ export function openOpenAIRealtimeSession(
       apiKey: request.apiKey,
       onEvent: request.onEvent,
       signal: request.signal,
+      screen,
       sessionUpdate: {
         type: "realtime",
         model,
@@ -62,7 +64,9 @@ export function openOpenAIRealtimeSession(
               ...(language?.length === 2 ? { language } : {}),
             },
             turn_detection: {
-              type: "semantic_vad",
+              ...(screen
+                ? { type: "server_vad", silence_duration_ms: 220, prefix_padding_ms: 300 }
+                : { type: "semantic_vad" }),
               create_response: true,
               interrupt_response: true,
             },

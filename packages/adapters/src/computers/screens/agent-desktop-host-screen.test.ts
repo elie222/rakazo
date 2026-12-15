@@ -363,3 +363,20 @@ describe("agent-desktop CLI", () => {
     });
   });
 });
+
+it("uses the live snapshot without capturing images or waiting for the normal redraw delay", async () => {
+  const { screen, calls, acted } = cli();
+  const view = await screen.observe({ ...scope, live: true }, "Notepad");
+  vi.useFakeTimers();
+  try {
+    const result = await screen.act({ ...scope, snapshot: view.snapshot }, "Notepad", [
+      { kind: "click", element: 2 },
+    ]);
+    expect(result.completed).toBe(1);
+    expect(acted()).toEqual([["click", "--", "@s0000000a:e2"]]);
+    expect(calls.some(([name]) => name === "screenshot")).toBe(false);
+  } finally {
+    vi.useRealTimers();
+    await screen.close();
+  }
+});

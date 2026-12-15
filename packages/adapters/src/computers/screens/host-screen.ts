@@ -91,16 +91,27 @@ export function windowsScreenActionError(actions: readonly HostScreenAction[]): 
 }
 
 export const hostScreenMethods = {
-  screenObserve: { app, query: z.string().trim().min(1).max(200).optional() },
-  screenAct: { app, actions: z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS) },
+  screenObserve: {
+    app,
+    live: z.boolean().optional(),
+    query: z.string().trim().min(1).max(200).optional(),
+  },
+  screenAct: {
+    app,
+    snapshot: z.string().min(1).max(512).optional(),
+    actions: z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS),
+  },
 };
 
 /** One app window: what the model sees and the numbered elements it can act on. */
 export interface HostScreenObservation {
+  canWatch?: boolean;
   app: string;
   title?: string;
   /** Numbered accessibility rows; `[N]` is the element number actions take. */
   tree: string;
+  /** Live actions must address the same window and accessibility snapshot. */
+  snapshot?: string;
   /** Window-local screenshot. Click and scroll coordinates are pixels of this image. */
   image?: { mimeType: "image/png" | "image/jpeg"; data: string; width: number; height: number };
 }
@@ -112,13 +123,19 @@ export interface HostScreenActResult {
   observation?: HostScreenObservation;
 }
 
-export type HostScreenScope = { botId: string; signal: AbortSignal };
+export type HostScreenScope = {
+  botId: string;
+  signal: AbortSignal;
+  live?: boolean;
+  snapshot?: string;
+};
 
 /**
  * Drives apps on the person's own computer without taking their pointer, keyboard focus, or
  * front window. One implementation per platform driver; the server never sees which.
  */
 export interface HostScreen {
+  watch?(scope: HostScreenScope, app: string): AsyncIterable<string>;
   observe(
     scope: HostScreenScope,
     app: string,
@@ -138,6 +155,20 @@ export class HostScreenError extends Error {
     super(message.length > 500 ? `${message.slice(0, 500)}…` : message);
     this.name = "HostScreenError";
   }
+}
+
+export function screenSnapshot(windowId: string | number, snapshot?: string) {
+  return snapshot ? JSON.stringify([windowId, snapshot]) : undefined;
+}
+
+export function checkScreenSnapshot(
+  scope: HostScreenScope,
+  windowId: string | number,
+  snapshot?: string,
+) {
+  scope.signal.throwIfAborted();
+  if (scope.snapshot && scope.snapshot !== screenSnapshot(windowId, snapshot))
+    throw new HostScreenError("The window changed. Observe it again before acting.");
 }
 
 /** Caps the tree the model reads and says when rows were left out. */
@@ -160,11 +191,13 @@ export async function actThenObserve(
   actions: readonly HostScreenAction[],
   perform: (action: HostScreenAction) => Promise<void>,
   observe: () => Promise<HostScreenObservation>,
+  live = false,
 ): Promise<HostScreenActResult> {
   let completed = 0;
   let error: string | undefined;
   for (const action of actions) {
     try {
+      signal.throwIfAborted();
       await perform(action);
     } catch (caught) {
       if (!(caught instanceof HostScreenError)) throw caught;
@@ -173,8 +206,9 @@ export async function actThenObserve(
     }
     completed += 1;
   }
-  // Let the app redraw before the look that shows the result.
-  await sleep(300, undefined, { signal });
+  // A live session can request a fresh view while talking if the app is still drawing.
+  if (!live) await sleep(300, undefined, { signal });
+  signal.throwIfAborted();
   try {
     return { completed, ...(error ? { error } : {}), observation: await observe() };
   } catch (caught) {

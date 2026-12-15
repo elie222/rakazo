@@ -151,16 +151,19 @@ export function openRealtimeSocket<T>(
 }
 
 interface ServerEvent {
+  item_id?: string;
   type?: string;
   delta?: string;
   transcript?: string;
   error?: { type?: string; code?: string; message?: string };
   response?: {
+    status?: string;
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
   };
 }
 
 interface OpenAiStyleRealtimeConfig {
+  screen?: boolean;
   providerName: string;
   url: URL;
   apiKey: string;
@@ -186,6 +189,7 @@ export function openOpenAiStyleRealtimeSession(
 ): Promise<RealtimeVoiceSession> {
   const log = getLogger();
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
+  let speechItem: string | undefined;
 
   return openRealtimeSocket<RealtimeVoiceSession>(
     {
@@ -213,6 +217,7 @@ export function openOpenAiStyleRealtimeSession(
             if (event.delta) emit({ type: "audio", payload: event.delta });
             return;
           case "input_audio_buffer.speech_started":
+            speechItem = event.item_id;
             emit({ type: "speech_started" });
             return;
           case "response.output_audio_transcript.done":
@@ -221,12 +226,18 @@ export function openOpenAiStyleRealtimeSession(
             if (text) emit({ type: "transcript", speaker: "agent", text });
             return;
           }
+          case "conversation.item.input_audio_transcription.delta":
+            if (config.screen && speechItem && speechItem === event.item_id && event.delta)
+              emit({ type: "speech_partial", delta: event.delta });
+            return;
           case "conversation.item.input_audio_transcription.completed": {
+            if (event.item_id === speechItem) speechItem = undefined;
             const text = event.transcript?.trim();
             if (text) emit({ type: "transcript", speaker: "party", text });
             return;
           }
           case "response.done":
+            if (event.response?.status && event.response.status !== "completed") return;
             for (const item of event.response?.output ?? []) {
               if (item.type !== "function_call" || !item.call_id || !item.name) continue;
               emit({
@@ -253,6 +264,25 @@ export function openOpenAiStyleRealtimeSession(
     (handle) => ({
       appendAudio: (audio) =>
         handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
+      appendImage: config.screen
+        ? (jpeg) => {
+            const image = { type: "input_image", image_url: `data:image/jpeg;base64,${jpeg}` };
+            handle.send(
+              {
+                type: "conversation.item.create",
+                item: { type: "message", role: "user", content: [image] },
+              },
+              { dropIfBackedUp: true },
+            );
+          }
+        : undefined,
+      appendText: (text, respond) => {
+        handle.send({
+          type: "conversation.item.create",
+          item: { type: "message", role: "user", content: [{ type: "input_text", text }] },
+        });
+        if (respond) handle.send({ type: "response.create" });
+      },
       instruct: (text) => {
         handle.send({
           type: "conversation.item.create",

@@ -1,6 +1,8 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import ScreenCaptureKit
+import CoreImage
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -269,6 +271,101 @@ func windows(_ id: Int, _ rect: CGRect) {
   emit(["id": id, "status": "ok", "windows": found])
 }
 
+// Locate a uniquely named visible control without moving the pointer or reading its value.
+func highlight(_ id: Int, _ pid: pid_t, _ label: String) {
+  let none: [String: Any] = ["id": id, "status": "none"]
+  guard pid > 0, pid != ownPid, !screenLocked(), AXIsProcessTrusted(), !label.isEmpty else {
+    return emit(none)
+  }
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 0.15)
+  guard let window = elements(app, kAXWindowsAttribute)?.first else { return emit(none) }
+  var stack = [window]
+  var match: CGRect?
+  var seen = 0
+  while let item = stack.popLast() {
+    seen += 1
+    if seen > maxGuard { return emit(none) }
+    if isProtected(item) { continue }
+    let title: String? = attribute(item, kAXTitleAttribute)
+    let name: String? = attribute(item, kAXDescriptionAttribute)
+    if title == label || name == label, let box = frame(of: item) {
+      let rect = CGRect(x: box["x"]!, y: box["y"]!, width: box["width"]!, height: box["height"]!)
+      if !rect.isEmpty, let top = topWindow(at: CGPoint(x: rect.midX, y: rect.midY)),
+        top.pid == pid, top.over == nil, top.bounds.contains(rect)
+      {
+        if match != nil { return emit(none) }
+        match = rect
+      }
+    }
+    stack.append(contentsOf: elements(item, kAXChildrenAttribute) ?? [])
+  }
+  guard let match else { return emit(none) }
+  emit(["id": id, "status": "ok", "frame": rectInfo(match)])
+}
+
+// The live session only gets changed frames of this exact window. Never capture a display.
+@available(macOS 13, *)
+final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
+  private let context = CIContext()
+  private var previous: Data?
+  private var stream: SCStream?
+
+  func start(pid: pid_t, windowID: CGWindowID) async throws {
+    guard !screenLocked(), CGPreflightScreenCaptureAccess(), pid != ownPid else { exit(1) }
+    let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    guard let window = content.windows.first(where: {
+      $0.windowID == windowID && $0.owningApplication?.processID == pid
+    }) else { exit(1) }
+    let config = SCStreamConfiguration()
+    let scale = min(1, 1024 / max(1, window.frame.width, window.frame.height))
+    config.width = max(1, Int(window.frame.width * scale))
+    config.height = max(1, Int(window.frame.height * scale))
+    config.showsCursor = false
+    config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+    config.queueDepth = 3
+    let capture = SCStream(filter: SCContentFilter(desktopIndependentWindow: window),
+                           configuration: config, delegate: self)
+    stream = capture
+    try capture.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
+    try await capture.startCapture()
+  }
+
+  func stream(_ stream: SCStream, didStopWithError error: Error) { exit(0) }
+
+  func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
+              of type: SCStreamOutputType) {
+    if screenLocked() { exit(0) }
+    guard let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+      as? [[SCStreamFrameInfo: Any]])?.first,
+      let status = info[.status] as? Int, status == SCFrameStatus.complete.rawValue,
+      let buffer = sample.imageBuffer,
+      let jpeg = context.jpegRepresentation(of: CIImage(cvPixelBuffer: buffer),
+        colorSpace: CGColorSpaceCreateDeviceRGB(), options: [
+          CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.65
+        ]),
+      jpeg.count < 512 * 1024, jpeg != previous else { return }
+    previous = jpeg
+    print(jpeg.base64EncodedString())
+    fflush(stdout)
+  }
+}
+
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--live-window" {
+  guard #available(macOS 13, *), let pid = pid_t(CommandLine.arguments[2]),
+    let windowID = CGWindowID(CommandLine.arguments[3]) else { exit(1) }
+  DispatchQueue.global().async {
+    while readLine() != nil {}
+    exit(0)
+  }
+  let window = LiveWindow()
+  Task {
+    do { try await window.start(pid: pid, windowID: windowID) }
+    catch { exit(1) }
+  }
+  withExtendedLifetime(window) { dispatchMain() }
+}
+
 while let line = readLine(strippingNewline: true) {
   guard line.utf8.count <= 4096,
     let data = line.data(using: .utf8),
@@ -278,6 +375,8 @@ while let line = readLine(strippingNewline: true) {
   else { continue }
   let number = { (key: String) in (request[key] as? NSNumber)?.doubleValue ?? .nan }
   switch op {
+  case "highlight":
+    highlight(id, (request["pid"] as? NSNumber)?.int32Value ?? 0, request["label"] as? String ?? "")
   case "hit":
     let x = number("x")
     let y = number("y")

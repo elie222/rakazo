@@ -97,13 +97,8 @@ export async function userComputerGate(
   const { deps, run } = ctx;
   const pairedSince = await deps.userDevices?.pairedSince(run.userId);
   if (!pairedSince) return "ask";
-  const where = {
-    spaceId: run.spaceId,
-    status: { in: ["approved", "executing", "completed", "uncertain"] },
-    createdAt: { gte: pairedSince },
-    run: { userId: run.userId },
-  };
   if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
+    const where = computerApprovalWhere(run, pairedSince);
     const allowed = await deps.prisma.externalEffect.findFirst({
       where: { ...where, kind: USER_COMPUTER_SHELL_TOOL },
       select: { id: true },
@@ -112,10 +107,29 @@ export async function userComputerGate(
   }
   const app = userComputerAppName(args.app).toLowerCase();
   if (!app) return "ask";
+  return approvedScreenApp(deps.prisma, run, pairedSince, app);
+}
+
+function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedSince: Date) {
+  return {
+    spaceId: run.spaceId,
+    status: { in: ["approved", "executing", "completed", "uncertain"] },
+    createdAt: { gte: pairedSince },
+    run: { userId: run.userId },
+  };
+}
+
+export async function approvedScreenApp(
+  prisma: RunContext["deps"]["prisma"],
+  run: { userId: string; spaceId: string },
+  pairedSince: Date,
+  app: string,
+): Promise<"allow" | "ask"> {
+  const where = computerApprovalWhere(run, pairedSince);
   // Every screen action records an effect, so page through them rather than cap the search.
   let cursor: string | undefined;
   for (;;) {
-    const page = await deps.prisma.externalEffect.findMany({
+    const page = await prisma.externalEffect.findMany({
       where: { ...where, kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] } },
       select: { id: true, request: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -152,7 +166,7 @@ export function userComputerCwd(environment: HostComputerEnvironment, cwd: unkno
   return resolved;
 }
 
-async function lastValue<T>(values: AsyncIterable<T>): Promise<T> {
+export async function lastDeviceValue<T>(values: AsyncIterable<T>): Promise<T> {
   let result: { value: T } | undefined;
   for await (const value of values) result = { value };
   if (!result) throw new Error("no response");
@@ -311,10 +325,10 @@ export async function userComputerShell(ctx: RunContext, call: ToolCall) {
   const command = String(call.args.command ?? "");
   try {
     // The device only executes for a provisioned bot; provisioning is idempotent.
-    await lastValue(
+    await lastDeviceValue(
       devices.request(owner, { method: "provision", botId: bot.id, runId }, signal, deviceId),
     );
-    const environment = await lastValue(
+    const environment = await lastDeviceValue(
       devices.request<HostComputerEnvironment>(
         owner,
         { method: "environment", botId: bot.id, runId },
@@ -407,7 +421,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
   const { deviceId } = connected.device;
   const { signal } = ctx.context;
   try {
-    const value = await lastValue(
+    const value = await lastDeviceValue(
       devices.request<HostScreenObservation | HostScreenActResult>(
         owner,
         { ...request, botId: ctx.bot.id, runId: ctx.runId },

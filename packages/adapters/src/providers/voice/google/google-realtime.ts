@@ -77,6 +77,7 @@ export function openGoogleRealtimeSession(
   let partyTranscript = "";
   let agentTranscript = "";
 
+  const screen = request.tools.some((tool) => tool.name === "screen");
   const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
   const flushTranscript = (speaker: "party" | "agent") => {
     const text = (speaker === "party" ? partyTranscript : agentTranscript).trim();
@@ -169,6 +170,8 @@ export function openGoogleRealtimeSession(
           emit({ type: "speech_started" });
         }
         if (content.inputTranscription?.text) {
+          if (screen && !partyTranscript && !content.interrupted) emit({ type: "speech_started" });
+          if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
         }
         if (content.outputTranscription?.text) {
@@ -211,6 +214,16 @@ export function openGoogleRealtimeSession(
           },
           { dropIfBackedUp: true },
         );
+      },
+      appendImage: (data) =>
+        handle.send(
+          { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
+          { dropIfBackedUp: true },
+        ),
+      appendText: (text, respond) => {
+        handle.send({
+          clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
+        });
       },
       instruct: (text) => {
         handle.send({

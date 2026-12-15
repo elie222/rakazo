@@ -20,6 +20,7 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import { MessagePinsProvider } from "../chat/message-pins";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { isEditableTarget } from "../shell-shortcuts";
+import { PointLive } from "./point-live";
 import { PointPanelContext } from "./point-panel-context";
 import { pointPanelParts } from "./point-panel-parts";
 import type { PointAsk } from "./use-point-ask";
@@ -143,7 +144,28 @@ export function PointAskLayout({
           )}
         >
           {bots.length ? (
-            composer
+            pointAsk.live &&
+            active &&
+            state.botId === active.id &&
+            state.liveDeviceId &&
+            state.sources.length === 1 &&
+            state.phase === "composing" &&
+            state.sources[0]?.source.role !== "region" ? (
+              <PointLive
+                key={JSON.stringify([state.session, active.id, state.liveDeviceId, picked])}
+                onHighlight={(label) => void bridge.highlight?.(state.session, label)}
+                selection={state.sources[0]!.source.label}
+                targetApp={state.liveApp ?? state.sources[0]!.source.app}
+                app={state.sources[0]!.source.app}
+                deviceId={state.liveDeviceId}
+                botId={active.id}
+                close={close}
+              >
+                {composer}
+              </PointLive>
+            ) : (
+              composer
+            )
           ) : (
             <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
               <span className="flex-1">{t`Point and Ask needs a bot with private chats.`}</span>

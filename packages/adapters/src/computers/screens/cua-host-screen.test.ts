@@ -1,6 +1,6 @@
 import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
-import type { CuaToolClient, CuaToolResult } from "./cua-host-screen.js";
+import type { CuaHostScreenOptions, CuaToolClient, CuaToolResult } from "./cua-host-screen.js";
 import { createCuaHostScreen } from "./cua-host-screen.js";
 import { HostScreenError } from "./host-screen.js";
 
@@ -18,7 +18,10 @@ const windowState: CuaToolResult = {
 };
 
 /** A driver that answers from `handlers` and records every call. */
-function driver(handlers: Record<string, (args: Record<string, unknown>) => CuaToolResult>) {
+function driver(
+  handlers: Record<string, (args: Record<string, unknown>) => CuaToolResult>,
+  watch?: CuaHostScreenOptions["watch"],
+) {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const client: CuaToolClient = {
     call: async (name, args) => {
@@ -30,7 +33,7 @@ function driver(handlers: Record<string, (args: Record<string, unknown>) => CuaT
   };
   const connect = vi.fn(async () => client);
   const permissions = vi.fn(async () => undefined);
-  const screen = createCuaHostScreen({ connect, permissions, selfPid: 99, idleMs: 60_000 });
+  const screen = createCuaHostScreen({ watch, connect, permissions, selfPid: 99, idleMs: 60_000 });
   return { screen, calls, client, connect, permissions };
 }
 
@@ -48,6 +51,23 @@ const runningTextEdit = {
 };
 
 describe("Cua host screen", () => {
+  it("binds window images to the observed app and snapshot", async () => {
+    const { screen } = driver(runningTextEdit, async function* (pid, id) {
+      yield `${pid}/${id}`;
+    });
+    const { snapshot } = await screen.observe({ ...scope, live: true }, "TextEdit");
+    const read = async (app: string, token = snapshot) => {
+      const values = [];
+      for await (const frame of screen.watch!({ ...scope, snapshot: token }, app))
+        values.push(frame);
+      return values;
+    };
+    expect(await read("Other")).toEqual([]);
+    await expect(read("TextEdit", "stale")).rejects.toThrow(HostScreenError);
+    expect(await read("TextEdit")).toEqual(["41/8"]);
+    await screen.close();
+  });
+
   it("checks permissions before starting the driver, then observes the app's front window", async () => {
     const { screen, calls, connect, permissions } = driver(runningTextEdit);
     const observed = await screen.observe(scope, "textedit", { query: "Hello" });
@@ -282,4 +302,25 @@ describe("Cua host screen", () => {
       vi.useRealTimers();
     }
   });
+});
+
+it("rejects a live click when a different observation has replaced the numbered controls", async () => {
+  let id = "first";
+  const { screen, calls } = driver({
+    ...runningTextEdit,
+    get_window_state: () => ({
+      ...windowState,
+      structuredContent: { ...windowState.structuredContent, snapshot_id: id },
+    }),
+  });
+  const view = await screen.observe({ ...scope, live: true }, "TextEdit");
+  expect(view.image).toBeUndefined();
+  id = "second";
+  await screen.observe(scope, "TextEdit");
+  const result = await screen.act({ ...scope, snapshot: view.snapshot }, "TextEdit", [
+    { kind: "click", element: 1 },
+  ]);
+  expect(result.completed).toBe(0);
+  expect(calls.map(([name]) => name)).not.toContain("click");
+  await screen.close();
 });

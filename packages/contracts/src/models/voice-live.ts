@@ -4,15 +4,25 @@ export const VOICE_LIVE_WS_PATH = "/api/voice/live";
 /** Mono 16-bit signed little-endian PCM sample rate exchanged over `VOICE_LIVE_WS_PATH`. */
 export const VOICE_LIVE_SAMPLE_RATE = 24_000;
 
+export type LiveScreenTarget = {
+  app: string;
+  deviceId: string;
+  selection?: string;
+  shareImages?: boolean;
+};
+
 export type LiveVoiceClientMessage =
+  | { type: "screen"; target: LiveScreenTarget }
+  | { type: "text"; text: string }
   /** Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. */
   | { type: "audio"; payload: string }
   /** Caller ended the live session cleanly. */
   | { type: "end" };
 
 export type LiveVoiceServerMessage =
+  | { type: "highlight"; label: string }
   /** Live session is ready to receive and play audio. */
-  | { type: "ready"; callId: string; provider: string }
+  | { type: "ready"; callId: string; provider: string; screen?: boolean }
   /** Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. */
   | { type: "audio"; payload: string }
   /** Caller began speaking; flush queued playback audio immediately. */

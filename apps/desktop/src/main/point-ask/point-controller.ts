@@ -4,7 +4,7 @@ import type {
   RakazoDesktopPointBot,
   RakazoDesktopPointSource,
 } from "@rakazo/contracts";
-import { abortableDelay } from "@rakazo/core";
+import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
 import { t } from "../i18n.js";
@@ -109,6 +109,9 @@ export function createPointController(host: PointHost) {
   let sessionWindow: PanelWindow | null = null;
   let session: ReturnType<typeof createPointSession> | null = null;
   let sessionId = 0;
+  let guide: PickTarget | undefined;
+  let guideTimer: NodeJS.Timeout | undefined;
+  let lookup: AbortController | undefined;
   let hover: HitOutcome | null = null;
   let picks: readonly PickTarget[] = [];
   let capture: AbortController | null = null;
@@ -135,7 +138,7 @@ export function createPointController(host: PointHost) {
     const found = bots.find((candidate) => candidate.id === botId);
     const bot = found ? { name: found.name, color: found.color } : null;
     const picking = phase === "picking";
-    const at = picking ? pointerAt : heldAt;
+    const at = picking ? pointerAt : guide ? null : heldAt;
     overlays.render((display): OverlayFrame => {
       const local = (rect: Rect) => {
         const clipped = clipTo(rect, display.bounds);
@@ -161,7 +164,7 @@ export function createPointController(host: PointHost) {
       return {
         bot: picking || !bot ? bot : { ...bot, name: "" },
         hover: shown,
-        picks: picks.flatMap((pick) => described(pick) ?? []),
+        picks: (guide ? [guide] : picks).flatMap((pick) => described(pick) ?? []),
         below: !picking && !resumed && composerAbove,
         notice: picking && display.id === lastDisplayId ? notice : null,
         cursor:
@@ -408,7 +411,45 @@ export function createPointController(host: PointHost) {
     placeWindow(win, card, true);
   }
 
+  function clearGuide() {
+    lookup?.abort();
+    lookup = undefined;
+    clearTimeout(guideTimer);
+    guide = undefined;
+  }
+
+  async function highlight(id: unknown, label: unknown) {
+    const pick = picks[0];
+    if (
+      id !== sessionId ||
+      phase !== "composing" ||
+      picks.length !== 1 ||
+      !pick ||
+      typeof label !== "string" ||
+      label.length > 160 ||
+      !backend?.highlight
+    )
+      return;
+    clearGuide();
+    render();
+    if (!label) return;
+    const pid = Number(pick.windowKey.split(":")[0]);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
+    lookup = new AbortController();
+    const signal = AbortSignal.any([lookup.signal, deadlineSignal(1500)]);
+    const rect = await bestEffort("point.highlight", backend.highlight(pid, label, signal));
+    if (!rect || signal.aborted || host.locked() || phase !== "composing" || picks[0] !== pick)
+      return;
+    guide = { ...pick, rect, source: { ...pick.source, label } };
+    render();
+    guideTimer = setTimeout(() => {
+      clearGuide();
+      render();
+    }, 3000);
+  }
+
   function endSession() {
+    clearGuide();
     capture?.abort();
     capture = null;
     typed = "";
@@ -585,6 +626,7 @@ export function createPointController(host: PointHost) {
 
   return {
     activate,
+    highlight,
     close,
     invalidate,
     reconcile,
@@ -592,6 +634,9 @@ export function createPointController(host: PointHost) {
     state,
     sendState,
     sent,
+    liveApp() {
+      return platform === "win32" ? picks[0]?.windowKey.split(":")[1] : picks[0]?.source.app;
+    },
     get phase() {
       return phase;
     },

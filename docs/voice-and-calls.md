@@ -50,6 +50,26 @@ then review or send the text.
 - To hear every reply from a bot, open its settings, expand **Advanced**, and turn on
   **Read replies aloud**. The **Voice** next to it overrides your default voice for that bot.
 
+## Live control in Point and Ask
+
+On Mac and Windows, connect a realtime voice provider and enable
+[access to your computer](./computer.md#use-your-own-computer). First ask your own bot to use
+the app in a private chat and allow it in that space.
+
+Open **Point and Ask**, pick one control, then choose **Live** and **Start live control**.
+The voice provider receives your audio, the selection label and readable text from the app’s
+front window, including content outside the selection. On macOS 13 or later, providers that
+support images can also receive changed images of that window up to once a second for ten
+seconds after each request begins. Windows uses the accessibility tree only. Spoken and typed requests stay in the
+chat. Avoid sensitive windows.
+
+Ask where a control is to hear directions. When a provider streams partial transcripts, Rakazo
+can highlight a uniquely named control as you speak. Partial transcripts never trigger clicks.
+Ask it to click, scroll or fill a field to act in that app. Speak again to interrupt, type a
+request and press Enter, or choose **Stop** to end the session. Interrupting cannot undo actions
+the app already received. Live control uses accessibility information, so controls drawn only as
+pixels may be unavailable.
+
 ## Call a bot
 
 In a one-to-one bot chat, choose the waveform next to the microphone in the empty message

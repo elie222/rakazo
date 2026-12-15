@@ -98,13 +98,20 @@ export function createHostComputerRunner(options: {
         if (!options.browserEgress) throw new Error("Browser routing is unavailable");
         await options.browserEgress(input, context.signal);
         break;
+      case "screenWatch": {
+        const frames = screen().watch?.({ ...scope, snapshot: input.snapshot }, input.app);
+        if (frames) yield* frames;
+        break;
+      }
       case "screenObserve":
-        yield await screen().observe(scope, input.app, { query: input.query });
+        yield await screen().observe({ ...scope, live: input.live }, input.app, {
+          query: input.query,
+        });
         break;
       case "screenAct": {
         const error = screenTargetError(input.actions);
         if (error) throw new InvalidScreenTargetError(error);
-        yield await screen().act(scope, input.app, input.actions);
+        yield await screen().act({ ...scope, snapshot: input.snapshot }, input.app, input.actions);
         break;
       }
       case "environment":

@@ -9,6 +9,7 @@ import {
   agentDesktopCli,
   createAgentDesktopHostScreen,
 } from "@rakazo/adapters/agent-desktop-host-screen";
+import type { CuaHostScreenOptions } from "@rakazo/adapters/cua-host-screen";
 import { createCuaHostScreen, cuaDriverConnector } from "@rakazo/adapters/cua-host-screen";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { HostScreenError } from "@rakazo/adapters/host-screen";
@@ -182,11 +183,13 @@ export function createDesktopHostScreen(options: {
   permissions: ScreenPermissionApi;
   /** A locked screen hides every window, so apps opened behind it show none. */
   locked: () => boolean;
+  watch?: CuaHostScreenOptions["watch"];
   fitImage?: AgentDesktopHostScreenOptions["fitImage"];
 }): HostScreen | undefined {
   let screen: HostScreen;
   if (options.platform === "darwin")
     screen = createCuaHostScreen({
+      watch: options.watch,
       connect: async () =>
         cuaDriverConnector({ command: await options.driver(), home: options.home })(),
       permissions: () => ensureScreenPermissions(options.permissions),
@@ -203,6 +206,14 @@ export function createDesktopHostScreen(options: {
     if (options.locked()) throw new HostScreenError(SCREEN_LOCKED_MESSAGE);
   };
   return {
+    async *watch(scope, app) {
+      unlocked();
+      if (!screen.watch) return;
+      for await (const frame of screen.watch(scope, app)) {
+        unlocked();
+        yield frame;
+      }
+    },
     observe: async (scope, app, observeOptions) => {
       unlocked();
       return screen.observe(scope, app, observeOptions);

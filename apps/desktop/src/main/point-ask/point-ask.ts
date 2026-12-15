@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import type { RakazoDesktopPointAskSettings } from "@rakazo/contracts";
+import type { RakazoDesktopPointAskSettings, RakazoDesktopPointAskState } from "@rakazo/contracts";
 import { isPointAccelerator } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { bestEffort } from "@rakazo/logging";
@@ -91,6 +91,25 @@ function registerPointAsk(deps: {
     return win && !win.isDestroyed() ? win : null;
   }
 
+  function withLiveDevice(state: RakazoDesktopPointAskState | null) {
+    const url = pointAskTarget()?.url;
+    if (
+      !url ||
+      state?.phase !== "composing" ||
+      state.sources.length !== 1 ||
+      (platform !== "darwin" && platform !== "win32")
+    )
+      return state;
+    if (desktop.currentSetup?.mode === "new")
+      return desktop.hostComputer?.isEnabled() && url === desktop.localStack.webUrl()
+        ? { ...state, liveApp: point.liveApp(), liveDeviceId: "this-computer" }
+        : state;
+    const device = desktop.userDevices?.state(new URL(url).origin);
+    return device?.allowed && device.deviceId
+      ? { ...state, liveApp: point.liveApp(), liveDeviceId: device.deviceId }
+      : state;
+  }
+
   function createWindow(url: string) {
     const win = openPointAskWindow(url, sessionLoading(url));
     win.webContents.on("did-finish-load", () => {
@@ -137,7 +156,8 @@ function registerPointAsk(deps: {
       return createWindow(url);
     },
     panelUrl: (win) => appWindowTargets.get(win as BrowserWindow),
-    send: (state) => pointAskTarget()?.webContents.send("desktop.pointAsk.state", state),
+    send: (state) =>
+      pointAskTarget()?.webContents.send("desktop.pointAsk.state", withLiveDevice(state)),
     shoot: async (display, size, signal) =>
       placer
         ? [
@@ -197,10 +217,11 @@ function registerPointAsk(deps: {
     await savePointPrefs(userData, prefs);
     return settings();
   });
-  handleIpc("desktop.pointAsk.state", () => point.state());
+  handleIpc("desktop.pointAsk.state", () => withLiveDevice(point.state()));
   handleIpc("desktop.pointAsk.setBots", (_event, list, current, scope) =>
     point.setBots(list, current, scope),
   );
+  handleIpc("desktop.pointAsk.highlight", (_event, id, label) => point.highlight(id, label));
   handleIpc("desktop.pointAsk.layout", (_event, height) => point.layout(height));
   handleIpc("desktop.pointAsk.sent", (_event, id) => point.sent(id));
   handleIpc("desktop.pointAsk.close", () => point.invalidate(true));

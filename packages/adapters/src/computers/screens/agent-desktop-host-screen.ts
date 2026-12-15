@@ -6,9 +6,11 @@ import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host
 import {
   actThenObserve,
   boundedHostScreenTree,
+  checkScreenSnapshot,
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
+  screenSnapshot,
   windowsScreenActionError,
 } from "./host-screen.js";
 
@@ -308,6 +310,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     if (data?.tree) visit(data.tree, 0);
     for (const match of data?.matches ?? []) visit({ ...match, children: [] }, 0);
     return {
+      snapshot,
       tree: boundedHostScreenTree(lines.join("\n"), truncated),
       title: data?.window?.title || found.title,
     };
@@ -344,15 +347,24 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     found: Target,
     signal: AbortSignal,
     query?: string,
+    live = false,
   ): Promise<HostScreenObservation> {
-    const [{ tree, title }, image] = await Promise.all([
+    const [{ tree, title, snapshot }, image] = await Promise.all([
       rows(found, signal, query),
       // The tree is what bots act on; a window that refuses capture still has one.
-      screenshot(found, signal).catch((error) => {
-        if (!(error instanceof HostScreenError)) throw error;
-      }),
+      live
+        ? undefined
+        : screenshot(found, signal).catch((error) => {
+            if (!(error instanceof HostScreenError)) throw error;
+          }),
     ]);
-    return { app: found.name, ...(title ? { title } : {}), tree, ...(image ? { image } : {}) };
+    return {
+      app: found.name,
+      ...(title ? { title } : {}),
+      tree,
+      ...(live ? { snapshot: screenSnapshot(found.windowId, snapshot) } : {}),
+      ...(image ? { image } : {}),
+    };
   }
 
   function ref(found: Target, element: number) {
@@ -442,7 +454,12 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
 
   return {
     async observe(scope, app, observeOptions) {
-      return observeTarget(await target(app, scope.signal), scope.signal, observeOptions?.query);
+      return observeTarget(
+        await target(app, scope.signal),
+        scope.signal,
+        observeOptions?.query,
+        scope.live,
+      );
     },
     async act(scope, app, actions) {
       const error = windowsScreenActionError(actions);
@@ -451,8 +468,19 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
       return actThenObserve(
         scope.signal,
         actions,
-        async (action) => perform(await target(app, scope.signal), action, scope.signal),
-        async () => observeTarget(await target(app, scope.signal), scope.signal),
+        async (action) => {
+          const found = await target(app, scope.signal);
+          checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
+          await perform(found, action, scope.signal);
+        },
+        async () =>
+          observeTarget(
+            await target(app, scope.signal),
+            scope.signal,
+            undefined,
+            Boolean(scope.snapshot),
+          ),
+        Boolean(scope.snapshot),
       );
     },
     async close() {

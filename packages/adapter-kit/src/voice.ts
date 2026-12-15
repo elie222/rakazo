@@ -57,6 +57,7 @@ export type RealtimeVoiceEvent =
   | { type: "audio"; payload: string }
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started" }
+  | { type: "speech_partial"; delta: string }
   /** A finished line of speech: the model's own (`agent`) or the far end's (`party`). */
   | { type: "transcript"; speaker: "agent" | "party"; text: string }
   | { type: "tool_call"; callId: string; name: string; arguments: string }
@@ -83,6 +84,9 @@ export interface RealtimeVoiceSessionRequest {
 export interface RealtimeVoiceSession {
   /** Base64 audio in the session's `audioFormat` from the caller. */
   appendAudio(payload: string): void;
+  /** Add user input or untrusted context without elevating it to system instructions. */
+  appendImage?(jpeg: string): void;
+  appendText?(text: string, respond: boolean): void;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
   instruct(text: string): void;
   /** Answers a `tool_call`; `respond` lets the model speak after reading it. */

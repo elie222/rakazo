@@ -21,9 +21,15 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
+import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { LIVE_VOICE_TOOL_REPLIES, liveVoiceInstructions } from "./live-voice.prompt.js";
-import { LIVE_VOICE_TOOLS } from "./live-voice.tool-definition.js";
+import { authorizeLiveScreen, liveScreenSession } from "./live-screen.js";
+import {
+  LIVE_VOICE_TOOL_REPLIES,
+  liveVoiceInstructions,
+  SCREEN_REPLIES,
+} from "./live-voice.prompt.js";
+import { LIVE_SCREEN_TOOL, LIVE_VOICE_TOOLS } from "./live-voice.tool-definition.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
 const BOT_HANDOFF_TIMEOUT_MS = 45_000;
@@ -38,6 +44,7 @@ const MAX_CLIENT_BUFFERED_BYTES = 512 * 1024;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 interface LiveVoiceBridgeDeps {
+  userDevices?: UserDeviceGateway;
   prisma: PrismaClient;
   events: ThreadEvents;
   jobs: JobPublisher;
@@ -196,7 +203,12 @@ export class LiveVoiceBridge {
         }
         socket.off("error", onSocketError);
         this.wss.handleUpgrade(request, socket, head, (ws) => {
-          void this.runSession(ws, actor, { botId, callId, language });
+          void this.runSession(ws, actor, {
+            botId,
+            callId,
+            language,
+            screen: parsed.searchParams.get("screen") === "1",
+          });
         });
       })
       .catch(() => {
@@ -215,7 +227,7 @@ export class LiveVoiceBridge {
   private async runSession(
     ws: WebSocket,
     actor: Actor,
-    params: { botId: string; callId: string; language?: string },
+    params: { botId: string; callId: string; language?: string; screen: boolean },
   ): Promise<void> {
     const log = getLogger();
     const controller = new AbortController();
@@ -223,6 +235,8 @@ export class LiveVoiceBridge {
     let durationTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
     let hasUserSpoken = false;
+    let lastTyped = -Infinity;
+    let screen: ReturnType<typeof liveScreenSession> | undefined;
     let transcriptChain = Promise.resolve();
 
     // Token bucket capping inbound audio bytes/sec per session to protect API CPU.
@@ -308,6 +322,7 @@ export class LiveVoiceBridge {
           threadId: target.threadId,
           voiceId: bot.voiceId || undefined,
           instructions: liveVoiceInstructions({
+            screen: params.screen,
             botName: bot.name,
             botInstructions: bot.instructions,
           }),
@@ -365,7 +380,16 @@ export class LiveVoiceBridge {
           return;
         }
 
-        if (name !== "ask_bot") {
+        if (params.screen && name === "screen" && screen && hasUserSpoken) {
+          const result = await screen.tool(args);
+          providerSession?.toolResult(
+            toolCallId,
+            result ?? SCREEN_REPLIES.stale,
+            result !== undefined,
+          );
+          return;
+        }
+        if (params.screen || name !== "ask_bot") {
           providerSession?.toolResult(toolCallId, LIVE_VOICE_TOOL_REPLIES.unknownTool(name), true);
           return;
         }
@@ -425,13 +449,20 @@ export class LiveVoiceBridge {
           case "audio":
             sendClient({ type: "audio", payload: event.payload });
             return;
+          case "speech_partial":
+            screen?.preview(event.delta);
+            return;
           case "speech_started":
+            screen?.begin();
             hasUserSpoken = true;
             sendClient({ type: "speech_started" });
             return;
           case "transcript": {
             const speaker = event.speaker === "party" ? "user" : "bot";
-            if (speaker === "user") hasUserSpoken = true;
+            if (speaker === "user") {
+              if (!hasUserSpoken) screen?.begin();
+              hasUserSpoken = true;
+            }
             sendClient({ type: "transcript", speaker, text: event.text });
             persistTranscript(speaker, event.text);
             return;
@@ -451,7 +482,9 @@ export class LiveVoiceBridge {
       const opened = await this.deps.openRealtime(actor, {
         voiceId: setup.voiceId,
         instructions: setup.instructions,
-        tools: LIVE_VOICE_TOOLS,
+        tools: params.screen
+          ? [LIVE_SCREEN_TOOL, ...LIVE_VOICE_TOOLS.filter((tool) => tool.name === "end_call")]
+          : LIVE_VOICE_TOOLS,
         language: params.language,
         audioFormat: "pcm16_24k",
         onEvent: onProviderEvent,
@@ -479,18 +512,77 @@ export class LiveVoiceBridge {
         if (!allowInboundAudio(frameBytes)) return;
         const parsed = parseJsonObject(data.toString()) as LiveVoiceClientMessage | null;
         if (!parsed) return;
+        if (parsed.type === "end") {
+          void cleanup();
+          return;
+        }
+        if (params.screen && !screen) {
+          const devices = this.deps.userDevices;
+          if (
+            parsed.type !== "screen" ||
+            !devices ||
+            !providerSession?.appendText ||
+            typeof parsed.target?.app !== "string" ||
+            typeof parsed.target.deviceId !== "string" ||
+            (parsed.target.selection !== undefined &&
+              (typeof parsed.target.selection !== "string" || parsed.target.selection.length > 512))
+          ) {
+            void cleanup("Screen control is unavailable.");
+            return;
+          }
+          const target = parsed.target;
+          screen = liveScreenSession({
+            devices,
+            actor,
+            botId: setup.bot.id,
+            target,
+            signal: controller.signal,
+            authorize: async () => {
+              const [thread, allowed] = await Promise.all([
+                this.deps.resolveBotThread(actor, setup.bot.id),
+                authorizeLiveScreen(this.deps.prisma, devices, actor, setup.bot.id, target),
+                this.deps.assertCanSend?.(actor, setup.bot.id),
+              ]);
+              return thread?.threadId === setup.threadId && allowed;
+            },
+            highlight: (label) => sendClient({ type: "highlight", label }),
+            image: providerSession.appendImage?.bind(providerSession),
+            context: (text) => providerSession?.appendText?.(SCREEN_REPLIES.context(text), false),
+            refused: () => void cleanup("Allow this app in a bot chat before using live control."),
+          });
+          return;
+        }
+        if (
+          screen &&
+          parsed.type === "text" &&
+          typeof parsed.text === "string" &&
+          parsed.text.trim() &&
+          parsed.text.length <= 2000
+        ) {
+          // Bound screen reads and transcript writes independently of audio traffic.
+          const now = performance.now();
+          if (now - lastTyped < 250) return;
+          lastTyped = now;
+          hasUserSpoken = true;
+          persistTranscript("user", parsed.text);
+          screen.begin(() => providerSession?.appendText?.(parsed.text, true));
+          return;
+        }
         if (
           parsed.type === "audio" &&
           typeof parsed.payload === "string" &&
           parsed.payload.length
         ) {
           providerSession?.appendAudio(parsed.payload);
-        } else if (parsed.type === "end") {
-          void cleanup();
         }
       });
 
-      sendClient({ type: "ready", callId: params.callId, provider: opened.provider });
+      sendClient({
+        type: "ready",
+        callId: params.callId,
+        provider: opened.provider,
+        ...(params.screen ? { screen: true } : {}),
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not start live voice.";
       log.warn("live voice session failed to start", { reason: message });

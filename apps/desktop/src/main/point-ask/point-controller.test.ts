@@ -64,6 +64,7 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
     return win;
   }
   const backend = {
+    highlight: vi.fn(async () => ({ x: 450, y: 110, width: 50, height: 18 })),
     hit: vi.fn(async (at: { x: number }) => cell(Math.floor(at.x / 100) * 100)),
     windowsIn: vi.fn(async () => [{ ...cell(0).window!, title: "Budget" }]),
     remember: vi.fn(async () => {}),
@@ -148,6 +149,19 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("Point and Ask controller", () => {
+  it("guides within the selected process without changing the source or applying stale requests", async () => {
+    const { point, backend, ask, frames } = setup();
+    const state = await ask(150);
+    await point.highlight(state.session - 1, "File");
+    expect(backend.highlight).not.toHaveBeenCalled();
+    await point.highlight(state.session, "File");
+    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal));
+    expect(frames.at(-1)?.picks[0]).toMatchObject({ label: "File", rect: { x: 450 } });
+    expect(point.state()).toEqual(state);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(frames.at(-1)?.picks[0]?.rect.x).toBe(100);
+  });
+
   it("highlights what is under the pointer, then hands a click to the composer", async () => {
     const { point, frames, pick, opened } = setup();
     await point.activate();

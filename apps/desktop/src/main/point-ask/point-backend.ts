@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { deadlineSignal, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { app, screen } from "electron";
@@ -36,6 +37,7 @@ export type PointBackend = {
   available?: boolean;
   hit(point: Point, signal: AbortSignal): Promise<RawHit>;
   windowsIn(rect: Rect, signal: AbortSignal): Promise<CoveredWindow[] | null>;
+  highlight?(pid: number, label: string, signal: AbortSignal): Promise<Rect | undefined>;
   haptic?(): void;
   remember?(): Promise<void>;
   restore?(): Promise<void>;
@@ -139,6 +141,11 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
   const toDevice = (point: Point) => (scale ? scale.toDevice(point) : point);
   const place = (rect: Rect) => (scale ? scale.fromDeviceRect(rect) : rect);
   return {
+    async highlight(pid, label, signal) {
+      const reply = await helper.request({ op: "highlight", pid, label }, signal);
+      const frame = reply.status === "ok" && readRect(reply.frame);
+      return frame ? place(frame) : undefined;
+    },
     async hit(point, signal) {
       const device = toDevice(point);
       const reply = await helper.request(
@@ -451,6 +458,27 @@ function pointHelperPath(file: string): string {
     : file === "rakazo-point"
       ? path.join(app.getAppPath(), "build", "point", file)
       : path.join(app.getAppPath(), "native", "point", file);
+}
+
+export async function* liveWindowFrames(pid: number, windowId: number, signal: AbortSignal) {
+  const file = pointHelperPath("rakazo-point");
+  if (signal.aborted || !existsSync(file)) return;
+  const helper = quiet(file, ["--live-window", String(pid), String(windowId)]);
+  const lines = createInterface({ input: helper.stdout });
+  helper.once("error", () => lines.close());
+  helper.stderr.resume();
+  const stop = () => helper.kill();
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    for await (const frame of lines) {
+      if (signal.aborted) return;
+      yield frame;
+    }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    lines.close();
+    stop();
+  }
 }
 
 function quiet(file: string, args: string[]) {

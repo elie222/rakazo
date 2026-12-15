@@ -9,9 +9,11 @@ import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host
 import {
   actThenObserve,
   boundedHostScreenTree,
+  checkScreenSnapshot,
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
+  screenSnapshot,
 } from "./host-screen.js";
 
 /** What the driver returns for one tool call: MCP content blocks and structured output. */
@@ -27,6 +29,7 @@ export interface CuaToolClient {
 }
 
 export interface CuaHostScreenOptions {
+  watch?: (pid: number, windowId: number, signal: AbortSignal) => AsyncIterable<string>;
   /** Starts a driver process. Called again after the previous one exits or idles out. */
   connect: () => Promise<CuaToolClient>;
   /** Resolves once the OS lets this app read and drive other apps; throws a HostScreenError otherwise. */
@@ -101,6 +104,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   let client: Promise<CuaToolClient> | undefined;
   let idle: NodeJS.Timeout | undefined;
   let active = 0;
+  let watched: { app: string; found: Target } | undefined;
   // The latest snapshot per window: element numbers in actions refer to it.
   const snapshots = new Map<number, string>();
 
@@ -108,6 +112,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     const current = client;
     client = undefined;
     snapshots.clear();
+    watched = undefined;
     void current?.then((c) => c.close()).catch(() => undefined);
   }
 
@@ -227,6 +232,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     found: Target,
     signal: AbortSignal,
     query?: string,
+    live = false,
   ): Promise<HostScreenObservation> {
     const result = await call(
       "get_window_state",
@@ -257,7 +263,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       app: found.name,
       ...(title ? { title } : {}),
       tree,
-      ...(image?.data && size
+      ...(live && options.watch ? { canWatch: true } : {}),
+      ...(live ? { snapshot: screenSnapshot(found.windowId, snapshot) } : {}),
+      ...(!live && image?.data && size
         ? {
             image: {
               mimeType: image.mimeType === "image/jpeg" ? "image/jpeg" : "image/png",
@@ -350,8 +358,22 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   }
 
   return {
+    async *watch(scope, app) {
+      if (!scope.snapshot || !options.watch || watched?.app !== app) return;
+      const { found } = watched;
+      checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
+      yield* options.watch(found.pid, found.windowId, scope.signal);
+    },
     async observe(scope, app, observeOptions) {
-      return observeTarget(await target(app, scope.signal), scope.signal, observeOptions?.query);
+      const found = await target(app, scope.signal);
+      const observation = await observeTarget(
+        found,
+        scope.signal,
+        observeOptions?.query,
+        scope.live,
+      );
+      if (observation.canWatch) watched = { app, found };
+      return observation;
     },
     act(scope, app, actions) {
       // Find the front window again each time: the last action may have closed the one it
@@ -359,8 +381,19 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       return actThenObserve(
         scope.signal,
         actions,
-        async (action) => perform(await target(app, scope.signal), action, scope.signal),
-        async () => observeTarget(await target(app, scope.signal), scope.signal),
+        async (action) => {
+          const found = await target(app, scope.signal);
+          checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
+          await perform(found, action, scope.signal);
+        },
+        async () =>
+          observeTarget(
+            await target(app, scope.signal),
+            scope.signal,
+            undefined,
+            Boolean(scope.snapshot),
+          ),
+        Boolean(scope.snapshot),
       );
     },
     async close() {

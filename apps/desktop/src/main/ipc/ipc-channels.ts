@@ -169,6 +169,7 @@ export const ipcChannels = {
   "desktop.pointAskSettings.get": appPageLive<Desktop["pointAskSettings"]["get"]>(),
   "desktop.pointAskSettings.set": appPage<Desktop["pointAskSettings"]["set"]>(null),
   "desktop.pointAsk.close": pointPage<PointAsk["close"]>(undefined),
+  "desktop.pointAsk.highlight": pointPage<NonNullable<PointAsk["highlight"]>>(undefined),
   "desktop.pointAsk.layout": pointPage<PointAsk["layout"]>(undefined),
   "desktop.pointAsk.openInApp": pointPage<PointAsk["openInApp"]>(undefined),
   "desktop.pointAsk.sent": pointPage<PointAsk["sent"]>(undefined),

@@ -62,7 +62,7 @@ describe("OpenAI realtime session", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
-  function open(overrides: { voiceId?: string } = {}) {
+  function open(overrides: { voiceId?: string; screen?: boolean } = {}) {
     return openOpenAIRealtimeSession(
       {
         apiKey: "sk-test",
@@ -71,7 +71,7 @@ describe("OpenAI realtime session", () => {
         language: "fr-FR",
         tools: [
           {
-            name: "end_call",
+            name: overrides.screen ? "screen" : "end_call",
             description: "Hang up.",
             parameters: { type: "object", properties: {} },
           },
@@ -93,6 +93,35 @@ describe("OpenAI realtime session", () => {
   async function until(predicate: () => boolean) {
     while (!predicate()) await new Promise((resolve) => setImmediate(resolve));
   }
+
+  it("uses short pauses for live control and ignores late transcript deltas", async () => {
+    const session = await open({ screen: true });
+    expect(received[0]).toMatchObject({
+      session: {
+        audio: { input: { turn_detection: { type: "server_vad", silence_duration_ms: 220 } } },
+      },
+    });
+    session.appendImage?.("/9j/test");
+    expect(await nextMessage("conversation.item.create")).toMatchObject({
+      item: {
+        role: "user",
+        content: [{ type: "input_image", image_url: "data:image/jpeg;base64,/9j/test" }],
+      },
+    });
+    const socket = sockets[0]!;
+    socket.send(JSON.stringify({ type: "input_audio_buffer.speech_started", item_id: "new" }));
+    for (const item_id of ["old", "new"])
+      socket.send(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.delta",
+          item_id,
+          delta: item_id,
+        }),
+      );
+    await until(() => events.length >= 2);
+    expect(events).toEqual([{ type: "speech_started" }, { type: "speech_partial", delta: "new" }]);
+    await session.close();
+  });
 
   it("configures a μ-law session with the tools and resolves once it is updated", async () => {
     const session = await open({ voiceId: "onyx" });
@@ -149,6 +178,13 @@ describe("OpenAI realtime session", () => {
       { type: "conversation.item.input_audio_transcription.completed", transcript: " " },
       { type: "conversation.item.input_audio_transcription.completed", transcript: "Hello?" },
       { type: "response.created" },
+      {
+        type: "response.done",
+        response: {
+          status: "cancelled",
+          output: [{ type: "function_call", call_id: "stopped", name: "screen", arguments: "{}" }],
+        },
+      },
       { type: "response.output_audio.delta", delta: "/w==" },
       { type: "response.output_audio_transcript.done", transcript: "Hi, I'm an AI." },
       {
