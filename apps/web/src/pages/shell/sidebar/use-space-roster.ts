@@ -175,7 +175,7 @@ export function useSpaceRoster({
         );
       }
       const [navigation, archived, archivedGroupList] = await Promise.all([
-        rpc.spaces.list({ avatarFiles: true }),
+        rpc.spaces.list({ avatarFiles: true, inbox: true }),
         includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
         includeArchived ? rpc.groups.listArchived() : Promise.resolve(null),
       ]);

@@ -211,6 +211,7 @@ export function useBrowserNotifications(
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
+          rosterRef.current?.changed();
           void organizationsChanged();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");

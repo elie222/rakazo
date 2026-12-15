@@ -6,8 +6,8 @@ describe("mcpOAuthIssuerHint", () => {
   it("matches known issuers by normalized origin regardless of path, slash, or query", () => {
     const expected = {
       name: "Google",
-      helpUrl:
-        "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true",
+      accountPicker: true,
+      helpUrl: "https://console.cloud.google.com/auth/clients/create",
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
     };

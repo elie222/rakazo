@@ -322,6 +322,32 @@ describe("thread event reduction", () => {
     expect(mergeThreadSnapshot(live, stale, true)).toBe(live);
   });
 
+  it("drops an empty retry row so the other bot's activity stays visible", () => {
+    const other = {
+      ...message("progress:other", [{ kind: "progress", text: "Reading", activity: true }]),
+      runId: "other",
+    };
+    const retry = reduceThreadSnapshot(
+      snapshot([other]),
+      event({
+        type: "thread.progress",
+        seq: 4,
+        runId: "run-1",
+        payload: { activity: true, modelRetry: true, text: "Retrying" },
+      }),
+    );
+    const cleared = reduceThreadSnapshot(
+      retry,
+      event({
+        type: "thread.progress",
+        seq: 5,
+        runId: "run-1",
+        payload: { activity: true, text: "" },
+      }),
+    );
+    expect(cleared?.messages).toEqual([other]);
+  });
+
   it("accumulates progress deltas and keeps only the active progress message", () => {
     const stale = message("progress:older", [{ kind: "progress", text: "old run" }]);
     const initial = snapshot([stale]);

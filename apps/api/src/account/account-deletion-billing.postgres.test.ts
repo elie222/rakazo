@@ -164,6 +164,7 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
                 disconnectUser,
                 disconnectSpace: vi.fn(),
                 disconnectOwner: vi.fn(),
+                prepareCalendarCleanup: vi.fn(),
               },
             },
             userId,

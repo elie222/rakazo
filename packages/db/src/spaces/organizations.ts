@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, OrganizationList } from "@rakazo/contracts";
+import { OrganizationPolicySchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
   createOrganizationWithDefaultSpace,
@@ -13,6 +14,7 @@ import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { organizationsWithUnread } from "../threads/unread-inbox-chats.js";
 import { organizationRole } from "./organization-members.js";
+import { organizationPolicySelect } from "./organization-policy.js";
 import { hiddenPersonalOrganizationId } from "./personal-organization.js";
 import {
   claimSpaceForDeletion,
@@ -98,6 +100,7 @@ export async function listMemberOrganizations(
       select: {
         id: true,
         name: true,
+        ...organizationPolicySelect,
         spaces: { where: { isDefault: true }, select: { id: true }, take: 1 },
         members: { where: { userId: actor.userId }, select: { role: true }, take: 1 },
       },
@@ -142,6 +145,7 @@ export async function listMemberOrganizations(
           own[0]?.spaceId ??
           defaultSpaceId,
         canManage: role === "owner",
+        policy: role === "member" ? undefined : OrganizationPolicySchema.parse(organization),
         role,
         memberCount: memberCount.get(organization.id) ?? 0,
         hasUnread: unread.has(organization.id),

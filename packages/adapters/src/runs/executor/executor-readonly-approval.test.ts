@@ -21,7 +21,7 @@ import {
   connectionToolRuleValue,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { inboundRoutineBlock } from "@rakazo/core";
+import { inboundRoutineBlock, meetingTranscriptMessage } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -4310,6 +4310,21 @@ describe("Auto Review of new sites", () => {
     reviewMock.mockReset();
   });
 
+  it("requires approval for a site mentioned only in recorded speech", async () => {
+    const url = "https://docs.example.org/guide";
+    const f = fixture({
+      builtin: true,
+      autoReview: true,
+      sourceRole: "user",
+      prompt: meetingTranscriptMessage(`Read ${url}`),
+    });
+    f.setCalls([fetchCall(url)]);
+    await f.run();
+    expect(f.fetchedUrls).toEqual([]);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
+  });
+
   it("fetches a new site the judge passed, and judges each later URL on that site again", async () => {
     reviewMock.mockResolvedValue({ decision: "pass", reason: "Fits the task", model: "mock" });
     const f = fixture({
@@ -5775,6 +5790,7 @@ describe("user_computer_shell", () => {
 describe("user computer screen control", () => {
   const observation = {
     app: "TextEdit",
+    bundleId: "com.example.TextEdit",
     title: "Notes for sk-fake-secret",
     tree: '- [0] AXWindow "Untitled"\n  - [1] AXTextArea = "token sk-fake-secret"',
     image: { mimeType: "image/png", data: "iVBORw0KGgo=", width: 800, height: 600 },
@@ -5889,7 +5905,12 @@ describe("user computer screen control", () => {
     const text = JSON.stringify(f.results.at(-1));
     expect(text).toContain("AXTextArea");
     expect(text).not.toContain("sk-fake-secret");
-    expect(f.effects[0]!.result).toEqual({ app: "TextEdit", title: "Notes for [redacted]" });
+    expect(f.effects[0]!.result).toEqual({
+      deviceId: "device-1",
+      app: "TextEdit",
+      bundleId: "com.example.TextEdit",
+      title: "Notes for [redacted]",
+    });
 
     f.setCalls([
       {

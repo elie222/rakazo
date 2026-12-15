@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import ScreenCaptureKit
+import CoreImage
+import Vision
 
 setvbuf(stdout, nil, _IOLBF, 0)
 
@@ -128,7 +131,7 @@ func overlayCovers(_ pid: pid_t, _ point: CGPoint) -> (covers: Bool, code: Int) 
   return (shown.contains(point), code)
 }
 
-func topWindow(at point: CGPoint) -> (pid: pid_t, bounds: CGRect, title: String?, over: [String: Any]?)? {
+func topWindow(at point: CGPoint) -> (pid: pid_t, number:CGWindowID, bounds: CGRect, title: String?, over: [String: Any]?)? {
   guard
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
       as? [[String: Any]]
@@ -153,7 +156,8 @@ func topWindow(at point: CGPoint) -> (pid: pid_t, bounds: CGRect, title: String?
         "owner": window[kCGWindowOwnerName as String] as? String ?? "",
       ]
     }
-    return (pid, bounds, window[kCGWindowName as String] as? String, over)
+    guard let number = window[kCGWindowNumber as String] as? CGWindowID else { continue }
+    return (pid, number, bounds, window[kCGWindowName as String] as? String, over)
   }
   return nil
 }
@@ -269,6 +273,153 @@ func windows(_ id: Int, _ rect: CGRect) {
   emit(["id": id, "status": "ok", "windows": found])
 }
 
+// Locate a uniquely named visible control without moving the pointer or reading its value.
+func highlight(_ id: Int, _ pid: pid_t, _ label: String, _ number: CGWindowID) {
+  let none: [String: Any] = ["id": id, "status": "none"]
+  guard pid > 0, pid != ownPid, !screenLocked(), AXIsProcessTrusted(), !label.isEmpty else {
+    return emit(none)
+  }
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 0.15)
+  guard var stack = elements(app, kAXWindowsAttribute) else { return emit(none) }
+  var match: CGRect?
+  var seen = 0
+  while let item = stack.popLast() {
+    seen += 1
+    if seen > maxGuard { return emit(none) }
+    if isProtected(item) { continue }
+    let title: String? = attribute(item, kAXTitleAttribute)
+    let name: String? = attribute(item, kAXDescriptionAttribute)
+    if title == label || name == label, let box = frame(of: item) {
+      let rect = CGRect(x: box["x"]!, y: box["y"]!, width: box["width"]!, height: box["height"]!)
+      if !rect.isEmpty, let top = topWindow(at: CGPoint(x: rect.midX, y: rect.midY)),
+        top.pid == pid, top.number == number, top.over == nil, top.bounds.contains(rect)
+      {
+        if match != nil { return emit(none) }
+        match = rect
+      }
+    }
+    stack.append(contentsOf: elements(item, kAXChildrenAttribute) ?? [])
+  }
+  guard let match else { return emit(none) }
+  emit(["id": id, "status": "ok", "frame": rectInfo(match)])
+}
+
+// Read locally without replacing the driver's numbered snapshot. Skip images if the
+// capture cannot be matched to one accessible window or the scan is incomplete.
+func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 0.15)
+  guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, number)
+      as? [[String: Any]])?.first,
+    info[kCGWindowOwnerPID as String] as? pid_t == pid,
+    let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+    let rect = CGRect(dictionaryRepresentation: bounds),
+    let windows = elements(app, kAXWindowsAttribute) else { return nil }
+  var stack = windows.filter { frame(of: $0) == rectInfo(rect) }
+  guard stack.count == 1 else { return nil }
+  var text = ""
+  var remaining = 128_000
+  var seen = 0
+  while let item = stack.popLast() {
+    seen += 1
+    guard seen <= maxGuard, !isProtected(item),
+      let children = elements(item, kAXChildrenAttribute) else { return nil }
+    for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute] {
+      var value: CFTypeRef?
+      switch AXUIElementCopyAttributeValue(item, name as CFString, &value) {
+      case .success:
+        if let string = value as? String {
+          remaining -= string.utf16.count + 1
+          guard remaining >= 0 else { return nil }
+          text += string + "\n"
+        }
+      case .attributeUnsupported, .noValue, .notImplemented: break
+      default: return nil
+      }
+    }
+    stack.append(contentsOf: children)
+  }
+  return seen > 1 && !text.isEmpty ? text : nil
+}
+
+// The accessibility tree can change after capture. Inspect the actual encoded image too.
+func frameText(_ jpeg: Data) throws -> String? {
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = .accurate
+  request.usesLanguageCorrection = false
+  try VNImageRequestHandler(data: jpeg, options: [:]).perform([request])
+  guard let lines = request.results else { return nil }
+  let candidates = lines.flatMap { $0.topCandidates(3).map { $0.string } }
+  return candidates.joined(separator: "\n")
+}
+
+// The live session only gets changed frames of this exact window. Never capture a display.
+@available(macOS 13, *)
+final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
+  private let context = CIContext()
+  private var previous: Data?
+  private var target: (pid_t, CGWindowID)?
+  private var stream: SCStream?
+
+  func start(pid: pid_t, windowID: CGWindowID) async throws {
+    guard !screenLocked(), CGPreflightScreenCaptureAccess(), pid != ownPid else { exit(1) }
+    let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+    guard let window = content.windows.first(where: {
+      $0.windowID == windowID && $0.owningApplication?.processID == pid
+    }) else { exit(1) }
+    target = (pid, windowID)
+    let config = SCStreamConfiguration()
+    let scale = min(1, 1024 / max(1, window.frame.width, window.frame.height))
+    config.width = max(1, Int(window.frame.width * scale))
+    config.height = max(1, Int(window.frame.height * scale))
+    config.showsCursor = false
+    config.minimumFrameInterval = CMTime(value: 1, timescale: 1)
+    config.queueDepth = 3
+    let capture = SCStream(filter: SCContentFilter(desktopIndependentWindow: window),
+                           configuration: config, delegate: self)
+    stream = capture
+    try capture.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "frames"))
+    try await capture.startCapture()
+  }
+
+  func stream(_ stream: SCStream, didStopWithError error: Error) { exit(0) }
+
+  func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
+              of type: SCStreamOutputType) {
+    if screenLocked() { exit(0) }
+    guard let info = (CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+      as? [[SCStreamFrameInfo: Any]])?.first,
+      let status = info[.status] as? Int, status == SCFrameStatus.complete.rawValue,
+      let buffer = sample.imageBuffer,
+      let jpeg = context.jpegRepresentation(of: CIImage(cvPixelBuffer: buffer),
+        colorSpace: CGColorSpaceCreateDeviceRGB(), options: [
+          CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.65
+        ]),
+      jpeg.count < 512 * 1024, jpeg != previous else { return }
+    guard let (pid, number) = target, let text = liveText(pid, number),
+      let recognized = try? frameText(jpeg), !screenLocked() else { exit(0) }
+    previous = jpeg
+    emit(["jpeg": jpeg.base64EncodedString(), "text": text, "recognized": recognized])
+    fflush(stdout)
+  }
+}
+
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--live-window" {
+  guard #available(macOS 13, *), let pid = pid_t(CommandLine.arguments[2]),
+    let windowID = CGWindowID(CommandLine.arguments[3]) else { exit(1) }
+  DispatchQueue.global().async {
+    while readLine() != nil {}
+    exit(0)
+  }
+  let window = LiveWindow()
+  Task {
+    do { try await window.start(pid: pid, windowID: windowID) }
+    catch { exit(1) }
+  }
+  withExtendedLifetime(window) { dispatchMain() }
+}
+
 while let line = readLine(strippingNewline: true) {
   guard line.utf8.count <= 4096,
     let data = line.data(using: .utf8),
@@ -278,6 +429,16 @@ while let line = readLine(strippingNewline: true) {
   else { continue }
   let number = { (key: String) in (request[key] as? NSNumber)?.doubleValue ?? .nan }
   switch op {
+  case "application":
+    guard let value = request["pid"] as? Int, let pid = pid_t(exactly: value), pid > 0,
+      let app = NSRunningApplication(processIdentifier: pid),
+      NSWorkspace.shared.runningApplications.contains(app),
+      app.activationPolicy == .regular, !app.isTerminated,
+      let bundle = app.bundleIdentifier, !bundle.isEmpty, let name = app.localizedName
+    else { emit(["id": id, "status": "none"]); continue }
+    emit(["id": id, "status": "ok", "pid": Int(app.processIdentifier), "appId": bundle, "app": name])
+  case "highlight":
+    highlight(id, (request["pid"] as? NSNumber)?.int32Value ?? 0, request["label"] as? String ?? "", CGWindowID(request["window"] as? String ?? "") ?? 0)
   case "hit":
     let x = number("x")
     let y = number("y")

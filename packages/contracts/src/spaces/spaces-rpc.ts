@@ -10,6 +10,7 @@ import {
   OrganizationInvitationPreviewSchema,
   OrganizationListSchema,
   OrganizationMembersSchema,
+  OrganizationPolicyKeySchema,
   OrganizationRoleSchema,
 } from "./organization.js";
 import {
@@ -27,7 +28,9 @@ const organizationName = spaceName;
 export const spacesRpc = {
   spaces: {
     list: oc
-      .input(z.object({ avatarFiles: z.boolean().optional() }).optional())
+      .input(
+        z.object({ avatarFiles: z.boolean().optional(), inbox: z.boolean().optional() }).optional(),
+      )
       .output(SpaceNavigationSchema),
     create: oc.input(z.object({ name: spaceName })).output(SpaceSchema),
     rename: oc
@@ -72,6 +75,11 @@ export const spacesRpc = {
   organizations: {
     vault: organizationVaultRpc,
     list: oc.output(OrganizationListSchema),
+    setPolicy: oc
+      .input(
+        z.object({ organizationId: Id, key: OrganizationPolicyKeySchema, allowed: z.boolean() }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     create: oc
       .input(z.object({ name: organizationName }))
       .output(z.object({ id: Id, name: z.string(), defaultSpaceId: Id })),

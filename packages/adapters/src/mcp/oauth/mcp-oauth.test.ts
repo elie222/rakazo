@@ -4,6 +4,8 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { needsMcpOAuthClient, recordMcpServerHealth } from "../mcp-server-health.js";
+import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "../mcp-transport.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { MCP_LOOPBACK_REDIRECT_URI, McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
@@ -19,8 +21,6 @@ import {
   McpReauthorizationRequiredError,
 } from "./mcp-oauth-errors.js";
 import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
-import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
-import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "./mcp-transport.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -2643,7 +2643,12 @@ describe("MCP OAuth", () => {
 
     function brokerWithMaterial(
       material: OAuthMaterial,
-      server: { transport?: string; endpoint?: string | null; secretId?: string | null } = {},
+      server: {
+        accountOfId?: string;
+        transport?: string;
+        endpoint?: string | null;
+        secretId?: string | null;
+      } = {},
       defaultClients?: McpOAuthDefaultClients,
     ) {
       const tables = {
@@ -3552,23 +3557,58 @@ describe("MCP OAuth", () => {
       expect(url.searchParams.get("client_id")).toBe("registered-client");
     });
 
+    it("keeps the account's login hint and prompt when Google rejects a stored grant", async () => {
+      nonRegisteringAuthServer(() => undefined, { issuer: "https://accounts.google.com" });
+      const { broker } = brokerWithMaterial(
+        {
+          oauthClient: {
+            ...oauthClient,
+            authorization_server: "https://accounts.google.com/",
+            authorization_params: "login_hint=work%40example.test&prompt=consent",
+          },
+          oauth: { tokens: { access_token: "rejected", token_type: "Bearer" } },
+        },
+        { accountOfId: "parent" },
+      );
+      const started = await broker.begin({
+        serverId: "server-1",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+      const url = new URL(
+        started.status === "authorization_required" ? started.authorizationUrl : "",
+      );
+      expect(url.searchParams.get("login_hint")).toBe("work@example.test");
+      expect(url.searchParams.get("prompt")).toBe("consent");
+    });
+
     it.each([
+      [
+        "adds another account",
+        undefined,
+        { access_type: "offline", prompt: "consent select_account" },
+        "parent",
+      ],
       ["sets none", undefined, { access_type: "offline", prompt: "consent" }],
       ["sets its own", "prompt=select_account", { access_type: null, prompt: "select_account" }],
     ])(
       "uses a known issuer's default parameters only when a client %s",
-      async (_, params, expected) => {
+      async (_, params, expected, accountOfId = undefined) => {
         nonRegisteringAuthServer(() => undefined, {
           challenge: false,
           issuer: "https://accounts.google.com",
         });
-        const { broker } = brokerWithMaterial({
-          oauthClient: {
-            ...oauthClient,
-            authorization_server: "https://accounts.google.com/",
-            ...(params ? { authorization_params: params } : {}),
+        const { broker } = brokerWithMaterial(
+          {
+            oauthClient: {
+              ...oauthClient,
+              authorization_server: "https://accounts.google.com/",
+              ...(params ? { authorization_params: params } : {}),
+            },
           },
-        });
+          { accountOfId },
+        );
 
         const started = await broker.begin({
           serverId: "server-1",

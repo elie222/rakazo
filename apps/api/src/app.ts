@@ -25,7 +25,6 @@ import type {
   UserDeviceGateway,
 } from "@rakazo/adapters";
 import {
-  BillingEmulator,
   CodexCatalogCache,
   closeServerFoundation,
   configuredMessaging,
@@ -72,7 +71,7 @@ import {
 } from "@rakazo/adapters";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
-import { isLocalhostOrLoopbackIp, SERVER_BUILD_HEADER } from "@rakazo/contracts";
+import { SERVER_BUILD_HEADER } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
 import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
 import type { Pool, PrismaClient } from "@rakazo/db";
@@ -114,6 +113,7 @@ import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
+import { localBillingProvider } from "./billing/provider.js";
 import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
@@ -259,16 +259,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
   const stripeBilling = stripeBillingConfigFromEnv(env);
-  const localBillingEmulator =
-    !billingOverride && !stripeBilling && env.billingEmulator
-      ? new BillingEmulator({ modelCredits: true })
-      : undefined;
-  if (localBillingEmulator && !isLocalhostOrLoopbackIp(env.apiHost)) {
-    throw new Error("BILLING_EMULATOR requires API_HOST to be a loopback host");
-  }
-  const billingProvider: BillingProvider | undefined =
+  const billingProvider =
     billingOverride ??
-    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingEmulator);
+    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingProvider(env));
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
   const seatListener = billingProvider && !seatUrl ? 1 : 0;
@@ -355,8 +348,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   );
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
-  const { messaging, installations: messagingInstallations } = messagingOverride
-    ? { messaging: messagingOverride, installations: undefined }
+  const messagingSetup: Partial<ReturnType<typeof configuredMessaging>> = messagingOverride
+    ? { messaging: messagingOverride }
     : configuredMessaging({
         prisma,
         secrets,
@@ -364,9 +357,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         env,
         deploymentModelConfigured: env.deploymentModelConfigured,
         openSignup: env.messagingOpenSignup,
-        // This process registers the inbound sink, so it must hold Telegram's getUpdates connection.
         pollInboundMessages: true,
       });
+  const { messaging, installations: messagingInstallations } = messagingSetup;
   const { email, localEmailEmulator, lifecycleEmailKinds, botEmail } = apiEmail(env, {
     override: emailOverride,
     singleProcess: Boolean(inMemoryJobs),
@@ -437,7 +430,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     media: meetingMediaConfig,
     meetings,
     calendar: meetingCalendar,
-  } = await createMeetingServices({ prisma, jobs, events, webOrigin: env.webOrigin });
+  } = await createMeetingServices({ prisma, jobs, events, env });
   // Every Space deletion, from account deletion, the organization sweep or an import rollback,
   // tears down the same bots, computers, meetings and secrets.
   const spaceDeletionDeps: SpaceDeletionDeps = {
@@ -554,8 +547,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       analytics,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
-      meetingCalendarSync:
-        meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
+      meetingCalendar,
       contextStrategy,
       prisma,
       runtime: baseRuntime,
@@ -608,6 +600,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         {
           prisma,
           secretStore: secrets,
+          phoneCalls: phoneCalls.service,
           jobs,
           events,
           notifications,
@@ -743,6 +736,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     dataDir: env.dataDir,
     billing,
     messagingInstallations,
+    deploymentMessagingSettings: messagingSetup.deploymentSettings,
+    personalLinq: messagingSetup.personalLinq,
+    messagingWebhookOrigin: env.inboundOrigin ?? env.apiUrl ?? env.webOrigin,
     messagingDelivery,
     messaging: messagingRouterStatus(messaging, env.messagingOpenSignup, env.teamChatBotId),
     env: routerEnv(env),
@@ -934,7 +930,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       databaseProbe(prisma),
     ),
   );
-  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor);
+  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor, botUserDevices);
   app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;

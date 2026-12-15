@@ -11,8 +11,8 @@ import {
   runAsTenant,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { OAuthMaterial } from "../mcp/mcp-oauth.js";
-import { McpOAuthBroker } from "../mcp/mcp-oauth.js";
+import type { OAuthMaterial } from "../mcp/oauth/mcp-oauth.js";
+import { McpOAuthBroker } from "../mcp/oauth/mcp-oauth.js";
 import { CursorCloudAgentProvider } from "../providers/cloud-agent/cursor/cursor-cloud-agent.js";
 import { T3CodeConnections } from "../providers/cloud-agent/t3code/t3code-connections.js";
 import {

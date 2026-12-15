@@ -416,6 +416,7 @@ export type AgentRuntimeEvent =
       text: string;
       /** Provider-generated tool status rather than assistant-authored narration. */
       activity?: true;
+      modelRetry?: true;
     }
   | {
       type: "tool";

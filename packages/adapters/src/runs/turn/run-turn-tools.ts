@@ -89,7 +89,7 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
       : await publishMidTurnNarration(ctx);
   // A step without a note of its own replaces the earlier one in the live view, so its status
   // lines show again.
-  if (!heldNote) reply.narrationStatusShowing = false;
+  if (!heldNote) reply.narrationStatus = undefined;
   reply.assistantTurnText = "";
   reply.textSinceLastStep = "";
   reply.assistantTurnBreakPending = true;

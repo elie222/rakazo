@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { OrganizationRole } from "@rakazo/contracts";
+import type { OrganizationMember, OrganizationRole } from "@rakazo/contracts";
 import {
   ClientError,
   emailMatchesAllowedDomains,
@@ -127,6 +127,13 @@ class OrganizationDomainNotAllowedError extends ClientError {
   }
 }
 
+class GuestsDisabledError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Only organization members can join this Space");
+    this.name = "GuestsDisabledError";
+  }
+}
+
 /** Account deletion while others still depend on the organization the account owns. */
 export class OwnedOrganizationHasMembersError extends ClientError {
   constructor() {
@@ -162,7 +169,7 @@ async function memberRole(
 }
 
 /** Throws `IsolationError` for a non-member, so the organization's existence stays private. */
-async function requireManager(
+export async function requireOrganizationManager(
   db: Pick<PrismaClient, "member">,
   organizationId: string,
   userId: string,
@@ -181,15 +188,7 @@ export async function listOrganizationMembers(
   prisma: PrismaClient,
   input: { organizationId: string; userId: string },
 ): Promise<{
-  members: Array<{
-    userId: string;
-    name: string;
-    email: string;
-    image: string | null;
-    role: OrganizationRole;
-    manageable: boolean;
-    roleChangeable: boolean;
-  }>;
+  members: OrganizationMember[];
   invitations: Array<{ id: string; email: string; expiresAt: Date }>;
   canManage: boolean;
   allowedDomains: string[];
@@ -201,12 +200,7 @@ export async function listOrganizationMembers(
     prisma.member.findMany({
       where: {
         organizationId: input.organizationId,
-        // A guest never owns a Space, so one who does is a removal that stopped part way: they
-        // stay listed until removing them again finishes it.
-        OR: [
-          { role: { not: GUEST_ROLE } },
-          { spaceMemberships: { some: { role: { contains: "owner" } } } },
-        ],
+        ...(canManage ? {} : { role: { not: GUEST_ROLE } }),
       },
       select: {
         userId: true,
@@ -231,21 +225,23 @@ export async function listOrganizationMembers(
       select: { allowedDomains: true },
     }),
   ]);
-  const rank = { owner: 0, admin: 1, member: 2 } as const;
+  const rank = (person: OrganizationMember) =>
+    person.guest ? 3 : person.role === "owner" ? 0 : person.role === "admin" ? 1 : 2;
   const members = rows
-    .map((row) => {
+    .map((row): OrganizationMember => {
       const memberRole = organizationRole(row.role);
       const manageable = canManage && memberRole !== "owner" && row.userId !== input.userId;
       return {
         userId: row.userId,
         ...row.user,
         role: memberRole,
+        ...(row.role === GUEST_ROLE ? { guest: true } : {}),
         manageable,
-        // A guest listed here is a removal that stopped part way: removing again finishes it.
+        // Removing again also finishes a member removal interrupted after revocation.
         roleChangeable: manageable && row.role !== GUEST_ROLE,
       };
     })
-    .sort((a, b) => rank[a.role] - rank[b.role]);
+    .sort((a, b) => rank(a) - rank(b));
   return { members, invitations, canManage, allowedDomains: organization.allowedDomains };
 }
 
@@ -263,7 +259,7 @@ async function changeAllowedDomains(
 ): Promise<{ allowedDomains: string[]; changed: boolean }> {
   return prisma.$transaction(async (tx) => {
     await lockOrganizationMembers(tx, input.organizationId);
-    await requireManager(tx, input.organizationId, input.userId);
+    await requireOrganizationManager(tx, input.organizationId, input.userId);
     const { allowedDomains: current } = await tx.organization.findUniqueOrThrow({
       where: { id: input.organizationId },
       select: { allowedDomains: true },
@@ -325,21 +321,20 @@ export async function removeOrganizationAllowedDomain(
 }
 
 /**
- * Row-locks the organization and, when it limits its domains, the person a join checks and their
- * membership in it, and returns its allowed domains. A serializable join reads these before it
- * waits on its locks, so a change committed meanwhile to the allowed domains, the person's address
- * or their role fails it here, and its retry checks again. Without allowed domains nothing about
- * the person is checked, so nothing about them is locked.
+ * Row locks make a serializable join retry if a policy, address or membership it relied on
+ * changed while it waited. Unrestricted joins need only the organization lock.
  */
 export async function lockJoinChecks(
   tx: Prisma.TransactionClient,
   input: { organizationId: string; userId: string },
-): Promise<string[]> {
-  const [organization] = await tx.$queryRaw<Array<{ allowedDomains: string[] }>>`
-    SELECT "allowedDomains" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
+) {
+  const [organization] = await tx.$queryRaw<
+    Array<{ allowedDomains: string[]; allowGuests: boolean }>
+  >`
+    SELECT "allowedDomains", "allowGuests" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
   `;
-  const allowedDomains = organization?.allowedDomains ?? [];
-  if (allowedDomains.length) {
+  if (!organization) throw new IsolationError();
+  if (organization.allowedDomains.length || !organization.allowGuests) {
     await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
     await tx.$queryRaw`
       SELECT id FROM "member"
@@ -347,48 +342,47 @@ export async function lockJoinChecks(
       FOR SHARE
     `;
   }
-  return allowedDomains;
+  return organization;
 }
 
-/**
- * An address an organization's manager may invite to it or to one of its Spaces: anyone without
- * allowed domains, else an address on one of them or someone who already belongs.
- */
+/** An existing member can always be invited into another Space in their organization. */
 export async function requireInvitableAddress(
   tx: Prisma.TransactionClient,
   organizationId: string,
   email: string,
 ): Promise<void> {
-  const { allowedDomains } = await tx.organization.findUniqueOrThrow({
+  const { allowedDomains, allowGuests } = await tx.organization.findUniqueOrThrow({
     where: { id: organizationId },
-    select: { allowedDomains: true },
+    select: { allowedDomains: true, allowGuests: true },
   });
-  if (emailMatchesAllowedDomains(email, allowedDomains)) return;
-  // Literal case-insensitive equality: Prisma's insensitive `equals` is ILIKE, where "_" is a
-  // wildcard.
+  if (allowGuests && emailMatchesAllowedDomains(email, allowedDomains)) return;
+  // Prisma's insensitive equals uses ILIKE, where "_" is a wildcard.
   const [member] = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT m.id FROM "member" m JOIN "user" u ON u.id = m."userId"
     WHERE m."organizationId" = ${organizationId} AND m.role <> ${GUEST_ROLE}
       AND lower(u.email) = lower(${email})
     LIMIT 1
   `;
-  if (!member) throw new OrganizationDomainNotAllowedError("manager");
+  if (member) return;
+  if (!allowGuests) throw new GuestsDisabledError();
+  throw new OrganizationDomainNotAllowedError("manager");
 }
 
 /**
  * Someone joining from outside an organization that limits its domains needs an address on one
  * of them, proven when the server sends email. Its own members may join any of its Spaces.
  */
-export async function enforceSpaceInviteDomain(
+export async function enforceSpaceInvitePolicy(
   db: Pick<PrismaClient, "member" | "user">,
   input: {
     organizationId: string;
     allowedDomains: readonly string[];
+    allowGuests: boolean;
     userId: string;
     requireVerifiedEmail: boolean;
   },
 ): Promise<void> {
-  if (input.allowedDomains.length === 0) return;
+  if (input.allowGuests && input.allowedDomains.length === 0) return;
   const member = await db.member.findFirst({
     where: {
       organizationId: input.organizationId,
@@ -398,6 +392,7 @@ export async function enforceSpaceInviteDomain(
     select: { id: true },
   });
   if (member) return;
+  if (!input.allowGuests) throw new GuestsDisabledError();
   const user = await db.user.findUnique({
     where: { id: input.userId },
     select: { email: true, emailVerified: true },
@@ -497,7 +492,7 @@ export async function createOrganizationInvitation(
   return withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockOrganizationMembers(tx, input.organizationId);
-      await requireManager(tx, input.organizationId, input.userId);
+      await requireOrganizationManager(tx, input.organizationId, input.userId);
       const existing = await tx.member.findFirst({
         where: {
           organizationId: input.organizationId,
@@ -575,7 +570,7 @@ export async function cancelOrganizationInvitation(
 ): Promise<boolean> {
   return prisma.$transaction(async (tx) => {
     await lockOrganizationMembers(tx, input.organizationId);
-    await requireManager(tx, input.organizationId, input.userId);
+    await requireOrganizationManager(tx, input.organizationId, input.userId);
     const { count } = await tx.invitation.updateMany({
       where: { id: input.invitationId, organizationId: input.organizationId, status: PENDING },
       data: { status: "canceled" },
@@ -770,7 +765,7 @@ export async function setOrganizationMemberRole(
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await lockOrganizationMembers(tx, input.organizationId);
-    await requireManager(tx, input.organizationId, input.userId);
+    await requireOrganizationManager(tx, input.organizationId, input.userId);
     const target = await memberRole(tx, input.organizationId, input.memberUserId);
     if (!target) throw new OrganizationMemberNotFoundError();
     if (target === "owner") throw new OrganizationOwnerUnchangeableError();
@@ -809,7 +804,7 @@ export async function revokeOrganizationMember(
   await prisma.$transaction(
     async (tx) => {
       await lockOrganizationMembers(tx, input.organizationId);
-      await requireManager(tx, input.organizationId, input.userId);
+      await requireOrganizationManager(tx, input.organizationId, input.userId);
       if (input.memberUserId === input.userId) throw new OrganizationAdminRequiredError();
       const target = await tx.member.findUnique({
         where: {
