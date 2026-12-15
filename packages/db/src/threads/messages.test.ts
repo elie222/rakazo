@@ -308,6 +308,30 @@ describe("loadRunHistoryMessages", () => {
     expect(history.filter((m) => !m.siblingDelivery).map((m) => m.id)).toEqual(["b2", "a2"]);
   });
 
+  it("uses the older sibling sequence and fails closed if the root is missing", async () => {
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({ id: "root", seq: 7 })
+      .mockResolvedValueOnce(null);
+    const prisma = {
+      message: { findMany: async () => [], findFirst },
+      steeringMessage: {
+        findMany: async () => [{ message: { id: "group", clientNonce: "delivery-group:root:0" } }],
+      },
+    } as unknown as PrismaClient;
+    const delayed = () =>
+      loadRunHistory(
+        prisma,
+        { id: "run", threadId: "thread", botId: "bot", userId: "owner" },
+        1,
+        undefined,
+        undefined,
+        { includeToolHistory: false, inboundSources: [{ runId: "run", messageId: "group" }] },
+      );
+    expect((await delayed()).firstSiblingSeq).toBe(7);
+    expect((await delayed()).firstSiblingSeq).toBe(-1);
+  });
+
   it("keeps member input even when its caller-supplied key resembles a delivery group", async () => {
     const member = {
       id: "chat",

@@ -143,6 +143,9 @@ it.skipIf(process.platform !== "linux")(
       await mkdir(retired, { recursive: true });
       await mkdir(current, { recursive: true });
       await writeFile(join(retired, "login"), "fake login");
+      user.findUnique.mockRejectedValueOnce(new Error("offline"));
+      await expect(cleanup(account)).rejects.toMatchObject({ held: true });
+      expect((await stat(current)).isDirectory()).toBe(true);
       await rename(root, offline);
       await queue.start(handlers);
       const job = ownerCliCleanupJob(profile.provider, profile.userId, profile.profileId);

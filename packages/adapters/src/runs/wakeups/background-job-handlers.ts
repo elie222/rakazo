@@ -215,19 +215,18 @@ export function createBackgroundJobHandlers(deps: {
 
   return {
     "cli.profile.cleanup": async (payload) => {
-      if ("deletedUserId" in payload) {
-        const user = await runAsSystem("check that the CLI owner was deleted", () =>
-          deps.prisma.user.findUnique({
-            where: { id: payload.deletedUserId },
-            select: { id: true },
-          }),
-        );
-        // A slow deletion may still be committing. Use the job's bounded retry policy.
-        if (user) throw new RetryJobLaterError(60_000);
-      }
       try {
-        if ("deletedUserId" in payload) await removeOwnerCliAccounts(payload.deletedUserId);
-        else {
+        if ("deletedUserId" in payload) {
+          const user = await runAsSystem("check that the CLI owner was deleted", () =>
+            deps.prisma.user.findUnique({
+              where: { id: payload.deletedUserId },
+              select: { id: true },
+            }),
+          );
+          // A slow deletion may still be committing. Use the job's bounded retry policy.
+          if (user) throw new RetryJobLaterError(60_000);
+          await removeOwnerCliAccounts(payload.deletedUserId);
+        } else {
           // A transactional cancellation still dispatches on the in-memory queue.
           const { userId, provider, profileId } = payload;
           const saved = await runAsSystem(
@@ -259,6 +258,7 @@ export function createBackgroundJobHandlers(deps: {
           if (!saved) await removeOwnerCliProfile(provider, userId, profileId);
         }
       } catch (cause) {
+        if (cause instanceof RetryJobLaterError) throw cause;
         // This job may be the only remaining reference to a retired login.
         throw new RetryJobLaterError(10 * 60_000, { held: true, cause });
       }

@@ -94,8 +94,8 @@ postgres("history retrieval (PostgreSQL)", () => {
         { includeToolHistory: false, inboundSources: [{ runId: "delayed-run", messageId }] },
       );
     expect((await delayed("single")).firstSiblingSeq).toBeUndefined();
-    expect((await delayed("split")).firstSiblingSeq).toBeDefined();
-    expect((await delayed("other")).firstSiblingSeq).toBeDefined();
+    expect((await delayed("split")).firstSiblingSeq).toBe(3);
+    expect((await delayed("other")).firstSiblingSeq).toBe(2);
   });
 
   it("hides sibling deliveries from search, direct reads and adjacent messages after assignment", async () => {

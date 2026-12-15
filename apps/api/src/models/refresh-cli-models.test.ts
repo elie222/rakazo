@@ -4,7 +4,9 @@ import { expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { refreshCliModels } from "./refresh-cli-models.js";
 
-const probe = async () => ({ models: [{ id: "new", label: "New model" }] });
+const probe = async () => ({
+  models: [{ id: "new", label: "New model", thinkingLevels: ["high" as const] }],
+});
 
 const actor = {
   userId: "member",
@@ -27,6 +29,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
       kind: "cli",
       profileId: id,
       enabledModelIds,
+      modelThinkingLevels: { retired: ["low"] },
       maxTokens: 2048,
     });
   const update = vi.fn();
@@ -96,6 +99,7 @@ it("refreshes the same secret without changing preferences or roles and reports 
     profileId: "original",
     enabledModelIds: ["new"],
     modelLabels: { new: "New model" },
+    modelThinkingLevels: { new: ["high"] },
     maxTokens: 2048,
   });
   expect(bots).toHaveBeenCalledWith(
@@ -121,6 +125,7 @@ it("records the loss of the last offered model and reports every affected assign
     affectedNames: ["Account · main model", "Inherited", "Morning", "Pinned", "Shared"],
   });
   const { data } = update.mock.calls[0]![0];
+  expect(parseModelSecret(data.ciphertext)).not.toHaveProperty("modelThinkingLevels");
   expect(parseModelSecret(data.ciphertext)).toMatchObject({
     profileId: "original",
     enabledModelIds: [],

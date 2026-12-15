@@ -94,6 +94,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   private closeRequested = false;
 
   private graphile = false;
+  private cleanupTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly prisma?: PrismaClient) {}
 
@@ -275,6 +276,28 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     const [worker] = await this.prisma.$queryRaw<Array<{ installed: boolean }>>`
       SELECT to_regclass('graphile_worker._private_jobs') IS NOT NULL AS installed`;
     this.graphile = worker?.installed ?? false;
+    await this.recoverCleanups();
+    this.watchCleanups();
+  }
+
+  // A peer may exit after committing retirement but before its local timer fires.
+  private watchCleanups() {
+    if (!this.handlers || this.closing) return;
+    const timer = setTimeout(async () => {
+      try {
+        await this.recoverCleanups(timer);
+      } catch {
+        const name = "cli.profile.cleanup";
+        this.failures.set(name, (this.failures.get(name) ?? 0) + 1);
+      }
+      if (this.cleanupTimer === timer) this.watchCleanups();
+    }, 60_000);
+    this.cleanupTimer = timer;
+    timer.unref();
+  }
+
+  private async recoverCleanups(timer?: ReturnType<typeof setTimeout>) {
+    if (!this.prisma) return;
     type Backup = {
       key: string;
       payload: unknown;
@@ -293,8 +316,17 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       Array<{ key: string; job: ReturnType<typeof cleanupSnapshot> }>
     >`
       SELECT key, job FROM cli_profile_cleanups`;
+    if (!this.handlers || this.closing || timer !== this.cleanupTimer) return;
+    // At startup restore all deadlines. On a live replica let the original
+    // timer run first and only pick up overdue backups.
+    const running = new Set([...this.running].map((job) => job.replaceKey));
+    const recover = (key: string, due?: Date) =>
+      isCleanupKey(key) &&
+      !running.has(key) &&
+      !this.existingJob(key) &&
+      (!timer || !due || due.getTime() <= Date.now() - 60_000);
     for (const { key, payload, run_at, attempts, max_attempts } of pending) {
-      if (!isCleanupKey(key) || this.existingJob(key)) continue;
+      if (!recover(key, run_at)) continue;
       this.schedule({
         name: "cli.profile.cleanup",
         payload,
@@ -306,7 +338,8 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       });
     }
     for (const { key, job } of local) {
-      if (!isCleanupKey(key) || this.existingJob(key) || job.attempts >= job.maxAttempts) continue;
+      const availableAt = job.availableAt ? new Date(job.availableAt) : undefined;
+      if (job.attempts >= job.maxAttempts || !recover(key, availableAt)) continue;
       this.schedule({
         name: "cli.profile.cleanup",
         replaceKey: key,
@@ -315,7 +348,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
         payload: job.payload,
         attempts: job.attempts,
         maxAttempts: job.maxAttempts,
-        availableAt: job.availableAt ? new Date(job.availableAt) : undefined,
+        availableAt,
       });
     }
   }
@@ -448,6 +481,8 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
 
   private async performDrain(): Promise<void> {
     this.closing = true;
+    clearTimeout(this.cleanupTimer);
+    this.cleanupTimer = undefined;
     this.acceptingClosingJobs = true;
     for (const timer of this.timers) {
       clearTimeout(timer);

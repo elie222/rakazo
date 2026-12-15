@@ -80,6 +80,30 @@ describe("InMemoryJobQueue", () => {
     replaceKey: "cli.owner.cleanup:fixture",
   };
 
+  it("recovers a peer's committed cleanup after a failed scan without restarting", async () => {
+    vi.useFakeTimers();
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([{ installed: false }])
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue([
+        {
+          key: cleanup.replaceKey,
+          job: { payload: cleanup.payload, attempts: 0, maxAttempts: 25 },
+        },
+      ]);
+    const db = { $queryRaw: query, $executeRaw: vi.fn() } as unknown as PrismaClient;
+    const queue = new InMemoryJobQueue(db);
+    const target = handlers();
+    await queue.start(target);
+    await vi.advanceTimersByTimeAsync(120000);
+    await queue.awaitIdle();
+    expect(target["cli.profile.cleanup"]).toHaveBeenCalledOnce();
+    await queue.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("recovers a transactional cleanup on a Prisma-only restart and retries through an outage", async () => {
     vi.useFakeTimers();
     const query = vi

@@ -674,6 +674,14 @@ export function throwIfAborted(signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason ?? new Error("Request cancelled");
 }
 
+export function probedThinkingLevels(models: { id: string; thinkingLevels?: ThinkingLevel[] }[]) {
+  return Object.fromEntries(
+    models.flatMap(({ id, thinkingLevels }) =>
+      thinkingLevels === undefined ? [] : [[id, thinkingLevels] as const],
+    ),
+  );
+}
+
 export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCatalog) {
   const verifyModelConnection = async (
     actor: Actor,
@@ -770,13 +778,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
         resolvedModelId = requested ?? probed?.defaultModelId ?? offeredIds[0];
         resolvedLabel = input.label ?? cliInfo.connection.displayName;
-        const cliModelThinkingLevels = probed
-          ? Object.fromEntries(
-              probed.models
-                .filter((model) => model.thinkingLevels !== undefined)
-                .map((model) => [model.id, model.thinkingLevels!]),
-            )
-          : undefined;
+        const cliModelThinkingLevels = probed ? probedThinkingLevels(probed.models) : undefined;
         plaintext = buildModelConnectPlaintext(
           {
             ...input,

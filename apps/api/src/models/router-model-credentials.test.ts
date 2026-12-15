@@ -615,7 +615,7 @@ describe("model credential persistence", () => {
       const discard = vi.fn(async () => undefined);
       const login = vi.spyOn(adapters, "signInOwnerCli").mockResolvedValue({
         profileId: "00000000-0000-4000-8000-000000000001",
-        models: [{ id: "model", label: "Fixture" }],
+        models: [{ id: "model", label: "Fixture", thinkingLevels: ["low", "high"] }],
         claim: vi.fn(),
         verifyProfile: vi.fn(),
         discard,
@@ -671,6 +671,9 @@ describe("model credential persistence", () => {
         } else {
           const complete = vi.fn();
           const saved = await save(complete);
+          expect(adapters.parseModelSecret(persist.mock.calls[0]![2].plaintext)).toMatchObject({
+            modelThinkingLevels: { model: ["low", "high"] },
+          });
           expect(complete).toHaveBeenCalledWith(expect.anything(), saved);
           expect(publishSpaceChange).toHaveBeenCalledOnce();
           expect(discard).not.toHaveBeenCalled();
