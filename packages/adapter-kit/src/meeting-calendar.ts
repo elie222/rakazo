@@ -30,7 +30,14 @@ export class MeetingCalendarConnectRejected extends Error {}
 export class MeetingCalendarConnectUnavailable extends Error {}
 
 /** The provider definitively rejected this event's reservation. */
-export class MeetingCalendarScheduleRejected extends Error {}
+export class MeetingCalendarScheduleRejected extends Error {
+  constructor(
+    message: string,
+    readonly existingReservation = false,
+  ) {
+    super(message);
+  }
+}
 
 /** Sign-in details for a calendar account reached with a password rather than OAuth. */
 export interface MeetingCalendarAccount {

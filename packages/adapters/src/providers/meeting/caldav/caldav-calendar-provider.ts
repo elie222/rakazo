@@ -83,6 +83,16 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
   readonly schedulesPerSession = true;
   readonly participantProvider: string;
 
+  // A sync uses one lease signal for both the credential check and the subsequent listing.
+  private readonly discovery = new WeakMap<
+    AbortSignal,
+    {
+      calendarId: string;
+      accountKey: string;
+      calendars: Awaited<ReturnType<CalDavClient["calendars"]>>;
+    }
+  >();
+
   constructor(private readonly options: CalDavCalendarOptions) {
     this.participantProvider = options.participantProvider;
   }
@@ -138,7 +148,12 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     const account = await this.account(calendarId, signal);
     if (!account) return null;
     try {
-      await this.client(account).calendars(signal);
+      const calendars = await this.client(account).calendars(signal);
+      this.discovery.set(signal, {
+        calendarId,
+        accountKey: digest(JSON.stringify(account)),
+        calendars,
+      });
     } catch (error) {
       // A revoked app password disconnects the calendar; other failures retry later.
       if (error instanceof CalDavAuthError) return { calendarId, status: "disconnected" };
@@ -172,7 +187,13 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     const client = this.client(account);
     let failed = false;
     let read = false;
-    for (const calendar of await client.calendars(signal)) {
+    const checked = this.discovery.get(signal);
+    this.discovery.delete(signal);
+    const calendars =
+      checked?.calendarId === calendarId && checked.accountKey === digest(JSON.stringify(account))
+        ? checked.calendars
+        : await client.calendars(signal);
+    for (const calendar of calendars) {
       let objects: Awaited<ReturnType<CalDavClient["events"]>>;
       let incomplete = false;
       const onIncomplete = () => {
@@ -256,9 +277,14 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     // Look a year either side so an occurrence moved far from its slot is still found.
     const year = 366 * 24 * 60 * 60_000;
     const anchor = decoded.recurrenceId ? Date.parse(decoded.recurrenceId) : this.now().getTime();
+    let incomplete = false;
     const occurrences = expandCalendarObject(
       data,
       {
+        lookupSlot: decoded.recurrenceId ?? undefined,
+        onIncomplete: () => {
+          incomplete = true;
+        },
         from: new Date(anchor - year),
         through: new Date(anchor + year),
         timeZone: calendar.timeZone,
@@ -269,6 +295,7 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     const match = occurrences.find(
       (occurrence) => (occurrence.recurrenceId ?? null) === decoded.recurrenceId,
     );
+    if (!match && decoded.recurrenceId && !incomplete) return null;
     // An existing resource can be unreadable or outside our expansion window.
     // Only a confirmed deletion should let cleanup discard the saved choice.
     if (!match) throw new ClientError("NOT_FOUND", "This calendar meeting is no longer available.");

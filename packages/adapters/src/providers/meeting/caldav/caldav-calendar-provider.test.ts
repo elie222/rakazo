@@ -338,9 +338,27 @@ describe("CalDavCalendarProvider", () => {
     ).rejects.toThrow(MeetingCalendarConnectRejected);
   });
 
+  it("confirms an excluded occurrence without treating a failed read as deletion", async () => {
+    const { provider, calendarId, fetch } = await connected();
+    const event = (await list(provider, calendarId)).find((entry) => entry.seriesId)!;
+    const send = fetch.getMockImplementation()!;
+    let data = objects
+      .get(standupUrl)!
+      .replace("END:VEVENT", "EXDATE:20261123T090000Z\r\nEND:VEVENT");
+    fetch.mockImplementation(async (url, init) =>
+      init.method === "GET" ? new Response(data) : send(url, init),
+    );
+    await expect(provider.getEvent(event.id, signal)).resolves.toBeNull();
+    data = "broken";
+    await expect(provider.getEvent(event.id, signal)).rejects.toThrow();
+  });
+
   it("lists meetings from event calendars only, with recurring series", async () => {
     const { provider, calendarId, requests } = await connected();
+    requests.length = 0;
+    await provider.getConnection(calendarId, signal);
     const events = await list(provider, calendarId);
+    expect(requests.filter(({ method }) => method === "PROPFIND")).toHaveLength(1);
     expect(
       events.map(({ title, startsAt, seriesId, meetingUrl }) => ({
         title,

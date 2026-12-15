@@ -385,7 +385,7 @@ export class MeetingCalendarService {
 
           const window = this.upcomingWindow();
           const events = [];
-          let retryCancellation: unknown;
+          let retryAfterSync: unknown;
           const incomplete: ((eventId: string) => boolean)[] = [];
           for await (const event of provider.listEvents(
             calendarId,
@@ -480,10 +480,15 @@ export class MeetingCalendarService {
                 externalId = await scheduleBooking(prisma, provider, event, key, request, lease);
               } catch (error) {
                 if (!(error instanceof MeetingCalendarScheduleRejected)) throw error;
+                // An edit can be refused once the participant is joining. Keep its reservation.
+                if (error.existingReservation) {
+                  retryAfterSync ??= error;
+                  continue;
+                }
                 await this.cancelBooking(connectionId, booking, event, bot.id, lease).catch(
                   (error: unknown) => {
                     // Give the other events a chance to sync before retrying cancellation.
-                    retryCancellation ??= error;
+                    retryAfterSync ??= error;
                   },
                 );
                 continue;
@@ -593,7 +598,7 @@ export class MeetingCalendarService {
             connection.rules,
             lease,
           );
-          if (retryCancellation) throw retryCancellation;
+          if (retryAfterSync) throw retryAfterSync;
         },
       ),
     );

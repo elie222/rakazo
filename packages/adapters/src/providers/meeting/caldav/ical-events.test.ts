@@ -62,6 +62,19 @@ describe("expandCalendarObject", () => {
     ]);
   });
 
+  it("preserves trailing punctuation in a structured meeting passcode", () => {
+    const url = "https://example.zoom.us/j/123456789?pwd=abc!";
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:structured",
+      "DTSTART:20261120T100000Z",
+      "DTEND:20261120T110000Z",
+      `URL:${url}`,
+      "END:VEVENT",
+    );
+    expect(expandCalendarObject(text, window, isMeeting)[0]?.meetingUrl).toBe(url);
+  });
+
   it("finds the link in the description when the location is a room", () => {
     const text = calendar(
       "BEGIN:VEVENT",

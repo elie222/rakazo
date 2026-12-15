@@ -419,12 +419,25 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         accountCiphertext: account.ref,
       },
     });
+    const scheduledFor = new Date(Date.now() + 86400000);
+    const session = await old.meetingSession.create({
+      data: {
+        spaceId: seeded.team,
+        botId: bot.id,
+        userId: ids.a,
+        provider: "example",
+        platform: "zoom",
+        status: "scheduled",
+        scheduledFor,
+        expiresAt: new Date(scheduledFor.getTime() + 3600000),
+      },
+    });
     await old.meetingCalendarBooking.create({
       data: {
         connectionId: calendarId,
         eventId: "upcoming",
-        sessionId: randomUUID(),
-        startsAt: new Date(Date.now() + 86400000),
+        sessionId: session.id,
+        startsAt: scheduledFor,
         linked: true,
         configDigest: "fixture",
       },
@@ -741,6 +754,11 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       where: { connectionId: calendarId },
     });
     expect(booking.linked).toBe(false);
+    const expiry = await destinationPool.query(
+      "SELECT run_at FROM graphile_worker.jobs WHERE key = $1 AND task_identifier = 'meeting.work'",
+      [`meeting:${booking.sessionId}:expire`],
+    );
+    expect(expiry.rows).toEqual([{ run_at: new Date(booking.startsAt.getTime() + 3600000) }]);
     const wallet = await prisma.paymentWallet.findFirstOrThrow({ where: { userId: ids.a } });
     expect(await store.load(wallet.ciphertext, `payment-wallet:${ids.a}`)).toBe(`${SECRET}-wallet`);
     const install = await prisma.messagingInstallation.findUniqueOrThrow({

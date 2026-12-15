@@ -19,6 +19,7 @@ interface ICalWindow {
   from: Date;
   through: Date;
   timeZone?: string;
+  lookupSlot?: string;
   budget?: { remaining: number };
   onIncomplete?: () => void;
 }
@@ -95,10 +96,12 @@ function findMeetingUrl(component: ICAL.Component, matches: MeetingLinkMatcher) 
       return typeof value === "string" ? value : "";
     }),
     textValue(component, "x-google-conference"),
-    textValue(component, "location"),
-    textValue(component, "description"),
   ];
   for (const field of fields) {
+    const url = field.trim();
+    if (/^https:\/\/\S+$/iu.test(url) && matches(url)) return url;
+  }
+  for (const field of [textValue(component, "location"), textValue(component, "description")]) {
     for (const [raw] of field.matchAll(URL_PATTERN)) {
       const candidate = raw.replace(/[).,;:!?\]}>]+$/u, "");
       if (matches(candidate)) return candidate;
@@ -209,7 +212,9 @@ export function expandCalendarObject(
 
   const results: ICalOccurrence[] = [];
   const inWindow = (value: ICalOccurrence | null): value is ICalOccurrence =>
-    value !== null && value.startsAt >= window.from && value.startsAt <= window.through;
+    value !== null &&
+    (value.recurrenceId === window.lookupSlot ||
+      (value.startsAt >= window.from && value.startsAt <= window.through));
 
   const budget = window.budget ?? recurrenceBudget();
   for (const { master, exceptions } of byUid.values()) {

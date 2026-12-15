@@ -76,7 +76,9 @@ describe("RecallScheduledBots", () => {
       }),
       [`PATCH /api/v1/bot/${botId}/`]: json({ code: "update_bot_failed" }, 400),
     });
-    await expect(late.bots.schedule(request, joinAt, signal)).rejects.toThrow("HTTP 400");
+    await expect(late.bots.schedule(request, joinAt, signal)).rejects.toMatchObject({
+      existingReservation: true,
+    });
   });
 
   it("never changes another session's participant", async () => {

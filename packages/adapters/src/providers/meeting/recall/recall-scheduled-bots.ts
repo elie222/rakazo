@@ -27,6 +27,12 @@ export class RecallScheduledBots {
       const response = await this.call(`bot/${existing}/`, signal, "PATCH", config);
       cancelResponseBody(response);
       if (response.ok) return existing;
+      if (response.status === 400 || response.status === 422) {
+        throw new MeetingCalendarScheduleRejected(
+          "The provider rejected the meeting update.",
+          true,
+        );
+      }
       if (response.status !== 404) this.raise(response);
     }
     const response = await this.call("bot/", signal, "POST", config);

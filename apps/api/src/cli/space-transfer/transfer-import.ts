@@ -156,6 +156,16 @@ export async function importBundle(input: {
           AND connection."accountCiphertext" IS NOT NULL AND booking."startsAt" > now()`,
         [landed],
       );
+      // A reused session bypasses the reservation path that normally creates its expiry job.
+      await client.query(
+        `SELECT graphile_worker.add_job('meeting.work',
+        json_build_object('sessionId', s.id, 'action', 'expire'), queue_name := 'meeting:' || s.id,
+        run_at := s."expiresAt", job_key := 'meeting:' || s.id || ':expire')
+        FROM meeting_sessions s
+        WHERE s."spaceId" = ANY($1) AND s."closedAt" IS NULL AND s."scheduledFor" IS NOT NULL
+          AND EXISTS (SELECT 1 FROM meeting_calendar_bookings b WHERE b."sessionId" = s.id)`,
+        [landed],
+      );
       // The source's refresh jobs do not travel with password-based calendars.
       await client.query(
         `SELECT graphile_worker.add_job('meeting.calendar-sync',
