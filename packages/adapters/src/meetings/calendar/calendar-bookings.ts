@@ -1,8 +1,10 @@
 import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
-import type { Prisma } from "@rakazo/db";
+import type { HeldLease, Prisma } from "@rakazo/db";
+import { assertLeaseHeld } from "@rakazo/db";
 import { meetingUtcDayStart } from "../meeting-service.js";
 import type { CalendarRule } from "./calendar-rules.js";
 import { matchCalendarRule, selectedCalendarRule } from "./calendar-rules.js";
+import type { MeetingCalendarOptions } from "./calendar-service.js";
 
 export type Booking = { eventId: string; sessionId: string; startsAt: Date };
 export type AdmissionCandidates = {
@@ -46,11 +48,11 @@ export async function displaceAutomaticBooking(
     if (current?.scope !== "calendar" || current.botId !== session.botId) continue;
     await db.meetingSession.update({
       where: { id: booking.sessionId },
-      data: { status: "ended", activeKey: null, closedAt: now },
+      data: { shareTranscript: false, activeKey: null },
     });
     await db.meetingCalendarBooking.update({
       where: { connectionId_eventId: { connectionId: connection.id, eventId: booking.eventId } },
-      data: { linked: false, configDigest: pendingRemovalDigest },
+      data: { linked: false, shareTranscript: false, configDigest: pendingRemovalDigest },
     });
     return booking;
   }
@@ -157,4 +159,48 @@ export async function shouldCancelPastBooking(
   const rule =
     event?.calendarId === calendarId ? await selectedCalendarRule(db, connection, event) : null;
   return !rule?.botId || rule.botId !== session.botId;
+}
+
+export async function removeCalendarBooking(
+  { provider, prisma, meetings, now = () => new Date() }: MeetingCalendarOptions,
+  connectionId: string,
+  booking: Booking,
+  lease: HeldLease,
+) {
+  const failure = await provider.unschedule(booking.eventId, lease.signal).then(
+    () => null,
+    (error: unknown) => ({ error }),
+  );
+  const leave = await prisma.$transaction(async (tx) => {
+    await assertLeaseHeld(tx, lease);
+    const { sessionId, eventId } = booking;
+    await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
+    const where = { connectionId, eventId, sessionId };
+    if (failure)
+      await tx.meetingCalendarBooking.updateMany({
+        where,
+        data: { linked: false, configDigest: pendingRemovalDigest },
+      });
+    else await tx.meetingCalendarBooking.deleteMany({ where });
+
+    // A retry marker is not a request to keep the bot in the call.
+    const remaining = await tx.meetingCalendarBooking.findMany({
+      where: { sessionId },
+      select: { configDigest: true },
+    });
+    if (
+      meetings &&
+      (remaining.length || booking.startsAt <= now()) &&
+      remaining.every((row) => row.configDigest === pendingRemovalDigest)
+    ) {
+      await tx.meetingSession.updateMany({
+        where: { id: sessionId, status: { not: "ready" } },
+        data: { shareTranscript: false },
+      });
+      return meetings.prepareLeave(tx, sessionId);
+    }
+    await reconcileBookingOwner(tx, sessionId, now());
+  });
+  await leave?.();
+  return failure;
 }

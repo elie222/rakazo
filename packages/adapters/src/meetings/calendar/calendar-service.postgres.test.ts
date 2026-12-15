@@ -181,26 +181,42 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       clock = now;
 
       await runAsTenant(second, () => service.setAutoJoin(second, botId, true));
+      const firstCalendar = await runAsTenant(first, () =>
+        prisma.meetingCalendarConnection.findFirstOrThrow({ where: first }),
+      );
+      await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
       const waiting = emulator.scheduled(secondReview.id);
       expect(waiting).toBeTruthy();
-      await runAsSystem("hold a calendar bot in the waiting room", () =>
-        prisma.meetingSession.updateMany({
-          where: { spaceId, externalId: waiting, closedAt: null },
-          data: { status: "waiting" },
-        }),
-      );
+      expect(emulator.scheduled(firstReview.id)).toBe(waiting);
       clock = new Date(secondReview.startsAt + 60_000);
       const cancel = emulator.provider.unschedule.bind(emulator.provider);
       const cancellation = vi
         .spyOn(emulator.provider, "unschedule")
         .mockImplementation(async (id, signal) => {
-          if (id === secondReview.id) throw new Error("offline");
+          if (id === secondReview.id || id === firstReview.id) throw new Error("offline");
           return cancel(id, signal);
         });
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
+      expect(leave).not.toHaveBeenCalledWith(waiting, expect.anything());
+      await runAsTenant(first, () =>
+        prisma.meetingSession.findFirstOrThrow({
+          where: { externalId: waiting, userId: first.userId },
+        }),
+      );
+      await runAsSystem("hold the shared bot in the waiting room", () =>
+        prisma.meetingSession.updateMany({
+          where: { spaceId, externalId: waiting, closedAt: null },
+          data: { status: "waiting" },
+        }),
+      );
+      await runAsTenant(first, () => service.setAutoJoin(first, botId, false));
       expect(leave).toHaveBeenCalledWith(waiting, expect.anything());
       expect(emulator.scheduled(secondReview.id)).toBe(waiting);
+      await runAsTenant(first, () => service.updateSelection(first, botId, lastReview.id, "once"));
+      expect(emulator.scheduled(lastReview.id)).toBeTruthy();
       cancellation.mockRestore();
+      await runAsTenant(first, () => service.updateSelection(first, botId, lastReview.id, "skip"));
+      await service.sync(firstCalendar.id);
       await service.sync(secondCalendar.id);
       expect(emulator.scheduled(secondReview.id)).toBeUndefined();
       clock = now;
@@ -217,6 +233,27 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         service.updateSelection(first, botId, firstReview.id, "removeSeries"),
       );
       expect((await listing(first)).events[0]?.selection).toBe("another_bot");
+      // Selecting a later occurrence must protect the first before sync can run.
+      const earlierBot = emulator.scheduled(firstReview.id);
+      expect(earlierBot).toBeTruthy();
+      const earlierSession = () =>
+        runAsTenant(first, () =>
+          prisma.meetingSession.findFirstOrThrow({
+            where: { externalId: earlierBot, status: "scheduled" },
+          }),
+        );
+      expect((await earlierSession()).shareTranscript).toBe(true);
+      await runAsSystem("delay calendar reconciliation during a private series selection", () =>
+        withLease(prisma, `meeting-calendar:${firstCalendar.id}`, { ttlMs: 30_000 }, () =>
+          runAsTenant(first, () =>
+            service.updateSelection(first, otherBot, lastReview.id, "series"),
+          ),
+        ),
+      );
+      expect((await earlierSession()).shareTranscript).toBe(false);
+      await runAsTenant(first, () =>
+        service.updateSelection(first, otherBot, lastReview.id, "series", true),
+      );
       // Two provider events for one meeting share a single recording.
       emulator.revision(lastReview.id, {
         start_time: new Date(firstReview.startsAt).toISOString(),
@@ -326,11 +363,8 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await runAsTenant(second, () =>
         service.updateSelection(second, botId, secondReview.id, "once"),
       );
-      const firstConnection = await runAsTenant(first, () =>
-        prisma.meetingCalendarConnection.findFirstOrThrow({ where: first }),
-      );
       publish.mockClear();
-      await service.sync(firstConnection.id);
+      await service.sync(firstCalendar.id);
       expect(publish).not.toHaveBeenCalled();
       expect(emulator.scheduled(firstReview.id)).toBeTruthy();
       expect(emulator.scheduled(firstReview.id)).toBe(emulator.scheduled(secondReview.id));
@@ -469,21 +503,31 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       expect(meetingCalendarActions(covered)).toEqual(["once", "skip"]);
       expect(emulator.scheduled(automatic.id)).toBeTruthy();
       expect(emulator.scheduled(picked.id)).toBeUndefined();
-      const unschedule = emulator.provider.unschedule.bind(emulator.provider);
+      const displacedBot = emulator.scheduled(automatic.id);
       let admittedBeforeRemoval = false;
       const observeRemoval = vi
         .spyOn(emulator.provider, "unschedule")
-        .mockImplementationOnce(async (id, signal) => {
+        .mockImplementationOnce(async (id) => {
+          expect(id).toBe(automatic.id);
           admittedBeforeRemoval = Boolean(
             await prisma.meetingCalendarBooking.findFirst({
               where: { connectionId: secondCalendar.id, eventId: picked.id },
             }),
           );
-          return unschedule(id, signal);
+          throw new Error("failed to cancel displaced booking");
         });
       await runAsTenant(second, () => service.updateSelection(second, botId, picked.id, "once"));
       observeRemoval.mockRestore();
       expect(admittedBeforeRemoval).toBe(true);
+      expect(leave).toHaveBeenCalledWith(displacedBot, expect.anything());
+      expect(
+        await runAsTenant(second, () =>
+          prisma.meetingSession.findFirstOrThrow({
+            where: { externalId: displacedBot, botId },
+          }),
+        ),
+      ).toMatchObject({ shareTranscript: false });
+      await service.sync(secondCalendar.id);
       expect(emulator.scheduled(automatic.id)).toBeUndefined();
       expect(emulator.scheduled(picked.id)).toBeTruthy();
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));

@@ -83,6 +83,7 @@ export async function saveCalendarSelection(
   event: MeetingCalendarEvent,
   action: MeetingCalendarAction,
   shareTranscript: boolean,
+  occurrences: string[],
 ) {
   await lockActiveBot(tx, owner, botId);
   const scope = action === "series" || action === "removeSeries" ? "series" : "event";
@@ -128,39 +129,49 @@ export async function saveCalendarSelection(
       },
       update: selected,
     });
-    if (selected.botId && !selected.shareTranscript) {
-      // A different calendar can own the common session. Only tighten privacy for this
-      // member's existing booking, even while the scheduling lease is busy.
-      const booking = await tx.meetingCalendarBooking.findUnique({
-        where: { connectionId_eventId: { connectionId, eventId: event.id } },
-        select: { sessionId: true },
-      });
-      if (booking) {
-        await runAsSystemInTransaction(
-          tx,
-          "honor a private pick on a shared calendar session",
-          async () => {
-            await tx.meetingSession.updateMany({
-              where: {
-                id: booking.sessionId,
-                spaceId: owner.spaceId,
-                botId,
-                status: { not: "ready" },
-              },
-              data: { shareTranscript: false },
-            });
-          },
-        );
-        await tx.meetingCalendarBooking.updateMany({
-          where: { connectionId, eventId: event.id, sessionId: booking.sessionId },
-          data: { shareTranscript: false },
-        });
-      }
-    }
     // Re-enable the visible instance when a series is selected from a skipped occurrence.
     if (action === "series") {
       await tx.meetingCalendarRule.deleteMany({
         where: { connectionId, scope: "event", targetId: event.id },
+      });
+    }
+    if (selected.botId && !selected.shareTranscript) {
+      const overrides =
+        action === "series"
+          ? await activeCalendarRules(
+              tx,
+              owner,
+              await tx.meetingCalendarRule.findMany({
+                where: { connectionId, scope: "event", targetId: { in: occurrences } },
+              }),
+            )
+          : [];
+      const eventId = { in: occurrences, notIn: overrides.map((rule) => rule.targetId) };
+      const bookings = await tx.meetingCalendarBooking.findMany({
+        where: { connectionId, eventId },
+        select: { sessionId: true },
+      });
+      if (!bookings.length) return;
+      const sessions = bookings.map((booking) => booking.sessionId);
+      // Another member may own a shared session. Only tighten privacy on this calendar's bookings.
+      await runAsSystemInTransaction(
+        tx,
+        "honor private calendar picks on shared sessions",
+        async () => {
+          await tx.meetingSession.updateMany({
+            where: {
+              id: { in: sessions },
+              spaceId: owner.spaceId,
+              botId,
+              status: { not: "ready" },
+            },
+            data: { shareTranscript: false },
+          });
+        },
+      );
+      await tx.meetingCalendarBooking.updateMany({
+        where: { connectionId, eventId, sessionId: { in: sessions } },
+        data: { shareTranscript: false },
       });
     }
   }

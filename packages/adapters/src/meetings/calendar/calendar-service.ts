@@ -26,6 +26,7 @@ import {
   displaceAutomaticBooking,
   pendingRemovalDigest,
   reconcileBookingOwner,
+  removeCalendarBooking,
   shouldCancelPastBooking,
   syncScheduledTranscriptSharing,
 } from "./calendar-bookings.js";
@@ -204,16 +205,36 @@ export class MeetingCalendarService {
     if (!connection?.externalCalendarId || connection.disconnecting) {
       throw new ClientError("CONFLICT", "Connect a calendar first.");
     }
+    const window = this.upcomingWindow();
     const event = await provider.getEvent(eventId, deadlineSignal(10_000));
     if (!event || event.calendarId !== connection.externalCalendarId || !this.eligibleLink(event)) {
       throw new ClientError("NOT_FOUND", "This calendar meeting is no longer available.");
+    }
+    const occurrences = [event.id];
+    if (action === "series" && event.seriesId && !shareTranscript) {
+      for await (const item of provider.listEvents(
+        connection.externalCalendarId,
+        window,
+        deadlineSignal(15_000),
+      )) {
+        if (item.seriesId === event.seriesId && item.id !== event.id) occurrences.push(item.id);
+      }
     }
     const backup = this.backup(connection.id, SYNC_MS, true);
     await prisma.$transaction(async (tx) => {
       // Serialize choices with disconnect and scheduling.
       if (!(await this.lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
-      await saveCalendarSelection(tx, actor, connection.id, botId, event, action, shareTranscript);
+      await saveCalendarSelection(
+        tx,
+        actor,
+        connection.id,
+        botId,
+        event,
+        action,
+        shareTranscript,
+        occurrences,
+      );
       await this.options.jobs.enqueueIn(tx, backup);
     });
     await bestEffort("reconcile meeting calendar", this.runNow(backup));
@@ -362,7 +383,12 @@ export class MeetingCalendarService {
           await this.scheduleCalendarRefresh(connectionId);
           const window = this.upcomingWindow();
           const events = [];
-          let retryCancellation: unknown;
+          const failedRemovals = new Map<string, unknown>();
+          const remove = async (booking: Booking) => {
+            const failure = await removeCalendarBooking(this.options, connectionId, booking, lease);
+            if (failure) failedRemovals.set(booking.eventId, failure.error);
+            return !failure;
+          };
           for await (const event of provider.listEvents(calendarId, window, lease.signal))
             events.push(event);
 
@@ -375,10 +401,11 @@ export class MeetingCalendarService {
           );
           for (const booking of bookings.values()) {
             if (booking.configDigest !== pendingRemovalDigest) continue;
-            await this.removeBooking(connectionId, booking, lease);
+            await remove(booking);
             bookings.delete(booking.eventId);
           }
           for (const event of events) {
+            if (failedRemovals.has(event.id)) continue;
             const previous = bookings.get(event.id);
             bookings.delete(event.id);
             const rule =
@@ -409,7 +436,8 @@ export class MeetingCalendarService {
                 });
                 // Only cancellation of this bot's own session overrides its selection.
                 if (prior?.botId === bot.id && (prior.closedAt || prior.status === "leaving")) {
-                  await this.cancelBooking(connection, previous, event, bot.id, lease);
+                  await this.skipIfSelected(connection, previous, event, bot.id, lease);
+                  await remove(previous);
                   continue;
                 }
                 if (
@@ -428,8 +456,7 @@ export class MeetingCalendarService {
                     );
                   continue;
                 }
-                if (prior?.activeKey !== key)
-                  await this.removeBooking(connectionId, previous, lease);
+                if (prior?.activeKey !== key && !(await remove(previous))) continue;
               }
 
               const admitted = await this.reserve(
@@ -444,7 +471,7 @@ export class MeetingCalendarService {
               if (!admitted) continue;
               const { id: sessionId, displaced } = admitted;
               if (displaced) {
-                await this.removeBooking(connectionId, displaced, lease);
+                await remove(displaced);
                 bookings.delete(displaced.eventId);
               }
 
@@ -457,7 +484,7 @@ export class MeetingCalendarService {
                 expiresAt,
               });
               if ((await selectedCalendarRule(prisma, connection, event))?.botId !== bot.id) {
-                await this.removeBooking(connectionId, booking, lease);
+                await remove(booking);
                 continue;
               }
               let externalId: string;
@@ -471,12 +498,8 @@ export class MeetingCalendarService {
                 );
               } catch (error) {
                 if (!(error instanceof MeetingCalendarScheduleRejected)) throw error;
-                await this.cancelBooking(connection, booking, event, bot.id, lease).catch(
-                  (error: unknown) => {
-                    // Give the other events a chance to sync before retrying cancellation.
-                    retryCancellation ??= error;
-                  },
-                );
+                await this.skipIfSelected(connection, booking, event, bot.id, lease);
+                await remove(booking);
                 continue;
               }
               const cancelled = await prisma.$transaction(async (tx) => {
@@ -538,17 +561,15 @@ export class MeetingCalendarService {
                 return null;
               });
               if (cancelled === "closed")
-                await this.cancelBooking(connection, booking, event, bot.id, lease);
-              if (cancelled === "selection-changed")
-                await this.removeBooking(connectionId, booking, lease);
+                await this.skipIfSelected(connection, booking, event, bot.id, lease);
+              if (cancelled) await remove(booking);
             } else if (previous) {
-              await this.removeBooking(connectionId, previous, lease);
+              await remove(previous);
             }
           }
           const past: string[] = [];
           for (const booking of bookings.values()) {
-            if (booking.startsAt > this.now())
-              await this.removeBooking(connectionId, booking, lease);
+            if (booking.startsAt > this.now()) await remove(booking);
             else if (
               cleanupSince !== undefined &&
               (await shouldCancelPastBooking(
@@ -561,7 +582,7 @@ export class MeetingCalendarService {
                 lease.signal,
               ))
             )
-              await this.removeBooking(connectionId, booking, lease);
+              await remove(booking);
             else past.push(booking.sessionId);
           }
           if (past.length) {
@@ -581,7 +602,7 @@ export class MeetingCalendarService {
           }
           await this.publishChanges(connection, events, lease);
           await this.pruneOccurrenceRules(connectionId, calendarId, connection.rules, lease);
-          if (retryCancellation) throw retryCancellation;
+          if (failedRemovals.size) throw failedRemovals.values().next().value;
         },
       ),
     );
@@ -833,7 +854,7 @@ export class MeetingCalendarService {
     return Boolean(row);
   }
 
-  private async cancelBooking(
+  private async skipIfSelected(
     connection: Connection,
     booking: Booking,
     event: MeetingCalendarEvent,
@@ -849,9 +870,6 @@ export class MeetingCalendarService {
       )
         await this.recordSkippedEvent(tx, connectionId, booking.eventId, booking.startsAt);
     });
-    // A rejected update may leave an earlier provider booking intact, even if
-    // this attempt had cleared its local linked flag.
-    await this.removeBooking(connectionId, booking, lease);
   }
 
   private recordSkippedEvent(
@@ -866,34 +884,6 @@ export class MeetingCalendarService {
       create: { ...rule, botId: null, eventStartsAt },
       update: { botId: null, eventStartsAt },
     });
-  }
-
-  private async removeBooking(connectionId: string, booking: Booking, lease: HeldLease) {
-    // An already joined bot may need to leave even if calendar cancellation fails.
-    const failure = await this.options.provider.unschedule(booking.eventId, lease.signal).then(
-      () => null,
-      (error: unknown) => ({ error }),
-    );
-    if (failure && booking.startsAt > this.now()) throw failure.error;
-    const leave = await this.options.prisma.$transaction(async (tx) => {
-      await assertLeaseHeld(tx, lease);
-      const target = { connectionId, eventId: booking.eventId };
-      if (failure)
-        await tx.meetingCalendarBooking.updateMany({
-          where: target,
-          data: { linked: false, configDigest: pendingRemovalDigest },
-        });
-      else await tx.meetingCalendarBooking.deleteMany({ where: target });
-      if (booking.startsAt <= this.now() && this.options.meetings) {
-        const { sessionId } = booking;
-        await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
-        if (!(await tx.meetingCalendarBooking.findFirst({ where: { sessionId, NOT: target } })))
-          return this.options.meetings.prepareLeave(tx, sessionId);
-      }
-      if (!failure) await reconcileBookingOwner(tx, booking.sessionId, this.now());
-    });
-    await leave?.();
-    if (failure) throw failure.error;
   }
 
   private connection({ spaceId, userId }: Owner): Promise<Connection | null> {
