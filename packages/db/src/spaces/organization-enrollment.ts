@@ -27,26 +27,22 @@ export async function enrollOrganizationMember(
       async (tx) => {
         const domains = await lockOrganizationJoin(tx, organizationId, input);
         if (!domains || !emailMatchesAllowedDomains(email, domains)) return false;
-        const user = await tx.user.findUnique({
-          where: { id: userId },
-          select: { email: true, emailVerified: true, deactivatedAt: true },
-        });
-        if (!user?.emailVerified || user.deactivatedAt || user.email !== email) return false;
+        // A second sign-in can have passed the session hook before the first one committed.
+        // Read again after the membership lock, even if an admin has since removed the person.
+        if (await tx.spaceMember.findFirst({ where: { userId }, select: { id: true } }))
+          return false;
+        const [user] = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "user" WHERE id = ${userId} AND email = ${email}
+            AND "emailVerified" AND "deactivatedAt" IS NULL FOR SHARE
+        `;
+        if (!user) return false;
         if (source === "scim") {
-          const provisioned = await tx.scimUser.findMany({
-            where: {
-              userId,
-              active: true,
-              connectionId: "directory",
-            },
-            select: { primaryEmail: true },
-          });
-          if (
-            !provisioned.some(
-              (entry) => normalizeEmail(entry.primaryEmail) === normalizeEmail(email),
-            )
-          )
-            return false;
+          const [provisioned] = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM scim_users WHERE "userId" = ${userId} AND active
+              AND "connectionId" = 'directory' AND lower(trim("primaryEmail")) = ${normalizeEmail(email)}
+            FOR SHARE
+          `;
+          if (!provisioned) return false;
         }
         if (
           await tx.member.findUnique({
@@ -80,7 +76,7 @@ export async function enrollOrganizationMember(
         });
         return joined;
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 }

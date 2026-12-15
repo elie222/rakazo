@@ -278,9 +278,9 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       }),
     ).rejects.toThrow(failure);
     expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
-    await expect(
-      enrollOrganizationMember(system, { ...input, recordAudit: async () => {} }),
-    ).resolves.toMatchObject({ enrolledSpaceIds: [sharedSpaceId] });
+    const retry = () => enrollOrganizationMember(system, { ...input, recordAudit: async () => {} });
+    const concurrent = await Promise.all([retry(), retry()]);
+    expect(concurrent.filter(Boolean)).toMatchObject([{ enrolledSpaceIds: [sharedSpaceId] }]);
     expect(await system.spaceMember.count({ where: { userId } })).toBe(3);
   });
 
@@ -318,6 +318,15 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     const { id: userId } = await accountOf(address);
     const where = { organizationId: enrollmentOrganizationId, userId };
     expect(await system.member.deleteMany({ where })).toEqual({ count: 1 });
+    // A delayed callback already passed the outer first-session check before removal.
+    await expect(
+      enrollOrganizationMember(system, {
+        ...where,
+        email: address,
+        source: "scim",
+        recordAudit: async () => {},
+      }),
+    ).resolves.toBe(false);
     expect((await signInWithCode(address)).status).toBe(200);
     expect(await system.member.count({ where })).toBe(0);
   });

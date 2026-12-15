@@ -82,7 +82,7 @@ export function organizationEnrollment(
           if (joined.enrolledSpaceIds.length)
             void events.publishRosterChange?.({ spaceIds: joined.enrolledSpaceIds });
           void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
-          await bestEffort(
+          void bestEffort(
             "seat count after enrollment",
             billing?.syncSeats(enrollmentOrganizationId),
           );
