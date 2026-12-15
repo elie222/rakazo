@@ -1,7 +1,7 @@
 import { emailMatchesAllowedDomains } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
-import { bootstrapUserSpace } from "../account/bootstrap-user.js";
+import { bootstrapUserSpace, spaceCreationOptions } from "../account/bootstrap-user.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
@@ -79,7 +79,10 @@ export async function enrollOrganizationMember(
         await bootstrapUserSpace(tx, { id: userId });
         return addOrganizationMember(tx, organizationId, input, "member");
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      {
+        ...spaceCreationOptions(prisma, 2),
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
     ),
   );
   if (typeof result !== "object" || !("skipped" in result)) return result;

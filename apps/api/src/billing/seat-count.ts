@@ -104,7 +104,7 @@ export async function startSeatWorker(
   if (!pool || !billing) return;
   const host = new GraphileJobWorkerHost(pool, {
     concurrency: 1,
-    pollInterval: 30_000,
+    pollInterval: 5_000,
     drainTimeoutMs,
   });
   await host.start({

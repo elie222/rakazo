@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { ClientError, displayName } from "@rakazo/core";
-import { seedSpaceMemory, waitForWorkspaceSetup } from "../account/bootstrap-user.js";
+import {
+  seedSpaceMemory,
+  spaceCreationOptions,
+  waitForWorkspaceSetup,
+} from "../account/bootstrap-user.js";
 import type { PageShareSecret } from "../artifacts/page-shares.js";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
 import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "../billing/billing.js";
@@ -215,7 +219,10 @@ export async function createSpaceForMember(
           createdAt,
         });
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      {
+        ...spaceCreationOptions(prisma),
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
     ),
   );
 

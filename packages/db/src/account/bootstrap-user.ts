@@ -20,6 +20,14 @@ function newId(): string {
   return randomBytes(16).toString("hex");
 }
 
+// Initial keys commit with the Space. Keep the ordinary database budget in
+// addition to the remote provider's deadline for each sequential wrap.
+export function spaceCreationOptions(db: PrismaClient, count = 1) {
+  const ring = contentEncryptionOf(db)?.ring;
+  const deadline = ring?.encryptWrites && ring.provider.wrapTimeoutMs;
+  return deadline ? { timeout: 5_000 + count * deadline } : {};
+}
+
 export async function seedSpaceMemory(
   db: Pick<PrismaClient, "memoryDocument" | "spaceKey">,
   input: { spaceId: string; userId: string; content: string },
@@ -171,7 +179,10 @@ export async function bootstrapSessionSpace(prisma: PrismaClient, user: { id: st
         });
         return membership ?? bootstrapUserSpace(tx, user);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      {
+        ...spaceCreationOptions(prisma),
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
     ),
   );
 }
