@@ -1,6 +1,8 @@
 import { ORPCError } from "@orpc/server";
+import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
 import {
   acceptSpaceInvite,
@@ -16,12 +18,14 @@ import {
   homeOrganizationId,
   IsolationError,
   isOwnerRole,
+  isSpaceOwner,
   leaveSpace,
   listSpaceMembers,
   previewSpaceInvite,
   recordAuditEvent,
   removeSpaceMember,
   renameSpaceForMember,
+  requireSpaceOwner,
   runAsSystem,
   runAsTenant,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
@@ -69,8 +73,39 @@ async function asMemberOf<T>(
 
 export function spacesRoutes(ctx: RouterContext) {
   const { deps, repos, groupRepos, authed } = ctx;
+  async function browserChoices() {
+    const kind = (await deps.sandbox.provisionKind?.()) ?? deps.sandbox.describe().id;
+    return sandboxKindCapabilities(kind).browsers ?? [];
+  }
   return {
     spaceSettings: {
+      browser: authed.spaceSettings.browser.handler(async ({ context: { actor } }) => {
+        if (!(await isSpaceOwner(deps.prisma, actor))) return null;
+        const choices = await browserChoices();
+        if (!choices.length) return null;
+        const space = await deps.prisma.space.findUniqueOrThrow({
+          where: { id: actor.spaceId },
+          select: { computerBrowser: true },
+        });
+        return {
+          choices: [...choices],
+          current: choices.find((choice) => choice.id === space.computerBrowser)?.id ?? null,
+        };
+      }),
+      setBrowser: authed.spaceSettings.setBrowser.handler(async ({ context: { actor }, input }) => {
+        await requireSpaceOwner(deps.prisma, actor);
+        if (
+          input.browser &&
+          !(await browserChoices()).some((choice) => choice.id === input.browser)
+        )
+          throw new ClientError("BAD_REQUEST", "Browser unavailable on this computer provider");
+        await deps.prisma.space.update({
+          where: { id: actor.spaceId },
+          data: { computerBrowser: input.browser },
+        });
+        await deps.events.publishSpaceChange?.(actor.spaceId, "browserRouting");
+        return { ok: true as const };
+      }),
       overrides: authed.spaceSettings.overrides.handler(({ context }) =>
         spaceSettingOverrides(deps.prisma, context.actor),
       ),

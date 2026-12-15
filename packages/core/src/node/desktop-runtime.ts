@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import path from "node:path";
+import { browserExecLines } from "./browser-launch.js";
 import { browserReadyCommand } from "./browser-ready.js";
 import { TERMINAL_SERVER_PROGRAM } from "./terminal-server.js";
 // Each live Chrome needs a private debugger port. This is the TCP address-space
@@ -482,13 +483,7 @@ function browserLauncherCommand(
     '  if [ -n "$_kept" ]; then export LD_PRELOAD="$_kept"; else unset LD_PRELOAD; fi',
     "  unset _kept _rest _entry",
     "fi",
-    // rakazo-browser owns the full Chromium flag set (and derives the debugger port from DISPLAY);
-    // passing those flags here too duplicates every flag in Chromium's argv.
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell parameter expansion
-    'case "${browser##*/}" in',
-    `  rakazo-browser) exec "$browser" --user-data-dir=${profile} "$@" ;;`,
-    `  *) exec "$browser" --test-type --no-sandbox --disable-dev-shm-usage --disable-gpu --enable-unsafe-swiftshader --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=${layout.debugPort} --user-data-dir=${profile} "$@" ;;`,
-    "esac",
+    ...browserExecLines(profile, layout.debugPort),
   ].join("\n");
 }
 

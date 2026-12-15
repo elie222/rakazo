@@ -21,6 +21,7 @@ import {
   recordComputerRunStart,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { configureComputerBrowser } from "../browser/computer-browser-install.js";
 import { resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
@@ -202,7 +203,7 @@ export async function provisionComputer(
     }
   }
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
-  const { size, trial } = await planComputerStart(deps.prisma, computerId);
+  const { size, trial, browser } = await planComputerStart(deps.prisma, computerId);
 
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
   // A provider-confirmed live reference needs setup, not a new lifecycle claim.
@@ -381,7 +382,11 @@ export async function provisionComputer(
       maintenanceId: existing.maintenanceId ?? null,
       ...(context.botId ? { AND: [computerServesBot(context.botId)] } : {}),
     },
-    data: { state: "booting", updatedAt: claimStamp },
+    data: {
+      state: "booting",
+      updatedAt: claimStamp,
+      ...(browser ? { hasOptionalBrowser: true } : {}),
+    },
   });
   if (claimed.count !== 1) throw busy("claim_lost");
   let provisioned: ComputerRef | undefined;
@@ -566,6 +571,9 @@ export async function provisionComputer(
     // Bots deleted while this computer was not running could not remove their folders then.
     // Skip only plain reconnects; a provider may start or replace the computer during one.
     const startedComputer = !reconnecting || replacement || ref.started === true;
+    if (startedComputer && (browser || existing.hasOptionalBrowser)) {
+      await configureComputerBrowser(deps.sandbox, ref, browser, context);
+    }
     if (existing.scope === "team" && startedComputer) {
       await removeDeletedBotWorkspaces(deps, ref, existing.spaceId, context).catch((error) => {
         // The run's cancellation cut it short; the next boot retries the cleanup.
@@ -598,6 +606,9 @@ export async function provisionComputer(
         },
         data: {
           state: "running",
+          ...(startedComputer && !browser && existing.hasOptionalBrowser
+            ? { hasOptionalBrowser: false }
+            : {}),
           providerRef: ref.providerRef,
           kind: ref.kind,
           ownConnection: ref.ownConnection === true,

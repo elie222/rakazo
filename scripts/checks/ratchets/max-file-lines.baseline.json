@@ -23,6 +23,6 @@
   "packages/adapters/src/tools/fleet-tools.ts": 519,
   "packages/adapters/src/tools/schedule-tools.ts": 407,
   "packages/auth/src/index.ts": 291,
-  "packages/core/src/node/desktop-runtime.ts": 258,
+  "packages/core/src/node/desktop-runtime.ts": 253,
   "packages/db/src/threads/events.ts": 151
 }

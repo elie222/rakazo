@@ -600,7 +600,9 @@ describe("shared Linux desktop lifecycle", () => {
     const lines = command.split("\n");
     const unsetAt = lines.findIndex((line) => line.includes("unset LD_PRELOAD"));
     const wrapperExecAt = lines.findIndex((line) => line.includes("rakazo-browser) exec "));
-    const directExecAt = lines.findIndex((line) => line.includes("*) exec "));
+    const directExecAt = lines.findIndex(
+      (line) => line.includes("exec ") && line.includes("--test-type"),
+    );
     expect(unsetAt).toBeGreaterThan(-1);
     expect(wrapperExecAt).toBeGreaterThan(unsetAt);
     expect(directExecAt).toBeGreaterThan(unsetAt);

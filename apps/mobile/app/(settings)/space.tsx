@@ -1,6 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { SpaceSetting } from "@rakazo/contracts";
+import type { ComputerBrowser, SpaceSetting } from "@rakazo/contracts";
+import { computerBrowserPicker } from "@rakazo/i18n/computer-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
@@ -15,6 +16,7 @@ import { SettingsGroup, SettingsRow } from "../../components/settings/settings-g
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { SpacePolicyGroup } from "../../components/settings/space-policy-group";
 import { LoadFailure } from "../../components/ui/load-failure";
+import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import { announceToScreenReader } from "../../lib/native/announce";
@@ -44,6 +46,15 @@ export default function SpaceSettings() {
     queryClient,
   );
   const computerSize = computerSizeQuery.data;
+  const browserRead = rpcQuery("spaceSettings/browser", undefined, space);
+  const browser = useQuery({ ...browserRead, enabled: isSpace }, queryClient).data;
+  const picker = browser && computerBrowserPicker(browser);
+  const changeBrowser = useSave({
+    target,
+    stale: [browserRead.queryKey],
+    save: (browser: ComputerBrowser | null, send) => send("spaceSettings/setBrowser", { browser }),
+    onFailed: () => Alert.alert(t`Could not change browser`),
+  });
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -166,6 +177,20 @@ export default function SpaceSettings() {
           />
         ) : null}
       </SettingsGroup>
+      {picker ? (
+        <SettingsGroup footer={picker.detail}>
+          <MenuPicker
+            label={picker.label}
+            choices={picker.choices}
+            value={changeBrowser.pending ? (changeBrowser.input ?? "default") : picker.current}
+            disabled={changeBrowser.pending}
+            onChange={(key) => {
+              const next = picker.pick(key);
+              if (next !== undefined && next !== browser?.current) changeBrowser.run(next);
+            }}
+          />
+        </SettingsGroup>
+      ) : null}
       {overrides?.includes("confirmations") ? (
         <SettingsGroup>
           <ApprovalModeRow key="approvals" approvals={approvals} disabled={pending} />

@@ -49,6 +49,7 @@ vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
 vi.mock("./SpacePolicySettings", () => ({ SpacePolicySettings: () => null }));
 
 const client = vi.hoisted(() => ({
+  spaceSettings: { browser: async () => null },
   spaces: {},
   bots: { list: async (): Promise<{ id: string; name: string }[]> => [] },
 }));

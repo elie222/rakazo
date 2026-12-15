@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { BillingStatus, ComputerMode, ComputerSize } from "@rakazo/contracts";
+import type { BillingStatus, ComputerMode, ComputerSize, RpcOutput } from "@rakazo/contracts";
 import { COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {
@@ -90,5 +90,25 @@ export function computerUsageDetails({ data, isError }: UsageRead, locale: strin
   return {
     rows,
     message: rows.length ? null : i18n._({ id: "AoKGLY", message: "No computer hours used yet" }),
+  };
+}
+
+/** A missing selection always means the browser shipped with the computer. */
+export function computerBrowserPicker(setting: NonNullable<RpcOutput<"spaceSettings/browser">>) {
+  const current = setting.current ?? "default";
+  const choices = [
+    { key: "default", label: t`Default` },
+    ...setting.choices.map(({ id, name, experimental }) => ({
+      key: id,
+      label: experimental ? t`${name} (experimental)` : name,
+    })),
+  ];
+  return {
+    current,
+    choices,
+    label: t`Computer browser`,
+    detail: t`Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins.`,
+    pick: (key: string) =>
+      key === "default" ? null : setting.choices.find((choice) => choice.id === key)?.id,
   };
 }
