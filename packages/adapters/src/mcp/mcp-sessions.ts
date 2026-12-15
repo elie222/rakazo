@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +15,6 @@ import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../integrations/connector-safety.js";
-import { credentialDigest } from "../secrets/credential-digest.js";
 import { closeMcpResource } from "./mcp-close.js";
 import {
   expectedFailure,
@@ -42,6 +42,12 @@ import { recordMcpServerHealth } from "./mcp-server-health.js";
 import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { isMcpSessionGoneError } from "./remote-mcp.js";
+
+// The session cache is local to this process. Never persist a reusable digest of its credentials.
+const sessionKeyMaterial = randomBytes(32);
+function sessionFingerprint(value: string) {
+  return createHmac("sha256", sessionKeyMaterial).update(value).digest("hex");
+}
 
 export type SessionEntry = {
   session: McpSession;
@@ -400,7 +406,7 @@ export class McpSessions {
             recordId: existing.recordId ?? server.secretId,
             signal: context.signal,
           });
-          if (credentialDigest(plaintext) !== existing.digest) await this.evict(sessionKey);
+          if (sessionFingerprint(plaintext) !== existing.digest) await this.evict(sessionKey);
         } catch (error) {
           context.signal.throwIfAborted();
           if (!(error instanceof SecretStoreUnavailableError)) {
@@ -557,7 +563,7 @@ export class McpSessions {
             signal: context.signal,
           })
         : undefined;
-      let digest = plaintext === undefined ? undefined : credentialDigest(plaintext);
+      let digest = plaintext === undefined ? undefined : sessionFingerprint(plaintext);
       material = plaintext === undefined ? {} : (JSON.parse(plaintext) as OAuthMaterial);
       const loaded = { material, ...(secret ? { secretId: secret.id } : {}) };
       // Rows saved before arguments moved into the secret still hold them in plaintext.
@@ -567,7 +573,7 @@ export class McpSessions {
       const onPersisted = (record?: { id: string; ref: string; material: OAuthMaterial }) => {
         ref = record?.ref;
         recordId = record?.id;
-        digest = record ? credentialDigest(JSON.stringify(record.material)) : undefined;
+        digest = record ? sessionFingerprint(JSON.stringify(record.material)) : undefined;
         onRef(ref, recordId, digest);
       };
       let accessTokenExpiresAtMs: number | undefined;

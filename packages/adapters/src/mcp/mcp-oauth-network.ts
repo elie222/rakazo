@@ -10,6 +10,7 @@ import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { isUnreachableHost } from "../integrations/connector-source.js";
+import { closeMcpResource } from "./mcp-close.js";
 import type { McpOAuthDefaultClientSource } from "./mcp-oauth-default-clients.js";
 import { defaultClientApplies, defaultListsServer } from "./mcp-oauth-default-clients.js";
 import {
@@ -223,9 +224,7 @@ export async function startRemoteAuthorization(
     if (!authorizationStarted() && !(await provider.tokens()))
       await startAdvertisedAuthorization(provider, endpoint, provider.wrapFetch(network.fetch));
   } finally {
-    await client.close().catch(() => {
-      getLogger().warn("MCP OAuth client cleanup failed");
-    });
+    await closeMcpResource(() => client.close());
   }
 }
 
