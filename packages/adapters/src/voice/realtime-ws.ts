@@ -169,6 +169,7 @@ interface ServerEvent {
 interface OpenAiStyleRealtimeConfig {
   screen?: boolean;
   windowImages?: boolean;
+  waitForView?: boolean;
   providerName: string;
   url: URL;
   apiKey: string;
@@ -210,6 +211,13 @@ export function openOpenAiStyleRealtimeSession(
     const sent = handle.send({ type: "response.create" });
     if (config.screen && sent) awaitingCreation = true;
     return sent;
+  }
+  // Speech and the desktop read overlap. Whichever finishes last starts the reply.
+  let spoken: { id: string; committed: boolean; view: boolean } | undefined;
+  function replyWhenReady(handle: RealtimeSocketHandle) {
+    if (!spoken?.committed || !spoken.view) return;
+    spoken = undefined;
+    createResponse(handle);
   }
   let imageId: string | undefined;
   let viewId: string | undefined;
@@ -261,7 +269,15 @@ export function openOpenAiStyleRealtimeSession(
             responseId = undefined;
             resetCalls();
             speechItem = event.item_id;
+            if (config.waitForView && speechItem)
+              spoken = { id: speechItem, committed: false, view: false };
             emit({ type: "speech_started" });
+            return;
+          case "input_audio_buffer.committed":
+            if (spoken && spoken.id === event.item_id) {
+              spoken.committed = true;
+              replyWhenReady(handle);
+            }
             return;
           case "response.output_audio_transcript.done":
           case "response.audio_transcript.done": {
@@ -340,6 +356,7 @@ export function openOpenAiStyleRealtimeSession(
         ? () => {
             resetCalls();
             interrupted = true;
+            spoken = undefined;
             speechItem = undefined;
             if (awaitingCreation) {
               cancelledCreations++;
@@ -355,16 +372,18 @@ export function openOpenAiStyleRealtimeSession(
         handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
       appendImage: config.windowImages
         ? (jpeg) => {
-            if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
-            imageId = newClientId().replaceAll("-", "");
+            const nextId = newClientId().replaceAll("-", "");
             const image = { type: "input_image", image_url: `data:image/jpeg;base64,${jpeg}` };
-            handle.send(
+            const sent = handle.send(
               {
                 type: "conversation.item.create",
-                item: { id: imageId, type: "message", role: "user", content: [image] },
+                item: { id: nextId, type: "message", role: "user", content: [image] },
               },
               { dropIfBackedUp: true },
             );
+            if (!sent) return;
+            if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
+            imageId = nextId;
           }
         : undefined,
       appendText: (text, respond) => {
@@ -388,6 +407,10 @@ export function openOpenAiStyleRealtimeSession(
             content: [{ type: "input_text", text }],
           },
         });
+        if (sent && !respond && spoken) {
+          spoken.view = true;
+          replyWhenReady(handle);
+        }
         return sent && (!respond || createResponse(handle));
       },
       instruct: (text) => {

@@ -5775,6 +5775,7 @@ describe("user_computer_shell", () => {
 describe("user computer screen control", () => {
   const observation = {
     app: "TextEdit",
+    bundleId: "com.example.TextEdit",
     title: "Notes for sk-fake-secret",
     tree: '- [0] AXWindow "Untitled"\n  - [1] AXTextArea = "token sk-fake-secret"',
     image: { mimeType: "image/png", data: "iVBORw0KGgo=", width: 800, height: 600 },
@@ -5889,7 +5890,11 @@ describe("user computer screen control", () => {
     const text = JSON.stringify(f.results.at(-1));
     expect(text).toContain("AXTextArea");
     expect(text).not.toContain("sk-fake-secret");
-    expect(f.effects[0]!.result).toEqual({ app: "TextEdit", title: "Notes for [redacted]" });
+    expect(f.effects[0]!.result).toEqual({
+      app: "TextEdit",
+      bundleId: "com.example.TextEdit",
+      title: "Notes for [redacted]",
+    });
 
     f.setCalls([
       {

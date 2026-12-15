@@ -42,10 +42,13 @@ import { acceptHit } from "./point-target.js";
 const MAX_BOTS = 50;
 
 // Only the active Point and Ask panel can issue a grant. A remote screen request cannot.
-let sharing: { pid: number; grant: string; controller: AbortController } | undefined;
+let sharing: { appId: string; pid: number; grant: string; controller: AbortController } | undefined;
 
-export function liveWindowTarget(grant: string): { pid: number; signal: AbortSignal } | undefined {
-  if (sharing?.grant === grant) return { pid: sharing.pid, signal: sharing.controller.signal };
+export function liveWindowTarget(
+  grant: string,
+): { appId: string; pid: number; signal: AbortSignal } | undefined {
+  if (sharing?.grant === grant)
+    return { appId: sharing.appId, pid: sharing.pid, signal: sharing.controller.signal };
 }
 
 function stopSharing() {
@@ -699,16 +702,21 @@ export function createPointController(host: PointHost) {
         sessionWindow.isDestroyed()
       )
         return;
-      sharing = { pid, grant: randomUUID(), controller: new AbortController() };
+      sharing = {
+        appId: pick.windowKey.split(":")[1]!,
+        pid,
+        grant: randomUUID(),
+        controller: new AbortController(),
+      };
       return sharing.grant;
     },
     liveAlternate() {
       const identifier = picks[0]?.windowKey.split(":")[1];
       if (!identifier) return;
-      return platform === "win32" ? `${identifier}.exe` : identifier;
+      return platform === "win32" ? `${identifier}.exe` : undefined;
     },
     liveApp() {
-      return platform === "win32" ? picks[0]?.windowKey.split(":")[1] : picks[0]?.source.app;
+      return picks[0]?.windowKey.split(":")[1];
     },
     get phase() {
       return phase;

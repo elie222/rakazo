@@ -52,16 +52,19 @@ const runningTextEdit = {
 
 describe("Cua host screen", () => {
   it("only reads the selected process when app names collide and never relaunches it", async () => {
-    const other = { ...textEdit, pid: 52 };
+    const other = { ...textEdit, pid: 52, bundle_id: "other.TextEdit" };
     const { screen, calls } = driver({
       ...runningTextEdit,
       list_apps: () => ({ structuredContent: { apps: [other, textEdit] } }),
     });
-    await screen.observe({ ...scope, live: true, pid: 41 }, "TextEdit");
+    await expect(
+      screen.observe({ ...scope, live: true, pid: 41 }, other.bundle_id),
+    ).rejects.toThrow(HostScreenError);
+    await screen.observe({ ...scope, live: true, pid: 41 }, textEdit.bundle_id);
     expect(calls.find(([name]) => name === "list_windows")?.[1].pid).toBe(41);
-    await expect(screen.observe({ ...scope, live: true, pid: 43 }, "TextEdit")).rejects.toThrow(
-      HostScreenError,
-    );
+    await expect(
+      screen.observe({ ...scope, live: true, pid: 43 }, textEdit.bundle_id),
+    ).rejects.toThrow(HostScreenError);
     expect(calls.at(-1)?.[0]).toBe("list_apps");
     await screen.close();
   });
@@ -84,13 +87,13 @@ describe("Cua host screen", () => {
       },
     );
     const live = { ...scope, live: true, pid: 41 };
-    await expect(screen.observe(live, "TextEdit")).rejects.toThrow("Private window");
+    await expect(screen.observe(live, textEdit.bundle_id)).rejects.toThrow("Private window");
     snapshotTitle = title;
-    const { snapshot } = await screen.observe(live, "TextEdit");
-    const frames = screen.watch!({ ...live, snapshot }, "TextEdit");
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    const frames = screen.watch!({ ...live, snapshot }, textEdit.bundle_id);
     await expect(frames[Symbol.asyncIterator]().next()).rejects.toThrow("Private window");
-    await expect(screen.observe(live, "TextEdit")).rejects.toThrow("Private window");
-    const result = await screen.act({ ...live, snapshot }, "TextEdit", [
+    await expect(screen.observe(live, textEdit.bundle_id)).rejects.toThrow("Private window");
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [
       { kind: "click", element: 1 },
     ]);
     expect(result.completed).toBe(0);
@@ -121,8 +124,8 @@ describe("Cua host screen", () => {
       yield { jpeg: "second", text: `ghp_${"a".repeat(36)}` };
     });
     const live = { ...scope, live: true, pid: 41 };
-    const { snapshot } = await screen.observe(live, "TextEdit");
-    const frames = screen.watch!({ ...live, snapshot }, "TextEdit")[Symbol.asyncIterator]();
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    const frames = screen.watch!({ ...live, snapshot }, textEdit.bundle_id)[Symbol.asyncIterator]();
     expect((await frames.next()).value).toBe("first");
     await expect(frames.next()).rejects.toThrow(/password or key/);
     await screen.close();
@@ -151,6 +154,7 @@ describe("Cua host screen", () => {
     expect(permissions).toHaveBeenCalledBefore(connect);
     expect(observed).toEqual({
       app: "TextEdit",
+      bundleId: textEdit.bundle_id,
       title: "Untitled",
       tree: '- [0] AXWindow "Untitled"\n  - [1] AXTextArea',
       image: { mimeType: "image/png", data: "iVBORw0KGgo=", width: 880, height: 448 },

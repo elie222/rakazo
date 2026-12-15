@@ -99,7 +99,7 @@ export function createHostComputerRunner(options: {
         await options.browserEgress(input, context.signal);
         break;
       case "screenCheck":
-        yield screen().hasLiveGrant?.(input.liveGrant) === true;
+        yield screen().hasLiveGrant?.(input.liveGrant, input.app) === true;
         break;
       case "screenWatch": {
         const frames = screen().watch?.(

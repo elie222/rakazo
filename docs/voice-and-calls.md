@@ -55,6 +55,8 @@ then review or send the text.
 On Mac and Windows, connect a realtime voice provider and enable
 [access to your computer](./computer.md#use-your-own-computer). First ask your own bot to use
 the app in a private chat and allow it in that space. Prior use under **Never ask** also counts.
+On Mac, live control matches the bundle identifier recorded by a completed chat action.
+If you previously approved the app by name only, ask the bot to read it again.
 Starting live control always requires separate confirmation on the desktop.
 
 Open **Point and Ask**, pick one control, then choose **Live** and **Start live control**.
@@ -69,7 +71,8 @@ It cannot detect every secret or scan image pixels for them. Avoid sensitive win
 Ask where a control is to hear directions. When a provider streams partial transcripts, Rakazo
 can highlight a uniquely named control as you speak. Partial transcripts never trigger clicks.
 You can ask it to click, scroll or fill a field. A direct “Click Green” request for a unique
-button can execute immediately when the final transcript is available. Other clicks and field
+button can execute immediately when the provider ties the final transcript to the current request.
+For providers without that link, spoken clicks require confirmation. Other clicks and field
 edits require **Allow once**. If a target has no name or shares its name with another control,
 Rakazo can guide you but won’t click or edit it. Review the target and any replacement text first. If microphone
 access is unavailable, type requests and read replies in the panel. Speak again to interrupt, type a

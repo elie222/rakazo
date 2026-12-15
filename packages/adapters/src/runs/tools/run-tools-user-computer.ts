@@ -123,10 +123,24 @@ export async function screenApprovalId(
   prisma: RunContext["deps"]["prisma"],
   run: { userId: string; spaceId: string },
   pairedSince: Date,
-  app: string,
+  app: string | { bundleId: string },
   approvalId?: string,
 ): Promise<string | undefined> {
   const where = computerApprovalWhere(run, pairedSince);
+  // A Mac live grant must match the identity the driver observed, not a requested display name.
+  if (typeof app !== "string") {
+    const match = await prisma.externalEffect.findFirst({
+      where: {
+        ...where,
+        ...(approvalId ? { id: approvalId } : {}),
+        kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
+        status: "completed",
+        result: { path: ["bundleId"], equals: app.bundleId },
+      },
+      select: { id: true },
+    });
+    return match?.id;
+  }
   // Every screen action records an effect, so page through them rather than cap the search.
   let cursor: string | undefined;
   for (;;) {
@@ -453,7 +467,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
   }
 }
 
-/** Only the window's name and size are stored; the rows and screenshot reach the model alone. */
+/** Only app identity, window title and size are stored; the rows and screenshot reach the model alone. */
 function screenToolResult(
   ctx: RunContext,
   observation: HostScreenObservation,
@@ -462,6 +476,7 @@ function screenToolResult(
   const image = ctx.computer.acceptsImages ? observation.image : undefined;
   const details = {
     app: observation.app,
+    ...(observation.bundleId ? { bundleId: observation.bundleId } : {}),
     ...(observation.title ? { title: redactSecrets(observation.title, ctx.secrets) } : {}),
     ...(image ? { width: image.width, height: image.height } : {}),
   };

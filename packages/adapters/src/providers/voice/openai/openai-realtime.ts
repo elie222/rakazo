@@ -52,6 +52,7 @@ export function openOpenAIRealtimeSession(
       signal: request.signal,
       screen,
       windowImages: screen,
+      waitForView: screen,
       sessionUpdate: {
         type: "realtime",
         model,
@@ -68,7 +69,7 @@ export function openOpenAIRealtimeSession(
               ...(screen
                 ? { type: "server_vad", silence_duration_ms: 220, prefix_padding_ms: 300 }
                 : { type: "semantic_vad" }),
-              create_response: true,
+              create_response: !screen,
               interrupt_response: true,
             },
           },

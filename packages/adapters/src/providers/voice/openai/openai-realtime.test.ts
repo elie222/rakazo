@@ -3,9 +3,8 @@ import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { WebSocket } from "ws";
-import { WebSocketServer } from "ws";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebSocket, WebSocketServer } from "ws";
 import { OPENAI_REALTIME_MODEL, openOpenAIRealtimeSession } from "./openai-realtime.js";
 
 const context = {
@@ -98,7 +97,15 @@ describe("OpenAI realtime session", () => {
     const session = await open({ screen: true });
     expect(received[0]).toMatchObject({
       session: {
-        audio: { input: { turn_detection: { type: "server_vad", silence_duration_ms: 220 } } },
+        audio: {
+          input: {
+            turn_detection: {
+              type: "server_vad",
+              silence_duration_ms: 220,
+              create_response: false,
+            },
+          },
+        },
       },
     });
     session.appendImage?.("/9j/test");
@@ -108,9 +115,22 @@ describe("OpenAI realtime session", () => {
         content: [{ type: "input_image", image_url: "data:image/jpeg;base64,/9j/test" }],
       },
     });
+    const backlog = vi
+      .spyOn(WebSocket.prototype, "bufferedAmount", "get")
+      .mockReturnValue(2_000_000);
+    try {
+      session.appendImage?.("/9j/dropped");
+    } finally {
+      backlog.mockRestore();
+    }
     session.appendImage?.("/9j/next");
     const first = received[1]?.item as { id: string };
     expect(await nextMessage("conversation.item.delete")).toMatchObject({ item_id: first.id });
+    expect(received.slice(1).map((event) => event.type)).toEqual([
+      "conversation.item.create",
+      "conversation.item.create",
+      "conversation.item.delete",
+    ]);
     const socket = sockets[0]!;
     socket.send(JSON.stringify({ type: "response.created", response: { id: "past" } }));
     socket.send(JSON.stringify({ type: "input_audio_buffer.speech_started", item_id: "new" }));
@@ -149,6 +169,43 @@ describe("OpenAI realtime session", () => {
     ]);
     await session.close();
   });
+
+  it.each([true, false])(
+    "waits for current audio and window in either order (view first: %s)",
+    async (viewFirst) => {
+      const session = await open({ screen: true });
+      const socket = sockets[0]!;
+      const send = (type: string, item_id: string) =>
+        socket.send(JSON.stringify({ type, item_id }));
+      send("input_audio_buffer.speech_started", "old");
+      send("input_audio_buffer.speech_started", "current");
+      send("input_audio_buffer.committed", "old");
+      await until(() => events.length === 2);
+      if (viewFirst) session.appendText?.("fresh", false);
+      else send("input_audio_buffer.committed", "current");
+      socket.send(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.delta",
+          item_id: "current",
+          delta: "question",
+        }),
+      );
+      await until(() => events.length === 3);
+      session.appendAudio("marker");
+      await nextMessage("input_audio_buffer.append");
+      expect(received.some((event) => event.type === "response.create")).toBe(false);
+      if (viewFirst) send("input_audio_buffer.committed", "current");
+      else session.appendText?.("fresh", false);
+      await nextMessage("response.create");
+      expect(
+        received
+          .slice(1)
+          .map((event) => event.type)
+          .filter((type) => type !== "input_audio_buffer.append"),
+      ).toEqual(["conversation.item.create", "response.create"]);
+      await session.close();
+    },
+  );
 
   it("requests one reply after all parallel screen results arrive", async () => {
     const session = await open({ screen: true });

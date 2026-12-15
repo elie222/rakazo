@@ -64,6 +64,7 @@ interface CuaWindow {
 }
 
 interface Target {
+  bundleId?: string;
   name: string;
   pid: number;
   windowId: number;
@@ -220,7 +221,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   async function target(query: string, signal: AbortSignal, selectedPid?: number): Promise<Target> {
     const apps = await listApps(signal);
     const app = matchApp(
-      selectedPid ? apps.filter((a) => a.running && a.pid === selectedPid) : apps,
+      selectedPid
+        ? apps.filter((a) => a.running && a.pid === selectedPid && a.bundle_id === query)
+        : apps,
       query,
     );
     if (app.running && app.pid === options.selfPid)
@@ -239,7 +242,13 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         `${app.name} is open but shows no window. Ask the user to open one, then try again.`,
       );
     if (selectedPid) checkLiveWindow(app.bundle_id || app.name, window.title);
-    return { name: app.name, pid, windowId: window.window_id, title: window.title };
+    return {
+      name: app.name,
+      bundleId: app.bundle_id,
+      pid,
+      windowId: window.window_id,
+      title: window.title,
+    };
   }
 
   async function observeTarget(
@@ -276,6 +285,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     const size = imageSize(structured);
     return {
       app: found.name,
+      ...(found.bundleId ? { bundleId: found.bundleId } : {}),
       ...(title ? { title } : {}),
       tree,
       ...(live && options.watch ? { canWatch: true } : {}),

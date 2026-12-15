@@ -89,7 +89,7 @@ describe("desktop screen", () => {
       permissions: permissions(true, ["granted"]),
       liveTarget: () => undefined,
     })!;
-    expect(screen.hasLiveGrant?.("expired")).toBe(false);
+    expect(screen.hasLiveGrant?.("expired", "Notes")).toBe(false);
     const expired = { ...scope, liveGrant: "expired" };
     await expect(screen.observe({ ...expired, live: true }, "Notes")).rejects.toThrow(
       HostScreenError,

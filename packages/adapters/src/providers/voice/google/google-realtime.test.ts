@@ -80,6 +80,11 @@ describe("Google Gemini realtime session", () => {
     while (!events.some((e) => e.type === "transcript"))
       await new Promise((resolve) => setImmediate(resolve));
     expect(events.filter((e) => e.type === "speech_started")).toHaveLength(1);
+    expect(events.find((e) => e.type === "transcript")).toEqual({
+      type: "transcript",
+      speaker: "party",
+      text: "Hello",
+    });
     sockets[0]!.send(
       JSON.stringify({
         toolCall: { functionCalls: [{ id: "read", name: "screen", args: { kind: "observe" } }] },

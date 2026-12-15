@@ -108,6 +108,7 @@ export const hostScreenMethods = {
 
 /** One app window: what the model sees and the numbered elements it can act on. */
 export interface HostScreenObservation {
+  bundleId?: string;
   canWatch?: boolean;
   guideWindow?: string;
   app: string;
@@ -143,7 +144,7 @@ export type HostScreenScope = {
  * front window. One implementation per platform driver; the server never sees which.
  */
 export interface HostScreen {
-  hasLiveGrant?(grant: string): boolean;
+  hasLiveGrant?(grant: string, app: string): boolean;
   watch?(scope: HostScreenScope, app: string): AsyncIterable<string>;
   observe(
     scope: HostScreenScope,

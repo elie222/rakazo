@@ -165,7 +165,9 @@ describe("Point and Ask controller", () => {
     const grant = (await point.shareWindow(session, true))!;
     const signal = liveWindowTarget(grant)?.signal;
     expect(signal?.aborted).toBe(false);
-    expect(liveWindowTarget(grant)?.pid).toBe(4242);
+    expect(liveWindowTarget(grant)).toMatchObject({ pid: 4242, appId: "sheets" });
+    expect(point.liveApp()).toBe("sheets");
+    expect(point.liveAlternate()).toBeUndefined();
     expect(liveWindowTarget("wrong")).toBeUndefined();
     point.invalidate();
     expect(signal?.aborted).toBe(true);

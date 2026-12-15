@@ -119,7 +119,7 @@ export async function liveScreenApprovalId(
   approvalId?: string,
 ) {
   const { app, deviceId } = target;
-  if (!app || userComputerAppName(app) !== app || !deviceId || deviceId.length > 64) return;
+  if (!app || app.length > 200 || !deviceId || deviceId.length > 64) return;
   const [bot, device, pairedSince, rules] = await Promise.all([
     prisma.bot.findFirst({
       where: {
@@ -147,6 +147,9 @@ export async function liveScreenApprovalId(
     rules: rules as ActionApprovalRule[],
   });
   if (resolved.decision === "deny") return;
+  if (device.platform === "darwin")
+    return screenApprovalId(prisma, actor, pairedSince, { bundleId: app }, approvalId);
+  if (userComputerAppName(app) !== app) return;
   return screenApprovalId(prisma, actor, pairedSince, app.toLowerCase(), approvalId);
 }
 
@@ -388,7 +391,7 @@ export function liveScreenSession(input: {
   return {
     async checkGrant() {
       const valid = await requestWindow<boolean>(
-        { botId, method: "screenCheck", liveGrant: input.target.liveGrant },
+        { botId, app, method: "screenCheck", liveGrant: input.target.liveGrant },
         input.signal,
       );
       if (valid !== true) throw new ClientError("FORBIDDEN", EXPIRED_LIVE_GRANT_MESSAGE);

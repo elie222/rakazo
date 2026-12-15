@@ -183,7 +183,7 @@ export function createDesktopHostScreen(options: {
   permissions: ScreenPermissionApi;
   /** A locked screen hides every window, so apps opened behind it show none. */
   locked: () => boolean;
-  liveTarget?: (grant: string) => { pid: number; signal: AbortSignal } | undefined;
+  liveTarget?: (grant: string) => { appId: string; pid: number; signal: AbortSignal } | undefined;
   watch?: CuaHostScreenOptions["watch"];
   fitImage?: AgentDesktopHostScreenOptions["fitImage"];
 }): HostScreen | undefined {
@@ -213,9 +213,14 @@ export function createDesktopHostScreen(options: {
     return { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) };
   }
   return {
-    hasLiveGrant(grant) {
+    hasLiveGrant(grant, app) {
       const target = options.liveTarget?.(grant);
-      return !!target && !target.signal.aborted && !options.locked();
+      return (
+        !!target &&
+        !target.signal.aborted &&
+        !options.locked() &&
+        (options.platform !== "darwin" || target.appId === app)
+      );
     },
     async *watch(scope, app) {
       unlocked();

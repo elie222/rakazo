@@ -14,7 +14,7 @@ const actor = {
 
 it("requires the caller's private bot, a matching app grant and no block on either screen tool", async () => {
   const { devices } = fixture();
-  const device = { deviceId: "laptop", name: "Laptop", platform: "darwin" };
+  const device = { deviceId: "laptop", name: "Laptop", platform: "win32" };
   devices.connected = async () => device;
   devices.pairedSince = async () => new Date(0);
   const target = { app: "Notes", deviceId: device.deviceId, liveGrant: "grant" };
@@ -31,7 +31,13 @@ it("requires the caller's private bot, a matching app grant and no block on eith
     },
     spaceSettingOverride: { findUnique: async () => null },
     userActionApprovalRule: { findMany: async () => rules },
-    externalEffect: { findMany },
+    externalEffect: {
+      findMany,
+      findFirst: async ({ where }: { where: { result: { path: string[]; equals: string } } }) =>
+        where.result.path[0] === "bundleId" && where.result.equals === "com.example.Notes"
+          ? { id: "mac-grant" }
+          : null,
+    },
   } as unknown as PrismaClient;
   const check = (id?: string) => liveScreenApprovalId(prisma, devices, actor, "bot", target, id);
   const id = await check();
@@ -42,7 +48,13 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   revoked = false;
   target.app = "Mail";
   expect(await check()).toBeUndefined();
+  device.platform = "darwin";
   target.app = "Notes";
+  expect(await check()).toBeUndefined();
+  target.app = "other.Notes";
+  expect(await check()).toBeUndefined();
+  target.app = "com.example.Notes";
+  expect(await check()).toBe("mac-grant");
   owner = "other";
   expect(await check()).toBeUndefined();
   owner = "owner";
@@ -230,7 +242,9 @@ it("only shares frames during a consented, authorized turn", async () => {
 it("rejects expired consent before reading the screen or enabling audio", async () => {
   const { session, requests } = fixture();
   await expect(session.checkGrant()).rejects.toMatchObject({ kind: "FORBIDDEN" });
-  expect(requests).toEqual([{ method: "screenCheck", botId: "bot", liveGrant: "grant" }]);
+  expect(requests).toEqual([
+    { method: "screenCheck", app: "Notes", botId: "bot", liveGrant: "grant" },
+  ]);
 });
 
 it.each(["preview", "tool"])("rechecks access before a %s highlight", async (source) => {

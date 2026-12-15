@@ -86,6 +86,8 @@ export function openGoogleRealtimeSession(
       partyTranscript = "";
       interrupted = false;
     } else agentTranscript = "";
+    // Input transcription has no turn ID and may arrive independently of model output.
+    // Flushing for display cannot authorize a click on the current screen.
     if (text) emit({ type: "transcript", speaker, text });
   };
 
