@@ -26,7 +26,8 @@ import {
   McpOAuthRefusedError,
   McpOAuthServerMismatchError,
 } from "./mcp-oauth-errors.js";
-import type { McpOAuthSummary, OAuthMaterial, TokenGrant } from "./mcp-oauth-material.js";
+import { needsMcpOAuthClient, refusedRegistration } from "./mcp-server-health.js";
+import type { McpOAuthSummary, OAuthMaterial, TokenGrant } from "./oauth/mcp-oauth-material.js";
 import {
   accessTokenExpired,
   accessTokenExpiresAt,
@@ -36,22 +37,21 @@ import {
   hasCredential,
   sameOAuthClient,
   summarize,
-} from "./mcp-oauth-material.js";
+} from "./oauth/mcp-oauth-material.js";
 import {
   authorizeAtIssuer,
   inspectOAuthRequirements,
   oauthFetch,
   startRemoteAuthorization,
   withoutRequestCredentials,
-} from "./mcp-oauth-network.js";
-import type { ProviderOptions } from "./mcp-oauth-provider.js";
+} from "./oauth/mcp-oauth-network.js";
+import type { ProviderOptions } from "./oauth/mcp-oauth-provider.js";
 import {
   isCredentialRefusal,
   McpCredentialRefusedError,
   requestRefresh,
   StoredMcpOAuthProvider,
-} from "./mcp-oauth-provider.js";
-import { needsMcpOAuthClient, refusedRegistration } from "./mcp-server-health.js";
+} from "./oauth/mcp-oauth-provider.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 
 export {
@@ -59,8 +59,8 @@ export {
   type McpOAuthSummary,
   type OAuthMaterial,
   TOKEN_REFRESH_SKEW_MS,
-} from "./mcp-oauth-material.js";
-export { StoredMcpOAuthProvider } from "./mcp-oauth-provider.js";
+} from "./oauth/mcp-oauth-material.js";
+export { StoredMcpOAuthProvider } from "./oauth/mcp-oauth-provider.js";
 
 type McpOAuthCard = { botId: string; threadId: string; messageId: string };
 type OAuthSessionMaterial = OAuthMaterial & { approvalCard?: McpOAuthCard };

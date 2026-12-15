@@ -48,8 +48,8 @@ import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-
 import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { limitRemoteMcpPayload } from "./mcp-result-limit.js";
-import { mcpSessionFingerprint } from "./mcp-session-fingerprint.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import { mcpSessionFingerprint } from "./sessions/mcp-session-fingerprint.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
 const DEFAULT_MAX_MCP_PAGES = 20;

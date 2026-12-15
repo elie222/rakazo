@@ -29,10 +29,10 @@ import * as installer from "./mcp-package-installer.js";
 import type * as reconnectCard from "./mcp-reconnect-card.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import { needsMcpOAuthClient } from "./mcp-server-health.js";
-import { McpSessions } from "./mcp-sessions.js";
 import { allowlistDrift } from "./mcp-tool-permissions.js";
 import { McpSession } from "./mcp-transport.js";
 import { MCP_TOOL_TIMEOUT_MS } from "./remote-mcp.js";
+import { McpSessions } from "./sessions/mcp-sessions.js";
 
 vi.mock("./mcp-reconnect-card.js", async (original) => ({
   ...(await original<typeof reconnectCard>()),
@@ -350,9 +350,10 @@ describe("MCP connector session cache", () => {
       });
       const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-1" } };
       const pointer = vi.fn(async () => ({ secretId: "secret-1" }));
+      const updateMany = vi.fn(async () => ({ count: 1 }));
       const connector = new McpConnector(
         {
-          mcpServer: { ...NO_SHARED_SERVERS, findFirst: pointer },
+          mcpServer: { ...NO_SHARED_SERVERS, findFirst: pointer, updateMany },
           spacePolicy: { findUnique: async () => null },
           botMcpServer: { findMany: async () => [assignment], findFirst: async () => assignment },
           secret: { findFirst: async () => ({ id: "secret-1", ciphertext: "secret-ref" }) },
@@ -390,6 +391,11 @@ describe("MCP connector session cache", () => {
           try {
             expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
             expect(list).toHaveBeenCalledTimes(1);
+            await flush();
+            expect(updateMany).toHaveBeenCalledTimes(1);
+            expect(updateMany).toHaveBeenCalledWith(
+              expect.objectContaining({ data: expect.objectContaining({ healthStatus: "ok" }) }),
+            );
             expect(await connector.discoverTools(context)).toMatchObject([
               { name: "mcp__demo__echo" },
             ]);

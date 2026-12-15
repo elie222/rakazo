@@ -36,11 +36,6 @@ import type { McpToolOutcome } from "./mcp-action-approval.js";
 import { lookupMcpApprovalActions, McpApprovalConnectionChanged } from "./mcp-action-approval.js";
 import { mcpToolAppResourceUri, readMcpApp } from "./mcp-app.js";
 import {
-  expectedFailure,
-  keepsMcpSession,
-  McpDiscoveryTimeoutError,
-} from "./mcp-connection-errors.js";
-import {
   mcpCatalogGroups,
   UNAVAILABLE_TOOL,
   unavailableTool,
@@ -49,14 +44,6 @@ import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
-import type { McpConnectorOptions, SessionEntry } from "./mcp-sessions.js";
-import {
-  closeEntry,
-  DEFAULT_MCP_DISCOVERY_TIMEOUT_MS,
-  DEFAULT_MCP_STDIO_IDLE_MS,
-  DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
-  McpSessions,
-} from "./mcp-sessions.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 import {
   currentMcpAssignment,
@@ -68,13 +55,27 @@ import {
   sharedMcpAssignment,
 } from "./mcp-tool-permissions.js";
 import type { McpSession } from "./mcp-transport.js";
+import {
+  expectedFailure,
+  keepsMcpSession,
+  McpDiscoveryTimeoutError,
+  McpSecretChangedError,
+} from "./sessions/mcp-connection-errors.js";
+import type { McpConnectorOptions, SessionEntry } from "./sessions/mcp-sessions.js";
+import {
+  closeEntry,
+  DEFAULT_MCP_DISCOVERY_TIMEOUT_MS,
+  DEFAULT_MCP_STDIO_IDLE_MS,
+  DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
+  McpSessions,
+} from "./sessions/mcp-sessions.js";
 
 export {
   DEFAULT_MCP_DISCOVERY_TIMEOUT_MS,
   DEFAULT_MCP_STDIO_IDLE_MS,
   DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
   type McpConnectorOptions,
-} from "./mcp-sessions.js";
+} from "./sessions/mcp-sessions.js";
 
 /** A probe's health plus, when the server answered, the tools it listed under their approval names. */
 export type McpServerProbe = McpServerHealthUpdate & {
@@ -387,10 +388,13 @@ export class McpConnector implements ConnectorProvider {
             );
           // Cleanup must not turn one server's failure into losing every server's tools.
           await this.sessions.evictOnFailure(key, error);
-          this.unavailable.set(key, reason);
+          // A credential rotation can supersede this discovery before it even lists tools.
+          // Its caller still gets the failure, but the replacement owns the server state.
+          const superseded = error instanceof McpSecretChangedError && !error.missing;
+          if (!superseded) this.unavailable.set(key, reason);
           // A cancelled run says nothing about the server, and an install that outlived the
           // deadline is still on its way.
-          if (!context.signal.aborted && !this.sessions.isInstalling(key)) {
+          if (!superseded && !context.signal.aborted && !this.sessions.isInstalling(key)) {
             void this.sessions.recordHealth(
               assignment.server.id,
               { status: "error", message: reason },

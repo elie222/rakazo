@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type * as Undici from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { oauthFetch } from "./mcp-oauth-network.js";
 import { secureFetch } from "./mcp-transport.js";
+import { oauthFetch } from "./oauth/mcp-oauth-network.js";
 import { MCP_HTTP_TIMEOUTS } from "./remote-mcp.js";
 
 const agentOptions = vi.hoisted(() => [] as unknown[]);

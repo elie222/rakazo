@@ -14,35 +14,35 @@ import {
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { sanitizeConnectorError } from "../integrations/connector-safety.js";
-import { closeMcpResource } from "./mcp-close.js";
+import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import { closeMcpResource } from "../mcp-close.js";
+import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
+import { McpReauthorizationRequiredError } from "../mcp-oauth-errors.js";
+import {
+  launchArgSecrets,
+  looksLikeSecretValue,
+  oauthMaterialSecrets,
+} from "../mcp-oauth-secrets.js";
+import type { InstalledMcpBin } from "../mcp-package-installer.js";
+import {
+  defaultMcpPackagesRoot,
+  ensureMcpPackage,
+  isNpxCommand,
+  parseNpxLaunch,
+} from "../mcp-package-installer.js";
+import type { McpServerHealthUpdate } from "../mcp-server-health.js";
+import { recordMcpServerHealth } from "../mcp-server-health.js";
+import { McpSession, mcpStdioRefusal } from "../mcp-transport.js";
+import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "../oauth/mcp-oauth-material.js";
+import type { RemoteTransportDependencies } from "../remote-mcp.js";
+import { isMcpSessionGoneError } from "../remote-mcp.js";
 import {
   expectedFailure,
   isRejectedTokenError,
   McpConnectFailure,
   McpSecretChangedError,
 } from "./mcp-connection-errors.js";
-import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
-import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
-import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "./mcp-oauth-material.js";
-import {
-  launchArgSecrets,
-  looksLikeSecretValue,
-  oauthMaterialSecrets,
-} from "./mcp-oauth-secrets.js";
-import type { InstalledMcpBin } from "./mcp-package-installer.js";
-import {
-  defaultMcpPackagesRoot,
-  ensureMcpPackage,
-  isNpxCommand,
-  parseNpxLaunch,
-} from "./mcp-package-installer.js";
-import type { McpServerHealthUpdate } from "./mcp-server-health.js";
-import { recordMcpServerHealth } from "./mcp-server-health.js";
 import { mcpSessionFingerprint } from "./mcp-session-fingerprint.js";
-import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
-import type { RemoteTransportDependencies } from "./remote-mcp.js";
-import { isMcpSessionGoneError } from "./remote-mcp.js";
 
 export type SessionEntry = {
   session: McpSession;

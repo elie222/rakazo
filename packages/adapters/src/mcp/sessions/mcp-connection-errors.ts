@@ -8,10 +8,10 @@ import {
   TooManyRequestsError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
-import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
-import { needsMcpOAuthClient } from "./mcp-server-health.js";
-import type { McpSession } from "./mcp-transport.js";
-import { ConnectorRedirectError } from "./remote-mcp.js";
+import { McpReauthorizationRequiredError } from "../mcp-oauth-errors.js";
+import { needsMcpOAuthClient } from "../mcp-server-health.js";
+import type { McpSession } from "../mcp-transport.js";
+import { ConnectorRedirectError } from "../remote-mcp.js";
 
 export class McpSecretChangedError extends Error {
   /** `missing`: the server's current secret record could not be read, which a retry rarely fixes. */
