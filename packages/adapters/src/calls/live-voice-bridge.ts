@@ -553,7 +553,7 @@ export class LiveVoiceBridge {
         const run = await runAsTenant(actor, () =>
           this.deps.prisma.run.findFirst({
             where: { id: runId },
-            select: { status: true, errorMessage: true },
+            select: { status: true },
           }),
         );
         if (!run) return;
@@ -562,7 +562,7 @@ export class LiveVoiceBridge {
           return;
         }
         if (run.status === "failed" || run.status === "cancelled") {
-          finish(run.errorMessage || LIVE_VOICE_TOOL_REPLIES.actionFailed);
+          finish(LIVE_VOICE_TOOL_REPLIES.actionFailed);
           return;
         }
         if (run.status === "completed") {

@@ -339,6 +339,9 @@ describe("deleteArtifactFamily", () => {
       ),
     ).resolves.toEqual({ ok: true });
 
+    expect(client.prisma.artifact.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ take: 2 }),
+    );
     expect(client.calls).toEqual([
       "remove:blob-v2",
       "delete:v2",

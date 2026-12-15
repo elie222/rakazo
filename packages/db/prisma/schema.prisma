@@ -1011,6 +1011,7 @@ model Space {
   pausedAt                    DateTime?
   /// The size this Space's computers start at, over their owners' own size. Null follows them.
   computerSize                String?
+  computerBrowser             String?
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
@@ -2533,6 +2534,8 @@ model ComputerUpdate {
 }
 
 model Computer {
+  /// Set before an optional install so even an interrupted boot can switch back to Default.
+  hasOptionalBrowser Boolean @default(false)
   screenGeneration Int @default(0)
   id                      String                   @id @default(cuid())
   spaceId                 String
