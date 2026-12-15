@@ -1,6 +1,15 @@
 /** WebSocket path for in-app live speech-to-speech voice sessions. */
 export const VOICE_LIVE_WS_PATH = "/api/voice/live";
 
+/** Where a signed-in phone gets the credential its watch opens live calls with, and nothing else. */
+export const VOICE_LIVE_WATCH_PATH = "/api/voice/live/watch";
+
+/** Sent as the bearer of `VOICE_LIVE_WS_PATH`; the Space it was issued for is part of it. */
+export interface WatchCallCredential {
+  credential: string;
+  expiresAt: string;
+}
+
 /** Mono 16-bit signed little-endian PCM sample rate exchanged over `VOICE_LIVE_WS_PATH`. */
 export const VOICE_LIVE_SAMPLE_RATE = 24_000;
 
