@@ -911,6 +911,31 @@ it.each([false, true])(
   },
 );
 
+it.each([false, true])(
+  "keeps a search window out of the latest chat cache on exit (group: %s)",
+  async (inGroup) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const input = syncInput({ inGroup, get: vi.fn(), commitSnapshot: vi.fn() });
+    function Probe() {
+      useThreadSync(input);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    input.thread.expandedHistoryThread.current = "thread-1";
+    input.thread.snapshotRef.current = {
+      threadId: "thread-1",
+      ...(inGroup ? { groupId: "group-1" } : { botId: "bot-1" }),
+      messages: [],
+      cursor: 42,
+      run: null,
+      olderCursor: 5,
+    };
+    act(() => root.unmount());
+    expect(queryClient.setQueryData).not.toHaveBeenCalled();
+  },
+);
+
 it("skips threads.get on revisit when threads.head matches the cached snapshot cursor", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(runThreadSubscription).mockClear();

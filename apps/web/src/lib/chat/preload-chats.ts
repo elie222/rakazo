@@ -1,4 +1,5 @@
 import type { ThreadSnapshot } from "@rakazo/contracts";
+import { reconcileRefreshedThread } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useEffect, useRef } from "react";
 import type { ChatTarget, SpaceQueries } from "../query/query";
@@ -73,11 +74,19 @@ export function prefetchThread(
     "prefetch thread snapshot",
     sharedInflight(inflightThreads, key, async () => {
       const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
-      const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) =>
-        existing && existing.threadId === snap.threadId && existing.cursor > snap.cursor
-          ? existing
-          : snap,
-      );
+      const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
+        if (!existing || existing.threadId !== snap.threadId || existing.cursor <= snap.cursor)
+          return snap;
+        // Progress can arrive before the request that carries the corresponding run record.
+        const { snapshot, computer } = reconcileRefreshedThread(
+          existing,
+          snap,
+          existing.computer ?? null,
+        );
+        return (snapshot.computer ?? null) === computer
+          ? snapshot
+          : { ...snapshot, computer: computer ?? undefined };
+      });
       cachedAt.set(key, Date.now());
       // A chat opened during the fetch shares this result and writes it back to the cache.
       return latest ?? snap;

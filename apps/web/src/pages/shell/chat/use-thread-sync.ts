@@ -177,6 +177,14 @@ export function useThreadSync({
     return queries.threads.get.queryKey({ input: target });
   }
 
+  function cacheLatestThread(threadKey: ReturnType<typeof cachedThreadKey>, value: ThreadSnapshot) {
+    // A search window carries the latest cursor even when it omits the latest messages.
+    // Keep expanded history local so a matching head cannot validate that window on reopen.
+    if (expandedHistoryThread.current === value.threadId) return;
+    queryClient.setQueryData(threadKey, value);
+    noteThreadCached(threadKey);
+  }
+
   function snapTranscriptToEndAfterFrame() {
     const queuedElement = messageScroll.current;
     if (!queuedElement) return;
@@ -271,8 +279,7 @@ export function useThreadSync({
     const transcriptRemounted = scrollElement !== null && scrollElement !== preRequestElement;
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
-    queryClient.setQueryData(threadKey, reconciled.snapshot);
-    noteThreadCached(threadKey);
+    cacheLatestThread(threadKey, reconciled.snapshot);
     if (!computerOpenRef.current) commitComputer(null);
     setRoutines([]);
     setRoutinesBotId(null);
@@ -329,8 +336,7 @@ export function useThreadSync({
     );
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
-    queryClient.setQueryData(threadKey, reconciled.snapshot);
-    noteThreadCached(threadKey);
+    cacheLatestThread(threadKey, reconciled.snapshot);
     commitComputer(reconciled.computer);
     cacheComputerFor(id, { computer: reconciled.computer });
     if (
@@ -555,8 +561,7 @@ export function useThreadSync({
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
       if (left?.botId === active.id && !left.groupId) {
-        queryClient.setQueryData(threadKey, left);
-        noteThreadCached(threadKey);
+        cacheLatestThread(threadKey, left);
       }
     };
   }, [active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId]);
@@ -667,8 +672,7 @@ export function useThreadSync({
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
       if (left?.groupId === groupId) {
-        queryClient.setQueryData(threadKey, left);
-        noteThreadCached(threadKey);
+        cacheLatestThread(threadKey, left);
       }
     };
   }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);

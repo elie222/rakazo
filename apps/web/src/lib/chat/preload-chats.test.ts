@@ -104,6 +104,24 @@ describe("preload-chats", () => {
     expect(fetched).toHaveLength(PRELOADED_CHATS);
   });
 
+  it("fills in the run for newer progress when a chat joins a slow prefetch", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-progress");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const prefetched = prefetchThread(queries, rpc, target);
+    const joined = takeInflightThread(key);
+    const messages = [{ id: "progress:r1", runId: "r1" }];
+    queryClient.setQueryData(key, { ...snap(target), cursor: 10, messages } as ThreadSnapshot);
+    const run = { id: "r1", status: "running" };
+    const computer = { busyBotName: "Scout" };
+    pending.resolve({ ...snap(target), cursor: 4, run, computer } as ThreadSnapshot);
+    const expected = { cursor: 10, messages, run, computer };
+    await expect(joined).resolves.toMatchObject(expected);
+    await expect(prefetched).resolves.toBe(queryClient.getQueryData(key));
+  });
+
   it("preserves a newer cached snapshot when a slower prefetch resolves with an older cursor", async () => {
     const pending = deferred<ThreadSnapshot>();
     const rpc = { threads: { get: vi.fn(() => pending.promise) } } as unknown as RpcClient;
