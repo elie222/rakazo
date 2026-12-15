@@ -79,8 +79,10 @@ export function organizationEnrollment(
           recordAudit: recordAuditEventInTransaction,
         });
         if (joined) {
-          if (joined.enrolledSpaceIds.length)
-            void events.publishRosterChange?.({ spaceIds: joined.enrolledSpaceIds });
+          void events.publishRosterChange?.({
+            spaceIds: joined.enrolledSpaceIds,
+            userIds: [input.userId],
+          });
           void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
           void bestEffort(
             "seat count after enrollment",

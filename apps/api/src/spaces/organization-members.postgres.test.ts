@@ -6,7 +6,7 @@ import type { ProtectedBrowserLauncher } from "@rakazo/adapters";
 import { EncryptedSecretStore, ProtectedBrowserError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   acceptOrganizationInvitation,
   asSystem,
@@ -1667,20 +1667,16 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
   });
 
-  /**
-   * Holds the organization's member lock, starts `request`, and once it waits on the lock limits
-   * the organization to `acme.test` before letting it go on.
-   */
-  async function limitWhileWaiting(organizationId: string, request: () => Promise<unknown>) {
+  async function changeWhileWaiting(
+    organizationId: string,
+    update: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    request: () => Promise<unknown>,
+  ) {
     const held = deferred<number>();
     const release = deferred<void>();
     const change = system.$transaction(async (tx) => {
       await lockOrganizationMembers(tx, organizationId);
-      // Written but not committed: joins wait on this lock or on the organization's row.
-      await tx.organization.update({
-        where: { id: organizationId },
-        data: { allowedDomains: ["acme.test"] },
-      });
+      await update(tx);
       const [backend] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       held.resolve(backend!.pid);
       await release.promise;
@@ -1702,6 +1698,47 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       await change;
     }
     return pending;
+  }
+
+  it("uses the current sharing choices after waiting to join and signals the invitee", async () => {
+    const owner = await person("sharing-owner");
+    const invited = await person("sharing-invited");
+    const { organizationId } = owner;
+    const before = await sharedSpace(owner, "Before");
+    const after = await sharedSpace(owner, "After");
+    await system.space.update({ where: { id: before }, data: { enrollOrganizationMembers: true } });
+    const invitationId = await invite(owner, organizationId, invited.email);
+    const result = await changeWhileWaiting(
+      organizationId,
+      async (tx) => {
+        await tx.space.update({
+          where: { id: before },
+          data: { enrollOrganizationMembers: false },
+        });
+        await tx.space.update({ where: { id: after }, data: { enrollOrganizationMembers: true } });
+      },
+      () => call(invited.actor, "organizations/invitations/accept", { invitationId }),
+    );
+    expect(result).toMatchObject({ status: 200 });
+    expect(
+      await system.spaceMember.findMany({
+        where: { userId: invited.id, spaceId: { in: [before, after] } },
+        select: { spaceId: true },
+      }),
+    ).toEqual([{ spaceId: after }]);
+    expect(publishRosterChange).toHaveBeenCalledWith({ spaceIds: [after], userIds: [invited.id] });
+  });
+
+  function limitWhileWaiting(organizationId: string, request: () => Promise<unknown>) {
+    return changeWhileWaiting(
+      organizationId,
+      (tx) =>
+        tx.organization.update({
+          where: { id: organizationId },
+          data: { allowedDomains: ["acme.test"] },
+        }),
+      request,
+    );
   }
 
   it("refuses a join when the allowed domains change while it waits", async () => {

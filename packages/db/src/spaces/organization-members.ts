@@ -733,17 +733,16 @@ export async function addOrganizationMember(
           name: OWN_SPACE_NAME,
         });
   // Keep the personal landing Space separate, even when joining several shared Spaces.
-  const managed = await tx.space.findMany({
-    where: {
-      organizationId,
-      isDefault: false,
-      deletingAt: null,
-      pausedAt: null,
-      enrollOrganizationMembers: true,
-      memberships: { none: { userId: input.userId } },
-    },
-    select: { id: true },
-  });
+  // Hold the selected rows through insertion so a pause or deletion cannot overtake the join.
+  const managed = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT s.id FROM spaces s
+    WHERE s."organizationId" = ${organizationId} AND NOT s."isDefault"
+      AND s."deletingAt" IS NULL AND s."pausedAt" IS NULL AND s."enrollOrganizationMembers"
+      AND NOT EXISTS (
+        SELECT 1 FROM space_members m WHERE m."spaceId" = s.id AND m."userId" = ${input.userId}
+      )
+    ORDER BY s.id FOR SHARE OF s
+  `;
   if (managed.length && spaces.length + managed.length >= MAX_SPACES_PER_MEMBER)
     throw new SpaceLimitError();
   await tx.spaceMember.createMany({
@@ -771,19 +770,32 @@ export async function acceptOrganizationInvitation(
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const invitation = await findInvitation(tx, input);
-        const { organizationId } = invitation;
+        const target = await tx.invitation.findUnique({
+          where: { id: input.invitationId, status: PENDING },
+          select: { organizationId: true },
+        });
+        if (!target) throw new OrganizationInvitationNotFoundError();
+        const { organizationId } = target;
         if (!(await lockOrganizationJoin(tx, organizationId, input)))
           throw new OrganizationInvitationNotFoundError();
+        // Validate the invitation and address under the locks. Read committed also sees
+        // every sharing change that committed while this join waited on the member lock.
+        await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
+        const invitation = await findInvitation(tx, input);
         const claimed = await tx.invitation.updateMany({
-          where: { id: invitation.id, status: PENDING, expiresAt: { gt: new Date() } },
+          where: {
+            id: invitation.id,
+            organizationId,
+            status: PENDING,
+            expiresAt: { gt: new Date() },
+          },
           data: { status: "accepted" },
         });
         if (claimed.count !== 1) throw new OrganizationInvitationNotFoundError();
         const role = organizationRole(invitation.role ?? "member");
         return addOrganizationMember(tx, organizationId, input, role);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 }
