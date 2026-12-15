@@ -605,6 +605,9 @@ describe("thread subscription recovery", () => {
     expect(callbacks.subscribe).toHaveBeenCalledOnce();
     expect(callbacks.refresh).toHaveBeenCalledOnce();
     signalSpaceAvailabilityChange();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.refresh).toHaveBeenCalledTimes(2);
+    expect(callbacks.subscribe).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(250);
     expect(callbacks.subscribe).toHaveBeenLastCalledWith(11, expect.anything());
     abort.abort();

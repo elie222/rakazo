@@ -1,6 +1,10 @@
 import type { ProductEvent } from "@rakazo/contracts";
 import { abortableDelay } from "../primitives/async.js";
-import { spaceAvailabilityGeneration, waitForSpaceChange } from "../primitives/follow-stream.js";
+import {
+  readWhenSpaceAvailable,
+  spaceAvailabilityGeneration,
+  waitForSpaceChange,
+} from "../primitives/follow-stream.js";
 import { isRetryableError, reconnectDelayMs, retryDelayMs } from "../primitives/retry-policy.js";
 
 type ThreadHead = { threadId: string; cursor: number };
@@ -233,7 +237,11 @@ export async function runThreadSubscription(options: {
           if (isStopped()) return;
           if (generation !== attemptGeneration) continue;
         }
-        await untilAborted(options.refresh().catch(onFailure(reconnect.signal)), reconnect.signal);
+        // A stream replay cannot restore changes made outside the thread event log.
+        const refresh = readWhenSpaceAvailable(options.refresh, reconnect.signal).catch((error) => {
+          if (!reconnect.signal.aborted) return onFailure(reconnect.signal)(error);
+        });
+        await untilAborted(refresh, reconnect.signal);
         if (isStopped()) return;
         commitRecovery();
         if (generation !== attemptGeneration) continue;
