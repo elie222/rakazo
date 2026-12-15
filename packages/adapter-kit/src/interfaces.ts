@@ -791,8 +791,8 @@ export interface BillingProvider {
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
   /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
   firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
-  /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
-  updateSeats(customerId: string, seats: number): Promise<void>;
+  /** Check the caller’s lease before each seat write, including retries after a lookup. */
+  updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
   /**
    * Verifies the signature. `null` means the request is not authentic. An event about a payment

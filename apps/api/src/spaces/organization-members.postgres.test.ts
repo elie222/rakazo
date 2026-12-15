@@ -995,6 +995,10 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     const spaceId = await sharedSpace(owner, "Shared");
     for (let i = 1; i < MAX_SPACES_PER_MEMBER - 1; i++)
       await sharedSpace({ ...member, organizationId }, `Space ${i}`);
+    const invite = await call(owner.actor, "spaces/invites/create", {
+      spaceId: await sharedSpace(owner, "Invited"),
+    });
+    const token = new URL(invite.json.url as string).pathname.split("/").at(-1)!;
     const result = await changeWhileWaiting(
       organizationId,
       async (tx) => {
@@ -1011,9 +1015,13 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
           },
         });
       },
-      () => call(actor, "spaces/create", { name: "Simultaneous" }),
+      () =>
+        Promise.all([
+          call(actor, "spaces/create", { name: "Simultaneous" }),
+          call(actor, "spaces/invites/accept", { token }),
+        ]),
     );
-    expect(result).toMatchObject({ status: 400 });
+    expect(result).toMatchObject([{ status: 400 }, { status: 400 }]);
     expect(await system.spaceMember.count({ where: { organizationId, userId: member.id } })).toBe(
       MAX_SPACES_PER_MEMBER,
     );
@@ -1193,18 +1201,26 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       data: { spaceId: ownSpaceId, userId: member.id, name: "Notes", color: "test" },
     });
 
-    expect(
-      (
-        await call(owner.actor, "organizations/members/remove", {
-          organizationId,
-          userId: member.id,
-        })
-      ).status,
-    ).toBe(200);
-    await expect(role(organizationId, member.id)).resolves.toBeNull();
-    await expect(
-      system.spaceMember.count({ where: { organizationId, userId: member.id } }),
-    ).resolves.toBe(0);
+    const billing = deferred<void>();
+    syncSeats.mockImplementationOnce(async () => {
+      await billing.promise;
+      return undefined;
+    });
+    try {
+      const removal = call(owner.actor, "organizations/members/remove", {
+        organizationId,
+        userId: member.id,
+      });
+      await vi.waitFor(async () => {
+        expect(
+          await system.spaceMember.count({ where: { organizationId, userId: member.id } }),
+        ).toBe(0);
+      });
+      expect((await removal).status).toBe(200);
+      await expect(role(organizationId, member.id)).resolves.toBeNull();
+    } finally {
+      billing.resolve();
+    }
     // Their own Space stays with the organization, named after them, for whoever removed them.
     await expect(
       system.space.findUniqueOrThrow({ where: { id: ownSpaceId }, select: { name: true } }),

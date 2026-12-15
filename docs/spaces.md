@@ -109,6 +109,10 @@ invitation, including guests who become full members. Check existing shared chat
 signed-in browser sessions first. Existing roles, guest access, private chats and bot restrictions
 stay unchanged. No other space is shared.
 
+A paused space skips new members. Resuming it does not change access. Add anyone who missed
+the rollout individually in **Members**. Turning sharing off and back on adds all eligible
+members again, including people who left or were removed.
+
 Space owners can stop future additions even after losing their organization admin role.
 To revoke access, remove someone from **Members**.
 Leaving or removal sticks until someone adds them again, they rejoin the organization, or you

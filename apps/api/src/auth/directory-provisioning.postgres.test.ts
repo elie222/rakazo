@@ -13,6 +13,7 @@ import {
   createOrganizationForUser,
   createRepos,
   enrollOrganizationMember,
+  MAX_SPACES_PER_MEMBER,
   personalOrganizationSlug,
   reserveBotEmailSend,
   SharedOrganizationError,
@@ -333,6 +334,23 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
     expect(await system.spaceKey.count({ where: { spaceId: personalId } })).toBe(0);
     const retry = () => enrollOrganizationMember(system, { ...input, recordAudit: async () => {} });
+    const owner = await accountOf("team-owner@example.test");
+    const extra = Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, () => randomUUID());
+    await system.space.createMany({
+      data: extra.map((id) => ({
+        id,
+        organizationId: enrollmentOrganizationId,
+        name: "Shared",
+        enrollOrganizationMembers: true,
+        createdByUserId: owner.id,
+      })),
+    });
+    try {
+      await expect(retry()).rejects.toMatchObject({ name: "SpaceLimitError" });
+      expect(await system.spaceKey.count({ where: { spaceId: personalId } })).toBe(0);
+    } finally {
+      await system.space.deleteMany({ where: { id: { in: extra } } });
+    }
     const concurrent = await Promise.all([retry(), retry()]);
     expect(concurrent.filter(Boolean)).toMatchObject([{ enrolledSpaceIds: [sharedSpaceId] }]);
     expect(await system.spaceMember.count({ where: { userId } })).toBe(3);

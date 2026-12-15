@@ -160,8 +160,8 @@ export function organizationsRoutes(ctx: RouterContext) {
             // The members changed once the revocation committed, so they hear it even if a later
             // step fails; the removed person's own list loses the organization too.
             try {
-              // Their seat ends with their membership, before their Spaces change hands.
-              await bestEffort(
+              // A busy billing provider must never delay revoking access to Spaces.
+              void bestEffort(
                 "seat count after a removal",
                 deps.billing?.syncSeats(input.organizationId),
               );

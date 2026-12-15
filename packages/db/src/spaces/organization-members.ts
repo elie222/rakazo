@@ -7,6 +7,7 @@ import {
   normalizeAllowedDomain,
 } from "@rakazo/core";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
+import { bootstrapUserSpace } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -335,29 +336,25 @@ export async function removeOrganizationAllowedDomain(
   );
 }
 
-/**
- * Row-locks the organization and, when it limits its domains, the person a join checks and their
- * membership in it, and returns its allowed domains. A serializable join reads these before it
- * waits on its locks, so a change committed meanwhile to the allowed domains, the person's address
- * or their role fails it here, and its retry checks again. Without allowed domains nothing about
- * the person is checked, so nothing about them is locked.
- */
+/** Serialize invitations for the same person even before a membership row exists. */
 export async function lockJoinChecks(
   tx: Prisma.TransactionClient,
   input: { organizationId: string; userId: string },
 ): Promise<string[]> {
+  await lockKey(tx, `organization-join:${input.organizationId}:${input.userId}`);
   const [organization] = await tx.$queryRaw<Array<{ allowedDomains: string[] }>>`
     SELECT "allowedDomains" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
   `;
   const allowedDomains = organization?.allowedDomains ?? [];
   if (allowedDomains.length) {
     await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
-    await tx.$queryRaw`
-      SELECT id FROM "member"
-      WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
-      FOR SHARE
-    `;
   }
+  // Manual additions, Space creation and rollout take this row lock before counting.
+  await tx.$queryRaw`
+    SELECT id FROM "member"
+    WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
+    FOR UPDATE
+  `;
   return allowedDomains;
 }
 
@@ -690,7 +687,7 @@ export async function lockOrganizationJoin(
 export async function addOrganizationMember(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  input: { userId: string },
+  input: { userId: string; firstSignIn?: boolean },
   role: OrganizationRole,
 ) {
   const existing = await tx.member.findUnique({
@@ -724,14 +721,6 @@ export async function addOrganizationMember(
     select: { spaceId: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  const spaceId =
-    spaces.length >= MAX_SPACES_PER_MEMBER
-      ? spaces[0]!.spaceId
-      : await createOwnSpace(tx, {
-          organizationId,
-          userId: input.userId,
-          name: OWN_SPACE_NAME,
-        });
   // Keep the personal landing Space separate, even when joining several shared Spaces.
   // Hold the selected rows through insertion so a pause or deletion cannot overtake the join.
   const managed = await tx.$queryRaw<Array<{ id: string }>>`
@@ -745,6 +734,16 @@ export async function addOrganizationMember(
   `;
   if (managed.length && spaces.length + managed.length >= MAX_SPACES_PER_MEMBER)
     throw new SpaceLimitError();
+  // Memory keys commit independently. Check capacity before seeding either workspace.
+  if (input.firstSignIn) await bootstrapUserSpace(tx, { id: input.userId });
+  const spaceId =
+    spaces.length >= MAX_SPACES_PER_MEMBER
+      ? spaces[0]!.spaceId
+      : await createOwnSpace(tx, {
+          organizationId,
+          userId: input.userId,
+          name: OWN_SPACE_NAME,
+        });
   await tx.spaceMember.createMany({
     data: managed.map(({ id }) => ({
       id: randomUUID(),
@@ -793,7 +792,7 @@ export async function acceptOrganizationInvitation(
         });
         if (claimed.count !== 1) throw new OrganizationInvitationNotFoundError();
         const role = organizationRole(invitation.role ?? "member");
-        return addOrganizationMember(tx, organizationId, input, role);
+        return addOrganizationMember(tx, organizationId, { userId: input.userId }, role);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),

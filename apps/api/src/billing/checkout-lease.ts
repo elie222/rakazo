@@ -64,9 +64,15 @@ export async function withCheckoutLease<T>(
 export function withSeatLease(
   prisma: PrismaClient,
   organizationId: string,
-  work: () => Promise<void>,
+  work: (assertCurrent: () => Promise<void>) => Promise<void>,
 ) {
-  return withBillingLease(prisma, `billing-seats:${organizationId}`, work);
+  return withBillingLease(prisma, `billing-seats:${organizationId}`, (lease) =>
+    work(async () => {
+      lease.signal.throwIfAborted();
+      await assertLeaseHeld(prisma, lease);
+      lease.signal.throwIfAborted();
+    }),
+  );
 }
 
 async function withBillingLease<T>(

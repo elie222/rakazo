@@ -783,9 +783,8 @@ export class StripeBillingProvider implements BillingProvider {
     return paid.length ? fromSeconds(Math.min(...paid)) : null;
   }
 
-  async updateSeats(customerId: string, seats: number) {
-    // Ended subscriptions refuse updates, as do incomplete ones from Checkout. Unpaid and paused
-    // ones accept them, so they resume with the right seats.
+  async updateSeats(customerId: string, seats: number, beforeWrite?: () => Promise<void>) {
+    // Unpaid and paused subscriptions accept updates, so they resume with the right seats.
     for (;;) {
       const chosen = pickStripeSubscription(await this.listLiveSubscriptions(customerId));
       if (!chosen || !holdsBillingSubscription(chosen.status)) return;
@@ -797,10 +796,9 @@ export class StripeBillingProvider implements BillingProvider {
       const item = chosen.subscription.items.data[0];
       if (!item || item.quantity === seats) return;
       try {
-        await this.request("POST", `/v1/subscription_items/${encodeURIComponent(item.id)}`, {
-          quantity: seats,
-          proration_behavior: "create_prorations",
-        });
+        const path = `/v1/subscription_items/${encodeURIComponent(item.id)}`;
+        const params = { quantity: seats, proration_behavior: "create_prorations" };
+        await this.request("POST", path, params, { beforeWrite });
         return;
       } catch (error) {
         await this.rethrowUnlessEnded(error, customerId, chosen.subscription.id);
@@ -858,7 +856,7 @@ export class StripeBillingProvider implements BillingProvider {
         description: "Referral reward",
         metadata: { [BALANCE_REFERENCE_METADATA]: referenceId },
       },
-      `rakazo-balance-${referenceId}`,
+      { idempotencyKey: `rakazo-balance-${referenceId}` },
     );
   }
 
@@ -942,13 +940,15 @@ export class StripeBillingProvider implements BillingProvider {
     method: "GET" | "POST" | "DELETE",
     path: string,
     params?: Record<string, unknown> | string,
-    fixedIdempotencyKey?: string,
+    options?: { idempotencyKey?: string; beforeWrite?: () => Promise<void> },
   ): Promise<unknown> {
     const body = typeof params === "string" ? params : params && encodeStripeForm(params);
     // One key per call: retries replay the first outcome, a later call starts fresh. Stripe
     // keeps a key's response, even a 500, for 24 hours, so a fixed key would wedge the call.
-    const idempotencyKey = method === "POST" ? (fixedIdempotencyKey ?? randomUUID()) : undefined;
+    const idempotencyKey =
+      method === "POST" ? (options?.idempotencyKey ?? randomUUID()) : undefined;
     for (let attempt = 0; ; attempt++) {
+      if (options?.beforeWrite) await options.beforeWrite();
       const response = await this.fetchImpl(`${this.apiBase}${path}`, {
         method,
         redirect: "error",
