@@ -75,6 +75,8 @@ describe("OpenAI realtime session", () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
+    for (const socket of stalled) socket.destroy();
     for (const ws of wss.clients) ws.terminate();
     wss.close();
     http.closeAllConnections();
@@ -294,26 +296,27 @@ describe("OpenAI realtime session", () => {
   it("keeps a 429 upgrade a refusal when its body stalls", async () => {
     stallUpgrade = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 100\r\n\r\n{";
     const failure = await open().catch((error: unknown) => error);
-    for (const socket of stalled) socket.destroy();
     expect(realtimeUpgradeRefusal(failure)).toBe("rate_limited");
   });
 
   it("stops waiting for a stalled 429 body when the call is stopped", async () => {
     // The body deadline never fires here, so only the stop can end the wait.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      stallUpgrade = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 100\r\n\r\n{";
-      const stop = new AbortController();
-      const listening = vi.spyOn(stop.signal, "addEventListener");
-      const failure = open({ signal: stop.signal }).catch((error: unknown) => error);
-      // The second listener is the one the body read adds once the refusal's headers are in.
-      await until(() => listening.mock.calls.length > 1);
-      stop.abort();
-      expect(realtimeUpgradeRefusal(await failure)).toBe("rate_limited");
-      for (const socket of stalled) socket.destroy();
-    } finally {
-      vi.useRealTimers();
-    }
+    stallUpgrade = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 100\r\n\r\n{";
+    const stop = new AbortController();
+    const listen = stop.signal.addEventListener.bind(stop.signal);
+    // The second listener is the one the body read adds once the refusal's headers are in.
+    const bodyRead = new Promise<void>((resolve) => {
+      let listeners = 0;
+      vi.spyOn(stop.signal, "addEventListener").mockImplementation((...args) => {
+        listen(...args);
+        if (++listeners === 2) resolve();
+      });
+    });
+    const failure = open({ signal: stop.signal }).catch((error: unknown) => error);
+    await bodyRead;
+    stop.abort();
+    expect(realtimeUpgradeRefusal(await failure)).toBe("rate_limited");
   });
 
   it("allows a reply race but closes a stalled session on response failure", async () => {
