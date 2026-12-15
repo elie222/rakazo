@@ -326,7 +326,8 @@ describe("agent-desktop host screen", () => {
     const { screen } = cli({
       snapshot: () => ok({ ...snapshot, tree: { role: "window", children } }),
     });
-    const { tree } = await screen.observe(scope, "notepad");
+    const { tree, treeComplete } = await screen.observe({ ...scope, live: true }, "notepad");
+    expect(treeComplete).toBe(false);
     expect(tree.split("\n")).toHaveLength(HOST_SCREEN_MAX_ELEMENTS + 1);
     expect(tree).toMatch(/Some rows were cut off/);
   });
@@ -384,6 +385,7 @@ describe("agent-desktop CLI", () => {
 it("uses the live snapshot without capturing images or waiting for the normal redraw delay", async () => {
   const { screen, calls, acted } = cli();
   const view = await screen.observe({ ...scope, live: true }, "Notepad");
+  expect(view.treeComplete).toBe(true);
   vi.useFakeTimers();
   try {
     const result = await screen.act({ ...scope, snapshot: view.snapshot }, "Notepad", [

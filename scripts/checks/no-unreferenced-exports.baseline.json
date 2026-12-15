@@ -269,7 +269,6 @@
   "packages/adapters/src/computers/screens/computer-proxy.ts:ComputerProxy",
   "packages/adapters/src/computers/screens/computer-tools.ts:ObservationToolOptions",
   "packages/adapters/src/computers/screens/extra-displays.ts:ExtraDisplayLayout",
-  "packages/adapters/src/computers/screens/host-screen.ts:HOST_SCREEN_MAX_TREE_CHARS",
   "packages/adapters/src/computers/screens/linux-desktop.ts:LinuxDesktopHost",
   "packages/adapters/src/computers/screens/page-browser-logging.ts:pageBrowserFailureKind",
   "packages/adapters/src/credential-providers/credential-provider-store.ts:ConnectionLimitError",

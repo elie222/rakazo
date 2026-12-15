@@ -257,7 +257,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     const snapshot = typeof structured.snapshot_id === "string" ? structured.snapshot_id : "";
     if (snapshot) snapshots.set(found.windowId, snapshot);
     else snapshots.delete(found.windowId);
-    const tree = boundedHostScreenTree(
+    const { tree, treeComplete } = boundedHostScreenTree(
       typeof structured.tree_markdown === "string" ? structured.tree_markdown : text(result),
       structured.truncated === true,
     );
@@ -275,6 +275,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       ...(live && options.watch ? { canWatch: true } : {}),
       ...(live
         ? {
+            treeComplete: treeComplete && !query,
             guideWindow: String(found.windowId),
             snapshot: screenSnapshot(found.windowId, snapshot),
           }

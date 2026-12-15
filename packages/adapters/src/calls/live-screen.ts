@@ -25,11 +25,7 @@ import type {
   HostScreenActResult,
   HostScreenObservation,
 } from "../computers/screens/host-screen.js";
-import {
-  PRIVATE_WINDOW_MESSAGE,
-  STALE_WINDOW_MESSAGE,
-  screenTreeTruncated,
-} from "../computers/screens/host-screen.js";
+import { PRIVATE_WINDOW_MESSAGE, STALE_WINDOW_MESSAGE } from "../computers/screens/host-screen.js";
 import {
   DISCONNECTED_MESSAGE,
   UserDeviceOfflineError,
@@ -190,7 +186,7 @@ export function liveScreenSession(input: {
   function preview(delta: string) {
     if (previewed || acted || busy || input.signal.aborted || !current) return;
     partial = (partial + delta).slice(-512);
-    if (!view || !partial || screenTreeTruncated(view.tree)) return;
+    if (!view || !partial || view.treeComplete !== true) return;
     const words = (text: string) =>
       text
         .toLowerCase()
@@ -457,7 +453,7 @@ export function liveScreenSession(input: {
             const direct =
               action.kind === "click" &&
               !acted &&
-              !screenTreeTruncated(view.tree) &&
+              view.treeComplete === true &&
               control.role.toLowerCase() === "button" &&
               matchesRequest(control) &&
               rows.filter(matchesRequest).length === 1;

@@ -1,6 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isPrivateSurface } from "@rakazo/core";
 import { z } from "zod";
+import { OMITTED_ROWS } from "./host-screen.prompt.js";
 
 const HOST_SCREEN_MAX_ACTIONS = 24;
 /** Tree text the model reads per window; the driver walks at most this many elements. */
@@ -113,6 +114,8 @@ export interface HostScreenObservation {
   title?: string;
   /** Numbered accessibility rows; `[N]` is the element number actions take. */
   tree: string;
+  /** Only a complete live view can establish that a control is unique. */
+  treeComplete?: boolean;
   /** Live actions must address the same window and accessibility snapshot. */
   snapshot?: string;
   /** Window-local screenshot. Click and scroll coordinates are pixels of this image. */
@@ -183,19 +186,14 @@ export function checkScreenSnapshot(
     throw new HostScreenError(STALE_WINDOW_MESSAGE);
 }
 
-const omittedRows = "Some rows were cut off. Observe again with a query to find the rest.";
-
-export function screenTreeTruncated(tree: string) {
-  return tree.endsWith(omittedRows);
-}
-
 /** Caps the tree the model reads and says when rows were left out. */
-export function boundedHostScreenTree(tree: string, truncated: boolean): string {
+export function boundedHostScreenTree(tree: string, truncated: boolean) {
   const bounded =
     tree.length > HOST_SCREEN_MAX_TREE_CHARS
       ? `${tree.slice(0, HOST_SCREEN_MAX_TREE_CHARS)}\n…`
       : tree;
-  return truncated || bounded.endsWith("…") ? `${bounded}\n${omittedRows}` : bounded;
+  const treeComplete = !truncated && !bounded.endsWith("…");
+  return { tree: treeComplete ? bounded : `${bounded}\n${OMITTED_ROWS}`, treeComplete };
 }
 
 /**

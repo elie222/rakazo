@@ -2,7 +2,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { CuaHostScreenOptions, CuaToolClient, CuaToolResult } from "./cua-host-screen.js";
 import { createCuaHostScreen } from "./cua-host-screen.js";
-import { HostScreenError } from "./host-screen.js";
+import { HOST_SCREEN_MAX_TREE_CHARS, HostScreenError } from "./host-screen.js";
 
 const scope = { botId: "bot-1", signal: new AbortController().signal };
 const textEdit = { name: "TextEdit", bundle_id: "com.apple.TextEdit", pid: 41, running: true };
@@ -95,6 +95,23 @@ describe("Cua host screen", () => {
     ]);
     expect(result.completed).toBe(0);
     expect(calls.some(([name]) => name === "click")).toBe(false);
+    await screen.close();
+  });
+
+  it("reports driver and local truncation separately from the displayed text", async () => {
+    const state = { ...windowState.structuredContent, truncated: false, tree_markdown: "Open" };
+    const { screen } = driver({
+      ...runningTextEdit,
+      get_window_state: () => ({ structuredContent: state }),
+    });
+    const complete = async () =>
+      (await screen.observe({ ...scope, live: true }, "TextEdit")).treeComplete;
+    expect(await complete()).toBe(true);
+    state.truncated = true;
+    expect(await complete()).toBe(false);
+    state.truncated = false;
+    state.tree_markdown = "x".repeat(HOST_SCREEN_MAX_TREE_CHARS + 1);
+    expect(await complete()).toBe(false);
     await screen.close();
   });
 

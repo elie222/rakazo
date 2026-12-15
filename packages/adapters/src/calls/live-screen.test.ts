@@ -3,7 +3,6 @@ import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
-import { boundedHostScreenTree } from "../computers/screens/host-screen.js";
 import { liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 
 const actor = {
@@ -61,6 +60,7 @@ function fixture(shareImages = false, actionError?: string, selection?: string) 
     app: "Notes",
     tree: '- [1] AXButton "Green"',
     snapshot: "private-token",
+    treeComplete: true as boolean | undefined,
     canWatch: shareImages,
     image: { data: "pixels" },
   };
@@ -300,19 +300,22 @@ it("retires a window stream before switching to the post-action view", async () 
   controller.abort();
 });
 
-it("requires approval for an exact button in a truncated view", async () => {
-  const { session, view, context, approval, requests } = fixture();
-  view.tree = boundedHostScreenTree(view.tree, true);
-  session.begin();
-  session.transcript("Click Green");
-  await context.promise;
-  const result = session.tool(click);
-  const decision = approval.mock.calls[0]?.[0];
-  expect(decision.control).toBe("Green");
-  session.decide(decision.id, false);
-  await result;
-  expect(requests).toHaveLength(1);
-});
+it.each([false, undefined])(
+  "requires approval unless the driver confirms completeness (%s)",
+  async (complete) => {
+    const { session, view, context, approval, requests } = fixture();
+    view.treeComplete = complete;
+    session.begin();
+    session.transcript("Click Green");
+    await context.promise;
+    const result = session.tool(click);
+    const decision = approval.mock.calls[0]?.[0];
+    expect(decision.control).toBe("Green");
+    session.decide(decision.id, false);
+    await result;
+    expect(requests).toHaveLength(1);
+  },
+);
 
 it("retains escaped quotes and suffixes in a control's approval", async () => {
   const { session, view, context, approval } = fixture();

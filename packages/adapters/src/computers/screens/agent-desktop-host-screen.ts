@@ -317,7 +317,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     for (const match of data?.matches ?? []) visit({ ...match, children: [] }, 0);
     return {
       snapshot,
-      tree: boundedHostScreenTree(lines.join("\n"), truncated),
+      ...boundedHostScreenTree(lines.join("\n"), truncated),
       title: data?.window?.title || found.title,
     };
   }
@@ -355,7 +355,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     query?: string,
     live = false,
   ): Promise<HostScreenObservation> {
-    const [{ tree, title, snapshot }, image] = await Promise.all([
+    const [{ tree, treeComplete, title, snapshot }, image] = await Promise.all([
       rows(found, signal, query),
       // The tree is what bots act on; a window that refuses capture still has one.
       live
@@ -370,7 +370,11 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
       ...(title ? { title } : {}),
       tree,
       ...(live
-        ? { guideWindow: found.title, snapshot: screenSnapshot(found.windowId, snapshot) }
+        ? {
+            treeComplete: treeComplete && !query,
+            guideWindow: found.title,
+            snapshot: screenSnapshot(found.windowId, snapshot),
+          }
         : {}),
       ...(image ? { image } : {}),
     };
