@@ -4,11 +4,14 @@ import {
   bodyProblems,
   fileSizeBaselinePath,
   fileSizeProblems,
+  parseChanges,
   privacyProblems,
   pullRequestProblems,
   scopeProblems,
+  sourceSizeProblems,
   titleProblems,
 } from "./pr-metadata.mjs";
+import { loadRules } from "./ratchets.mjs";
 
 const body =
   "## What\n\nDoes a thing.\n\n## Why\n\nIt was missing.\n\n## Changes\n\n- One.\n\n## Risk\n\nNone.\n\n## Tested\n\nUnit tests.\n";
@@ -115,11 +118,32 @@ test("invalid baselines cannot hide raised allowances", () => {
 });
 
 test("the file size rule and its regular baseline can move together but cannot change names", () => {
-  const rule = "100644 topic folder/max-file-lines.mjs";
-  const path = "topic folder/max-file-lines.baseline.json";
+  const rule = "100644 scripts/checks/ratchets/topic folder/max-file-lines.mjs";
+  const path = "scripts/checks/ratchets/topic folder/max-file-lines.baseline.json";
   assert.equal(fileSizeBaselinePath([rule, `100644 ${path}`]), path);
   assert.equal(fileSizeBaselinePath([rule]), undefined);
+  assert.throws(() => fileSizeBaselinePath([rule.replace("topic folder", "too/deep")]));
   assert.throws(() => fileSizeBaselinePath(["100644 other.mjs", "100644 other.baseline.json"]));
   assert.throws(() => fileSizeBaselinePath([rule, `120000 ${path}`]));
   assert.throws(() => fileSizeBaselinePath([rule, `100644 elsewhere/${path}`]));
+});
+
+test("trusted size checks measure changed blobs even when allowances are unchanged", async () => {
+  const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+  const files = parseChanges(
+    Buffer.from(
+      ":100644 100644 abc def R100\0old.ts\0new.ts\0:000000 100644 000 aaa A\0new.test.ts\0",
+    ),
+  );
+  const read = () => "line\n".repeat(1001);
+  assert.equal(sourceSizeProblems(rule, {}, files, read).length, 1);
+  assert.deepEqual(sourceSizeProblems(rule, { "new.ts": 1 }, files, read), []);
+});
+
+test("distinct invalid UTF-8 names cannot transfer a real path's allowance", () => {
+  const files = parseChanges(
+    Buffer.from(":100644 100644 abc def R100\0\xff.ts\0\xfe.ts\0", "latin1"),
+  );
+  const baseline = { "�.ts": 1 };
+  assert.deepEqual(fileSizeProblems(baseline, baseline, files), []);
 });

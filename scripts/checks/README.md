@@ -50,4 +50,4 @@ Code kept only so the previous release keeps working during a deploy carries `co
 
 ## Pull request metadata
 
-`pr-metadata.mjs` holds a pull request's title, description sections, public-text hygiene and file scope (CHANGELOG only in release PRs, translation catalogs only in translation PRs). The `PR metadata` workflow runs the trusted checker on the merge diff without checking out pull request code. Bots skip editorial checks. All pull requests must respect the file size baseline. Its pure functions are tested in `pr-metadata.test.mjs` like the other checks.
+`pr-metadata.mjs` holds a pull request's title, description sections, public-text hygiene and file scope (CHANGELOG only in release PRs, translation catalogs only in translation PRs). The `PR metadata` workflow runs the trusted checker on the merge diff without checking out pull request code. Bots skip editorial checks. The checker reads changed source blobs directly from Git and measures them with the base branch’s size rule, even when a pull request edits the rule or its exclusions. Its pure functions are tested in `pr-metadata.test.mjs` like the other checks.

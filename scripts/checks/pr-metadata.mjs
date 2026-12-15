@@ -1,7 +1,9 @@
 // Checks a pull request's title, description and file scope against the conventions in AGENTS.md.
 // Bot PRs skip editorial checks but still enforce the file size baseline.
+import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { loadRules } from "./ratchets.mjs";
 
 const REQUIRED_SECTIONS = ["What", "Why", "Changes", "Tested"];
 const TYPE_PREFIX =
@@ -71,7 +73,7 @@ export function privacyProblems(text) {
   return problems;
 }
 
-/** `files` is a list of `{ status, path }` from `git diff --name-status`, status A, M, D or R. */
+/** `files` is a list of `{ status, path }` from `git diff --raw`, status A, M, D or R. */
 export function scopeProblems(title, files) {
   const problems = [];
   if (files.some((file) => file.path === "CHANGELOG.md") && !RELEASE_TITLE.test(title)) {
@@ -137,7 +139,9 @@ export function fileSizeBaselinePath(entries) {
     return matches[0].slice(matches[0].indexOf(" ") + 1);
   };
   const rule = regularPath("max-file-lines.mjs");
-  if (!rule) throw new Error("Keep the max-file-lines.mjs rule name.");
+  if (!rule || !/^scripts\/checks\/ratchets\/(?:[^/]+\/)?max-file-lines\.mjs$/.test(rule)) {
+    throw new Error("Keep max-file-lines.mjs in ratchets or one topic folder below it.");
+  }
   const baseline = regularPath("max-file-lines.baseline.json");
   if (baseline && baseline !== rule.replace(/\.mjs$/, ".baseline.json")) {
     throw new Error("Keep the max-file-lines baseline beside the rule.");
@@ -157,33 +161,50 @@ function baselineAt(ref) {
     : {};
 }
 
-function changedFiles(base, head) {
-  const fields = execFileSync(
-    "git",
-    ["diff", "--name-status", "-z", "--find-renames", base, head],
-    {
-      encoding: "utf8",
-    },
-  ).split("\0");
+// Read the proposed blobs by object id. A non-UTF-8 path still needs a size check,
+// but cannot name a JSON allowance or transfer one from another file.
+export function parseChanges(raw) {
+  const fields = raw.toString("latin1").split("\0");
   const files = [];
   for (let i = 0; fields[i]; ) {
-    const status = fields[i++][0];
-    const path = fields[i++];
-    // Keep the old delete/add semantics for scope checks, but carry the allowance with the source.
-    if (status === "R") {
-      files.push({ status: "D", path }, { status: "A", path: fields[i++], previousPath: path });
-    } else {
-      files.push({ status, path });
-    }
+    const [, , , blob, change] = fields[i++].split(" ");
+    const status = change[0];
+    const previous = status === "R" ? Buffer.from(fields[i++], "latin1") : undefined;
+    const name = Buffer.from(fields[i++], "latin1");
+    const path = name.toString();
+    if (previous) files.push({ status: "D", path: previous.toString() });
+    files.push({
+      status: previous ? "A" : status,
+      path,
+      blob,
+      validPath: isUtf8(name),
+      previousPath: previous && isUtf8(previous) && isUtf8(name) ? previous.toString() : undefined,
+    });
   }
   return files;
+}
+
+export function sourceSizeProblems(rule, baseline, files, readBlob) {
+  const problems = [];
+  for (const { status, path, validPath, blob } of files) {
+    if (status === "D" || !rule.matches(path)) continue;
+    const allowed = validPath && Object.hasOwn(baseline, path) ? baseline[path] : 0;
+    const hits = rule.hits(readBlob(blob), path);
+    if (hits.length > allowed)
+      problems.push(`${JSON.stringify(path)}: ${hits[0].text}. Split the file.`);
+  }
+  return problems;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { PR_AUTHOR_TYPE, PR_TITLE = "", PR_BODY = "", BASE_SHA } = process.env;
   if (!BASE_SHA) throw new Error("Set BASE_SHA to the pull request's base commit.");
   const head = process.argv[2] ?? "HEAD";
-  const files = changedFiles(BASE_SHA, head);
+  const files = parseChanges(
+    execFileSync("git", ["diff", "--raw", "--no-abbrev", "-z", "--find-renames", BASE_SHA, head], {
+      maxBuffer: 1 << 26,
+    }),
+  );
   const problems =
     PR_AUTHOR_TYPE === "Bot"
       ? []
@@ -192,7 +213,19 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           body: PR_BODY,
           files,
         });
-  problems.push(...fileSizeProblems(baselineAt(BASE_SHA), baselineAt(head), files));
+  const after = baselineAt(head);
+  const allowances = fileSizeProblems(baselineAt(BASE_SHA), after, files);
+  problems.push(...allowances);
+  if (!allowances.length) {
+    // The workflow checks out only the trusted base. Never import rule code from the PR.
+    const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+    if (!rule) throw new Error("Missing trusted max-file-lines rule.");
+    problems.push(
+      ...sourceSizeProblems(rule, after, files, (blob) =>
+        execFileSync("git", ["cat-file", "blob", blob], { encoding: "utf8", maxBuffer: 1 << 27 }),
+      ),
+    );
+  }
   for (const problem of problems) console.error(`::error::${problem}`);
   process.exitCode = problems.length > 0 ? 1 : 0;
 }
