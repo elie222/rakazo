@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { mcpEndpointRequiresOAuthClient, mcpServerAccountInput } from "@rakazo/core";
+import { canReuseMcpOAuthClient, mcpServerAccountInput } from "@rakazo/core";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text } from "react-native";
@@ -90,7 +90,7 @@ export function McpServerAccountScreen({ id }: { id: string }) {
           onChangeText={(name) => edit({ name })}
         />
       </SettingsGroup>
-      {server?.oauthClientId && mcpEndpointRequiresOAuthClient(server.endpoint) && !advanced ? (
+      {server && canReuseMcpOAuthClient(server, server.endpoint) && !advanced ? (
         <SettingsGroup>
           <SettingsRow title={t`Advanced`} chevron="down" onPress={() => setAdvanced(true)} />
         </SettingsGroup>

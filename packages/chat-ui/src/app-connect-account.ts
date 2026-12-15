@@ -54,12 +54,19 @@ export function useAppConnectAccount(
   }, [fresh, created, missingAccount, oauthSetupServer, boundId]);
   const accountId = missingAccount ? undefined : boundId;
   const family =
-    block.accountParentId && !boundId && appCard
+    block.accountParentId && !boundId && appCard && read?.isSuccess
       ? (read?.data?.filter(
           (row) => row.id === block.accountParentId || row.accountOfId === block.accountParentId,
         ) ?? [])
       : [];
   const connected = family.filter((row) => row.enabled && row.oauthStatus === "connected");
+  const needsParent = Boolean(block.accountParentId && !boundId && !read?.isSuccess);
+  const retryParent =
+    needsParent && read && !read.isFetching
+      ? () => {
+          void read.refetch({ cancelRefetch: false });
+        }
+      : undefined;
   const existing = connected.find((row) => row.id === block.accountParentId);
   const adding = !accountId && (accountName !== null || !!existing);
   const canEdit = Boolean(
@@ -96,14 +103,18 @@ export function useAppConnectAccount(
     accountName,
     setAccountName,
     accountId,
-    loadingParent: Boolean(block.accountParentId && !boundId && !read?.data && read?.isFetching),
+    loadingParent: needsParent && !retryParent,
+    retryParent,
     existing,
     connected,
     accountTitle: savedAccount?.name ?? created?.name,
     adding,
     canEdit,
     showAccountActions: Boolean(
-      appCard && !oauthSetupServer && ((block.accountParentId && !accountId) || canEdit),
+      appCard &&
+        !needsParent &&
+        !oauthSetupServer &&
+        ((block.accountParentId && !accountId) || canEdit),
     ),
     missingName:
       (!!block.accountParentId && missingAccount && !adding) ||

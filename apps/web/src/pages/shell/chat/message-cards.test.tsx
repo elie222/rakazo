@@ -444,16 +444,18 @@ it("adds a separate account directly when the original is signed in", async () =
   document.body.append(host);
   const root = createRoot(host);
   calls.mcpConnect.mockClear();
-  calls.mcpList.mockResolvedValueOnce([
-    { id: "original", name: "Personal", enabled: true, oauthStatus: "connected" },
-    {
-      id: "second",
-      accountOfId: "original",
-      name: "Gmail (Work)",
-      enabled: true,
-      oauthStatus: "connected",
-    },
-  ]);
+  calls.mcpList
+    .mockRejectedValueOnce(Object.assign(new Error("Access denied"), { status: 403 }))
+    .mockResolvedValueOnce([
+      { id: "original", name: "Personal", enabled: true, oauthStatus: "connected" },
+      {
+        id: "second",
+        accountOfId: "original",
+        name: "Gmail (Work)",
+        enabled: true,
+        oauthStatus: "connected",
+      },
+    ]);
   try {
     await act(async () =>
       root.render(
@@ -476,6 +478,9 @@ it("adds a separate account directly when the original is signed in", async () =
         </QueryClientProvider>,
       ),
     );
+    await vi.waitFor(() => expect(host.textContent).toContain("Retry loading accounts"));
+    await act(async () => host.querySelector("button")?.click());
+    expect(calls.mcpConnect).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(host.textContent).toContain("Gmail (Work)"));
     expect(host.textContent).toContain("Personal");
     expect(host.textContent).toContain("Use existing");

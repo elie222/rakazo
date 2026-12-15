@@ -199,6 +199,7 @@ export function AppConnectCard({
     setAccountName,
     accountId,
     loadingParent,
+    retryParent,
     existing,
     connected,
     accountTitle,
@@ -361,7 +362,11 @@ export function AppConnectCard({
         </span>
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : needsForm || oauthSetupServer || existing ? null : canAuthorize ? (
+        ) : needsForm || oauthSetupServer || existing ? null : canAuthorize && retryParent ? (
+          <Button onClick={retryParent}>
+            <Trans>Retry loading accounts</Trans>
+          </Button>
+        ) : canAuthorize ? (
           <Button disabled={busy || loadingParent || missingName} onClick={() => void authorize()}>
             {busy
               ? t`Waiting…`

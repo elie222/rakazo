@@ -19,6 +19,7 @@ import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
   appendEventInTransaction,
+  assertNameFreeWhereAvailable,
   assertThreadVisible,
   assertToolAllowed,
   changeMessageBlocks,
@@ -27,6 +28,7 @@ import {
   lockOwner,
   lockSpacePolicy,
   mcpServerToolKeys,
+  NameTakenError,
   personalOrOrganizationItemIn,
   runAsSystem,
   runAsSystemInTransaction,
@@ -254,14 +256,29 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               );
             let label = input.name;
             if (label === null) {
-              const siblings = await tx.mcpServer.findMany({
-                where: { userId: actor.userId, accountOfId: current.id },
+              const visible = await tx.mcpServer.findMany({
+                where: personalOrOrganizationItemIn(actor),
                 select: { slug: true },
               });
-              const taken = new Set(siblings.map((row) => row.slug));
-              let number = 2;
-              while (taken.has(accountSlug(current.slug, String(number)))) number++;
-              label = String(number);
+              const taken = new Set(visible.map((row) => row.slug));
+              for (let number = 2; ; number++) {
+                const slug = accountSlug(current.slug, String(number));
+                if (taken.has(slug)) continue;
+                // A server in another Space can also overlap this account's availability.
+                try {
+                  await assertNameFreeWhereAvailable(
+                    tx,
+                    "mcpServer",
+                    actor,
+                    slug,
+                    spaceAvailability(current),
+                  );
+                  label = String(number);
+                  break;
+                } catch (error) {
+                  if (!(error instanceof NameTakenError)) throw error;
+                }
+              }
             }
             const row = await insertMcpServer(tx, actor, accountConfig(current, label), stored, {
               // The account is where its parent is and keeps the parent's bots and tool limits.

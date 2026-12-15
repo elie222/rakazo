@@ -270,13 +270,20 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         new McpOAuthClientRequiredError(1, "https://accounts.google.com"),
       );
       await rpc.mcp.servers.addAccount({ id: parent.id, name: "2" });
+      await rpc.mcp.servers.create({
+        slug: "inbox-3",
+        name: "Unrelated",
+        transport: "streamable_http",
+        endpoint: "https://other.example.test/mcp",
+        headers: {},
+      });
       const { server: replacement, setupRequired } = await servers.connect({
         ...request,
         account: { id: parent.id, addName: null },
       });
       expect(setupRequired).toBe(true);
       expect(replacement.oauthAuthorizationServer).toBe("https://accounts.google.com");
-      expect(replacement.name).toBe(`${parent.name} (3)`);
+      expect(replacement.name).toBe(`${parent.name} (4)`);
       expect(replacement.accountOfId).toBe(parent.id);
       await expect(
         servers.connect({ ...request, account: { id: parent.id, editClient: true } }),

@@ -110,6 +110,7 @@ export function AppConnectCard({
     setAccountName,
     accountId,
     loadingParent,
+    retryParent,
     existing,
     connected,
     accountTitle,
@@ -315,31 +316,39 @@ export function AppConnectCard({
         !readOnly &&
         threadId &&
         canAuthorize ? (
-          <NativeActionButton
-            label={
-              adding && !busy
-                ? t`Add account`
-                : block.organizationConnectionId && !busy
-                  ? t`Reconnect`
-                  : block.accountParentId && !busy
-                    ? t`Sign in`
-                    : view.actionLabel
-            }
-            accessibilityLabel={
-              adding
-                ? t`Add account`
-                : block.organizationConnectionId
-                  ? t`Reconnect`
-                  : block.accountParentId
-                    ? t`Sign in`
-                    : t`Connect ${ph({ name: block.name })}`
-            }
-            fill={false}
-            busy={busy}
-            disabled={busy || loadingParent || missingName}
-            style={{ alignSelf: "center" }}
-            onPress={authorize}
-          />
+          retryParent ? (
+            <NativeActionButton
+              fill={false}
+              label={t`Retry loading accounts`}
+              onPress={retryParent}
+            />
+          ) : (
+            <NativeActionButton
+              label={
+                adding && !busy
+                  ? t`Add account`
+                  : block.organizationConnectionId && !busy
+                    ? t`Reconnect`
+                    : block.accountParentId && !busy
+                      ? t`Sign in`
+                      : view.actionLabel
+              }
+              accessibilityLabel={
+                adding
+                  ? t`Add account`
+                  : block.organizationConnectionId
+                    ? t`Reconnect`
+                    : block.accountParentId
+                      ? t`Sign in`
+                      : t`Connect ${ph({ name: block.name })}`
+              }
+              fill={false}
+              busy={busy}
+              disabled={busy || loadingParent || missingName}
+              style={{ alignSelf: "center" }}
+              onPress={authorize}
+            />
+          )
         ) : !view.showAuthorize ? (
           <Text
             style={{ color: tokens.success, ...typeScale.secondary, fontWeight: fontWeight.medium }}

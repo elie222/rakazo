@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
-import { mcpEndpointRequiresOAuthClient } from "@rakazo/core";
+import { canReuseMcpOAuthClient } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -85,7 +85,7 @@ export function McpServerAccountForm({
             placeholder={t`e.g. Work`}
           />
         </Field>
-        {server.oauthClientId && mcpEndpointRequiresOAuthClient(server.endpoint) ? (
+        {canReuseMcpOAuthClient(server, server.endpoint) ? (
           <Disclosure
             summary={<Trans>Advanced</Trans>}
             summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
