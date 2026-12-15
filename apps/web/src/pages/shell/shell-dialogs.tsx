@@ -168,7 +168,7 @@ export function ShellDialogs({
     placeholderData: keepPreviousData,
   });
   return (
-    <Suspense fallback={null}>
+    <>
       {deleteTarget ? (
         <DeleteBotDialog
           bot={deleteTarget}
@@ -351,6 +351,6 @@ export function ShellDialogs({
       ) : null}
 
       {deleteRoutineDialogProps ? <DeleteItemDialog {...deleteRoutineDialogProps} /> : null}
-    </Suspense>
+    </>
   );
 }

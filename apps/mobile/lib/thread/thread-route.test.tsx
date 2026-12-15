@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
   selectSpace: vi.fn(),
   signIn: vi.fn(),
   signedIn: true,
+  saved: true,
+  verify: vi.fn(),
+  alert: vi.fn(),
   replace: vi.fn(),
   params: {} as { spaceId?: string },
 }));
@@ -29,7 +32,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("progress"),
-  Alert: { alert: vi.fn() },
+  Alert: { alert: state.alert },
   Pressable: element("button"),
   Text: element("span"),
   View: element("div"),
@@ -42,7 +45,7 @@ vi.mock("../api/api", () => ({
   selectedSpaceId: () => state.selected,
 }));
 vi.mock("../spaces/organizations", () => ({ selectSpaceAcrossOrganizations: state.selectSpace }));
-vi.mock("../api/verified-scope", () => ({ verifiedScope: () => null }));
+vi.mock("../api/verified-scope", () => ({ verifiedScope: state.verify }));
 vi.mock("../native/native", () => ({ useMobileTokens: () => ({}) }));
 vi.mock("../auth/auth-routing", () => ({ replaceWithSignIn: state.signIn }));
 vi.mock("../api/session", () => ({
@@ -51,7 +54,8 @@ vi.mock("../api/session", () => ({
   subscribeSessionGeneration: () => () => undefined,
   settledSessionSnapshot: async () => ({ ok: true, value: state.signedIn ? "token" : "" }),
   loadVerifiedScope: async () =>
-    state.signedIn && {
+    state.signedIn &&
+    state.saved && {
       apiBase: "https://app.example.test",
       userId: "user-1",
     },
@@ -68,6 +72,9 @@ beforeEach(() => {
   state.selected = "space-1";
   state.params = {};
   state.signedIn = true;
+  state.saved = true;
+  state.alert.mockReset();
+  state.verify.mockReset();
   state.selectSpace.mockReset();
   state.replace.mockReset();
   container = document.createElement("div");
@@ -87,6 +94,25 @@ it("sends a signed-out widget tap to sign-in before switching spaces", async () 
   await render();
   expect(state.signIn).toHaveBeenCalledOnce();
   expect(state.selectSpace).not.toHaveBeenCalled();
+});
+
+it("opens a widget target immediately when verification clears an inaccessible space", async () => {
+  state.saved = false;
+  state.params = { spaceId: "space-2" };
+  state.verify
+    .mockImplementationOnce(async () => {
+      state.selected = null;
+      throw new Error("Selection changed");
+    })
+    .mockResolvedValueOnce({ userId: "user-1" });
+  state.selectSpace.mockImplementation(async (id: string) => {
+    state.selected = id;
+    return true;
+  });
+  await render();
+  expect(state.alert).not.toHaveBeenCalled();
+  expect(state.selected).toBe("space-2");
+  expect(container.textContent).toBe("thread:user-1");
 });
 
 it("switches to the requested space before showing the thread", async () => {

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import { deferred } from "@rakazo/core/test-async";
 import type { ComponentProps, ReactNode } from "react";
-import { act, createContext, Suspense, useContext } from "react";
+import { act, createContext, Suspense, useContext, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -128,4 +129,21 @@ it("contains a render error thrown by a loaded overlay", async () => {
 
   expect(container.textContent).toContain("Composer draft");
   expect(container.textContent).toContain("Could not load");
+});
+
+it("cancels a pending management dialog before its import resolves", async () => {
+  const gate = deferred();
+  const Dialog = lazyOverlay(async () => {
+    await gate.promise;
+    return (_props: { onCancel: () => void }) => <h2>Confirmation</h2>;
+  });
+  function Shell() {
+    const [open, setOpen] = useState(true);
+    return open ? <Dialog onCancel={() => setOpen(false)} /> : null;
+  }
+  await renderInShell(<Shell />);
+  expect(container.textContent).toContain("Loading…");
+  await act(async () => button("Cancel").click());
+  await act(async () => gate.resolve());
+  expect(container.textContent).toBe("Composer draft");
 });

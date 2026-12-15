@@ -46,30 +46,29 @@ export default function ThreadRoute() {
     let cancelled = false;
     let notified = false;
     let timer: ReturnType<typeof setTimeout>;
+    const isCurrent = () =>
+      !cancelled && generation === currentSessionGeneration() && apiBase === currentApiBase();
     const verify = () =>
       void loadVerifiedScope()
         .then(async (saved) => {
           if (saved?.apiBase === apiBase) return saved;
           const session = await settledSessionSnapshot();
-          if (
-            cancelled ||
-            generation !== currentSessionGeneration() ||
-            apiBase !== currentApiBase()
-          )
-            return null;
+          if (!isCurrent()) return null;
           if (session.ok && !session.value) {
             replaceWithSignIn();
             return null;
           }
-          return verifiedScope();
+          const selection = selectedSpaceId();
+          try {
+            return await verifiedScope();
+          } catch (error) {
+            // A successful me retry can clear an inaccessible space, invalidating the original scope.
+            if (isCurrent() && selection && !selectedSpaceId()) return verifiedScope();
+            throw error;
+          }
         })
         .then((scope) => {
-          if (
-            !cancelled &&
-            scope &&
-            generation === currentSessionGeneration() &&
-            apiBase === currentApiBase()
-          )
+          if (scope && isCurrent())
             setOwner((current) => {
               const next = {
                 key: JSON.stringify([apiBase, scope.userId]),
@@ -84,9 +83,10 @@ export default function ThreadRoute() {
             });
         })
         .catch((error) => {
-          if (!cancelled && !notified) Alert.alert(t`Could not continue`, errorText(error));
+          if (!isCurrent()) return;
+          if (!notified) Alert.alert(t`Could not continue`, errorText(error));
           notified = true;
-          if (!cancelled && isRetryableError(error)) timer = setTimeout(verify, 5_000);
+          if (isRetryableError(error)) timer = setTimeout(verify, 5_000);
         });
     verify();
     return () => {

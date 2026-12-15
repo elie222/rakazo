@@ -9,7 +9,7 @@ import {
   Button,
 } from "@rakazo/ui-web";
 import type { ComponentType, ReactNode } from "react";
-import { Component } from "react";
+import { Component, Suspense } from "react";
 import { lazyComponent, recoverFailedView } from "../lib/platform/preload-recovery";
 
 type ErrorBoundaryProps = {
@@ -55,35 +55,45 @@ export function lazyOverlay<Props extends { onClose: () => void } | { onCancel: 
   const Overlay = lazyComponent(load);
   // biome-ignore lint/correctness/noComponentHookFactories: called once per overlay at module scope, like lazy().
   return function LazyOverlay(props: Props) {
+    const close = "onClose" in props ? props.onClose : props.onCancel;
+    const overlay = <Overlay {...props} />;
     return (
-      <ErrorBoundary
-        fallback={
-          <AlertDialog
-            open
-            onOpenChange={(open) => {
-              if (!open) ("onClose" in props ? props.onClose : props.onCancel)();
-            }}
-          >
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  <Trans>Could not load</Trans>
-                </AlertDialogTitle>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>
-                  <Trans>Close</Trans>
-                </AlertDialogCancel>
-                <Button onClick={() => window.location.reload()}>
-                  <Trans>Refresh</Trans>
-                </Button>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        }
-      >
-        <Overlay {...props} />
+      <ErrorBoundary fallback={<OverlayNotice onClose={close} />}>
+        {"onCancel" in props ? (
+          <Suspense fallback={<OverlayNotice loading onClose={close} />}>{overlay}</Suspense>
+        ) : (
+          overlay
+        )}
       </ErrorBoundary>
     );
   };
+}
+
+function OverlayNotice({ loading, onClose }: { loading?: boolean; onClose: () => void }) {
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {loading ? <Trans>Loading…</Trans> : <Trans>Could not load</Trans>}
+          </AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>
+            {loading ? <Trans>Cancel</Trans> : <Trans>Close</Trans>}
+          </AlertDialogCancel>
+          {!loading && (
+            <Button onClick={() => window.location.reload()}>
+              <Trans>Refresh</Trans>
+            </Button>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }
