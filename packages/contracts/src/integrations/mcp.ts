@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { SpaceAvailabilitySchema } from "../account/space-availability.js";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "./connector-errors.js";
 
 export const McpTransportSchema = z.enum(["streamable_http", "sse", "stdio"]);
@@ -344,6 +344,10 @@ export const McpServerHealthSchema = z.object({
 });
 export type McpServerHealth = z.infer<typeof McpServerHealthSchema>;
 
+export const McpToolNamesSchema = z.array(
+  z.string().min(1).max(200).refine(hasNoNulByte, NO_NUL_MESSAGE),
+);
+
 export const McpServerSchema = z.object({
   id: Id,
   spaceId: Id,
@@ -381,6 +385,7 @@ export const McpServerSchema = z.object({
   allBots: z.boolean().optional(),
   /** The organization owns it, so every member's agents in each of its Spaces can use it. */
   organization: z.boolean().optional(),
+  organizationTools: McpToolNamesSchema.nullable().optional(),
   /** The member can change or remove it: their own, or the organization's for its admins. */
   manageable: z.boolean().optional(),
   createdAt: z.string(),
@@ -420,7 +425,7 @@ export const BotMcpServerSchema = z.object({
   botId: Id,
   serverId: Id,
   allowAllTools: z.boolean(),
-  allowedTools: z.array(z.string().min(1).max(200)),
+  allowedTools: McpToolNamesSchema,
   createdAt: z.string(),
   updatedAt: z.string(),
 });
