@@ -220,7 +220,8 @@ export const integrationsRpc = {
             account: z
               .object({
                 id: Id,
-                addName: McpServerAccountInput.shape.name.optional(),
+                /** Omitted selects this account. Null adds one with a server-assigned name. */
+                addName: McpServerAccountInput.shape.name.nullish(),
                 editClient: z.boolean().optional(),
               })
               .optional(),

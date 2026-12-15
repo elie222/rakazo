@@ -31,6 +31,7 @@ export type ChatTitle = {
 
 /** The route params a chat screen opens with. */
 export type ChatTitleParams = {
+  threadId?: string;
   botId?: string;
   groupId?: string;
   name?: string;

@@ -19,10 +19,12 @@ export async function withPiTelemetry<T>(
   exporter ??= import("./pi-telemetry-otel.js").then(({ createPiTelemetryExporter }) =>
     createPiTelemetryExporter(),
   );
+  const pending = exporter;
   let telemetry: TelemetryContext;
   try {
-    telemetry = (await exporter).context;
+    telemetry = (await pending).context;
   } catch {
+    if (exporter === pending) exporter = undefined;
     // Invalid optional observability configuration must not fail a run or log headers.
     return work();
   }

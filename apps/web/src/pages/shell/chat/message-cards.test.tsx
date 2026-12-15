@@ -85,6 +85,7 @@ function popupFlow({ focused }: { focused: boolean }) {
 }
 
 afterEach(() => {
+  queryClient.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -438,6 +439,67 @@ it.each([true, false])(
   },
 );
 
+it("adds a separate account directly when the original is signed in", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  calls.mcpConnect.mockClear();
+  calls.mcpList
+    .mockRejectedValueOnce(Object.assign(new Error("Access denied"), { status: 403 }))
+    .mockResolvedValueOnce([
+      { id: "original", name: "Personal", enabled: true, oauthStatus: "connected" },
+      {
+        id: "second",
+        accountOfId: "original",
+        name: "Gmail (Work)",
+        enabled: true,
+        oauthStatus: "connected",
+      },
+    ]);
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <AppConnectCard
+            botId="bot"
+            threadId="chat"
+            messageId="card"
+            block={{
+              kind: "app_connect",
+              connectorId: "mcp_preset",
+              provider: "gmail",
+              name: "Gmail",
+              description: "",
+              logo: null,
+              status: "pending",
+              accountParentId: "original",
+            }}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(host.textContent).toContain("Retry loading accounts"));
+    await act(async () => host.querySelector("button")?.click());
+    expect(calls.mcpConnect).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(host.textContent).toContain("Gmail (Work)"));
+    expect(host.textContent).toContain("Personal");
+    expect(host.textContent).toContain("Use existing");
+    await act(async () =>
+      Array.from(host.querySelectorAll("button"))
+        .find((el) => el.textContent === "Add another account")!
+        .click(),
+    );
+    expect(calls.mcpConnect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        account: expect.objectContaining({ id: "original", addName: null }),
+      }),
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("retries sign-in on the new inbox without creating another or authorizing the original", async () => {
   const host = document.createElement("div");
   document.body.append(host);
@@ -477,6 +539,7 @@ it("retries sign-in on the new inbox without creating another or authorizing the
     );
     const button = (label: string) =>
       Array.from(host.querySelectorAll("button")).find((el) => el.textContent === label)!;
+    await vi.waitFor(() => expect(button("Add another")).toBeDefined());
     await act(async () => button("Add another").click());
     expect(button("Add account").disabled).toBe(true);
     const input = host.querySelector("input")!;
@@ -490,7 +553,7 @@ it("retries sign-in on the new inbox without creating another or authorizing the
     await act(async () => button("Add account").click());
     await vi.waitFor(() => expect(button("Close")).toBeDefined());
     await act(async () => button("Close").click());
-    await act(async () => button("Connect").click());
+    await act(async () => button("Sign in").click());
     expect(calls.mcpConnect.mock.calls).toEqual([
       [
         expect.objectContaining({
@@ -577,9 +640,13 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
       ),
     );
 
-    const connectBtn = Array.from(host.querySelectorAll("button")).find(
-      (el) => el.textContent === action,
-    );
+    const connectBtn = await vi.waitFor(() => {
+      const button = Array.from(host.querySelectorAll("button")).find(
+        (el) => el.textContent === action,
+      );
+      expect(button).toBeDefined();
+      return button;
+    });
     await act(async () => connectBtn?.click());
     if (action === "Edit OAuth client")
       expect(calls.mcpConnect).toHaveBeenCalledWith(

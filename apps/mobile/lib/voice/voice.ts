@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { SettingsScope } from "@rakazo/contracts";
 import type { SpeechFeed } from "@rakazo/core";
 import {
+  bytesToBase64,
   createSpeechFeed,
   ensureAiDataConsent,
   readVoiceAudio,
@@ -655,23 +656,41 @@ export async function speakUtterance(
   return renderUtterance(text, opts, requestContext);
 }
 
+let consentRequest = 0;
+
 /** Asks before audio or text reaches a voice recipient the user has not allowed yet; throws AiConsentBlocked on a refusal. */
 export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
   scope?: SettingsScope,
+  signal?: AbortSignal,
+  prompt = true,
 ): Promise<void> {
+  signal?.throwIfAborted();
   await ensureAiDataConsent({
     uses: ["voice"],
     status: () =>
       rpc(
         "aiConsent/status",
         { uses: ["voice"], ...(scope ? { settingsScope: scope } : {}) },
-        { requestContext },
+        { requestContext, signal },
       ),
-    prompt: promptAiConsent,
-    allow: (input) =>
-      allowPromptedAiConsent(scope ? { ...input, settingsScope: scope } : input, requestContext),
-    coalesceKey: aiConsentCoalesceKey(requestContext),
+    prompt: (recipient) => {
+      signal?.throwIfAborted();
+      // Automatic meeting batches can expire in the background. Native alerts cannot be withdrawn.
+      if (!prompt) return Promise.resolve(false);
+      return withAbort(promptAiConsent(recipient), signal);
+    },
+    allow: (input) => {
+      signal?.throwIfAborted();
+      return allowPromptedAiConsent(
+        scope ? { ...input, settingsScope: scope } : input,
+        requestContext,
+        signal,
+      );
+    },
+    coalesceKey: signal
+      ? JSON.stringify([aiConsentCoalesceKey(requestContext), ++consentRequest])
+      : aiConsentCoalesceKey(requestContext),
   });
 }
 
@@ -967,14 +986,4 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       // already gone
     }
   }
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  if (typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
 }
