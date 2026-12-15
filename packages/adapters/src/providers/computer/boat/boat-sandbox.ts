@@ -107,6 +107,11 @@ const BOAT_BROWSER_PROFILES = `${BOAT_WORKSPACE}/.browser-profiles`;
 const BOAT_COMMAND_ENV = "/home/user/.rakazo-command-env";
 /** Boat archives an abandoned build sandbox soon after a crashed build. */
 const BOAT_SNAPSHOT_BUILD_TTL_SECONDS = 30 * 60;
+/**
+ * How long Boat may stay in `archiving` during a `discardUnsaved` stop before we force-stop it.
+ * Well under the 5-minute suspension claim window so a forced stop never outlives its lease.
+ */
+const STALLED_ARCHIVE_FORCE_MS = 90_000;
 
 export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxProvider {
   billsWhileRunning(): boolean {
@@ -675,34 +680,31 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal: context.signal });
       // A cancelled sandbox never got a machine, so there is nothing to stop.
       if (sandbox.state === "cancelled") return;
+      if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
+        await this.client.stop({ sandboxId: id }, { signal: context.signal });
+      }
       let forced = false;
-      const forceStop = async (reason: string) => {
+      let archivingSince: number | undefined;
+      await this.lifecycle.waitForState(id, new Set(["archived"]), context, async (current) => {
+        if (forced || !options?.discardUnsaved) return;
+        let reason: string | undefined;
+        if (current.stop?.status === "failing") {
+          reason = "stop_refused";
+        } else if (current.state === "archiving") {
+          archivingSince ??= Date.now();
+          if (Date.now() - archivingSince >= STALLED_ARCHIVE_FORCE_MS) reason = "stop_stalled";
+        } else {
+          archivingSince = undefined;
+        }
+        if (!reason) return;
+        // Mark before sending so a lost response cannot trigger a second force request.
+        forced = true;
         logRecovery("force_stop", reason);
         await this.client.stop(
           { sandboxId: id, stopRequest: { force: true } },
           { signal: context.signal },
         );
-        forced = true;
-      };
-      if (sandbox.state === "archiving" && options?.discardUnsaved) {
-        // A prior stop left Boat stuck in archiving; force immediately instead of waiting out
-        // another full poll window on the same wedged stop.
-        await forceStop("stop_stalled");
-      } else if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
-        await this.client.stop({ sandboxId: id }, { signal: context.signal });
-      }
-      try {
-        await this.lifecycle.waitForState(id, new Set(["archived"]), context, async (current) => {
-          if (forced || !options?.discardUnsaved || current.stop?.status !== "failing") return;
-          await forceStop("stop_refused");
-        });
-      } catch (error) {
-        if (forced || !options?.discardUnsaved || !(error instanceof SandboxUnresponsiveError)) {
-          throw error;
-        }
-        await forceStop("stop_timed_out");
-        await this.lifecycle.waitForState(id, new Set(["archived"]), context);
-      }
+      });
     } catch (error) {
       if (!isSandboxGoneError(error)) throw error;
     } finally {
