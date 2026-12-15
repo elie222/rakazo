@@ -149,6 +149,7 @@ export default function VoiceSettings() {
   const loadRevision = useRef(0);
   const speechModelSave = useRef<string | null>(null);
   const [deviceVoice, setDeviceVoice] = useState(false);
+  const [phoneSaveFailed, setPhoneSaveFailed] = useState(false);
   const [setupProvider, setSetupProvider] = useState<string | null>(null);
   const showingDevice = deviceVoice && setupProvider !== provider;
   const [deviceVoiceReady, setDeviceVoiceReady] = useState(!deviceSettings);
@@ -237,6 +238,7 @@ export default function VoiceSettings() {
   useFocusEffect(
     useCallback(() => {
       open();
+      setPhoneSaveFailed(false);
       setSetupProvider(null);
       if (!deviceSettings) return;
       const revision = ++deviceVoiceRevision.current;
@@ -316,6 +318,7 @@ export default function VoiceSettings() {
   }
 
   async function saveDeviceVoice(next: boolean, intent?: "restore"): Promise<boolean> {
+    setPhoneSaveFailed(false);
     deviceVoiceSaveInFlight.current = true;
     deviceVoiceRevision.current++;
     try {
@@ -333,20 +336,30 @@ export default function VoiceSettings() {
     }
   }
 
-  async function chooseDeviceVoice() {
+  async function applyAccountVoice() {
+    const saved = await saveDeviceVoice(false);
+    setPhoneSaveFailed(!saved);
+  }
+
+  async function chooseDeviceVoice(on: boolean) {
     if (pending !== null || !deviceVoiceReady) return;
     setPending("device-voice");
     setError(null);
     if (status) setLoadError(null);
     try {
-      if (await saveDeviceVoice(true)) setSetupProvider(null);
+      if (!on) await applyAccountVoice();
+      else if (await saveDeviceVoice(true)) setSetupProvider(null);
     } finally {
       setPending(null);
     }
   }
 
+  const transcriptionOnly = status?.included === "active" && !status.ready;
+
   async function chooseProvider(nextProvider: string) {
+    if (nextProvider === INCLUDED_VOICE && transcriptionOnly) return;
     if (pending !== null || !deviceVoiceReady) return;
+    setPhoneSaveFailed(false);
     const wasDeviceVoice = deviceVoice;
     loadRevision.current++;
     setPending("voice");
@@ -460,7 +473,6 @@ export default function VoiceSettings() {
         voiceId: connected.voiceId ?? "",
       };
       setStatus(savedStatus);
-      if (deviceSettings && connected.voiceId) await saveDeviceVoice(false);
       // A replacement server or model can have a different set of voices.
       setVoices([]);
       setCredentials(merge);
@@ -471,6 +483,7 @@ export default function VoiceSettings() {
         writeSaved(queryClient, voiceReads(target).status.queryKey, () => savedStatus),
         writeSaved(queryClient, voicesRead(target, connected.provider).queryKey, () => []),
       ]);
+      if (deviceSettings && connected.voiceId) await applyAccountVoice();
       // A key typed while the connect ran was not saved; keep it for the next try.
       setApiKey((current) => (current === sentApiKey ? "" : current));
       setSttApiKey((current) => (current === sentSttApiKey ? "" : current));
@@ -568,7 +581,6 @@ export default function VoiceSettings() {
         scope,
       });
       setStatus(saved);
-      if (deviceSettings) await saveDeviceVoice(false);
       edited.current.delete("voiceId");
       // A cached revisit initializes the picker from credentials, not status.
       const merge = (current: VoiceCredential[] = []) =>
@@ -580,6 +592,7 @@ export default function VoiceSettings() {
         writeSaved(queryClient, voiceReads(target).status.queryKey, () => saved),
         writeSaved(queryClient, voiceReads(target).credentials.queryKey, merge),
       ]);
+      if (deviceSettings) await applyAccountVoice();
       await load(selected?.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
@@ -609,7 +622,9 @@ export default function VoiceSettings() {
   }
 
   const providerChoices = [
-    ...(status?.included ? [{ key: INCLUDED_VOICE, label: t`Cloud default` }] : []),
+    ...(status?.included
+      ? [{ key: INCLUDED_VOICE, label: t`Cloud default`, disabled: transcriptionOnly }]
+      : []),
     ...catalog.map((entry) => ({ key: entry.id, label: entry.name })),
     ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
   ];
@@ -619,7 +634,16 @@ export default function VoiceSettings() {
   return (
     <SettingsScreen contentContainerStyle={styles.content}>
       {loading || !deviceVoiceReady ? <LoadingIndicator /> : null}
-      {failure && !status ? (
+      {phoneSaveFailed ? (
+        <LoadFailure
+          message={
+            deviceVoice
+              ? t`Your account voice was saved. This phone still uses its own voice.`
+              : t`Your account voice was saved, but this phone couldn’t save the change.`
+          }
+          onRetry={() => void chooseDeviceVoice(false)}
+        />
+      ) : failure && !status ? (
         <LoadFailure
           message={failure}
           onRetry={() => {
@@ -640,7 +664,7 @@ export default function VoiceSettings() {
             value={showingDevice ? DEVICE_CHOICE : provider}
             onChange={(key) => {
               if (key === (showingDevice ? DEVICE_CHOICE : provider)) return;
-              void (key === DEVICE_CHOICE ? chooseDeviceVoice() : chooseProvider(key));
+              void (key === DEVICE_CHOICE ? chooseDeviceVoice(true) : chooseProvider(key));
             }}
           />
         </View>

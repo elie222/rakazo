@@ -65,7 +65,7 @@ vi.mock("../../components/ui/menu-picker", () => ({
     disabled,
   }: {
     disabled?: boolean;
-    choices: { key: string; label: string }[];
+    choices: { key: string; label: string; disabled?: boolean }[];
     value: string;
     onChange: (key: string) => void;
   }) => (
@@ -74,7 +74,7 @@ vi.mock("../../components/ui/menu-picker", () => ({
         <button
           key={choice.key}
           type="button"
-          disabled={disabled}
+          disabled={disabled || choice.disabled}
           aria-pressed={choice.key === value}
           onClick={() => onChange(choice.key)}
         >
@@ -356,6 +356,23 @@ it.each([true, false])(
   },
 );
 
+it("keeps device speech when included voice only transcribes", async () => {
+  const original = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((proc: string, args?: { provider: string }) =>
+    proc === "voice/status"
+      ? { ready: false, transcribe: true, provider: "fish-audio", included: "active" }
+      : original(proc, args),
+  );
+  await render();
+  selected("This device");
+  expect(button("Cloud default").disabled).toBe(true);
+  await click("Cloud default");
+  selected("This device");
+  expect(state.save).not.toHaveBeenCalled();
+  await click("Fish Audio");
+  selected("Fish Audio");
+});
+
 it("disables provider rows until the saved device preference has loaded", async () => {
   const finish = deferred<boolean>();
   state.load.mockReturnValue(finish.promise);
@@ -465,6 +482,36 @@ it("keeps an unconfirmed device preference until provider setup succeeds", async
   await click("Connect");
   expect(state.save).toHaveBeenCalledExactlyOnceWith(false);
 });
+
+it.each(["voice/connect", "voice/setVoice"])(
+  "retries only the phone preference after %s succeeds",
+  async (mutation) => {
+    const original = state.rpc.getMockImplementation()!;
+    const connection = { provider: "new", voiceId: "" };
+    state.rpc.mockImplementation((proc: string, args?: { provider: string }) => {
+      if (proc === "voice/credentials") return [...credentials, connection];
+      if (proc === mutation) {
+        connection.voiceId = "new-voice";
+        activeProvider = "new";
+        return { ...connection, ready: true };
+      }
+      return original(proc, args);
+    });
+    await render();
+    await click("New provider");
+    state.save.mockRejectedValueOnce(new Error("locked"));
+    if (mutation === "voice/connect") {
+      await typeInto("API key", "example-test-key");
+      await click("Replace key");
+    } else await click("new voice");
+    selected("This device");
+    expect(container.textContent).toContain("This phone still uses its own voice");
+    await click("Retry");
+    selected("New provider");
+    expect(state.rpc.mock.calls.filter(([proc]) => proc === mutation)).toHaveLength(1);
+    expect(state.save.mock.calls).toEqual([[false], [false]]);
+  },
+);
 
 it("clears stale voices if the refresh fails after activating a provider", async () => {
   state.load.mockResolvedValue(false);
