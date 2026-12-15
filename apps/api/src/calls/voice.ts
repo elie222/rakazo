@@ -125,7 +125,8 @@ export function toVoiceStatus(
     provider: active?.provider ?? null,
     voiceId: active?.voiceId ?? "",
   };
-  if (included?.synthesize) status.included = cred ? "available" : "active";
+  if (!cred && active) status.included = "active";
+  else if (included?.synthesize) status.included = "available";
   return !cred && included ? deploymentVoiceStatus(status, included) : status;
 }
 

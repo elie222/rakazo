@@ -168,6 +168,30 @@ describe("useThreadVoiceCall hand-over", () => {
     },
   );
 
+  it.each([true, false])(
+    "does not bypass confirmation when status recovers (device: %s)",
+    async (device) => {
+      vi.mocked(needsDeviceVoiceConfirmation).mockResolvedValueOnce(true);
+      vi.mocked(loadDeviceVoiceEnabled).mockResolvedValueOnce(device);
+      let reads = 0;
+      vi.mocked(rpc).mockImplementation((async (proc: string) => {
+        if (proc !== "voice/status") throw new Error("Unauthorized");
+        if (++reads === 1) throw new Error("Offline");
+        return { ready: true, transcribe: true, realtime: true, included: "active" };
+      }) as typeof rpc);
+      render("riley");
+      await startVoiceCall?.();
+      await flush();
+      vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+      expect(reads).toBe(1);
+      if (device)
+        expect(startCall).toHaveBeenCalledWith(
+          expect.objectContaining({ realtime: false, transcribe: false }),
+        );
+      else expect(startCall).not.toHaveBeenCalled();
+    },
+  );
+
   it("ignores a chooser answer after leaving and reopening the same chat", async () => {
     vi.mocked(saveDeviceVoiceEnabled).mockClear();
     vi.mocked(needsDeviceVoiceConfirmation).mockResolvedValueOnce(true);

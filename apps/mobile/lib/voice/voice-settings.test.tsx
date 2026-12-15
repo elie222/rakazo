@@ -313,31 +313,47 @@ it("keeps selected voices when a hidden provider disconnects and the read fails"
   expect(container.textContent).not.toContain("Disconnect Self-hosted");
 });
 
-it("switches between included voice and a saved connection to the same provider", async () => {
-  state.load.mockResolvedValue(false);
-  const original = state.rpc.getMockImplementation()!;
-  let included = true;
-  state.rpc.mockImplementation(async (proc: string, args?: { useIncluded?: boolean }) => {
-    if (proc === "voice/setVoice") included = Boolean(args?.useIncluded);
-    if (proc === "voice/status" || proc === "voice/setVoice") {
-      return { ready: true, provider: "fish-audio", included: included ? "active" : "available" };
+it.each([true, false])(
+  "activates a saved connection to the same provider (included speech ready: %s)",
+  async (speechReady) => {
+    state.load.mockResolvedValue(false);
+    const original = state.rpc.getMockImplementation()!;
+    let included = true;
+    state.rpc.mockImplementation(async (proc: string, args?: { useIncluded?: boolean }) => {
+      if (proc === "voice/setVoice") included = Boolean(args?.useIncluded);
+      if (proc === "voice/status" || proc === "voice/setVoice") {
+        return {
+          ready: !included || speechReady,
+          transcribe: true,
+          provider: "fish-audio",
+          included: included ? "active" : speechReady ? "available" : undefined,
+        };
+      }
+      return original(proc, args);
+    });
+    await render();
+    selected("Cloud default");
+    expect(state.rpc).not.toHaveBeenCalledWith("voice/voices", expect.anything());
+    await click("Fish Audio");
+    expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", {
+      scope: "account",
+      provider: "fish-audio",
+      voiceId: "fish-voice",
+    });
+    selected("Fish Audio");
+    if (!speechReady) {
+      expect(container.textContent).not.toContain("Cloud default");
+      return;
     }
-    return original(proc, args);
-  });
-  await render();
-  selected("Cloud default");
-  expect(state.rpc).not.toHaveBeenCalledWith("voice/voices", expect.anything());
-  await click("Fish Audio");
-  expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", {
-    scope: "account",
-    provider: "fish-audio",
-    voiceId: "fish-voice",
-  });
-  await click("Cloud default");
-  expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", { scope: "account", useIncluded: true });
-  selected("Cloud default");
-  expect(container.querySelector("input")).toBeNull();
-});
+    await click("Cloud default");
+    expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", {
+      scope: "account",
+      useIncluded: true,
+    });
+    selected("Cloud default");
+    expect(container.querySelector("input")).toBeNull();
+  },
+);
 
 it("disables provider rows until the saved device preference has loaded", async () => {
   const finish = deferred<boolean>();

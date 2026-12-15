@@ -1,5 +1,6 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import type { VoiceStatus } from "@rakazo/contracts";
 import {
   memberName,
   nextAutoSpeakAction,
@@ -227,7 +228,9 @@ export function useThreadVoiceCall({
     const targetBotId = botId;
     if (!targetBotId || voiceCallStarting.current) return;
     voiceCallStarting.current = true;
-    const loadVoiceStatus = () => rpc("voice/status");
+    // The chooser and planner must agree even if a failed request would succeed on retry.
+    let statusRead: Promise<VoiceStatus> | undefined;
+    const loadVoiceStatus = () => (statusRead ??= rpc("voice/status"));
     const spaceId = selectedSpaceId();
     // A late answer must not act on another chat or a newer sign-in.
     const stillHere = () =>
@@ -237,7 +240,7 @@ export function useThreadVoiceCall({
       setupSession === currentSessionGeneration() &&
       selectedSpaceId() === spaceId;
     try {
-      if (await bestEffort("read legacy device voice", needsDeviceVoiceConfirmation())) {
+      if (await needsDeviceVoiceConfirmation()) {
         const status = await bestEffort("check for included live voice", loadVoiceStatus());
         if (!stillHere()) return;
         if (status?.included === "active" && status.realtime) {

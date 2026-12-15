@@ -264,6 +264,8 @@ describe("deployment speech default", () => {
       d.env!.deploymentVoice!.pricing[operation].maxRequestMicros = 10;
       vi.mocked(remainingSpeechAllowance).mockResolvedValue(50n);
       const status = await effectiveVoiceStatus(d, actor);
+      expect(status.included).toBe("active");
+      expect(status.realtime).toBe(false);
       expect(status.ready).toBe(operation === "synthesize");
       expect(status.transcribe).toBe(operation === "transcribe");
       if (operation === "synthesize") {
