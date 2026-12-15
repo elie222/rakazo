@@ -14,6 +14,14 @@ it("distinguishes identically named organizations and filters all their Spaces b
   expect(all.labels.get("one")).not.toEqual(all.labels.get("two"));
   expect(all.labels.get("three")).toContain("Projects");
   expect(all.labels.get("four")).toBe("Shared");
+  const collision = inboxView(
+    [
+      ...spaces,
+      { id: "five", name: "Extra", inboxOrganization: { id: "extra", name: "Studio (1)" } },
+    ],
+    null,
+  );
+  expect(new Set(collision.options.map(({ label }) => label)).size).toBe(3);
   const filtered = inboxView(spaces, work.id);
   expect(filtered.spaces.map((space) => space.id)).toEqual(["two", "three"]);
   expect(filtered.labels.size).toBe(0);

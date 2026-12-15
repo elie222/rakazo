@@ -13,6 +13,7 @@ import {
   inboxHasNoChats,
   inboxNeedsCreateHint,
   inboxSignal,
+  inboxWithPins,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
@@ -67,6 +68,24 @@ const bot: MobileBot = {
 };
 
 describe("spaceInboxItems", () => {
+  it("keeps origins for pins and guest chats and offers empty Spaces in the combined list", () => {
+    const spaces = [
+      space({ id: "first", hasContent: true, bots: [{ ...bot, pinned: true }] }),
+      space({ id: "other", hasGuests: true, bots: [{ ...bot, id: "guest" }] }),
+      space({ id: "empty" }),
+    ];
+    const labels = new Map([
+      ["first", "Home"],
+      ["other", "Work / Shared"],
+      ["empty", "Work / New"],
+    ]);
+    expect(inboxWithPins(spaces, new Set(), "first", 0, labels)).toMatchObject([
+      { type: "pinned", chats: [{ origin: "Home" }] },
+      { type: "heading", space: { hasGuests: true } },
+      { type: "bot", origin: "Work / Shared" },
+      { type: "heading", title: "Work / New", space: { id: "empty" } },
+    ]);
+  });
   it("interleaves chats across organizations by activity while keeping snoozed chats folded", () => {
     const now = Date.parse("2026-01-03T00:00:00Z");
     const spaces = [
@@ -552,7 +571,7 @@ describe("removeInboxSpace", () => {
 
   it("selects an empty inbox without creating a bot or starting onboarding", async () => {
     const refresh = vi.fn(async () => undefined);
-    await expect(selectInboxSpace("space-work", refresh)).resolves.toBe(true);
+    await expect(selectInboxSpace("space-work", refresh, selectSpace)).resolves.toBe(true);
     expect(selectSpace).toHaveBeenCalledWith("space-work");
     expect(refresh).toHaveBeenCalledOnce();
     expect(rpc).not.toHaveBeenCalled();
@@ -561,7 +580,7 @@ describe("removeInboxSpace", () => {
   it("does not refresh when selecting an empty space fails", async () => {
     vi.mocked(selectSpace).mockResolvedValue(false);
     const refresh = vi.fn(async () => undefined);
-    await expect(selectInboxSpace("space-work", refresh)).resolves.toBe(false);
+    await expect(selectInboxSpace("space-work", refresh, selectSpace)).resolves.toBe(false);
     expect(refresh).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });

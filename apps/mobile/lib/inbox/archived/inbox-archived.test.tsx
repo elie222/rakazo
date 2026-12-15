@@ -289,8 +289,8 @@ describe("archived chats row", () => {
 describe("archived count", () => {
   const load = mocks.loadArchived as ReturnType<typeof vi.fn<typeof loadAllArchivedChats>>;
 
-  function Counter({ spaceId }: { spaceId: string | null }) {
-    return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null)}</span>;
+  function Counter({ spaceId, spaces }: { spaceId: string | null; spaces?: { id: string }[] }) {
+    return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null, spaces)}</span>;
   }
   const show = (spaceId: string | null) =>
     act(async () => root.render(<Counter spaceId={spaceId} />));
@@ -310,6 +310,15 @@ describe("archived count", () => {
     await show("space-a");
     expect(load).toHaveBeenCalledOnce();
     expect(container.textContent).toBe("3");
+  });
+
+  it("recounts when another organization enters the inbox without changing the current Space", async () => {
+    load.mockResolvedValueOnce(lists(0, 0)).mockResolvedValueOnce(lists(1, 0));
+    await show("space-a");
+    await act(async () =>
+      root.render(<Counter spaceId="space-a" spaces={[{ id: "space-a" }, { id: "space-b" }]} />),
+    );
+    expect(container.textContent).toBe("1");
   });
 
   it("recounts when a chat is archived or restored, without polling", async () => {

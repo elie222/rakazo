@@ -299,6 +299,17 @@ describePostgres("organizations (PostgreSQL)", () => {
     });
   });
 
+  it("keeps the current membership usable while its organization is being removed", async () => {
+    const actor = await signup();
+    const departing = await client(actor).organizations.create({ name: "Leaving" });
+    const side = await client(asUser(actor, departing.id)).spaces.create({ name: "Side" });
+    await client(actor).organizations.create({ name: "Other" });
+    await client(actor).organizations.create({ name: "Third" });
+    await system.space.update({ where: { id: departing.id }, data: { deletingAt: new Date() } });
+    const inbox = await client(asUser(actor, side.id)).spaces.list({ inbox: true });
+    expect(inbox.current.id).toBe(side.id);
+  });
+
   it("caps organizations at ten per person, even when two creates race", async () => {
     const ada = await signup();
     for (let index = 2; index <= 9; index += 1)

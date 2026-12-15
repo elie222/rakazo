@@ -17,6 +17,7 @@ import { useDesktopRecentBots } from "./use-desktop-recent-bots";
  * snoozed ones, and the unread count on the Dock badge.
  */
 export function useSidebarView({
+  filter,
   userId,
   isMobile,
   bootstrapMe,
@@ -28,6 +29,7 @@ export function useSidebarView({
   now,
   openSpaceChat,
 }: {
+  filter: string | null;
   userId: string | undefined;
   isMobile: boolean;
   bootstrapMe: Me | null | undefined;
@@ -77,8 +79,10 @@ export function useSidebarView({
           : [],
     [bootstrapMe, botSections, bots, groups, spaces],
   );
-  const [filter, setFilter] = useState<string | null>(null);
-  const inbox = useMemo(() => inboxView(sidebarSpaces, filter), [sidebarSpaces, filter]);
+  const inbox = useMemo(
+    () => inboxView(sidebarSpaces, mini ? null : filter),
+    [sidebarSpaces, mini, filter],
+  );
   const sidebarGroups = useMemo(() => {
     const sections = sidebarGroupsForSpaces(
       inbox.spaces,
@@ -99,10 +103,10 @@ export function useSidebarView({
   const snoozed: SnoozedChat[] = inbox.spaces.flatMap((space) => [
     ...space.bots
       .filter((chat) => chatSnoozed(chat, now))
-      .map((chat) => ({ kind: "bot" as const, chat })),
+      .map((chat) => ({ kind: "bot" as const, chat, origin: inbox.labels.get(space.id) })),
     ...space.groups
       .filter((chat) => chatSnoozed(chat, now))
-      .map((chat) => ({ kind: "group" as const, chat })),
+      .map((chat) => ({ kind: "group" as const, chat, origin: inbox.labels.get(space.id) })),
   ]);
 
   return {
@@ -113,6 +117,5 @@ export function useSidebarView({
     sidebarGroups,
     snoozed,
     inbox,
-    setFilter,
   };
 }

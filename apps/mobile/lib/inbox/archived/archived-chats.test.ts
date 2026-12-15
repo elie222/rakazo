@@ -65,6 +65,17 @@ it("loads the archive across spaces using each space's request context", async (
   expect(loaded.error).toBeUndefined();
 });
 
+it("keeps accessible archived chats when another Space is paused", async () => {
+  rpc.mockImplementation(async (procedure, _body, options) => {
+    if (procedure === "spaces/list") return { spaces: [{ id: "a" }, { id: "b" }] };
+    if (options.requestContext.headers["x-rakazo-space-id"] === "b") throw new Error("paused");
+    return [{ id: "available" }];
+  });
+  const loaded = await loadAllArchivedChats();
+  expect(loaded.bots).toEqual([{ id: "available", spaceId: "a" }]);
+  expect(loaded.groups).toEqual([{ id: "available", spaceId: "a" }]);
+});
+
 it("preserves the previous total for a failed list while refreshing the other across spaces", async () => {
   rpc.mockImplementation(
     async (

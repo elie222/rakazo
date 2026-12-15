@@ -69,7 +69,12 @@ export async function inboxOrganizations(prisma: PrismaClient, userId: string, a
     },
     select: { organization: { select: { id: true, name: true } } },
   });
-  if (memberships.length < 2) return;
+  // A deletion in progress can leave the selected Space accessible until cleanup finishes.
+  if (
+    memberships.length < 2 ||
+    !memberships.some(({ organization }) => organization.id === activeId)
+  )
+    return;
   const hidden = await hiddenPersonalOrganizationId(prisma, userId);
   const visible = memberships.filter(
     ({ organization }) => organization.id !== hidden || organization.id === activeId,

@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed, inboxView } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -43,8 +44,7 @@ import { InboxOrganizationFilter } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
-import { currentApiBase } from "../lib/api/api";
-import { selectSpace } from "../lib/api/api-server";
+import { currentApiBase, selectedSpaceId } from "../lib/api/api";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import {
@@ -66,7 +66,7 @@ import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../lib/inbox/inbox-retention";
-import type { InboxItem, InboxSpace, PinnedChat } from "../lib/inbox/inbox-spaces";
+import type { InboxItem, InboxSpace } from "../lib/inbox/inbox-spaces";
 import {
   canDeleteInboxSpace,
   deleteSpaceTitle,
@@ -74,6 +74,7 @@ import {
   inboxItemKey,
   inboxNeedsCreateHint,
   inboxSignal,
+  inboxWithPins,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
@@ -102,7 +103,11 @@ import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notif
 import { registerPushToken } from "../lib/notifications/push";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
 import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
-import { organizationSwitchEpoch, subscribeOrganizationSwitch } from "../lib/spaces/organizations";
+import {
+  organizationSwitchEpoch,
+  selectSpaceAcrossOrganizations,
+  subscribeOrganizationSwitch,
+} from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
 /** A row counts as on screen as soon as any of it shows. */
@@ -111,7 +116,11 @@ const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 const COMPACT_LIST_WIDTH = 360;
 
 async function openMobileSpace(spaceId: string | undefined, open: () => void) {
-  if (spaceId && !(await selectSpace(spaceId))) {
+  if (
+    spaceId &&
+    spaceId !== selectedSpaceId() &&
+    !(await bestEffort("select chat Space", selectSpaceAcrossOrganizations(spaceId)))
+  ) {
     Alert.alert(t`Could not switch spaces`, t`Try again.`);
     return;
   }
@@ -142,12 +151,14 @@ export function HomeSession({
 }: InboxPaneProps & { embedded?: boolean }) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
+  const inboxFilter = useState<string | null>(null);
   const organizationEpoch = useSyncExternalStore(
     subscribeOrganizationSwitch,
     organizationSwitchEpoch,
   );
   return (
     <Home
+      inboxFilter={inboxFilter}
       key={`${generation}:${ready}:${organizationEpoch}`}
       embedded={embedded}
       visible={visible}
@@ -158,11 +169,15 @@ export function HomeSession({
 }
 
 function Home({
+  inboxFilter: [filter, setFilter],
   embedded,
   visible: sidebarVisible = true,
   onSelectSpace,
   onShareSelect,
-}: InboxPaneProps & { embedded: boolean }) {
+}: InboxPaneProps & {
+  embedded: boolean;
+  inboxFilter: [string | null, (id: string | null) => void];
+}) {
   const tokens = mobileTokens();
   const appearance = resolveMobileAppearance();
   const styles = useThemedStyles(createInboxStyles);
@@ -279,7 +294,7 @@ function Home({
     [paneVisible, refreshBots],
   );
 
-  const archivedCount = useArchivedCount(me?.spaceId, hasSession);
+  const archivedCount = useArchivedCount(me?.spaceId, hasSession, spaces);
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
     unreadOverrides,
@@ -354,7 +369,6 @@ function Home({
           : [],
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
-  const [filter, setFilter] = useState<string | null>(null);
   const inbox = useMemo(() => inboxView<InboxSpace>(inboxSpaces, filter), [inboxSpaces, filter]);
   usePublishSearchInbox(inbox.spaces, me !== null);
   const snoozeNow = useSnoozeClock(
@@ -379,39 +393,7 @@ function Home({
         undefined,
         snoozeNow,
       );
-    // Pins sit above the list as tiles, as on desktop.
-    const pinned: PinnedChat[] = [
-      ...inbox.spaces
-        .flatMap((space) => space.bots)
-        .filter((bot) => bot.pinned && !chatSnoozed(bot, snoozeNow))
-        .map((bot) => ({
-          kind: "bot" as const,
-          bot,
-          origin: inbox.labels.get(bot.spaceId ?? me?.spaceId ?? ""),
-        })),
-      ...inbox.spaces
-        .flatMap((space) => space.groups)
-        .filter((group) => group.pinned && !chatSnoozed(group, snoozeNow))
-        .map((group) => ({
-          kind: "group" as const,
-          group,
-          origin: inbox.labels.get(group.spaceId ?? me?.spaceId ?? ""),
-        })),
-    ];
-    // A snoozed pin waits under Snoozed rather than in the tiles.
-    const sidebarSpaces = inbox.spaces.map((space) => ({
-      ...space,
-      bots: space.bots.filter((bot) => !bot.pinned || chatSnoozed(bot, snoozeNow)),
-      groups: space.groups.filter((group) => !group.pinned || chatSnoozed(group, snoozeNow)),
-    }));
-    const items: InboxItem[] = spaceInboxItems(
-      sidebarSpaces,
-      collapsed,
-      me?.spaceId,
-      snoozeNow,
-      inbox.labels,
-    );
-    return pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
+    return inboxWithPins(inbox.spaces, collapsed, me?.spaceId, snoozeNow, inbox.labels);
   }, [inboxSpaces, collapsed, me?.spaceId, inbox, locale, onShareSelect, snoozeNow]);
   // The first chats the inbox lists open from a saved copy on their first tap.
   useEffect(() => {
@@ -562,7 +544,7 @@ function Home({
         const selected =
           spaceActionRef.current.recoveryId === spaceId
             ? await retryInboxSpaceFallback(spaceId, refresh)
-            : await selectInboxSpace(spaceId, refresh);
+            : await selectInboxSpace(spaceId, refresh, selectSpaceAcrossOrganizations);
         if (!selected) throw new Error(t`Could not switch spaces`);
       } catch (err) {
         const message = errorText(err, t`Could not switch spaces`);

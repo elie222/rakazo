@@ -309,7 +309,9 @@ it("combines pins, orders other chats by activity and preserves guest warnings",
     })),
     groups: [],
   }));
+  spaces.push({ ...spaces[0]!, id: "empty", bots: [] });
   const sections = unifiedSidebarGroups(sidebarGroupsForSpaces(spaces, ""), spaces);
+  expect(sections.some((section) => section.emptySpaceId === "empty")).toBe(true);
   expect(sections[0]?.bots.map((item) => item.id)).toEqual(["a-pin", "b-pin"]);
   expect(sections[1]?.bots.map((item) => item.id)).toEqual(["b", "a"]);
   expect(sections.some((section) => section.spaceId === "c" && section.hasGuests)).toBe(true);

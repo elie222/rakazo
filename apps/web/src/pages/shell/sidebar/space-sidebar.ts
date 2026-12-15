@@ -206,5 +206,8 @@ export function unifiedSidebarGroups<
       bots,
     });
   }
-  return [...result, ...sections.filter((section) => guests.has(section.spaceId))];
+  return [
+    ...result,
+    ...sections.filter((section) => guests.has(section.spaceId) || section.emptySpaceId),
+  ];
 }

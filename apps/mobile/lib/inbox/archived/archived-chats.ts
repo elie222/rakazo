@@ -79,13 +79,11 @@ export async function loadArchivedChatsBySpace(signal?: AbortSignal) {
 
 export async function loadAllArchivedChats(signal?: AbortSignal) {
   const { spaces, error } = await loadArchivedChatsBySpace(signal);
+  const bots = spaces?.flatMap((list) => list.bots ?? []) ?? [];
+  const groups = spaces?.flatMap((list) => list.groups ?? []) ?? [];
   return {
-    bots: spaces?.every((list) => list.bots !== null)
-      ? spaces.flatMap((list) => list.bots ?? [])
-      : null,
-    groups: spaces?.every((list) => list.groups !== null)
-      ? spaces.flatMap((list) => list.groups ?? [])
-      : null,
+    bots: bots.length || spaces?.every((list) => list.bots !== null) ? bots : null,
+    groups: groups.length || spaces?.every((list) => list.groups !== null) ? groups : null,
     error,
   };
 }

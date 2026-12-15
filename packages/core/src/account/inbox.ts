@@ -8,10 +8,16 @@ export function inboxView<T extends InboxSpace>(spaces: T[], filter: string | nu
   for (const { inboxOrganization: org } of spaces) {
     if (org) organizations.set(org.id, org.name);
   }
+  const names = new Set(organizations.values());
+  const next = new Map<string, number>();
   const options = [...organizations].map(([value, name]) => {
-    const matches = [...organizations].filter(([, other]) => other === name);
-    const index = matches.findIndex(([id]) => id === value);
-    return { value, label: matches.length > 1 ? `${name} (${index + 1})` : name };
+    if ([...organizations.values()].filter((other) => other === name).length > 1) {
+      let index = next.get(name) ?? 1;
+      while (names.has(`${name} (${index})`)) index++;
+      next.set(name, index + 1);
+      return { value, label: `${name} (${index})` };
+    }
+    return { value, label: name };
   });
   const selected = options.find((option) => option.value === filter);
   const labels = new Map<string, string>();
