@@ -918,7 +918,7 @@ export const Transcript = memo(function Transcript({
                 message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
             )) ? (
             pointPanel ? (
-              <pointPanel.Working bots={workingBots} activity={activityLine} messages={messages} />
+              <pointPanel.Working bots={workingBots} activity={activity} messages={messages} />
             ) : (
               <ActiveBotGlyph bots={workingBots} label={workingLabel} />
             )

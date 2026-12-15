@@ -349,6 +349,8 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   expect(working()?.textContent).toBe("Working in Linear");
   expect(dots()?.children).toHaveLength(3);
   expect(working()?.querySelector('[role="img"]')).toBeNull();
+  show([{ kind: "progress", text: MODEL_RETRY_ACTIVITY, activity: true }]);
+  expect(working()?.textContent).toBe(MODEL_RETRY_ACTIVITY);
   show([{ kind: "steps", steps: [{ label: "Used Linear", count: 1 }] }]);
   expect(working()?.textContent).toBe("Putting it together");
   expect(dots()?.children).toHaveLength(3);

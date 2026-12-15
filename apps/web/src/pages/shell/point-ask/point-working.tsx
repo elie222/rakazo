@@ -1,11 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThreadMessage } from "@rakazo/contracts";
+import { MODEL_RETRY_ACTIVITY } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { GroupAvatar } from "@rakazo/ui-web";
 
 export function pointPhrase(
   activity: string,
-): ["service", string] | "computer" | "reading" | "done" {
+): ["service", string] | "computer" | "reading" | "retry" | "done" {
+  if (activity === MODEL_RETRY_ACTIVITY) return "retry";
   if (/^(?:Running on your computer|Looking at (?!the screen$))/.test(activity)) return "computer";
   if (/^(?:Searching|Reading|Opening page)/.test(activity)) return "reading";
   const service =
@@ -42,7 +44,9 @@ export function PointWorking({
       ? t`Working on your computer`
       : phrase === "reading"
         ? t`Doing some reading`
-        : t`Putting it together`;
+        : phrase === "retry"
+          ? t`Retrying the model request…`
+          : t`Putting it together`;
   return (
     <div
       role="status"

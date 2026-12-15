@@ -368,12 +368,6 @@ function applyLiveUpdate(
   if (tail) blocks.pop();
   if (update.type === "progress" && typeof update.payload?.thinkingDelta === "string") {
     const delta = update.payload.thinkingDelta;
-    const keepTail =
-      !delta ||
-      tail?.activity === true ||
-      !!tail?.pendingToolNames?.length ||
-      (tail && !endsSentence(tail.text));
-    if (tail && !keepTail) pushText(blocks, tail.text);
     if (delta) {
       const prior = blocks.at(-1);
       if (prior?.kind === "thinking") blocks.pop();
@@ -382,7 +376,7 @@ function applyLiveUpdate(
         text: prior?.kind === "thinking" ? prior.text + delta : delta,
       });
     }
-    if (tail && keepTail) blocks.push(tail);
+    if (tail) blocks.push(tail);
     if (overlay) blocks.push(overlay);
     return blocks;
   }
@@ -395,7 +389,7 @@ function applyLiveUpdate(
   }
   // A live status is a standalone line. It never includes or replaces earlier reply text.
   if (update.type === "progress" && update.payload?.activity === true && !reset) {
-    if (tail && !tail.activity && !endsSentence(tail.text)) {
+    if (tail && !tail.activity && (!tail.pendingToolNames?.length || !endsSentence(tail.text))) {
       blocks.push(tail);
     } else {
       if (tail && !tail.activity) pushText(blocks, tail.text);

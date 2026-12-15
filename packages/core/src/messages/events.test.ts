@@ -179,6 +179,22 @@ describe("reduceLiveMessageBlocks", () => {
     ]);
   });
 
+  it("continues the same streaming block after a retry mid-decimal", () => {
+    let blocks: MessageBlock[] = [{ kind: "progress", text: "It costs $3.", shown: true }];
+    for (const payload of [
+      { activity: true, text: MODEL_RETRY_ACTIVITY },
+      { activity: true, text: "" },
+      { thinkingDelta: "Checking" },
+      { delta: "50.", shown: true },
+    ]) {
+      blocks = reduceLiveMessageBlocks(blocks, { type: "progress", payload });
+    }
+    expect(blocks).toEqual([
+      { kind: "thinking", text: "Checking" },
+      { kind: "progress", text: "It costs $3.50.", shown: true },
+    ]);
+  });
+
   it("replaces punctuated activity text with its tool step", () => {
     const activity = reduceLiveMessageBlocks([], {
       type: "progress",
