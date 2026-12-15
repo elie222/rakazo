@@ -61,7 +61,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     successHeading: "Account",
   };
 
-  const syncSeats = vi.fn(async (_organizationId: string) => undefined);
+  const syncSeats = vi.fn(async (_organizationId: string): Promise<void> => undefined);
   const publishRosterChange = vi.fn(async (_change: unknown) => undefined);
   /** The topics organization signals went to, as the fanout received them. */
   const organizationSignals: string[] = [];
@@ -139,6 +139,38 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect(created.status).toBe(200);
     return new URL(created.json.url as string).pathname.split("/").at(-1)!;
   }
+
+  it("backs up an invited seat when checkout commits while acceptance waits", async () => {
+    const owner = await person("checkout");
+    const invited = await person("invited");
+    const { organizationId } = owner;
+    const invitationId = await invite(owner, organizationId, invited.email);
+    const ready = deferred<void>();
+    const checkout = system.$transaction(async (tx) => {
+      await tx.billingAccount.create({ data: { organizationId, customerId: randomUUID() } });
+      ready.resolve();
+      await vi.waitFor(async () => {
+        const [row] = await tx.$queryRaw<{ blocked: boolean }[]>`
+          SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked
+        `;
+        expect(row?.blocked).toBe(true);
+      });
+    });
+    await Promise.race([ready.promise, checkout]);
+    await Promise.all([
+      checkout,
+      acceptOrganizationInvitation(system, {
+        invitationId,
+        userId: invited.id,
+        requireVerifiedEmail: true,
+      }),
+    ]);
+    const jobs = await system.$queryRaw`
+      SELECT id FROM graphile_worker.jobs WHERE key = ${`billing.sync-seats:${organizationId}`}
+    `;
+    expect(jobs).toHaveLength(1);
+  });
 
   /** Invites and accepts, returning the new member's actor in their own new Space. */
   async function join(inviter: Person, invitee: Person): Promise<Actor> {
@@ -727,23 +759,28 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     }
     expect(sent.filter((message) => message.to === other)).toHaveLength(3);
 
-    // Someone else holding the link learns nothing and cannot join.
-    for (const path of ["preview", "accept"]) {
-      const refused = await call(stranger.actor, `organizations/invitations/${path}`, {
-        invitationId: latest,
-      });
-      expect(refused.status).toBe(403);
-      expect(JSON.stringify(refused.json)).not.toContain(invitee.email);
-    }
+    // A nonrecipient must be refused even while a membership change holds the lock.
+    await system.$transaction(async (tx) => {
+      await lockOrganizationMembers(tx, organizationId);
+      for (const path of ["preview", "accept"]) {
+        const refused = await call(stranger.actor, `organizations/invitations/${path}`, {
+          invitationId: latest,
+        });
+        expect(refused.status).toBe(403);
+        expect(JSON.stringify(refused.json)).not.toContain(invitee.email);
+      }
+    });
 
     const preview = await call(invitee.actor, "organizations/invitations/preview", {
       invitationId: latest,
     });
     expect(preview.json).toEqual({ organizationName: "Personal", inviterName: "owner" });
 
+    const billing = deferred<void>();
+    syncSeats.mockImplementationOnce(() => billing.promise);
     const accepted = await call(invitee.actor, "organizations/invitations/accept", {
       invitationId: latest,
-    });
+    }).finally(() => billing.resolve());
     expect(accepted.status).toBe(200);
     const ownSpaceId = accepted.json.spaceId as string;
     expect(syncSeats).toHaveBeenCalledWith(organizationId);
@@ -1021,18 +1058,26 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       data: { spaceId: ownSpaceId, userId: member.id, name: "Notes", color: "test" },
     });
 
-    expect(
-      (
-        await call(owner.actor, "organizations/members/remove", {
-          organizationId,
-          userId: member.id,
-        })
-      ).status,
-    ).toBe(200);
-    await expect(role(organizationId, member.id)).resolves.toBeNull();
-    await expect(
-      system.spaceMember.count({ where: { organizationId, userId: member.id } }),
-    ).resolves.toBe(0);
+    const billing = deferred<void>();
+    syncSeats.mockImplementationOnce(async () => {
+      await billing.promise;
+      return undefined;
+    });
+    try {
+      const removal = call(owner.actor, "organizations/members/remove", {
+        organizationId,
+        userId: member.id,
+      });
+      await vi.waitFor(async () => {
+        expect(
+          await system.spaceMember.count({ where: { organizationId, userId: member.id } }),
+        ).toBe(0);
+      });
+      expect((await removal).status).toBe(200);
+      await expect(role(organizationId, member.id)).resolves.toBeNull();
+    } finally {
+      billing.resolve();
+    }
     // Their own Space stays with the organization, named after them, for whoever removed them.
     await expect(
       system.space.findUniqueOrThrow({ where: { id: ownSpaceId }, select: { name: true } }),

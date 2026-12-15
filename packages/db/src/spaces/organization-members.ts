@@ -7,6 +7,7 @@ import {
   normalizeAllowedDomain,
 } from "@rakazo/core";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
+import { lockWorkspaceSetup, spaceCreationOptions } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -93,13 +94,6 @@ export class OrganizationInvitationEmailError extends ClientError {
       unverified ? "EMAIL_NOT_VERIFIED" : "INVITATION_EMAIL_MISMATCH",
     );
     this.name = "OrganizationInvitationEmailError";
-  }
-}
-
-export class AccountBeingDeletedError extends ClientError {
-  constructor() {
-    super("CONFLICT", "Your account is being deleted");
-    this.name = "AccountBeingDeletedError";
   }
 }
 
@@ -648,6 +642,76 @@ export async function previewOrganizationInvitation(
   return { organizationName: invitation.organization.name, inviterName: invitation.user.name };
 }
 
+export async function lockOrganizationJoin(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  input: { userId: string },
+) {
+  await lockOrganizationMembers(tx, organizationId);
+  // A Space created here waits for, or is refused by, a deletion of the organization.
+  await lockOrganizationSpaces(tx, organizationId);
+  await lockJoinChecks(tx, { organizationId, userId: input.userId });
+  // Row-locked, after the locks above as deletions take them. An owner's account deletion
+  // claims this Space before checking who else belongs, so its claim either waits for this
+  // join and then sees it, or this join sees the claim and is refused.
+  const [live] = await tx.$queryRaw<Array<{ allowedDomains: string[] }>>`
+    SELECT o."allowedDomains" FROM "spaces" s JOIN "organization" o ON o.id = s."organizationId"
+    WHERE s."organizationId" = ${organizationId} AND s."isDefault" AND s."deletingAt" IS NULL
+    FOR SHARE OF s
+  `;
+  if (!live) return null;
+  await lockWorkspaceSetup(tx, input.userId);
+  return live.allowedDomains;
+}
+
+export async function addOrganizationMember(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  input: { userId: string },
+  role: OrganizationRole,
+) {
+  const existing = await tx.member.findUnique({
+    where: { organizationId_userId: { organizationId, userId: input.userId } },
+    select: { id: true, role: true },
+  });
+  if (existing && existing.role !== GUEST_ROLE) throw new AlreadyOrganizationMemberError();
+  if (existing) {
+    // A guest in some of its Spaces becomes a full member, keeping those Spaces.
+    await tx.member.update({ where: { id: existing.id }, data: { role } });
+  } else {
+    const memberId = randomUUID();
+    await tx.member.create({
+      data: {
+        id: memberId,
+        organizationId,
+        userId: input.userId,
+        role,
+        createdAt: new Date(),
+      },
+    });
+    // A database trigger adds every new member to the default Space, which is the owner's
+    // own; a new member starts with none of anyone else's Spaces.
+    await tx.spaceMember.deleteMany({
+      where: { id: `default-space-member:${memberId}`, userId: input.userId },
+    });
+  }
+  // A guest already in as many of its Spaces as anyone may be lands in the first of them.
+  const spaces = await tx.spaceMember.findMany({
+    where: { organizationId, userId: input.userId },
+    select: { spaceId: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const spaceId =
+    spaces.length >= MAX_SPACES_PER_MEMBER
+      ? spaces[0]!.spaceId
+      : await createOwnSpace(tx, {
+          organizationId,
+          userId: input.userId,
+          name: OWN_SPACE_NAME,
+        });
+  return spaceId;
+}
+
 /**
  * Joins the organization an invitation is for. Claiming the invitation and adding the member
  * commit together, so it is used at most once. The new member sees none of anyone else's Spaces:
@@ -660,78 +724,31 @@ export async function acceptOrganizationInvitation(
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        // Reject invalid links before contending with other membership changes.
+        const { organizationId } = await findInvitation(tx, input);
+        if (!(await lockOrganizationJoin(tx, organizationId, input)))
+          throw new OrganizationInvitationNotFoundError();
+        // Validate the invitation and address under the locks. Read committed also sees
+        // a first checkout that commits while the membership trigger waits for it.
         const invitation = await findInvitation(tx, input);
-        const { organizationId } = invitation;
-        await lockOrganizationMembers(tx, organizationId);
-        // A Space created here waits for, or is refused by, a deletion of the organization.
-        await lockOrganizationSpaces(tx, organizationId);
-        // The address and allowed domains findInvitation checked are still current.
-        await lockJoinChecks(tx, { organizationId, userId: input.userId });
-        // Row-locked, after the locks above as deletions take them. An owner's account deletion
-        // claims this Space before checking who else belongs, so its claim either waits for this
-        // join and then sees it, or this join sees the claim and is refused.
-        const [live] = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM "spaces"
-          WHERE "organizationId" = ${organizationId} AND "isDefault" AND "deletingAt" IS NULL
-          FOR SHARE
-        `;
-        if (!live) throw new OrganizationInvitationNotFoundError();
-        // An account being deleted joins nothing: its Spaces were already chosen for deletion, so a
-        // new one would outlive it with no members.
-        const [deleting] = await tx.$queryRaw<Array<{ key: string }>>`
-          SELECT key FROM "leases"
-          WHERE key = ${`account-deletion:${input.userId}`} AND "expiresAt" > now()
-          FOR SHARE
-        `;
-        if (deleting) throw new AccountBeingDeletedError();
         const claimed = await tx.invitation.updateMany({
-          where: { id: invitation.id, status: PENDING, expiresAt: { gt: new Date() } },
+          where: {
+            id: invitation.id,
+            organizationId,
+            status: PENDING,
+            expiresAt: { gt: new Date() },
+          },
           data: { status: "accepted" },
         });
         if (claimed.count !== 1) throw new OrganizationInvitationNotFoundError();
         const role = organizationRole(invitation.role ?? "member");
-        const existing = await tx.member.findUnique({
-          where: { organizationId_userId: { organizationId, userId: input.userId } },
-          select: { id: true, role: true },
-        });
-        if (existing && existing.role !== GUEST_ROLE) throw new AlreadyOrganizationMemberError();
-        if (existing) {
-          // A guest in some of its Spaces becomes a full member, keeping those Spaces.
-          await tx.member.update({ where: { id: existing.id }, data: { role } });
-        } else {
-          const memberId = randomUUID();
-          await tx.member.create({
-            data: {
-              id: memberId,
-              organizationId,
-              userId: input.userId,
-              role,
-              createdAt: new Date(),
-            },
-          });
-          // A database trigger adds every new member to the default Space, which is the owner's
-          // own; a new member starts with none of anyone else's Spaces.
-          await tx.spaceMember.deleteMany({
-            where: { id: `default-space-member:${memberId}`, userId: input.userId },
-          });
-        }
-        // A guest already in as many of its Spaces as anyone may be lands in the first of them.
-        const spaces = await tx.spaceMember.findMany({
-          where: { organizationId, userId: input.userId },
-          select: { spaceId: true },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        });
-        const spaceId =
-          spaces.length >= MAX_SPACES_PER_MEMBER
-            ? spaces[0]!.spaceId
-            : await createOwnSpace(tx, {
-                organizationId,
-                userId: input.userId,
-                name: OWN_SPACE_NAME,
-              });
+        const spaceId = await addOrganizationMember(tx, organizationId, input, role);
         return { organizationId, spaceId };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      {
+        ...spaceCreationOptions(prisma),
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
     ),
   );
 }
@@ -784,44 +801,50 @@ export async function revokeOrganizationMember(
   prisma: PrismaClient,
   input: { organizationId: string; userId: string; memberUserId: string },
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    await lockOrganizationMembers(tx, input.organizationId);
-    await requireOrganizationManager(tx, input.organizationId, input.userId);
-    if (input.memberUserId === input.userId) throw new OrganizationAdminRequiredError();
-    const target = await tx.member.findUnique({
-      where: {
-        organizationId_userId: { organizationId: input.organizationId, userId: input.memberUserId },
-      },
-      select: { role: true },
-    });
-    if (!target) throw new OrganizationMemberNotFoundError();
-    if (isOwnerRole(target.role)) throw new OrganizationOwnerUnchangeableError();
-    if (target.role !== GUEST_ROLE)
-      await tx.member.update({
+  await prisma.$transaction(
+    async (tx) => {
+      await lockOrganizationMembers(tx, input.organizationId);
+      await requireOrganizationManager(tx, input.organizationId, input.userId);
+      if (input.memberUserId === input.userId) throw new OrganizationAdminRequiredError();
+      const target = await tx.member.findUnique({
         where: {
           organizationId_userId: {
             organizationId: input.organizationId,
             userId: input.memberUserId,
           },
         },
-        data: { role: GUEST_ROLE },
+        select: { role: true },
       });
-    await cancelInvitationsBy(tx, input);
-    // Nor can an invitation sent to them before bring them back.
-    const removed = await tx.user.findUnique({
-      where: { id: input.memberUserId },
-      select: { email: true },
-    });
-    if (removed)
-      await tx.invitation.updateMany({
-        where: {
-          organizationId: input.organizationId,
-          email: normalizeEmail(removed.email),
-          status: PENDING,
-        },
-        data: { status: "canceled" },
+      if (!target) throw new OrganizationMemberNotFoundError();
+      if (isOwnerRole(target.role)) throw new OrganizationOwnerUnchangeableError();
+      if (target.role !== GUEST_ROLE)
+        await tx.member.update({
+          where: {
+            organizationId_userId: {
+              organizationId: input.organizationId,
+              userId: input.memberUserId,
+            },
+          },
+          data: { role: GUEST_ROLE },
+        });
+      await cancelInvitationsBy(tx, input);
+      // Nor can an invitation sent to them before bring them back.
+      const removed = await tx.user.findUnique({
+        where: { id: input.memberUserId },
+        select: { email: true },
       });
-  });
+      if (removed)
+        await tx.invitation.updateMany({
+          where: {
+            organizationId: input.organizationId,
+            email: normalizeEmail(removed.email),
+            status: PENDING,
+          },
+          data: { status: "canceled" },
+        });
+    },
+    spaceCreationOptions(prisma, 2),
+  );
 }
 
 /** The last step: a removed person who belongs to no Space there any more is no longer listed. */

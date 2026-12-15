@@ -741,7 +741,8 @@ describe("createDeadJobPruner", () => {
     vi.spyOn(Date, "now").mockImplementation(() => now);
     const query = vi
       .fn()
-      // Each pass first looks for abandoned last attempts; none here.
+      // No abandoned seat updates or last attempts.
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
         rows: [
@@ -761,10 +762,15 @@ describe("createDeadJobPruner", () => {
     await prune();
     await prune();
 
-    // The second pass, within the hour, only looks for abandoned last attempts.
-    expect(query).toHaveBeenCalledTimes(4);
-    const [sql, params] = query.mock.calls[1]!;
-    expect(params).toEqual([DEAD_JOB_RETENTION_DAYS, 1_000]);
+    // The second pass, within the hour, only looks for abandoned jobs.
+    expect(query).toHaveBeenCalledTimes(6);
+    const [sql, params] = query.mock.calls[2]!;
+    expect(params).toEqual([
+      DEAD_JOB_RETENTION_DAYS,
+      1_000,
+      "billing.sync-seats",
+      "billing.sync-seats:",
+    ]);
     // Only exhausted, unlocked rows, rechecked by the delete itself, and never retry notices.
     expect(sql).toContain("dead.attempts >= dead.max_attempts and dead.locked_at is null");
     expect(sql).toContain("jobs.attempts >= jobs.max_attempts and jobs.locked_at is null");
@@ -779,7 +785,7 @@ describe("createDeadJobPruner", () => {
 
     now += 60 * 60 * 1000;
     await prune();
-    expect(query).toHaveBeenCalledTimes(6);
+    expect(query).toHaveBeenCalledTimes(9);
     expect(sink.events.filter((event) => event.message === "jobs.dead_pruned")).toHaveLength(1);
   });
 });
@@ -792,8 +798,8 @@ describe("createDeadJobPruner when the abandoned-attempt scan fails", () => {
       .mockRejectedValueOnce(new Error("connection reset"))
       .mockResolvedValue({ rows: [] });
     await createDeadJobPruner({ query } as never)();
-    expect(query).toHaveBeenCalledTimes(2);
-    expect(String(query.mock.calls[1]![0])).toContain("delete from graphile_worker._private_jobs");
+    expect(query).toHaveBeenCalledTimes(3);
+    expect(String(query.mock.calls[2]![0])).toContain("delete from graphile_worker._private_jobs");
   });
 });
 

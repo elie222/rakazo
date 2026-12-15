@@ -21,7 +21,6 @@ import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
-import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 
 const ProductChangelogCard = lazy(() =>
@@ -33,6 +32,7 @@ const ProductChangelogCard = lazy(() =>
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import {
@@ -58,6 +58,10 @@ import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import { SidebarPins } from "./sidebar-pins";
 import type { SidebarSearch } from "./use-sidebar-search";
+
+const OnboardingChecklist = lazyComponent(() =>
+  import("../../../components/account/OnboardingChecklist").then((m) => m.OnboardingChecklist),
+);
 
 const ActivityList = lazyComponent(() =>
   import("../../space/ActivityList").then((m) => m.ActivityList),
@@ -384,25 +388,29 @@ export function ShellSidebar({
             {archived}
           </div>
           <div className={mini ? "hidden" : "flex flex-col gap-2"}>
-            <OnboardingChecklist
-              onVisibleChange={setOnboardingVisible}
-              onWriteMessage={() => setMobileOpen(false)}
-              onOpenIntegrations={() => {
-                setMobileOpen(false);
-                openIntegrations();
-              }}
-              onOpenRoutines={() => {
-                setMobileOpen(false);
-                if (window.location.pathname.includes("/groups/") && bots[0]) {
-                  navigate(`/app/${bots[0].id}`);
-                }
-                setPanel("routines");
-              }}
-              onCreateBot={() => {
-                setMobileOpen(false);
-                setCreateBotOpen(true);
-              }}
-            />
+            <ErrorBoundary fallback={<SectionLoadFailed />}>
+              <Suspense>
+                <OnboardingChecklist
+                  onVisibleChange={setOnboardingVisible}
+                  onWriteMessage={() => setMobileOpen(false)}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                />
+              </Suspense>
+            </ErrorBoundary>
             <PasskeyOffer />
             {changelog && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
