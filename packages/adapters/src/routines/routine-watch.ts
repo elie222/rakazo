@@ -49,7 +49,6 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { connectedContextFor } from "../integrations/connection-context.js";
-import { mcpToolName } from "../mcp/mcp-tool-permissions.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -557,12 +556,7 @@ async function run(
 
 // A personal server wins slug collisions. If policy hides it, a saved name must
 // never send the watch's arguments to the shared server that takes its place.
-async function blockedMcpWatch(
-  prisma: PrismaClient,
-  routine: RoutineWatchTarget,
-  tool: string,
-  route?: ConnectorTool["route"],
-) {
+async function blockedMcpWatch(prisma: PrismaClient, routine: RoutineWatchTarget, tool: string) {
   if (!tool.startsWith("mcp__")) return false;
   const { botId, spaceId, userId } = routine;
   const blocked = await prisma.mcpServer.findMany({
@@ -575,13 +569,9 @@ async function blockedMcpWatch(
     },
     select: { slug: true },
   });
-  // Both slugs and tool names can contain "__". Use the discovered action to
-  // locate the boundary. Without a route, defer a possible match until discovery recovers.
-  return blocked.some(({ slug }) =>
-    route?.connectorId === "mcp" && route.toolName
-      ? tool === mcpToolName(slug, route.toolName)
-      : tool.startsWith(`mcp__${slug}__`),
-  );
+  // The replacement action cannot identify the original separator. Both a slug
+  // and an action can contain "__", so every matching hidden prefix matters.
+  return blocked.some(({ slug }) => tool.startsWith(`mcp__${slug}__`));
 }
 
 async function readTool(
@@ -595,15 +585,14 @@ async function readTool(
   const ctx = await toolContext(deps.prisma, routine);
   const toolName = watch.tool ?? "";
   const previousId = storedRoutineWatchState(routine)?.installId;
-  const { installedWatchPolicy } = await import("../integrations/installed-api-tools.js");
-  const policy = await installedWatchPolicy(deps.prisma, routine, toolName, previousId);
-  if (policy === "blocked") throw new RoutineWatchRetry();
+  const { installedWatchName } = await import("../integrations/installed-api-tools.js");
+  const lookupName = await installedWatchName(deps.prisma, routine, toolName, previousId);
+  if (lookupName === null) throw new RoutineWatchRetry();
   let tools: Awaited<ReturnType<ConnectorProvider["discoverTools"]>>;
   try {
     tools = await connector.discoverTools(ctx);
   } catch (error) {
-    if (policy === "unknown" || (await blockedMcpWatch(deps.prisma, routine, toolName)))
-      throw new RoutineWatchRetry();
+    if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(
       `Could not list the integration's tools: ${errorText(error)}`,
     );
@@ -611,27 +600,30 @@ async function readTool(
   // Discovery waits on every provider; the tool call gets its own full budget.
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
-  const call = { tool: toolName, args, executionId: ctx.operationId };
-  const tool = tools.find((candidate) => candidate.name === toolName);
+  const tool = tools.find(
+    (candidate) =>
+      (candidate.name === toolName || candidate.name === lookupName) &&
+      (!previousId ||
+        (candidate.route?.connectorId === "installed" &&
+          candidate.route.resourceId === previousId)),
+  );
+  const call = { tool: tool?.name ?? lookupName, args, executionId: ctx.operationId };
   let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
   try {
     resolved = tool
       ? { call: { ...call, route: tool.route }, tool }
       : await connector.resolveCall?.(call, ctx);
   } catch (error) {
-    if (policy === "unknown" || (await blockedMcpWatch(deps.prisma, routine, toolName)))
-      throw new RoutineWatchRetry();
+    if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     getLogger().warn("routine watch tool lookup failed", {
       "routine.id": routine.id,
       reason: error instanceof Error ? error.name : "unknown",
     });
     throw new RoutineWatchToolFailure("Could not look up the integration's tool.");
   }
-  if (await blockedMcpWatch(deps.prisma, routine, toolName, resolved?.tool.route))
-    throw new RoutineWatchRetry();
+  if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
-    if (policy === "unknown") throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
   const installId =
@@ -641,7 +633,7 @@ async function readTool(
   const approval = connectorToolApprovalIdentity(
     resolved.tool.name,
     resolved.tool.route,
-    resolved.tool.previousName,
+    resolved.tool.name !== toolName ? toolName : resolved.tool.previousName,
   );
   const refusal = watchToolRefusal({
     toolName: approval.name,
