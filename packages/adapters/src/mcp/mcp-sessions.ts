@@ -1,0 +1,775 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
+import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
+import type { McpOAuthEnvField } from "@rakazo/contracts";
+import {
+  isLocalhostOrLoopbackIp,
+  mcpOAuthEnvReferences,
+  resolveMcpOAuthEnv,
+  resolveMcpOAuthFileTemplate,
+} from "@rakazo/contracts";
+import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
+import { sanitizeConnectorError } from "../integrations/connector-safety.js";
+import { credentialDigest } from "../secrets/credential-digest.js";
+import { closeMcpResource } from "./mcp-close.js";
+import {
+  expectedFailure,
+  isRejectedTokenError,
+  McpConnectFailure,
+  McpSecretChangedError,
+} from "./mcp-connection-errors.js";
+import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
+import { McpReauthorizationRequiredError } from "./mcp-oauth-errors.js";
+import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "./mcp-oauth-material.js";
+import {
+  launchArgSecrets,
+  looksLikeSecretValue,
+  oauthMaterialSecrets,
+} from "./mcp-oauth-secrets.js";
+import type { InstalledMcpBin } from "./mcp-package-installer.js";
+import {
+  defaultMcpPackagesRoot,
+  ensureMcpPackage,
+  isNpxCommand,
+  parseNpxLaunch,
+} from "./mcp-package-installer.js";
+import type { McpServerHealthUpdate } from "./mcp-server-health.js";
+import { recordMcpServerHealth } from "./mcp-server-health.js";
+import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
+import type { RemoteTransportDependencies } from "./remote-mcp.js";
+import { isMcpSessionGoneError } from "./remote-mcp.js";
+
+export type SessionEntry = {
+  session: McpSession;
+  revision: number;
+  material: OAuthMaterial;
+  digest?: string;
+  ref?: string;
+  recordId?: string;
+  /** For a process holding a renewable access token: when to replace it. */
+  accessTokenExpiresAt?: number;
+  /** Private directory holding the process's credential files; removed with the session. */
+  credentialDir?: string;
+  /** A local process, reaped after {@link McpConnectorOptions.idleMs} without use. */
+  stdio: boolean;
+  lastUsedAt: number;
+  /** Resolved credential values the child may echo in errors or tool output. */
+  launchSecrets?: string[];
+};
+
+type PendingSession = {
+  revision: number;
+  promise: Promise<McpSession>;
+  invalidated?: boolean;
+  ref?: string;
+};
+
+export const DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS = 30_000;
+export const DEFAULT_MCP_STDIO_IDLE_MS = 15 * 60_000;
+/** How long a run waits for one server's tool list before going on without it. */
+export const DEFAULT_MCP_DISCOVERY_TIMEOUT_MS = 20_000;
+/** Skip rewriting an unchanged health observation more often than this. */
+const HEALTH_REWRITE_MS = 60_000;
+
+export type McpConnectorOptions = {
+  stdioEnabled?: boolean;
+  allowedCommands?: string[];
+  network?: RemoteTransportDependencies;
+  /** Audit sink for failed discovery. Without it the log line stays the only trace. With
+   * `notify`, an expired sign-in also leaves its authorization card in the run's chat. */
+  events?: Pick<ThreadEvents, "append"> & Partial<Pick<ThreadEvents, "notify">>;
+  allowPrivateEndpoint?: boolean;
+  /** Where `npx` packages are installed; see `defaultMcpPackagesRoot`. */
+  packagesDir?: string;
+  /** Upper bound for installing an `npx` package. */
+  installTimeoutMs?: number;
+  /** Upper bound for a stdio process to answer the MCP handshake, after any install. */
+  startupTimeoutMs?: number;
+  /** Stop a stdio process unused for this long; 0 keeps processes until the connector closes. */
+  idleMs?: number;
+  /** Parent for private per-process credential directories; defaults to the OS temp directory. */
+  credentialTempRoot?: string;
+  /** How long a run waits for one server's tool list; 0 waits for the transport's own timeouts. */
+  discoveryTimeoutMs?: number;
+};
+
+/** Redact complete credential documents and values a process may quote separately. */
+function credentialContentSecrets(content: string): string[] {
+  const values = content.length >= 8 ? [content] : [];
+  const visit = (value: unknown, key = ""): void => {
+    if (typeof value === "string") {
+      if (
+        value.length >= 8 &&
+        (/(secret|token|key|password|private|credential)/i.test(key) ||
+          (value.length >= 16 && looksLikeSecretValue(value)))
+      )
+        values.push(value);
+    } else if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) visit(child, key);
+    }
+  };
+  try {
+    visit(JSON.parse(content));
+  } catch {
+    for (const line of content.split(/\r?\n/).map((line) => line.trim())) {
+      if (line.length >= 16 && looksLikeSecretValue(line)) values.push(line);
+    }
+  }
+  return values;
+}
+
+/** Stop the process, then remove the credential files it was launched with. */
+export async function closeEntry(entry: {
+  session: McpSession;
+  credentialDir?: string;
+}): Promise<void> {
+  await closeMcpResource(() =>
+    entry.session.close(async () => {
+      if (entry.credentialDir) await removeCredentialDir(entry.credentialDir);
+    }),
+  );
+}
+
+function removeCredentialDir(dir: string) {
+  return rm(dir, { recursive: true, force: true }).catch(() => {
+    // Filesystem errors can include credential paths; report only the failure.
+    getLogger().warn("MCP credential file cleanup failed");
+  });
+}
+
+export class McpSessions {
+  private readonly sessions = new Map<string, SessionEntry>();
+  private readonly connecting = new Map<string, PendingSession>();
+  private readonly healthWrites = new Map<
+    string,
+    { value: string; at: number; status: McpServerHealthUpdate["status"] }
+  >();
+  /** Session keys whose npx package is being installed right now. */
+  private readonly installing = new Set<string>();
+  private reaper?: ReturnType<typeof setInterval>;
+  private resolvedPackagesRoot?: string;
+  private readonly inFlight = new WeakMap<McpSession, number>();
+  private readonly expired = new WeakSet<McpSession>();
+  private readonly unsubscribe: () => void;
+  constructor(
+    private readonly prisma: PrismaClient,
+    private readonly secrets: SecretStore,
+    private readonly options: McpConnectorOptions = {},
+    private readonly oauth?: McpOAuthBroker,
+  ) {
+    this.unsubscribe =
+      this.secrets.onChange?.((ref) => {
+        for (const [key, entry] of this.sessions) if (entry.ref === ref) void this.evict(key);
+        for (const entry of this.connecting.values())
+          if (entry.ref === ref) entry.invalidated = true;
+      }) ?? (() => {});
+  }
+
+  /** The grant's credentials and the deployment's default client secrets, which are not in the grant. */
+  oauthSecrets(material: OAuthMaterial): string[] {
+    return [...oauthMaterialSecrets(material), ...(this.oauth?.defaultClientSecrets?.() ?? [])];
+  }
+
+  get(key: string) {
+    return this.sessions.get(key);
+  }
+
+  hasRevision(key: string, revision: number) {
+    return (
+      this.sessions.get(key)?.revision === revision ||
+      this.connecting.get(key)?.revision === revision
+    );
+  }
+
+  isInstalling(key: string) {
+    return this.installing.has(key);
+  }
+
+  clearProbeHealth(serverId: string) {
+    if (this.healthWrites.get(serverId)?.status !== "installing")
+      this.healthWrites.delete(serverId);
+  }
+
+  /**
+   * Persist a health observation without ever failing the caller. Unchanged observations
+   * are rewritten at most once a minute, so discovery on every turn is not a write each.
+   * `revision` is the one observed: a sign-in or edit bumps it, and a slower observation of
+   * the old revision must not replace the new one's health.
+   */
+  async recordHealth(
+    serverId: string,
+    update: McpServerHealthUpdate,
+    options: { force?: boolean; revision?: number } = {},
+  ): Promise<void> {
+    const value = JSON.stringify([
+      update.status,
+      update.message ?? null,
+      update.toolCount ?? null,
+      options.revision ?? null,
+    ]);
+    const last = this.healthWrites.get(serverId);
+    const now = Date.now();
+    if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
+    this.healthWrites.set(serverId, { value, at: now, status: update.status });
+    try {
+      await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
+    } catch {
+      // Health is advisory; the recorder already logs.
+    }
+  }
+
+  async close(probes: Iterable<Promise<unknown>> = []): Promise<void> {
+    this.unsubscribe();
+    if (this.reaper) clearInterval(this.reaper);
+    this.reaper = undefined;
+    await Promise.allSettled([...probes]);
+    await Promise.allSettled([...this.connecting.values()].map(({ promise }) => promise));
+    await Promise.all([...this.sessions.values()].map((entry) => closeEntry(entry)));
+    this.sessions.clear();
+    this.connecting.clear();
+  }
+
+  private packagesRoot(): string {
+    this.resolvedPackagesRoot ??= this.options.packagesDir ?? defaultMcpPackagesRoot();
+    return this.resolvedPackagesRoot;
+  }
+
+  sessionKey(server: McpServer, context: AdapterContext): string {
+    // Identity headers are applied once, at connect time, so a session is only
+    // valid for the identity it connected as. The key has to carry that identity.
+    return `${server.id} ${context.spaceId} ${context.userId}`;
+  }
+
+  /** Stop stdio processes nobody used for `idleMs`. Returns how many were stopped. */
+  async reapIdle(now = Date.now()): Promise<number> {
+    const idleMs = this.options.idleMs ?? DEFAULT_MCP_STDIO_IDLE_MS;
+    if (idleMs <= 0) return 0;
+    const idle = [...this.sessions].filter(
+      ([, entry]) =>
+        entry.stdio &&
+        (this.inFlight.get(entry.session) ?? 0) === 0 &&
+        now - entry.lastUsedAt >= idleMs,
+    );
+    for (const [key, entry] of idle) {
+      if (
+        this.sessions.get(key) === entry &&
+        (this.inFlight.get(entry.session) ?? 0) === 0 &&
+        now - entry.lastUsedAt >= idleMs
+      )
+        await this.evict(key);
+    }
+    return idle.length;
+  }
+
+  private startReaper(): void {
+    const idleMs = this.options.idleMs ?? DEFAULT_MCP_STDIO_IDLE_MS;
+    if (this.reaper || idleMs <= 0) return;
+    this.reaper = setInterval(
+      () => void this.reapIdle(),
+      Math.max(1_000, Math.min(idleMs / 2, 60_000)),
+    );
+    this.reaper.unref?.();
+  }
+
+  /**
+   * Stop reusing a session. A session other calls are still using is closed by the last of
+   * them (see withSession), so one failure never cuts off another bot's running call.
+   */
+  async evict(sessionKey: string): Promise<void> {
+    const entry = this.sessions.get(sessionKey);
+    if (!entry) return;
+    this.sessions.delete(sessionKey);
+    if ((this.inFlight.get(entry.session) ?? 0) > 0) {
+      this.expired.add(entry.session);
+      return;
+    }
+    await closeEntry(entry);
+  }
+
+  private readCurrentSecretPointer(server: McpServer, context: AdapterContext) {
+    return this.prisma.mcpServer.findFirst({
+      where: {
+        id: server.id,
+        revision: server.revision,
+        ...personalOrOrganizationItemIn(context),
+      },
+      select: { secretId: true },
+    });
+  }
+
+  /**
+   * Streamable HTTP servers answer 404 for a session they expired or lost on restart; many
+   * (including the SDK's own "Server not initialized") answer 400 naming the session instead.
+   * The request never ran there, so it is sent once more on a fresh session instead of failing.
+   * While `use` runs, the session counts as active so the idle reaper leaves it alone.
+   */
+  async withSession<T>(
+    server: McpServer,
+    context: AdapterContext,
+    use: (session: McpSession) => Promise<T>,
+    options: { recordHealth?: boolean; sendsSessionId?: boolean } = {},
+  ): Promise<T> {
+    const sessionKey = this.sessionKey(server, context);
+    let retriedRotation = false;
+    let retriedSessionLoss = false;
+    for (;;) {
+      let session: McpSession;
+      try {
+        session = await this.sessionFor(server, context, options);
+        if (retriedRotation) {
+          // A further rotation may have happened before this connection registered its ref.
+          // Verify the adopted record once; a mismatch exhausts the existing retry budget.
+          const current = await this.readCurrentSecretPointer(server, context);
+          if (
+            !current ||
+            (current.secretId ?? undefined) !== this.sessions.get(sessionKey)?.recordId
+          ) {
+            await this.evict(sessionKey);
+            throw new McpSecretChangedError();
+          }
+          server.secretId = current.secretId;
+        }
+      } catch (error) {
+        // No tool has run yet: reconnect once with the current credentials.
+        context.signal.throwIfAborted();
+        if (retriedRotation || !(error instanceof McpSecretChangedError)) throw error;
+        retriedRotation = true;
+        // Cleanup may leave the old secret row readable after the server moved on.
+        // Retry from its current pointer, rather than reconnecting with that old row.
+        const current = await this.readCurrentSecretPointer(server, context);
+        if (!current) throw error;
+        // Keep the caller's snapshot current too: execute reads the app resource
+        // with this same object after the tool call has recovered its session.
+        server.secretId = current.secretId;
+        continue;
+      }
+      this.inFlight.set(session, (this.inFlight.get(session) ?? 0) + 1);
+      // A session in use is never reaped as idle.
+      const entry = this.sessions.get(sessionKey);
+      const tracked = entry?.session === session ? entry : undefined;
+      try {
+        return await use(session);
+      } catch (error) {
+        context.signal.throwIfAborted();
+        const hadSession = options.sendsSessionId === true || !session.requestMode;
+        if (retriedSessionLoss || !hadSession || !isMcpSessionGoneError(error)) throw error;
+        retriedSessionLoss = true;
+        // Stop reusing the expired session immediately, but let its other requests
+        // receive their own responses before closing the shared SDK client.
+        if (this.sessions.get(sessionKey)?.session === session) this.sessions.delete(sessionKey);
+        this.expired.add(session);
+      } finally {
+        if (tracked) {
+          tracked.lastUsedAt = Date.now();
+        }
+        const remaining = (this.inFlight.get(session) ?? 1) - 1;
+        this.inFlight.set(session, remaining);
+        if (remaining === 0 && this.expired.has(session))
+          await closeEntry({ session, credentialDir: entry?.credentialDir });
+      }
+    }
+  }
+
+  private async sessionFor(
+    server: McpServer,
+    context: AdapterContext,
+    options?: { recordHealth?: boolean },
+  ): Promise<McpSession> {
+    const sessionKey = this.sessionKey(server, context);
+    const existing = this.sessions.get(sessionKey);
+    if (existing && existing.revision === server.revision) {
+      existing.lastUsedAt = Date.now();
+      // A stdio process reads its access token once at launch; relaunch it before the
+      // token lapses so it starts with the renewed one.
+      if (
+        existing.accessTokenExpiresAt !== undefined &&
+        Date.now() >= existing.accessTokenExpiresAt - TOKEN_REFRESH_SKEW_MS &&
+        (this.inFlight.get(existing.session) ?? 0) === 0
+      )
+        await this.evict(sessionKey);
+      // Every credential write stores a new record without bumping the revision, so a
+      // different record means another process (an API or worker) changed the grant.
+      else if ((server.secretId ?? undefined) !== existing.recordId) await this.evict(sessionKey);
+      else if (existing.ref && server.secretId) {
+        try {
+          const plaintext = await this.secrets.load(existing.ref, {
+            recordId: existing.recordId ?? server.secretId,
+            signal: context.signal,
+          });
+          if (credentialDigest(plaintext) !== existing.digest) await this.evict(sessionKey);
+        } catch (error) {
+          context.signal.throwIfAborted();
+          if (!(error instanceof SecretStoreUnavailableError)) {
+            await this.evict(sessionKey);
+            throw error;
+          }
+          // Keep live sessions usable during a store outage. Never log the error:
+          // provider errors can contain credential values or private response data.
+          getLogger().warn("MCP secret revalidation failed; retaining the live session");
+        }
+      }
+      // A fresh read can detect rotation and synchronously evict this entry.
+      if (this.sessions.get(sessionKey) === existing) return existing.session;
+      return this.sessionFor(server, context, options);
+    }
+    const pending = this.connecting.get(sessionKey);
+    if (pending?.revision === server.revision) return pending.promise;
+    if (pending) {
+      await Promise.allSettled([pending.promise]);
+      await this.evict(sessionKey);
+      return this.sessionFor(server, context, options);
+    }
+    if (existing) await this.evict(sessionKey);
+
+    let connected: SessionEntry | undefined;
+    let adoptedNewRef = false;
+    const promise = this.connectSession(
+      server,
+      context,
+      (ref, recordId, digest) => {
+        const entry = this.connecting.get(sessionKey);
+        if (entry?.promise === promise) {
+          // Adopting a newer secret supersedes an invalidation of the ref it replaced;
+          // we re-verify revision and secretId against Postgres before caching the session.
+          if (entry.ref !== undefined && ref !== entry.ref) {
+            adoptedNewRef = true;
+            entry.invalidated = false;
+          }
+          entry.ref = ref;
+        }
+        const live = this.sessions.get(sessionKey);
+        if (live && live === connected) {
+          live.ref = ref;
+          live.recordId = recordId;
+          live.digest = digest;
+        }
+      },
+      options,
+    ).then(
+      async ({
+        session,
+        material,
+        ref,
+        digest,
+        recordId,
+        accessTokenExpiresAt,
+        credentialDir,
+        launchSecrets,
+      }) => {
+        if (this.connecting.get(sessionKey)?.invalidated) {
+          await closeEntry({ session, credentialDir });
+          throw new McpSecretChangedError();
+        }
+        if (adoptedNewRef) {
+          const current = await this.readCurrentSecretPointer(server, context);
+          if (
+            !current ||
+            (current.secretId ?? undefined) !== recordId ||
+            this.connecting.get(sessionKey)?.invalidated
+          ) {
+            await closeEntry({ session, credentialDir });
+            throw new McpSecretChangedError();
+          }
+        }
+        connected = {
+          session,
+          revision: server.revision,
+          material,
+          ref,
+          digest,
+          recordId,
+          accessTokenExpiresAt,
+          credentialDir,
+          stdio: server.transport === "stdio",
+          lastUsedAt: Date.now(),
+          launchSecrets,
+        };
+        this.sessions.set(sessionKey, connected);
+        if (connected.stdio) this.startReaper();
+        return session;
+      },
+      (error: unknown) => {
+        // connectSession has already closed the failed connection and sanitized its error.
+        // Share the rotation result with every caller waiting on this connection.
+        if (this.connecting.get(sessionKey)?.invalidated) throw new McpSecretChangedError();
+        throw error;
+      },
+    );
+    this.connecting.set(sessionKey, { revision: server.revision, promise });
+    try {
+      return await promise;
+    } finally {
+      if (this.connecting.get(sessionKey)?.promise === promise) this.connecting.delete(sessionKey);
+    }
+  }
+
+  async connectSession(
+    server: McpServer,
+    context: AdapterContext,
+    onRef: (ref: string | undefined, recordId: string | undefined, digest?: string) => void,
+    options?: { recordHealth?: boolean },
+  ): Promise<{
+    session: McpSession;
+    material: OAuthMaterial;
+    ref?: string;
+    digest?: string;
+    recordId?: string;
+    accessTokenExpiresAt?: number;
+    credentialDir?: string;
+    launchSecrets?: string[];
+  }> {
+    let session = new McpSession({ name: `rakazo-${server.slug}`, elicitation: true });
+    let credentialDir: string | undefined;
+    const launchSecrets: string[] = [];
+    // Hoisted so a throw after the secret is decoded can still hand the material out.
+    let material: OAuthMaterial | undefined;
+    // What the process was handed; its stderr can echo any of it.
+    try {
+      let secret = server.secretId
+        ? await this.prisma.secret.findFirst({
+            where: { id: server.secretId, ...serverSecretIn(context) },
+          })
+        : null;
+      if (server.secretId && !secret) {
+        // OAuth refresh replaces the secret without updating this run's server snapshot.
+        const current = await this.readCurrentSecretPointer(server, context);
+        // The server was edited, reconnected or removed from the space after this run read it.
+        // Re-adding it keeps its revision, so only wait briefly.
+        if (!current)
+          throw new McpConnectFailure("MCP server changed while connecting", "unreachable");
+        if (current.secretId) {
+          secret = await this.prisma.secret.findFirst({
+            where: { id: current.secretId, ...serverSecretIn(context) },
+          });
+        }
+        if (!secret) throw new McpSecretChangedError(true);
+      }
+      let ref = secret?.ciphertext;
+      let recordId = secret?.id;
+      if (secret) onRef(secret.ciphertext, secret.id);
+      const plaintext = secret
+        ? await this.secrets.load(secret.ciphertext, {
+            recordId: secret.id,
+            signal: context.signal,
+          })
+        : undefined;
+      let digest = plaintext === undefined ? undefined : credentialDigest(plaintext);
+      material = plaintext === undefined ? {} : (JSON.parse(plaintext) as OAuthMaterial);
+      const loaded = { material, ...(secret ? { secretId: secret.id } : {}) };
+      // Rows saved before arguments moved into the secret still hold them in plaintext.
+      const args = material.args ?? (Array.isArray(server.args) ? server.args.map(String) : []);
+      launchSecrets.push(...launchArgSecrets(args));
+      const env = { ...(material.env ?? {}) };
+      const onPersisted = (record?: { id: string; ref: string; material: OAuthMaterial }) => {
+        ref = record?.ref;
+        recordId = record?.id;
+        digest = record ? credentialDigest(JSON.stringify(record.material)) : undefined;
+        onRef(ref, recordId, digest);
+      };
+      let accessTokenExpiresAtMs: number | undefined;
+      if (server.transport === "stdio") {
+        const command = String(server.command ?? "");
+        // The allowlist names the configured launcher (`npx`), checked before any install.
+        // Only a deployment change or an edit to the server fixes a refusal, so wait for one.
+        const refusal = mcpStdioRefusal(command, this.options);
+        if (refusal) throw new McpConnectFailure(refusal, "reconnect");
+        const npx = parseNpxLaunch(command, args);
+        if (!npx && isNpxCommand(command))
+          throw new McpConnectFailure("This npx command isn't supported here", "reconnect");
+        let installedBin: InstalledMcpBin | undefined;
+        if (npx) {
+          // Install outside the startup timeout, once per package, into the shared volume.
+          // npm sees the server's literal settings (e.g. NPM_CONFIG_*), never a grant.
+          const installEnv = Object.fromEntries(
+            Object.entries(env).filter(
+              ([, value]) => mcpOAuthEnvReferences(value).fields.length === 0,
+            ),
+          );
+          const installKey = this.sessionKey(server, context);
+          const recordInstallHealth = options?.recordHealth !== false;
+          let installHealth: { value: string; at: number } | undefined;
+          try {
+            installedBin = await ensureMcpPackage(npx.spec, {
+              root: this.packagesRoot(),
+              binName: npx.binName,
+              timeoutMs: this.options.installTimeoutMs,
+              signal: context.signal,
+              env: installEnv,
+              onSettled: async () => {
+                if (
+                  recordInstallHealth &&
+                  installHealth &&
+                  this.healthWrites.get(server.id) === installHealth
+                )
+                  await this.recordHealth(
+                    server.id,
+                    { status: "unknown", message: null },
+                    { force: true, revision: server.revision },
+                  );
+              },
+              onInstall: () => {
+                this.installing.add(installKey);
+                if (!recordInstallHealth) return;
+                const installing = { status: "installing", message: null } as const;
+                void this.recordHealth(server.id, installing, {
+                  force: true,
+                  revision: server.revision,
+                });
+                installHealth = this.healthWrites.get(server.id);
+              },
+            });
+          } finally {
+            this.installing.delete(installKey);
+          }
+        }
+        let launchEnv = env;
+        const files = material.files ?? {};
+        const references = [...Object.values(env), ...Object.values(files)].map(
+          (value) => mcpOAuthEnvReferences(value).fields,
+        );
+        let values: Partial<Record<McpOAuthEnvField, string>> = {};
+        if (references.some((fields) => fields.length > 0)) {
+          // The host holds the OAuth grant; the process only sees the values it asks for.
+          const provider = await this.oauth?.providerFor(server, context, loaded, onPersisted);
+          const tokens = await provider?.tokens();
+          const expiresAt = accessTokenExpiresAt(material.oauth);
+          if (!tokens || (expiresAt !== undefined && Date.now() >= expiresAt))
+            throw provider?.renewalPending
+              ? new McpConnectFailure("MCP sign-in could not be renewed yet", "unreachable")
+              : new McpReauthorizationRequiredError(server.id);
+          values = {
+            access_token: tokens.access_token,
+            refresh_token: tokens.refresh_token,
+            client_id: material.oauthClient?.client_id,
+            client_secret: material.oauthClient?.client_secret,
+            expires_at: expiresAt === undefined ? undefined : String(expiresAt),
+            scope: tokens.scope ?? material.oauthClient?.scope,
+            token_type: tokens.token_type,
+          };
+          launchEnv = resolveMcpOAuthEnv(env, values);
+          if (
+            tokens.refresh_token &&
+            references.some(
+              (fields) => fields.includes("access_token") || fields.includes("expires_at"),
+            )
+          )
+            accessTokenExpiresAtMs = expiresAt;
+        }
+        const resolvedFiles = Object.entries(files).map(
+          ([key, template]) => [key, resolveMcpOAuthFileTemplate(template, values, key)] as const,
+        );
+        for (const [key, template] of Object.entries(env)) {
+          const value = launchEnv[key];
+          if (mcpOAuthEnvReferences(template).fields.length > 0 && value && value.length >= 8)
+            launchSecrets.push(value);
+        }
+        for (const [key, content] of resolvedFiles) {
+          if (!/^[A-Z_][A-Z0-9_]*$/.test(key)) throw new Error("Invalid MCP credential file name");
+          launchSecrets.push(...credentialContentSecrets(content));
+        }
+        if (resolvedFiles.length > 0) {
+          // One private directory per launched process. A file path replaces an env value of
+          // the same name; the API rejects such overlaps, so this is only a safe fallback.
+          credentialDir = await mkdtemp(
+            join(this.options.credentialTempRoot ?? tmpdir(), "rakazo-mcp-"),
+          );
+          const dir = credentialDir;
+          const previousOnClose = session.client.onclose;
+          session.client.onclose = () => {
+            try {
+              previousOnClose?.();
+            } finally {
+              void removeCredentialDir(dir);
+            }
+          };
+          launchEnv = { ...launchEnv };
+          for (const [key, content] of resolvedFiles) {
+            const path = join(credentialDir, key);
+            await writeFile(path, content, { mode: 0o600 });
+            launchEnv[key] = path;
+          }
+        }
+        await session.connectStdio({
+          command,
+          args: npx ? npx.binArgs : args,
+          installedBin,
+          env: launchEnv,
+          allowedCommands: this.options.allowedCommands ?? [],
+          signal: context.signal,
+          timeoutMs: this.options.startupTimeoutMs ?? DEFAULT_MCP_STDIO_STARTUP_TIMEOUT_MS,
+        });
+      } else {
+        const url = server.endpoint;
+        if (!url) throw new Error("MCP endpoint is required");
+        const endpoint = new URL(url);
+        const localHttp =
+          endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
+        const allowPrivateEndpoint = this.options.allowPrivateEndpoint === true;
+        const authProvider =
+          (!localHttp || allowPrivateEndpoint) && this.oauth
+            ? await this.oauth.providerFor(server, context, loaded, onPersisted)
+            : undefined;
+        const staticToken = material.secret
+          ? material.secret.startsWith("Bearer ")
+            ? material.secret
+            : `Bearer ${material.secret}`
+          : undefined;
+        const headers = {
+          ...(material.headers ?? {}),
+          ...(staticToken ? { Authorization: staticToken } : {}),
+        };
+        const connect = () =>
+          session.connectRemote({
+            url,
+            urlPolicy: {
+              allowHttpLocalhost: localHttp,
+              allowLocalHttpCredentials: localHttp,
+              allowPrivateEndpoint,
+            },
+            transport: server.transport === "sse" ? "sse" : "streamable-http",
+            allowLegacySse: server.transport === "sse",
+            headerPolicy: { headers },
+            fallbackToSse: false,
+            authProvider,
+            network: this.options.network,
+            signal: context.signal,
+          });
+        try {
+          await connect();
+        } catch (error) {
+          if (!authProvider || !isRejectedTokenError(error)) throw error;
+          await authProvider.replaceRejectedToken();
+          await closeMcpResource(() => session.close());
+          session = new McpSession({ name: `rakazo-${server.slug}`, elicitation: true });
+          await connect();
+        }
+      }
+      return {
+        session,
+        material,
+        ref,
+        digest,
+        recordId,
+        accessTokenExpiresAt: accessTokenExpiresAtMs,
+        credentialDir,
+        launchSecrets,
+      };
+    } catch (error) {
+      await closeEntry({ session, credentialDir });
+      // Redact here, while the material is still in hand. This one rejection is handed
+      // to every caller waiting on the same pending connect, and none of them can see
+      // the secrets: the session never reached `sessions`. Sanitizing per caller would
+      // cover only whoever looked first.
+      if (!material) throw error;
+      if (error instanceof McpReauthorizationRequiredError) throw error;
+      throw new McpConnectFailure(
+        sanitizeConnectorError(error, [...this.oauthSecrets(material), ...launchSecrets]),
+        isRejectedTokenError(error) ? "reconnect" : expectedFailure(error),
+      );
+    }
+  }
+}

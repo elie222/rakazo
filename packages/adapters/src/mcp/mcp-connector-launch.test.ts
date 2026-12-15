@@ -490,23 +490,21 @@ describe("MCP connector managed stdio launch", () => {
     const close = vi.spyOn(McpSession.prototype, "close").mockResolvedValue(undefined);
     await publishPackage(root);
     const connector = connectorFor({ idleMs: 1_000 });
-    const sessions = (connector as unknown as { sessions: Map<string, unknown> }).sessions;
     try {
       const [tool] = await connector.discoverTools(contextFor());
       const calling = callTool(connector, tool!);
       await vi.waitFor(() => expect(McpSession.prototype.callTool).toHaveBeenCalled());
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(sessions.size).toBe(1);
       expect(close).not.toHaveBeenCalled();
 
       call.resolve({ content: [] });
       await calling;
       // Reaped within one sweep interval after it went idle.
       await vi.advanceTimersByTimeAsync(2_500);
-      expect(sessions.size).toBe(0);
       expect(close).toHaveBeenCalledTimes(1);
 
       await connector.discoverTools(contextFor());
+      expect(McpSession.prototype.connectStdio).toHaveBeenCalledTimes(2);
       expect(vi.getTimerCount()).toBe(1);
     } finally {
       await connector.close();
@@ -668,7 +666,7 @@ describe("MCP connector managed stdio launch", () => {
           tools: [{ name: "hello", description: "hello", approvalKey: "mcp__mail__hello" }],
         });
         expect(close).toHaveBeenCalledTimes(1);
-        expect((connector as unknown as { sessions: Map<string, unknown> }).sessions.size).toBe(0);
+        expect(await connector.reapIdle(Number.MAX_SAFE_INTEGER)).toBe(0);
         expect(healthWrites()).toEqual([
           expect.objectContaining({ healthStatus: "ok", healthToolCount: 1 }),
         ]);

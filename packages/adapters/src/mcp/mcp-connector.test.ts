@@ -29,6 +29,7 @@ import * as installer from "./mcp-package-installer.js";
 import type * as reconnectCard from "./mcp-reconnect-card.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import { needsMcpOAuthClient } from "./mcp-server-health.js";
+import { McpSessions } from "./mcp-sessions.js";
 import { allowlistDrift } from "./mcp-tool-permissions.js";
 import { McpSession } from "./mcp-transport.js";
 import { MCP_TOOL_TIMEOUT_MS } from "./remote-mcp.js";
@@ -647,11 +648,12 @@ describe("MCP connector session cache", () => {
       expect(state.headers.some((headers) => headers.authorization === "Bearer rotated")).toBe(
         true,
       );
+      const close = vi.spyOn(McpSession.prototype, "close");
       fake.values.delete(record.ref.split(":").at(-1)!);
       await vi.advanceTimersByTimeAsync(100);
       // Discovery suppresses per-server errors; no tools from the deleted credential survive.
       await expect(connector.discoverTools(context)).resolves.toEqual(unavailableOnly());
-      expect((connector as unknown as { sessions: Map<string, unknown> }).sessions.size).toBe(0);
+      expect(close).toHaveBeenCalledTimes(1);
     } finally {
       await connector.close();
       await store.close();
@@ -3391,7 +3393,7 @@ describe("MCP connector session cache", () => {
         },
         secret: { findFirst: vi.fn().mockResolvedValue(null) },
       };
-      const connector = new McpConnector(prisma as never, { load } as never, { network });
+      const sessions = new McpSessions(prisma as never, { load } as never, { network });
       const context = {
         spaceId: "w1",
         userId: "u1",
@@ -3400,15 +3402,7 @@ describe("MCP connector session cache", () => {
       } as never;
       try {
         await expect(
-          (
-            connector as unknown as {
-              connectSession: (
-                server: unknown,
-                context: unknown,
-                onRef: () => void,
-              ) => Promise<unknown>;
-            }
-          ).connectSession(assignment.server, context, () => undefined),
+          sessions.connectSession(assignment.server as never, context, () => undefined),
         ).rejects.toThrow(
           scenario === "changed configuration"
             ? "MCP server changed while connecting"
@@ -3420,7 +3414,7 @@ describe("MCP connector session cache", () => {
         expect(load).not.toHaveBeenCalled();
         expect(network.fetch).not.toHaveBeenCalled();
       } finally {
-        await connector.close();
+        await sessions.close();
       }
     },
   );
