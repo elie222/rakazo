@@ -127,6 +127,8 @@ export function useComputerState({
     );
   });
   const screenFrameReported = useRef(false);
+  // Set when a restart replaces the mounted frame; its unmount must not trigger a read of its own.
+  const replacingScreen = useRef(false);
   // A screen that drops after connecting loads again by itself now and then, through the proxy's
   // full check, by remounting its frame.
   // Each bot's screen has its own allowance.
@@ -375,10 +377,12 @@ export function useComputerState({
   }, [screenFrame, screenUrl]);
   useEffect(() => {
     // Each single-use frame is keyed by its URL, so it loads exactly one sign-in.
+    replacingScreen.current = false;
     const { url: frameUrl, singleUseSignIn } = screenRef.current;
     if (!screenFrame || !frameUrl || !singleUseSignIn) return;
     liveSingleUseUrl.current = frameUrl;
     return () => {
+      if (replacingScreen.current) return;
       if (liveSingleUseUrl.current === frameUrl) liveSingleUseUrl.current = null;
       // A frame replaced by a fresh sign-in leaves that one alone.
       if (screenRef.current.url !== frameUrl) return;
@@ -572,6 +576,23 @@ export function useComputerState({
     screenReconnects.current.for(computerBotIdRef.current ?? "").reset();
   }
 
+  /**
+   * Force restart replaces the shown bot's screen and drops pending reads of the old one, so a
+   * fresh frame loads even when the server names the same URL or screen. Another bot's is untouched.
+   */
+  function restartComputerScreen(botId: string) {
+    cacheComputerFor(botId, { screenUrl: null });
+    if (computerBotIdRef.current !== botId) return;
+    if (computerRef.current && computerRef.current.botId !== botId) return;
+    if (screenRef.current.botId && screenRef.current.botId !== botId) return;
+    screenRequest.current += 1;
+    liveSingleUseUrl.current = null;
+    replacingScreen.current = true;
+    setHeldScreen(null);
+    setScreenFrameKey((key) => key + 1);
+    setScreenUrl(null, botId);
+  }
+
   return {
     computer,
     computerRef,
@@ -608,6 +629,7 @@ export function useComputerState({
     setScreenLoadError,
     screenAwaitsRetry,
     resetScreenReconnect,
+    restartComputerScreen,
     computerVisible,
     refreshComputerScreen,
     ownControlLease,

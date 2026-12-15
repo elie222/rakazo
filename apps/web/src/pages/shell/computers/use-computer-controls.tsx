@@ -27,6 +27,7 @@ import {
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
+import { hasOpenDismissOverlay, isComposingKey } from "../shell-shortcuts";
 import type { ComputerState } from "./use-computer";
 
 /** Booting, opening, taking over and releasing the computer, and what its views show. */
@@ -93,6 +94,7 @@ export function useComputerControls({
     setScreenLoadError,
     screenAwaitsRetry,
     resetScreenReconnect,
+    restartComputerScreen,
     computerVisible,
     refreshComputerScreen,
     refreshOwnControlScreen,
@@ -120,6 +122,8 @@ export function useComputerControls({
   const computerBoot = useRef<{ botId: string } | null>(null);
   const [refusedBootBotId, setRefusedBootBotId] = useState<string | null>(null);
   const controlRequests = useRef(new Set<string>());
+  // A restart owns the next screen read; skip the panel read its cleared URL would start once.
+  const skippedPanelScreenRead = useRef<string | null>(null);
 
   async function bootComputer({
     botId: targetBotId,
@@ -264,8 +268,26 @@ export function useComputerControls({
       ? computer.botId
       : undefined;
   useEffect(() => {
+    const skipped = skippedPanelScreenRead.current;
+    if (!skipped) return;
+    if (
+      screenUrl ||
+      panel !== "settings" ||
+      computerOpen ||
+      computer?.botId !== skipped ||
+      computer?.state !== "running" ||
+      activeBotId.current !== skipped
+    ) {
+      skippedPanelScreenRead.current = null;
+    }
+  }, [screenUrl, panel, computerOpen, computer?.botId, computer?.state, active?.id]);
+  useEffect(() => {
     if (!panelScreenBotId || activeBotId.current !== panelScreenBotId) return;
     if (screenAwaitsRetry.current) return;
+    if (skippedPanelScreenRead.current === panelScreenBotId) {
+      skippedPanelScreenRead.current = null;
+      return;
+    }
     void refreshComputerScreen(panelScreenBotId).catch(() => undefined);
   }, [panelScreenBotId]);
 
@@ -295,14 +317,16 @@ export function useComputerControls({
 
   useEventListener(computerOpen ? document : null, "keydown", (event) => {
     if (
-      event.key === "Escape" &&
-      !event.defaultPrevented &&
-      !event.isComposing &&
-      event.keyCode !== 229
+      event.key !== "Escape" ||
+      event.repeat ||
+      event.defaultPrevented ||
+      isComposingKey(event) ||
+      hasOpenDismissOverlay(document)
     ) {
-      event.preventDefault();
-      setComputerOpen(false);
+      return;
     }
+    event.preventDefault();
+    setComputerOpen(false);
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
@@ -494,19 +518,23 @@ export function useComputerControls({
   // This bot's boot still in flight is superseded: its late failure must not mask the new screen.
   const afterComputerRestart = async () => {
     if (!computerBot) return;
-    if (
-      computerBotIdRef.current !== computerBot.id ||
-      (computerRef.current && computerRef.current.botId !== computerBot.id)
-    ) {
+    const targetShown =
+      computerBotIdRef.current === computerBot.id &&
+      (!computerRef.current || computerRef.current.botId === computerBot.id);
+    if (!targetShown) {
+      // Drop the restarted bot's cached screen even while another bot is shown.
+      restartComputerScreen(computerBot.id);
       await refreshComputerFor(computerBot.id);
       return;
     }
+    skippedPanelScreenRead.current = computerBot.id;
     if (computerBoot.current?.botId === computerBot.id) computerBoot.current = null;
     setBootingBotId((current) => (current === computerBot.id ? null : current));
     setComputerError(null);
     setComputerErrorFromScreen(false);
     setScreenLoadError(null);
     setScreenUrlLoadedBotId((current) => (current === computerBot.id ? null : current));
+    restartComputerScreen(computerBot.id);
     screenAwaitsRetry.current = false;
     resetScreenReconnect();
     await refreshComputerFor(computerBot.id);
@@ -618,6 +646,7 @@ export function useComputerControls({
     screenFrameRef: state.setScreenFrame,
     computerScreenError,
     computerBooting,
+    onComputerRestarted: afterComputerRestart,
   };
   /** The bot panel's computer for `bot`, apart from settings and recovery, which the shell owns. */
   function panelProps(bot: Bot) {

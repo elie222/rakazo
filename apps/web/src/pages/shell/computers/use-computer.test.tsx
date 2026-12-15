@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { ComputerStatus } from "@rakazo/contracts";
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { SCREEN_RECONNECT_STABLE_MS } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
@@ -41,15 +42,7 @@ let activeId = "bot-1";
 const activeBotId: { current: string | undefined } = { current: activeId };
 let drawn: Array<{ botId: string; url: string | null }> = [];
 
-/** The hook with the frame the panel draws: gone while an error replaces the screen. */
-function Harness() {
-  state = useComputerState({
-    rpc: { computer: { screenUrl } } as never,
-    panel: "settings",
-    activeId,
-    activeBotId,
-  });
-  drawn.push({ botId: activeId, url: state.screenUrl });
+function drawScreenFrames() {
   if (!state.screenUrl || state.screenLoadError) return null;
   // Drawn as the panel and overlay draw it: a held predecessor first, then the live frame.
   return screenFrames(state.screenFrameKey, state.screenUrl, state.heldScreen).map((frame) => (
@@ -61,6 +54,18 @@ function Harness() {
       title="screen"
     />
   ));
+}
+
+/** The hook with the frame the panel draws: gone while an error replaces the screen. */
+function Harness() {
+  state = useComputerState({
+    rpc: { computer: { screenUrl } } as never,
+    panel: "settings",
+    activeId,
+    activeBotId,
+  });
+  drawn.push({ botId: activeId, url: state.screenUrl });
+  return drawScreenFrames();
 }
 
 const code = () => /[?&]code=([^&]+)/.exec(state.screenUrl ?? "")?.[1] ?? null;
@@ -1508,4 +1513,227 @@ it("does not clear another bot's error or boot when a restart finishes after swi
   });
   expect(state.computerError).toBe("Second computer failed");
   expect(state.bootingBotId).toBe("bot-b");
+});
+
+const runningComputer = {
+  botId: "bot-1",
+  computerId: "computer-1",
+  state: "running",
+  kind: "browser",
+  canUpdate: false,
+  busyBotName: null,
+} as ComputerStatus;
+
+async function renderRestartScreen(
+  rpc: never,
+  {
+    panel = null,
+    active = false,
+    refreshThread = vi.fn(),
+  }: {
+    panel?: "settings" | null;
+    active?: boolean;
+    refreshThread?: (...args: never[]) => Promise<unknown>;
+  } = {},
+) {
+  const bot = { id: "bot-1", name: "Desktop" } as never;
+  const activeBotRef = { current: active ? "bot-1" : undefined };
+  let controls!: ReturnType<typeof useComputerControls>;
+  function RestartHarness() {
+    state = useComputerState({
+      rpc,
+      panel,
+      activeId: active ? "bot-1" : undefined,
+      activeBotId: activeBotRef,
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel,
+      active: active ? bot : undefined,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId: activeBotRef,
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: refreshThread as never,
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return (
+      <>
+        {drawScreenFrames()}
+        {controls.computerScreenError}
+        {controls.computerBooting}
+      </>
+    );
+  }
+  await act(async () => root.render(<RestartHarness />));
+  return {
+    restart: () => controls.screenProps.onComputerRestarted(),
+    refreshThread,
+  };
+}
+
+function runningComputerRpc(status: () => Promise<ComputerStatus>) {
+  return {
+    computer: {
+      status: vi.fn(status),
+      screenUrl,
+      boot: vi.fn(),
+      heartbeat: vi.fn(async () => ({ ok: true })),
+      release: vi.fn(async () => ({ ok: true })),
+    },
+  } as never;
+}
+
+/** Opens the overlay on the running bot and reads its first screen. */
+async function openRunningScreen() {
+  await act(async () => {
+    state.setComputerOpen(true);
+    state.setComputerBotId("bot-1");
+    state.commitComputer(runningComputer);
+  });
+  await act(async () => {
+    await state.refreshComputerScreen("bot-1");
+  });
+}
+
+it("force-restarts a running computer into a fresh frame even when the screen URL is unchanged", async () => {
+  vi.useRealTimers();
+  screenAnswer = () => ({ url: "/novnc/session/view/1.frozen/vnc.html" });
+  const restartStatus = deferred<ComputerStatus>();
+  const status = vi
+    .fn(async () => runningComputer)
+    .mockImplementationOnce(() => restartStatus.promise);
+  const rpc = runningComputerRpc(status);
+  const { restart } = await renderRestartScreen(rpc);
+  await openRunningScreen();
+  expect(state.computerCacheRef.current.get("bot-1")?.screenUrl).toBe(
+    "/novnc/session/view/1.frozen/vnc.html",
+  );
+  const before = liveFrame();
+  expect(before?.dataset.src).toContain("1.frozen");
+  expect(screenUrl).toHaveBeenCalledTimes(1);
+
+  let restarted!: Promise<void>;
+  await act(async () => {
+    restarted = restart();
+  });
+  // The old screen is gone at once, including from the bot's cache, while the refresh is out.
+  expect(state.computerCacheRef.current.get("bot-1")?.screenUrl).toBeNull();
+  expect(liveFrame()).toBeNull();
+
+  await act(async () => {
+    restartStatus.resolve(runningComputer);
+    await restarted;
+  });
+  expect(status).toHaveBeenCalledExactlyOnceWith({ botId: "bot-1" });
+  expect(screenUrl).toHaveBeenCalledTimes(2);
+  const after = liveFrame();
+  expect(after).not.toBe(before);
+  expect(before?.isConnected).toBe(false);
+  expect(after?.dataset.src).toBe(before?.dataset.src);
+});
+
+it("force-restarts a single-use screen with the same identity and a new code in a fresh frame", async () => {
+  vi.useRealTimers();
+  const rpc = runningComputerRpc(async () => runningComputer);
+  const { restart } = await renderRestartScreen(rpc);
+  await openRunningScreen();
+  await report("connected");
+  expect(code()).toBe("code-1");
+  const before = liveFrame();
+  expect(screenUrl).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await restart();
+  });
+  expect(screenUrl).toHaveBeenCalledTimes(2);
+  expect(code()).toBe("code-2");
+  const after = liveFrame();
+  expect(after).not.toBe(before);
+  expect(before?.isConnected).toBe(false);
+});
+
+it("drops a pending old screen read that settles while a restart is still refreshing", async () => {
+  vi.useRealTimers();
+  const restartStatus = deferred<ComputerStatus>();
+  const status = vi
+    .fn(async () => runningComputer)
+    .mockImplementationOnce(() => restartStatus.promise);
+  const rpc = runningComputerRpc(status);
+  const { restart } = await renderRestartScreen(rpc);
+  await openRunningScreen();
+  await report("connected");
+  expect(code()).toBe("code-1");
+  const before = liveFrame();
+
+  const stale = deferred<ScreenAnswer>();
+  screenUrl.mockImplementationOnce(() => stale.promise);
+  let staleRead!: Promise<string | null>;
+  await act(async () => {
+    staleRead = state.refreshComputerScreen("bot-1");
+  });
+  screenAnswer = () => singleUseScreen("fresh");
+  let restarted!: Promise<void>;
+  await act(async () => {
+    restarted = restart();
+  });
+  await act(async () => {
+    stale.resolve(singleUseScreen("stale"));
+    await staleRead;
+  });
+  expect(state.screenUrl).toBeNull();
+  expect(liveFrame()).toBeNull();
+
+  await act(async () => {
+    restartStatus.resolve(runningComputer);
+    await restarted;
+  });
+  expect(code()).toBe("fresh");
+  const after = liveFrame();
+  expect(after).not.toBe(before);
+  expect(after?.dataset.src).toContain("fresh");
+});
+
+it("starts only one fresh screen read when a settings preview force-restarts", async () => {
+  vi.useRealTimers();
+  const refreshThread = vi.fn(
+    async (_botId: string, _signal?: AbortSignal, options?: { readScreen?: boolean }) => {
+      state.commitComputer(runningComputer);
+      if (options?.readScreen !== false) {
+        void state.refreshComputerScreen("bot-1").catch(() => undefined);
+      }
+      return {} as never;
+    },
+  );
+  const rpc = runningComputerRpc(async () => runningComputer);
+  const { restart } = await renderRestartScreen(rpc, {
+    panel: "settings",
+    active: true,
+    refreshThread: refreshThread as never,
+  });
+  await act(async () => {
+    state.commitComputer(runningComputer);
+  });
+  await act(async () => {
+    await flush();
+  });
+  expect(code()).toBe("code-1");
+  const before = liveFrame();
+  expect(before).not.toBeNull();
+  expect(screenUrl).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await restart();
+    await flush();
+  });
+  expect(refreshThread).toHaveBeenCalledTimes(1);
+  expect(screenUrl).toHaveBeenCalledTimes(2);
+  expect(code()).toBe("code-2");
+  const after = liveFrame();
+  expect(after).not.toBe(before);
 });

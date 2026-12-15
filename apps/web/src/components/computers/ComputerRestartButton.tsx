@@ -1,6 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerStatus } from "@rakazo/contracts";
-import { Button } from "@rakazo/ui-web";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@rakazo/ui-web";
+import { Ellipsis } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -15,10 +22,14 @@ export function ComputerRestartButton({
   botId,
   computer,
   onChanged,
+  variant = "button",
+  className,
 }: {
   botId: string;
   computer: ComputerStatus | null;
   onChanged: () => Promise<void>;
+  variant?: "button" | "menu";
+  className?: string;
 }) {
   // The computer the user agreed to restart, captured when the dialog opens: a background
   // status refresh must not retarget the confirmation at a replacement computer.
@@ -53,6 +64,74 @@ export function ComputerRestartButton({
 
   if (!canRestart) return null;
 
+  const openConfirmation = () => {
+    setTarget({
+      botId,
+      ...(computer.computerId ? { expectedComputerId: computer.computerId } : {}),
+    });
+    restart.reset();
+  };
+  const confirmation = (
+    <ConfirmDialog
+      open={targetMatches}
+      onCancel={() => setTarget(null)}
+      title={<Trans>Force restart computer?</Trans>}
+      description={
+        <Trans>
+          The computer is stopped and started again. Unsaved work on it is lost, and anything it is
+          doing is interrupted.
+        </Trans>
+      }
+      error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
+      busy={pending}
+      confirmDisabled={pending}
+      onConfirm={() => {
+        if (targetMatches) restart.run();
+      }}
+      confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}
+    />
+  );
+
+  if (variant === "menu") {
+    return (
+      <>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={t`Computer actions`}
+            disabled={pending}
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className={className ?? "text-muted-foreground"}
+              />
+            }
+          >
+            <Ellipsis aria-hidden className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="w-max"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") event.stopPropagation();
+            }}
+          >
+            <DropdownMenuItem
+              onClick={(event) => {
+                event.stopPropagation();
+                openConfirmation();
+              }}
+            >
+              <Trans>Force restart computer</Trans>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        {confirmation}
+      </>
+    );
+  }
+
   return (
     <>
       <Button
@@ -61,33 +140,12 @@ export function ComputerRestartButton({
         disabled={pending}
         onClick={(event) => {
           event.stopPropagation();
-          setTarget({
-            botId,
-            ...(computer.computerId ? { expectedComputerId: computer.computerId } : {}),
-          });
-          restart.reset();
+          openConfirmation();
         }}
       >
         <Trans>Force restart computer</Trans>
       </Button>
-      <ConfirmDialog
-        open={targetMatches}
-        onCancel={() => setTarget(null)}
-        title={<Trans>Force restart computer?</Trans>}
-        description={
-          <Trans>
-            The computer is stopped and started again. Unsaved work on it is lost, and anything it
-            is doing is interrupted.
-          </Trans>
-        }
-        error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
-        busy={pending}
-        confirmDisabled={pending}
-        onConfirm={() => {
-          if (targetMatches) restart.run();
-        }}
-        confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}
-      />
+      {confirmation}
     </>
   );
 }

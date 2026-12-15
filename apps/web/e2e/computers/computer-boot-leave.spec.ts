@@ -103,15 +103,45 @@ test("the preview shows progress while a running computer's screen connects", as
     if (!holdScreen) return route.fallback();
     heldScreens.push(route);
   });
+  let restartRequests = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/rpc/computer/restart") restartRequests += 1;
+  });
   await rpc(page, "computer/boot", { botId: activeBotId(page) });
   await openBotPanel(page);
   const preview = page.getByTestId("computer-preview");
   await expect.poll(() => heldScreens.length).toBeGreaterThan(0);
   await expect(preview.getByText("Connecting to the screen…")).toBeVisible();
   await captureScreenshot(page, testInfo, "computer-connecting-screen");
+
+  const restartConfirm = page.getByRole("alertdialog");
+  await preview.getByRole("button", { name: "Computer actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Force restart computer", exact: true }).click();
+  await expect(restartConfirm).toContainText("Force restart computer?");
+  await restartConfirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(restartConfirm).toHaveCount(0);
+  await expect(page.getByTestId("computer-chrome")).toHaveCount(0);
+  await expect(preview.getByText("Connecting to the screen…")).toBeVisible();
+  expect(restartRequests).toBe(0);
+
   holdScreen = false;
   await Promise.all(heldScreens.map((route) => route.fallback()));
   await expect(preview.locator("iframe")).toHaveAttribute("src", screenUrl);
+
+  await preview.hover();
+  await preview.getByTestId("computer-preview-open").click();
+  const chrome = page.getByTestId("computer-chrome");
+  await expect(chrome).toBeVisible();
+  const screen = page.locator('iframe[title="Bot screen"]');
+  await expect(screen).toHaveAttribute("src", screenUrl);
+  await chrome.getByRole("button", { name: "Computer actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Force restart computer", exact: true }).click();
+  await expect(restartConfirm).toContainText("Force restart computer?");
+  await restartConfirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(restartConfirm).toHaveCount(0);
+  await expect(chrome).toBeVisible();
+  await expect(screen).toHaveAttribute("src", screenUrl);
+  expect(restartRequests).toBe(0);
 });
 
 test("opening a computer refreshes a stale booting snapshot", async ({ page }, testInfo) => {

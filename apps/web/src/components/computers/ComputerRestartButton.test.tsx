@@ -54,10 +54,18 @@ const render = (
   {
     botId = "bot-1",
     onChanged = async () => {},
-  }: { botId?: string; onChanged?: () => Promise<void> } = {},
+    variant,
+  }: { botId?: string; onChanged?: () => Promise<void>; variant?: "menu" } = {},
 ) =>
   act(async () =>
-    root.render(<ComputerRestartButton botId={botId} computer={computer} onChanged={onChanged} />),
+    root.render(
+      <ComputerRestartButton
+        botId={botId}
+        computer={computer}
+        onChanged={onChanged}
+        variant={variant}
+      />,
+    ),
   );
 
 const buttons = () => [...document.querySelectorAll("button")];
@@ -69,6 +77,24 @@ const button = (label: string) => {
 const labels = () => buttons().map((candidate) => candidate.textContent);
 const click = (label: string) => act(async () => button(label).click());
 const dialog = () => document.querySelector('[data-slot="alert-dialog-content"]');
+const actionsTrigger = () =>
+  document.querySelector<HTMLButtonElement>('button[aria-label="Computer actions"]');
+const menuItem = (label: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (item) => item.textContent?.trim() === label,
+  );
+const openActions = () =>
+  act(async () => {
+    const trigger = actionsTrigger();
+    if (!trigger) throw new Error("No Computer actions trigger");
+    trigger.click();
+  });
+const chooseAction = (label: string) =>
+  act(async () => {
+    const item = menuItem(label);
+    if (!item) throw new Error(`No menuitem named ${label}`);
+    item.click();
+  });
 
 it("offers Force restart for a running computer and restarts it once on confirm", async () => {
   const restarted = deferred<Response>();
@@ -93,6 +119,61 @@ it("offers Force restart for a running computer and restarts it once on confirm"
   await act(async () => restarted.resolve(Response.json({ json: status("bot-1") })));
   await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
   expect(dialog()).toBeNull();
+});
+
+it("opens the confirmation from the actions menu without restarting until confirmed", async () => {
+  const onChanged = vi.fn(async () => {});
+  await render(status("bot-1"), { onChanged, variant: "menu" });
+  expect(actionsTrigger()).not.toBeNull();
+  expect(labels()).not.toContain("Force restart computer");
+  await openActions();
+  expect(requests).toEqual([]);
+  expect(dialog()).toBeNull();
+  await chooseAction("Force restart computer");
+  expect(dialog()).not.toBeNull();
+  expect(dialog()?.textContent).toContain("Force restart computer?");
+  expect(requests).toEqual([]);
+  expect(onChanged).not.toHaveBeenCalled();
+  await click("Cancel");
+  expect(dialog()).toBeNull();
+  expect(requests).toEqual([]);
+  expect(onChanged).not.toHaveBeenCalled();
+});
+
+it("restarts the computer once from the actions menu after confirmation", async () => {
+  const restarted = deferred<Response>();
+  response = () => restarted.promise;
+  const onChanged = vi.fn(async () => {});
+  await render(status("bot-1"), { onChanged, variant: "menu" });
+  await openActions();
+  await chooseAction("Force restart computer");
+  await act(async () => {
+    const confirm = button("Force restart");
+    confirm.click();
+    confirm.click();
+  });
+  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  expect(requests[0]).toEqual({
+    procedure: "computer/restart",
+    input: { botId: "bot-1", expectedComputerId: "computer-1" },
+  });
+  expect((button("Restarting…") as HTMLButtonElement).disabled).toBe(true);
+  expect((button("Cancel") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => restarted.resolve(Response.json({ json: status("bot-1") })));
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  expect(dialog()).toBeNull();
+});
+
+it("hides the actions menu when restart is unavailable or someone else has the computer", async () => {
+  await render(status("bot-1"), { variant: "menu" });
+  expect(actionsTrigger()).not.toBeNull();
+  await render(status("bot-1", { forceRestartUnavailable: true }), { variant: "menu" });
+  expect(actionsTrigger()).toBeNull();
+  await render(status("bot-1", { controlledByOther: true }), { variant: "menu" });
+  expect(actionsTrigger()).toBeNull();
+  await render(status("bot-peer"), { variant: "menu" });
+  expect(actionsTrigger()).toBeNull();
+  expect(requests).toEqual([]);
 });
 
 it("offers Force restart while the computer is booting", async () => {
