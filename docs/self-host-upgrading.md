@@ -244,16 +244,18 @@ button on `/admin` (to disable it, remove `COMPOSE_PROFILES=updater` and run
 (`docker-compose.prod.yml`), both the profile and `RAKAZO_UPDATER_URL=http://updater:7092` remain
 opt-in so CI-managed servers do not run the sidecar.
 
-**Update server** sends `channel: "main"` to `/plan` and `/apply`. It targets the newest commit
-on the official `main` branch, even while its images are still publishing. If a required image
-is missing, the updater stops before recreating any services. Try again in a few minutes.
+**Update server** sends `channel: "main"` to `/plan` and `/apply`. It targets the published
+`edge` snapshot of the official `main` branch. Commits merged after that snapshot become available
+with the next nightly or manual publication. Older updater sidecars still target the Git branch tip.
+[Upgrade the sidecar](#upgrade) to use published snapshots. If a required image is missing,
+the updater stops before recreating any services.
 The button accepts only the official repository. Scheduled updates and requests to the official
 repository without a channel select stable releases.
 
 The API cannot update itself — its image has no `.git`, and nothing inside the container would
 restart it — so the work happens in a separate `updater` container that outlives the recreate:
 
-- _Official repository:_ resolves the head of `main` with `git ls-remote --heads` for the admin
+- _Official repository:_ reads the source revision from the `edge` app image labels for the admin
   button or the newest stable release with `git ls-remote --tags` for the default channel.
   It pins the corresponding full `sha-<commit>` image tag in `.env`, keeps the
   outgoing tag in `RAKAZO_IMAGE_TAG_PREVIOUS`, explicitly pulls the new image, then runs
