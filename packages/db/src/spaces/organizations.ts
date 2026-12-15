@@ -3,6 +3,7 @@ import type { Actor, OrganizationList } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
   createOrganizationWithDefaultSpace,
+  lockWorkspaceSetup,
   spaceCreationOptions,
 } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION as LIVE } from "../billing/billing.js";
@@ -63,6 +64,7 @@ export async function createOrganizationForUser(
   await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockUserOrganizations(tx, input.userId);
+      await lockWorkspaceSetup(tx, input.userId);
       const owned = await tx.member.count({
         where: { userId: input.userId, role: OWNER, organization: LIVE },
       });

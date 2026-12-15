@@ -11,6 +11,8 @@ import {
   bootstrapSessionSpace,
   claimSpacesLeavingWithAccount,
   createDb,
+  createOrganizationForUser,
+  createSpaceForMember,
   createThreadEvents,
   LeaseLostError,
   restoreSpaceDeletionClaims,
@@ -205,9 +207,19 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
     // The first organization's cancellation has finished or is waiting behind the second one;
     // either way its spaces are claimed, so no payable checkout may open for it.
     await expect(service.checkout(first.actor)).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(
+      createSpaceForMember(asSystem(prisma), {
+        userId,
+        currentSpaceId: first.actor.spaceId,
+        name: "Late",
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
     provider.releaseCheckout();
     await expect(pending).resolves.toMatchObject({ url: expect.any(String) });
     await deleting;
+    await expect(
+      createOrganizationForUser(asSystem(prisma), { userId, name: "Late" }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
     // Auth still has the user row after teardown releases its lease.
     await expect(bootstrapSessionSpace(asSystem(prisma), { id: userId })).rejects.toMatchObject({
       code: "CONFLICT",
