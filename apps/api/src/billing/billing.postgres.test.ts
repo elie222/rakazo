@@ -1,5 +1,5 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { BillingEmulator } from "@rakazo/adapters";
+import { BillingEmulator, InMemoryRealtimeFanout } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -39,6 +39,7 @@ describePostgres("billing service (PostgreSQL)", () => {
   };
   let prisma: PrismaClient;
   let close: () => Promise<void>;
+  const realtime = new InMemoryRealtimeFanout();
   let billing: ReturnType<typeof createBillingService>;
 
   beforeAll(async () => {
@@ -54,6 +55,7 @@ describePostgres("billing service (PostgreSQL)", () => {
       webOrigin,
       analytics,
       seatBackups: true,
+      realtime,
     });
     const createdAt = new Date();
     for (const id of [ownerId, memberId]) {
@@ -181,9 +183,18 @@ describePostgres("billing service (PostgreSQL)", () => {
   );
 
   it("pushes member count changes to the subscription", async () => {
-    await billing.syncSeats(organizationId);
-    const account = await billingAccountForOrganization(prisma, organizationId);
-    expect(account?.seats).toBe(2);
+    const changed = deferred<void>();
+    const unsubscribe = await realtime.subscribe(`organization-changes:${ownerId}`, () =>
+      changed.resolve(),
+    );
+    try {
+      await billing.syncSeats(organizationId);
+      await changed.promise;
+      const account = await billingAccountForOrganization(prisma, organizationId);
+      expect(account?.seats).toBe(2);
+    } finally {
+      await unsubscribe();
+    }
   });
 
   it("refreshes a matching seat snapshot overwritten during a provider update", async () => {

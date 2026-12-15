@@ -374,28 +374,30 @@ export function ShellSidebar({
             {archived}
           </div>
           <div className={mini ? "hidden" : "flex flex-col gap-2"}>
-            <ErrorBoundary fallback={<SectionLoadFailed />}>
-              <Suspense>
-                <OnboardingChecklist
-                  onWriteMessage={() => setMobileOpen(false)}
-                  onOpenIntegrations={() => {
-                    setMobileOpen(false);
-                    openIntegrations();
-                  }}
-                  onOpenRoutines={() => {
-                    setMobileOpen(false);
-                    if (window.location.pathname.includes("/groups/") && bots[0]) {
-                      navigate(`/app/${bots[0].id}`);
-                    }
-                    setPanel("routines");
-                  }}
-                  onCreateBot={() => {
-                    setMobileOpen(false);
-                    setCreateBotOpen(true);
-                  }}
-                />
-              </Suspense>
-            </ErrorBoundary>
+            {!mini && (!isMobile || mobileOpen) && (
+              <ErrorBoundary fallback={<SectionLoadFailed />}>
+                <Suspense>
+                  <OnboardingChecklist
+                    onWriteMessage={() => setMobileOpen(false)}
+                    onOpenIntegrations={() => {
+                      setMobileOpen(false);
+                      openIntegrations();
+                    }}
+                    onOpenRoutines={() => {
+                      setMobileOpen(false);
+                      if (window.location.pathname.includes("/groups/") && bots[0]) {
+                        navigate(`/app/${bots[0].id}`);
+                      }
+                      setPanel("routines");
+                    }}
+                    onCreateBot={() => {
+                      setMobileOpen(false);
+                      setCreateBotOpen(true);
+                    }}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
             <PasskeyOffer />
           </div>
           <ShellSidebarFooter

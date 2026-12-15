@@ -3,7 +3,11 @@ import { SEAT_JOB_PREFIX, SEAT_SYNC_TASK } from "@rakazo/adapter-kit";
 import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
 import { settleWithTimeout } from "@rakazo/core";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
-import { createListenerPool, organizationSeatCount } from "@rakazo/db";
+import {
+  createListenerPool,
+  organizationSeatCount,
+  retryWhileDatabaseUnavailable,
+} from "@rakazo/db";
 import type { BillingService } from "./billing.js";
 import { withSeatLease } from "./checkout-lease.js";
 
@@ -102,8 +106,12 @@ export function createSeatReconciliation(
 // when this API handles ordinary run wakeups in memory.
 export async function migratedSeatPool(pool?: Pool) {
   if (!pool) return;
-  const { rows } = await pool.query<{ installed: boolean }>(
-    "SELECT to_regnamespace('graphile_worker') IS NOT NULL AS installed",
+  const { rows } = await retryWhileDatabaseUnavailable(
+    () =>
+      pool.query<{ installed: boolean }>(
+        "SELECT to_regnamespace('graphile_worker') IS NOT NULL AS installed",
+      ),
+    { source: "seat queue discovery", waitMs: 5_000 },
   );
   return rows[0]?.installed ? pool : undefined;
 }

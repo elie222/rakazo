@@ -288,6 +288,8 @@ export function createBillingService(deps: {
       return;
     }
     const live = snapshot;
+    if (previous.seats !== (live?.seats ?? null))
+      await publishOrganizationChange(prisma, deps.realtime, previous.organizationId);
     // Measurement never decides whether a paid plan activates.
     if (live)
       try {
