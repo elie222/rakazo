@@ -2,9 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
 import type {
   ProductChangelogAction,
-  ProductChangelogColor,
   ProductChangelogEntry,
-  ProductChangelogGraphic,
   ProductChangelogPreviewId,
   ProductChangelogSettingsSection,
 } from "@rakazo/core";
@@ -12,21 +10,10 @@ import { PRODUCT_CHANGELOG, visibleProductChangelogEntries } from "@rakazo/core"
 import { avatarPackSamples } from "@rakazo/core/illustrated-avatar";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
+import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
-import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Linking, Modal, Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
-import Svg, {
-  Circle,
-  Defs,
-  G,
-  Line,
-  LinearGradient,
-  Path,
-  RadialGradient,
-  Rect,
-  Stop,
-} from "react-native-svg";
 import { reportChangelogAnalytics } from "../../lib/api/changelog-analytics";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -39,30 +26,7 @@ import { NativeSymbol } from "../native/native-symbol";
 import { OnboardingChecklist } from "./onboarding-checklist";
 
 const AVATAR_PREVIEW_SETS: readonly BotAvatarSet[] = ["organic", "graphic", "matte", "birds"];
-
-function resolveColor(
-  token: ProductChangelogColor | undefined,
-  palette: ReturnType<typeof mobileTokens>,
-): string | undefined {
-  switch (token) {
-    case "foreground":
-      return palette.foreground;
-    case "muted":
-      return palette.muted;
-    case "border":
-      return palette.border;
-    case "background":
-      return palette.background;
-    case "card":
-      return palette.card;
-    case "none":
-      return "none";
-    case undefined:
-      return undefined;
-    default:
-      return token;
-  }
-}
+const VOICE_BAR_HEIGHTS = [10, 18, 12, 24, 16, 20, 12, 18, 14, 10] as const;
 
 function mobileSettingsHref(section: ProductChangelogSettingsSection): Href {
   switch (section) {
@@ -100,137 +64,6 @@ function mobileSettingsHref(section: ProductChangelogSettingsSection): Href {
   }
 }
 
-function renderMobileSvgNode(
-  node: ProductChangelogGraphic["nodes"][number],
-  key: string,
-  palette: ReturnType<typeof mobileTokens>,
-): ReactNode {
-  if (node.tag === "g") {
-    return (
-      <G key={key} transform={node.transform} opacity={node.opacity}>
-        {node.children.map((child, index) =>
-          renderMobileSvgNode(child, `${key}-${index}`, palette),
-        )}
-      </G>
-    );
-  }
-  if (node.tag === "rect") {
-    return (
-      <Rect
-        key={key}
-        x={node.x}
-        y={node.y}
-        width={node.width}
-        height={node.height}
-        rx={node.rx}
-        fill={resolveColor(node.fill, palette)}
-        stroke={resolveColor(node.stroke, palette)}
-        strokeWidth={node.strokeWidth}
-        opacity={node.opacity}
-      />
-    );
-  }
-  if (node.tag === "circle") {
-    return (
-      <Circle
-        key={key}
-        cx={node.cx}
-        cy={node.cy}
-        r={node.r}
-        fill={resolveColor(node.fill, palette)}
-        stroke={resolveColor(node.stroke, palette)}
-        strokeWidth={node.strokeWidth}
-        opacity={node.opacity}
-      />
-    );
-  }
-  if (node.tag === "path") {
-    return (
-      <Path
-        key={key}
-        d={node.d}
-        fill={resolveColor(node.fill, palette)}
-        stroke={resolveColor(node.stroke, palette)}
-        strokeWidth={node.strokeWidth}
-        strokeLinecap={node.strokeLinecap}
-        strokeLinejoin={node.strokeLinejoin}
-        opacity={node.opacity}
-      />
-    );
-  }
-  return (
-    <Line
-      key={key}
-      x1={node.x1}
-      y1={node.y1}
-      x2={node.x2}
-      y2={node.y2}
-      stroke={resolveColor(node.stroke, palette)}
-      strokeWidth={node.strokeWidth}
-      strokeLinecap={node.strokeLinecap}
-      opacity={node.opacity}
-    />
-  );
-}
-
-function ChangelogGraphic({
-  graphic,
-  palette,
-}: {
-  graphic: ProductChangelogGraphic;
-  palette: ReturnType<typeof mobileTokens>;
-}) {
-  return (
-    <Svg width="100%" height={76} viewBox={graphic.viewBox} preserveAspectRatio="xMidYMid slice">
-      {graphic.gradients?.length ? (
-        <Defs>
-          {graphic.gradients.map((gradient) =>
-            gradient.kind === "radial" ? (
-              <RadialGradient
-                key={gradient.id}
-                id={gradient.id}
-                cx={gradient.cx}
-                cy={gradient.cy}
-                r={gradient.r}
-              >
-                {gradient.stops.map((stop, index) => (
-                  <Stop
-                    key={`${gradient.id}-${index}`}
-                    offset={stop.offset}
-                    stopColor={resolveColor(stop.color, palette)}
-                    stopOpacity={stop.opacity}
-                  />
-                ))}
-              </RadialGradient>
-            ) : (
-              <LinearGradient
-                key={gradient.id}
-                id={gradient.id}
-                x1={gradient.x1}
-                y1={gradient.y1}
-                x2={gradient.x2}
-                y2={gradient.y2}
-              >
-                {gradient.stops.map((stop, index) => (
-                  <Stop
-                    key={`${gradient.id}-${index}`}
-                    offset={stop.offset}
-                    stopColor={resolveColor(stop.color, palette)}
-                    stopOpacity={stop.opacity}
-                  />
-                ))}
-              </LinearGradient>
-            ),
-          )}
-        </Defs>
-      ) : null}
-      {graphic.nodes.map((node, index) =>
-        renderMobileSvgNode(node, `${node.tag}-${index}`, palette),
-      )}
-    </Svg>
-  );
-}
-
 function ChangelogPreview({
   id,
   styles,
@@ -255,6 +88,18 @@ function ChangelogPreview({
             </View>
           );
         })}
+      </View>
+    );
+  }
+  if (id === "live-voice-chat") {
+    return (
+      <View style={styles.voicePreview}>
+        <View style={styles.voiceBars}>
+          {VOICE_BAR_HEIGHTS.map((height, idx) => (
+            <View key={idx} style={[styles.voiceBar, { height }]} />
+          ))}
+        </View>
+        <Text style={styles.sandboxBadge}>Live</Text>
       </View>
     );
   }
@@ -335,16 +180,27 @@ export function ProductChangelogCard({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const viewedIds = useRef(new Set<string>());
 
+  const cachedMe = useQuery({ ...accountRpcQuery("me"), enabled: false }, queryClient).data;
   const visible = useMemo(() => {
     if (!me) return [];
-    const dismissedIds = [...(me.dismissedChangelogIds ?? []), ...optimisticDismissed];
+    const dismissedIds = [
+      ...(me.dismissedChangelogIds ?? []),
+      ...(cachedMe?.dismissedChangelogIds ?? []),
+      ...optimisticDismissed,
+    ];
     return visibleProductChangelogEntries({
       entries,
       dismissedIds,
-      accountCreatedAt: me.accountCreatedAt,
+      accountCreatedAt: me.accountCreatedAt ?? cachedMe?.accountCreatedAt,
       platform: "mobile",
     });
-  }, [entries, me, optimisticDismissed]);
+  }, [
+    cachedMe?.accountCreatedAt,
+    cachedMe?.dismissedChangelogIds,
+    entries,
+    me,
+    optimisticDismissed,
+  ]);
 
   const dismissSave = useSave({
     target: ACCOUNT_SETTINGS,
@@ -506,13 +362,7 @@ export function ProductChangelogCard({
             setDetailsOpen(true);
           }}
         >
-          {entry.preview ? (
-            <ChangelogPreview id={entry.preview} styles={styles} />
-          ) : entry.graphic ? (
-            <View style={styles.graphicWrap}>
-              <ChangelogGraphic graphic={entry.graphic} palette={palette} />
-            </View>
-          ) : null}
+          {entry.preview ? <ChangelogPreview id={entry.preview} styles={styles} /> : null}
         </Pressable>
 
         {entry.action && entry.actionLabel ? (
@@ -554,13 +404,7 @@ export function ProductChangelogCard({
             </Pressable>
           </View>
           <Text style={styles.modalDetails}>{entry.details ?? entry.summary}</Text>
-          {entry.preview ? (
-            <ChangelogPreview id={entry.preview} styles={styles} />
-          ) : entry.graphic ? (
-            <View style={styles.graphicWrap}>
-              <ChangelogGraphic graphic={entry.graphic} palette={palette} />
-            </View>
-          ) : null}
+          {entry.preview ? <ChangelogPreview id={entry.preview} styles={styles} /> : null}
           <View style={styles.modalActions}>
             {entry.action && entry.actionLabel ? (
               <Pressable
@@ -717,13 +561,28 @@ function createStyles() {
       ...typeScale.caption,
       color: native.secondaryLabel,
     },
-    graphicWrap: {
+    voicePreview: {
       marginTop: 10,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 12,
+      paddingVertical: 10,
       borderRadius: 10,
-      overflow: "hidden",
       backgroundColor: tokens.muted,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: native.separator,
+    },
+    voiceBars: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      height: 24,
+    },
+    voiceBar: {
+      width: 3,
+      borderRadius: 2,
+      backgroundColor: tokens.primary,
     },
     actionButton: {
       marginTop: 10,

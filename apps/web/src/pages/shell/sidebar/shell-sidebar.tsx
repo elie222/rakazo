@@ -165,7 +165,7 @@ export function ShellSidebar({
   const { t } = useLingui();
   const rail = useAppRail();
   const wideRail = isWideAppRail();
-  const [onboardingVisible, setOnboardingVisible] = useState(false);
+  const [onboardingVisible, setOnboardingVisible] = useState(true);
   const workspaceApps = useWorkspaceApps();
   const {
     query,
@@ -398,7 +398,7 @@ export function ShellSidebar({
               }}
             />
             <PasskeyOffer />
-            {changelog && !onboardingVisible ? (
+            {changelog && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
                 <ProductChangelogCard
                   me={changelog.me}

@@ -7,11 +7,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
 import { ProductChangelogCard } from "./ProductChangelogCard";
 
-const GRAPHIC = {
-  viewBox: "0 0 100 40",
-  nodes: [{ tag: "rect", x: 10, y: 10, width: 80, height: 20, rx: 4, fill: "muted" }],
-} as const;
-
 const ENTRIES: ProductChangelogEntry[] = [
   {
     id: "2026-12-avatars",
@@ -20,7 +15,7 @@ const ENTRIES: ProductChangelogEntry[] = [
     summary: "Pick a default avatar style in General settings.",
     actionLabel: "Customize avatars",
     action: { kind: "settings", section: "general" },
-    graphic: GRAPHIC,
+    preview: "live-voice-chat",
   },
   {
     id: "2026-12-integrations",
@@ -29,7 +24,6 @@ const ENTRIES: ProductChangelogEntry[] = [
     summary: "Connect more tools directly from your workspace.",
     actionLabel: "Browse integrations",
     action: { kind: "integrations" },
-    graphic: GRAPHIC,
   },
 ];
 

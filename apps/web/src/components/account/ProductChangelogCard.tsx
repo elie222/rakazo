@@ -2,9 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { AnalyticsChangelogAction, BotAvatarSet, Me } from "@rakazo/contracts";
 import type {
   ProductChangelogAction,
-  ProductChangelogColor,
   ProductChangelogEntry,
-  ProductChangelogGraphic,
   ProductChangelogPreviewId,
 } from "@rakazo/core";
 import { PRODUCT_CHANGELOG, visibleProductChangelogEntries } from "@rakazo/core";
@@ -31,155 +29,12 @@ import {
   Terminal,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { RpcClient } from "../../lib/query/rpc";
 import type { SettingsSection } from "../../pages/shell/shell-overlay-url";
 
-const SEMANTIC_TOKENS: Record<string, string> = {
-  foreground: "var(--foreground)",
-  muted: "var(--muted)",
-  border: "var(--border)",
-  background: "var(--background)",
-  card: "var(--card)",
-  none: "none",
-};
-
 const AVATAR_PREVIEW_SETS: readonly BotAvatarSet[] = ["organic", "graphic", "matte", "birds"];
-
-function colorValue(token: ProductChangelogColor | undefined): string | undefined {
-  if (!token) return undefined;
-  return SEMANTIC_TOKENS[token] ?? token;
-}
-
-function renderSvgNode(node: ProductChangelogGraphic["nodes"][number], key: string): ReactNode {
-  if (node.tag === "g") {
-    return (
-      <g key={key} transform={node.transform} opacity={node.opacity}>
-        {node.children.map((child, index) => renderSvgNode(child, `${key}-${index}`))}
-      </g>
-    );
-  }
-  if (node.tag === "rect") {
-    return (
-      <rect
-        key={key}
-        x={node.x}
-        y={node.y}
-        width={node.width}
-        height={node.height}
-        rx={node.rx}
-        fill={colorValue(node.fill)}
-        stroke={colorValue(node.stroke)}
-        strokeWidth={node.strokeWidth}
-        opacity={node.opacity}
-      />
-    );
-  }
-  if (node.tag === "circle") {
-    return (
-      <circle
-        key={key}
-        cx={node.cx}
-        cy={node.cy}
-        r={node.r}
-        fill={colorValue(node.fill)}
-        stroke={colorValue(node.stroke)}
-        strokeWidth={node.strokeWidth}
-        opacity={node.opacity}
-      />
-    );
-  }
-  if (node.tag === "path") {
-    return (
-      <path
-        key={key}
-        d={node.d}
-        fill={colorValue(node.fill)}
-        stroke={colorValue(node.stroke)}
-        strokeWidth={node.strokeWidth}
-        strokeLinecap={node.strokeLinecap}
-        strokeLinejoin={node.strokeLinejoin}
-        opacity={node.opacity}
-      />
-    );
-  }
-  return (
-    <line
-      key={key}
-      x1={node.x1}
-      y1={node.y1}
-      x2={node.x2}
-      y2={node.y2}
-      stroke={colorValue(node.stroke)}
-      strokeWidth={node.strokeWidth}
-      strokeLinecap={node.strokeLinecap}
-      opacity={node.opacity}
-    />
-  );
-}
-
-function ChangelogGraphic({ graphic }: { graphic: ProductChangelogGraphic }) {
-  return (
-    <div
-      aria-hidden="true"
-      className="mt-2.5 overflow-hidden rounded-lg border border-border/60 bg-muted/40"
-    >
-      <svg
-        viewBox={graphic.viewBox}
-        preserveAspectRatio="xMidYMid slice"
-        className="block h-[76px] w-full"
-        role="presentation"
-        focusable="false"
-      >
-        {graphic.gradients?.length ? (
-          <defs>
-            {graphic.gradients.map((gradient) =>
-              gradient.kind === "radial" ? (
-                <radialGradient
-                  key={gradient.id}
-                  id={gradient.id}
-                  cx={gradient.cx}
-                  cy={gradient.cy}
-                  r={gradient.r}
-                >
-                  {gradient.stops.map((stop, index) => (
-                    <stop
-                      key={`${gradient.id}-${index}`}
-                      offset={stop.offset}
-                      stopColor={colorValue(stop.color)}
-                      stopOpacity={stop.opacity}
-                    />
-                  ))}
-                </radialGradient>
-              ) : (
-                <linearGradient
-                  key={gradient.id}
-                  id={gradient.id}
-                  x1={gradient.x1}
-                  y1={gradient.y1}
-                  x2={gradient.x2}
-                  y2={gradient.y2}
-                >
-                  {gradient.stops.map((stop, index) => (
-                    <stop
-                      key={`${gradient.id}-${index}`}
-                      offset={stop.offset}
-                      stopColor={colorValue(stop.color)}
-                      stopOpacity={stop.opacity}
-                    />
-                  ))}
-                </linearGradient>
-              ),
-            )}
-          </defs>
-        ) : null}
-        {graphic.nodes.map((node, index) => renderSvgNode(node, `${node.tag}-${index}`))}
-      </svg>
-    </div>
-  );
-}
 
 const VOICE_BAR_HEIGHTS = [10, 20, 14, 28, 18, 24, 12, 22, 16, 10] as const;
 
@@ -477,11 +332,7 @@ export function ProductChangelogCard({
           {visible.length === 1 ? <span className="w-6 shrink-0" /> : null}
         </div>
 
-        {entry.preview ? (
-          <ChangelogPreview id={entry.preview} />
-        ) : entry.graphic ? (
-          <ChangelogGraphic graphic={entry.graphic} />
-        ) : null}
+        {entry.preview ? <ChangelogPreview id={entry.preview} /> : null}
       </button>
 
       {entry.action && entry.actionLabel ? (
@@ -527,11 +378,7 @@ export function ProductChangelogCard({
             <DialogDescription>{entry.details ?? entry.summary}</DialogDescription>
           </DialogHeader>
 
-          {entry.preview ? (
-            <ChangelogPreview id={entry.preview} />
-          ) : entry.graphic ? (
-            <ChangelogGraphic graphic={entry.graphic} />
-          ) : null}
+          {entry.preview ? <ChangelogPreview id={entry.preview} /> : null}
 
           <DialogFooter className="mt-2 sm:justify-between">
             {entry.readMoreUrl ? (

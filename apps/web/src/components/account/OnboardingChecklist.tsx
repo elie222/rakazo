@@ -68,9 +68,10 @@ export function OnboardingChecklist({
 
   const data = checklist.data;
   const visible = Boolean(!dismissed && data?.eligible && data.steps.length);
+  const loadingOrVisible = !dismissed && (checklist.isPending || visible);
   useEffect(() => {
-    onVisibleChange?.(visible);
-  }, [onVisibleChange, visible]);
+    onVisibleChange?.(loadingOrVisible);
+  }, [onVisibleChange, loadingOrVisible]);
   if (!visible || !data) return null;
 
   const { completedCount, totalCount, allDone, progressPercent } = summarizeOnboardingChecklist(

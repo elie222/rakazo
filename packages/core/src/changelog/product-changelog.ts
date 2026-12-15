@@ -34,92 +34,6 @@ export type ProductChangelogAction =
   | { readonly kind: "routines" }
   | { readonly kind: "url"; readonly href: string };
 
-/** Semantic theme token, explicit hex/rgba color, or `url(#gradient-id)`. */
-export type ProductChangelogColor =
-  | "foreground"
-  | "muted"
-  | "border"
-  | "background"
-  | "card"
-  | "none"
-  | (string & {});
-
-interface ProductChangelogGradientStop {
-  readonly offset: string;
-  readonly color: ProductChangelogColor;
-  readonly opacity?: number;
-}
-
-interface ProductChangelogGradient {
-  readonly id: string;
-  readonly kind: "linear" | "radial";
-  readonly x1?: string;
-  readonly y1?: string;
-  readonly x2?: string;
-  readonly y2?: string;
-  readonly cx?: string;
-  readonly cy?: string;
-  readonly r?: string;
-  readonly stops: readonly ProductChangelogGradientStop[];
-}
-
-type ProductChangelogSvgNode =
-  | {
-      readonly tag: "rect";
-      readonly x: number;
-      readonly y: number;
-      readonly width: number;
-      readonly height: number;
-      readonly rx?: number;
-      readonly fill?: ProductChangelogColor;
-      readonly stroke?: ProductChangelogColor;
-      readonly strokeWidth?: number;
-      readonly opacity?: number;
-    }
-  | {
-      readonly tag: "circle";
-      readonly cx: number;
-      readonly cy: number;
-      readonly r: number;
-      readonly fill?: ProductChangelogColor;
-      readonly stroke?: ProductChangelogColor;
-      readonly strokeWidth?: number;
-      readonly opacity?: number;
-    }
-  | {
-      readonly tag: "path";
-      readonly d: string;
-      readonly fill?: ProductChangelogColor;
-      readonly stroke?: ProductChangelogColor;
-      readonly strokeWidth?: number;
-      readonly strokeLinecap?: "round" | "butt" | "square";
-      readonly strokeLinejoin?: "round" | "miter" | "bevel";
-      readonly opacity?: number;
-    }
-  | {
-      readonly tag: "line";
-      readonly x1: number;
-      readonly y1: number;
-      readonly x2: number;
-      readonly y2: number;
-      readonly stroke?: ProductChangelogColor;
-      readonly strokeWidth?: number;
-      readonly strokeLinecap?: "round" | "butt" | "square";
-      readonly opacity?: number;
-    }
-  | {
-      readonly tag: "g";
-      readonly transform?: string;
-      readonly opacity?: number;
-      readonly children: readonly ProductChangelogSvgNode[];
-    };
-
-export interface ProductChangelogGraphic {
-  readonly viewBox: string;
-  readonly gradients?: readonly ProductChangelogGradient[];
-  readonly nodes: readonly ProductChangelogSvgNode[];
-}
-
 export interface ProductChangelogEntry {
   /** Stable kebab-case slug, e.g. "2026-12-bot-avatars". Never rename once shipped. */
   readonly id: string;
@@ -139,10 +53,8 @@ export interface ProductChangelogEntry {
   readonly action?: ProductChangelogAction;
   /** Platforms where this entry applies. Omit for all platforms. */
   readonly platforms?: readonly ProductChangelogPlatform[];
-  /** Live mini-UI preview rendered with real product components (preferred when showing real UI). */
+  /** Live mini-UI preview rendered with real product components. */
   readonly preview?: ProductChangelogPreviewId;
-  /** Optional vector SVG illustration fallback when `preview` is not set. */
-  readonly graphic?: ProductChangelogGraphic;
 }
 
 /**
@@ -172,7 +84,6 @@ export const PRODUCT_CHANGELOG: readonly ProductChangelogEntry[] = [
     readMoreUrl: "https://rakazo.com/changelog",
     actionLabel: "Open voice settings",
     action: { kind: "settings", section: "voice" },
-    platforms: ["web", "desktop"],
     preview: "live-voice-chat",
   },
   {

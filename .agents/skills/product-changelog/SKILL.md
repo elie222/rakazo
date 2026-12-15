@@ -23,9 +23,7 @@ Prepend the entry to `PRODUCT_CHANGELOG` in `packages/core/src/changelog/product
 - **`details`** & **`readMoreUrl`** (optional): fuller explanation and blog/changelog link shown when the user clicks the card to open its detail dialog.
 - **`action` & `actionLabel`** (optional): link directly to where the user turns on or uses the feature (`settings` section, `integrations`, `skills`, `templates`, `new-bot`, `routines`, or `url`). Omit if there is no settings/page destination (e.g. a capability users just ask the AI for in chat).
 - **`platforms`** (optional): omit for all platforms, or restrict to `["web", "desktop"]`, `["desktop"]`, `["mobile"]`, etc.
-- **`preview`** or **`graphic`**:
-  - For visual UI features, add a compact live mini-UI `preview` (`ProductChangelogPreviewId`) rendered with real product components on web and mobile so it accurately reflects the UI in both themes.
-  - Otherwise provide a colorful `graphic` SVG (`viewBox: "0 0 240 76"`) using Rakazo's `botColors` paired with semantic surface tokens (`"card"`, `"border"`, `"foreground"`).
+- **`preview`** (optional): add a compact live mini-UI `preview` (`ProductChangelogPreviewId`) rendered with real product components on web and mobile so it accurately reflects the UI in both themes.
 
 ## Verification
 
