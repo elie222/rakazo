@@ -344,6 +344,11 @@ export class Dictation {
         return;
       }
       live = false;
+      this.releaseRecognition(rec);
+      clearTimeout(this.silenceTimer);
+      this.silenceTimer = undefined;
+      clearTimeout(this.restartTimer);
+      this.restartTimer = undefined;
       const code = event.error;
       this.set({
         ...IDLE,
@@ -430,6 +435,8 @@ export class Dictation {
     this.releaseRecognition(rec);
     clearTimeout(this.silenceTimer);
     this.silenceTimer = undefined;
+    clearTimeout(this.restartTimer);
+    this.restartTimer = undefined;
     if (this.token !== mine) return;
     this.set({ status: "listening", transcript: recognized });
     void this.listenRecorder(mine, mode, endpointMs, spaceId);
