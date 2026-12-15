@@ -35,10 +35,11 @@ access on the server, so a lapsed organization's bots and routines stop until it
 ## Existing seat subscriptions
 
 Joining or removing a full member starts a seat update immediately. Guests do not count.
-With Graphile Worker configured, each membership change also saves a backup in the same
+On a migrated database, each membership change also saves a seat update backup in the same
 database transaction. If the API restarts before the update finishes, a billing-enabled API
 instance picks up the backup and recounts current members. Keep billing credentials on the API.
-General workers do not need them. The in-memory job driver cannot recover across restarts.
+General workers do not need them. Seat backups use Graphile even when ordinary jobs run
+in memory (`WAKEUP_DRIVER=memory`). Only the in-memory jobs are lost on restart.
 
 ## Model credits
 

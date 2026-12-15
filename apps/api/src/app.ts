@@ -986,10 +986,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await botEmail?.drain?.();
         await email?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
-        // A stalled rename must keep its database lock, but cannot hold up the rest of shutdown.
-        const closingPool = bestEffort("close database pool", created.pool?.end());
-        if (cacheCleanup === "done") await closingPool;
-        await bestEffort("close job database pool", ownedJobPool?.end());
+        // A stalled cache rename or seat listener can still hold a connection.
+        const pool = bestEffort("close database pool", created.pool?.end());
+        const jobPoolClose = bestEffort("close job database pool", ownedJobPool?.end());
+        const closing = cacheCleanup === "done" ? Promise.all([pool, jobPoolClose]) : jobPoolClose;
+        await settleWithTimeout(closing, REQUEST_DRAIN_MS);
         await analytics?.flush();
         await logger.flush({ timeoutMs: 2_000 });
       })();
