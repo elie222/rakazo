@@ -138,7 +138,7 @@ private struct WatchChats: View {
       .navigationDestination(for: WatchChatRow.ID.self) { id in
         if let scope, let row = chats.first(where: { $0.id == id }) {
           WatchConversation(
-            connection: connection, row: row, scope: scope, canTranscribe: canTranscribe != false,
+            connection: connection, row: row, scope: scope, fallbackVoice: canTranscribe,
             listen: $listen
           ) {
             path = []
@@ -177,7 +177,7 @@ private struct WatchChats: View {
 
   private var sections: [[WatchChatRow]] {
     chats.reduce(into: []) { sections, row in
-      if let last = sections.last?.last, last.space == row.space { sections[sections.count - 1].append(row) }
+      if let last = sections.last?.last, last.chat.spaceId == row.chat.spaceId { sections[sections.count - 1].append(row) }
       else { sections.append([row]) }
     }
   }
@@ -306,7 +306,8 @@ private struct WatchConversation: View {
   let connection: WatchConnection
   let row: WatchChatRow
   let scope: UUID
-  let canTranscribe: Bool
+  let fallbackVoice: Bool?
+  @State private var canTranscribe: Bool?
   /// Set when a complication or shortcut opened the chat to speak a message.
   @Binding var listen: Bool
   let reloadChats: () async -> Void
@@ -357,7 +358,7 @@ private struct WatchConversation: View {
             TextField("Message", text: $draft)
               .onSubmit { startSend() }
               .focused($typing)
-            if canTranscribe {
+            if canTranscribe == true {
               Button("Speak", systemImage: "mic.fill") { recording = true }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
@@ -388,10 +389,10 @@ private struct WatchConversation: View {
       sendAfterWork = false
       startSend()
     }
-    .onChange(of: listen, initial: true) {
-      guard listen else { return }
+    .onChange(of: listen && canTranscribe != nil, initial: true) {
+      guard listen, canTranscribe != nil else { return }
       listen = false
-      if canTranscribe { recording = true } else { typing = true }
+      if canTranscribe == true { recording = true } else { typing = true }
     }
     .sheet(isPresented: $recording) {
       WatchVoiceSheet { audio in
@@ -449,8 +450,11 @@ private struct WatchConversation: View {
   private func read() async {
     let identity = connection.identityRevision
     do {
-      let reply = try await connection.request(WatchRequest(action: .thread, scope: scope, chat: chat))
+      let reply = try await connection.request(WatchRequest(
+        action: .thread, scope: scope, chat: chat, includeVoiceStatus: canTranscribe == nil)
+      )
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
+      canTranscribe = reply.transcribe ?? canTranscribe ?? fallbackVoice ?? true
       messages = reply.messages ?? []
       botWorking = reply.botWorking == true
       failure = nil

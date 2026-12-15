@@ -42,6 +42,7 @@ struct WatchRequest: Codable {
   let action: Action
   var scope: UUID?
   var chat: WatchChat?
+  var includeVoiceStatus: Bool?
   var text: String?
   var nonce: UUID?
   var messageId: String?
