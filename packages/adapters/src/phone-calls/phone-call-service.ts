@@ -52,6 +52,7 @@ import {
 } from "./phone-call-cards.js";
 import { callIdFor, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
+import { phoneCallRecoverAt, renewPhoneCallRecovery } from "./phone-call-recovery.js";
 import { createCallWake } from "./phone-call-wakes.js";
 
 export const PHONE_CALL_ROUTES = {
@@ -65,9 +66,6 @@ export const PHONE_LINE_INBOUND_MESSAGE =
   "This number only places calls for an assistant and cannot take calls. Goodbye.";
 
 const RING_SECONDS = 45;
-/** How long a holder's lease outlives its last renewal; the recover job waits a little longer. */
-export const PHONE_CALL_LEASE_MS = 30_000;
-const RECOVER_MARGIN_MS = 15_000;
 const MAX_FACTS = 12;
 
 export function phoneCallLeaseKey(callId: string): string {
@@ -76,10 +74,6 @@ export function phoneCallLeaseKey(callId: string): string {
 
 /** Topic a call's holder listens on for new user lines and hang-ups; the payload names nothing. */
 export const phoneCallTopic = phoneCallLeaseKey;
-
-export function phoneCallRecoverAt(now = Date.now()): Date {
-  return new Date(now + PHONE_CALL_LEASE_MS + RECOVER_MARGIN_MS);
-}
 
 export interface TelephonyLimits {
   maxNumbers: number;
@@ -936,7 +930,7 @@ export class PhoneCallService {
     }
     // A holder still renewing pushed this job forward; one that ran anyway leaves it alone.
     if (await leaseLive(this.deps.prisma, phoneCallLeaseKey(callId))) {
-      await this.deps.jobs.enqueue(phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+      await renewPhoneCallRecovery(this.deps, callId);
       return;
     }
     if (!call.externalId) {
@@ -956,7 +950,7 @@ export class PhoneCallService {
       return;
     }
     if (live.status === "ringing") {
-      await this.deps.jobs.enqueue(phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+      await renewPhoneCallRecovery(this.deps, callId);
       return;
     }
     await this.redirect(callId, call.externalId);

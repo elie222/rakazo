@@ -86,18 +86,20 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const { externalId } = await db.row(callId);
     const dialed = telephony.calls.get(externalId!)!;
     const sessions: FakeSession[] = [];
-    const bridge = new PhoneCallBridge({
-      prisma: db.prisma,
-      jobs: fakeJobs(),
-      realtime,
-      service: calls,
-      openRealtime: async (_owner, request) => {
-        await beforeOpen?.();
-        const session = new FakeSession(request);
-        sessions.push(session);
-        return session;
-      },
-    });
+    const makeBridge = () =>
+      new PhoneCallBridge({
+        prisma: db.prisma,
+        jobs: fakeJobs(),
+        realtime,
+        service: calls,
+        openRealtime: async (_owner, request) => {
+          await beforeOpen?.();
+          const session = new FakeSession(request);
+          sessions.push(session);
+          return session;
+        },
+      });
+    const bridge = makeBridge();
     const socket = new FakeSocket();
     const authenticated = vi.fn();
     bridge.accept(socket as unknown as WebSocket, authenticated);
@@ -123,6 +125,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       callId,
       externalId: externalId!,
       bridge,
+      makeBridge,
       socket,
       sessions,
       start,
@@ -633,7 +636,44 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(lines[0]).not.toHaveProperty("batchId");
   });
 
-  it("batches lines behind an active append before redirecting the stream", async () => {
+  it("buffers the replacement stream until the previous session commits its last words", async () => {
+    const { bridge, makeBridge, telephony, externalId, started, sessions } = await connect();
+    const session = await started();
+    const release = deferred();
+    const finishing = deferred();
+    session.finishInput = async () => {
+      finishing.resolve();
+      await release.promise;
+      session.emit({ type: "transcript", speaker: "party", text: "Last before transfer" });
+    };
+    const draining = bridge.drain();
+    const next = makeBridge();
+    const socket = new FakeSocket();
+    const authenticated = deferred();
+    try {
+      await finishing.promise;
+      const target = telephony.calls.get(externalId)?.redirects[0];
+      expect(target).toBeDefined();
+      next.accept(socket as unknown as WebSocket, () => authenticated.resolve());
+      socket.receive({
+        event: "start",
+        start: { streamSid: STREAM, callSid: externalId, customParameters: target?.parameters },
+      });
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      await authenticated.promise;
+      expect(sessions).toHaveLength(1);
+      release.resolve();
+      await draining;
+      await vi.waitFor(() => expect(sessions[1]?.audio).toEqual([GREETING]), { timeout: 3000 });
+      expect(sessions[1]?.request.instructions).toContain("Last before transfer");
+    } finally {
+      release.resolve();
+      socket.receive({ event: "stop" });
+      await Promise.all([draining, next.drain()]);
+    }
+  });
+
+  it("keeps the lease through the final transcript batch after redirect", async () => {
     const { run, bridge, calls, callId, socket, started } = await connect();
     const session = await started();
     const entered = deferred();
@@ -647,10 +687,9 @@ postgres("phone call bridge (PostgreSQL)", () => {
         return append(call, lines, source);
       });
     const redirect = calls.redirect.bind(calls);
-    let atRedirect: string[] = [];
-    vi.spyOn(calls, "redirect").mockImplementation(async (id, externalId) => {
-      atRedirect = (await calls.transcript(run, id)).lines.map((line) => line.text);
-      return redirect(id, externalId);
+    vi.spyOn(calls, "redirect").mockImplementation(async (...args) => {
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      return redirect(...args);
     });
     session.emit({ type: "transcript", speaker: "party", text: "Hello" });
     await entered.promise;
@@ -668,7 +707,13 @@ postgres("phone call bridge (PostgreSQL)", () => {
     release.resolve();
     await draining;
     expect(writes).toHaveBeenCalledTimes(2);
-    expect(atRedirect).toEqual(["Hello", "A table for two?", "At seven?", "By a window"]);
+    expect(session.audio).toEqual([GREETING, GREETING]);
+    expect((await calls.transcript(run, callId)).lines.map((line) => line.text)).toEqual([
+      "Hello",
+      "A table for two?",
+      "At seven?",
+      "By a window",
+    ]);
     expect((await db.card(run, callId))?.lines).toBe(4);
   });
 

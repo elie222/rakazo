@@ -9,7 +9,6 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
-import { phoneCallRecoverJob } from "@rakazo/adapter-kit";
 import type { PhoneCallLine } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
@@ -32,14 +31,9 @@ import {
 import { CALL_AGENT_TOOLS } from "./call-agent.tool-definition.js";
 import { phoneCallTokenMatches } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
+import { PHONE_CALL_LEASE_MS, renewPhoneCallRecovery } from "./phone-call-recovery.js";
 import type { PhoneCallService } from "./phone-call-service.js";
-import {
-  PHONE_CALL_LEASE_MS,
-  PHONE_CALL_ROUTES,
-  phoneCallLeaseKey,
-  phoneCallRecoverAt,
-  phoneCallTopic,
-} from "./phone-call-service.js";
+import { PHONE_CALL_ROUTES, phoneCallLeaseKey, phoneCallTopic } from "./phone-call-service.js";
 
 /** The call's owner, whose voice connection the call agent speaks through. */
 export type PhoneCallOwner = { userId: string; spaceId: string; botId: string };
@@ -60,7 +54,9 @@ export interface PhoneCallBridgeDeps {
 const START_TIMEOUT_MS = 10_000;
 /** Media that arrives while the call agent starts, about ten seconds of it, is kept for it. */
 const EARLY_EVENTS = 500;
-const TAKE_LEASE_ATTEMPTS = 10;
+// Let the previous holder finish transcription and writes for as long as we can buffer.
+const LEASE_RETRY_MS = 500;
+const TAKE_LEASE_ATTEMPTS = 1 + Math.ceil((EARLY_EVENTS * 20) / LEASE_RETRY_MS);
 /** Lets the call agent's goodbye play out before the line drops. */
 const GOODBYE_MS = 2_500;
 
@@ -225,7 +221,7 @@ export class PhoneCallBridge {
     // The process handing the call over may still be letting go of it.
     try {
       if (mediaEnded.aborted) return;
-      const handOver = await retry(
+      const redirected = await retry(
         () =>
           withLease(
             this.deps.prisma,
@@ -233,14 +229,8 @@ export class PhoneCallBridge {
             {
               ttlMs: PHONE_CALL_LEASE_MS,
               onRenew: async () => {
-                const current = await this.load(call.id);
-                if (!current) {
-                  removed = true;
-                  return false;
-                }
-                if (!current.endReason)
-                  await this.deps.jobs.enqueue(phoneCallRecoverJob(call.id, phoneCallRecoverAt()));
-                return true;
+                removed = !(await renewPhoneCallRecovery(this.deps, call.id));
+                return !removed;
               },
             },
             (lease) => {
@@ -250,20 +240,12 @@ export class PhoneCallBridge {
           ),
         {
           attempts: TAKE_LEASE_ATTEMPTS,
-          delayMs: 500,
+          delayMs: LEASE_RETRY_MS,
           retryable: (error) => error instanceof LeaseHeldError,
           signal: mediaEnded,
         },
       );
-      // The lease is released by now, so the process the call moves to can take it.
-      if (handOver && !stopped.aborted) {
-        const redirected = await bestEffort(
-          "hand over a phone call",
-          this.deps.service.redirect(call.id, externalId, stopped),
-        );
-        if (redirected) return;
-        if (socket.readyState === socket.OPEN) socket.close(1000, "done");
-      }
+      if (redirected) return;
       await this.deps.service.wakeAfterMedia(call.id, call.threadId);
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
@@ -321,7 +303,7 @@ export class PhoneCallBridge {
 
   /**
    * Bridges audio both ways and runs the call agent's tools while the lease holds. Returns true
-   * when the call should move to another process.
+   * when the provider has redirected the call to another process.
    */
   private async carry(
     socket: WebSocket,
@@ -348,10 +330,22 @@ export class PhoneCallBridge {
       input.stopMedia();
       if (!call.wakePending || signal.aborted) return false;
     }
-    // A stream that arrives while this process stops moves on before it costs a voice session.
-    if (this.draining && !stopped.aborted)
-      return !signal.aborted && socket.readyState === socket.OPEN;
     const { service } = this.deps;
+    const redirect = async () => {
+      if (stopped.aborted || lease.signal.aborted) return false;
+      return (
+        (await bestEffort(
+          "hand over a phone call",
+          service.redirect(call.id, externalId, AbortSignal.any([stopped, lease.signal])),
+        )) === true
+      );
+    };
+    // A stream that arrives during drain moves on before it costs a voice session.
+    if (this.draining && !stopped.aborted) {
+      if (!signal.aborted && socket.readyState === socket.OPEN && (await redirect())) return true;
+      if (socket.readyState === socket.OPEN) socket.close(1000, "done");
+      return false;
+    }
     const codec = service.telephony.media;
     const owner = await runAsSystem("name the call's owner", () =>
       this.deps.prisma.user.findUnique({ where: { id: call.userId }, select: { name: true } }),
@@ -637,13 +631,14 @@ export class PhoneCallBridge {
       reading = reading.then(() => bestEffort("deliver user lines to a call", readUserLines()));
       return reading;
     };
+    let redirected = false;
     let unsubscribe: (() => Promise<void>) | undefined;
     let sweep: ReturnType<typeof setInterval> | undefined;
     let warning: ReturnType<typeof setTimeout> | undefined;
     try {
       // Replay opening audio before a terminal status read can stop the session.
       listen((event) => {
-        if (done.signal.aborted) return;
+        if (signal.aborted || (done.signal.aborted && lifecycle.phase !== "handover")) return;
         if (event.type === "audio") {
           heardAudio = true;
           session?.appendAudio(event.payload);
@@ -672,19 +667,21 @@ export class PhoneCallBridge {
         );
       }
     } finally {
-      listen(undefined);
       if (warning) clearTimeout(warning);
       if (sweep) clearInterval(sweep);
       this.live.delete(call.id);
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
+      // Keep receiving speech until the provider switches streams. The new bridge buffers
+      // its opening audio while this lease protects the final transcript writes.
+      if (lifecycle.phase === "handover") redirected = await redirect();
+      listen(undefined);
       await closeSession();
       // Closing can deliver final lines. Keep the lease until the next owner can read them.
       await writing;
-      if (lifecycle.phase !== "handover" && socket.readyState === socket.OPEN)
-        socket.close(1000, "done");
+      if (!redirected && socket.readyState === socket.OPEN) socket.close(1000, "done");
     }
-    return lifecycle.phase === "handover";
+    return redirected;
   }
 
   /** Before this process stops: send every call it carries to another process. */

@@ -3,8 +3,9 @@ import { ClientError } from "@rakazo/core";
 import { clearThread, LeaseLostError, withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
+import { PHONE_CALL_LEASE_MS, renewPhoneCallRecovery } from "./phone-call-recovery.js";
 import type { PlaceCallRun } from "./phone-call-service.js";
-import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-service.js";
+import { phoneCallLeaseKey } from "./phone-call-service.js";
 import { createPhoneCallWakeReconciler } from "./phone-call-wakes.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -282,6 +283,10 @@ postgres("phone calls (PostgreSQL)", () => {
       }),
     );
     await expect(calls.say(run, callId, "Too late")).rejects.toMatchObject({ code: "CONFLICT" });
+    // A lease renewal that started before hangup must not restore the legacy recovery job.
+    const scheduled = jobs.enqueueIn.mock.calls.length;
+    expect(await renewPhoneCallRecovery({ prisma: db.prisma, jobs }, callId)).toBe(true);
+    expect(jobs.enqueueIn.mock.calls).toHaveLength(scheduled);
     const retry = jobs.enqueue.mock.calls.at(-1)?.[0];
     await createPhoneCallWakeReconciler(db.prisma, jobs)();
     expect(jobs.enqueue).toHaveBeenCalledWith(
