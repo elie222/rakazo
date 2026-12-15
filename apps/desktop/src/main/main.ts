@@ -142,7 +142,11 @@ import {
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerMenuIpc } from "./windows/menu-ipc.js";
-import { enterOfflineRecovery, registerOfflineIpc } from "./windows/offline-recovery.js";
+import {
+  enterOfflineRecovery,
+  offlineStateFor,
+  retryOfflineWindow,
+} from "./windows/offline-recovery.js";
 import { installRendererRecovery } from "./windows/renderer-recovery.js";
 import { registerDeepLinkHandlers, revealSecondInstanceWindow } from "./windows/second-instance.js";
 import { openClosedPageServer } from "./windows/server-switch.js";
@@ -881,7 +885,11 @@ app.whenReady().then(async () => {
   handleIpc("desktop.update.check", () => desktop.desktopUpdater.check(true), updateState);
   handleIpc("desktop.update.download", () => desktop.desktopUpdater.download(), updateState);
   handleIpc("desktop.update.install", () => installUpdate(), updateState);
-  registerOfflineIpc(() => showSetupWindow());
+  handleIpc("desktop.offline.state", (event) => offlineStateFor(event.sender));
+  handleIpc("desktop.offline.retry", (event) => retryOfflineWindow(event.sender));
+  handleIpc("desktop.offline.changeServer", () => {
+    showSetupWindow();
+  });
   registerSetupIpc({
     userDataDir,
     appOpener,

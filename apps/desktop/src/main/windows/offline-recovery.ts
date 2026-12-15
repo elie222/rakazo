@@ -3,7 +3,6 @@ import { pathToFileURL } from "node:url";
 import { bestEffort } from "@rakazo/logging";
 import type { BrowserWindow, IpcMainInvokeEvent, WebContents } from "electron";
 import { desktopDirection, desktopLocale, desktopMessages, errorDetail } from "../i18n.js";
-import { handleIpc } from "../ipc/ipc.js";
 import { probeFailureMessage, RAKAZO_CLOUD_URL } from "../setup/setup-config.js";
 
 /** Backoff schedule between automatic reconnect attempts; holds at the last value. */
@@ -96,14 +95,6 @@ function hostFor(url: string): string {
   } catch {
     return url;
   }
-}
-
-export function registerOfflineIpc(onChangeServer: () => void): void {
-  handleIpc("desktop.offline.state", (event) => offlineStateFor(event.sender));
-  handleIpc("desktop.offline.retry", (event) => retryOfflineWindow(event.sender));
-  handleIpc("desktop.offline.changeServer", () => {
-    onChangeServer();
-  });
 }
 
 type OfflineRecoveryDeps = {
