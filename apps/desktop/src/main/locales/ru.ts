@@ -265,4 +265,22 @@ export const RU_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Разрешить {name} показывать уведомления?",
   "{name} was removed.": "{name} удалено.",
   "Move to Trash": "Переместить в Корзину",
+  "Can't read this part of the screen.": "Не удаётся прочитать эту часть экрана.",
+  "Can't tell which window is on top here.": "Не удаётся определить, какое окно здесь сверху.",
+  "Password fields can't be picked.": "Поля паролей выбрать нельзя.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Выбор недоступен на этом рабочем столе. Нажмите Enter, чтобы спросить без выбора.",
+  "Point and Ask": "Указать и спросить",
+  "Region of {app}": "Область {app}",
+  Screen: "Экран",
+  "Screen region": "Область экрана",
+  "This looks like a password or key, so it can't be picked.":
+    "Похоже на пароль или ключ, поэтому это нельзя выбрать.",
+  "This window is private, so it can't be picked.": "Это окно личное, поэтому его нельзя выбрать.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Чтобы выбрать область, разрешите Rakazo в Системные настройки > Конфиденциальность и безопасность > Запись экрана.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Чтобы выбирать, разрешите Rakazo в Системные настройки > Конфиденциальность и безопасность > Универсальный доступ.",
+  "Turn on accessibility support to pick.":
+    "Включите поддержку специальных возможностей, чтобы выбирать.",
 };

@@ -164,6 +164,9 @@ jobs:
       - name: Mobile OTA base selection tests
         if: steps.areas.outputs.all_packages != 'false'
         run: python3 .github/scripts/ota-base.test.py
+      - name: Desktop Point and Ask Linux helper tests
+        if: steps.areas.outputs.all_packages != 'false'
+        run: python3 apps/desktop/native/point/point-linux.test.py
       - name: App Store review submission tests
         if: steps.areas.outputs.all_packages != 'false'
         run: node --test .github/scripts/app-store-review.test.mjs

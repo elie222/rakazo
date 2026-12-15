@@ -10,6 +10,7 @@ import type {
   Actor,
   GroupMember,
   MessageBlock,
+  PointSourceInput,
   ReplyPreview,
   ReplyQuoteInput,
 } from "@rakazo/contracts";
@@ -21,12 +22,15 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
+  ClientError,
   callIdFromClientNonce,
   isConversationalRun,
   isQuestionAskBlock,
   MODEL_REQUIRED_SEND_ERROR,
   memberMessageAlerts,
   messageBypassesTakeoverWait,
+  pointSourceBlocks,
+  pointSourceNote,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveGroupTargets,
   runReadsThreadHistory,
@@ -61,6 +65,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
+import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
 import {
   enqueueRunsNeedingContinue,
@@ -437,6 +442,7 @@ export async function sendThreadMessage(
     replyQuote?: string;
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
+    pointSources?: PointSourceInput[];
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
@@ -462,6 +468,9 @@ export async function sendThreadMessage(
     throw new ORPCError("BAD_REQUEST", { message: "replyQuote requires replyToMessageId." });
   }
 
+  const sourceBlocks = input.pointSources?.length ? pointSourceBlocks(input.pointSources) : [];
+  if (sourceBlocks.length && target.kind !== "bot") throw new PointSourcesNeedPrivateChatError();
+
   // The person's words as saved: with picked quotes, their comments lead the text.
   let text = input.text;
   const commit = () =>
@@ -476,7 +485,7 @@ export async function sendThreadMessage(
             target.threadId,
             input.replyQuotes,
             input.text,
-            Boolean(input.artifactIds?.length),
+            Boolean(input.artifactIds?.length || sourceBlocks.length),
           )
         : undefined;
       const replyToMessageIdInput = picked
@@ -582,6 +591,18 @@ export async function sendThreadMessage(
         );
         // Match message counter locking before inspecting runs, without changing counters on rejection.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
+        if (sourceBlocks.length) {
+          await assertPointChat(tx, actor, target.botId, target.threadId);
+          for (const { imageArtifactId } of sourceBlocks) {
+            if (
+              imageArtifactId &&
+              !attachmentBlocks.some(
+                (block) => block.kind === "image" && block.artifactId === imageArtifactId,
+              )
+            )
+              throw new ClientError("BAD_REQUEST", "The picked image is missing.");
+          }
+        }
         routineRuns = (await startRoutines?.(tx)) ?? [];
         const activeRuns = await tx.run.findMany({
           where: {
@@ -610,10 +631,13 @@ export async function sendThreadMessage(
             replyToMessageId,
           });
         }
-        const blocks = buildUserMessageBlocks(
-          text,
-          sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
-        );
+        const blocks = [
+          ...sourceBlocks,
+          ...buildUserMessageBlocks(
+            text,
+            sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+          ),
+        ];
         const message = await createThreadMessageInTransaction(tx, {
           threadId: target.threadId,
           role: "user",
@@ -661,7 +685,7 @@ export async function sendThreadMessage(
           if (!primary) throw new IsolationError();
           await tx.message.update({ where: { id: message.id }, data: { runId: primary.id } });
           const steered = answered.filter((run) =>
-            answerSteersRun(run, attachmentBlocks, input.imageHandling),
+            answerSteersRun(run, [...sourceBlocks, ...attachmentBlocks], input.imageHandling),
           );
           for (const run of steered) {
             await tx.steeringMessage.create({
@@ -754,7 +778,9 @@ export async function sendThreadMessage(
             threadId: target.threadId,
             userId: actor.userId,
             prompt: buildSendPrompt(
-              picked ? picked.ownText : input.text,
+              [...sourceBlocks.map(pointSourceNote), picked ? picked.ownText : input.text]
+                .filter(Boolean)
+                .join("\n\n"),
               artifacts,
               connectorNames,
             ),

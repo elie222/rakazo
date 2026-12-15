@@ -1,6 +1,6 @@
 const labels: Record<string, { id: string; message: string }> = {
   organic: /* i18n */ { id: "Original", message: "Original" },
-  rakazo: /* i18n */ { id: "avatar.pack.minimal", message: "Minimal" },
+  rakazo: /* i18n */ { id: "Minimal", message: "Minimal" },
   graphic: /* i18n */ { id: "Graphic", message: "Graphic" },
   matte: /* i18n */ { id: "Matte", message: "Matte" },
   birds: /* i18n */ { id: "Birds", message: "Birds" },
