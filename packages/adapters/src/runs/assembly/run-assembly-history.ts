@@ -187,6 +187,7 @@ export async function loadTurnContext(
     nonOwnerChatRun,
     ownerComputerRoutine,
     peerMessage,
+    routineInstructions,
     task,
     thread,
     ticketBoardEnabled,
@@ -194,10 +195,11 @@ export async function loadTurnContext(
   // Memory, the scratchpad and tickets hold text other runs and members wrote, which a routine
   // with its owner's computer never reads.
   const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
-  // Routine references stay unresolved until this run has loaded its permitted skills.
+  // Expand only the saved instructions. A watch's event data cannot select skills.
   const routinePrompt =
-    run.trigger === "routine" && !savedContextHidden
-      ? expandSkillReferencesInPrompt(task.prompt, parts.records.agentSkills)
+    routineInstructions !== undefined && !savedContextHidden
+      ? expandSkillReferencesInPrompt(routineInstructions, parts.records.agentSkills) +
+        task.prompt.slice(routineInstructions.length)
       : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;

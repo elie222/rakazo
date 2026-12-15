@@ -61,7 +61,7 @@ import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { endWatchPastItsEnd } from "./routine-end.js";
 import type { RoutineMcpEventBatch, RoutineMcpEvents } from "./routine-mcp-watch.js";
-import { checkRoutineMcpWatch, storedMcpWatchState } from "./routine-mcp-watch.js";
+import { checkRoutineMcpWatch, storedRoutineWatchState } from "./routine-mcp-watch.js";
 import { checkRestockPage, compareRestockObservation } from "./routine-restock-watch.js";
 import { storedRoutineFilter } from "./routine-triggers.js";
 import {
@@ -221,13 +221,15 @@ export async function checkRoutineWatch(
       await checkRestockPage(deps.http, watch, routine.id),
       now,
     );
-  const reading =
+  const reading: Reading & { installId?: string } =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
         ? await readTool(deps, routine, watch, now)
         : await readComputer(deps, routine, watch);
-  return compareReading(previous, reading, now, filter);
+  const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
+  if (reading.installId) outcome.state.installId = reading.installId;
+  return outcome;
 }
 
 /** The watch's condition; one that cannot be read pauses the routine rather than being skipped. */
@@ -567,7 +569,8 @@ async function blockedMcpWatch(prisma: PrismaClient, routine: RoutineWatchTarget
     },
     select: { slug: true },
   });
-  // Slugs themselves can contain double underscores.
+  // The replacement action cannot identify the original separator. Both a slug
+  // and an action can contain "__", so every matching hidden prefix matters.
   return blocked.some(({ slug }) => tool.startsWith(`mcp__${slug}__`));
 }
 
@@ -576,16 +579,20 @@ async function readTool(
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
   now: Date,
-): Promise<Reading> {
+): Promise<Reading & { installId?: string }> {
   const connector = deps.connector;
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
   const ctx = await toolContext(deps.prisma, routine);
   const toolName = watch.tool ?? "";
-  if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
+  const previousId = storedRoutineWatchState(routine)?.installId;
+  const { installedWatchName } = await import("../integrations/installed-api-tools.js");
+  const lookupName = await installedWatchName(deps.prisma, routine, toolName, previousId);
+  if (lookupName === null) throw new RoutineWatchRetry();
   let tools: Awaited<ReturnType<ConnectorProvider["discoverTools"]>>;
   try {
     tools = await connector.discoverTools(ctx);
   } catch (error) {
+    if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(
       `Could not list the integration's tools: ${errorText(error)}`,
     );
@@ -593,30 +600,40 @@ async function readTool(
   // Discovery waits on every provider; the tool call gets its own full budget.
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
-  const call = { tool: toolName, args, executionId: ctx.operationId };
-  const tool = tools.find((candidate) => candidate.name === toolName);
+  const tool = tools.find(
+    (candidate) =>
+      (candidate.name === toolName || candidate.name === lookupName) &&
+      (!previousId ||
+        (candidate.route?.connectorId === "installed" &&
+          candidate.route.resourceId === previousId)),
+  );
+  const call = { tool: tool?.name ?? lookupName, args, executionId: ctx.operationId };
   let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
   try {
     resolved = tool
       ? { call: { ...call, route: tool.route }, tool }
       : await connector.resolveCall?.(call, ctx);
   } catch (error) {
+    if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     getLogger().warn("routine watch tool lookup failed", {
       "routine.id": routine.id,
       reason: error instanceof Error ? error.name : "unknown",
     });
     throw new RoutineWatchToolFailure("Could not look up the integration's tool.");
   }
+  if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
-    const { isBlockedInstalledTool } = await import("../integrations/installed-api-tools.js");
-    if (await isBlockedInstalledTool(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
+  const installId =
+    resolved.call.route?.connectorId === "installed" ? resolved.call.route.resourceId : undefined;
+  if (previousId && previousId !== installId)
+    throw new RoutineWatchToolFailure("The original integration is no longer available.");
   const approval = connectorToolApprovalIdentity(
     resolved.tool.name,
     resolved.tool.route,
-    resolved.tool.previousName,
+    resolved.tool.name !== toolName ? toolName : resolved.tool.previousName,
   );
   const refusal = watchToolRefusal({
     toolName: approval.name,
@@ -651,11 +668,13 @@ async function readTool(
   // Strip Composio's per-call log references before tracking or fingerprinting; only the note the
   // bot reads is unwrapped.
   const compared = resolved.call.route?.connectorId === "composio" ? withoutCallLogs(data) : data;
-  if (watch.track) return readItems(compared, watch.track);
-  return {
-    fingerprint: sha256(stableStringify(compared ?? null)),
-    detail: clip(toolResultText(data)),
-  };
+  const reading = watch.track
+    ? readItems(compared, watch.track)
+    : {
+        fingerprint: sha256(stableStringify(compared ?? null)),
+        detail: clip(toolResultText(data)),
+      };
+  return { ...reading, installId };
 }
 
 function withoutCallLogs(data: unknown): unknown {
@@ -712,7 +731,8 @@ export async function tickRoutineWatch(
       throw new RoutineWatchError(PRIVATE_CHAT_COMPUTER_OFF);
     outcome = await checkRoutineWatch(deps, routine, now);
   } catch (error) {
-    const corruptState = watch?.kind === "mcp" && error instanceof JsonColumnMismatchError;
+    const corruptState =
+      (watch?.kind === "mcp" || watch?.kind === "tool") && error instanceof JsonColumnMismatchError;
     if (
       watch?.kind === "mcp" &&
       !(error instanceof RoutineWatchError) &&
@@ -720,9 +740,13 @@ export async function tickRoutineWatch(
       !corruptState
     )
       throw error;
-    if (corruptState) reportJsonColumnOnce("MCP event cursor state is invalid", error.row);
+    if (corruptState) reportJsonColumnOnce("Routine watch state is invalid", error.row);
     const mcp =
-      watch?.kind === "mcp" && !corruptState ? storedMcpWatchState(routine)?.mcp : undefined;
+      watch?.kind === "mcp" && !corruptState ? storedRoutineWatchState(routine)?.mcp : undefined;
+    const installId =
+      watch?.kind === "tool" && !corruptState
+        ? storedRoutineWatchState(routine)?.installId
+        : undefined;
     const oneMoreCheck = error instanceof RoutineWatchToolFailure && previous?.retrying !== true;
     // Defer a key outage instead of pausing the routine.
     if (
@@ -752,6 +776,7 @@ export async function tickRoutineWatch(
                   retrying: true,
                   fingerprint: previous?.fingerprint ?? null,
                   ...(mcp ? { mcp } : {}),
+                  ...(installId ? { installId } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
                   ...(previous?.restock ? { restock: previous.restock } : {}),
                   detail: error.message,
@@ -790,6 +815,7 @@ export async function tickRoutineWatch(
           outcome: "failed",
           fingerprint: corruptState ? null : (previous?.fingerprint ?? null),
           ...(mcp ? { mcp } : {}),
+          ...(installId ? { installId } : {}),
           ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
           ...(previous?.restock ? { restock: previous.restock } : {}),
           detail: reason,

@@ -57,6 +57,7 @@ import {
   personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
+import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import {
   restoreComputerModels,
@@ -69,6 +70,7 @@ import {
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
+import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
 import {
@@ -327,24 +329,25 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
-  // Older schedulers queued the entire skill body. Only accept that snapshot under a
-  // restrictive policy when the saved text or its currently permitted expansion matches.
+  const routineInstructions =
+    run.trigger === "routine" ? routineTaskInstructions(task.prompt) : undefined;
+  // compat-shim(after v0.30.0): older schedulers queued the entire skill body.
+  // Validate it against skills available to the caller, who may not own the routine.
   if (
-    run.trigger === "routine" &&
-    task.prompt.startsWith("Use skill: ") &&
-    task.prompt.includes("\n\n") &&
+    routineInstructions !== undefined &&
+    mayContainSkillBody(routineInstructions, task.routinePromptRaw) &&
     !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
   ) {
     const saved =
       run.routineId &&
       (await deps.prisma.routine.findUnique({
-        where: { id: run.routineId, spaceId: run.spaceId, userId: run.userId, botId: run.botId },
+        where: { id: run.routineId, spaceId: run.spaceId, botId: run.botId },
         select: { prompt: true },
       }));
     if (
       !saved ||
-      (task.prompt !== saved.prompt &&
-        task.prompt !== expandSkillReferencesInPrompt(saved.prompt, agentSkills))
+      (routineInstructions !== saved.prompt &&
+        routineInstructions !== expandSkillReferencesInPrompt(saved.prompt, agentSkills))
     )
       throw new RunOriginUnauthorizedError();
   }
@@ -450,6 +453,7 @@ export async function loadRunRecords(
     computerOff: !memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot)),
     historyReach,
     ownerComputerRoutine,
+    routineInstructions,
     routineItems,
     origin,
     conversationRun,

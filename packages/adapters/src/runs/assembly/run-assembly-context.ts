@@ -106,7 +106,6 @@ export async function createRunContext(
     task,
     thread,
     conversationThread,
-    savedSkills,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
@@ -212,7 +211,12 @@ export async function createRunContext(
     bot,
     thread,
     privateMemberUserId,
-    task,
+    // Ordinary call review sees the same permitted expansion as the model.
+    // Trust loaders continue to use the owner's original words.
+    task:
+      parts.turnContext.routinePrompt === undefined
+        ? task
+        : { ...task, prompt: parts.turnContext.routinePrompt },
     context,
     abortController: runAbortController,
     runtimeAbortController: new AbortController(),
@@ -365,7 +369,7 @@ export async function buildTurnPrompt(
       // Taught skills are the space's. Only a person's own message may pull in one someone
       // else taught; any other run, a routine included, follows only those its own person taught.
       ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&
-      promptInvokesSkill(taskPrompt, skill.name || skill.goal),
+      promptInvokesSkill(parts.records.routineInstructions ?? taskPrompt, skill.name || skill.goal),
   );
   const basePrompt = invokedSkill
     ? `${formatSkillRunPrompt(
