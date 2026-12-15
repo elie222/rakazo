@@ -245,6 +245,18 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         },
       }),
     ).resolves.toMatchObject({ role: "guest" });
+    const inbox = await call(invitee.actor, "spaces/list", { inbox: true });
+    expect(inbox.json.spaces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: invitee.spaceId,
+          inboxOrganizationId: invitee.organizationId,
+        }),
+      ]),
+    );
+    const guest = (inbox.json.spaces as { id: string }[]).find((space) => space.id === home);
+    expect(guest).toBeDefined();
+    expect(guest).not.toHaveProperty("inboxOrganizationId");
     // Joining one Space never opens the owner's personal default Space.
     await expect(
       system.spaceMember.findUnique({

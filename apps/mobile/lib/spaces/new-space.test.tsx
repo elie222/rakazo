@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import NewSpace from "../../app/new-space";
 
 const state = vi.hoisted(() => ({
+  target: undefined as string | undefined,
   focused: true,
   selectedSpace: "space-1",
   alert: vi.fn(),
@@ -34,20 +35,21 @@ vi.mock("../api/api", () => ({
   }),
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
-vi.mock("../api/api-server", () => ({
-  selectSpace: state.selectSpace,
-}));
 vi.mock("../native/haptics", () => ({ hapticSuccess: state.hapticSuccess }));
 vi.mock("../search/search-inbox", () => ({
   searchInboxSession: () => ({ ...state.session }),
   isSearchInboxSession: (askedIn: typeof state.session) =>
     askedIn.generation === state.session.generation && askedIn.apiBase === state.session.apiBase,
 }));
-vi.mock("./organizations", () => ({ refreshOrganizations: state.refreshOrganizations }));
+vi.mock("./organizations", () => ({
+  selectSpaceAcrossOrganizations: state.selectSpace,
+  refreshOrganizations: state.refreshOrganizations,
+}));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("../../components/native/sheet-header", () => ({ cancelHeaderOptions: () => ({}) }));
 vi.mock("expo-router", () => ({
+  useLocalSearchParams: () => ({ spaceId: state.target }),
   useNavigation: () => ({ isFocused: () => state.focused }),
   Stack: { Screen: () => null },
   useRouter: () => ({
@@ -117,6 +119,7 @@ let root: Root;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  state.target = undefined;
   state.focused = true;
   state.selectedSpace = "space-1";
   Object.assign(state.session, { generation: 4, apiBase: "http://api.test" });
@@ -153,6 +156,15 @@ it.each(["", "Work"])("keeps the Name label when the field contains %j", async (
   expect(input?.value).toBe(value);
   expect(container.querySelector("button")?.disabled).toBe(!value);
   expect(state.rpc).not.toHaveBeenCalled();
+});
+
+it("creates a private Space in the filtered organization", async () => {
+  state.target = "work";
+  await act(async () => root.render(<NewSpace />));
+  await type("Projects");
+  await act(async () => container.querySelector("button")!.click());
+  expect(state.rpc).toHaveBeenCalledWith("spaces/create", { name: "Projects" }, sentFrom("work"));
+  expect(state.selectSpace).toHaveBeenCalledWith("space-new");
 });
 
 it("confirms space creation once after the server accepts the trimmed name", async () => {

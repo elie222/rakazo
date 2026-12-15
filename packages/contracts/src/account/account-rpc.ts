@@ -124,7 +124,9 @@ export const accountRpc = {
     adoptTimezone: oc.input(z.object({ timezone: TimeZoneSchema })).output(MeSchema),
   },
   bootstrap: oc
-    .input(z.object({ botId: Id.optional(), groupId: Id.optional() }))
+    .input(
+      z.object({ inbox: z.boolean().optional(), botId: Id.optional(), groupId: Id.optional() }),
+    )
     .output(AppBootstrapSchema),
   /** Deployment-owner view of the append-only security event log, newest first. */
   security: {

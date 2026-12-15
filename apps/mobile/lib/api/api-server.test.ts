@@ -80,6 +80,18 @@ describe("mobile API server and Space selection", () => {
     });
   });
 
+  it("drops a Space selection if the account changes during storage cleanup", async () => {
+    await selectSpace("space-home");
+    const cleanup = deferred();
+    vi.mocked(SecureStore.deleteItemAsync).mockReturnValueOnce(cleanup.promise);
+    const pending = selectSpace("space-stale");
+    await restoreSessionToken("another-session");
+    cleanup.resolve();
+    expect(await pending).toBe(false);
+    expect(selectedSpaceId()).toBe("space-home");
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith("rakazo.space_id", "space-stale");
+  });
+
   it("does not switch spaces when the selection cannot be persisted", async () => {
     await expect(selectSpace("space-support")).resolves.toBe(true);
     vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key) => {
