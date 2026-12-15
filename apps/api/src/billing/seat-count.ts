@@ -1,7 +1,7 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
 import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
-import { organizationSeatCount } from "@rakazo/db";
+import { createPool, organizationSeatCount } from "@rakazo/db";
 import type { BillingService } from "./billing.js";
 import { withSeatLease } from "./checkout-lease.js";
 
@@ -100,15 +100,27 @@ export async function startSeatWorker(
   pool: Pool | undefined,
   billing: BillingService | undefined,
   drainTimeoutMs: number,
+  directUrl?: string,
 ) {
   if (!pool || !billing) return;
-  const host = new GraphileJobWorkerHost(pool, {
-    concurrency: 1,
-    pollInterval: 5_000,
-    drainTimeoutMs,
-  });
-  await host.start({
-    "billing.sync-seats": ({ organizationId }) => billing.syncSeats(organizationId),
-  });
-  return () => host.stop();
+  // Graphile needs a session for LISTEN, which a transaction pooler cannot provide.
+  const owned = directUrl
+    ? createPool(directUrl, { poolMax: 6, applicationName: "rakazo-api-seats" })
+    : undefined;
+  const host = new GraphileJobWorkerHost(owned ?? pool, { pollInterval: 5_000, drainTimeoutMs });
+  try {
+    await host.start({
+      "billing.sync-seats": ({ organizationId }) => billing.syncSeats(organizationId),
+    });
+  } catch (error) {
+    await owned?.end();
+    throw error;
+  }
+  return async () => {
+    try {
+      await host.stop();
+    } finally {
+      await owned?.end();
+    }
+  };
 }
