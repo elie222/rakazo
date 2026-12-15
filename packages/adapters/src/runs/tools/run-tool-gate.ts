@@ -455,7 +455,9 @@ export async function gateToolCall(
           (outsideScreenshot ||
             ((name === "respond_agent_connection" || name === "place_call") &&
               (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))))),
-        consequential: requiresApprovalByDefault,
+        consequential:
+          requiresApprovalByDefault ||
+          (reviewOnly && !checkerConfigured && reviewSettings?.reviewerBlocked === true),
         reviewOnly,
         checkerConfigured,
         newDestination: siteGate === "new",
