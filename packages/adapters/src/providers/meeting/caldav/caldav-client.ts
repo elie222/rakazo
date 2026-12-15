@@ -248,6 +248,17 @@ export class CalDavClient {
     if (url.protocol !== "https:" || url.username || url.password) {
       throw new CalDavProtocolError("Calendar addresses must use HTTPS.");
     }
+    const server = new URL(this.account.serverUrl);
+    // iCloud discovery assigns the account to a numbered calendar host.
+    const assignedHost =
+      server.origin === "https://caldav.icloud.com" &&
+      /^p[0-9]+-caldav\.icloud\.com$/u.test(url.hostname) &&
+      !url.port;
+    if (url.origin !== server.origin && !assignedHost) {
+      throw new CalDavProtocolError(
+        "The calendar server requested credentials for another origin.",
+      );
+    }
     const credentials = Buffer.from(`${this.account.username}:${this.account.password}`).toString(
       "base64",
     );

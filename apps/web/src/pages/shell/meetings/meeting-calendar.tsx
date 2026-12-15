@@ -232,6 +232,7 @@ export function MeetingCalendar({
             </>
           ) : list.data.signIn === "password" ? (
             <CalendarAccountForm
+              calendarLabel={list.data.calendarLabel}
               pending={save.pending}
               onConnect={(account) => save.run({ action: "connectAccount", ...account })}
             />
@@ -274,9 +275,11 @@ export function MeetingCalendar({
 }
 
 function CalendarAccountForm({
+  calendarLabel,
   pending,
   onConnect,
 }: {
+  calendarLabel: string;
   pending: boolean;
   onConnect: (account: Account) => void;
 }) {
@@ -295,7 +298,7 @@ function CalendarAccountForm({
     >
       <p className="text-body text-muted-foreground">
         <Trans>
-          Connect a CalDAV calendar with an app password made for Rakazo. Rakazo reads your upcoming
+          Connect {calendarLabel} with an app password made for Rakazo. Rakazo reads your upcoming
           meetings, and you choose which ones your bot joins.
         </Trans>
       </p>
@@ -309,7 +312,7 @@ function CalendarAccountForm({
             type="url"
             inputMode="url"
             autoComplete="url"
-            placeholder="https://caldav.example.com"
+            placeholder="https://calendar.example.com"
             value={serverUrl}
             onChange={(event) => setServerUrl(event.target.value)}
           />

@@ -25,7 +25,11 @@ export async function configuredMeetingProviders(
   }
   if (provider !== "recall") throw new Error("Unknown meeting provider");
   const { configuredRecallMeeting } = await import("../providers/meeting/recall/configuration.js");
-  const recall = await configuredRecallMeeting(source);
+  const calendarProvider = source.MEETING_CALENDAR_PROVIDER?.trim() || "google";
+  if (calendarProvider !== "google" && calendarProvider !== "caldav") {
+    throw new Error("Unknown meeting calendar provider");
+  }
+  const recall = await configuredRecallMeeting(source, calendarProvider === "google");
   if (!("scheduledBots" in recall) || !recall.scheduledBots) return recall;
   if (!calendarAccounts) throw new Error("The CalDAV calendar needs account storage");
   const [{ CalDavCalendarProvider }, { createSafeRemoteFetch }] = await Promise.all([
@@ -33,9 +37,7 @@ export async function configuredMeetingProviders(
     import("../mcp/remote-mcp.js"),
   ]);
   // Members choose the server, so it gets the same address checks as remote connectors.
-  const safeFetch = createSafeRemoteFetch(undefined, undefined, {
-    allowPrivateEndpoint: source.MCP_ALLOW_PRIVATE_ENDPOINT === "true",
-  });
+  const safeFetch = createSafeRemoteFetch();
   const calendar = new CalDavCalendarProvider({
     accounts: calendarAccounts,
     bots: recall.scheduledBots,

@@ -203,6 +203,29 @@ describe("CalDavCalendarProvider", () => {
     });
   });
 
+  it("keeps credentials on the configured origin during discovery", async () => {
+    const { provider, fetch, requests } = setup();
+    fetch.mockImplementationOnce(
+      async () =>
+        new Response(
+          multistatus(
+            response(
+              "/",
+              "<d:current-user-principal><d:href>https://other.example.test/principal/</d:href></d:current-user-principal>",
+            ),
+          ),
+          { status: 207 },
+        ),
+    );
+    await expect(
+      provider.verifyAccount(
+        { serverUrl: origin, username: "me@example.test", password: "app-password" },
+        signal,
+      ),
+    ).rejects.toThrow(MeetingCalendarConnectRejected);
+    expect(requests).toEqual([]);
+  });
+
   it("rejects refused credentials and non-HTTPS servers before storing anything", async () => {
     const { provider } = setup("other-password");
     await expect(

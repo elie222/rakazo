@@ -162,6 +162,7 @@ export default function MeetingCalendarScreen() {
         </SettingsGroup>
       ) : !data.connected && data.signIn === "password" ? (
         <CalendarAccountForm
+          calendarLabel={data.calendarLabel}
           pending={save.pending}
           onConnect={(account) => save.run({ kind: "connectAccount", ...account })}
         />
@@ -226,9 +227,11 @@ export default function MeetingCalendarScreen() {
 }
 
 function CalendarAccountForm({
+  calendarLabel,
   pending,
   onConnect,
 }: {
+  calendarLabel: string;
   pending: boolean;
   onConnect: (account: Account) => void;
 }) {
@@ -240,12 +243,12 @@ function CalendarAccountForm({
   return (
     <>
       <SettingsGroup
-        label={t`CalDAV calendar`}
-        footer={t`Connect a CalDAV calendar with an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins.`}
+        label={calendarLabel}
+        footer={t`Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins.`}
       >
         <SettingsInputRow
           accessibilityLabel={t`Server address`}
-          placeholder="https://caldav.example.com"
+          placeholder="https://calendar.example.com"
           keyboardType="url"
           textContentType="URL"
           autoCorrect={false}
