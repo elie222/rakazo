@@ -353,7 +353,7 @@ describe("pr-digest", () => {
     it("shows Qodo advice without requiring a reply and keeps serious findings open", () => {
       const rule = ["📘 Rule violation", "⚙ Maintainability"];
       const advice = [
-        finding(1, "Move the helper", rule),
+        finding(1, "Move the helper", [...rule, "⭐ New"]),
         finding(2, "Low impact", [...bug, "🟢 Low"]),
         finding(3, "Minor regression", [...bug, "Medium"]),
       ];
@@ -369,11 +369,14 @@ describe("pr-digest", () => {
             finding(4, "Exposes credentials", [...rule, "Security"]),
             finding(5, "Drops writes", [...rule, "🔴 High"]),
             finding(6, "Low severity in title only", ["Unknown"]),
+            finding(7, "Unexpected classification", [...rule, "Blocker"]),
+            finding(8, "Unrecognized impact", ["Medium", "Unknown"]),
+            finding(9, "Conflicting categories", [...rule, ...bug]),
           ]),
         ],
       });
       expect(mixed.status).toBe(11);
-      expect(mixed.stdout).toContain("3 open · 0 answered");
+      expect(mixed.stdout).toContain("6 open · 0 answered");
       expect(mixed.stdout).toContain("Exposes credentials [");
       expect(mixed.stdout).toContain("Drops writes [");
       expect(mixed.stdout).toContain("Low severity in title only [");

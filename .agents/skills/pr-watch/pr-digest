@@ -340,10 +340,13 @@ findings() {
        | scan("<!-- https://github\\.com/[^ ]+/commit/([0-9a-f]{7,40}) -->") | .[0]] | first;
     # Use structured tags only. Unknown formats still require review.
     def advisory:
-      if any(test("High|Critical|Action Required|Security"; "i")) then false
-      else any(sub("^[^[:alnum:]]+"; "") | test("^(Low|Medium|Informational|Remediation Recommended)$"; "i"))
-        or (any(contains("Rule violation")) and any(contains("Maintainability")))
-      end;
+      (map(sub("^[^[:alnum:]]+"; "") | ascii_downcase) - ["new"]) as $tags
+      | ["low", "medium", "informational", "remediation recommended"] as $advice
+      | ($tags - $advice | unique) as $kind
+      | $kind == ["maintainability", "rule violation"]
+        or (($tags - $advice | length) < ($tags | length)
+            and ($kind - ["bug", "rule violation", "correctness", "reliability", "performance",
+                          "observability", "maintainability"] | length) == 0);
     def qodo_findings:
       [qodo_current | split("<summary>\\s+(?=\\d+\\.\\s)"; null) | .[1:][]
        | capture("^(?<n>\\d+)\\.\\s+(?<head>[\\s\\S]*?)</summary>(?<rest>[\\s\\S]*)")
