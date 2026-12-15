@@ -1,4 +1,5 @@
 import type { CollectionField } from "@rakazo/contracts";
+import { parseLocalDate } from "@rakazo/core";
 
 function optionLabel(field: CollectionField, value: unknown): string {
   const id = String(value);
@@ -19,12 +20,9 @@ export function formatFieldValue(
     return value.map((item) => optionLabel(field, item)).join(", ");
   }
   if (field.type === "date" && typeof value === "string") {
-    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-    const parsed = dateOnly
-      ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
-      : new Date(value);
-    if (!Number.isNaN(parsed.getTime())) {
-      return parsed.toLocaleDateString(undefined, {
+    const date = parseLocalDate(value);
+    if (date) {
+      return date.toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
         year: "numeric",

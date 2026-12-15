@@ -136,8 +136,6 @@ export const TH_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "เข้าถึงที่อยู่นั้นไม่สำเร็จ",
   "A connection attempt is already running.": "มีการพยายามเชื่อมต่ออยู่แล้ว",
   "Could not open that server. {detail}": "เปิดเซิร์ฟเวอร์นั้นไม่สำเร็จ {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "เชื่อมต่อกลับไปยังเซิร์ฟเวอร์ที่บันทึกไว้ไม่สำเร็จ {detail}",
   "The server page did not become ready.": "หน้าเซิร์ฟเวอร์ยังไม่พร้อม",
   "Page failed to load.": "โหลดหน้าไม่สำเร็จ",
   "Renderer stopped ({reason}).": "ตัวแสดงผลหยุดทำงาน ({reason})",
@@ -248,4 +246,24 @@ export const TH_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "อนุญาตให้ {name} แสดงการแจ้งเตือนหรือไม่",
   "{name} was removed.": "{name} ถูกลบแล้ว",
   "Move to Trash": "ย้ายไปที่ถังขยะ",
+  "Can't read this part of the screen.": "อ่านส่วนนี้ของหน้าจอไม่ได้",
+  "Can't tell which window is on top here.": "บอกไม่ได้ว่าหน้าต่างใดอยู่บนสุดตรงนี้",
+  "Password fields can't be picked.": "เลือกช่องรหัสผ่านไม่ได้",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "เดสก์ท็อปนี้ไม่รองรับการเลือก กด Enter เพื่อถามโดยไม่เลือก",
+  "Point and Ask": "ชี้แล้วถาม",
+  "Region of {app}": "พื้นที่ของ {app}",
+  Screen: "หน้าจอ",
+  "Screen region": "พื้นที่หน้าจอ",
+  "This looks like a password or key, so it can't be picked.": "ดูเหมือนเป็นรหัสผ่านหรือคีย์ จึงเลือกไม่ได้",
+  "This window is private, so it can't be picked.": "หน้าต่างนี้เป็นแบบส่วนตัว จึงเลือกไม่ได้",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "หากต้องการเลือกพื้นที่ ให้อนุญาต Rakazo ใน การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > การบันทึกหน้าจอ",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "หากต้องการเลือก ให้อนุญาต Rakazo ใน การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > การช่วยการเข้าถึง",
+  "Turn on accessibility support to pick.": "เปิดการรองรับการช่วยการเข้าถึงเพื่อเลือก",
+  "Can’t reach Rakazo Cloud": "ไม่สามารถเชื่อมต่อกับ Rakazo Cloud ได้",
+  "Can’t reach {host}": "ไม่สามารถเชื่อมต่อกับ {host} ได้",
+  "Reconnecting…": "กำลังเชื่อมต่อใหม่…",
+  "Switch server": "เปลี่ยนเซิร์ฟเวอร์",
 };

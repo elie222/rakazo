@@ -26,6 +26,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "search_history",
   "write_file",
   "shell",
+  "sandbox",
   "open_path",
   "launch_app",
   "remember",
@@ -470,6 +471,8 @@ function whatCouldSend(
   switch (toolName) {
     case "shell":
       return "other";
+    case "sandbox":
+      return args.action === "exec" ? "other" : undefined;
     case "browser_navigate":
       return "page";
     case "open_path":

@@ -1,0 +1,781 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import type { FileUrlResponse } from "@boatdev/sdk";
+import type {
+  AdapterContext,
+  ComputerFileEntry,
+  PortableFile,
+  StreamedPortableFile,
+  WorkspaceExportLimits,
+} from "@rakazo/adapter-kit";
+import {
+  SandboxFileTooLargeError,
+  SandboxRateLimitError,
+  SandboxUnresponsiveError,
+  WorkspaceSaveFailedError,
+  WorkspaceTooLargeError,
+} from "@rakazo/adapter-kit";
+import { parseRetryAfter, retry } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
+import { writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
+import {
+  ARCHIVE_TOLERATED_ERRORS,
+  FIND_ENTRY_FORMAT,
+  grepLineEndings,
+  parseFindEntries,
+  VANISHED_ENTRY_ERROR,
+} from "../../../computers/sandbox/workspace-shell.js";
+import {
+  normalizeWorkspacePath,
+  shellQuote,
+  workspacePath,
+  workspaceRelativePath,
+} from "../../../computers/screens/computer-support.js";
+import { TLS_CERTIFICATE_CODES } from "../../../mcp/remote-mcp.js";
+import { readWorkspaceArchive } from "../../../storage/workspace-archive.js";
+import {
+  shouldSkipPortableWorkspaceFile,
+  workspaceSaveFindCommand,
+} from "../../../storage/workspace-save-policy.js";
+import type { BoatSandboxSdk } from "./boat-client.js";
+import {
+  BOAT_LISTING_UNREADABLE,
+  commandFailure,
+  commandStatus,
+  diskFailure,
+} from "./boat-command-result.js";
+import type { BoatCommands } from "./boat-commands.js";
+import { BoatApiError } from "./boat-errors.js";
+import type { BoatLifecycle, BoatTarget } from "./boat-lifecycle.js";
+import { waitWithSignal } from "./boat-lifecycle.js";
+
+export const BOAT_HOME = "/home/user";
+export const BOAT_WORKSPACE = `${BOAT_HOME}/rakazo-home`;
+/** Keep the archive outside the workspace so it cannot include itself. */
+const BOAT_ARCHIVE_PREFIX = "/tmp/rakazo-workspace-archive-";
+/** Archiving runs detached: Node's fetch drops a response with no headers after 300 seconds. */
+const BOAT_ARCHIVE_TIMEOUT_MS = 9 * 60_000;
+/** A whole workspace downloads as one archive, so it gets longer than a single file. */
+const BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS = 30 * 60_000;
+const BOAT_INLINE_FILE_MAX_BYTES = 5 * 1024 * 1024;
+const BOAT_ARTIFACT_MAX_BYTES = 50 * 1024 * 1024;
+const BOAT_TRANSFER_TIMEOUT_MS = 5 * 60_000;
+const BOAT_DOWNLOAD_ATTEMPTS = 3;
+const BOAT_DOWNLOAD_RETRY_DELAYS_MS = [250, 750] as const;
+const BOAT_DOWNLOAD_MAX_RETRY_AFTER_MS = 10_000;
+
+export class BoatFiles {
+  constructor(
+    private readonly client: BoatSandboxSdk,
+    private readonly lifecycle: BoatLifecycle,
+    private readonly commands: BoatCommands,
+  ) {}
+
+  async listFiles(
+    sandbox: BoatTarget,
+    directory: string,
+    context: AdapterContext,
+  ): Promise<ComputerFileEntry[]> {
+    // Name children from the folder find walks, so each listed path reads back the same file.
+    const target = workspacePath(BOAT_WORKSPACE, workspaceRelativePath(BOAT_WORKSPACE, directory));
+    const relative = workspaceRelativePath(BOAT_WORKSPACE, target);
+    const result = await this.commands.runCommand(
+      sandbox,
+      listBoatFilesCommand(target),
+      undefined,
+      60_000,
+      context.signal,
+    );
+    // The file browser can ask for a folder deleted since it last listed.
+    if (result.exitCode === BOAT_LISTING_MISSING && !result.timedOut) return [];
+    if (result.exitCode !== 0 || result.timedOut) {
+      throw new Error(`could not list Boat workspace (${commandStatus(result)})`);
+    }
+    return parseBoatFileEntries(Buffer.from(result.stdout, "base64"), relative);
+  }
+
+  async readFile(
+    sandbox: BoatTarget,
+    filePath: string,
+    context: AdapterContext,
+    options?: { maxBytes?: number },
+  ): Promise<Uint8Array> {
+    return this.readRemoteFile(
+      sandbox,
+      workspacePath(BOAT_WORKSPACE, filePath),
+      context.signal,
+      options?.maxBytes,
+    );
+  }
+
+  async *exportWorkspace(
+    sandbox: BoatTarget,
+    context: AdapterContext,
+    limits?: WorkspaceExportLimits,
+  ): AsyncIterable<PortableFile | StreamedPortableFile> {
+    const { id } = sandbox;
+    // One archive, not a request per file: Boat rate limits every API call by IP, and a
+    // workspace can hold thousands of files.
+    const archive = `${BOAT_ARCHIVE_PREFIX}${randomUUID()}.tar.gz`;
+    try {
+      const result = await this.commands.runCommand(
+        sandbox,
+        archiveBoatWorkspaceCommand(archive, { limits }),
+        undefined,
+        BOAT_ARCHIVE_TIMEOUT_MS,
+        context.signal,
+        true,
+      );
+      if (!result.timedOut && result.exitCode === BOAT_ARCHIVE_TOO_MANY_FILES) {
+        throw new WorkspaceTooLargeError("files");
+      }
+      if (!result.timedOut && result.exitCode === BOAT_ARCHIVE_TOO_MANY_BYTES) {
+        throw new WorkspaceTooLargeError("bytes");
+      }
+      if (result.exitCode !== 0 || result.timedOut) {
+        const failure = new Error(`could not archive Boat workspace (${commandStatus(result)})`);
+        const reason = result.timedOut
+          ? "timed_out"
+          : result.exitCode === BOAT_LISTING_UNREADABLE
+            ? "unreadable"
+            : diskFailure(result.stderr);
+        throw reason ? new WorkspaceSaveFailedError(reason, { cause: failure }) : failure;
+      }
+      const response = await this.signedDownload(
+        sandbox,
+        archive,
+        context.signal,
+        BOAT_ARCHIVE_TRANSFER_TIMEOUT_MS,
+      );
+      if (!response.body) throw new Error("Boat returned an empty workspace archive");
+      for await (const file of readWorkspaceArchive(response.body, limits)) {
+        if (!shouldSkipPortableWorkspaceFile(file.path)) yield file;
+      }
+    } finally {
+      await this.commands.removeFile(id, archive);
+    }
+  }
+
+  async importWorkspace(
+    sandbox: BoatTarget,
+    files: AsyncIterable<PortableFile>,
+    context: AdapterContext,
+  ): Promise<void> {
+    // A restore can land on a computer that kept its disk, which can hold read-only files such as
+    // git packs, and Boat's file API cannot replace a read-only file.
+    const writable = await this.commands.runCommand(
+      sandbox,
+      BOAT_WRITABLE_WORKSPACE_COMMAND,
+      undefined,
+      60_000,
+      context.signal,
+    );
+    if (writable.timedOut)
+      throw new Error("could not prepare Boat workspace for restore (timed out)");
+    await writePortableFilesInBatches(
+      files,
+      8,
+      (batch) => this.writeFiles(sandbox, batch, context),
+      context.signal,
+    );
+    // Browser profiles are imported without opening a shared browser.
+  }
+
+  async writeFiles(
+    sandbox: BoatTarget,
+    files: readonly PortableFile[],
+    context: AdapterContext,
+  ): Promise<void> {
+    if (!files.length) return;
+    await Promise.all(
+      files.map((file) =>
+        file.content.byteLength > BOAT_INLINE_FILE_MAX_BYTES
+          ? this.uploadFile(sandbox, file, context)
+          : this.lifecycle.whenRunnable(sandbox, context.signal, () =>
+              this.client.writeFile(
+                {
+                  sandboxId: sandbox.id,
+                  fileWriteRequest: {
+                    path: workspacePath(BOAT_WORKSPACE, file.path),
+                    content: Buffer.from(file.content).toString("base64"),
+                    encoding: "base64",
+                  },
+                },
+                { signal: context.signal },
+              ),
+            ),
+      ),
+    );
+    const executable = files.map(
+      (file) =>
+        `${file.executable ? "700" : "600"} ${shellQuote(workspacePath(BOAT_WORKSPACE, file.path))}`,
+    );
+    const result = await this.commands.runCommand(
+      sandbox,
+      executable.map((entry) => `chmod ${entry}`).join(" && "),
+      undefined,
+      60_000,
+      context.signal,
+    );
+    if (result.exitCode !== 0) {
+      throw new Error(`could not set Boat file permissions (${commandFailure(result)})`);
+    }
+  }
+
+  private async uploadFile(
+    sandbox: BoatTarget,
+    file: PortableFile,
+    context: AdapterContext,
+  ): Promise<void> {
+    context.signal.throwIfAborted();
+    const filePath = workspacePath(BOAT_WORKSPACE, file.path);
+    const signed = await this.lifecycle.whenRunnable(sandbox, context.signal, () =>
+      this.client.createUploadUrl(
+        { sandboxId: sandbox.id, fileUrlRequest: { path: filePath } },
+        { signal: context.signal },
+      ),
+    );
+    const url = signedFileUrl(signed, "upload", filePath);
+    const signal = AbortSignal.any([context.signal, AbortSignal.timeout(BOAT_TRANSFER_TIMEOUT_MS)]);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "PUT",
+        // A view, not a copy: a large file is held in memory once.
+        body: file.content as Uint8Array<ArrayBuffer>,
+        headers: { "Content-Type": "application/octet-stream" },
+        credentials: "omit",
+        redirect: "error",
+        signal,
+      });
+    } catch {
+      if (signal.aborted) throw signal.reason;
+      throw new SandboxUnresponsiveError("Boat file upload failed");
+    }
+    const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+    await response.body?.cancel().catch(() => undefined);
+    if (!response.ok) throw transferError("upload", response.status, retryAfterMs);
+  }
+
+  private async readRemoteFile(
+    sandbox: BoatTarget,
+    filePath: string,
+    signal?: AbortSignal,
+    maxBytes?: number,
+    listedSize?: number,
+  ): Promise<Uint8Array> {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of this.remoteFileChunks(
+      sandbox,
+      filePath,
+      signal,
+      maxBytes,
+      listedSize,
+    )) {
+      chunks.push(chunk);
+      size += chunk.byteLength;
+    }
+    const content = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) {
+      content.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return content;
+  }
+
+  /** Streams a file in the chunks it arrives in; stopping early cancels the download. */
+  private async *remoteFileChunks(
+    sandbox: BoatTarget,
+    filePath: string,
+    signal?: AbortSignal,
+    maxBytes?: number,
+    listedSize?: number,
+  ): AsyncGenerator<Uint8Array> {
+    const response = await this.fileResponse(sandbox, filePath, signal, maxBytes, listedSize);
+    const reader = response.body?.getReader();
+    let finished = false;
+    let size = 0;
+    try {
+      if (maxBytes !== undefined && Number(response.headers.get("content-length")) > maxBytes) {
+        throw new SandboxFileTooLargeError(maxBytes);
+      }
+      if (!reader) {
+        finished = true;
+        return;
+      }
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (maxBytes !== undefined && size > maxBytes) {
+          throw new SandboxFileTooLargeError(maxBytes);
+        }
+        yield value;
+      }
+      finished = true;
+    } finally {
+      if (!finished) await reader?.cancel().catch(() => undefined);
+      reader?.releaseLock();
+    }
+  }
+
+  /**
+   * The JSON/base64 file endpoint rejects files over 5 MiB and the artifact route files over
+   * 50 MiB, and Boat's proxy cuts the artifact route off after about 75 seconds. A file listed
+   * over 5 MiB, a larger one, or one the artifact route could not send in time streams from a
+   * short-lived URL the sandbox serves itself.
+   */
+  private async fileResponse(
+    sandbox: BoatTarget,
+    filePath: string,
+    signal: AbortSignal | undefined,
+    maxBytes: number | undefined,
+    listedSize = 0,
+  ) {
+    if (listedSize <= BOAT_INLINE_FILE_MAX_BYTES) {
+      try {
+        const { raw } = await this.lifecycle.whenRunnable(sandbox, signal, () =>
+          this.client.artifactRaw(
+            { sandboxId: sandbox.id, path: filePath },
+            signal ? { signal } : undefined,
+          ),
+        );
+        return raw;
+      } catch (error) {
+        if (isArtifactTooLarge(error)) {
+          if (maxBytes !== undefined && maxBytes < BOAT_ARTIFACT_MAX_BYTES) {
+            throw new SandboxFileTooLargeError(maxBytes);
+          }
+        } else if (!(error instanceof SandboxUnresponsiveError)) throw error;
+      }
+    }
+    return this.signedDownload(sandbox, filePath, signal);
+  }
+
+  private async signedDownload(
+    sandbox: BoatTarget,
+    filePath: string,
+    signal: AbortSignal | undefined,
+    timeoutMs = BOAT_TRANSFER_TIMEOUT_MS,
+  ): Promise<Response> {
+    signal?.throwIfAborted();
+    // Start the transfer timer after the initial wake and URL mint so waking an archived sandbox
+    // does not consume the download's byte-transfer window.
+    let timeout: AbortSignal | undefined;
+    let downloadSignal: AbortSignal | undefined = signal;
+    let deadline = Number.POSITIVE_INFINITY;
+    let attempts = 0;
+    let lastHost: string | undefined;
+
+    let fetched: { response: Response; url: URL };
+    try {
+      fetched = await retry(
+        async () => {
+          attempts += 1;
+          signal?.throwIfAborted();
+          const mintSignal = attempts === 1 ? signal : downloadSignal;
+          const signed = await this.lifecycle.whenRunnable(sandbox, mintSignal, () =>
+            this.client.createDownloadUrl(
+              { sandboxId: sandbox.id, fileUrlRequest: { path: filePath } },
+              mintSignal ? { signal: mintSignal } : undefined,
+            ),
+          );
+          const url = signedFileUrl(signed, "download", filePath);
+          lastHost = url.hostname;
+          if (!timeout) {
+            timeout = AbortSignal.timeout(timeoutMs);
+            downloadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+            deadline = Date.now() + timeoutMs;
+          }
+          const activeTimeout = timeout;
+          let response: Response;
+          try {
+            response = await fetch(url, {
+              method: "GET",
+              credentials: "omit",
+              // Never follow redirects, but surface 3xx as a non-retryable HTTP response rather
+              // than a fetch rejection that looks like a retryable transport error.
+              redirect: "manual",
+              signal: downloadSignal,
+            });
+          } catch (error) {
+            if (signal?.aborted) throw signal.reason;
+            const timedOut = activeTimeout.aborted;
+            const code = timedOut ? undefined : safeTransportCode(error);
+            throw new BoatDownloadAttemptError({
+              publicError: downloadFailure(signal, activeTimeout) as Error,
+              retryable: !timedOut && !(code && TLS_CERTIFICATE_CODES.has(code)),
+              host: url.hostname,
+              reason: timedOut ? "timeout" : "transport",
+              code,
+            });
+          }
+          if (!response.ok) {
+            const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+            await response.body?.cancel().catch(() => undefined);
+            throw new BoatDownloadAttemptError({
+              publicError: transferError("download", response.status, retryAfterMs),
+              retryable:
+                isRetryableTransferStatus(response.status) &&
+                !activeTimeout.aborted &&
+                (retryAfterMs === undefined || retryAfterMs <= BOAT_DOWNLOAD_MAX_RETRY_AFTER_MS),
+              host: url.hostname,
+              reason: "http",
+              status: response.status,
+              retryAfterMs,
+            });
+          }
+          return { response, url };
+        },
+        {
+          attempts: BOAT_DOWNLOAD_ATTEMPTS,
+          delayMs: (attempt, error) => downloadRetryDelayMs(attempt, error),
+          delay: (ms) => waitWithSignal(ms, downloadSignal),
+          signal,
+          retryable: (error) => {
+            if (!(error instanceof BoatDownloadAttemptError) || !error.retryable) return false;
+            if (signal?.aborted || timeout?.aborted) return false;
+            return Date.now() + downloadRetryDelayMs(attempts - 1, error) < deadline;
+          },
+          onRetry: (error, attempt, delayMs) => {
+            if (!(error instanceof BoatDownloadAttemptError)) return;
+            getLogger().warn("sandbox.download_retry", {
+              provider: "boat",
+              "sandbox.id": sandbox.id,
+              attempt: attempt + 1,
+              maxAttempts: BOAT_DOWNLOAD_ATTEMPTS,
+              host: error.host,
+              reason: error.reason,
+              ...(error.status !== undefined ? { status: error.status } : {}),
+              ...(error.code ? { code: error.code } : {}),
+              delayMs,
+            });
+          },
+        },
+      );
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      if (error instanceof BoatDownloadAttemptError) {
+        getLogger().warn("sandbox.download_failed", {
+          provider: "boat",
+          "sandbox.id": sandbox.id,
+          attempts,
+          host: error.host,
+          reason: error.reason,
+          ...(error.status !== undefined ? { status: error.status } : {}),
+          ...(error.code ? { code: error.code } : {}),
+        });
+        throw error.publicError;
+      }
+      if (timeout?.aborted) {
+        getLogger().warn("sandbox.download_failed", {
+          provider: "boat",
+          "sandbox.id": sandbox.id,
+          attempts,
+          ...(lastHost ? { host: lastHost } : {}),
+          reason: "timeout",
+        });
+        throw downloadFailure(signal, timeout);
+      }
+      const status = boatApiStatus(error);
+      getLogger().warn("sandbox.download_failed", {
+        provider: "boat",
+        "sandbox.id": sandbox.id,
+        attempts,
+        phase: "sign",
+        ...(lastHost ? { host: lastHost } : {}),
+        reason: status !== undefined ? "http" : "sign",
+        ...(status !== undefined ? { status } : {}),
+      });
+      throw error;
+    }
+
+    const { response, url } = fetched;
+    if (!response.body) return response;
+    // The body keeps arriving long after the headers, so a dropped connection or this download's
+    // own time limit can still end it there.
+    const activeTimeout = timeout!;
+    const reader = response.body.getReader();
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        let read: ReadableStreamReadResult<Uint8Array>;
+        try {
+          read = await reader.read();
+        } catch (error) {
+          if (cancelled) return;
+          if (!signal?.aborted) {
+            const timedOut = activeTimeout.aborted;
+            const code = timedOut ? undefined : safeTransportCode(error);
+            getLogger().warn("sandbox.download_failed", {
+              provider: "boat",
+              "sandbox.id": sandbox.id,
+              phase: "body",
+              host: url.hostname,
+              reason: timedOut ? "timeout" : "transport",
+              ...(code ? { code } : {}),
+            });
+          }
+          controller.error(downloadFailure(signal, activeTimeout));
+          return;
+        }
+        if (cancelled) return;
+        if (read.done) controller.close();
+        else controller.enqueue(read.value);
+      },
+      cancel(reason) {
+        cancelled = true;
+        return reader.cancel(reason);
+      },
+    });
+    return new Response(body, { status: response.status, headers: response.headers });
+  }
+}
+
+/**
+ * A signed download that ended without its file. The caller's cancellation stays as it is; Boat
+ * not delivering in time or dropping the connection is reported as unresponsive, without the
+ * transport error, which can carry the signed URL.
+ */
+function downloadFailure(signal: AbortSignal | undefined, timeout: AbortSignal): unknown {
+  if (signal?.aborted) return signal.reason;
+  return new SandboxUnresponsiveError(
+    timeout.aborted ? "Boat file download timed out" : "Boat file download failed",
+  );
+}
+
+class BoatDownloadAttemptError extends Error {
+  readonly publicError: Error;
+  readonly retryable: boolean;
+  readonly host: string;
+  readonly reason: "http" | "transport" | "timeout";
+  readonly status?: number;
+  readonly code?: string;
+  readonly retryAfterMs?: number;
+
+  constructor(details: {
+    publicError: Error;
+    retryable: boolean;
+    host: string;
+    reason: "http" | "transport" | "timeout";
+    status?: number;
+    code?: string;
+    retryAfterMs?: number;
+  }) {
+    super(details.publicError.message);
+    this.publicError = details.publicError;
+    this.retryable = details.retryable;
+    this.host = details.host;
+    this.reason = details.reason;
+    this.status = details.status;
+    this.code = details.code;
+    this.retryAfterMs = details.retryAfterMs;
+  }
+}
+
+function isRetryableTransferStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+function downloadRetryDelayMs(attempt: number, error: unknown): number {
+  const base =
+    BOAT_DOWNLOAD_RETRY_DELAYS_MS[Math.min(attempt, BOAT_DOWNLOAD_RETRY_DELAYS_MS.length - 1)] ??
+    750;
+  if (error instanceof BoatDownloadAttemptError && error.retryAfterMs !== undefined) {
+    return Math.max(base, error.retryAfterMs);
+  }
+  return base;
+}
+
+const SAFE_TRANSPORT_CODE = /^[A-Z0-9_]{2,40}$/;
+
+function boatApiStatus(error: unknown): number | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if (current instanceof BoatApiError) return current.response.status;
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+}
+
+/** Extracts a short OS/undici transport code without exposing raw error messages or signed URLs. */
+function safeTransportCode(error: unknown): string | undefined {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const code = "code" in current ? current.code : undefined;
+    if (typeof code === "string" && SAFE_TRANSPORT_CODE.test(code)) return code;
+    current = "cause" in current ? current.cause : undefined;
+  }
+  return undefined;
+}
+
+/** A signed transfer Boat failed on its side is an outage there, like any other Boat call. */
+function transferError(
+  direction: "upload" | "download",
+  status: number,
+  retryAfterMs?: number,
+): Error {
+  if (status === 429) return new SandboxRateLimitError({ retryAfterMs });
+  const message = `Boat file ${direction} failed (HTTP ${status})`;
+  return status >= 500 ? new SandboxUnresponsiveError(message) : new Error(message);
+}
+
+/**
+ * Runs `find` with its records on fd 3 and its errors captured. It exits 1 for any error, but
+ * an entry that vanished mid-walk leaves the rest of the listing intact, as do the `skippable`
+ * errors a caller names. Anything else, such as an unreadable entry or a listing it could not
+ * finish writing, fails the listing.
+ */
+function boatListingWalk(
+  find: string,
+  skippable: string[] = [],
+  format = FIND_ENTRY_FORMAT,
+): string {
+  const tolerated = grepLineEndings([VANISHED_ENTRY_ERROR, ...skippable]);
+  return [
+    `errors=$(${find} -printf '${format}' 2>&1 >&3 3>&-)`,
+    "status=$?",
+    'if [ "$status" -eq 1 ]; then',
+    `  if ! printf '%s\\n' "$errors" | grep -qv ${tolerated}; then status=0;`,
+    `  elif printf '%s\\n' "$errors" | grep -q 'Permission denied$'; then status=${BOAT_LISTING_UNREADABLE}; fi`,
+    "fi",
+    'if [ "$status" -ne 0 ]; then printf \'%s\\n\' "$errors" >&2; fi',
+    'exit "$status"',
+  ].join("\n");
+}
+
+/** Exit status of a listing whose folder is not there. */
+const BOAT_LISTING_MISSING = 2;
+
+/** Lists a directory's files and folders, following links as the file browser shows them. */
+function listBoatFilesCommand(directory: string): string {
+  return [
+    "set -o pipefail",
+    `directory=${shellQuote(directory)}`,
+    `test -d "$directory" || exit ${BOAT_LISTING_MISSING}`,
+    "{",
+    "exec 3>&1",
+    // A link that loops is left out, like a broken one.
+    boatListingWalk('find -L "$directory" -mindepth 1 -maxdepth 1 \\( -type f -o -type d \\)', [
+      "Too many levels of symbolic links",
+    ]),
+    "} | base64 -w0",
+  ].join("\n");
+}
+
+/** Gives the owner write access to everything in the workspace; find does not follow links. */
+export const BOAT_WRITABLE_WORKSPACE_COMMAND = `find ${shellQuote(BOAT_WORKSPACE)} \\( -type f -o -type d \\) ! -perm -0200 -exec chmod u+w -- {} + 2>/dev/null || true`;
+
+/** Exit statuses of an archive command that refused a workspace over the export's limits. */
+const BOAT_ARCHIVE_TOO_MANY_FILES = 4;
+const BOAT_ARCHIVE_TOO_MANY_BYTES = 5;
+
+/**
+ * Writes every regular workspace file, without the browser caches exports skip, to one gzipped
+ * pax tar at `archive`. The same walk as a listing chooses the files, and a workspace over
+ * `limits` is refused from that walk before anything is archived. tar stores hard links as
+ * files and symbolic links are never selected. A file that vanished or changed mid-archive is
+ * tolerated as the listing tolerates one that vanished mid-walk; any other error fails it.
+ */
+export function archiveBoatWorkspaceCommand(
+  archive: string,
+  options: { limits?: WorkspaceExportLimits; workspace?: string } = {},
+): string {
+  const { limits, workspace = BOAT_WORKSPACE } = options;
+  // Boat has always accepted a file that shrank mid-archive.
+  const tolerated = grepLineEndings([...ARCHIVE_TOLERATED_ERRORS, "padding with zeros"]);
+  const cleanup = 'rm -f -- "$archive.list" "$archive.sizes" "$archive.errors"';
+  return [
+    `archive=${shellQuote(archive)}`,
+    // Archives an interrupted export left behind.
+    `find /tmp -maxdepth 1 -name '${path.basename(BOAT_ARCHIVE_PREFIX)}*' -mmin +60 -delete 2>/dev/null`,
+    `cd ${shellQuote(workspace)} || exit 2`,
+    'exec 3> "$archive.list" || exit 2',
+    // Names start with `./`, so tar never reads one as an option.
+    "(",
+    boatListingWalk(
+      // Excluded home content is neither counted toward the limits nor read.
+      `${workspaceSaveFindCommand()} -fprintf "$archive.sizes" '%s\\n'`,
+      [],
+      "%p\\0",
+    ),
+    `) || { status=$?; ${cleanup}; exit "$status"; }`,
+    "exec 3>&-",
+    ...(limits
+      ? [
+          `if [ "$(wc -l < "$archive.sizes")" -gt ${Math.floor(limits.maxFiles)} ]; then ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_FILES}; fi`,
+          `if [ "$(awk '{ total += $1 } END { printf "%.0f", total }' "$archive.sizes")" -gt ${Math.floor(limits.maxBytes)} ]; then ${cleanup}; exit ${BOAT_ARCHIVE_TOO_MANY_BYTES}; fi`,
+        ]
+      : []),
+    'tar --create --format=pax --null --no-recursion --hard-dereference --files-from="$archive.list" --use-compress-program="gzip -1" --file="$archive" 2> "$archive.errors"',
+    "status=$?",
+    'if [ "$status" -eq 1 ]; then status=0;',
+    `elif [ "$status" -eq 2 ] && ! grep -qv ${tolerated} "$archive.errors"; then status=0;`,
+    `elif grep -q 'Permission denied$' "$archive.errors"; then status=${BOAT_LISTING_UNREADABLE}; fi`,
+    'if [ "$status" -ne 0 ]; then cat "$archive.errors" >&2; fi',
+    cleanup,
+    'exit "$status"',
+  ].join("\n");
+}
+
+function parseBoatFileEntries(listing: Uint8Array, directory: string): ComputerFileEntry[] {
+  return parseFindEntries(Buffer.from(listing).toString("utf8"))
+    .filter((entry) => entry.type === "f" || entry.type === "d")
+    .map((entry): ComputerFileEntry => {
+      const kind = entry.type === "d" ? "dir" : "file";
+      return {
+        path: normalizeWorkspacePath(path.posix.join(directory, entry.path)),
+        kind,
+        size: entry.size,
+        ...(kind === "file" && (entry.mode & 0o111) !== 0 ? { executable: true } : {}),
+      };
+    })
+    .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * Boat's file capability URLs are secrets. Confine them to Boat's sandbox hosts; callers never
+ * forward API credentials, follow redirects, or expose transport errors containing them.
+ */
+function signedFileUrl(
+  signed: FileUrlResponse,
+  direction: "upload" | "download",
+  filePath: string,
+): URL {
+  const invalid = () => new Error(`Boat returned an invalid file ${direction} URL`);
+  let url: URL;
+  try {
+    url = new URL(signed.url);
+  } catch {
+    throw invalid();
+  }
+  if (
+    !signed.ok ||
+    signed.type !== `file.${direction}_url` ||
+    signed.method !== (direction === "upload" ? "PUT" : "GET") ||
+    signed.path !== filePath ||
+    url.protocol !== "https:" ||
+    !url.hostname.endsWith(".on.boat.dev") ||
+    url.username ||
+    url.password ||
+    (url.port && url.port !== "443") ||
+    url.hash
+  )
+    throw invalid();
+  return url;
+}
+
+/** The artifact route refuses files over its size cap with this error. */
+function isArtifactTooLarge(error: unknown): boolean {
+  return (
+    error instanceof BoatApiError &&
+    (error.response.status === 413 ||
+      (error.response.status === 400 && error.code === "artifact_failed"))
+  );
+}

@@ -21,6 +21,9 @@ const CreateBotDialog = lazyComponent(() =>
 const CommandPalette = lazyComponent(() =>
   import("./command-palette").then((module) => module.CommandPalette),
 );
+const KeyboardShortcutsDialog = lazyComponent(() =>
+  import("./keyboard-shortcuts-dialog").then((module) => module.KeyboardShortcutsDialog),
+);
 
 import {
   ClearConversationDialog,
@@ -35,6 +38,16 @@ import type { Panel } from "./right-panel-state";
 type ChatTarget = { kind: "bot"; chat: Bot } | { kind: "group"; chat: Group };
 type NewSectionTarget = ChatTarget | { kind: "empty" };
 type SectionTarget = { section: BotSection; spaceId: string };
+
+export function KeyboardShortcuts(props: ComponentProps<typeof KeyboardShortcutsDialog>) {
+  return props.open ? (
+    <ErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <KeyboardShortcutsDialog {...props} />
+      </Suspense>
+    </ErrorBoundary>
+  ) : null;
+}
 
 /** Which of the shell's dialogs and menus are open, and on what. */
 export function useShellDialogs() {

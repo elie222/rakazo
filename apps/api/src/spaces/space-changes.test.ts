@@ -35,7 +35,7 @@ describe("notifications.subscribe space change signals", () => {
       { context: { actor, signal: controller.signal } },
     );
     try {
-      const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
+      const iterator = (await client.notifications.subscribe({}))[Symbol.asyncIterator]();
       expect((await iterator.next()).value).toEqual({ type: "computerUpdates" });
       expect((await iterator.next()).value).toEqual({ type: "runs" });
       expect((await iterator.next()).value).toEqual({ type: "routines" });

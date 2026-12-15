@@ -1,5 +1,5 @@
 import type { OnboardingChecklist, SpaceChangeKind } from "@rakazo/contracts";
-import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
+import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
 import type { QueryFilters } from "@tanstack/react-query";
 import { queryClient } from "./query";
@@ -12,7 +12,10 @@ type Procedure = {
 }[keyof RpcClient & string];
 
 const READS: Record<ReadChangeKind, readonly Procedure[]> = {
-  browserRouting: [["bots", "browserEgress"]],
+  browserRouting: [
+    ["bots", "browserEgress"],
+    ["spaceSettings", "browser"],
+  ],
   deploymentModel: [],
   botTemplates: [
     ["bots", "templates"],
@@ -162,6 +165,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       // refetch; a role read for an explicit scope belongs to an editor that keeps its own copy.
       if (kind === "preferences" && path.slice(-2).join(".") === "models.role")
         return !hasScopeInput(options);
+      if (path.slice(-2).join("/") === "botAvatars/generation")
+        return affectsAvatarGeneration(kind);
       if (kind === "capabilities") {
         return CAPABILITY_READ_PATHS.some(
           (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,

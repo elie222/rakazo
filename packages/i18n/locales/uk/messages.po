@@ -993,8 +993,7 @@ msgstr "@{0}, {details}"
 msgid "@{name}"
 msgstr "@{name}"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**12 new since 8:00**\n"
 "\n"
 "**Reply needed**\n"
@@ -1016,8 +1015,7 @@ msgstr "**12 нових із 8:00**\n"
 "\n"
 "**Низький пріоритет**: 7 розсилок і сповіщень"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**2 pull requests are waiting on you**\n"
 "\n"
 "**#482 Add retry to webhook delivery**\n"
@@ -1039,8 +1037,7 @@ msgstr "**2 pull-запити чекають на вас**\n"
 "**#479 Виправити розбір дат у звітах**\n"
 "Виглядає добре. Рекомендований відгук: схвалити."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**This week**\n"
 "\n"
 "**Open-source AI agents**\n"
@@ -1062,8 +1059,7 @@ msgstr "**Цього тижня**\n"
 "\n"
 "Про переробку батарей нічого нового."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**Thursday**\n"
 "\n"
 "**Calendar**\n"
@@ -1191,8 +1187,7 @@ msgstr "Для користування Rakazo потрібна підписка
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "Єдиний календар для записів із датами, рутин і зустрічей"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "A weekly digest of what changed on topics you follow"
 msgstr "Тижневий дайджест змін у темах, за якими ви стежите"
 
@@ -1224,6 +1219,11 @@ msgstr "Секрет ключа доступу"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Access token (optional)"
 msgstr "Токен доступу (необов'язково)"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Accessory"
+msgstr "Аксесуар"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
@@ -2266,6 +2266,11 @@ msgstr "Артефакт"
 msgid "Artifacts"
 msgstr "Артефакти"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Artist"
+msgstr "Художник"
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2342,7 +2347,7 @@ msgid "Attach as file"
 msgstr "Прикріпити як файл"
 
 #: apps/mobile/components/composer/thread-composer.tsx
-#: apps/web/src/pages/shell/composer/composer.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Attach file"
 msgstr "Прикріпити файл"
 
@@ -2440,6 +2445,11 @@ msgstr "Доступно для"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Available to shell commands as {commandVariable}"
 msgstr "Доступно командам оболонки як {commandVariable}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Avatar"
+msgstr "Аватар"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -2551,6 +2561,11 @@ msgstr "Базова автентифікація ({username})"
 msgid "Beanie"
 msgstr "Шапочка"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Beanie"
+msgstr "Шапка-біні"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
 msgstr "Bearer"
@@ -2590,6 +2605,15 @@ msgstr "Платіжна адреса"
 msgid "Billing period"
 msgstr "Розрахунковий період"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Bind it in your desktop"
+msgstr "Призначте в робочому середовищі"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Birds"
+msgstr "Птахи"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Block"
@@ -2611,6 +2635,11 @@ msgstr "Заблоковано"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Board"
 msgstr "Дошка"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Book"
+msgstr "Книга"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -2715,6 +2744,10 @@ msgstr "Стиль бота"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Bot templates"
 msgstr "Шаблони ботів"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Bot to ask"
+msgstr "Бот для запитання"
 
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Bot's model"
@@ -2852,6 +2885,11 @@ msgstr "Кнопка «{button}» · прочитано зі сторінки, �
 msgid "Cached"
 msgstr "З кешу"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Calendar"
+msgstr "Календар"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
@@ -2943,6 +2981,11 @@ msgstr "Викликам потрібна транскрипція"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Calls, dictation, and replies read aloud."
 msgstr "Виклики, диктування й читання відповідей уголос."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Camera"
+msgstr "Камера"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Camera"
@@ -3068,6 +3111,7 @@ msgstr "Не читає зображення"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3172,6 +3216,10 @@ msgstr "Копія"
 msgid "Cc:"
 msgstr "Копія:"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Change"
+msgstr "Змінити"
+
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
 msgid "Change {0}"
@@ -3227,6 +3275,11 @@ msgstr "Змінюємо…"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
 msgstr "канал"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Chart"
+msgstr "Графік"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -3617,6 +3670,7 @@ msgstr "Секрет клієнта (необов'язково)"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "Закрити"
@@ -3730,6 +3784,11 @@ msgstr "Код"
 msgid "Code from {host}"
 msgstr "Код із {host}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Coffee"
+msgstr "Кава"
+
 #. placeholder {0}: headerName(group)
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Collapse {0}"
@@ -3763,6 +3822,7 @@ msgstr "Зручно"
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Command"
 msgstr "Команда"
 
@@ -6056,6 +6116,7 @@ msgstr "Не вдалося надіслати листа"
 msgid "Couldn't send reply"
 msgstr "Не вдалося надіслати відповідь"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
 msgstr "Не вдалося почати генерацію аватарів"
@@ -6099,6 +6160,10 @@ msgstr "Не вдалося оновити ваш часовий пояс"
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 msgid "Couldn't update your wallet"
 msgstr "Не вдалося оновити ваш гаманець"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn't use that shortcut. Another app may have it."
+msgstr "Не вдалося використати це скорочення. Можливо, його вже використовує інший застосунок."
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -6343,7 +6408,7 @@ msgstr "Поточний пароль"
 msgid "Current plan"
 msgstr "Поточний тариф"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+#: apps/web/src/pages/shell/bots/avatar-pack-picker.tsx
 msgid "Custom"
 msgstr "Власне"
 
@@ -6363,6 +6428,10 @@ msgstr "Власний сервер"
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server {host}"
 msgstr "Власний сервер {host}"
+
+#: apps/mobile/components/bots/avatar-pack-picker.tsx
+msgid "Custom…"
+msgstr "Власний…"
 
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -7010,6 +7079,11 @@ msgstr "Відхилено. Під'єднатися знову можна буд
 msgid "Display name"
 msgstr "Показуване ім'я"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "DJ"
+msgstr "Діджей"
+
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Docs"
 msgstr "Документація"
@@ -7018,6 +7092,10 @@ msgstr "Документація"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "Документ змінено. Відкрийте знову, щоб редагувати останню версію."
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Doing some reading"
+msgstr "Читаю матеріали"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -7262,6 +7340,10 @@ msgstr "Лист надіслано"
 msgid "Email setup guide"
 msgstr "Посібник із налаштування пошти"
 
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Email submitter"
+msgstr "Повідомити автора поштою"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Email us"
@@ -7405,6 +7487,11 @@ msgstr "Подія"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
 msgstr "Назва події"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Envelope"
+msgstr "Конверт"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7823,6 +7910,11 @@ msgstr "Завершуємо з'єднання MCP…"
 msgid "Flower"
 msgstr "Квітка"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Flower"
+msgstr "Квітка"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "Сфокусувати повідомлення"
@@ -7892,7 +7984,7 @@ msgstr "Друг, X, пошук…"
 msgid "From"
 msgstr "Від"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "Від {0}"
@@ -7920,6 +8012,11 @@ msgstr "Повне ім'я"
 msgid "Fullscreen"
 msgstr "На весь екран"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gardener"
+msgstr "Садівник"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -7944,6 +8041,14 @@ msgstr "Загальне"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate"
 msgstr "Згенерувати"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Generate a matching set"
+msgstr "Згенерувати відповідний набір"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate a portrait"
+msgstr "Згенерувати портрет"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -7992,6 +8097,11 @@ msgstr "Отримати застосунок для телефона"
 msgid "Getting ready"
 msgstr "Готуємося"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gift"
+msgstr "Подарунок"
+
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -8013,6 +8123,11 @@ msgstr "Дайте боту адресу електронної пошти"
 msgid "Give a friend {weeks} weeks free"
 msgstr "Подаруйте другові {weeks} тижнів безплатно"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Globe"
+msgstr "Глобус"
+
 #: apps/web/src/pages/NotFound.tsx
 msgid "Go home"
 msgstr "На головну"
@@ -8032,6 +8147,11 @@ msgstr "Надати"
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Granting…"
 msgstr "Надаємо…"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Graphic"
+msgstr "Графічний"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "GraphQL endpoint"
@@ -8170,6 +8290,16 @@ msgstr "Заголовок після входу"
 #: packages/i18n/src/app-icon.ts
 msgid "Headphones"
 msgstr "Навушники"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headphones"
+msgstr "Навушники"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headwear"
+msgstr "Головний убір"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -8384,6 +8514,10 @@ msgstr "Набір значків"
 msgid "If something goes wrong"
 msgstr "Якщо щось піде не так"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
+msgstr "Якщо скорочення не працює у Wayland, налаштуйте робоче середовище на запуск цієї команди. У GNOME додайте його в розділі Налаштування, Клавіатура, Власні скорочення."
+
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
 msgstr "Якщо цей комп'ютер офлайн на момент запуску, бот переглядатиме сайти з хмари."
@@ -8526,8 +8660,7 @@ msgstr "Вхідні"
 msgid "Inbox & email"
 msgstr "Вхідні та пошта"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Inbox triage"
 msgstr "Розбір вхідних"
 
@@ -8863,6 +8996,10 @@ msgstr "Назва ключа"
 msgid "Key options"
 msgstr "Параметри ключа"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Keyboard shortcut"
+msgstr "Клавіатурне скорочення"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Keyboard shortcuts"
@@ -8906,6 +9043,11 @@ msgstr "Labs"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "Мова"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Laptop"
+msgstr "Ноутбук"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Large"
@@ -9314,6 +9456,11 @@ msgstr "Низький"
 msgid "Made by bots"
 msgstr "Створено ботами"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Magnifying glass"
+msgstr "Лупа"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -9483,6 +9630,11 @@ msgstr "Таблиця Markdown"
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Marketing"
 msgstr "Маркетинг"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Matte"
+msgstr "Матовий"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Max"
@@ -9762,6 +9914,11 @@ msgstr "Обмін повідомленнями"
 msgid "Microphone failed"
 msgstr "Мікрофон не працює"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Minimal"
+msgstr "Мінімалістичний"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Minimal"
 msgstr "Мінімально"
@@ -9925,6 +10082,7 @@ msgstr "Місячний тариф"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "More"
 msgstr "Більше"
 
@@ -9946,8 +10104,7 @@ msgstr "Більше застосунків"
 msgid "More providers"
 msgstr "Інші постачальники"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Morning briefing"
 msgstr "Ранкове зведення"
 
@@ -10379,6 +10536,11 @@ msgstr "Наступного тижня"
 msgid "No"
 msgstr "Ні"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No accessory"
+msgstr "Без аксесуара"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "Сервіси AI не налаштовано."
@@ -10460,6 +10622,11 @@ msgstr "Немає листувань"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No CRM lists yet"
 msgstr "Ще немає списків CRM"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No headwear"
+msgstr "Без головного убору"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10672,6 +10839,11 @@ msgstr "Для цього вибору немає статистики."
 #: packages/i18n/src/vault.ts
 msgid "No website and password columns found."
 msgstr "Стовпців вебсайту й пароля не знайдено."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "None"
+msgstr "Немає"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -11166,6 +11338,10 @@ msgstr "Відкрити в повному вікні"
 msgid "Open in new window"
 msgstr "Відкрити в новому вікні"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Open in Rakazo"
+msgstr "Відкрити в Rakazo"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "Відкрити посилання"
@@ -11300,13 +11476,14 @@ msgstr "Параметри організації"
 msgid "Organization settings"
 msgstr "Налаштування організації"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: packages/i18n/src/app-icon.ts
 msgid "Original"
 msgstr "Оригінал"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Original"
+msgstr "Оригінальний"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -11351,6 +11528,11 @@ msgstr "Інша модель…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Немає в наявності"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Outfit"
+msgstr "Вбрання"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11746,6 +11928,11 @@ msgstr "Виберіть подію MCP"
 msgid "Pick an MCP server"
 msgstr "Виберіть сервер MCP"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Pilot"
+msgstr "Пілот"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
@@ -11847,6 +12034,14 @@ msgstr "Подання плагінів"
 msgid "Plugins"
 msgstr "Плагіни"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Point and Ask"
+msgstr "Вказати й запитати"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a bot with private chats."
+msgstr "Для функції «Вказати й запитати» потрібен бот із приватними чатами."
+
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "Спрямуйте його джерело на новий вебхук"
@@ -11870,8 +12065,7 @@ msgstr "Публікувати повідомлення в чаті, коли п
 msgid "Post comment"
 msgstr "Опублікувати коментар"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "PR reviewer"
 msgstr "Рев’юер PR"
 
@@ -11883,6 +12077,14 @@ msgstr "Налаштування"
 #: packages/i18n/src/meeting-status.ts
 msgid "Preparing transcript…"
 msgstr "Готуємо транскрипт…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press keys…"
+msgstr "Натисніть клавіші…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press the new shortcut, or Esc to cancel"
+msgstr "Натисніть нове скорочення або Esc для скасування"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12105,6 +12307,10 @@ msgstr "Pull-запит"
 msgid "Put your bots to work"
 msgstr "Запряжіть своїх ботів до роботи"
 
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Putting it together"
+msgstr "Складаю відповідь"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
 msgstr "QR-код для відкриття {app}"
@@ -12136,12 +12342,13 @@ msgstr "Цитувати виділене"
 msgid "Quotes"
 msgstr "Цитати"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rain hat"
+msgstr "Дощовий капелюх"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Rakazo"
 msgstr "Rakazo"
 
@@ -12156,6 +12363,11 @@ msgstr "Rakazo можна безплатно розмістити на влас�
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
 msgstr "rakazo-shared та ідентифікатори, що починаються з bot-, зарезервовано для Rakazo."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Ranger"
+msgstr "Рейнджер"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
@@ -12317,6 +12529,11 @@ msgstr "Повторне під'єднання не відновить вибі�
 #: packages/i18n/src/model-disconnect.ts
 msgid "Reconnecting will not restore the main model choice that uses this connection."
 msgstr "Повторне під'єднання не відновить вибір основної моделі, що використовує це з'єднання."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Record"
+msgstr "Платівка"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -13094,8 +13311,7 @@ msgstr "Сторінка перевірки"
 msgid "Reviewer notes"
 msgstr "Нотатки рев'юера"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Reviews pull requests waiting on you"
 msgstr "Перевіряє pull-запити, що чекають на вас"
 
@@ -13126,6 +13342,11 @@ msgstr "Відкликано"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Right"
 msgstr "Праворуч"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rocket"
+msgstr "Ракета"
 
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -13271,6 +13492,11 @@ msgstr "Працює на вашому обліковому записі {0}."
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "Запускається, коли цей бот отримує перевірене повідомлення від цього постачальника."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Sailor"
+msgstr "Моряк"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -14143,6 +14369,10 @@ msgstr "Публікуються ім'я, опис, інструкції, рут
 msgid "Short texts"
 msgstr "Короткі повідомлення"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut keys"
+msgstr "Клавіші скорочення"
+
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14180,6 +14410,14 @@ msgstr "Показати ботів"
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
 msgstr "Показати чати"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the menu bar"
+msgstr "Показувати в рядку меню"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the tray menu"
+msgstr "Показувати в меню трею"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Show key"
@@ -14610,8 +14848,7 @@ msgstr "Сортування за {column}, за зростанням"
 msgid "Sorted by {column}, descending"
 msgstr "Сортування за {column}, за спаданням"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Sorts new email and drafts the replies"
 msgstr "Сортує нову пошту й готує чернетки відповідей"
 
@@ -14703,6 +14940,11 @@ msgid "Split view"
 msgstr "Розділений вигляд"
 
 #: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "Паросток"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr "Паросток"
 
@@ -15078,6 +15320,10 @@ msgstr "Таблиця"
 msgid "Take control"
 msgstr "Взяти керування"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Talk hands-free"
+msgstr "Говорити без рук"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
 msgstr "Натисніть «Почати» протягом 10 хвилин або надішліть {code} на {address}."
@@ -15406,6 +15652,14 @@ msgstr "Ці збережені налаштування не читаються
 msgid "They get {weeks} weeks free."
 msgstr "Вони отримають {weeks} тижнів безплатно."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to one bot."
+msgstr "Вибране на екрані можна надіслати лише одному боту."
+
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to your own chat with a bot."
+msgstr "Вибране на екрані можна надіслати лише у ваш приватний чат із ботом."
+
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/chat-model.tsx
@@ -15436,6 +15690,7 @@ msgstr "Обдумування: {thinkingLabel} ({name})"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "Обдумовую…"
 
@@ -15555,6 +15810,10 @@ msgstr "Це видалить усі версії цього артефакту 
 msgid "This deletes all {count} versions of this artifact. This can't be undone."
 msgstr "Це видалить усі версії цього артефакту ({count}). Скасувати неможливо."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "This desktop didn't take the shortcut. Add it in your system settings."
+msgstr "Робоче середовище не прийняло скорочення. Додайте його в системних налаштуваннях."
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "This device"
 msgstr "Цей пристрій"
@@ -15562,6 +15821,14 @@ msgstr "Цей пристрій"
 #: apps/web/src/components/pages/PageReviewHost.tsx
 msgid "This draft isn't available"
 msgstr "Ця чернетка недоступна"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "This draft will be lost if you reload the page."
+msgstr "Цю чернетку буде втрачено, якщо перезавантажити сторінку."
+
+#: apps/mobile/app/(settings)/general.tsx
+msgid "This draft will be lost if you restart the app."
+msgstr "Цю чернетку буде втрачено, якщо перезапустити застосунок."
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
@@ -15887,7 +16154,7 @@ msgstr "Заголовок"
 msgid "To"
 msgstr "Кому"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "Кому {0}"
@@ -15940,6 +16207,10 @@ msgstr "Завтра"
 msgid "Too large to export: {tooLarge}."
 msgstr "Завеликі для експорту: {tooLarge}."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Too many attachments. Remove one and try again."
+msgstr "Забагато вкладень. Видаліть одне й спробуйте ще раз."
+
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "Забагато спроб. Спробуйте за кілька хвилин."
@@ -15985,8 +16256,7 @@ msgstr "Інструменти"
 msgid "Tools for your bot."
 msgstr "Інструменти для вашого бота."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
 msgstr "Стеження за темою"
 
@@ -17102,6 +17372,11 @@ msgstr "Відкликати всі дозволи?"
 msgid "Without {names}"
 msgstr "Без {names}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Wizard hat"
+msgstr "Капелюх чарівника"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Woke"
@@ -17123,9 +17398,18 @@ msgstr "Робота"
 msgid "Working"
 msgstr "Працює"
 
+#. placeholder {0}: phrase[1]
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working in {0}"
+msgstr "Працюю в {0}"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Working instructions"
 msgstr "Робочі інструкції"
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working on your computer"
+msgstr "Працюю на вашому комп'ютері"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -17322,8 +17606,7 @@ msgstr "Диск вашого комп'ютера майже заповнени�
 msgid "Your data"
 msgstr "Ваші дані"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Your day at a glance, every weekday morning"
 msgstr "Ваш день з висоти пташиного лету, щоранку в будні"
 
