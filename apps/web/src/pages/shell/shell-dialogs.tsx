@@ -25,14 +25,25 @@ const KeyboardShortcutsDialog = lazyComponent(() =>
   import("./keyboard-shortcuts-dialog").then((module) => module.KeyboardShortcutsDialog),
 );
 
-import {
-  ClearConversationDialog,
-  DeleteBotDialog,
-  DeleteItemDialog,
-  NewBotSectionDialog,
-  NewSpaceDialog,
-  RenameBotSectionDialog,
-} from "./create-delete-dialogs";
+const ClearConversationDialog = lazyComponent(() =>
+  import("./create-delete-dialogs").then((module) => module.ClearConversationDialog),
+);
+const DeleteBotDialog = lazyComponent(() =>
+  import("./create-delete-dialogs").then((module) => module.DeleteBotDialog),
+);
+const DeleteItemDialog = lazyComponent(() =>
+  import("./create-delete-dialogs").then((module) => module.DeleteItemDialog),
+);
+const NewBotSectionDialog = lazyComponent(() =>
+  import("./create-delete-dialogs").then((module) => module.NewBotSectionDialog),
+);
+const NewSpaceDialog = lazyComponent(() =>
+  import("./create-delete-dialogs").then((module) => module.NewSpaceDialog),
+);
+const RenameBotSectionDialog = lazyComponent(() =>
+  import("./create-delete-dialogs").then((module) => module.RenameBotSectionDialog),
+);
+
 import type { Panel } from "./right-panel-state";
 
 type ChatTarget = { kind: "bot"; chat: Bot } | { kind: "group"; chat: Group };
