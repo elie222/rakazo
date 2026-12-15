@@ -363,6 +363,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       let changed: Bool
       do {
         changed = try await wait.value
+      } catch MessageBotError.signedOut {
+        // The thread read checks account identity separately from Space access.
+        changed = true
       } catch MessageBotError.rejected(let status, _) where status == 403 || status == 404 {
         // Recheck access through the normal thread read, which refreshes the roster on denial.
         changed = true
@@ -423,6 +426,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   ) async throws -> WatchThread {
     do {
       return try await session.rpc("threads/get", target, spaceId: spaceId, timeout: 8)
+    } catch MessageBotError.signedOut {
+      _ = try await session.currentUserId()
+      throw WatchFailure.reload
     } catch MessageBotError.rejected(let status, _) where status == 403 || status == 404 {
       throw WatchFailure.reload
     }
