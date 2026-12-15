@@ -111,6 +111,7 @@ function fixture({
   autoReview = false,
   savedPreference = true,
   approvalRole,
+  hidePersonalReviewer = false,
   nativeReview = false,
   checkerConnected = true,
   skipApprovals = false,
@@ -208,6 +209,7 @@ function fixture({
   autoReview?: boolean;
   savedPreference?: boolean;
   approvalRole?: ModelRoleSettings;
+  hidePersonalReviewer?: boolean;
   nativeReview?: boolean;
   checkerConnected?: boolean;
   skipApprovals?: boolean;
@@ -525,8 +527,8 @@ function fixture({
     },
     aiDataDecline: { findMany: vi.fn(async () => []) },
     userModelRoleChoice: {
-      findMany: vi.fn(async () =>
-        approvalRole
+      findMany: vi.fn(async ({ where }: { where: { OR?: unknown; role: string } }) =>
+        approvalRole && where.role === "approval" && !(hidePersonalReviewer && where.OR)
           ? [
               ...(approvalRole.primary ? [{ ...approvalRole.primary, position: 0 }] : []),
               ...approvalRole.backups.map((backup, index) => ({ ...backup, position: index + 1 })),
@@ -1260,6 +1262,30 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(reviewMock).toHaveBeenCalledOnce();
       expect(reviewMock.mock.calls[0]?.[0]).toMatchObject({ savedContextWrite: true });
       expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    });
+
+    it("asks before saving outside instructions when policy hides the only reviewer", async () => {
+      const f = fixture({
+        name: "remember",
+        builtin: true,
+        autoReview: true,
+        nativeReview: true,
+        checkerConnected: false,
+        hidePersonalReviewer: true,
+        approvalRole: {
+          primary: {
+            provider: "openrouter",
+            modelId: "typesafe/jev-1.14",
+            credentialId: "review-key",
+          },
+          backups: [],
+        },
+      });
+      f.claimedOutsideSteering(true);
+      f.setCalls([{ args: saveShared, executionId: "call-1" }]);
+      await f.run();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+      expect(f.commit).not.toHaveBeenCalled();
     });
 
     it("lets the approval model judge the save in Auto", async () => {

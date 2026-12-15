@@ -5,6 +5,7 @@ import { lockOrganizationMembers, requireOrganizationManager } from "./organizat
 
 export const organizationPolicySelect = {
   allowGuests: true,
+  allowPersonalModels: true,
   allowNeverAsk: true,
   allowPermanentApprovals: true,
 } as const satisfies Record<keyof OrganizationPolicy, true>;
