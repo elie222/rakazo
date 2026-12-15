@@ -1120,10 +1120,10 @@ describe("notes that can't be posted as messages", () => {
     const lines = progress(append)
       .filter((event) => event.type === "thread.progress")
       .map((event) => event.payload as { text?: string; activity?: boolean });
-    expect(lines.filter((line) => line.activity).map((line) => line.text)).toEqual([
-      "Checking the totals.",
-      "Retrying",
-      "Checking the totals.",
+    expect(lines.filter((line) => line.activity)).toEqual([
+      { reset: true, activity: true, text: "Checking the totals." },
+      { activity: true, modelRetry: true, text: "Retrying" },
+      { activity: true, text: "Checking the totals." },
     ]);
     expect(lines.at(-1)).toMatchObject({ text: "They match." });
   });

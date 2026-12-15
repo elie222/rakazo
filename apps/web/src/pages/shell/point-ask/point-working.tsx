@@ -1,13 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { MODEL_RETRY_ACTIVITY } from "@rakazo/core";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { GroupAvatar } from "@rakazo/ui-web";
 
 export function pointPhrase(
   activity: string,
-): ["service", string] | "computer" | "reading" | "retry" | "done" {
-  if (activity === MODEL_RETRY_ACTIVITY) return "retry";
+): ["service", string] | "computer" | "reading" | "done" {
   if (/^(?:Running on your computer|Looking at (?!the screen$))/.test(activity)) return "computer";
   if (/^(?:Searching|Reading|Opening page)/.test(activity)) return "reading";
   const service =
@@ -18,10 +16,12 @@ export function pointPhrase(
 export function PointWorking({
   bots,
   activity,
+  retrying,
   messages,
 }: {
   bots: GroupAvatarMember[];
   activity: string | undefined;
+  retrying?: boolean;
   messages: readonly Pick<ThreadMessage, "id" | "blocks">[];
 }) {
   const { t } = useLingui();
@@ -38,14 +38,14 @@ export function PointWorking({
       </div>
     );
   const phrase = activity ? pointPhrase(activity) : "done";
-  const label = Array.isArray(phrase)
-    ? t`Working in ${phrase[1]}`
-    : phrase === "computer"
-      ? t`Working on your computer`
-      : phrase === "reading"
-        ? t`Doing some reading`
-        : phrase === "retry"
-          ? t`Retrying the model request…`
+  const label = retrying
+    ? activity
+    : Array.isArray(phrase)
+      ? t`Working in ${phrase[1]}`
+      : phrase === "computer"
+        ? t`Working on your computer`
+        : phrase === "reading"
+          ? t`Doing some reading`
           : t`Putting it together`;
   return (
     <div

@@ -401,7 +401,13 @@ function applyLiveUpdate(
       if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
     }
     const text = progressMessageText(update.payload);
-    if (text) blocks.push({ kind: "progress", text, activity: true });
+    if (text)
+      blocks.push({
+        kind: "progress",
+        text,
+        activity: true,
+        ...(update.payload.modelRetry === true ? { modelRetry: true as const } : {}),
+      });
     return blocks;
   }
   const previous = reset ? undefined : tail;
@@ -433,6 +439,7 @@ function applyLiveUpdate(
       ...(pendingToolNames.length ? { pendingToolNames } : {}),
     });
   }
+  if (overlay && update.type === "tool") blocks.push(overlay);
   return blocks;
 }
 
@@ -455,18 +462,16 @@ export const MODEL_RETRY_ACTIVITY = "Retrying the model request…";
 /** A retry stays visible across concurrent runs. Otherwise only the newest run supplies activity. */
 export function liveActivityLine(
   messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
-  retryLabel = MODEL_RETRY_ACTIVITY,
-): string | undefined {
-  const retrying = messages.some((message) => {
-    if (!message.id.startsWith("progress:")) return false;
+) {
+  let newest: MessageBlock | undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (!message?.id.startsWith("progress:")) continue;
     const tail = message.blocks.at(-1);
-    return tail?.kind === "progress" && tail.activity && tail.text === MODEL_RETRY_ACTIVITY;
-  });
-  if (retrying) return retryLabel;
-  const live = messages.findLast((message) => message.id.startsWith("progress:"));
-  const tail = live?.blocks.at(-1);
-  if (tail?.kind !== "progress" || !tail.activity) return undefined;
-  return tail.text.trim() || undefined;
+    if (tail?.kind === "progress" && tail.activity && tail.modelRetry) return tail;
+    newest ??= tail;
+  }
+  return newest?.kind === "progress" && newest.activity ? newest : undefined;
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";

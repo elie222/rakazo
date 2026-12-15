@@ -164,11 +164,9 @@ describe("reduceLiveMessageBlocks", () => {
     ];
     const retry = reduceLiveMessageBlocks(prior, {
       type: "progress",
-      payload: { text: MODEL_RETRY_ACTIVITY, activity: true },
+      payload: { text: "Retry fallback", activity: true, modelRetry: true },
     });
-    expect(liveActivityLine([{ id: "progress:run", blocks: retry }], "Localized retry")).toBe(
-      "Localized retry",
-    );
+    expect(liveActivityLine([{ id: "progress:run", blocks: retry }])?.modelRetry).toBe(true);
     const cleared = reduceLiveMessageBlocks(retry, {
       type: "progress",
       payload: { text: "", activity: true },
@@ -192,6 +190,25 @@ describe("reduceLiveMessageBlocks", () => {
     expect(blocks).toEqual([
       { kind: "thinking", text: "Checking" },
       { kind: "progress", text: "It costs $3.50.", shown: true },
+    ]);
+  });
+
+  it("keeps the tool status over an unfinished sentence until it clears", () => {
+    const activity = reduceLiveMessageBlocks(
+      [{ kind: "progress", text: "It costs", shown: true }],
+      {
+        type: "progress",
+        payload: { activity: true, text: "Reading" },
+      },
+    );
+    const running = reduceLiveMessageBlocks(activity, { type: "tool", name: "shell" });
+    expect(liveActivityLine([{ id: "progress:one", blocks: running }])?.text).toBe("Reading");
+    const cleared = reduceLiveMessageBlocks(running, {
+      type: "progress",
+      payload: { activity: true, text: "" },
+    });
+    expect(cleared).toEqual([
+      { kind: "progress", text: "It costs", shown: true, pendingToolNames: ["shell"] },
     ]);
   });
 
@@ -236,7 +253,7 @@ describe("reduceLiveMessageBlocks", () => {
       { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
       { kind: "progress", text: "Checking the totals.", activity: true },
     ]);
-    expect(liveActivityLine([{ id: "progress:run-1", blocks }])).toBe("Checking the totals.");
+    expect(liveActivityLine([{ id: "progress:run-1", blocks }])?.text).toBe("Checking the totals.");
     // The next text the bot writes replaces the working line.
     expect(
       reduceLiveMessageBlocks(blocks, { type: "progress", payload: { text: "They match." } }),
@@ -1364,7 +1381,7 @@ describe("liveActivityLine", () => {
           blocks: [{ kind: "progress", text: "Searching the web: injury news", activity: true }],
         },
       ]),
-    ).toBe("Searching the web: injury news");
+    ).toMatchObject({ text: "Searching the web: injury news" });
   });
 
   it("is empty while the bot writes text or has no live message", () => {

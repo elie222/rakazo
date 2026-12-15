@@ -135,7 +135,7 @@ it("keeps an active retry visible while another bot writes and hides it once cle
   const retry: ThreadMessage = {
     ...message("progress:one", ""),
     botId: "one",
-    blocks: [{ kind: "progress", activity: true, text: MODEL_RETRY_ACTIVITY }],
+    blocks: [{ kind: "progress", activity: true, modelRetry: true, text: "Fallback" }],
   };
   const writing: ThreadMessage = {
     ...message("progress:two", ""),
@@ -349,7 +349,7 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   expect(working()?.textContent).toBe("Working in Linear");
   expect(dots()?.children).toHaveLength(3);
   expect(working()?.querySelector('[role="img"]')).toBeNull();
-  show([{ kind: "progress", text: MODEL_RETRY_ACTIVITY, activity: true }]);
+  show([{ kind: "progress", text: "Fallback", activity: true, modelRetry: true }]);
   expect(working()?.textContent).toBe(MODEL_RETRY_ACTIVITY);
   show([{ kind: "steps", steps: [{ label: "Used Linear", count: 1 }] }]);
   expect(working()?.textContent).toBe("Putting it together");

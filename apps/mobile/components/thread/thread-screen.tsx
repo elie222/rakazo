@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
+import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -352,12 +353,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const hasLiveProgress = visibleMessages.some(
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
   );
-  const retryLabel = t`Retrying the model request…`;
-  const activityLine = liveActivityLine(snap?.messages ?? [], retryLabel);
+  const activity = liveActivityLine(snap?.messages ?? []);
+  const retryLabel = activity?.modelRetry ? modelRetryLabel() : undefined;
+  const activityLine = retryLabel ?? (activity?.text.trim() || undefined);
   useEffect(() => {
-    if (Platform.OS === "ios" && focused && activityLine === retryLabel)
-      announceToScreenReader(retryLabel);
-  }, [activityLine, focused, retryLabel]);
+    if (Platform.OS === "ios" && focused && retryLabel) announceToScreenReader(retryLabel);
+  }, [focused, retryLabel]);
   const workingRoutine = workingRoutineName(snap?.activeRuns ?? (snap?.run ? [snap.run] : []));
   const userBubble = useMemo(
     () => (!inGroup && titleBot ? chatUserBubbleColors(titleBot.color, titleBot.id) : undefined),

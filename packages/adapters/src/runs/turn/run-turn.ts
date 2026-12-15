@@ -435,6 +435,7 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
     payload: {
       text: redactSecrets(text, ctx.secrets),
       ...(event.activity ? { activity: true } : {}),
+      ...(event.modelRetry && event.text ? { modelRetry: true } : {}),
     },
   });
 }
