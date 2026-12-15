@@ -167,7 +167,7 @@ private struct WatchChats: View {
       WatchLaunch.shared.url = nil
       openVoiceURL(url)
     }
-    .onChange(of: needsReload && !loading && path.isEmpty && phase == .active) { _, ready in
+    .onChange(of: needsReload && !loading && phase == .active) { _, ready in
       guard ready else { return }
       needsReload = false
       Task { await load() }
@@ -249,15 +249,20 @@ private struct WatchChats: View {
     guard !loading else { return }
     let identity = connection.identityRevision
     let requested = voiceTarget
+    let visible = chats.first { $0.id == path.last }?.chat
     loading = true
     defer { loading = false }
     do {
       // The relay keeps the chat a complication opened in the list, however old it is.
-      let reply = try await connection.request(WatchRequest(action: .chats, chat: voiceTarget, includeVoiceStatus: false))
+      let reply = try await connection.request(WatchRequest(action: .chats, chat: requested ?? visible, includeVoiceStatus: false))
       guard phase == .active, !Task.isCancelled, identity == connection.identityRevision
       else { return }
       scope = reply.scope
       chats = reply.chats ?? []
+      if let id = path.last, !chats.contains(where: { $0.id == id }) {
+        path = []
+        listenFor = nil
+      }
       canTranscribe = reply.transcribe
       failure = nil
       saveShelf(reply.bots ?? [], rows: chats)
@@ -271,9 +276,11 @@ private struct WatchChats: View {
       else { voiceTarget = nil }
     } catch {
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
+      failure = error as? WatchFailure ?? .unavailable
+      if !path.isEmpty && failure == .unavailable { return }
+      path = []
       chats = []
       scope = nil
-      failure = error as? WatchFailure ?? .unavailable
       // Signed out: the face stops offering the account's bots. Each load replaces them otherwise.
       if failure == .signIn {
         saveShelf([], rows: [])
@@ -348,6 +355,7 @@ private struct WatchConversation: View {
   @State private var botWorking = false
   @State private var working = false
   @State private var failure: WatchFailure?
+  @State private var sendFailure: WatchFailure?
   @State private var draft = ""
   @State private var sendNonce = UUID()
   @State private var sendingText: String?
@@ -359,7 +367,7 @@ private struct WatchConversation: View {
   @State private var waits = 0
 
   private var followCursor: Int? {
-    guard waits > 0, failure == nil || failure == .sendUnconfirmed,
+    guard waits > 0, failure == nil,
       connection.reachable, phase == .active else { return nil }
     return waits
   }
@@ -389,7 +397,7 @@ private struct WatchConversation: View {
             }
           }
           if botWorking { WatchTypingBubble(tint: tint) }
-          if let failure {
+          if let failure = failure ?? sendFailure {
             Text(failure.label).font(.footnote).foregroundStyle(.secondary)
           }
           HStack(spacing: 4) {
@@ -531,6 +539,7 @@ private struct WatchConversation: View {
 
   private func send() async {
     defer { working = false }
+    sendFailure = nil
     let text = draft
     if text != sendingText {
       sendingText = text
@@ -540,7 +549,10 @@ private struct WatchConversation: View {
       _ = try await connection.request(
         WatchRequest(action: .send, scope: scope, chat: chat, text: text, nonce: sendNonce))
     } catch {
-      failure = error as? WatchFailure ?? .sendUnconfirmed
+      let reason = error as? WatchFailure ?? .sendUnconfirmed
+      if reason == .reload { await reloadChats() }
+      else if reason == .signIn || reason == .unlockPhone { failure = reason }
+      else { sendFailure = reason }
       return
     }
     // Words spoken while this sent wait to go next.
