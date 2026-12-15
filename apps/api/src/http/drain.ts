@@ -21,7 +21,6 @@ function isSubscription(request: IncomingMessage) {
 export function trackConnections(server: Server) {
   const sockets = new Set<Duplex>();
   const streams = new Set<Duplex>();
-  const subscriptions = new Set<ServerResponse>();
   const pending = new Set<ServerResponse>();
   let draining = false;
   const forget = (socket: Duplex) => {
@@ -37,13 +36,7 @@ export function trackConnections(server: Server) {
     if (draining) socket.destroy();
   });
   server.on("request", (request: IncomingMessage, response: ServerResponse) => {
-    if (isSubscription(request)) {
-      if (draining) return response.destroy();
-      subscriptions.add(response);
-      response.once("close", () => subscriptions.delete(response));
-      return;
-    }
-    if (isStream(request)) {
+    if (isStream(request) && !isSubscription(request)) {
       streams.add(request.socket);
       if (draining) request.socket.destroy();
       return;
@@ -53,18 +46,35 @@ export function trackConnections(server: Server) {
     response.once("close", () => pending.delete(response));
   });
 
-  return async (graceMs: number, staggerSubscriptions = false) => {
+  return async (graceMs: number, deploy?: AbortSignal) => {
     draining = true;
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
     for (const socket of streams) socket.destroy();
     // Keep the remaining subscriptions live while their clients take turns moving to the new API.
-    const live = [...subscriptions];
+    // These RPCs only start a stream on success. Until then auth may still return a finite error.
+    const live = [...pending].filter(
+      (response) =>
+        response.headersSent &&
+        response.statusCode === 200 &&
+        !response.writableEnded &&
+        isSubscription(response.req),
+    );
+    const closeNow = () => {
+      for (const response of live)
+        if (!response.destroyed && !response.writableEnded) response.destroy();
+    };
+    deploy?.addEventListener("abort", closeNow, { once: true });
     live.forEach((response, index) => {
-      if (!staggerSubscriptions || index === 0) {
+      if (!deploy || deploy.aborted || index === 0) {
         response.destroy();
         return;
       }
-      const timer = setTimeout(() => response.destroy(), (index * graceMs) / live.length);
+      const timer = setTimeout(
+        () => {
+          if (!response.writableEnded) response.destroy();
+        },
+        (index * graceMs) / live.length,
+      );
       response.once("close", () => clearTimeout(timer));
     });
     for (const response of pending) if (!response.headersSent) response.shouldKeepAlive = false;
@@ -72,6 +82,7 @@ export function trackConnections(server: Server) {
       for (const socket of sockets) socket.destroy();
     }, graceMs);
     await closed;
+    deploy?.removeEventListener("abort", closeNow);
     clearTimeout(grace);
   };
 }

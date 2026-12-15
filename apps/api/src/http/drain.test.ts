@@ -62,7 +62,20 @@ describe("trackConnections", () => {
     await drained;
   });
 
-  it("staggers live RPC subscriptions during a deploy even with a wildcard Accept header", async () => {
+  it("lets a subscription still checking authorization return its error during a deploy", async () => {
+    let pending: ServerResponse | undefined;
+    const { port, drain } = await start((_req, res) => {
+      pending = res;
+    });
+    const reply = get(port, "*/*", "/rpc/notifications/subscribe");
+    await vi.waitFor(() => expect(pending).toBeDefined());
+    const drained = drain(5_000, new AbortController().signal);
+    pending?.writeHead(401).end("unauthorized");
+    await expect(reply).resolves.toEqual({ status: 401, body: "unauthorized" });
+    await drained;
+  });
+
+  it.each(["deploy", "rollback"])("drains wildcard RPC subscriptions on %s", async (mode) => {
     const responses: ServerResponse[] = [];
     const { port, drain } = await start((_req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -76,9 +89,11 @@ describe("trackConnections", () => {
     await vi.waitFor(() => expect(responses).toHaveLength(2));
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const drained = drain(20_000, true);
+      const deploy = new AbortController();
+      const drained = drain(20_000, deploy.signal);
       expect(responses.filter((res) => res.destroyed)).toHaveLength(1);
-      vi.advanceTimersByTime(10_000);
+      if (mode === "rollback") deploy.abort();
+      else vi.advanceTimersByTime(10_000);
       expect(responses.every((res) => res.destroyed)).toBe(true);
       await drained;
       await clients;
