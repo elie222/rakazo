@@ -5,9 +5,10 @@ import { ClientError, isAbortError, requestDeadline, withAbort } from "@rakazo/c
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { beginMeetingCapture } from "../../../lib/calls/call-activity";
 import { sessionChangedUnderPage } from "../../../lib/calls/call-session";
-import { transcribeAudio, transcriptionLanguage } from "../../../lib/calls/dictation";
+import { transcriptionLanguage } from "../../../lib/calls/dictation";
 import { float32ToPcm16AtTargetRate } from "../../../lib/calls/live-voice-client";
 import { claimMeetingMicrophone } from "../../../lib/calls/meeting-microphone";
+import { transcribeAudio } from "../../../lib/calls/transcribe-audio";
 import { ensureVoiceConsent } from "../../../lib/calls/voice-consent";
 import { downloadBlob } from "../../../lib/pages/artifact-open";
 

@@ -7,12 +7,12 @@ import {
   dictation as composerDictation,
   Dictation,
   MAX_ENDPOINT_RECORDING_MS,
-  transcribeAudio,
   transcriptionLanguage,
   webSpeechAvailable,
   webSpeechNeedsServerFallback,
 } from "./dictation.js";
 import { claimMeetingMicrophone } from "./meeting-microphone.js";
+import { transcribeAudio } from "./transcribe-audio.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
 
 vi.mock("./voice-consent.js", () => ({
