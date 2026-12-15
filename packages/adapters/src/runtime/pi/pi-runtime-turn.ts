@@ -19,7 +19,7 @@ import {
   withoutSavedToolEvidence,
 } from "../../runs/turn/turn-checkpoint.js";
 import { neutralizeSpeakerLabels } from "../context/history-speakers.js";
-import { fallbackSystemPrompt } from "../runtime.prompt.js";
+import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js";
 import { isAnsweredOnResumeCall, isAnsweredOnResumeResult } from "./pi-runtime-checkpoint.js";
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
@@ -102,10 +102,7 @@ export async function preparePiTurn(
   const promptWithSteering = (
     text: (item: AgentSteeringMessage) => string,
     prompt = request.prompt,
-  ) =>
-    initialSteering.length
-      ? `${prompt}\n\nAdditional user context:\n${initialSteering.map(text).join("\n")}`
-      : prompt;
+  ) => withInitialSteering(prompt, initialSteering.map(text));
   const initialPrompt = promptWithSteering((item) => item.text);
   const systemPrompt =
     restored?.systemPrompt ??
