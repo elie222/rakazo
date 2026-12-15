@@ -338,7 +338,23 @@ install_persistence() {
   if [[ "$(readlink -f "$0")" != "$INSTALLED_PATH" ]]; then
     install -m 0755 "$0" "$INSTALLED_PATH"
   fi
-  cat >"$UNIT_PATH" <<EOF
+  # Prefer the reviewed unit committed beside the other host units; the heredoc below is the
+  # fallback for a bare copy of this script with no neighbouring systemd/ directory.
+  local committed_unit=""
+  if [[ -f "$0" ]]; then
+    local script_dir
+    script_dir="$(cd "$(dirname "$0")" && pwd)"
+    for candidate in "../systemd/rakazo-computer-egress.service" "infra/systemd/rakazo-computer-egress.service"; do
+      if [[ -f "${script_dir}/${candidate}" ]]; then
+        committed_unit="${script_dir}/${candidate}"
+        break
+      fi
+    done
+  fi
+  if [[ -n "${committed_unit}" ]]; then
+    install -m 0644 "${committed_unit}" "$UNIT_PATH"
+  else
+    cat >"$UNIT_PATH" <<EOF
 [Unit]
 Description=Restrict Rakazo bot-computer egress (rakazo-c* bridges)
 After=docker.service
@@ -352,6 +368,7 @@ ExecStart=$INSTALLED_PATH --apply
 [Install]
 WantedBy=multi-user.target
 EOF
+  fi
   "$SYSTEMCTL" daemon-reload
   "$SYSTEMCTL" enable rakazo-computer-egress.service
 }
