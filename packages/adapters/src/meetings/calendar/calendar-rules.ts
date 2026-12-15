@@ -2,13 +2,15 @@ import { createHash } from "node:crypto";
 import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import {
+  assertLeaseHeld,
   runAsSystem,
   runAsSystemInTransaction,
   safeIsSpaceOwner,
   visibleBotWhere,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { parseMeetingUrl } from "../meeting-link.js";
 
 // An empty digest keeps the provider cancellation retryable even after a session closes.
@@ -131,7 +133,14 @@ export async function privateSeriesEvents(
   );
   const events = [event];
   if (oldest) {
-    const window = { upcoming: new Date(oldest.startsAt.getTime() - 1), startsThrough };
+    let incomplete = false;
+    const window = {
+      upcoming: new Date(oldest.startsAt.getTime() - 1),
+      startsThrough,
+      onIncomplete: (affected: (id: string) => boolean) => {
+        if (affected(event.id)) incomplete = true;
+      },
+    };
     for await (const item of provider.listEvents(
       event.calendarId,
       window,
@@ -144,6 +153,9 @@ export async function privateSeriesEvents(
       )
         events.push(item);
     }
+    // A partial listing could miss a shared booking on another calendar.
+    if (incomplete)
+      throw new ClientError("CONFLICT", "Could not verify the full series. Try again.");
   }
   return events;
 }
@@ -433,4 +445,67 @@ export function recordSkippedEvent(
     create: { ...rule, botId, eventStartsAt },
     update: { botId, eventStartsAt },
   });
+}
+
+/** The supported meeting link of an event that can still be scheduled in the window. */
+export function eligibleCalendarLink(
+  event: MeetingCalendarEvent,
+  { upcoming, startsThrough }: { upcoming: Date; startsThrough: Date },
+) {
+  if (
+    event.cancelled ||
+    event.declined ||
+    event.startsAt <= upcoming ||
+    event.startsAt > startsThrough ||
+    event.endsAt <= event.startsAt ||
+    !event.meetingUrl
+  )
+    return null;
+  return calendarLink(event);
+}
+
+const OCCURRENCE_RULE_RETENTION_MS = 7 * 24 * 60 * 60_000;
+
+export async function pruneOccurrenceRules(
+  { prisma, provider }: { prisma: PrismaClient; provider: MeetingCalendarProvider },
+  now: Date,
+  connectionId: string,
+  calendarId: string,
+  rules: { scope: string; targetId: string; eventStartsAt: Date | null }[],
+  lease: HeldLease,
+) {
+  const cutoff = new Date(now.getTime() - OCCURRENCE_RULE_RETENTION_MS);
+  const stale = rules
+    .filter(
+      ({ scope, eventStartsAt, targetId }) =>
+        (scope === "event" || scope === "rejected") &&
+        (!eventStartsAt || eventStartsAt < cutoff) &&
+        provider.canConfirmAbsence?.(targetId) !== false,
+    )
+    .slice(0, 10);
+  for (const { scope, targetId, eventStartsAt } of stale) {
+    lease.signal.throwIfAborted();
+    const event = await bestEffort(
+      "check an old meeting calendar occurrence",
+      provider.getEvent(targetId, deadlineSignal(5_000, lease.signal)),
+    );
+    if (event === undefined) continue;
+    const where = { connectionId, scope, targetId, eventStartsAt };
+    await prisma.$transaction(async (tx) => {
+      await assertLeaseHeld(tx, lease);
+      if (
+        event &&
+        event.calendarId === calendarId &&
+        !event.cancelled &&
+        event.startsAt >= cutoff
+      ) {
+        await tx.meetingCalendarRule.updateMany({
+          where,
+          data: { eventStartsAt: event.startsAt },
+        });
+      } else {
+        await tx.meetingCalendarRule.deleteMany({ where });
+      }
+    });
+  }
 }

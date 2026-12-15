@@ -57,6 +57,81 @@ describe("Google Gemini realtime session", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
+  it("starts one screen turn when a transcript follows an interruption", async () => {
+    const session = await openGoogleRealtimeSession(
+      {
+        apiKey: "test",
+        instructions: "Guide the caller.",
+        tools: [
+          { name: "screen", description: "Guide", parameters: { type: "object", properties: {} } },
+        ],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    for (const serverContent of [
+      { interrupted: true },
+      { inputTranscription: { text: "Hello" } },
+      { turnComplete: true },
+    ]) {
+      sockets[0]!.send(JSON.stringify({ serverContent }));
+    }
+    while (!events.some((e) => e.type === "transcript"))
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(events.filter((e) => e.type === "speech_started")).toHaveLength(1);
+    expect(events.find((e) => e.type === "transcript")).toEqual({
+      type: "transcript",
+      speaker: "party",
+      text: "Hello",
+    });
+    sockets[0]!.send(
+      JSON.stringify({
+        toolCall: { functionCalls: [{ id: "read", name: "screen", args: { kind: "observe" } }] },
+      }),
+    );
+    while (!events.some((e) => e.type === "tool_call"))
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(events.at(-1)).toMatchObject({ type: "tool_call", currentResponse: true });
+    const read = events.find((event) => event.type === "tool_call");
+    expect(read?.signal?.aborted).toBe(false);
+    sockets[0]!.send(JSON.stringify({ toolCallCancellation: { ids: ["read"] } }));
+    await new Promise<void>((resolve) =>
+      read?.signal?.addEventListener("abort", () => resolve(), { once: true }),
+    );
+    session.interrupt?.();
+    sockets[0]!.send(
+      JSON.stringify({
+        toolCall: {
+          functionCalls: [
+            { id: "late-read", name: "screen", args: { kind: "observe" } },
+            { id: "late-end", name: "end_call", args: {} },
+          ],
+        },
+      }),
+    );
+    const reply = {
+      modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "AAAAAA==" } }] },
+    };
+    const send = (serverContent: object) => sockets[0]!.send(JSON.stringify({ serverContent }));
+    send(reply);
+    session.appendText?.("Updated view", false);
+    send(reply);
+    send({ turnComplete: true });
+    send({ inputTranscription: { text: "New turn" } });
+    while (!events.some((e) => e.type === "speech_partial" && e.delta === "New turn"))
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(events.filter((e) => e.type === "tool_call")).toEqual([
+      expect.objectContaining({ callId: "read" }),
+    ]);
+    expect(events.some((e) => e.type === "audio")).toBe(false);
+    session.appendText?.("Correction", true);
+    send(reply);
+    while (!events.some((e) => e.type === "audio"))
+      await new Promise((resolve) => setImmediate(resolve));
+    await session.close();
+  });
+
   it("sends setup, resamples 24 kHz audio to 16 kHz, and maps transcripts, barge-in, and tool calls", async () => {
     const session = await openGoogleRealtimeSession(
       {
@@ -149,6 +224,16 @@ describe("Google Gemini realtime session", () => {
     });
 
     sockets[0]!.send(
+      JSON.stringify({
+        serverContent: {
+          modelTurn: {
+            parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "AAAA" } }],
+          },
+          turnComplete: true,
+        },
+      }),
+    );
+    sockets[0]!.send(
       Buffer.from(
         JSON.stringify({
           serverContent: {
@@ -156,19 +241,26 @@ describe("Google Gemini realtime session", () => {
               parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "CCCC" } }],
             },
             outputTranscription: { text: "You are free at 3pm." },
-            turnComplete: true,
           },
         }),
       ),
     );
     sockets[0]!.send(Buffer.from(JSON.stringify({ serverContent: { interrupted: true } })));
-    while (events.length < 5) await new Promise((resolve) => setImmediate(resolve));
+    while (events.length < 6) await new Promise((resolve) => setImmediate(resolve));
     expect(events.slice(2)).toEqual([
-      { type: "audio", payload: "CCCC" },
-      { type: "transcript", speaker: "agent", text: "You are free at 3pm." },
+      { type: "audio", payload: "AAAA", itemId: "0" },
+      { type: "audio", payload: "CCCC", itemId: "1" },
       { type: "speech_started" },
+      { type: "transcript", speaker: "agent", itemId: "1", text: "You are free at 3pm." },
     ]);
 
+    const finishing = session.finishInput?.();
+    await once(sockets[0]!, "message");
+    expect(received.at(-1)).toEqual({ realtimeInput: { audioStreamEnd: true } });
+    sockets[0]!.send(JSON.stringify({ serverContent: { inputTranscription: { text: "Bye" } } }));
+    sockets[0]!.close();
+    await finishing;
+    expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Bye" });
     await session.close();
   });
 });

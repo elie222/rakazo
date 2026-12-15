@@ -11,7 +11,7 @@ export const accountPreferencesChangesScope = (userId: string) => `preferences:$
 /** A member's vaults: the account's, and those of the Spaces that keep their own. */
 export const vaultChangesScope = (userId: string) => `vault:${userId}`;
 
-const spaceChangesTopic = (spaceId: string) => `space-changes:${spaceId}`;
+export const spaceChangesTopic = (spaceId: string) => `space-changes:${spaceId}`;
 
 const PUBLISH_RETRY_MS = 15_000;
 

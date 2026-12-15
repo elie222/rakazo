@@ -2,6 +2,7 @@ import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adap
 import type { HeldLease, Prisma } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
 import { meetingUtcDayStart } from "../meeting-service.js";
+import { releaseSessionBooking } from "./calendar-release.js";
 import type { CalendarRule } from "./calendar-rules.js";
 import {
   calendarLink,
@@ -192,6 +193,18 @@ export async function removeCalendarBooking(
   booking: Booking,
   lease: HeldLease,
 ) {
+  if (provider.schedulesPerSession) {
+    await releaseSessionBooking(prisma, provider, connectionId, booking, lease, async () => {
+      await prisma.$transaction(async (tx) => {
+        await assertLeaseHeld(tx, lease);
+        await tx.meetingCalendarBooking.deleteMany({
+          where: { connectionId, eventId: booking.eventId, sessionId: booking.sessionId },
+        });
+        await reconcileBookingOwner(tx, booking.sessionId, now());
+      });
+    });
+    return null;
+  }
   const failure = await provider.unschedule(booking.eventId, lease.signal).then(
     () => null,
     (error: unknown) => ({ error }),

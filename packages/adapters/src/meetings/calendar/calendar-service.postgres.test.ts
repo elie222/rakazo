@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { JobPublisher, MeetingJoinRequest } from "@rakazo/adapter-kit";
+import type {
+  JobPublisher,
+  MeetingCalendarProvider,
+  MeetingJoinRequest,
+} from "@rakazo/adapter-kit";
 import { meetingCalendarActions } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import {
@@ -55,6 +59,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
     const buildJoin = vi.fn((input: MeetingJoinRequest) => Promise.resolve(input));
     const provider = new MeetingEmulator();
     const leave = vi.spyOn(provider, "leave");
+    const left = () => leave.mock.calls.map(([id]) => id);
     const service = new MeetingCalendarService({
       meetings: new MeetingService({ prisma, jobs, provider, events: createThreadEvents(prisma) }),
       prisma,
@@ -190,7 +195,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       );
       clock = new Date(secondReview.startsAt + 1);
       await service.sync(cleanupJob.payload.connectionId);
-      expect(leave).toHaveBeenCalledWith(lateJoin, expect.anything());
+      expect(left()).toContain(lateJoin);
       expect(emulator.scheduled(secondReview.id)).toBeUndefined();
       clock = now;
 
@@ -210,7 +215,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         });
       await expect(service.sync(secondCalendar.id)).rejects.toThrow("event unavailable");
       unavailableEvent.mockRestore();
-      expect(leave).toHaveBeenCalledWith(cancelled, expect.anything());
+      expect(left()).toContain(cancelled);
       emulator.revision(pendingZoom.id, { is_deleted: false });
       await runAsSystem("admit a bot before opting out of future calls", () =>
         prisma.meetingSession.updateMany({
@@ -220,7 +225,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       );
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
       await service.sync(cleanupJob.payload.connectionId);
-      expect(leave).not.toHaveBeenCalledWith(live, expect.anything());
+      expect(left()).not.toContain(live);
       await runAsSystem("finish the live call before replaying the calendar", () =>
         prisma.meetingSession.updateMany({
           where: { spaceId, externalId: live, closedAt: null },
@@ -246,7 +251,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           return cancel(id, signal);
         });
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
-      expect(leave).not.toHaveBeenCalledWith(waiting, expect.anything());
+      expect(left()).not.toContain(waiting);
       await runAsTenant(first, () =>
         prisma.meetingSession.findFirstOrThrow({
           where: { externalId: waiting, userId: first.userId },
@@ -259,7 +264,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         }),
       );
       await runAsTenant(first, () => service.setAutoJoin(first, botId, false));
-      expect(leave).toHaveBeenCalledWith(waiting, expect.anything());
+      expect(left()).toContain(waiting);
       expect(emulator.scheduled(secondReview.id)).toBe(waiting);
       await runAsTenant(first, () => service.updateSelection(first, botId, lastReview.id, "once"));
       expect(emulator.scheduled(lastReview.id)).toBeTruthy();
@@ -586,7 +591,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await runAsTenant(second, () => service.updateSelection(second, botId, picked.id, "once"));
       observeRemoval.mockRestore();
       expect(admittedBeforeRemoval).toBe(true);
-      expect(leave).toHaveBeenCalledWith(displacedBot, expect.anything());
+      expect(left()).toContain(displacedBot);
       expect(
         await runAsTenant(second, () =>
           prisma.meetingSession.findFirstOrThrow({
@@ -833,6 +838,18 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       });
       clock = new Date(lateReview.startsAt - 1);
       const listEvents = emulator.provider.listEvents.bind(emulator.provider);
+      const partial = vi
+        .spyOn(emulator.provider, "listEvents")
+        .mockImplementationOnce(async function* (...args) {
+          const filter: Parameters<MeetingCalendarProvider["listEvents"]>[1] = args[1];
+          filter.onIncomplete?.((id) => id === lateReview.id);
+          for await (const event of listEvents(...args)) {
+            if (event.id !== lateReview.id) yield event;
+          }
+        });
+      await service.sync(connected.id);
+      partial.mockRestore();
+      expect(emulator.scheduled(lateReview.id)).toBeTruthy();
       const slowList = vi
         .spyOn(emulator.provider, "listEvents")
         .mockImplementationOnce(async function* (...args) {

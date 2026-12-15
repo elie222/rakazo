@@ -1,3 +1,4 @@
+import type { MeetingCalendarProvider } from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem, runAsTenant, withLease } from "@rakazo/db";
@@ -168,6 +169,17 @@ export async function verifyPrivateAttachment(
       }),
     );
   expect((await session()).shareTranscript).toBe(true);
+  const partial = vi.spyOn(emulator.provider, "listEvents").mockImplementationOnce(async function* (
+    _,
+    filter: Parameters<MeetingCalendarProvider["listEvents"]>[1],
+  ) {
+    filter.onIncomplete?.((id) => id === eventId);
+    yield* [];
+  });
+  await expect(
+    runAsTenant(owner, () => service.updateSelection(owner, botId, eventId, "series")),
+  ).rejects.toMatchObject({ kind: "CONFLICT" });
+  partial.mockRestore();
   await runAsSystem("hold the private calendar before its first sync", () =>
     withLease(prisma, `meeting-calendar:${connectionId}`, { ttlMs: 30_000 }, () =>
       runAsTenant(owner, () => service.updateSelection(owner, botId, eventId, "once")),

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RpcOutput } from "@rakazo/contracts";
 import {
+  MeetingCalendarAccountSchema,
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
@@ -13,10 +14,12 @@ import {
   meetingPlatformLabel,
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
 import {
   SettingsFooter,
   SettingsGroup,
+  SettingsInputRow,
   SettingsRow,
   SettingsSwitch,
 } from "../components/settings/settings-group";
@@ -29,9 +32,11 @@ import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
+type Account = { serverUrl: string; username: string; password: string };
 type Action =
   | { kind: "autoJoin"; enabled: boolean }
   | { kind: "connect" | "disconnect" }
+  | ({ kind: "connectAccount" } & Account)
   | { kind: MeetingCalendarAction; eventId: string };
 type UpcomingEvent = RpcOutput<"meetingCalendar/upcoming">["events"][number];
 
@@ -48,6 +53,7 @@ export default function MeetingCalendarScreen() {
     focused && Boolean(botId),
   );
   const save = useSave({
+    sensitive: true,
     stale: [read.queryKey, rpcQuery("meetings/list", { botId }).queryKey],
     save: async (action: Action, send) => {
       switch (action.kind) {
@@ -80,6 +86,13 @@ export default function MeetingCalendarScreen() {
         }
         case "autoJoin":
           return send("meetingCalendar/autoJoin", { botId, enabled: action.enabled });
+        case "connectAccount":
+          return send("meetingCalendar/connectAccount", {
+            botId,
+            serverUrl: action.serverUrl,
+            username: action.username,
+            password: action.password,
+          });
         case "disconnect":
           return send("meetingCalendar/disconnect", {});
         case "skip":
@@ -160,6 +173,12 @@ export default function MeetingCalendarScreen() {
             onPress={() => save.run({ kind: "disconnect" })}
           />
         </SettingsGroup>
+      ) : !data.connected && data.signIn === "password" ? (
+        <CalendarAccountForm
+          calendarLabel={data.calendarLabel}
+          pending={save.pending}
+          onConnect={(account) => save.run({ kind: "connectAccount", ...account })}
+        />
       ) : !data.connected ? (
         <SettingsGroup
           footer={t`Connecting shares calendar access with the meeting service. You choose which meetings your bot joins.`}
@@ -237,5 +256,76 @@ export default function MeetingCalendarScreen() {
         </>
       )}
     </ScrollView>
+  );
+}
+
+function CalendarAccountForm({
+  calendarLabel,
+  pending,
+  onConnect,
+}: {
+  calendarLabel: string;
+  pending: boolean;
+  onConnect: (account: Account) => void;
+}) {
+  const { t } = useLingui();
+  const [serverUrl, setServerUrl] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const ready = MeetingCalendarAccountSchema.safeParse({ serverUrl, username, password }).success;
+  return (
+    <>
+      <SettingsGroup
+        label={calendarLabel}
+        footer={t`Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins.`}
+      >
+        <SettingsInputRow
+          accessibilityLabel={t`Server address`}
+          placeholder="https://calendar.example.com"
+          keyboardType="url"
+          textContentType="URL"
+          autoCorrect={false}
+          autoCapitalize="none"
+          editable={!pending}
+          value={serverUrl}
+          onChangeText={setServerUrl}
+        />
+        <SettingsInputRow
+          accessibilityLabel={t`Username`}
+          placeholder={t`Username`}
+          textContentType="none"
+          autoComplete="off"
+          importantForAutofill="no"
+          autoCorrect={false}
+          autoCapitalize="none"
+          editable={!pending}
+          value={username}
+          onChangeText={setUsername}
+        />
+        <SettingsInputRow
+          accessibilityLabel={t`App password`}
+          placeholder={t`App password`}
+          textContentType="none"
+          autoComplete="off"
+          importantForAutofill="no"
+          secureTextEntry
+          autoCorrect={false}
+          autoCapitalize="none"
+          editable={!pending}
+          value={password}
+          onChangeText={setPassword}
+        />
+      </SettingsGroup>
+      <SettingsGroup>
+        <SettingsRow
+          title={t`Connect calendar`}
+          disabled={pending || !ready}
+          onPress={() => {
+            onConnect({ serverUrl, username, password });
+            setPassword("");
+          }}
+        />
+      </SettingsGroup>
+    </>
   );
 }

@@ -18,6 +18,7 @@ import type {
   ComputerSignInClient,
   ConnectorRegistry,
   createPageRevisions,
+  DeploymentMessagingSettings,
   EncryptedSecretStore,
   Experiments,
   FaviconResolver,
@@ -33,6 +34,7 @@ import type {
   MessagingInstallations,
   PersonalCliHostCheck,
   PersonalCliProber,
+  PersonalLinqInstallations,
   PhoneCallService,
   PiOAuthLogins,
   PlanLimitsReader,
@@ -174,6 +176,9 @@ export interface RouterDeps {
   artifacts: ArtifactStore;
   dataDir: string;
   messagingInstallations?: MessagingInstallations;
+  deploymentMessagingSettings?: DeploymentMessagingSettings;
+  personalLinq?: PersonalLinqInstallations;
+  messagingWebhookOrigin?: string;
   /** Sends replies to the chat apps people message from; absent without one. */
   messagingDelivery?: MessagingDelivery;
   messaging?: {

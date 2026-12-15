@@ -6,6 +6,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import type { UserDeviceGateway } from "@rakazo/adapters";
 import { LiveVoiceBridge } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -17,6 +18,7 @@ import { resolveThreadTarget } from "../threads/thread-target.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import { deploymentSupportsRealtime } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
+import { includedBotVoice } from "./bot-voice.js";
 import type { VoiceDeps } from "./voice.js";
 import {
   loadDefaultVoiceCredential,
@@ -96,6 +98,17 @@ async function openInAppRealtime(
         "Deployment voice reservation is too small for a live call.",
       );
     }
+    const voiceId = deploymentPolicy
+      ? await includedBotVoice(
+          request.voiceId,
+          deploymentPolicy,
+          provider,
+          loaded.apiKey,
+          voiceContext(actor, request.signal),
+          "realtime",
+        )
+      : (request.voiceId ?? loaded.cred.voiceId);
+    request.signal?.throwIfAborted();
     const speechCostId = deploymentPolicy
       ? await admitSpeech(
           deps.prisma,
@@ -107,7 +120,7 @@ async function openInAppRealtime(
       : undefined;
     const session = await withVoiceConnection(providerId, loaded.linked, () =>
       provider.openRealtimeSession!(
-        { ...request, apiKey: loaded.apiKey, voiceId: request.voiceId ?? loaded.cred.voiceId },
+        { ...request, apiKey: loaded.apiKey, voiceId },
         voiceContext(actor, request.signal),
       ),
     );
@@ -136,6 +149,9 @@ async function openInAppRealtime(
       provider: providerId,
       maxDurationSeconds,
       session: {
+        interrupt: session.interrupt?.bind(session),
+        appendImage: session.appendImage?.bind(session),
+        appendText: session.appendText?.bind(session),
         appendAudio: (payload) => session.appendAudio(payload),
         instruct: (text) => session.instruct(text),
         toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
@@ -156,6 +172,7 @@ export function apiLiveVoice(
   enabled: boolean,
   deps: VoiceDeps & {
     prisma: PrismaClient;
+    userDevices?: UserDeviceGateway;
     events: ThreadEvents;
     jobs: JobPublisher;
     realtime: Pick<RealtimeFanout, "subscribe">;
@@ -167,6 +184,7 @@ export function apiLiveVoice(
   if (!enabled) return { upgrade: fallback, close: async () => undefined };
   const bridge = new LiveVoiceBridge({
     prisma: deps.prisma,
+    userDevices: deps.userDevices,
     events: deps.events,
     jobs: deps.jobs,
     realtime: deps.realtime,

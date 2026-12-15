@@ -24,6 +24,7 @@
     "./meeting": "./src/meeting.ts",
     "./meeting-status": "./src/meeting-status.ts",
     "./model-disconnect": "./src/model-disconnect.ts",
+    "./voice": "./src/voice.ts",
     "./model-provider": "./src/model-provider.ts",
     "./page-review": "./src/page-review.ts",
     "./phone-call": "./src/phone-call.ts",
@@ -53,6 +54,6 @@
   },
   "devDependencies": {
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
