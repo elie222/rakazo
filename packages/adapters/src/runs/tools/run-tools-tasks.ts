@@ -39,13 +39,14 @@ import {
   updateScheduleFromTool,
 } from "../../tools/schedule-tools.js";
 import { routineApprovalChanges, routineApprovalLines } from "../../tools/schedule-update-view.js";
+import { skillsListFromTool } from "../../tools/skill-catalog.js";
 import {
-  skillCreateFromTool,
   skillDeleteFromTool,
+  skillManageFromTool,
   skillReadFromTool,
-  skillUpdateFromTool,
 } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { markReadOutsideContent } from "../assembly/run-context.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
 /** A command watch may not run what the desktop guard keeps the bot from running itself. */
@@ -307,7 +308,7 @@ export const taskTools: ToolHandlers = {
   async skill_read(ctx, call) {
     const { deps, run } = ctx;
     const { args } = call;
-    return skillReadFromTool(
+    const read = await skillReadFromTool(
       deps.prisma,
       {
         spaceId: run.spaceId,
@@ -319,47 +320,22 @@ export const taskTools: ToolHandlers = {
         file: args.file ? String(args.file) : undefined,
       },
     );
+    // A plugin's document is outside content, however the run reached it.
+    if (read.source === "plugin") await markReadOutsideContent(ctx, read);
+    return read;
   },
-  async skill_create(ctx, call) {
+  async skills_list(ctx, call) {
     const { deps, run } = ctx;
-    const { args } = call;
-    return call.finish(
-      await skillCreateFromTool(
-        deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-        },
-        {
-          name: args.name ? String(args.name) : undefined,
-          description: args.description ? String(args.description) : undefined,
-          body: args.body ? String(args.body) : undefined,
-          content: args.content ? String(args.content) : undefined,
-        },
-      ),
+    const listed = await skillsListFromTool(
+      deps.prisma,
+      { spaceId: run.spaceId, userId: run.userId },
+      call.args.category ? String(call.args.category) : undefined,
+      Number(call.args.offset ?? 0),
     );
-  },
-  async skill_update(ctx, call) {
-    const { deps, run } = ctx;
-    const { args } = call;
-    return call.finish(
-      await skillUpdateFromTool(
-        deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-        },
-        {
-          name: args.name ? String(args.name) : undefined,
-          skillId: args.skillId ? String(args.skillId) : undefined,
-          newName: args.newName ? String(args.newName) : undefined,
-          description: args.description !== undefined ? String(args.description) : undefined,
-          body: args.body !== undefined ? String(args.body) : undefined,
-          content: args.content ? String(args.content) : undefined,
-        },
-        deps.events,
-      ),
-    );
+    // Plugin descriptions are outside content; the owner's own skills stay trusted state.
+    if (listed.skills.some((skill) => skill.source === "plugin"))
+      await markReadOutsideContent(ctx, listed);
+    return call.finish(listed);
   },
   async skill_delete(ctx, call) {
     const { deps, run } = ctx;
@@ -367,14 +343,22 @@ export const taskTools: ToolHandlers = {
     return call.finish(
       await skillDeleteFromTool(
         deps.prisma,
-        {
-          spaceId: run.spaceId,
-          userId: run.userId,
-        },
+        { spaceId: run.spaceId, userId: run.userId },
         {
           name: args.name ? String(args.name) : undefined,
           skillId: args.skillId ? String(args.skillId) : undefined,
         },
+      ),
+    );
+  },
+  async skill_manage(ctx, call) {
+    const { deps, run } = ctx;
+    return call.finish(
+      await skillManageFromTool(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: run.userId },
+        call.args.operations,
+        deps.events,
       ),
     );
   },

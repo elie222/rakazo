@@ -1,6 +1,6 @@
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { ClientError } from "../primitives/client-error.js";
-import { formatForcedSkillPrompt } from "./agent-skill.prompt.js";
+import { boundedSkillCategory, formatForcedSkillPrompt } from "./agent-skill.prompt.js";
 
 /**
  * Skills: reusable how-to recipes written as SKILL.md files.
@@ -27,6 +27,7 @@ export type ParsedSkillMd = {
 export type SkillCatalogEntry = {
   name: string;
   description: string;
+  category?: string;
   source: SkillSource;
   readOnly: boolean;
 };
@@ -61,6 +62,20 @@ const ROUTINE_SKILL_MENTION = new RegExp(
   `(?:^|${ROUTINE_SKILL_LEAD})@([A-Za-z][\\w-]*(?:[ ]+[A-Za-z][\\w-]*){0,5})${ROUTINE_SKILL_END}`,
   "g",
 );
+
+/** The actions one skill_manage operation can take. */
+export const SKILL_MANAGE_ACTIONS = ["create", "patch", "write_file", "remove_file"] as const;
+
+/** The optional category a SKILL.md declares in its frontmatter, as one bounded line. */
+export function skillCategory(content: string | null | undefined): string | undefined {
+  if (typeof content !== "string") return undefined;
+  const parsed = parseSkillMd(content);
+  if ("error" in parsed) return undefined;
+  const category = parsed.frontmatter.category;
+  if (typeof category !== "string" || !category.trim()) return undefined;
+  // Plugin content is not ours, so the label is flattened and bounded before it reaches a prompt.
+  return boundedSkillCategory(category);
+}
 
 export function isSkillReadOnly(source: SkillSource): boolean {
   return source === "builtin" || source === "plugin";

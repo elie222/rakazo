@@ -59,7 +59,10 @@ describe("built-in tool bridge", () => {
       "schedule_list",
       "search_history",
       "shell",
+      "skill_delete",
+      "skill_manage",
       "skill_read",
+      "skills_list",
       "update_bot",
       "update_preferences",
       "use_tool",
@@ -89,8 +92,10 @@ describe("built-in tool bridge", () => {
     // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
     // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
-    // way to start a teammate's turn.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_544);
+    // way to start a teammate's turn; the skill tools carry the create, patch, file and delete
+    // shapes in one tool, which is what the bytes over main's budget pay for: the two write tools
+    // it replaces, plus the file operations.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(42_238);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

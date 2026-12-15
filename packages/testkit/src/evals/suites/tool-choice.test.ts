@@ -264,7 +264,7 @@ describe("tool-choice grading", () => {
     const base = { id: "x", area: "settings", kind: "guard", prompt: "p", purpose: "p" } as const;
     for (const others of [
       { calls: [{ tool: "spawn_bot", args: { instructions: "*" } }] },
-      { anyOf: [{ tool: "skill_create", args: { description: "*" } }] },
+      { anyOf: [{ tool: "skill_manage", args: { operations: "*" } }] },
       { calls: [{ tool: "update_bot", args: { bot_id: "*", instructions: "*" } }] },
     ]) {
       const scenario = toolChoiceEvalCase({ ...base, expect: others });

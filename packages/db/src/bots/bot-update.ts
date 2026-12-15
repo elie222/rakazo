@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { withRetiredBuiltinToolNames } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
@@ -76,6 +77,10 @@ export async function commitBotUpdate(
     if (after !== (current?.modelCredentialId ?? null)) {
       options = { ...options, data: { ...options.data, modelCredentialId: after } };
     }
+  }
+  if (Array.isArray(options.data.disabledBuiltinTools)) {
+    const disabledBuiltinTools = withRetiredBuiltinToolNames(options.data.disabledBuiltinTools);
+    options = { ...options, data: { ...options.data, disabledBuiltinTools } };
   }
   if (typeof options.data.name === "string") {
     options = {

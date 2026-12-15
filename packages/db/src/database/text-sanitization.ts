@@ -23,8 +23,9 @@ const WRITE_KEYS = ["data", "create", "update"] as const;
  * `fromLabel`, `title`, ...). A directional control in one makes the name draw as another name, so
  * it is dropped from them. Message text and every other value keep their characters:
  * mixed-direction writing uses the marks legitimately, and stored text must stay what was written.
+ * Only identifier keys count: a JSON map keyed by file path (`references/title`) holds content.
  */
-const NAME_KEY = /(names?|label|title)$/i;
+const NAME_KEY = /^\w*(names?|label|title)$/i;
 
 /**
  * What a written string becomes in its column, by the name of the field it is written to. A raw

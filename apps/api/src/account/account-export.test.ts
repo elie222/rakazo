@@ -158,6 +158,17 @@ describe("account export archive", () => {
     expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({ dailyCheckIns: true });
   });
 
+  it("preserves disabled skill writes when reading an older archive", () => {
+    const record = {
+      ...botRecord("bot-1"),
+      disabledBuiltinTools: ["skill_create", "skill_update", "skill_delete", "browser"],
+    };
+
+    expect(AccountExportRecordSchema.parse(record)).toMatchObject({
+      disabledBuiltinTools: ["skill_manage", "skill_delete", "browser"],
+    });
+  });
+
   it("streams manifest, then each space's records, artifacts and homes", async () => {
     const fakes = stores();
     const entries = await unzipStream(

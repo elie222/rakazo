@@ -23,9 +23,9 @@ import {
   formatRecalledMemory,
 } from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
+import { builtinAgentSkillRecords } from "../../tools/builtin-skill-records.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
-import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
@@ -352,7 +352,10 @@ export async function buildTurnPrompt(
       whenToUse: parsePlaybook(skill.playbook).whenToUse || skill.goal,
     })),
   );
-  const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
+  const agentSkillsLine = formatSkillsCatalogInstruction(
+    runAgentSkills,
+    new Set(tools.map((tool) => tool.name)),
+  );
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const taskPrompt = expandSkillReferencesInPrompt(
     [task.prompt, attachedFilesPrompt, missingImagesInstruction].filter(Boolean).join("\n\n"),

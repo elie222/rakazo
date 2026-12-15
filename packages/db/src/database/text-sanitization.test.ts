@@ -40,6 +40,7 @@ describe("sanitizeWriteArgs", () => {
         text: "mixed\u200F direction",
         blocks: [{ kind: "channel_message", fromLabel: "\u202EBob\u202C", text: "hi\u200F" }],
         note: "fine",
+        files: { "references/title": "mixed\u200F direction" },
       },
     }) as {
       data: {
@@ -50,6 +51,7 @@ describe("sanitizeWriteArgs", () => {
         text: string;
         blocks: Array<{ fromLabel: string; text: string }>;
         note: string;
+        files: Record<string, string>;
       };
     };
     // A name draws as another name with a control in it, so the controls go.
@@ -62,6 +64,7 @@ describe("sanitizeWriteArgs", () => {
     expect(out.data.text).toBe("mixed\u200F direction");
     expect(out.data.blocks[0]?.text).toBe("hi\u200F");
     expect(out.data.note).toBe("fine");
+    expect(out.data.files["references/title"]).toBe("mixed\u200F direction");
   });
 
   it("covers both sides of an upsert and returns clean args unchanged", () => {

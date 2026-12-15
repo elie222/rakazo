@@ -15,6 +15,7 @@ import {
   InstructionVersionSchema,
   initialBotMemory,
   resolveBotAvatarSet,
+  withRetiredBuiltinToolNames,
 } from "@rakazo/contracts";
 import { ClientError, displayName, phoneCallSettings, ringingCall } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
@@ -808,7 +809,7 @@ export function createRepos(
                     thinkingLevel: null,
                   }
                 : { modelProvider, modelId, modelCredentialId, thinkingLevel }),
-              disabledBuiltinTools,
+              disabledBuiltinTools: withRetiredBuiltinToolNames(disabledBuiltinTools),
             },
           });
           const thread = await tx.thread.create({

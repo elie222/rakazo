@@ -65,7 +65,10 @@ export const CreateAgentSkillInput = z
   });
 
 const MAX_SKILL_FILE_PATH_LENGTH = 240;
-const MAX_SKILL_FILE_BYTES = 100_000;
+export const MAX_SKILL_FILE_BYTES = 100_000;
+/** Total text files and bytes a user-created skill may keep beside SKILL.md. */
+export const MAX_SKILL_FILES = 40;
+export const MAX_SKILL_FILES_BYTES = 400_000;
 
 const AgentSkillFileInput = z.strictObject({
   path: z

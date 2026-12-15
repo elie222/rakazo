@@ -162,8 +162,8 @@ describe("private task tools after shared-channel messages", () => {
     "schedule_update",
     "schedule_cancel",
     "skill_read",
-    "skill_create",
-    "skill_update",
+    "skills_list",
+    "skill_manage",
     "skill_delete",
     "remove_mcp_server",
   ])("refuses %s for original and claimed shared-channel messages", async (name) => {

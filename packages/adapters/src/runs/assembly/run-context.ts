@@ -46,7 +46,7 @@ import {
   approvalPausedToolResult,
   approvedEffectOccurrence,
 } from "../../approvals/approval-effect.js";
-import { appendOutsideText } from "../../approvals/review-target-sources.js";
+import { appendOutsideText, outsideTextOf } from "../../approvals/review-target-sources.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import type { UnchangedVisualStreak } from "../../computers/screens/computer-tools.js";
 import type { selectRunConnections } from "../../integrations/connection-context.js";
@@ -646,6 +646,16 @@ export function resumingCheckpointCalls(
  * right now throws PausedTurnToolsUnavailableError instead, so setup retries it quietly.
  * offlineCalls are pending calls whose device is offline now, which count as not offered.
  */
+/**
+ * A skill read is the owner's own state unless it carried a plugin's skill, as the live handlers
+ * judge it. A saved result is JSON text, so a plugin entry keeps this marker even when shortened.
+ */
+export function carriesPluginSkill(toolName: string, result: unknown): boolean {
+  if (toolName !== "skill_read" && toolName !== "skills_list") return false;
+  const marker = '"source":"plugin"';
+  return (JSON.stringify(result) ?? "").includes(marker) || outsideTextOf(result).includes(marker);
+}
+
 export function restoreTurnCheckpointEffects(
   ctx: RunContext,
   turnCheckpoint: string,
@@ -660,7 +670,11 @@ export function restoreTurnCheckpointEffects(
     if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
     // The saved turn's tool results are outside content this run already read.
     for (const message of saved.messages)
-      if (message.role === "toolResult" && toolResultTaintsRun(message.toolName))
+      if (
+        message.role === "toolResult" &&
+        (toolResultTaintsRun(message.toolName) ||
+          carriesPluginSkill(message.toolName, message.content))
+      )
         ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
     const namedTools = namedAgentTools(partitionTools(ctx.tools.offered).listed);

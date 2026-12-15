@@ -13,6 +13,7 @@ import {
   connectionToolActionLabel,
   instructionUpdateDiff,
   messagingProviderName,
+  parseSkillMd,
   redactSecrets,
   SITE_SENDING_TOOLS,
   sanitizeMessagingLabel,
@@ -27,6 +28,13 @@ import {
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/**
+ * A skill batch names every action before any long text, so these widths keep 25 of them plus the
+ * review reason inside the detail the card shows. Each part is cut on its own: a long name cannot
+ * push the file a call edits, or its replace-all or category scope, off the card.
+ */
+/** Room the action lines of a skill batch may take, leaving the rest of the card for the reason. */
+const SKILL_ACTIONS_CARD_CHARS = 3_000;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -387,6 +395,12 @@ function formatApprovalDetail(
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
+  if (toolName === "skill_manage" && Array.isArray(args.operations)) {
+    // Every action is named before any long content, so a truncated card cannot hide one.
+    const { actions, previews } = skillManageCardLines(args.operations, secrets);
+    lines.push(...actions, ...previews);
+    return lines.join("\n");
+  }
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
@@ -601,6 +615,110 @@ function redactWritten(value: unknown, secrets: string[]): string {
   });
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
   return redactSecrets(text, [...new Set(forms)]);
+}
+
+/** A skill batch whose action lines all fit on one card, so the owner sees every target. */
+export function skillBatchFitsOnCard(operations: unknown[], secrets: string[]): boolean {
+  return (
+    skillManageCardLines(operations, secrets, false).actions.join("\n").length <=
+    SKILL_ACTIONS_CARD_CHARS
+  );
+}
+
+const BIDI_CONTROLS = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+function spellOut(text: string, pattern: RegExp): string {
+  return text.replace(pattern, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code > 0xffff ? `\\u{${code.toString(16)}}` : `\\u${code.toString(16).padStart(4, "0")}`;
+  });
+}
+
+/** One line per action naming its skill and exact file, then the content each one writes. */
+function skillManageCardLines(
+  operations: unknown[],
+  secrets: string[],
+  withPreviews = true,
+): { actions: string[]; previews: string[] } {
+  const actions: string[] = [];
+  const previews: string[] = [];
+  // Quoted, so a name or path with spaces, quotes or line breaks cannot read as another target.
+  // Invisible format characters (bidi overrides and the like) and line separators are spelled
+  // out, so they cannot make one target look like another.
+  const quoted = (text: string) =>
+    spellOut(JSON.stringify(redactSecrets(text, secrets)), /[\p{Cf}\p{Zl}\p{Zp}]/gu);
+  // Each preview line is quoted, so the text cannot pass for a heading or an action.
+  const fenced = (text: string) => text.replace(/^/gm, "> ");
+  // Content keeps emoji joiners; only direction controls, which can reorder what the card shows.
+  const preview = (text: string) => fenced(spellOut(redactWritten(text, secrets), BIDI_CONTROLS));
+  // Patch text is matched exactly, so every invisible character it adds or removes shows.
+  const exact = (text: string) => fenced(spellOut(redactWritten(text, secrets), /\p{Cf}/gu));
+  for (const operation of operations) {
+    if (!operation || typeof operation !== "object") continue;
+    const op = operation as Record<string, unknown>;
+    const action = typeof op.action === "string" ? op.action : "unknown";
+    // Whole names and paths: two shortened ones could look the same. A name is at most 80
+    // characters, and the batch is refused before a card if its actions do not fit.
+    const name = quoted(typeof op.name === "string" ? op.name : "unnamed skill");
+    const filePath = typeof op.file_path === "string" ? op.file_path.trim() : "";
+    const target = filePath ? `${name} file ${quoted(filePath)}` : name;
+    // The whole category, as it will be saved: the override, else the one SKILL.md declares.
+    // Validation caps it at 80 characters.
+    // Read as written, so a protected value in it is redacted before anything reshapes it.
+    const declared =
+      action === "create" && typeof op.content === "string" ? parseSkillMd(op.content) : undefined;
+    const declaredCategory =
+      declared && !("error" in declared) && typeof declared.frontmatter.category === "string"
+        ? declared.frontmatter.category.trim()
+        : "";
+    const savedCategory =
+      (typeof op.category === "string" && op.category.trim()) || declaredCategory;
+    const category = savedCategory ? quoted(savedCategory) : "";
+    // A rename also rewrites the routines that mention the skill, so the action line says so.
+    const parsed =
+      action === "patch" && typeof op.content === "string" ? parseSkillMd(op.content) : undefined;
+    const newName =
+      parsed && !("error" in parsed) && typeof parsed.frontmatter.name === "string"
+        ? parsed.frontmatter.name.trim()
+        : "";
+    const renames =
+      newName && newName !== (typeof op.name === "string" ? op.name.trim() : "")
+        ? `, rename to ${quoted(newName)}`
+        : action === "patch" &&
+            !filePath &&
+            typeof op.new_string === "string" &&
+            /^\s*name\s*:/m.test(op.new_string)
+          ? " (may rename the skill)"
+          : "";
+    const scope =
+      action === "create" && category
+        ? ` (category: ${category})`
+        : action === "patch" && typeof op.content === "string"
+          ? ` (replace the whole SKILL.md${renames})`
+          : action === "patch" && op.replace_all === true && typeof op.old_string === "string"
+            ? ` (replace all matches)${renames}`
+            : action === "write_file" &&
+                typeof op.file_content === "string" &&
+                !op.file_content.trim()
+              ? " (blank content)"
+              : renames;
+    actions.push(`${readableToolName(action)} ${target}${scope}`.replace(/[\r\n]+/g, " "));
+    if (!withPreviews) continue;
+    // Only the fields this action saves; the save ignores the rest.
+    const content =
+      action === "write_file" ? op.file_content : action !== "remove_file" ? op.content : undefined;
+    if (typeof content === "string" && content.trim()) {
+      previews.push(`Content for ${target}:\n${preview(content)}`);
+    }
+    if (action !== "patch") continue;
+    if (typeof op.old_string === "string") {
+      previews.push(`Old text for ${target}:\n${exact(op.old_string)}`);
+    }
+    if (typeof op.new_string === "string") {
+      previews.push(`New text for ${target}:\n${exact(op.new_string)}`);
+    }
+  }
+  return { actions, previews };
 }
 
 function pickScopeLabel(args: Record<string, unknown>): string | undefined {
