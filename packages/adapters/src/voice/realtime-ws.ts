@@ -17,7 +17,7 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 interface RealtimeSocketHandle {
   /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
-  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): void;
+  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): boolean;
   markOpened(): void;
   failBeforeOpen(reason: string): void;
   close(): Promise<void>;
@@ -84,9 +84,10 @@ export function openRealtimeSocket<T>(
     let session: T;
     const handle: RealtimeSocketHandle = {
       send: (payload, options) => {
-        if (ws.readyState !== WebSocket.OPEN) return;
-        if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
+        if (ws.readyState !== WebSocket.OPEN) return false;
+        if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return false;
         ws.send(JSON.stringify(payload));
+        return true;
       },
       markOpened: () => {
         if (!opened) {
@@ -360,7 +361,7 @@ export function openOpenAiStyleRealtimeSession(
           imageId = undefined;
           viewId = newClientId().replaceAll("-", "");
         }
-        handle.send({
+        const sent = handle.send({
           type: "conversation.item.create",
           item: {
             id: config.screen && !respond ? viewId : undefined,
@@ -369,7 +370,7 @@ export function openOpenAiStyleRealtimeSession(
             content: [{ type: "input_text", text }],
           },
         });
-        if (respond) handle.send({ type: "response.create" });
+        return sent && (!respond || handle.send({ type: "response.create" }));
       },
       instruct: (text) => {
         handle.send({

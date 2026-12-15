@@ -94,7 +94,8 @@ export interface RealtimeVoiceSession {
   interrupt?(): void;
   /** Add user input or untrusted context without elevating it to system instructions. */
   appendImage?(jpeg: string): void;
-  appendText?(text: string, respond: boolean): void;
+  /** True once the transport has queued the text and any requested reply. */
+  appendText?(text: string, respond: boolean): boolean;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
   instruct(text: string): void;
   /** Answers a `tool_call`; `respond` lets the model speak after reading it. */

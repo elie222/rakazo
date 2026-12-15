@@ -5,11 +5,11 @@ import {
   ClientError,
   deadlineSignal,
   newClientId,
-  redactSecrets,
   requestDeadline,
   resolveActionApprovalForTools,
   withAbort,
 } from "@rakazo/core";
+import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { PrismaClient } from "@rakazo/db";
 import { listApprovalRules, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -25,9 +25,36 @@ import type {
   HostScreenActResult,
   HostScreenObservation,
 } from "../computers/screens/host-screen.js";
-import { screenTreeTruncated } from "../computers/screens/host-screen.js";
+import {
+  PRIVATE_WINDOW_MESSAGE,
+  STALE_WINDOW_MESSAGE,
+  screenTreeTruncated,
+} from "../computers/screens/host-screen.js";
+import {
+  DISCONNECTED_MESSAGE,
+  UserDeviceOfflineError,
+} from "../devices/transport/desktop-forwarding.js";
 import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
 import { SCREEN_REPLIES } from "./live-voice.prompt.js";
+
+const WINDOW_TIMEOUT_MESSAGE = "Live window request timed out.";
+
+// Device diagnostics may include private window text. Only log known categories.
+function failureReason(error: unknown) {
+  if (error instanceof UserDeviceOfflineError) return "offline";
+  switch (error instanceof Error ? error.message : error) {
+    case DISCONNECTED_MESSAGE:
+      return "disconnected";
+    case WINDOW_TIMEOUT_MESSAGE:
+      return "timeout";
+    case PRIVATE_WINDOW_MESSAGE:
+      return "private_window";
+    case STALE_WINDOW_MESSAGE:
+      return "stale_window";
+    default:
+      return "unknown";
+  }
+}
 
 export class LiveScreenDenied extends ClientError {
   constructor() {
@@ -190,8 +217,15 @@ export function liveScreenSession(input: {
   }
 
   function describe(observation: HostScreenObservation, signal: AbortSignal) {
-    const tree = redactSecrets(observation.tree, []);
-    view = { ...observation, tree };
+    const { tree } = observation;
+    const { selection } = input.target;
+    if (looksLikeCredential(tree) || (selection && looksLikeCredential(selection))) {
+      throw new ClientError(
+        "FORBIDDEN",
+        "This window may contain a password or key. Hide it before starting live control.",
+      );
+    }
+    view = observation;
     const remaining = Math.floor(10_000 - (performance.now() - started));
     if (observation.canWatch && observation.snapshot && input.image && remaining > 0) {
       watching = new AbortController();
@@ -201,7 +235,7 @@ export function liveScreenSession(input: {
     return {
       revision: ++revision,
       app,
-      selection: input.target.selection ? redactSecrets(input.target.selection, []) : undefined,
+      selection,
       tree,
     };
   }
@@ -239,7 +273,7 @@ export function liveScreenSession(input: {
     // An action includes a follow-up read. Never replay it if the desktop fails to respond.
     const deadline = requestDeadline(
       request.method === "screenAct" ? 3000 : 1500,
-      "Live window request timed out.",
+      WINDOW_TIMEOUT_MESSAGE,
       signal,
     );
     try {
@@ -290,6 +324,12 @@ export function liveScreenSession(input: {
         getLogger().info("live_screen.first_result", {
           elapsedMs: Math.round(performance.now() - started),
         });
+      if (result.error)
+        getLogger().warn("live_screen.action_error", {
+          action: action.kind,
+          reason: failureReason(result.error),
+          completed: result.completed,
+        });
       if (result.observation?.snapshot) await requireAccess(signal);
       return JSON.stringify({
         completed: result.completed,
@@ -307,6 +347,10 @@ export function liveScreenSession(input: {
         input.refused(error);
         return;
       }
+      getLogger().warn("live_screen.request_failed", {
+        action: action === "refresh" ? action : action.kind,
+        reason: failureReason(error),
+      });
       return SCREEN_REPLIES.unavailable;
     });
   }

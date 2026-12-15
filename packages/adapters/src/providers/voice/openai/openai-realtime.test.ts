@@ -193,7 +193,7 @@ describe("OpenAI realtime session", () => {
     await until(() => events.length === 1);
     session.interrupt?.();
     session.toolResult("interrupted", "obsolete view", true);
-    session.appendText?.("Replace", true);
+    expect(session.appendText?.("Replace", true)).toBe(true);
     await nextMessage("response.create");
     expect(received.slice(1).map((e) => e.type)).toEqual([
       "response.cancel",
@@ -209,6 +209,7 @@ describe("OpenAI realtime session", () => {
       { type: "audio", payload: "new" },
     ]);
     await session.close();
+    expect(session.appendText?.("Late", true)).toBe(false);
   });
 
   it("configures a μ-law session with the tools and resolves once it is updated", async () => {

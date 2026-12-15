@@ -619,11 +619,13 @@ export class LiveVoiceBridge {
           const now = performance.now();
           if (nextTyped > now + 250) return;
           nextTyped = Math.max(now, nextTyped) + 250;
-          sendClient({ type: "text_accepted", text: parsed.text });
           hasUserSpoken = true;
           providerSession?.interrupt?.();
-          persistTranscript("user", parsed.text);
-          screen.begin(() => providerSession?.appendText?.(parsed.text, true));
+          screen.begin(() => {
+            if (!providerSession?.appendText?.(parsed.text, true)) return;
+            persistTranscript("user", parsed.text);
+            sendClient({ type: "text_accepted", text: parsed.text });
+          });
           screen.transcript(parsed.text);
           return;
         }

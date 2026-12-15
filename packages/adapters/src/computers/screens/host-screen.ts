@@ -162,8 +162,11 @@ export class HostScreenError extends Error {
   }
 }
 
+export const PRIVATE_WINDOW_MESSAGE = "Private window.";
+export const STALE_WINDOW_MESSAGE = "The window changed.";
+
 export function checkLiveWindow(appId: string, title?: string) {
-  if (isPrivateSurface({ appId, title })) throw new HostScreenError("Private window.");
+  if (isPrivateSurface({ appId, title })) throw new HostScreenError(PRIVATE_WINDOW_MESSAGE);
 }
 
 export function screenSnapshot(windowId: string | number, snapshot?: string) {
@@ -177,7 +180,7 @@ export function checkScreenSnapshot(
 ) {
   scope.signal.throwIfAborted();
   if (scope.snapshot && scope.snapshot !== screenSnapshot(windowId, snapshot))
-    throw new HostScreenError("The window changed.");
+    throw new HostScreenError(STALE_WINDOW_MESSAGE);
 }
 
 const omittedRows = "Some rows were cut off. Observe again with a query to find the rest.";

@@ -226,7 +226,7 @@ export function openGoogleRealtimeSession(
           { dropIfBackedUp: true },
         ),
       appendText: (text, respond) => {
-        handle.send({
+        return handle.send({
           clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
         });
       },

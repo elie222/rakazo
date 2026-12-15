@@ -51,7 +51,7 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   expect(await check()).toBeUndefined();
 });
 
-function fixture(shareImages = false, actionError?: string) {
+function fixture(shareImages = false, actionError?: string, selection?: string) {
   const image = vi.fn();
   const approval = vi.fn();
   const requests: HostComputerRequest[] = [];
@@ -98,7 +98,7 @@ function fixture(shareImages = false, actionError?: string) {
     actor,
     devices,
     botId: "bot",
-    target: { app: "Notes", deviceId: "laptop", liveGrant: "grant" },
+    target: { app: "Notes", deviceId: "laptop", liveGrant: "grant", selection },
     image,
     approval,
     signal: controller.signal,
@@ -442,4 +442,33 @@ it("bounds a stalled action refresh and never repeats the uncertain action", asy
     finish.resolve();
     vi.useRealTimers();
   }
+});
+
+it.each(["selection", "tree"])(
+  "blocks credentials in the %s before sharing text or starting images",
+  async (source) => {
+    const key = `ghp_${"a".repeat(36)}`;
+    const { session, image, view, refused, requests } = fixture(
+      true,
+      undefined,
+      source === "selection" ? key : undefined,
+    );
+    if (source === "tree") view.tree += `\n- [2] AXStaticText "${key}"`;
+    const send = vi.fn();
+    session.begin(send);
+    expect(await session.tool({ kind: "observe" }, true)).toBeUndefined();
+    expect(refused).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    expect(image).not.toHaveBeenCalled();
+    expect(requests.map((r) => r.method)).toEqual(["screenObserve"]);
+  },
+);
+
+it("does not dispatch a typed turn interrupted before its view arrives", async () => {
+  const { session, context } = fixture();
+  const dispatch = vi.fn();
+  session.begin(dispatch);
+  session.begin();
+  await context.promise;
+  expect(dispatch).not.toHaveBeenCalled();
 });
