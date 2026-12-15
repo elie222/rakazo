@@ -8,6 +8,7 @@ import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   asSystem,
+  bootstrapSessionSpace,
   claimSpacesLeavingWithAccount,
   createDb,
   createThreadEvents,
@@ -172,6 +173,9 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
       await expect(
         prisma.space.findUnique({ where: { id: actor.spaceId } }),
       ).resolves.toMatchObject({ deletionClaimId: null });
+      await expect(bootstrapSessionSpace(system, { id: userId })).resolves.toEqual({
+        spaceId: actor.spaceId,
+      });
     } finally {
       await system.meetingCalendarConnection.deleteMany({ where: { id: calendarId } });
       await prisma.organization.deleteMany({ where: { id: organizationId } });
@@ -204,6 +208,10 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
     provider.releaseCheckout();
     await expect(pending).resolves.toMatchObject({ url: expect.any(String) });
     await deleting;
+    // Auth still has the user row after teardown releases its lease.
+    await expect(bootstrapSessionSpace(asSystem(prisma), { id: userId })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
     for (const { organizationId } of [first, second])
       await expect(prisma.space.findFirst({ where: { organizationId } })).resolves.toBeNull();
   });

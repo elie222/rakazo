@@ -121,12 +121,17 @@ export async function waitForWorkspaceSetup(db: Pick<PrismaClient, "$queryRaw">,
 
 export async function lockWorkspaceSetup(tx: Prisma.TransactionClient, userId: string) {
   await waitForWorkspaceSetup(tx, userId);
-  const [deleting] = await tx.$queryRaw<Array<{ key: string }>>`
-    SELECT key FROM "leases"
-    WHERE key = ${`account-deletion:${userId}`} AND "expiresAt" > clock_timestamp()
+  const [available] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "user"
+    WHERE id = ${userId} AND NOT "accountTeardownStarted"
+      AND NOT EXISTS (
+        SELECT 1 FROM "leases"
+        WHERE key = ${`account-deletion:${userId}`} AND "expiresAt" > clock_timestamp()
+        FOR SHARE
+      )
     FOR SHARE
   `;
-  if (deleting) throw new AccountBeingDeletedError();
+  if (!available) throw new AccountBeingDeletedError();
 }
 
 /** The ordinary sign-in and directory enrollment paths must agree which one ran first. */

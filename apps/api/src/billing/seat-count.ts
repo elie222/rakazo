@@ -27,6 +27,13 @@ export function createSeatReconciliation(
   async function updateSeats(where: Target) {
     const account = await prisma.billingAccount.findUnique({ where });
     if (!seatPlan(account)) return;
+    // A provider refresh already in sync need not wait behind a membership update.
+    // That writer recounts before releasing the lease, even when membership changed mid-call.
+    if (
+      "customerId" in where &&
+      account.seats === (await organizationSeatCount(prisma, account.organizationId))
+    )
+      return;
     await withSeatLease(prisma, account.organizationId, async (assertCurrent) => {
       let seats = await organizationSeatCount(prisma, account.organizationId);
       for (;;) {
