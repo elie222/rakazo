@@ -4,15 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { FakeSandboxProvider } from "@rakazo/adapters";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   bootstrapUserSpace,
+  claimOrganizationForDeletion,
+  createOrganizationForUser,
   createRepos,
   enrollOrganizationMember,
+  personalOrganizationSlug,
   reserveBotEmailSend,
+  SharedOrganizationError,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppHandles } from "../app.js";
 import { createApp } from "../app.js";
 
@@ -48,6 +53,7 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     handles = await createApp({
       databaseUrl: databaseUrl!,
       dataDir,
+      contentEncryption: true,
       sandboxProvider: "docker",
       sandbox: new FakeSandboxProvider(),
       agentRuntime: "scripted",
@@ -258,6 +264,44 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     }
   });
 
+  it("counts an enrollment that committed while deletion waited for the organization", async () => {
+    const owner = await accountOf("team-owner@example.test");
+    await bootstrapUserSpace(system, owner);
+    const team = await createOrganizationForUser(system, { userId: owner.id, name: "Enrollment" });
+    const userId = randomUUID();
+    const email = "pending-join@example.test";
+    await system.user.create({ data: { id: userId, email, emailVerified: true, name: "Pending" } });
+    const locked = deferred<number>();
+    const release = deferred<void>();
+    const join = enrollOrganizationMember(system, {
+      userId,
+      email,
+      organizationId: team.id,
+      source: "oidc",
+      recordAudit: async (tx) => {
+        const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+        locked.resolve(row!.pid);
+        await release.promise;
+      },
+    });
+    const pid = await locked.promise;
+    const deletion = claimOrganizationForDeletion(system, {
+      userId: owner.id,
+      organizationId: team.id,
+    });
+    try {
+      await vi.waitFor(async () => {
+        const rows = await system.$queryRaw<Array<{ pid: number }>>`
+          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+        expect(rows).not.toHaveLength(0);
+      });
+    } finally {
+      release.resolve();
+    }
+    await expect(join).resolves.toBeTruthy();
+    await expect(deletion).rejects.toBeInstanceOf(SharedOrganizationError);
+  });
+
   it("can retry the first sign-in after enrollment rolls back", async () => {
     const email = "retry-enrollment@example.test";
     const userId = randomUUID();
@@ -268,6 +312,15 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       organizationId: enrollmentOrganizationId,
       source: "oidc" as const,
     };
+    const personalId = randomUUID();
+    await system.organization.create({
+      data: {
+        id: personalId,
+        name: "Personal",
+        slug: personalOrganizationSlug(userId),
+        createdAt: new Date(),
+      },
+    });
     const failure = new Error("audit unavailable");
     await expect(
       enrollOrganizationMember(system, {
@@ -278,10 +331,15 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       }),
     ).rejects.toThrow(failure);
     expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
+    expect(await system.spaceKey.count({ where: { spaceId: personalId } })).toBe(0);
     const retry = () => enrollOrganizationMember(system, { ...input, recordAudit: async () => {} });
     const concurrent = await Promise.all([retry(), retry()]);
     expect(concurrent.filter(Boolean)).toMatchObject([{ enrolledSpaceIds: [sharedSpaceId] }]);
     expect(await system.spaceMember.count({ where: { userId } })).toBe(3);
+    expect(
+      await system.spaceMember.findFirst({ where: { userId, spaceId: personalId } }),
+    ).toMatchObject({ role: "owner" });
+    expect(await system.spaceKey.count({ where: { spaceId: personalId } })).toBe(1);
   });
 
   it("leaves a live invitation for the directory user to accept with its assigned role", async () => {

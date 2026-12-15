@@ -64,17 +64,18 @@ export async function enrollOrganizationMember(
           })
         )
           return false;
-        // First sign-in is gated by workspace membership. Roll both writes back together
-        // so failed enrollment can retry without re-enrolling people after removal.
-        await bootstrapUserSpace(tx, { id: userId });
-        const joined = await addOrganizationMember(tx, organizationId, input, "member");
+        // Record this before seeding encrypted memory. A failed audit must not allocate
+        // keys for Spaces that will roll back. A later join failure rolls back the audit too.
         await input.recordAudit(tx, {
           action: "organization.member.joined",
           actor: { type: "system", label: source },
           organizationId,
           target: { type: "user", id: userId },
         });
-        return joined;
+        // First sign-in is gated by workspace membership. Roll both writes back together
+        // so failed enrollment can retry without re-enrolling people after removal.
+        await bootstrapUserSpace(tx, { id: userId });
+        return addOrganizationMember(tx, organizationId, input, "member");
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
