@@ -7,7 +7,6 @@
   "infra/sandboxes/supervisor/src/routes.ts": 254,
   "packages/adapters/src/bots/child-bots.ts": 82,
   "packages/adapters/src/computers/computer-idle.ts": 232,
-  "packages/adapters/src/computers/computer-lifecycle.ts": 786,
   "packages/adapters/src/integrations/installed-connectors.ts": 220,
   "packages/adapters/src/mcp/mcp-connector.ts": 547,
   "packages/adapters/src/mcp/mcp-oauth.ts": 930,
