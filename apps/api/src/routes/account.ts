@@ -100,7 +100,6 @@ import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
-const ROSTER_CHANGED = Symbol("roster changed");
 const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
 
 const SIGNAL_FAILURE_HOLD_MS = 30_000;
@@ -512,8 +511,20 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
+        const rosterChanges = async function* (
+          signal: AbortSignal,
+        ): AsyncGenerator<{ roster: { own: boolean } }> {
+          if (!followRosterChanges) return;
+          try {
+            for await (const change of followRosterChanges(userId, signal))
+              yield { roster: change };
+          } catch (error) {
+            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
+            throw error;
+          }
+        };
         const userChanges = async function* <T extends symbol>(
-          follow: typeof followRosterChanges,
+          follow: typeof followOrganizationChanges,
           change: T,
           signal: AbortSignal,
         ): AsyncGenerator<T> {
@@ -585,7 +596,7 @@ export function accountRoutes(ctx: RouterContext) {
         const frames = withHeartbeats(context, (signal) =>
           mergeStreams(
             followChatAlerts(userId, spaceId, signal, desktop.onListening),
-            userChanges(followRosterChanges, ROSTER_CHANGED, signal),
+            rosterChanges(signal),
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),
             spaceChanges(signal, "nativeCalendar"),
@@ -601,7 +612,8 @@ export function accountRoutes(ctx: RouterContext) {
         );
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
-          else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
+          else if (typeof next === "object" && "roster" in next)
+            yield { type: "roster" as const, own: next.roster.own };
           else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };

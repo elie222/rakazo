@@ -4,6 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   markThreadReadFor,
   markThreadUnreadFromFor,
+  setThreadMuteFor,
   setThreadSnoozeFor,
   setThreadUnreadFor,
 } from "@rakazo/db";
@@ -67,4 +68,14 @@ export async function setThreadSnooze(
     throw new ORPCError("BAD_REQUEST", { message: "Pick a time within the next year" });
   }
   await setThreadSnoozeFor(prisma, readerOf(actor, target), wake);
+}
+
+/** Mutes or unmutes the chat for the actor alone. */
+export async function setThreadMute(
+  prisma: PrismaClient,
+  actor: Actor,
+  target: ThreadTarget,
+  muted: boolean,
+) {
+  await setThreadMuteFor(prisma, readerOf(actor, target), muted);
 }

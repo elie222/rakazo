@@ -258,6 +258,10 @@ export const threadsRpc = {
     snooze: oc
       .input(threadTarget.and(z.object({ until: z.iso.datetime({ offset: true }).nullable() })))
       .output(z.object({ ok: z.literal(true) })),
+    /** Mutes the chat for the caller: no pushes or alerts for its news. */
+    mute: oc
+      .input(threadTarget.and(z.object({ muted: z.boolean() })))
+      .output(z.object({ ok: z.literal(true) })),
   },
   notifications: {
     /**
@@ -277,6 +281,8 @@ export const threadsRpc = {
             "organizations",
             "heartbeat",
           ]),
+          /** On a roster signal: the member's own state may have changed, not just shared data. */
+          own: z.boolean().optional(),
           alert: ChatAlertSchema.optional(),
         }),
       ),

@@ -45,6 +45,22 @@ internal class PollCompletions(private val seen: MutableSet<String>) {
     isOpenThread: (RunRecord) -> Boolean,
     attention: (RunRecord) -> Unit,
   ): List<RunRecord> {
+    // A newer reply in a chat carries the permission the server holds now, so a pending reply of
+    // the same chat follows it: a mute made on another device reaches a reply already waiting.
+    // Only ordinary completions carry it: a failed or waiting run is judged for its owner, and
+    // the page is newest first, so the oldest match would otherwise win.
+    for (run in recent.asReversed()) {
+      if (run.status != "completed") continue
+      for (key in pending.keys.toList()) {
+        val record = pending[key] ?: continue
+        // A group's mute covers every bot in it, so any newer reply in the group decides.
+        val sameChat =
+          if (record.groupId != null) record.groupId == run.groupId
+          else record.botId == run.botId && record.threadId == run.threadId
+        if (sameChat)
+          pending[key] = record.copy(notificationsEnabled = run.notificationsEnabled)
+      }
+    }
     val candidates = LinkedHashMap(pending)
     recent.asReversed().forEach { candidates[it.runId] = it }
     pending.clear()

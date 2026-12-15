@@ -1646,6 +1646,7 @@ describe("run notification preference", () => {
             color: true,
             avatarSet: true,
             notifyOnFinish: true,
+            conversationMode: true,
             userId: true,
             access: true,
           },

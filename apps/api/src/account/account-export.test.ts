@@ -158,6 +158,30 @@ describe("account export archive", () => {
     expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({ dailyCheckIns: true });
   });
 
+  it("keeps the exporter's mute and reads an archive written without one", () => {
+    expect(AccountExportRecordSchema.parse({ ...botRecord("bot-1"), muted: true })).toMatchObject({
+      muted: true,
+    });
+    expect(AccountExportRecordSchema.parse(botRecord("bot-2"))).not.toHaveProperty("muted");
+  });
+
+  it("keeps a group mute the exporter set", () => {
+    const group = {
+      type: "chat_group" as const,
+      id: "group-1",
+      name: "Team",
+      pinned: false,
+      sectionId: null,
+      archivedAt: null,
+      botIds: [],
+      muted: true,
+      createdAt,
+    };
+    expect(AccountExportRecordSchema.parse(group)).toMatchObject({ muted: true });
+    const { muted: _muted, ...older } = group;
+    expect(AccountExportRecordSchema.parse(older)).not.toHaveProperty("muted");
+  });
+
   it("streams manifest, then each space's records, artifacts and homes", async () => {
     const fakes = stores();
     const entries = await unzipStream(

@@ -12,6 +12,24 @@ describe("createRosterSignals", () => {
     expect(refresh).toHaveBeenCalledOnce();
   });
 
+  it("keeps the member's own signal through the first load, so a hidden tab still reads it", () => {
+    const refresh = vi.fn();
+    const roster = createRosterSignals(refresh);
+    roster.changed();
+    roster.changed(true);
+    roster.firstLoadSettled();
+    expect(refresh).toHaveBeenCalledWith(true);
+  });
+
+  it("passes the scope of each later signal", () => {
+    const refresh = vi.fn();
+    const roster = createRosterSignals(refresh);
+    roster.firstLoadSettled();
+    roster.changed();
+    roster.changed(true);
+    expect(refresh.mock.calls).toEqual([[false], [true]]);
+  });
+
   it("re-reads nothing extra when no signal came during the first load", () => {
     const refresh = vi.fn();
     const roster = createRosterSignals(refresh);

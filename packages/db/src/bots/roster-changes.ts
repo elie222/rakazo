@@ -68,8 +68,10 @@ export function loadRosterScope(prisma: PrismaClient, userId: string): Promise<R
 /**
  * Signals once when following starts, then whenever the member's sidebar may have changed: a
  * roster change published for them or one of their Spaces, or any event in a chat of those
- * Spaces. Signals carry no content. The scope is re-read after each wake so new chats and Spaces
- * join, and signals are spaced so a burst becomes one.
+ * Spaces. Signals carry no content beyond whether the member's own state may have changed, which
+ * a hidden tab needs to know to suppress a notification for a mute it has not read yet. The scope
+ * is re-read after each wake so new chats and Spaces join, and signals are spaced so a burst
+ * becomes one.
  */
 export async function* followRosterChanges(
   realtime: RealtimeFanout,
@@ -77,8 +79,9 @@ export async function* followRosterChanges(
   loadScope: () => Promise<RosterScope>,
   signal?: AbortSignal,
   spacingMs = ROSTER_SIGNAL_SPACING_MS,
-): AsyncGenerator<void> {
+): AsyncGenerator<{ own: boolean }> {
   const latch = new ChangeLatch();
+  let ownSignal = false;
   const subscriptions = new Map<string, () => Promise<void>>();
   const watch = async () => {
     const scope = await loadScope();
@@ -94,14 +97,20 @@ export async function* followRosterChanges(
     }
     for (const topic of topics) {
       if (subscriptions.has(topic)) continue;
-      subscriptions.set(topic, await realtime.subscribe(topic, () => latch.notify()));
+      subscriptions.set(
+        topic,
+        await realtime.subscribe(topic, () => {
+          if (topic === userTopic(userId)) ownSignal = true;
+          latch.notify();
+        }),
+      );
     }
   };
   try {
     await watch();
     let seen = latch.generation;
     // The first signal tells the client push works, and covers what it missed while away.
-    yield;
+    yield { own: true };
     while (!signal?.aborted) {
       await latch.waitForChange(seen, IDLE_WAIT_MS, signal);
       if (signal?.aborted) return;
@@ -113,7 +122,9 @@ export async function* followRosterChanges(
       seen = latch.generation;
       // A failed re-read keeps the chats already watched; the next wake tries again.
       await watch().catch(() => undefined);
-      yield;
+      const own = ownSignal;
+      ownSignal = false;
+      yield { own };
       await abortableDelay(spacingMs, signal);
     }
   } finally {

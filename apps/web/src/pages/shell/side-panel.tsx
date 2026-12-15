@@ -230,6 +230,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                     );
                     // Persistence succeeded; a failed navigation refresh must not undo the tool edit.
                     await refreshBots().catch(() => undefined);
+                    return updated;
                   }}
                   onExport={async () => {
                     const manifest = await rpc.export.bot({ botId: active.id });

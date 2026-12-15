@@ -25,6 +25,7 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   artifactVisibilityFilters,
   assertCanChangeBot,
+  botChatMutedFor,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
@@ -35,15 +36,13 @@ import {
   readSpacePolicy,
   SpaceDeletionInProgressError,
   safeIsSpaceOwner,
-  storedMessageBlocks,
   visibleBotWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
-import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
 import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
-import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
+import { argumentGiven } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
@@ -584,7 +583,11 @@ export async function listFleet(
       description: row.description,
       model,
       thinkingLevel: row.thinkingLevel ?? "default",
-      notifyOnFinish: row.notifyOnFinish,
+      notifyOnFinish: !(await botChatMutedFor(
+        prisma,
+        { botId: child.id, userId: run.userId },
+        row,
+      )),
       dailyCheckIns: row.dailyCheckIns,
       readAloud: row.autoSpeak,
       replyMode: row.replyMode,
@@ -1144,6 +1147,18 @@ export function actorOf(run: FleetRun): Actor {
 }
 
 /** The private-bot manager rule as a tool refusal: only its creator or a Space owner changes it. */
+/** A tool call that only changes the caller's own mute of the bot, which every member may set. */
+export function isMuteOnlyToolChange(args: Record<string, unknown>): boolean {
+  if (!argumentGiven(args.notifyOnFinish) && !argumentGiven(args.notify_on_finish)) return false;
+  return Object.entries(args).every(
+    ([key, value]) =>
+      key === "notifyOnFinish" ||
+      key === "notify_on_finish" ||
+      key === "bot_id" ||
+      !argumentGiven(value),
+  );
+}
+
 export async function unmanagedBotRefusal(
   prisma: Pick<PrismaClient, "spaceMember">,
   run: FleetRun,
@@ -1436,84 +1451,5 @@ export function spaceImageLoader(
     } catch {
       return null;
     }
-  };
-}
-
-/** update_bot on the calling bot's own profile. */
-export async function updateOwnBotFromTool(
-  deps: ExecutorDeps,
-  run: { id: string; spaceId: string; userId: string; sourceMessageId: string | null },
-  threadId: string,
-  bot: { id: string; name: string },
-  args: Record<string, unknown>,
-  context: AdapterContext,
-) {
-  const parsed = parseUpdateBotPatch(args);
-  if ("error" in parsed) return parsed;
-  const patch = parsed.patch;
-  const wantsImage = args.artifact_id !== undefined || args.use_attached_image === true;
-  let sourceImageArtifactIds: string[] = [];
-  if (wantsImage && run.sourceMessageId) {
-    const source = await deps.prisma.message.findUnique({
-      where: { id: run.sourceMessageId },
-      select: { id: true, blocks: true, threadId: true },
-    });
-    if (source?.threadId === threadId) {
-      sourceImageArtifactIds = attachedImageArtifactIds(storedMessageBlocks(source));
-    }
-  }
-  const avatar = await resolveUpdateBotAvatar({
-    color: args.color,
-    artifactId: args.artifact_id,
-    useAttachedImage: args.use_attached_image,
-    sourceImageArtifactIds,
-    loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
-  });
-  if ("error" in avatar && avatar.error !== "missing") {
-    return { error: avatar.error };
-  }
-  if ("color" in avatar) patch.color = avatar.color;
-  if (Object.keys(patch).length === 0) {
-    return {
-      error:
-        "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
-    };
-  }
-  const updated = await deps.prisma.bot.update({
-    where: { id: bot.id },
-    data: patch,
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-    },
-  });
-  try {
-    await deps.events.append({
-      spaceId: run.spaceId,
-      threadId: threadId,
-      botId: bot.id,
-      runId: run.id,
-      type: "bot.updated",
-      payload: {
-        botId: updated.id,
-        name: updated.name,
-        description: updated.description,
-      },
-    });
-  } catch (error) {
-    getLogger().error("bot.updated notification", error);
-  }
-  return {
-    ok: true,
-    botId: updated.id,
-    name: updated.name,
-    description: updated.description,
-    avatar: updated.color.startsWith("data:image/") ? "image" : updated.color,
-    notifyOnFinish: updated.notifyOnFinish,
-    dailyCheckIns: updated.dailyCheckIns,
   };
 }

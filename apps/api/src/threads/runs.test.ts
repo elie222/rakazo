@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityNotificationsEnabled, activityPreview } from "./runs.js";
+import { activityAlertsEnabled, activityPreview } from "./runs.js";
 
 describe("run activity copy", () => {
   it.each([
@@ -122,9 +122,94 @@ describe("run activity copy", () => {
 });
 
 describe("run activity notification preference", () => {
-  it("silences only direct messages", () => {
-    expect(activityNotificationsEnabled(null, false)).toBe(false);
-    expect(activityNotificationsEnabled("group-1", false)).toBe(true);
+  const off = { notifyOnFinish: false, thread: null };
+  const on = { notifyOnFinish: true, thread: null };
+  const row = (input: {
+    userId?: string;
+    status?: string;
+    groupId?: string | null;
+    externalConversationId?: string | null;
+    reads?: Array<{ muted: boolean | null }>;
+    botReads?: Array<{ muted: boolean | null }>;
+    bot?: {
+      notifyOnFinish: boolean;
+      thread: { reads: Array<{ muted: boolean | null }> } | null;
+      conversationMode?: string;
+      memberThreads?: Array<{ reads: Array<{ muted: boolean | null }> }>;
+    };
+    routine?: { notify: boolean } | null;
+  }) => ({
+    userId: input.userId ?? "user-1",
+    status: input.status ?? "completed",
+    thread: {
+      groupId: input.groupId ?? null,
+      externalConversationId: input.externalConversationId ?? null,
+      reads: input.reads ?? [],
+    },
+    bot: input.bot
+      ? { conversationMode: "shared", memberThreads: [], ...input.bot }
+      : {
+          notifyOnFinish: true,
+          conversationMode: "shared",
+          thread: { reads: input.botReads ?? [] },
+          memberThreads: [],
+        },
+    routine: input.routine ?? null,
+  });
+
+  it("follows a bot's own switch until the viewer mutes or unmutes it", () => {
+    expect(activityAlertsEnabled(row({ bot: off }), "user-1")).toBe(false);
+    expect(activityAlertsEnabled(row({ bot: off, groupId: "group-1" }), "user-1")).toBe(true);
+    expect(activityAlertsEnabled(row({ bot: off, reads: [{ muted: false }] }), "user-1")).toBe(
+      true,
+    );
+    expect(activityAlertsEnabled(row({ reads: [{ muted: true }] }), "user-1")).toBe(false);
+  });
+
+  it("lets the viewer's own waiting or failed run through a muted chat", () => {
+    for (const status of ["failed", "waiting_input", "waiting_takeover"])
+      expect(activityAlertsEnabled(row({ status, reads: [{ muted: true }] }), "user-1")).toBe(true);
+    // A bot silent by its own switch stays silent until the viewer chooses, as its push does.
+    expect(activityAlertsEnabled(row({ status: "failed", bot: off }), "user-1")).toBe(false);
+  });
+
+  it("keeps another member's run quiet and a routine's opt-out in force", () => {
+    expect(activityAlertsEnabled(row({ status: "failed", userId: "user-2" }), "user-1")).toBe(
+      false,
+    );
+    expect(
+      activityAlertsEnabled(
+        row({ status: "failed", routine: { notify: false }, reads: [{ muted: true }] }),
+        "user-1",
+      ),
+    ).toBe(false);
+    // A completion is not a routine's failure, so its switch does not silence it.
+    expect(
+      activityAlertsEnabled(row({ status: "completed", routine: { notify: false } }), "user-1"),
+    ).toBe(true);
+    // Opted in, a routine's failure speaks even on a bot that is silent by default.
+    expect(
+      activityAlertsEnabled(
+        row({ status: "failed", routine: { notify: true }, bot: off }),
+        "user-1",
+      ),
+    ).toBe(true);
+    // Its switch decides failures alone: a question still reaches the owner.
+    expect(
+      activityAlertsEnabled(row({ status: "waiting_input", routine: { notify: false } }), "user-1"),
+    ).toBe(true);
+  });
+
+  it("inherits the bot chat's mute for a connected conversation only", () => {
+    expect(
+      activityAlertsEnabled(
+        row({ externalConversationId: "conv-1", botReads: [{ muted: true }] }),
+        "user-1",
+      ),
+    ).toBe(false);
+    expect(
+      activityAlertsEnabled(row({ groupId: "group-1", botReads: [{ muted: true }] }), "user-1"),
+    ).toBe(true);
   });
 });
 

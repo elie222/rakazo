@@ -42,7 +42,9 @@ describe("Android mobile platform contract", () => {
       mobileRoot,
       "modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications",
     );
-    const service = readFileSync(resolve(nativeRoot, "RakazoNotificationService.kt"), "utf8");
+    const service = ["RakazoNotificationService.kt", "RunNotificationExtras.kt"]
+      .map((file) => readFileSync(resolve(nativeRoot, file), "utf8"))
+      .join("\n");
     const module = readFileSync(resolve(nativeRoot, "RakazoNotificationsModule.kt"), "utf8");
     const allowlist = readFileSync(resolve(nativeRoot, "EndpointAllowlist.kt"), "utf8");
     expect(service).toContain("android.requestPromotedOngoing");
@@ -114,13 +116,18 @@ describe("Android mobile platform contract", () => {
   });
 
   it("shows live updates only for working runs and ties the pill to a real bot", () => {
-    const service = readFileSync(
-      resolve(
-        mobileRoot,
-        "modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications/RakazoNotificationService.kt",
-      ),
-      "utf8",
-    );
+    const service = ["RakazoNotificationService.kt", "RunNotificationExtras.kt"]
+      .map((file) =>
+        readFileSync(
+          resolve(
+            mobileRoot,
+            "modules/rakazo-notifications/android/src/main/java/com/rakazo/notifications",
+            file,
+          ),
+          "utf8",
+        ),
+      )
+      .join("\n");
     expect(service).toContain(
       "val working = active.filter(::isWorking).filter { it.notificationsEnabled }",
     );
