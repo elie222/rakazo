@@ -10,11 +10,17 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { RoutineWatch, RoutineWatchState, StoredRoutineWatchState } from "@rakazo/contracts";
+import type {
+  RoutineWatch,
+  RoutineWatchState,
+  StoredRoutineWatchState,
+  WatchBinding,
+} from "@rakazo/contracts";
 import {
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
   RoutineWatchStateSchema,
+  WatchBindingSchema,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -221,7 +227,7 @@ export async function checkRoutineWatch(
       await checkRestockPage(deps.http, watch, routine.id),
       now,
     );
-  const reading: Reading & Pick<StoredRoutineWatchState, "installId" | "routeKey"> =
+  const reading: Reading & WatchBinding =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
@@ -555,6 +561,15 @@ async function run(
   return { stdout, stderr, code };
 }
 
+// A schedule edit can reset the reading without changing which tool is watched.
+export function watchBinding(
+  routine: Pick<RoutineWatchTarget, "id" | "watch" | "watchState">,
+): WatchBinding {
+  const state = storedRoutineWatchState(routine);
+  if (state?.installId || state?.routeKey) return WatchBindingSchema.parse(state);
+  return WatchBindingSchema.parse(routine.watch);
+}
+
 // Keep routing identity private. A catalog revision can change without moving the tool.
 function watchRouteKey(route: ConnectorTool["route"]) {
   if (!route || route.connectorId === "installed") return undefined;
@@ -589,20 +604,12 @@ async function readTool(
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
   now: Date,
-): Promise<Reading & Pick<StoredRoutineWatchState, "installId" | "routeKey">> {
+): Promise<Reading & WatchBinding> {
   const connector = deps.connector;
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
   const ctx = await toolContext(deps.prisma, routine);
   const toolName = watch.tool ?? "";
-  const previous = storedRoutineWatchState(routine);
-  const previousId = previous?.installId;
-  // Validation can pin a new watch before its first successful reading.
-  const saved = routine.watch;
-  const routeKey =
-    previous?.routeKey ??
-    (saved && typeof saved === "object" && "routeKey" in saved && typeof saved.routeKey === "string"
-      ? saved.routeKey
-      : undefined);
+  const { installId: previousId, routeKey } = watchBinding(routine);
   const { installedWatchName } = await import("../integrations/installed-api-tools.js");
   const lookupName = routeKey
     ? toolName
@@ -620,13 +627,15 @@ async function readTool(
   // Discovery waits on every provider; the tool call gets its own full budget.
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
-  const tool = tools.find(
-    (candidate) =>
-      (candidate.name === toolName || candidate.name === lookupName) &&
-      (!previousId ||
-        (candidate.route?.connectorId === "installed" &&
-          candidate.route.resourceId === previousId)),
-  );
+  const tool = routeKey
+    ? tools.find((item) => watchRouteKey(item.route) === routeKey)
+    : tools.find(
+        (candidate) =>
+          (candidate.name === toolName || candidate.name === lookupName) &&
+          (!previousId ||
+            (candidate.route?.connectorId === "installed" &&
+              candidate.route.resourceId === previousId)),
+      );
   const call = { tool: tool?.name ?? lookupName, args, executionId: ctx.operationId };
   let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
   try {
@@ -648,10 +657,9 @@ async function readTool(
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
   const currentKey = watchRouteKey(resolved.call.route);
-  if (routeKey && currentKey !== routeKey) throw new RoutineWatchRetry();
   const installId =
     resolved.call.route?.connectorId === "installed" ? resolved.call.route.resourceId : undefined;
-  if (previousId && previousId !== installId)
+  if ((previousId && previousId !== installId) || (routeKey && currentKey !== routeKey))
     throw new RoutineWatchToolFailure("The original integration is no longer available.");
   const approval = connectorToolApprovalIdentity(
     resolved.tool.name,
@@ -733,11 +741,7 @@ export function routineTaskInstructions(taskPrompt: string): string {
   return note === -1 ? taskPrompt : taskPrompt.slice(0, note);
 }
 
-/**
- * One scheduled check of a watching routine. Returns whether the routine
- * should run now; every other outcome is fully handled here: the next check is
- * scheduled, or the routine is paused and its bot says why.
- */
+/** Schedule another check or pause and notify the owner unless the routine should run now. */
 export async function tickRoutineWatch(
   deps: RoutineWatchTickDeps,
   routine: TickRoutine,
@@ -947,7 +951,7 @@ export async function validateRoutineWatch(
   watch: RoutineWatch,
   target: { spaceId: string; userId: string; botId: string },
   computer?: { scope: string } | null,
-): Promise<string | undefined> {
+): Promise<WatchBinding | undefined> {
   if (watch.kind === "files" && computer) {
     for (const path of watch.paths ?? [])
       resolveWatchPath(parseComputerMode(computer.scope), target.botId, path);
@@ -962,9 +966,11 @@ export async function validateRoutineWatch(
   let tool = (await deps.connector.discoverTools(ctx)).find((item) => item.name === name);
   if (!tool && deps.connector.resolveCall) {
     try {
-      tool = (
-        await deps.connector.resolveCall({ tool: name, args, executionId: ctx.operationId }, ctx)
-      )?.tool;
+      const resolved = await deps.connector.resolveCall(
+        { tool: name, args, executionId: ctx.operationId },
+        ctx,
+      );
+      if (resolved) tool = { ...resolved.tool, route: resolved.call.route ?? resolved.tool.route };
     } catch (error) {
       if (isAbortError(error)) throw error;
       getLogger().warn("routine watch tool lookup failed during validation", {
@@ -976,7 +982,12 @@ export async function validateRoutineWatch(
   }
   if (!tool) throw new RoutineWatchError(`No connected integration has a tool named ${name}.`);
   assertWatchToolReadOnly(name, declaredRead(tool));
-  return watchRouteKey(tool.route);
+  if (!tool.route) return;
+  if (tool.route.connectorId === "installed") {
+    if (!tool.route.resourceId) throw new RoutineWatchError("The installation is unavailable.");
+    return { installId: tool.route.resourceId };
+  }
+  return { routeKey: watchRouteKey(tool.route) };
 }
 
 /** A batch or explicit-approval tool is never a declared read. */

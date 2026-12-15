@@ -14,9 +14,9 @@ import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
   callClientNonce,
-  expandSkillReferencesInPrompt,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveAskChoice,
+  routineSkillSnapshot,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -347,7 +347,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const skillRecords = await agentSkills.listWithContent(actor);
         const routines = targets.map((target) => ({
           target,
-          prompt: expandSkillReferencesInPrompt(target.routine.prompt, skillRecords),
+          instructions: routineSkillSnapshot(target.routine.prompt, skillRecords),
           nonce: routineTestRunNonce(
             actor,
             `routine-mention:${input.clientNonce}:${target.routine.id}`,
@@ -367,7 +367,13 @@ export function threadsRoutes(ctx: RouterContext) {
           const runs = [];
           for (const routine of routines) {
             runs.push(
-              await createRoutineTestRun(tx, actor, routine.target, routine.prompt, routine.nonce),
+              await createRoutineTestRun(
+                tx,
+                actor,
+                routine.target,
+                routine.instructions,
+                routine.nonce,
+              ),
             );
           }
           return runs;

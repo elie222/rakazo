@@ -503,3 +503,17 @@ function stringifyScalar(value: unknown): string {
 function stringifySkillField(value: unknown): string {
   return stringifyScalar(value).trim();
 }
+
+/** Keep a confirmed snapshot independent of later edits unless it embeds revocable plugin content. */
+export function routineSkillSnapshot(original: string, skills: readonly SkillRecord[]) {
+  const prompt = expandSkillReferencesInPrompt(original, skills);
+  const routinePromptPluginFree =
+    prompt === original ||
+    !skills.some((skill) => skill.source === "plugin") ||
+    prompt ===
+      expandSkillReferencesInPrompt(
+        original,
+        skills.filter((skill) => skill.source !== "plugin"),
+      );
+  return { prompt, routinePromptPluginFree };
+}

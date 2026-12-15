@@ -60,6 +60,7 @@ import {
   parseRoutineWatch,
   parseRoutineWatchState,
   validateRoutineWatch,
+  watchBinding,
   watchWithInterval,
 } from "../routines/routine-watch.js";
 import { stableStringify } from "../routines/routine-watch-reading.js";
@@ -734,16 +735,15 @@ async function createWatchFromTool(
 ) {
   const parsed = scheduleWatch(input.schedule);
   if (!parsed.success) return { error: parsed.error };
-  let routeKey: string | undefined;
+  let binding: Awaited<ReturnType<typeof validateRoutineWatch>>;
   try {
-    // Match routine editing's space boundary before creating unattended work.
     const bot = await deps.prisma.bot.findFirst({
       where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
       include: { computer: true },
     });
     if (!bot) return { error: "Bot not found." };
     if (parsed.data.kind === "mcp") await validateMcpRoutineEvent(deps, input, parsed.data);
-    else routeKey = await validateRoutineWatch(deps, parsed.data, input, bot.computer);
+    else binding = await validateRoutineWatch(deps, parsed.data, input, bot.computer);
   } catch (error) {
     if (parsed.data.kind === "mcp") return { error: mcpEventToolError(error) };
     return { error: error instanceof Error ? error.message : "Invalid change trigger." };
@@ -761,8 +761,6 @@ async function createWatchFromTool(
   }
   const keyError = await ensureWebhookKey(deps, input, input.events);
   if (keyError) return { error: keyError };
-  // As with a timed routine, a defaulted zone is read under a share lock in the same
-  // transaction as the insert, so a zone change cannot cross the creation.
   const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
     const end = toolRoutineEnd(input.endAt, timezone, {
       crons: [],
@@ -784,7 +782,7 @@ async function createWatchFromTool(
         timezone,
         notify: true,
         active: true,
-        watch: (routeKey ? { ...parsed.data, routeKey } : parsed.data) as Prisma.InputJsonValue,
+        watch: { ...parsed.data, ...binding } as Prisma.InputJsonValue,
         ...input.events,
         eventFilters: {
           ...input.events.eventFilters,
@@ -1076,6 +1074,8 @@ export async function updateScheduleFromTool(
   if ("error" in edit) return edit;
   watch = edit.watch;
   const watchChanged = stableStringify(watch) !== stableStringify(existingWatch);
+  const savedWatch =
+    watchChanged && watch?.kind === "tool" ? { ...watch, ...watchBinding(existing) } : watch;
   if (
     !retime &&
     !watchChanged &&
@@ -1280,7 +1280,7 @@ export async function updateScheduleFromTool(
       ...(prompt === undefined ? {} : { prompt }),
       ...(inChat === undefined ? {} : { inChat }),
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
-      ...(watchChanged && watch ? { watch: watch as Prisma.InputJsonValue } : {}),
+      ...(watchChanged && savedWatch ? { watch: savedWatch as Prisma.InputJsonValue } : {}),
       ...(edit.eventChanged ? { watchState: Prisma.DbNull } : {}),
       ...(eventsChanged ? events : {}),
       ...(endChanged ? { endsAt } : {}),

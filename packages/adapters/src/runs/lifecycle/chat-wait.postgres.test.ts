@@ -65,7 +65,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     trigger: string;
     status: string;
     prompt?: string;
-    routinePromptRaw?: boolean;
+    routinePromptPluginFree?: boolean;
     userId?: string;
     startedAt?: Date;
     createdAt?: Date;
@@ -78,7 +78,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
         ...identity,
         userId,
         prompt: data.prompt ?? "work",
-        routinePromptRaw: data.routinePromptRaw,
+        routinePromptPluginFree: data.routinePromptPluginFree,
         status: "queued",
       },
     });
@@ -563,7 +563,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       trigger: "routine",
       status: "queued",
       prompt: "Send the digest @digest",
-      routinePromptRaw: true,
+      routinePromptPluginFree: true,
       routineId,
       createdAt: new Date(Date.now() - CHAT_WAIT_MS - 1_000),
     });
@@ -658,7 +658,7 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       trigger: "routine",
       status: "queued",
       prompt: "Use skill: review",
-      routinePromptRaw: true,
+      routinePromptPluginFree: true,
       routineId: (await routine()).id,
       createdAt: new Date(Date.now() - CHAT_WAIT_MS - 1_000),
     });

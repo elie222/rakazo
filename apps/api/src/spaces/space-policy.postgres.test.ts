@@ -695,7 +695,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     });
     execute.mockClear();
     await expect(check(native.state, "other", "list_items", "native")).rejects.toBeInstanceOf(
-      RoutineWatchRetry,
+      RoutineWatchToolFailure,
     );
     expect(execute).not.toHaveBeenCalled();
   });

@@ -18,6 +18,7 @@ import {
   RoutineEmailSendersSchema,
   RoutineEventFiltersSchema,
 } from "@rakazo/contracts";
+import type { routineSkillSnapshot } from "@rakazo/core";
 import {
   ClientError,
   displayName,
@@ -426,7 +427,7 @@ export async function createRoutineTestRun(
   tx: Prisma.TransactionClient,
   actor: Actor,
   target: Awaited<ReturnType<typeof routineTestTarget>>,
-  prompt: string,
+  instructions: ReturnType<typeof routineSkillSnapshot>,
   nonce: string | undefined,
 ) {
   const { routine, botId, threadId } = target;
@@ -436,8 +437,7 @@ export async function createRoutineTestRun(
       botId,
       threadId,
       userId: actor.userId,
-      prompt,
-      routinePromptRaw: prompt === routine.prompt,
+      ...instructions,
       status: "queued",
     },
   });

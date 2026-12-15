@@ -11,7 +11,11 @@ import {
   updateScheduleFromTool,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { callRequestClientNonce, messageBlockForArtifact } from "@rakazo/core";
+import {
+  callRequestClientNonce,
+  messageBlockForArtifact,
+  routineSkillSnapshot,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -439,7 +443,13 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
       await expect(
         runAsTenant(actor(bob), () =>
           db.$transaction((tx) =>
-            createRoutineTestRun(tx, actor(bob), target, "Mine only", undefined),
+            createRoutineTestRun(
+              tx,
+              actor(bob),
+              target,
+              routineSkillSnapshot("Mine only", []),
+              undefined,
+            ),
           ),
         ),
       ).rejects.toBeInstanceOf(ChatMovedError);

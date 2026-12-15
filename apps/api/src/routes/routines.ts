@@ -25,6 +25,7 @@ import {
   validateMcpRoutineEvent,
   validateRoutineWatch,
   wakeRun,
+  watchBinding,
 } from "@rakazo/adapters";
 import type { Actor, PageRoutineAction, RoutineWatch } from "@rakazo/contracts";
 import {
@@ -36,9 +37,9 @@ import {
 import {
   ACTIVE_RUN_STATUSES,
   ClientError,
-  expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
+  routineSkillSnapshot,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -200,7 +201,8 @@ export function routinesRoutes(ctx: RouterContext) {
     const existing = await findExisting();
     if (existing) return runResult(existing);
     const skillRecords = await agentSkills.listWithContent(actor);
-    const prompt = expandSkillReferencesInPrompt(target.routine.prompt, skillRecords);
+    const instructions = routineSkillSnapshot(target.routine.prompt, skillRecords);
+    const { prompt } = instructions;
     let run: { id: string; thread: { groupId: string | null } };
     try {
       // Task + run must commit together so a nonce collision cannot leave an orphan queued Task.
@@ -225,7 +227,7 @@ export function routinesRoutes(ctx: RouterContext) {
                 { ...target, prompt },
               );
             }
-            return createRoutineTestRun(tx, actor, target, prompt, nonce);
+            return createRoutineTestRun(tx, actor, target, instructions, nonce);
           },
           pageAction ? THREAD_LOCK_TRANSACTION_OPTIONS : undefined,
         ),
@@ -471,6 +473,12 @@ export function routinesRoutes(ctx: RouterContext) {
         }
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;
+        const binding =
+          input.watch?.kind === "tool" &&
+          previousWatch?.kind === "tool" &&
+          input.watch.tool === previousWatch.tool
+            ? watchBinding(existing)
+            : undefined;
         const watchChanged =
           input.watch !== undefined &&
           stableStringify(input.watch) !== stableStringify(previousWatch);
@@ -661,7 +669,11 @@ export function routinesRoutes(ctx: RouterContext) {
               // Changing an MCP watch's interval preserves its subscription cursor.
               ...(input.watch === undefined
                 ? {}
-                : { watch: (input.watch as Prisma.InputJsonValue | null) ?? Prisma.DbNull }),
+                : {
+                    watch: input.watch
+                      ? ({ ...input.watch, ...binding } as Prisma.InputJsonValue)
+                      : Prisma.DbNull,
+                  }),
               ...(watchChanged && !sameMcpEvent && !sameRestockTarget
                 ? { watchState: Prisma.DbNull }
                 : {}),

@@ -335,7 +335,7 @@ export async function loadRunRecords(
   // Validate it against skills available to the caller, who may not own the routine.
   if (
     routineInstructions !== undefined &&
-    mayContainSkillBody(routineInstructions, task.routinePromptRaw) &&
+    mayContainSkillBody(routineInstructions, task.routinePromptPluginFree) &&
     !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
   ) {
     const saved =

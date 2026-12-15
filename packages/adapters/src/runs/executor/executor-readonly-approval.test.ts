@@ -118,7 +118,7 @@ function fixture({
   trigger = "user",
   secrets = [] as string[],
   prompt = "Read the item",
-  routinePromptRaw = false,
+  routinePromptPluginFree = false,
   bot = {
     name: "Assistant",
     description: "Test assistant",
@@ -217,7 +217,7 @@ function fixture({
   trigger?: string;
   secrets?: string[];
   prompt?: string;
-  routinePromptRaw?: boolean;
+  routinePromptPluginFree?: boolean;
   bot?: { name: string; description: string };
   shutdownSignal?: AbortSignal;
 } = {}) {
@@ -511,9 +511,13 @@ function fixture({
       findUniqueOrThrow: vi.fn(async () => ({
         id: run.taskId,
         prompt: taskPrompt,
-        routinePromptRaw,
+        routinePromptPluginFree,
       })),
-      findUnique: vi.fn(async () => ({ id: run.taskId, prompt: taskPrompt, routinePromptRaw })),
+      findUnique: vi.fn(async () => ({
+        id: run.taskId,
+        prompt: taskPrompt,
+        routinePromptPluginFree,
+      })),
     },
     connection: {
       findMany: vi.fn(async () =>
@@ -5415,7 +5419,7 @@ describe("user_computer_shell", () => {
       const f = fixture({
         ...ownRoutine,
         prompt: "Use skill: audit\n\nReport the status of the morning backup.",
-        routinePromptRaw: true,
+        routinePromptPluginFree: true,
         routineRow: { prompt: "Different instructions", computerPromptHash: null },
       });
       f.prisma.agentSkill.findMany.mockResolvedValue([

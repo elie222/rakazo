@@ -324,7 +324,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         threadId: thread.id,
         userId: routine.userId,
         prompt: routinePrompt,
-        routinePromptRaw: true,
+        routinePromptPluginFree: true,
         status: "queued",
       },
     });
@@ -472,7 +472,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   }
   const task = await deps.prisma.task.findUnique({
     where: { id: failed.taskId },
-    select: { prompt: true, routinePromptRaw: true },
+    select: { prompt: true, routinePromptPluginFree: true },
   });
   if (!task) {
     await notifyAbandonedRetry();
@@ -524,7 +524,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           threadId: failed.threadId,
           userId: failed.userId,
           prompt: task.prompt,
-          routinePromptRaw: task.routinePromptRaw,
+          routinePromptPluginFree: task.routinePromptPluginFree,
           status: "queued",
         },
       });

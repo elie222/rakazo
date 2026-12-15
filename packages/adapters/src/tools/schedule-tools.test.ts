@@ -1217,26 +1217,32 @@ describe("schedule_create with a watch", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("binds a new tool watch to the connector validated before its first check", async () => {
-    const { deps: d, create } = deps();
-    d.connector = {
-      discoverTools: async () => [
-        {
-          name: "list_items",
-          readOnly: true,
-          description: "Read",
-          inputSchema: {},
-          route: { connectorId: "native", resourceId: "app", toolName: "list_items" },
-        },
-      ],
-    } as unknown as typeof d.connector;
-    const result = await createScheduleFromTool(d, {
-      ...base,
-      schedule: { watch: { kind: "tool", tool: "list_items" } },
-    });
-    expect(create.mock.calls[0]?.[0].data.watch).toMatchObject({ routeKey: expect.any(String) });
-    expect(result).not.toHaveProperty("watch.routeKey");
-  });
+  it.each(["native", "installed"])(
+    "binds a new %s watch before its first check",
+    async (connectorId) => {
+      const { deps: d, create } = deps();
+      d.connector = {
+        discoverTools: async () => [
+          {
+            name: "list_items",
+            readOnly: true,
+            description: "Read",
+            inputSchema: {},
+            route: { connectorId, resourceId: "app", toolName: "list_items" },
+          },
+        ],
+      } as unknown as typeof d.connector;
+      const result = await createScheduleFromTool(d, {
+        ...base,
+        schedule: { watch: { kind: "tool", tool: "list_items" } },
+      });
+      expect(create.mock.calls[0]?.[0].data.watch).toMatchObject(
+        connectorId === "installed" ? { installId: "app" } : { routeKey: expect.any(String) },
+      );
+      expect(result).not.toHaveProperty("watch.installId");
+      expect(result).not.toHaveProperty("watch.routeKey");
+    },
+  );
 
   it("rejects a write tool before persisting", async () => {
     const { deps: d, create } = deps();
