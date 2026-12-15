@@ -119,6 +119,20 @@ it.skipIf(!url)(
       await expectSignals();
       await system.mcpServer.update({ where, data: { spaceId: other } });
       await expectSignals();
+      const account = await runAsTenant({ spaceId: other, userId }, () =>
+        db.prisma.mcpServer.create({
+          data: {
+            spaceId: other,
+            userId,
+            accountOfId: server.id,
+            slug: "secondary",
+            name: "Secondary",
+            transport: "streamable_http",
+          },
+        }),
+      );
+      expect(account.inventoryOrganizationId).toBe(organizationId);
+      await system.mcpServer.delete({ where: { id: account.id } });
       await system.mcpServer.delete({ where });
       await expectSignals([]);
       const installed = await runAsTenant({ spaceId, userId }, () =>
@@ -166,6 +180,13 @@ it.skipIf(!url)(
         }),
       );
       await expectSignals();
+      const readInventory = () => getOrganizationIntegrations(system, { spaceId, userId: admin });
+      expect(await readInventory()).toMatchObject([{ kind: "mcp", connectedMembers: 1 }]);
+      for (const deletingAt of [new Date(), null]) {
+        await system.space.update({ where: { id: other }, data: { deletingAt } });
+        await expectSignals([...topics.slice(0, 2), topics[3]!, `organization-changes:${userId}`]);
+        expect(await readInventory()).toHaveLength(deletingAt ? 0 : 1);
+      }
       await system.mcpServer.delete({ where: { id: connector.id } });
       await expectSignals();
       const shared = await system.mcpServer.create({

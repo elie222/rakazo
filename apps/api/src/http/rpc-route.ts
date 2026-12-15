@@ -17,12 +17,18 @@ import { rpcBodyLimit } from "./request-body-limit.js";
 
 type StreamSession = { actor: { userId: string; spaceId: string }; spacePaused?: boolean };
 
-export function streamStillAuthorized(previous: StreamSession, current: StreamSession | null) {
-  if (
-    current?.actor.userId !== previous.actor.userId ||
-    current.actor.spaceId !== previous.actor.spaceId
-  )
-    return false;
+export function streamStillAuthorized(
+  previous: StreamSession,
+  current: StreamSession | null,
+  requestedSpace: string,
+) {
+  if (current?.actor.userId !== previous.actor.userId) return false;
+  // The server can choose another live landing Space when the previous one pauses.
+  // End the old subscription in either case, but let an implicit selection reconnect.
+  if (current.actor.spaceId !== previous.actor.spaceId) {
+    if (requestedSpace) return false;
+    throw new ORPCError("SERVICE_UNAVAILABLE");
+  }
   // A pause changes available topics. Retry with fresh subscriptions instead
   // of reporting a revoked session, which permanently stops followStream.
   if (current.spacePaused !== previous.spacePaused) throw new ORPCError("SERVICE_UNAVAILABLE");
@@ -98,7 +104,11 @@ export function mountRpcRoute(
           }
           const check = (async () => {
             const current = await requestSession(c.req.raw, true);
-            return streamStillAuthorized({ actor, spacePaused: session?.spacePaused }, current);
+            return streamStillAuthorized(
+              { actor, spacePaused: session?.spacePaused },
+              current,
+              requestedSpaceHeader,
+            );
           })();
           if (recheckKey) {
             authRecheckInFlight.set(recheckKey, check);

@@ -8,6 +8,11 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     -- Plugin connectors supply the enabling organization. Older writers leave it unknown.
     IF TG_TABLE_NAME = 'mcp_servers' THEN
+      IF NEW."accountOfId" IS NOT NULL THEN
+        SELECT "inventoryOrganizationId" INTO NEW."inventoryOrganizationId"
+        FROM mcp_servers WHERE id = NEW."accountOfId" AND "userId" = NEW."userId";
+        RETURN NEW;
+      END IF;
       IF NEW."installId" IS NOT NULL THEN RETURN NEW; END IF;
     END IF;
     SELECT "organizationId" INTO NEW."inventoryOrganizationId"

@@ -104,6 +104,15 @@ CREATE FUNCTION signal_inventory_organization() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   PERFORM signal_integration_inventory(NEW."organizationId");
+  IF TG_TABLE_NAME = 'spaces' THEN
+    -- A plugin can live outside the organization where it was enabled.
+    PERFORM signal_integration_inventory(team) FROM (
+      SELECT DISTINCT server."inventoryOrganizationId" AS team FROM mcp_servers server
+      JOIN "member" m ON m."organizationId" = server."inventoryOrganizationId" AND m."userId" = server."userId"
+      WHERE server."spaceId" = NEW.id AND server."installId" IS NOT NULL AND server.enabled
+        AND server."inventoryOrganizationId" <> NEW."organizationId" AND m.role <> 'guest'
+    ) affected;
+  END IF;
   RETURN NULL;
 END;
 $$;
