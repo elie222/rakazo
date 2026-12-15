@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import { GOOGLE_REALTIME_MODEL, openGoogleRealtimeSession } from "./google-realtime.js";
@@ -54,6 +54,30 @@ describe("Google Gemini realtime session", () => {
     wss.close();
     http.closeAllConnections();
     await new Promise<void>((resolve) => http.close(() => resolve()));
+  });
+
+  it("keeps an open session through a minor error but ends it on a refused key", async () => {
+    await openGoogleRealtimeSession(
+      {
+        apiKey: "gemini-test",
+        instructions: "Be concise.",
+        tools: [],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    sockets[0]!.send(JSON.stringify({ error: { code: 400, status: "INVALID_ARGUMENT" } }));
+    sockets[0]!.send(JSON.stringify({ serverContent: { inputTranscription: { text: "Hello" } } }));
+    sockets[0]!.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Hello" }),
+    );
+    expect(events.some((event) => event.type === "closed")).toBe(false);
+    sockets[0]!.send(JSON.stringify({ error: { code: 403, status: "PERMISSION_DENIED" } }));
+    await vi.waitFor(() =>
+      expect(events).toContainEqual({ type: "closed", error: expect.any(String) }),
+    );
   });
 
   it("sends setup, resamples 24 kHz audio to 16 kHz, and maps transcripts, barge-in, and tool calls", async () => {

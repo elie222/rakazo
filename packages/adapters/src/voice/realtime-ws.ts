@@ -24,10 +24,13 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 const upgradeRefusal = Symbol("upgradeRefusal");
 type UpgradeRefusal = "rate_limited" | "refused";
 
-/** A rate limit refuses the upgrade too, but the caller can retry without changing settings. */
+/**
+ * A rate limit refuses the upgrade too, but the caller can retry without changing settings. A
+ * redirect is a refusal as well: the socket does not follow it, so no session opened.
+ */
 export function realtimeUpgradeError(status: number, provider: string): Error {
   const error = voiceRequestError(status, provider, "starting a call", null);
-  if (status < 400 || status >= 500 || status === 408) return error;
+  if (status < 300 || status >= 500 || status === 408) return error;
   const refusal: UpgradeRefusal = status === 429 ? "rate_limited" : "refused";
   return Object.assign(error, { [upgradeRefusal]: refusal });
 }
@@ -197,7 +200,7 @@ interface ServerEvent {
 }
 
 /** Only explicit fatal errors end an established session. Never forward provider text. */
-function realtimeError(
+export function realtimeError(
   provider: string,
   reason: string | number | undefined,
   reply = false,

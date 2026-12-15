@@ -6,7 +6,7 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
-import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
+import { openRealtimeSocket, realtimeError } from "../../../voice/realtime-ws.js";
 import { VoiceProviderUnavailableError } from "../../../voice/voice-http.js";
 import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
 
@@ -141,7 +141,10 @@ export function openGoogleRealtimeSession(
             code: msg.error.code,
             status: msg.error.status,
           });
-          handle.fail(new VoiceProviderUnavailableError());
+          // As with the other providers, only a fatal error ends a session that is already open.
+          const failure = realtimeError("Google Gemini", msg.error.code);
+          if (failure || !handle.opened)
+            handle.fail(failure ?? new VoiceProviderUnavailableError());
           return;
         }
 
