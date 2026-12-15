@@ -5,6 +5,7 @@ export const VI_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Thu hồi quyền truy cập máy tính cục bộ",
   "Change Rakazo Server…": "Đổi máy chủ Rakazo…",
   "Switch Server": "Chuyển máy chủ",
+  "Open Server in New Window": "Mở máy chủ trong cửa sổ mới",
   "Add Server…": "Thêm máy chủ…",
   "Hide {name}": "Ẩn {name}",
   "Hide Others": "Ẩn ứng dụng khác",
@@ -70,12 +71,14 @@ export const VI_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Không kết nối được máy chủ cập nhật.",
   "Allow local computer access?": "Cho phép truy cập máy tính cục bộ?",
   "Allow bots to use this computer?": "Cho phép trợ lý dùng máy tính này?",
+  "Let a bot browse through this computer?": "Cho phép bot duyệt web qua máy tính này?",
+  "Approved sites": "Trang web được phép",
   Cancel: "Huỷ",
   Allow: "Cho phép",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Trợ lý trên {host} có thể chạy lệnh, đọc và sửa tệp, mở ứng dụng với quyền của tài khoản bạn. Bạn có thể thu hồi quyền trong Cài đặt.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Trợ lý trên máy chủ cục bộ này có thể chạy lệnh, đọc và sửa tệp, mở ứng dụng với quyền của tài khoản bạn. Bạn có thể thu hồi quyền từ menu ứng dụng.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Trợ lý trên máy chủ cục bộ này có thể chạy lệnh, đọc và sửa tệp, mở ứng dụng với quyền của tài khoản bạn. Bạn có thể tắt quyền này trong Cài đặt.",
   "Local computer access requires an app-managed local instance.":
     "Truy cập máy tính cục bộ cần máy chủ cục bộ do ứng dụng quản lý.",
   "Local server is unavailable": "Máy chủ cục bộ không khả dụng",
@@ -182,6 +185,8 @@ export const VI_MESSAGES: Record<string, string> = {
     "Các dịch vụ Rakazo không khởi động. Xem kết quả bên dưới rồi thử lại.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Hệ thống đã khởi động nhưng ứng dụng web không phản hồi. Thử lại và xem kết quả bên dưới.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Kiểm tra xem có thể đọc tệp .env của máy chủ cục bộ trong ứng dụng máy tính và kích thước tệp không vượt quá 4 MiB, rồi thử lại.",
   "Could not prepare the local stack. Retry.": "Không chuẩn bị được máy chủ cục bộ. Thử lại.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Không dừng được máy chủ cục bộ. Kiểm tra Docker đang chạy rồi thử lại.",
@@ -251,4 +256,22 @@ export const VI_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Cho phép {name} hiện thông báo?",
   "{name} was removed.": "Đã gỡ {name}.",
   "Move to Trash": "Chuyển vào Thùng rác",
+  "Can't read this part of the screen.": "Không thể đọc phần này của màn hình.",
+  "Can't tell which window is on top here.": "Không thể biết cửa sổ nào đang ở trên cùng tại đây.",
+  "Password fields can't be picked.": "Không thể chọn trường mật khẩu.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Không thể chọn trên màn hình nền này. Nhấn Enter để hỏi mà không chọn.",
+  "Point and Ask": "Chỉ và hỏi",
+  "Region of {app}": "Vùng của {app}",
+  Screen: "Màn hình",
+  "Screen region": "Vùng màn hình",
+  "This looks like a password or key, so it can't be picked.":
+    "Đây có vẻ là mật khẩu hoặc khóa nên không thể chọn.",
+  "This window is private, so it can't be picked.":
+    "Cửa sổ này ở chế độ riêng tư nên không thể chọn.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Để chọn một vùng, hãy cho phép Rakazo trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Ghi màn hình.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Để chọn, hãy cho phép Rakazo trong Cài đặt hệ thống > Quyền riêng tư & Bảo mật > Trợ năng.",
+  "Turn on accessibility support to pick.": "Bật hỗ trợ trợ năng để chọn.",
 };

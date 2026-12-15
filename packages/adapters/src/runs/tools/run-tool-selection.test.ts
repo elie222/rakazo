@@ -188,6 +188,22 @@ describe("selectBuiltinToolsForRun", () => {
     expect(scheduleFor(true, false)).not.toContain("create_child_routine");
   });
 
+  it("offers spawn_bot only to a run whose user may create bots", () => {
+    const offered = (createBotsAllowed: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        fleetManagement: true,
+        createBotsAllowed,
+      }).some((tool) => tool.name === "spawn_bot");
+
+    expect(offered(true)).toBe(true);
+    expect(offered(false)).toBe(false);
+  });
+
   it("hides bot computer tools when no computer is configured while keeping user computer and non-computer tools", () => {
     const offered = selectBuiltinToolsForRun({
       computerAvailable: false,

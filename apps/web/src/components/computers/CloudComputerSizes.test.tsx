@@ -11,10 +11,6 @@ import { spaceQueries } from "../../lib/query/query";
 import { CloudComputerSizes, ComputerSizeRow, useCloudComputers } from "./CloudComputerSizes";
 
 const cloudComputers = vi.hoisted(() => ({ size: { get: vi.fn(), set: vi.fn() } }));
-vi.mock("@lingui/react/macro", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("../../lib/query/rpc", () => {
   const rpc = { cloudComputers };
   return { rpc, rpcForSpace: () => rpc, createSpaceRpc: () => rpc, selectedSpaceId: () => null };

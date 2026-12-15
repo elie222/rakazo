@@ -5,6 +5,7 @@ export const FR_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Révoquer l’accès à l’ordinateur local",
   "Change Rakazo Server…": "Changer de serveur Rakazo…",
   "Switch Server": "Changer de serveur",
+  "Open Server in New Window": "Ouvrir le serveur dans une nouvelle fenêtre",
   "Add Server…": "Ajouter un serveur…",
   "Hide {name}": "Masquer {name}",
   "Hide Others": "Masquer les autres",
@@ -72,12 +73,15 @@ export const FR_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Impossible de joindre le serveur de mises à jour.",
   "Allow local computer access?": "Autoriser l’accès à l’ordinateur local ?",
   "Allow bots to use this computer?": "Autoriser les bots à utiliser cet ordinateur ?",
+  "Let a bot browse through this computer?":
+    "Autoriser un bot à naviguer sur le Web via cet ordinateur ?",
+  "Approved sites": "Sites autorisés",
   Cancel: "Annuler",
   Allow: "Autoriser",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Les bots de {host} peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès dans les Réglages.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez révoquer l’accès depuis le menu de l’app.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Les bots de cette instance locale peuvent exécuter des commandes, lire et modifier des fichiers et lancer des apps avec les autorisations de votre compte. Vous pouvez le désactiver dans les Réglages.",
   "Local computer access requires an app-managed local instance.":
     "L’accès à l’ordinateur local nécessite une instance locale gérée par l’app.",
   "Local server is unavailable": "Le serveur local n’est pas disponible",
@@ -186,6 +190,8 @@ export const FR_MESSAGES: Record<string, string> = {
     "Les services Rakazo n’ont pas démarré. Consultez la sortie ci-dessous, puis réessayez.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "La stack a démarré, mais l’app web n’a pas répondu. Réessayez et consultez la sortie ci-dessous.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Vérifiez que le fichier .env de la stack locale de l’application de bureau est lisible et ne dépasse pas 4 Mio, puis réessayez.",
   "Could not prepare the local stack. Retry.": "Impossible de préparer la stack locale. Réessayez.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Impossible d’arrêter la stack locale. Vérifiez que Docker est en cours d’exécution, puis réessayez.",
@@ -258,4 +264,25 @@ export const FR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Autoriser {name} à afficher des notifications ?",
   "{name} was removed.": "{name} a été supprimé.",
   "Move to Trash": "Placer dans la corbeille",
+  "Can't read this part of the screen.": "Impossible de lire cette partie de l'écran.",
+  "Can't tell which window is on top here.":
+    "Impossible de savoir quelle fenêtre est au premier plan ici.",
+  "Password fields can't be picked.":
+    "Les champs de mot de passe ne peuvent pas être sélectionnés.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "La sélection n'est pas disponible sur ce bureau. Appuyez sur Entrée pour demander sans sélection.",
+  "Point and Ask": "Pointer et demander",
+  "Region of {app}": "Zone de {app}",
+  Screen: "Écran",
+  "Screen region": "Zone de l'écran",
+  "This looks like a password or key, so it can't be picked.":
+    "Cela ressemble à un mot de passe ou une clé, donc impossible de le sélectionner.",
+  "This window is private, so it can't be picked.":
+    "Cette fenêtre est privée, donc impossible de la sélectionner.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Pour sélectionner une zone, autorisez Rakazo dans Réglages Système > Confidentialité et sécurité > Enregistrement de l'écran.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Pour sélectionner, autorisez Rakazo dans Réglages Système > Confidentialité et sécurité > Accessibilité.",
+  "Turn on accessibility support to pick.":
+    "Activez la prise en charge de l'accessibilité pour sélectionner.",
 };

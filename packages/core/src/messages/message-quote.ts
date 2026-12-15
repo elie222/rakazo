@@ -176,6 +176,8 @@ function replyBlockText(block: MessageBlock): string {
       return block.lines.map((line) => `${line.k}: ${line.v}`).join(", ");
     case "steps":
       return block.steps.map((step) => step.label).join(", ");
+    case "thinking":
+      return "";
     case "voice_call":
     case "cloud_agent":
     case "page":
@@ -198,6 +200,8 @@ function replyBlockText(block: MessageBlock): string {
       return block.items.map((item) => item.title).join(", ");
     case "app":
       return block.server;
+    case "point_source":
+      return `${block.app}: ${block.label}`;
     case "tool_question":
       return block.question.source;
     case "feedback_receipt":

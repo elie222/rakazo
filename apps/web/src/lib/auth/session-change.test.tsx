@@ -2,6 +2,7 @@
 
 import type { Bot } from "@rakazo/contracts";
 import type * as CoreModule from "@rakazo/core";
+import { CALL_HANG_UP_WAIT_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -20,13 +21,6 @@ const mocks = vi.hoisted(() => ({
   assign: vi.fn(),
 }));
 
-vi.mock("@lingui/core/macro", () => ({ t: (parts: TemplateStringsArray) => parts.join("") }));
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray | { message: string }, ...values: unknown[]) =>
-      "message" in parts ? parts.message : String.raw(parts, ...values),
-  }),
-}));
 vi.mock("@rakazo/ui-web", () => ({
   BotAvatar: () => null,
   defaultBotAvatarValue: () => "",
@@ -41,7 +35,8 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
 }));
 vi.mock("../calls/call-pickup.js", () => ({ pickUp: vi.fn(async () => undefined) }));
 vi.mock("../calls/dictation.js", () => ({
-  dictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
+  dictation: { state: { status: "idle" }, stop: vi.fn() },
+  callDictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
   usesServerDictation: () => false,
 }));
 vi.mock("../calls/tts.js", () => ({
@@ -179,7 +174,7 @@ it.each([
     mocks.signOut.mockResolvedValue(result);
     vi.useFakeTimers();
     const signedOut = signOut("/");
-    await vi.advanceTimersByTimeAsync(calls.SIGN_OUT_HANG_UP_MS);
+    await vi.advanceTimersByTimeAsync(CALL_HANG_UP_WAIT_MS);
     await signedOut;
     expect(mocks[leave]).toHaveBeenCalledOnce();
     // Another window may have installed someone else's cookie by now.
@@ -267,7 +262,7 @@ it.each([
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
-      act(() => root.render(<IncomingCall bots={[bot]} onAnswered={() => undefined} />));
+      act(() => root.render(<IncomingCall ready bots={[bot]} onAnswered={() => undefined} />));
       act(() =>
         [...container.querySelectorAll("button")]
           .find((button) => button.textContent === "Answer")!

@@ -1,13 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import { BOT_NAME_MAX_LENGTH, resolveBotAvatarSet } from "@rakazo/contracts";
+import { BOT_NAME_MAX_LENGTH, memberLimits, resolveBotAvatarSet } from "@rakazo/contracts";
 import {
-  botLookState,
   chooseSpaceId,
+  existingBotsForSpace,
   newBotLook,
   newBotLookInput,
   newBotPreviewIdentity,
   ORGANIC_PREVIEW_IDENTITIES,
+  reseedBotLook,
 } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -24,7 +25,7 @@ import { askForModelBeforeFirstBot, createInboxBot } from "../lib/inbox/create-i
 import { openChatFromInbox } from "../lib/inbox/inbox-changes";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
-import { accountRpcQuery, rpcQuery, useSave } from "../lib/query/query";
+import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 type NewBotInput = Parameters<typeof createInboxBot>[0]["input"];
@@ -52,8 +53,28 @@ export default function NewBot() {
     if (available.length === 0) return;
     setSpaceId((current) => chooseSpaceId(current, available, spacesRead.data?.current.id));
   }, [spacesRead.data]);
+  const { botsLocked } = memberLimits(
+    useScreenQuery(rpcQuery("spacePolicy/get", undefined, spaceId)).data,
+  );
   const [name, setName] = useState("");
-  const [look, setLook] = useState(newBotLook);
+  const targetBots = existingBotsForSpace(
+    spaceId,
+    spaces,
+    queryClient.getQueryData(rpcQuery("bots/list", undefined, spaceId).queryKey),
+  );
+  const [look, setLook] = useState(() => newBotLook(targetBots));
+  const userPickedLook = useRef(false);
+  const lookSpace = useRef(spaceId);
+  const hadBots = useRef(targetBots.length > 0);
+  useEffect(() => {
+    if (userPickedLook.current) return;
+    const spaceChanged = spaceId !== lookSpace.current;
+    const botsArrived = !hadBots.current && targetBots.length > 0;
+    if (!spaceChanged && !botsArrived) return;
+    lookSpace.current = spaceId;
+    hadBots.current = targetBots.length > 0;
+    setLook((current) => reseedBotLook(current, targetBots));
+  }, [spaceId, targetBots]);
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);
   // Set with the Create tap: the header's Cancel can still be the one rendered before it.
@@ -62,6 +83,7 @@ export default function NewBot() {
   const modelCheck = useRef<Promise<boolean>>(Promise.resolve(false));
   const trimmed = name.trim();
   const identity = newBotPreviewIdentity(avatarSet, look);
+  const appearance = newBotLookInput(avatarSet, look);
   // The Space the bot is created in, kept from the Create tap so a later switch leaves it shown.
   const tappedIn = useRef<string | undefined>(undefined);
   const createdIn = tappedIn.current ?? spaceId ?? selectedSpaceId() ?? undefined;
@@ -108,12 +130,6 @@ export default function NewBot() {
     if (error) AccessibilityInfo.announceForAccessibility(error);
   }, [failure, error]);
 
-  // The logo has no studio shapes; drop one picked while the Original set was shown.
-  useEffect(() => {
-    if (currentSet === "rakazo")
-      setLook((current) => ({ ...current, color: botLookState(current.color).color }));
-  }, [currentSet]);
-
   useEffect(
     () => () => {
       gone.current = true;
@@ -146,10 +162,10 @@ export default function NewBot() {
   }, [pending]);
 
   function create() {
-    if (!trimmed || !spacesReady) return;
+    if (!trimmed || !spacesReady || botsLocked) return;
     started.current = true;
     tappedIn.current = createdIn;
-    creation.run({ name: trimmed, ...newBotLookInput(avatarSet, look) });
+    creation.run({ name: trimmed, ...appearance });
   }
 
   return (
@@ -169,7 +185,7 @@ export default function NewBot() {
         keyboardShouldPersistTaps="handled"
       >
         <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
-          <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
+          <BotAvatar color={appearance.color} identity={identity} avatarSet={avatarSet} size={96} />
         </View>
         {spaces.length > 1 ? (
           <View style={{ marginBottom: 20 }}>
@@ -208,12 +224,13 @@ export default function NewBot() {
         />
         <View style={{ marginTop: 24 }}>
           <BotLookPicker
-            value={look.color}
+            value={appearance.color}
             identity={identity}
             organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
             avatarSet={avatarSet}
             disabled={pending}
             onChange={(color, picked) => {
+              userPickedLook.current = true;
               setLook((current) => ({ ...current, color, identity: picked ?? current.identity }));
             }}
           />
@@ -226,7 +243,7 @@ export default function NewBot() {
         <NativeActionButton
           fill
           label={pending ? t`Creating…` : t`Create`}
-          disabled={!trimmed || pending || !spacesReady}
+          disabled={!trimmed || pending || !spacesReady || botsLocked}
           onPress={create}
           style={{ marginTop: 28, borderRadius: 28 }}
         />

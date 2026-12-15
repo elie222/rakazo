@@ -250,9 +250,12 @@ system prompt rather than replacing it. Rakazo never reads or refreshes your Goo
 
 What it needs:
 
-- The API and worker running from a source checkout on your own computer, as the same OS user as
-  the CLI. As with OpenCode, this is only for your own machine.
-- A current `agy` on that user's `PATH`. Its `agy acp --help` must list `--gemini-dir` and
+- The API and worker running directly on your own computer as the same OS user as the CLI — either
+  the desktop app's native **This computer** stack on Apple Silicon macOS or a source checkout. As
+  with OpenCode, this is only for your own machine: hosted Rakazo, multi-account servers, and
+  Docker-based stacks do not include or offer it.
+- A current `agy` on that user's `PATH` (including `~/.local/bin`, `~/.antigravity/antigravity/bin`,
+  `/opt/homebrew/bin`, or `/usr/local/bin`). Its `agy acp --help` must list `--gemini-dir` and
   `--process-per-session`.
 - One account on the server, as with the other CLI routes.
 
@@ -270,6 +273,12 @@ On Windows, run the same `agy` command in PowerShell. Rakazo starts the CLI with
 and lets the CLI manage its own sign-in, settings and sessions. The profile keeps your everyday
 Antigravity hooks, MCP servers and skills separate from the bots.
 
+Once signed in, open **Settings → Models**, choose **Add provider → Gemini (Antigravity CLI)**,
+pick a model from the list the CLI offers, and choose **Connect**. Rakazo verifies the CLI and
+lists its models without sending a prompt or enabling any CLI tools.
+
+For a source-checkout deployment default, you can also configure it in `.env`:
+
 ```env
 PI_DEFAULT_PROVIDER=antigravity-cli
 PI_DEFAULT_CREDENTIALS=host
@@ -281,6 +290,55 @@ Antigravity can use their computer's screen and see the images people send, as o
 counts against your Google plan, and Rakazo shows no cost for these runs. Your use is covered by
 [Google's Antigravity terms](https://antigravity.google/terms).
 
+## Kimi Code CLI
+
+A server that only you use can run its bots through Moonshot AI's official Kimi Code CLI (`kimi`),
+so a Kimi Code membership, or any provider you add to Kimi Code, works for your bots. For each turn
+Rakazo starts `kimi acp` on the server and talks to it over the Agent Client Protocol, as described
+for [OpenCode](#opencode-cli). Kimi Code gets the bot's instructions as its whole system prompt
+and only Rakazo's tools: its own tools, MCP servers and skills are off, and a turn in which it
+tries to use one is stopped. Rakazo never reads or refreshes your Kimi sign-in.
+
+What it needs:
+
+- The API and worker running from a source checkout on your own computer, as the same OS user as
+  the CLI. As with OpenCode, this is only for your own machine.
+- Kimi Code on that user's `PATH`.
+- One account on the server, as with the other CLI routes.
+
+Rakazo runs Kimi Code with its own profile, `.rakazo-kimi-code` in that user's home, so your
+everyday Kimi Code settings stay out of the bots. Sign in to it once as that user. If
+`.rakazo-kimi-code` already exists, check that it is a private directory owned by that user before
+signing in: use mode `700` on macOS and Linux and replace any symlink with a directory. On macOS or
+Linux, run:
+
+```sh
+mkdir -p -m 700 "$HOME/.rakazo-kimi-code"
+KIMI_CODE_HOME="$HOME/.rakazo-kimi-code" kimi login
+```
+
+On Windows, in PowerShell:
+
+```powershell
+$env:KIMI_CODE_HOME = "$HOME\.rakazo-kimi-code"; kimi login
+```
+
+To use an API key instead, add a provider and model to `.rakazo-kimi-code/config.toml` as
+[Kimi Code's provider docs](https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/providers.html)
+describe, with the key written in the file: the CLI gets no environment variables from Rakazo.
+
+```env
+PI_DEFAULT_PROVIDER=kimi-code-cli
+PI_DEFAULT_CREDENTIALS=host
+PI_DEFAULT_MODEL=<a model alias from the profile, such as kimi-code/k3>
+```
+
+Each turn takes only the profile's model settings (its providers, models and thinking), so hooks
+and other settings in the profile do not run in a bot's turn, and the chat continues Kimi Code's session from its previous turn. If the model id is not one the profile
+defines, the run's error lists the ones it does. Bots on Kimi Code can use their computer's screen
+and see the images people send when the model takes images. Usage counts against your Kimi plan or
+provider, and Rakazo shows no cost for these runs. Your use is covered by Kimi's own terms.
+
 ## Ollama Cloud
 
 In **Settings → Models**, choose **Ollama Cloud**, paste an API key from ollama.com, then choose a model from the list that loads. This uses an OpenAI-compatible connection with no environment configuration, and stays available when `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0`. `RAKAZO_MODEL_PROVIDER_ALLOWLIST` without `ollama-cloud` removes the preset, and with `RAKAZO_OPENAI_COMPAT_ALLOW_PUBLIC=0` its host exemption too; see [Limiting model providers](#limiting-model-providers).
@@ -290,6 +348,13 @@ In **Settings → Models**, choose **Ollama Cloud**, paste an API key from ollam
 Each user can also connect their own OpenAI-compatible endpoint from **Connect a model** /
 **Settings → Models** on web and mobile. Choose **OpenAI-compatible**, enter the server base URL
 (for example `http://127.0.0.1:8000/v1`), the exact model id, and an optional API key.
+A remote gateway that serves the OpenAI API connects the same way:
+
+- **Server URL**: the gateway's API root, for example `https://gateway.example.com/v1`.
+- **API key**: the key the gateway issued.
+- **Model**: pick from the list the gateway returns, or choose **Other model…** and enter the
+  exact model id from the gateway's catalog.
+
 Add optional request headers under **Advanced**; values are stored encrypted, and only their names
 are shown afterwards.
 Public hosts and ordinary hostnames need HTTPS when they receive an API key or custom headers,
@@ -443,8 +508,8 @@ posts the finished video to the chat that asked for it, once; the bot then gets 
 turn to follow up. A video that fails, or is still unfinished after an hour, is
 marked failed and the bot gets a turn to say so. The bot can also call the tool
 again with `jobId` to check progress. Use the existing per-bot tool switches and action approval rules to
-control access. Both tools require approval by default. Ticket board runs keep
-these chat-only media tools unavailable so ticket work stays on the board.
+control access. Both tools require approval by default. Task runs keep
+these chat-only media tools unavailable so task work stays in Tasks.
 
 Each run allows at most two submissions (including failures). Submissions are
 never retried automatically: a lost response can mean the provider accepted and
@@ -474,11 +539,24 @@ Off by default. Set `VOICE_SUMMARY_MIN_CHARS` (for example `600`) to have a voic
 `s2.1-pro`), and `FISH_ASR_MODEL` the transcription model (default `transcribe-1-pro`). Set them on
 the API and worker.
 
-### Calls
+### Live voice chat and calls
 
-Bots can call a user in the app, and users can hold to talk, when `PHONE_CALLS_ENABLED=true` is set on
-the API and worker. `PHONE_CALL_COOLDOWN_MINUTES` (default `2`) is the minimum time between a bot's
-calls to the same person, and `PHONE_CALL_RING_SECONDS` (default `45`) how long an unanswered call
-rings.
+In-app live voice chat, bot calls, and hold-to-talk are enabled by default (`PHONE_CALLS_ENABLED=true`).
+Set `PHONE_CALLS_ENABLED=false` on both the API and worker to turn them off. `PHONE_CALL_COOLDOWN_MINUTES`
+(default `2`) is the minimum time between a bot's calls to the same person, and `PHONE_CALL_RING_SECONDS`
+(default `45`) is how long an unanswered call rings.
 
-For native mobile ringing and optional APNs VoIP configuration, see [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+When a user connects **OpenAI**, **Google Gemini**, or **xAI** in **Settings → Voice** (either with an
+API key or by reusing their existing connection from **Settings → Models**), web and desktop calls
+stream bidirectional audio over `/api/voice/live` using that provider's realtime speech-to-speech API,
+with automatic tool handoff back to the bot when actions or lookups are needed. Other voice providers
+and mobile calls use turn-based speech recognition and text-to-speech.
+
+- To supply a shared server-wide default voice provider for users without their own key, see
+  [Deployment speech](./deployment-voice.md) (`DEPLOYMENT_VOICE`).
+- To point **Settings → Voice → Self-hosted** at a local Kokoro or Whisper server on loopback, LAN, or
+  the Docker network, set `MCP_ALLOW_PRIVATE_ENDPOINT=true` on the API and worker.
+- For outbound PSTN phone calls to businesses via Twilio (`TELEPHONY_PROVIDER=twilio`), see
+  [Phone calls](./self-host-phone-calls.md).
+- For native mobile ringing and optional APNs VoIP configuration, see
+  [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).

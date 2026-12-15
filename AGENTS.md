@@ -33,6 +33,7 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - Keep code simple: reuse existing primitives and one source of truth, no speculative abstractions or unused flexibility. Comment only when the code cannot explain why. Group files into topic folders.
 - Reach for the shared primitives (`retry`, `pollUntil`, `bestEffort`, `withLease`, `readJsonColumn`, `useSave`, `useTimeout`, `deferred`, `flush`...); the checks name the right one when you miss.
 - Add a test only for a behavior no existing test would catch breaking; call functions directly instead of mocking modules. Tests are deterministic and offline. Process-starting tests go in `vitest.processes.json`.
+- Do not write tests that: exercise plain Zod, framework, or runtime primitives with no custom logic; mirror static copy or RN styles; echo arguments through mocks on thin wrappers; or duplicate coverage already in shared package or `.postgres.test.ts` suites.
 - Leave the desktop and web E2E suites to CI; run the tests that cover your change locally.
 - Marketing pages (`apps/www`) may name vendors and need no new tests; check them visually and with a build.
 

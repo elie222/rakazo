@@ -8,12 +8,6 @@ vi.mock("expo-localization", () => ({
   getCalendars: vi.fn(() => []),
 }));
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
-
 vi.mock("./ui-direction", () => ({
   applyMobileUiDirection: vi.fn(),
 }));
@@ -259,6 +253,23 @@ describe("plural rules without Intl.PluralRules", () => {
   ] as const)("picks the Ukrainian form for %s: %s", async (count, form) => {
     const { pluralCategory } = await import("./plural-rules");
     expect(pluralCategory("uk", count)).toBe(form);
+  });
+
+  it.each([
+    [0, "zero"],
+    [1, "one"],
+    [2, "two"],
+    [3, "few"],
+    [10, "few"],
+    [11, "many"],
+    [99, "many"],
+    [100, "other"],
+    [102, "other"],
+    [103, "few"],
+    [111, "many"],
+  ] as const)("picks the Arabic form for %s: %s", async (count, form) => {
+    const { pluralCategory } = await import("./plural-rules");
+    expect(pluralCategory("ar", count)).toBe(form);
   });
 
   it("reads Chinese, Japanese, Thai and Vietnamese as one form and English-like languages as one or other", async () => {

@@ -1,5 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import type { ProcessEvent } from "@rakazo/adapter-kit";
+import { SandboxCwdMissingError } from "@rakazo/adapter-kit";
 import { redactedRanges, redactSecrets } from "@rakazo/core";
 import { BoundedCommandOutput, COMMAND_OUTPUT_OMITTED } from "@rakazo/core/node/sandbox-command";
 import { automated } from "../../messaging/automated-messages.prompt.js";
@@ -303,6 +304,9 @@ export async function observeShellCommand(
     } catch (error) {
       // Providers may include command environment values in errors. Never expose the raw
       // error or its cause to runtime tool handling or a background completion observer.
+      if (error instanceof SandboxCwdMissingError) {
+        throw new SandboxCwdMissingError(error.workspace);
+      }
       throw new Error(
         redactSecrets(error instanceof Error ? error.message : String(error), options.secrets),
       );

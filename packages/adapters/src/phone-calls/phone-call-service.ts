@@ -740,12 +740,16 @@ export class PhoneCallService {
     };
   }
 
-  /** A call as its bot reads it: what it was for, how it went and what was said. */
-  async readForBot(run: Pick<PlaceCallRun, "userId" | "botId">, callId: string) {
+  /**
+   * A call as its bot reads it: what it was for, how it went and what was said. Only the chat it
+   * was placed from reads it, as with that chat's messages, so a call from a private chat stays
+   * out of the shared one once the bot switches back.
+   */
+  async readForBot(run: Pick<PlaceCallRun, "userId" | "botId" | "threadId">, callId: string) {
     const call = z.uuid().safeParse(callId).success
       ? await runAsSystem("read a bot's call", () =>
           this.deps.prisma.phoneCall.findFirst({
-            where: { id: callId, userId: run.userId, botId: run.botId },
+            where: { id: callId, userId: run.userId, botId: run.botId, threadId: run.threadId },
             select: {
               id: true,
               toLabel: true,

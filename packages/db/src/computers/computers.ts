@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import { memberComputerCleanupJob } from "@rakazo/adapter-kit";
 import type { ComputerMode } from "@rakazo/contracts";
 import { ComputerModeSchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -59,13 +61,21 @@ export function userControlHeldBy(userId: string): Prisma.ComputerWhereInput {
   return { OR: [{ controlUserId: userId }, { controlUserId: null, userId }] };
 }
 
+/** A member computer is laid out like a dedicated one: it serves one bot. */
 export function parseComputerMode(scope: string): ComputerMode {
   if (scope === "team" || scope === "dedicated") return scope;
+  if (scope === "member") return "dedicated";
   throw new Error(`Unknown computer scope: ${scope}`);
 }
 
+/**
+ * How a computer is shared: a Space's Team Computer, one bot's dedicated computer, or a private
+ * bot's computer for one member, which only that member's private chats with it use.
+ */
+type ComputerScope = ComputerMode | "member";
+
 export type ComputerKeyInput = {
-  mode: ComputerMode;
+  mode: ComputerScope;
   spaceId: string;
   /**
    * Who the computer is kept for. A team computer belongs to the Space's owner, so in a Space
@@ -78,7 +88,51 @@ export type ComputerKeyInput = {
 export function computerScopeKey(input: ComputerKeyInput) {
   if (input.mode === "team") return `team:${input.spaceId}:${input.userId}`;
   if (!input.botId) throw new Error("Dedicated computers require a bot id");
+  if (input.mode === "member") return memberComputerScopeKey(input.botId, input.userId);
   return `bot:${input.botId}`;
+}
+
+export function memberComputerScopeKey(botId: string, userId: string) {
+  return `member:${botId}:${userId}`;
+}
+
+/** A member computer that is being deleted: no member's key finds it again. */
+export function retiredComputerScopeKey(computerId: string) {
+  return `retired:${computerId}`;
+}
+
+/** Long enough for the cleanup right after commit to finish first, so the backup finds it gone. */
+const MEMBER_COMPUTER_CLEANUP_BACKUP_MS = 10 * 60_000;
+
+export type RetiredMemberComputer = { id: string; spaceId: string; userId: string };
+
+/**
+ * Takes member computers out of reach in this transaction, when their member leaves, their bot is
+ * deleted or it goes back to one shared chat: a member who comes back gets a fresh one. Each gets
+ * a keyed backup job that deletes it, machine and home, if the cleanup after commit does not.
+ */
+export async function retireMemberComputers(
+  tx: Prisma.TransactionClient,
+  jobs: Pick<JobPublisher, "enqueueManyIn">,
+  where: Prisma.ComputerWhereInput,
+): Promise<RetiredMemberComputer[]> {
+  const computers = await tx.computer.findMany({
+    where: { ...where, scope: "member" },
+    select: { id: true, spaceId: true, userId: true },
+  });
+  if (computers.length === 0) return [];
+  const ids = computers.map((computer) => computer.id);
+  // Off its bot too, so nothing that finds a member's computer by its bot still reaches this one.
+  await tx.$executeRaw`
+    UPDATE computers SET "scopeKey" = 'retired:' || id, "memberBotId" = NULL WHERE id = ANY(${ids})`;
+  const at = new Date(Date.now() + MEMBER_COMPUTER_CLEANUP_BACKUP_MS);
+  await jobs.enqueueManyIn(
+    tx,
+    computers.map(({ id, spaceId, userId }) =>
+      memberComputerCleanupJob({ spaceId, userId, computerId: id }, at),
+    ),
+  );
+  return computers;
 }
 
 /**
@@ -96,7 +150,56 @@ export function computerHomeKey(input: ComputerKeyInput) {
     return `team-${digest}`;
   }
   if (!input.botId) throw new Error("Dedicated computers require a bot id");
+  // Each member's computer gets a new home, so one made again never meets the files of the one
+  // before, which are deleted after its row.
+  if (input.mode === "member") return `member-${randomUUID().replaceAll("-", "")}`;
   return input.botId;
+}
+
+/**
+ * Runs that work on this computer. A member's computer serves its private bot's runs in that
+ * member's own chat, and its background helpers started from there (see privateMemberOfRun); any
+ * other computer serves its bots' other runs.
+ */
+export function runsOnComputer(computer: {
+  id: string;
+  scope: string;
+  userId: string;
+  memberBotId?: string | null;
+}): Prisma.RunWhereInput {
+  if (computer.scope !== "member")
+    // A member's chat never works on a shared computer, even once its bot is shared again.
+    return { bot: { computerId: computer.id }, NOT: memberChatRuns({ not: null }) };
+  if (!computer.memberBotId) return { id: { in: [] } };
+  return { botId: computer.memberBotId, ...memberChatRuns(computer.userId) };
+}
+
+function memberChatRuns(member: string | Prisma.StringNullableFilter): Prisma.RunWhereInput {
+  return {
+    OR: [
+      { thread: { memberUserId: member } },
+      {
+        thread: { helperBotId: { not: null } },
+        sourceMessage: { thread: { memberUserId: member } },
+      },
+    ],
+  };
+}
+
+/** Computers a bot runs on: the one it is linked to, or a member's computer for it. */
+export function computerServesBot(
+  botId: string,
+  bot: Prisma.BotWhereInput = {},
+): Prisma.ComputerWhereInput {
+  return {
+    OR: [
+      { bots: { some: { id: botId, archivedAt: null, ...bot } } },
+      {
+        scope: "member",
+        memberBot: { id: botId, archivedAt: null, conversationMode: "private", ...bot },
+      },
+    ],
+  };
 }
 
 /** The home of a space's one Team Computer from before each person got their own. */
@@ -189,11 +292,16 @@ async function countInUseComputersForUser(
     prisma.computer.count({
       where: {
         userId,
-        bots: {
-          some: excludeBotId
-            ? { archivedAt: null, id: { not: excludeBotId } }
-            : { archivedAt: null },
-        },
+        OR: [
+          {
+            bots: {
+              some: excludeBotId
+                ? { archivedAt: null, id: { not: excludeBotId } }
+                : { archivedAt: null },
+            },
+          },
+          { scope: "member", memberBot: { archivedAt: null, conversationMode: "private" } },
+        ],
       },
     });
   // The quota is per person, so it counts the computers of all their Spaces.
@@ -288,7 +396,7 @@ export async function expireComputerExecutionLeases(
 async function upsertComputerRecord(
   prisma: ComputerDb,
   input: {
-    mode: ComputerMode;
+    mode: ComputerScope;
     spaceId: string;
     userId: string;
     botId?: string;
@@ -305,6 +413,7 @@ async function upsertComputerRecord(
       scopeKey,
       homeKey: await availableHomeKey(prisma, input, scopeKey),
       kind: input.kind,
+      ...(input.mode === "member" && { memberBotId: input.botId }),
     },
     update: {},
   });
@@ -337,7 +446,7 @@ async function availableHomeKey(
 async function ensureComputerRecordWithQuota(
   tx: ComputerTx,
   input: {
-    mode: ComputerMode;
+    mode: ComputerScope;
     spaceId: string;
     userId: string;
     botId?: string;
@@ -358,11 +467,23 @@ async function ensureComputerRecordWithQuota(
     // When setBotComputer switches computers, this bot's current reference leaves
     // the live set when the link commits, so exclude it or a transaction ending
     // with exactly one active computer is refused at cap 1. createBot links the
-    // chosen computer directly, so it has no current reference to exclude.
-    const inUse = await countInUseComputersForUser(tx, input.userId, input.botId);
+    // chosen computer directly, so it has no current reference to exclude, and a member
+    // computer is no bot's link.
+    const inUse = await countInUseComputersForUser(
+      tx,
+      input.userId,
+      input.mode === "member" ? undefined : input.botId,
+    );
     // The new row itself will be referenced by this bot after the link, so
     // the post-transaction set is one more than the remaining live set.
     if (inUse + 1 > limit) throw new ComputerLimitError(limit);
+  } else if (
+    input.mode === "member" &&
+    (await countInUseComputersForUser(tx, input.userId)) > limit
+  ) {
+    // A member's computer stops counting while its bot is archived, so restoring the bot can
+    // leave its member over the limit; it waits until they free one.
+    throw new ComputerLimitError(limit);
   }
   return upsertComputerRecord(tx, input, scopeKey);
 }
@@ -374,7 +495,7 @@ function isTransactionClient(prisma: ComputerClient): prisma is ComputerTx {
 export async function ensureComputerRecord(
   prisma: ComputerClient,
   input: {
-    mode: ComputerMode;
+    mode: ComputerScope;
     spaceId: string;
     userId: string;
     botId?: string;

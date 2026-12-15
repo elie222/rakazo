@@ -139,6 +139,15 @@ export function billedPromptTokens(usage: {
  */
 export const REASONING_MODEL_MAX_TOKENS = 32_768;
 
+/** The model's window capped by a smaller budget for this run. */
+export function effectiveContextWindow(modelWindow: number, runBudget?: number): number {
+  return runBudget ? Math.min(modelWindow, runBudget) : modelWindow;
+}
+
+export function cappedRequestedOutput(maxTokens?: number, cap?: number): number | undefined {
+  return cap === undefined ? maxTokens : Math.min(cap, maxTokens ?? cap);
+}
+
 /** Leave at least three quarters of the window for input; token limits are positive integers. */
 export function effectiveOutputReserve(contextWindow: number, maxTokens: number): number {
   return Math.min(maxTokens, Math.max(1, Math.floor(contextWindow / 4)));

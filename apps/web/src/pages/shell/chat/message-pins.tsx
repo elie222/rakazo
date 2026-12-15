@@ -39,7 +39,6 @@ export function MessagePinsProvider({
   const read = queries.threads.pins.queryOptions({
     input: target ?? {},
     enabled: Boolean(target),
-    refetchOnWindowFocus: "always",
   });
   const { data } = useQuery(read);
   const save = useSave<PinInput>({

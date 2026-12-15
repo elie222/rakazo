@@ -13,7 +13,6 @@ import {
   ConnectionSetupError,
   canonicalPiProviderId,
   DEFAULT_MODEL_CONTEXT_WINDOW,
-  MODEL_KEY_REJECTED_ERROR,
   trimEndChars,
 } from "@rakazo/contracts";
 import {
@@ -153,27 +152,28 @@ export async function verifyCatalogProviderApiKey(
   // Public catalogs cannot establish key validity, so only a provider's own check can.
   const check = modelProviderDefinition(provider)?.keyCheck;
   if (!check) return;
+  const requestSignal = AbortSignal.any([
+    AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
+    ...(signal ? [signal] : []),
+  ]);
   let response: Response;
   try {
     response = await fetchImpl(check.url, {
       headers: check.headers(input.apiKey.trim()),
       redirect: "error",
-      signal: AbortSignal.any([
-        AbortSignal.timeout(MODEL_CONNECT_TIMEOUT_MS),
-        ...(signal ? [signal] : []),
-      ]),
+      signal: requestSignal,
     });
   } catch {
     // Transport errors may contain the request's credential. Never forward them.
     if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
     return;
   }
-  const rejected = await check.rejected(response);
+  const rejection = await check.rejection(response, requestSignal);
   void response.body?.cancel().catch(() => undefined);
-  if (rejected) {
-    throw new ConnectionSetupError(MODEL_KEY_REJECTED_ERROR);
-  }
   if (signal?.aborted) throw new ConnectionSetupError(KEY_CHECK_CANCELLED);
+  if (rejection) {
+    throw new ConnectionSetupError(rejection);
+  }
 }
 
 /**

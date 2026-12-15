@@ -2,7 +2,12 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { McpServer } from "@rakazo/contracts";
-import { mcpOAuthIssuerHint, remoteMcpServerEdit, remoteMcpServerUpdate } from "@rakazo/core";
+import {
+  MCP_OAUTH_CLIENT_GUIDE_URL,
+  mcpOAuthIssuerHint,
+  remoteMcpServerEdit,
+  remoteMcpServerUpdate,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -56,7 +61,11 @@ export function McpOAuthClientSetup({
       if (config && config.oauthClient !== undefined) {
         await send("mcp/servers/update", { id: server.id, config });
       }
-      return signInToMcpServer(send, server.id);
+      const result = await signInToMcpServer(send, server.id);
+      if (result === "authorization_not_requested") {
+        throw new Error(t`This server did not request browser authorization.`);
+      }
+      return result;
     },
     stale,
     // A dismissed browser leaves the form open to try again.
@@ -68,8 +77,15 @@ export function McpOAuthClientSetup({
   const canSubmit = Boolean(trimmedId) && !missingSecret && !saveAndSignIn.pending;
   const secretLabel = hint?.requiresClientSecret ? t`Client secret` : t`Client secret (optional)`;
 
+  const instructions = hint
+    ? hint.requiresClientSecret
+      ? t`Create a ${ph({ name: hint.name })} OAuth web client with this redirect URI, then enter its client ID and secret.`
+      : t`Create a ${ph({ name: hint.name })} OAuth client with this redirect URI, then enter its client ID.`
+    : t`Register an OAuth client with this redirect URI, then enter its client ID.`;
+
   return (
     <View style={styles.container}>
+      <Text style={styles.instructions}>{instructions}</Text>
       {redirectUri ? (
         <Pressable
           accessibilityRole="button"
@@ -108,6 +124,20 @@ export function McpOAuthClientSetup({
           />
         </Pressable>
       ) : null}
+      <Pressable
+        accessibilityRole="link"
+        hitSlop={8}
+        onPress={() => void openExternalUrl(MCP_OAUTH_CLIENT_GUIDE_URL)}
+        style={styles.helpLink}
+      >
+        <Text style={styles.linkText}>{t`Setup guide`}</Text>
+        <NativeSymbol
+          android="open-outline"
+          color={mobileTokens().link}
+          ios="arrow.up.right"
+          size={12}
+        />
+      </Pressable>
 
       <TextInput
         accessibilityLabel={t`Client ID`}
@@ -201,6 +231,7 @@ function createStyles() {
       backgroundColor: native.groupedCell,
     },
     grow: { flex: 1, minWidth: 0, gap: 2 },
+    instructions: { color: native.secondaryLabel, fontSize: 13, lineHeight: 18 },
     label: { color: native.secondaryLabel, fontSize: 12, fontWeight: "500" },
     uri: { color: native.label, fontSize: 13 },
     helpLink: { flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" },

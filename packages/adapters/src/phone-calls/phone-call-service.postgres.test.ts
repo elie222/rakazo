@@ -118,10 +118,14 @@ postgres("phone calls (PostgreSQL)", () => {
     await expect(
       calls.transcript({ userId: run.userId, spaceId: other.spaceId }, callId),
     ).rejects.toBeInstanceOf(ClientError);
-    expect(await calls.readForBot({ userId: other.userId, botId: run.botId }, callId)).toEqual({
+    expect(await calls.readForBot({ ...run, userId: other.userId }, callId)).toEqual({
       error: "No call with that id.",
     });
-    expect(await calls.readForBot({ userId: run.userId, botId: other.botId }, callId)).toEqual({
+    expect(await calls.readForBot({ ...run, botId: other.botId }, callId)).toEqual({
+      error: "No call with that id.",
+    });
+    // Another chat with the same bot, such as its shared chat after private mode ends, cannot.
+    expect(await calls.readForBot({ ...run, threadId: other.threadId }, callId)).toEqual({
       error: "No call with that id.",
     });
     await calls.end(other, callId);

@@ -1,0 +1,8 @@
+{
+  "infra/sandboxes/protected-browser/browser.mjs": 1,
+  "packages/adapters/src/providers/computer/boat/boat-errors.ts": 2,
+  "packages/adapters/src/providers/computer/boat/boat-sandbox.ts": 1,
+  "packages/adapters/src/providers/computer/createos/createos-sandbox.ts": 1,
+  "packages/adapters/src/providers/computer/e2b/e2b-sandbox.ts": 1,
+  "packages/logging/src/best-effort.ts": 1
+}

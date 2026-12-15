@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Write the profile to the absolute path passed as seccompProfile to the launcher.
+# Prints the Chromium sandbox profile to the file an operator points
+# PROTECTED_BROWSER_SECCOMP_PROFILE at (see docs/self-host-configuration.md).
 set -euo pipefail
 
-profile="$(mktemp)"
-trap 'rm -f "$profile"' EXIT
-curl -fsSL https://raw.githubusercontent.com/microsoft/playwright/v1.64.1/utils/docker/seccomp_profile.json -o "$profile"
-printf '%s  %s\n' cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849 "$profile" | shasum -a 256 -c >/dev/null
+here="$(cd "$(dirname "$0")" && pwd)"
 
+# Vendored from microsoft/playwright v1.64.1, utils/docker/seccomp_profile.json — the release the
+# image beside it is pinned to. Keeping it here means provisioning a protected browser needs no
+# network and cannot quietly pick up a different policy from a moved tag. Re-copy it when the
+# image moves to a newer Playwright.
+#
 # Chromium chroots its zygote using CAP_SYS_CHROOT inside its own user namespace.
 # Docker still drops all container capabilities, and the kernel checks chroot's capability.
-jq '(.syscalls[] | select(.names == ["chroot"]) | .includes) = {}' "$profile"
+jq '(.syscalls[] | select(.names == ["chroot"]) | .includes) = {}' "${here}/seccomp_profile.json"

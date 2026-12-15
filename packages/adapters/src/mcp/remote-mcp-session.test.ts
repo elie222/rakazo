@@ -6,6 +6,7 @@ import {
   MCP_TOOL_MAX_TOTAL_MS,
   MCP_TOOL_TIMEOUT_MS,
   RemoteMcpSessionCache,
+  readRemoteMcpResource,
 } from "./remote-mcp.js";
 
 const publicResolver = async () => [{ address: "203.0.113.10", family: 4 as const }];
@@ -596,6 +597,66 @@ describe("run-scoped remote MCP sessions", () => {
       content: [{ text: "ok:session-3" }],
     });
     expect(server.initializations()).toBe(3);
+    await pool.close();
+  });
+
+  it("does not replay a request-mode tool 404 on a fresh session", async () => {
+    const server = mcpServer(({ message, respond }) => {
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      return respond({ result: {} });
+    });
+    const requestModeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const message = JSON.parse(await request.clone().text()) as JsonRpc;
+      if (message.method === "server/discover")
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { supportedVersions: ["2026-07-28"] },
+        });
+      return server.fetch(input, init);
+    }) as unknown as typeof globalThis.fetch;
+    const pool = new RemoteMcpSessionCache();
+
+    await expect(
+      scopedCall(pool, "run-1 srv", { ...server, fetch: requestModeFetch } as typeof server),
+    ).rejects.toThrow(/404|Error POSTing/);
+
+    expect(server.toolCalls).toHaveLength(1);
+    expect(server.initializations()).toBe(1);
+    await pool.close();
+  });
+
+  it("replays a resource read, which keeps its session id in request mode", async () => {
+    const server = mcpServer(({ message, respond }) =>
+      message.method === "resources/read" ? respond({ result: { contents: [] } }) : undefined,
+    );
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const message = init?.method === "POST" ? await new Response(init.body).json() : undefined;
+      if (message?.method === "server/discover")
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { supportedVersions: ["2026-07-28"] },
+        });
+      return server.fetch(input, init);
+    }) as unknown as typeof globalThis.fetch;
+    const pool = new RemoteMcpSessionCache();
+    const options = {
+      endpoint: ENDPOINT,
+      fetch,
+      resolveHostname: publicResolver,
+      sessionScope: "run-1 srv",
+      sessionPool: pool,
+    };
+
+    await readRemoteMcpResource(options, "ui://demo/view");
+    server.sessions.clear();
+    await expect(readRemoteMcpResource(options, "ui://demo/view")).resolves.toEqual({
+      contents: [],
+    });
+
+    expect(server.initializations()).toBe(2);
     await pool.close();
   });
 });

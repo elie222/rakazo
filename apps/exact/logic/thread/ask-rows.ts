@@ -65,6 +65,8 @@ function approvalOutcome(answer: string, actions: readonly AskAction[]): string 
   const outcome = actions.find((action) => action.id === answer)?.outcome;
   if (outcome === "created") return "Created";
   if (outcome === "cancelled") return "Cancelled";
+  if (answer === "allow" && actions.some((a) => a.id === "allow" && a.label === "Apply now"))
+    return "Approved";
   if (answer === "allow")
     return actions.some((action) => ALLOW_IN_SPACE.has(action.label))
       ? "Allowed in this space"

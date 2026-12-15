@@ -37,6 +37,7 @@ import {
   drainRuns,
   emailProviderConfigFromEnv,
   GraphileJobPublisher,
+  homeCacheSweeper,
   homeStorageSweeper,
   InMemoryJobQueue,
   machineCleanupRecords,
@@ -44,6 +45,7 @@ import {
   openAiCompatAllowPublicHosts,
   PiAgentRuntime,
   PostgresRealtimeFanout,
+  RemoteDiskAgentHomeStore,
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
@@ -129,8 +131,10 @@ async function main() {
   const sandboxProvider = resolveSandboxProvider(process.env);
   const sandboxOptions = sandboxProviderOptionsFromEnv(process.env);
   const memoryProviders = new SpaceMemoryProviderResolver(prisma, secrets);
-  const home = createAgentHomeStore(env.dataDir, prisma, process.env, env.workspaceSaveLimits);
-  void home.removeStaleStaging().catch((error) => logger.error("home staging cleanup", error));
+  const home = createAgentHomeStore(env.dataDir, prisma, process.env, {
+    saveLimits: env.workspaceSaveLimits,
+    pool: pool,
+  });
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const shutdown = new AbortController();
   const inMemoryJobs = process.env.WAKEUP_DRIVER === "memory" ? new InMemoryJobQueue() : undefined;
@@ -154,6 +158,7 @@ async function main() {
     prisma,
     secrets,
     unreferencedMachines: machineCleanupRecords(jobs),
+    remoteDiskHome: home instanceof RemoteDiskAgentHomeStore ? home : undefined,
   });
   const { messaging, installations: messagingInstallations } = configuredMessaging({
     prisma,
@@ -298,7 +303,8 @@ async function main() {
         : createRoutineRetryNoticeReconciler(pool, (runId) =>
             executor.notifyRoutineRetryAttemptsExhausted(runId),
           ),
-      reconcileHomeStorage: homeStorageSweeper(home),
+      reconcileHomeCache: homeCacheSweeper(home, { pool, sandbox, signal: shutdown.signal }),
+      reconcileHomeStorage: homeStorageSweeper(home, shutdown.signal),
       reconcileDeadJobs: inMemoryJobs ? undefined : createDeadJobPruner(pool),
     },
     { messagingDelivery, teamChat },

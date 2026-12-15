@@ -134,6 +134,7 @@ type Reading = {
   chatId: string;
   spaceId: string | undefined;
   memberName: (botId: string) => string;
+  memberAvatar: (botId: string) => Row["avatar"];
   /** The chip each bot-to-bot exchange opens with, by its first message; later ones draw none. */
   peerLines: ReadonlyMap<
     string,
@@ -339,7 +340,7 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
       case "bot_message_sent":
       case "bot_message_received": {
         const line = reading.peerLines.get(message.id);
-        if (line && !peerShown) card(index, peerRow(line));
+        if (line && !peerShown) card(index, peerRow(line, reading.memberAvatar(line.peerBotId)));
         peerShown = true;
         break;
       }
@@ -519,6 +520,10 @@ export function threadView(
     chatId: thread.kind === "bot" ? thread.id : "",
     spaceId: snapshot.spaceId,
     memberName: (botId) => members.get(botId)?.name ?? "Bot",
+    memberAvatar: (botId) => {
+      const look = memberLooks?.get(botId) ?? members.get(botId);
+      return botAvatar(botId, look?.color ?? "", look?.avatarSet);
+    },
     peerLines: exchanges.lines,
   };
   const rows: Row[] = [];
@@ -586,15 +591,10 @@ export function threadView(
     day = messageDay;
     const member = message.role === "bot" && message.botId ? members.get(message.botId) : undefined;
     if (member && member.botId !== speaker) {
-      const look = memberLooks?.get(member.botId);
       rows.push({
         ...blankRow(`author:${message.id}`, "author", at),
         text: member.name,
-        avatar: botAvatar(
-          member.botId,
-          look?.color ?? member.color,
-          look?.avatarSet ?? member.avatarSet,
-        ),
+        avatar: reading.memberAvatar(member.botId),
       });
     }
     speaker = member?.botId ?? "";

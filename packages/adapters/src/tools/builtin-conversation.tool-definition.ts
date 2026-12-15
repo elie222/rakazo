@@ -13,6 +13,10 @@ import {
 } from "@rakazo/contracts";
 import { botMemoryMaxBytes } from "@rakazo/core/node/bot-memory-limit";
 import { z } from "zod";
+import {
+  SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION,
+  SUGGEST_TEAM_LEARNING_DESCRIPTION,
+} from "../memory/memory-suggestions.prompt.js";
 import { messageUserMaxLength } from "../runs/lifecycle/user-progress.js";
 import { allowPrivateHttpSecretOrigins } from "../secrets/bot-secrets.js";
 
@@ -260,7 +264,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_products",
     description:
-      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. The cards show only these details, so say why you picked each one in your reply.",
+      "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. Set inStock: false for sold-out items. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
   },
   {
@@ -302,6 +306,10 @@ export const conversationTools: ConnectorTool[] = [
           description: "The page's app icon: one of the kit's icon names. Set it on a new page.",
         },
         iconColor: { type: "string", enum: [...PAGE_ICON_COLORS] },
+        pin: {
+          type: "boolean",
+          description: "Pin or unpin the page in the user's sidebar.",
+        },
         images: {
           type: "object",
           description:
@@ -314,7 +322,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "add_mcp_server",
     description:
-      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers). The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided. Local (stdio) servers can only be added by an admin in Settings.",
+      "Connect a remote MCP tool server to this Space when the user asks you to add one and provides the details (URL, optional token/headers) or find_tool returned a server. The server is created immediately and an approval card appears in the chat; its tools reach you once the user approves it there. Do not invent endpoints; only use details the user provided or find_tool returned. Local (stdio) servers can only be added by an admin in Settings.",
     inputSchema: {
       type: "object",
       properties: {
@@ -375,6 +383,17 @@ export const conversationTools: ConnectorTool[] = [
         path: { type: "string", description: "Document name, for example team.md." },
       },
       required: ["path"],
+    },
+  },
+  {
+    name: "suggest_team_learning",
+    description: SUGGEST_TEAM_LEARNING_DESCRIPTION,
+    inputSchema: {
+      type: "object",
+      properties: {
+        content: { type: "string", description: SUGGEST_TEAM_LEARNING_CONTENT_DESCRIPTION },
+      },
+      required: ["content"],
     },
   },
 ];

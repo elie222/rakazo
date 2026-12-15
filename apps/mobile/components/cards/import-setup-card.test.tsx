@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -21,12 +21,6 @@ vi.mock("../../lib/platform/app-foreground", () => ({ useAppForeground: () => tr
 vi.mock("../../lib/thread/thread-read-only", () => ({ useThreadReadOnly: () => false }));
 vi.mock("../../lib/messages/message-presentation", () => ({ threadCardWidth: () => 300 }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
-vi.mock("expo-router", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useFocusEffect: (callback: () => undefined | (() => void)) => {
-    useEffect(() => callback(), [callback]);
-  },
-}));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../native/native-action-button", () => ({ NativeActionButton: () => null }));
 vi.mock("react-native", () => {

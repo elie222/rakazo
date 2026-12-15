@@ -8,6 +8,7 @@
 //   "permission"  asks permission to run a tool of its own
 //   "fail"        answers the prompt with an error
 //   "silent"      ends the turn without a reply
+//   "twice"       calls get_weather twice, then ends the turn without a reply
 // anything else gets the reply "ok".
 import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -24,6 +25,7 @@ const known = () =>
     existsSync(sessionsFile) ? readFileSync(sessionsFile, "utf8").split("\n").filter(Boolean) : [],
   );
 const servers = new Map();
+const thinkingSessions = new Map();
 let nextId = 1;
 const waiting = new Map();
 // Settles once the client cancels the turn, whenever the cancel arrives.
@@ -98,6 +100,53 @@ async function prompt(params) {
     });
     await new Promise(() => {});
   }
+  if (text.includes("wrong-session-permission")) {
+    const decision = await ask("session/request_permission", {
+      sessionId: `${sessionId}-other`,
+      toolCall: { toolCallId: "call-5", title: "rakazo_get_weather" },
+      options: [
+        { optionId: "once", kind: "allow_once", name: "Allow" },
+        { optionId: "no", kind: "reject_once", name: "Reject" },
+      ],
+    });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
+  }
+  if (text.includes("own-permission-prefixed")) {
+    const decision = await ask("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: "call-6", title: "mcp_rakazo_get_weather" },
+      options: [
+        null,
+        { optionId: 123, kind: "allow_once", name: "Invalid" },
+        { optionId: "always", kind: "allow_always", name: "Always" },
+        { optionId: "no", kind: "reject_once", name: "Reject" },
+      ],
+    });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
+  }
+  if (text.includes("own-permission")) {
+    const decision = await ask("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: "call-7", title: "rakazo_get_weather" },
+      options: [
+        { optionId: "once", kind: "allow_once", name: "Allow" },
+        { optionId: "no", kind: "reject_once", name: "Reject" },
+      ],
+    });
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: JSON.stringify(decision) },
+    });
+    return { stopReason: "end_turn" };
+  }
   if (text.includes("permission")) {
     await ask("session/request_permission", {
       sessionId,
@@ -114,6 +163,12 @@ async function prompt(params) {
     content: { type: "text", text: "hmm" },
   });
   if (text.includes("silent")) return { stopReason: "end_turn" };
+  if (text.includes("twice")) {
+    for (const city of ["Paris", "Rome"]) {
+      record({ type: "tool_result", result: await callTool(sessionId, "get_weather", { city }) });
+    }
+    return { stopReason: "end_turn" };
+  }
   // Rakazo's continuation after an approval: call the approved request as listed, as a model would.
   const approved = text.includes("approved the exact tool request")
     ? /^(\w+): (\{.*\})$/m.exec(text)
@@ -162,7 +217,7 @@ async function prompt(params) {
   return { stopReason: "end_turn" };
 }
 
-const modelOption = (value) => ({
+const modelOption = (value, includePlain = false) => ({
   id: "model",
   name: "Model",
   category: "model",
@@ -171,8 +226,36 @@ const modelOption = (value) => ({
   options: [
     { value: "fake/default", name: "Default" },
     { value: "fake/large", name: "Large" },
+    ...(includePlain ? [{ value: "fake/plain", name: "Plain" }] : []),
   ],
 });
+
+const thoughtOption = (modelId, currentValue = "high") => {
+  const levels =
+    modelId === "fake/default"
+      ? ["low", "medium", "high", "xhigh"]
+      : modelId === "fake/large"
+        ? ["low", "medium", "high"]
+        : [];
+  if (!levels.length) return undefined;
+  return {
+    id: "thought_level",
+    name: "Thinking Level",
+    category: "thought_level",
+    type: "select",
+    currentValue,
+    options: levels.map((value) => ({ value, name: value })),
+  };
+};
+
+const sessionConfigOptions = (modelId, withThinking, currentThinking = "high") => {
+  const options = [modelOption(modelId, withThinking)];
+  if (withThinking) {
+    const thought = thoughtOption(modelId, currentThinking);
+    if (thought) options.push(thought);
+  }
+  return options;
+};
 
 async function handle(message) {
   const { method, params } = message;
@@ -192,17 +275,36 @@ async function handle(message) {
         throw Object.assign(new Error("Authentication required"), { code: -32000 });
       }
       const sessionId = `ses-${randomUUID()}`;
+      const withThinking = params._meta?.fake?.thinkingLevels === true;
       servers.set(sessionId, params.mcpServers[0]);
+      thinkingSessions.set(sessionId, {
+        enabled: withThinking,
+        model: "fake/default",
+        level: "high",
+      });
       appendFileSync(sessionsFile, `${sessionId}\n`);
-      return { sessionId, configOptions: [modelOption("fake/default")] };
+      return { sessionId, configOptions: sessionConfigOptions("fake/default", withThinking) };
     }
-    case "session/resume":
+    case "session/resume": {
       if (!known().has(params.sessionId)) {
         throw Object.assign(new Error("Session not found"), { code: -32602 });
       }
+      const withThinking = params._meta?.fake?.thinkingLevels === true;
       servers.set(params.sessionId, params.mcpServers[0]);
-      return { configOptions: [modelOption("fake/large")] };
-    case "session/set_config_option":
+      thinkingSessions.set(params.sessionId, {
+        enabled: withThinking,
+        model: "fake/large",
+        level: "high",
+      });
+      return { configOptions: sessionConfigOptions("fake/large", withThinking) };
+    }
+    case "session/set_config_option": {
+      const state = thinkingSessions.get(params.sessionId);
+      if (!state?.enabled) return {};
+      if (params.configId === "model") state.model = params.value;
+      if (params.configId === "thought_level") state.level = params.value;
+      return { configOptions: sessionConfigOptions(state.model, true, state.level) };
+    }
     case "session/delete":
       return {};
     case "session/prompt":

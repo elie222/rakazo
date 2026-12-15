@@ -6,20 +6,17 @@ import {
   SandboxRateLimitError,
   TransientModelError,
 } from "@rakazo/adapter-kit";
+import { MODEL_REQUIRED_CONTEXT_ERROR, modelFallbackFailure } from "@rakazo/core";
 import type * as DbModule from "@rakazo/db";
 import { countUnreadInboxChats } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ComputerLifecycleModule from "../../computers/computer-lifecycle.js";
 import { createRunExecutor } from "./executor.js";
+import { executorDeps, fakeRuntime } from "./executor.test-support.js";
 
-vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof ComputerLifecycleModule>()),
-  acquireComputerExecutionLease: async () => null,
-  waitForRunComputerLease: async () => null,
-  acquireDedicatedScreenLeaseFence: async () => null,
-  provisionComputer: async () => ({ id: "computer-1", kind: "desktop" }),
-}));
+vi.mock("../../computers/computer-lifecycle.js", async (importOriginal) =>
+  (await import("./executor.test-support.js")).fakeComputerLifecycle(importOriginal),
+);
 
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof DbModule>()),
@@ -245,6 +242,7 @@ async function failRun(scenario: Scenario) {
         defaultModelId: "deepseek/deepseek-v4-flash-0731",
       })),
     },
+    spacePolicy: { findUnique: async () => null },
     taughtSkill: { findMany: vi.fn(async () => []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
@@ -263,35 +261,33 @@ async function failRun(scenario: Scenario) {
   });
   const send = vi.fn(async (_message: NotificationMessage, _context: unknown) => undefined);
   const publishSpaceChange = vi.fn(async () => undefined);
-  const executor = createRunExecutor({
-    prisma,
-    deploymentModelKey: "fake-deployment-key",
-    secretStore: { load: vi.fn(async () => "fixture-personal-key"), put: vi.fn() },
-    runtime: { describe: () => ({ capabilities: { scripted: false } }), run: runtimeRun },
-    sandbox: {
-      describe: () => ({ capabilities: { graphical: false } }),
-      writeFile: vi.fn(async () => undefined),
-      async *exportWorkspace() {
-        yield* [];
+  const executor = createRunExecutor(
+    executorDeps({
+      prisma,
+      deploymentModelKey: "fake-deployment-key",
+      secretStore: { load: vi.fn(async () => "fixture-personal-key"), put: vi.fn() },
+      runtime: fakeRuntime(runtimeRun),
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: false } }),
+        writeFile: vi.fn(async () => undefined),
+        async *exportWorkspace() {
+          yield* [];
+        },
       },
-    },
-    home: { commit: vi.fn(async () => "fixture-revision") },
-    memory: { read: async () => ({ documents: [] }) },
-    memoryProviders: { resolve: async () => null },
-    artifacts: { get: vi.fn() },
-    events: {
-      append: vi.fn(async () => undefined),
-      finalizeRun,
-      publishSpaceChange,
-      pauseRunForInput: vi.fn(async () => {
-        run.status = "waiting_input";
-        return { continuationRunId: null };
-      }),
-    },
-    jobs: { enqueue },
-    notifications: { send },
-    secrets: [],
-  } as unknown as Parameters<typeof createRunExecutor>[0]);
+      artifacts: { get: vi.fn() },
+      events: {
+        append: vi.fn(async () => undefined),
+        finalizeRun,
+        publishSpaceChange,
+        pauseRunForInput: vi.fn(async () => {
+          run.status = "waiting_input";
+          return { continuationRunId: null };
+        }),
+      },
+      jobs: { enqueue },
+      notifications: { send },
+    }),
+  );
 
   await executor.continueRun(run.id, "worker-1");
   if (scenario.setupFailsOnce) {
@@ -1199,6 +1195,24 @@ describe("reporting a failed run", () => {
   ])("logs %s as a warning, not an error report", async (_label, error) => {
     expect(await failedRunLog(error)).toEqual([
       expect.objectContaining({ level: "warn", "run.failure": error.name, reason: error.message }),
+    ]);
+  });
+
+  it("logs the active backup’s classification on a server fault", async () => {
+    const backup = { provider: "openai-compatible", modelId: "local-model" };
+    const error = new Error(
+      modelFallbackFailure(MODEL_REQUIRED_CONTEXT_ERROR, [
+        { ...backup, reason: "502: Bad Gateway", status: "failed" },
+      ]),
+    );
+
+    expect(await failedRunLog(error, { switchToBackup: backup })).toEqual([
+      expect.objectContaining({
+        level: "error",
+        "run.failureStatus": 502,
+        "run.toolStarted": false,
+        "error.fingerprint": ["run.failed", backup.provider, "unclassified", "502"],
+      }),
     ]);
   });
 

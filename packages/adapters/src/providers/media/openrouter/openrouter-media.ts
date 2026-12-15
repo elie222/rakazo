@@ -12,6 +12,7 @@ import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
 import {
   checkMediaModelId,
+  imageDataUrl,
   mediaBaseUrl,
   mediaHttpError,
   requestImagesApiImage,
@@ -23,12 +24,12 @@ import {
 } from "../../../media/media-generation-provider.js";
 import type { ResolveHostname } from "../../../web/web-ssrf.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { openRouterMediaModels, VIDEO_SECONDS } from "./openrouter-media-models.js";
 
 const API = "https://openrouter.ai/api/v1";
 const REQUEST_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const MAX_JSON_BYTES = 100_000;
-export const VIDEO_SECONDS = 4;
 /**
  * Per model, the most one image (auto size and quality) or one four-second video with its default
  * audio costs, from OpenRouter's published prices, in micro-dollars. Each response reports what
@@ -57,7 +58,8 @@ const videoJob = z.object({
 type PendingJob = Exclude<MediaVideoJob, { status: "completed" }>;
 
 /**
- * Images through `POST /images` (the Images API shape) and four-second videos through the
+ * Images through `POST /images` (the Images API shape, with any pictures to edit as its input
+ * references) and four-second videos through the
  * asynchronous `POST /videos` job API, downloaded from the job's own content endpoint.
  */
 export class OpenRouterMediaGenerationProvider implements MediaGenerationProvider {
@@ -85,6 +87,7 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       images: Boolean(options.imageModel),
       video: Boolean(options.videoModel),
       offline: false,
+      imageEdits: Boolean(options.imageModel),
     };
     this.prices = {
       imageMicros: IMAGE_MICROS.get(options.imageModel ?? "") ?? UNKNOWN_MODEL_PRICES.imageMicros,
@@ -95,6 +98,20 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
       video: VIDEO_MICROS.has(options.videoModel ?? ""),
     };
   }
+  /**
+   * A model whose public listing says it takes no picture in cannot edit one; an unlisted one is
+   * tried, and so is any model on a custom server, which the public listing does not describe.
+   */
+  async acceptsImageEdits(): Promise<boolean> {
+    const model = this.options.imageModel;
+    if (!model) return false;
+    if (this.options.baseUrl) return true;
+    const listed = await bestEffort(
+      "read the image model catalog",
+      openRouterMediaModels("images", this.options.fetch),
+    );
+    return listed?.find((entry) => entry.id === model)?.acceptsImages !== false;
+  }
   generateImage(input: MediaGenerationInput, context: AdapterContext): Promise<GeneratedMedia> {
     const model = this.options.imageModel;
     if (!model) return Promise.reject(new MediaGenerationError("unsupported"));
@@ -103,8 +120,18 @@ export class OpenRouterMediaGenerationProvider implements MediaGenerationProvide
         ...this.options,
         endpoint: `${this.baseUrl}/images`,
         model,
-        ...input,
-        extraBody: this.routing(),
+        prompt: input.prompt,
+        extraBody: {
+          ...this.routing(),
+          ...(input.images?.length
+            ? {
+                input_references: input.images.map((image) => ({
+                  type: "image_url",
+                  image_url: { url: imageDataUrl(image) },
+                })),
+              }
+            : {}),
+        },
         costMicros: (usage) => (usage.cost === undefined ? undefined : costMicros(usage.cost)),
       },
       context,

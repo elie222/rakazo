@@ -5,23 +5,20 @@ import { deferred } from "@rakazo/core/test-async";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthMaterial } from "./mcp-oauth.js";
-import {
-  launchArgSecrets,
-  MCP_LOOPBACK_REDIRECT_URI,
-  McpOAuthBroker,
-  McpOAuthClientRequiredError,
-  McpOAuthRefusedError,
-  McpOAuthStoreError,
-  McpOAuthUnavailableError,
-  McpReauthorizationRequiredError,
-  oauthMaterialSecrets,
-  StoredMcpOAuthProvider,
-} from "./mcp-oauth.js";
+import { MCP_LOOPBACK_REDIRECT_URI, McpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
 import {
   fixedMcpOAuthDefaultClients,
   parseMcpOAuthDefaultClients,
 } from "./mcp-oauth-default-clients.js";
+import {
+  McpOAuthClientRequiredError,
+  McpOAuthRefusedError,
+  McpOAuthStoreError,
+  McpOAuthUnavailableError,
+  McpReauthorizationRequiredError,
+} from "./mcp-oauth-errors.js";
+import { oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 import { needsMcpOAuthClient, recordMcpServerHealth } from "./mcp-server-health.js";
 import { MAX_AUTHORIZATION_URL_LENGTH, McpSession } from "./mcp-transport.js";
 
@@ -3374,6 +3371,7 @@ describe("MCP OAuth", () => {
           oauthCiphertext: "session-encrypted",
           createdAt: new Date(),
         });
+        const allowServer = vi.fn(async () => undefined);
 
         await broker.complete({
           sessionId,
@@ -3381,8 +3379,10 @@ describe("MCP OAuth", () => {
           state: sessionId,
           spaceId: "workspace-1",
           userId: "user-1",
+          allowServer,
         });
 
+        expect(allowServer).toHaveBeenCalledWith(expect.anything(), "server-1");
         expect(authorization).toBe(
           `Basic ${Buffer.from("registered-client:registered-secret").toString("base64")}`,
         );
@@ -3447,6 +3447,42 @@ describe("MCP OAuth", () => {
 
         expect(error?.message).toContain("Could not complete MCP OAuth");
         expect(error?.message).not.toContain("registered-secret");
+      });
+
+      it("checks the server before a failed code exchange but allows it only once one succeeds", async () => {
+        nonRegisteringAuthServer(() => Response.json({ error: "invalid_grant" }, { status: 400 }));
+        const sessionId = "c3b2a190-8e7d-4c6b-9a5f-4e3d2c1b0a98";
+        const { broker, prisma } = brokerWithMaterial(
+          {
+            oauthClient: stdioClient,
+            oauth: { redirectUri: begin.redirectUri, codeVerifier: "verifier", discoveryState },
+          },
+          stdio,
+        );
+        prisma.mcpOAuthSession.findFirst.mockResolvedValue({
+          id: sessionId,
+          serverId: "server-1",
+          endpoint: AUTH_SERVER,
+          redirectUri: begin.redirectUri,
+          oauthCiphertext: "session-encrypted",
+          createdAt: new Date(),
+        });
+        const checkServer = vi.fn(async () => undefined);
+        const allowServer = vi.fn(async () => undefined);
+
+        await expect(
+          broker.complete({
+            sessionId,
+            code: "authorization-code",
+            state: sessionId,
+            spaceId: "workspace-1",
+            userId: "user-1",
+            checkServer,
+            allowServer,
+          }),
+        ).rejects.toThrow("Could not complete MCP OAuth");
+        expect(checkServer).toHaveBeenCalledWith("server-1");
+        expect(allowServer).not.toHaveBeenCalled();
       });
 
       it("refreshes an expired grant at the issuer", async () => {
@@ -4094,105 +4130,6 @@ describe("MCP OAuth", () => {
     });
   });
 
-  it("treats a static credential file as a secret but not one built from the grant", () => {
-    const key = '{"type":"service_account","private_key":"static-key"}';
-    const secrets = oauthMaterialSecrets({
-      files: { KEY_FILE: key, TOKEN_FILE: '{"token":"{{oauth.access_token}}"}', FLAG: "true" },
-    });
-
-    expect(secrets).toEqual([key]);
-  });
-
-  it("finds credentials in launch arguments and leaves ordinary arguments readable", () => {
-    const T = "FAKE-TOKEN-0000000000000000";
-    const credentials: string[][] = [
-      ["--api-key", T],
-      [`--api-key=${T}`],
-      ["--apiKey", T],
-      [`--accessToken=${T}`],
-      ["--key", T],
-      ["--access-key", T],
-      ["--private-key", T],
-      ["--secret-access-key", T],
-      ["--pat", T],
-      ["--auth", T],
-      ["--client-auth", T],
-      ["--basicAuth", T],
-      ["--token", T],
-      ["--password", T],
-      ["--secret", T],
-      [`-api-key=${T}`],
-      ["--APIKey", T],
-      ["--api.key", T],
-      ["-token", T],
-      ["-k", T],
-      [`apiKey=${T}`],
-      [`API_KEY=${T}`],
-      [`--env=API_KEY=${T}`],
-      ["-e", `API_KEY=${T}`],
-      ["--header", `Authorization: Bearer ${T}`],
-      ["-H", `X-API-Key: ${T}`],
-      ["--header", "Authorization:Bearer", T],
-      ["--header", `Authorization: Basic ${T}`],
-      ["--header", `Proxy-Authorization: Bearer ${T}`],
-      ["--header", `Ocp-Apim-Subscription-Key: ${T}`],
-      [`postgres://user:${T}@db.example.test/app`],
-      [`DATABASE_URL=postgres://user:${T}@db.example.test/app`],
-      [`https://${T}@git.example.test/`],
-      [`https://${T}:x-oauth-basic@git.example.test/`],
-      [`https://api.example.test/?apiKey=${T}`],
-      ["--url", `https://api.example.test/mcp?token=${T}`],
-      [`https://api.example.test/mcp?authorization=Bearer%20${T}`],
-    ];
-    for (const args of credentials) expect(launchArgSecrets(args), args.join(" ")).toContain(T);
-    // Tokens that start with "-", are lowercase, or are short still count in these positions.
-    expect(launchArgSecrets(["--header", "Authorization:Bearer", `-${T}`])).toContain(`-${T}`);
-    expect(launchArgSecrets(["-k", "sk-live-abcdefgh12345678"])).toContain(
-      "sk-live-abcdefgh12345678",
-    );
-    expect(launchArgSecrets(["https://shorttok@git.example.test/"])).toContain("shorttok");
-    expect(launchArgSecrets(["PAT=abc"])).toContain("abc");
-    for (const name of ["--access-key", "--private-key", "--secret-key"])
-      expect(launchArgSecrets([name, "123456789012"]), name).toContain("123456789012");
-    expect(launchArgSecrets(["--header", "X-Private-Key: abc"])).toContain("abc");
-    expect(launchArgSecrets(["--header", "Accept:Bearer", "/srv/data"])).toEqual([]);
-
-    const readable = [
-      "--port",
-      "3000",
-      "/srv/data",
-      "-y",
-      "@modelcontextprotocol/server-filesystem",
-      "--verbose",
-      "-y",
-      "mcp-server-sqlite2-extended",
-      "--sort-key",
-      "name",
-      "ssh://git@git.example.test/repo",
-      "ssh://deployuser@git.example.test/repo",
-      "--header",
-      "Accept: application/json",
-      "https://api.example.test/?key=0",
-      "--key",
-      "0",
-      "--no-auth",
-      "true",
-      "--no-auth",
-      "/srv/data",
-      "--disable-auth",
-      "/srv/other",
-      "--oauth",
-      "--auth-mode",
-      "basic",
-    ];
-    expect(launchArgSecrets(readable)).toEqual([]);
-    expect(launchArgSecrets(["--header", "Authorization:Bearer", "--verbose"])).toEqual([]);
-
-    // The server may echo a query value spelled as it was passed, not as it decodes.
-    for (const spelled of ["abc%2fDEF123456", "Abc+DEF123456"])
-      expect(launchArgSecrets([`https://api.example.test/?api_key=${spelled}`])).toContain(spelled);
-  });
-
   it("does not start authorization for a server that neither challenges nor publishes OAuth metadata", async () => {
     const requested: string[] = [];
     vi.stubGlobal(
@@ -4482,6 +4419,79 @@ describe("MCP OAuth", () => {
       provider.saveTokens({ access_token: "must-not-cross-origins", token_type: "bearer" }),
     ).rejects.toThrow(/endpoint changed/i);
     expect(secrets.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the adopted secret record to onPersisted when another process already rotated the grant", async () => {
+    const adoptedMaterial = {
+      oauth: {
+        tokens: {
+          access_token: "rotated-access",
+          refresh_token: "rotated-refresh",
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+        obtainedAt: Date.now(),
+      },
+    };
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      mcpServer: {
+        findFirst: vi.fn().mockResolvedValue({
+          endpoint: "https://mcp.example.test/mcp",
+          secretId: "secret-rotated",
+        }),
+      },
+      secret: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "secret-rotated",
+          ciphertext: "ref-rotated",
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    };
+    const secrets = {
+      load: vi.fn(async () => JSON.stringify(adoptedMaterial)),
+      put: vi.fn(),
+    };
+    const onPersisted = vi.fn();
+    const broker = new McpOAuthBroker(prisma as never, secrets as never, TEST_NETWORK);
+    const provider = await broker.providerFor(
+      {
+        id: "server-1",
+        endpoint: "https://mcp.example.test/mcp",
+        secretId: "secret-old",
+      },
+      { spaceId: "workspace-1", userId: "user-1" },
+      {
+        material: {
+          oauth: {
+            tokens: {
+              access_token: "expired-access",
+              refresh_token: "old-refresh",
+              token_type: "Bearer",
+              expires_in: 60,
+            },
+            obtainedAt: Date.now() - 120_000,
+          },
+        },
+        secretId: "secret-old",
+      },
+      onPersisted,
+    );
+    if (!provider) throw new Error("expected an OAuth provider");
+
+    const tokens = await provider.tokens();
+
+    expect(tokens?.access_token).toBe("rotated-access");
+    expect(secrets.put).not.toHaveBeenCalled();
+    expect(onPersisted).toHaveBeenCalledWith({
+      id: "secret-rotated",
+      ref: "ref-rotated",
+      material: adoptedMaterial,
+    });
   });
 
   it("rejects redirects during OAuth discovery instead of following them", async () => {

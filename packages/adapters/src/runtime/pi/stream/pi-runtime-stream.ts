@@ -10,6 +10,7 @@ import type {
   ProviderHeaders,
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
+import { isAbortError } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
@@ -215,7 +216,7 @@ function modelRequestFetch(
       // Keep that distinction before the SDK flattens both the error and its cause into text.
       if (
         error instanceof DOMException &&
-        error.name === "AbortError" &&
+        isAbortError(error) &&
         requestSignal?.aborted &&
         !streamSignal.aborted
       ) {

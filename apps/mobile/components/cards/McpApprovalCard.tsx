@@ -10,18 +10,12 @@ import { native, useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
+import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   badge: { alignItems: "center", borderRadius: 8, height: 28, justifyContent: "center", width: 28 },
   badgeText: { fontSize: 12, fontWeight: "600" },
-  card: {
-    maxWidth: 576,
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 8,
-  },
   description: { ...typeScale.secondary, opacity: 0.75 },
   header: { alignItems: "center", flexDirection: "row", gap: 12 },
   headline: { flex: 1, gap: 2 },
@@ -75,10 +69,7 @@ export function McpApprovalCard({
   }
 
   return (
-    <View
-      accessibilityLabel={t`Connect MCP server ${ph({ name: block.name })}`}
-      style={[styles.card, { backgroundColor: native.fill }]}
-    >
+    <ThreadCard gap={8} accessibilityLabel={t`Connect MCP server ${ph({ name: block.name })}`}>
       <View style={styles.header}>
         <View style={[styles.badge, { backgroundColor: native.fillPressed }]}>
           <Text style={[styles.badgeText, { color: tokens.foreground }]}>M</Text>
@@ -132,6 +123,6 @@ export function McpApprovalCard({
           </View>
         </>
       ) : null}
-    </View>
+    </ThreadCard>
   );
 }

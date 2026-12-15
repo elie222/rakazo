@@ -10,11 +10,7 @@ import type {
   RealtimeFanout,
   SandboxProvider,
 } from "@rakazo/adapter-kit";
-import {
-  BillingCheckoutCompletedError,
-  BillingCustomerNotFoundError,
-  BillingPaymentNotCompletedError,
-} from "@rakazo/adapter-kit";
+import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import {
   holdsBillingSubscription,
   mediaBalance,
@@ -52,6 +48,7 @@ import {
   hasBillingAccess,
   hasModelAccess,
   MICROS_PER_DOLLAR,
+  monthlyCreditUsage,
   needsBillingPortal,
   organizationForMember,
   organizationOwnerHadTrial,
@@ -68,7 +65,7 @@ import {
   syncCreditPurchases,
   unexpiredCreditAccount,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger, runWithLogContext } from "@rakazo/logging";
 import { applyAccessGrants, grantCreditCode } from "../auth/access-grants.js";
 import type { ScheduleLifecycleEmail } from "../email/lifecycle-email.js";
 import { createByokPlanChanger } from "./byok-plan-changes.js";
@@ -107,6 +104,10 @@ export interface BillingService extends ComputerSizes {
   readonly modelCreditsEnabled: boolean;
   readonly referralsEnabled: boolean;
   status(actor: Actor): Promise<BillingStatus>;
+  /** Lightweight credit-access check for `me` / `bootstrap`, avoiding full billing status queries. */
+  modelFundingAccess?(
+    actor: Actor,
+  ): Promise<{ creditsAvailable: boolean; creditPurchasesEnabled: boolean }>;
   computerUsage(actor: Actor): ReturnType<typeof readComputerUsage>;
   selectFunding(
     actor: Actor,
@@ -246,7 +247,14 @@ export function createBillingService(deps: {
     await pull(account.customerId);
   }
 
-  async function pull(customerId: string): Promise<void> {
+  // A member refreshing the provider snapshot need not be the owner who made the purchase.
+  function pull(customerId: string): Promise<void> {
+    return runWithLogContext({ "client.os": undefined, "client.app_version": undefined }, () =>
+      pullSnapshot(customerId),
+    );
+  }
+
+  async function pullSnapshot(customerId: string): Promise<void> {
     if (modelCredits && provider.listCreditPurchases) {
       const account = await prisma.billingAccount.findUnique({ where: { customerId } });
       if (account) {
@@ -671,16 +679,10 @@ export function createBillingService(deps: {
 
     async setMonthlyCredits(actor, amountCents, expectedAmountCents) {
       if (!modelCredits) throw new ORPCError("NOT_FOUND");
-      try {
-        await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
-          amountCents,
-          expectedAmountCents,
-        });
-      } catch (error) {
-        if (error instanceof BillingPaymentNotCompletedError)
-          throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-        throw error;
-      }
+      await changeMonthlyCreditAmount({ prisma, provider, managedOrganization, sync }, actor, {
+        amountCents,
+        expectedAmountCents,
+      });
       return { ok: true };
     },
 
@@ -699,6 +701,28 @@ export function createBillingService(deps: {
       managedOrganization,
     }),
 
+    async modelFundingAccess(actor) {
+      if (!modelCredits) {
+        return { creditsAvailable: false, creditPurchasesEnabled: false };
+      }
+      const { organizationId, isOwner } = await organization(actor);
+      if (isOwner)
+        await applyAccessGrants(prisma, { ...actor, organizationId }).catch((error) =>
+          getLogger().error("access grant failed", error),
+        );
+      const credits = await unexpiredCreditAccount(prisma, organizationId);
+      const funding =
+        credits.mode === "byok"
+          ? "byok"
+          : credits.balanceMicros > 0n || credits.mode === "credits"
+            ? "credits"
+            : null;
+      return {
+        creditsAvailable: funding === "credits" || credits.balanceMicros > 0n,
+        creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
+      };
+    },
+
     async status(actor) {
       if (modelCredits) {
         const { organizationId, isOwner } = await organization(actor);
@@ -709,18 +733,22 @@ export function createBillingService(deps: {
         const sized = supportsComputerSizing();
         const media = deps.mediaGeneration;
         const fits = media && mediaWithinAllowance(media);
-        const [credits, account, computerAllowance, mediaLeft, days, hadTrial] = await Promise.all([
-          unexpiredCreditAccount(prisma, organizationId),
-          billingAccountForOrganization(prisma, organizationId),
-          deps.sandbox ? sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId) : null,
-          media &&
-          ((fits?.images && media.prices.imageMicros > 0) ||
-            (fits?.video && media.prices.videoMicros > 0))
-            ? mediaBalance(prisma, organizationId)
-            : null,
-          trialDays(organizationId),
-          organizationOwnerHadTrial(prisma, organizationId, "byok"),
-        ]);
+        const [credits, account, computerAllowance, mediaLeft, days, hadTrial, usage] =
+          await Promise.all([
+            unexpiredCreditAccount(prisma, organizationId),
+            billingAccountForOrganization(prisma, organizationId),
+            deps.sandbox
+              ? sandboxAllowance({ prisma, sandbox: deps.sandbox }, organizationId)
+              : null,
+            media &&
+            ((fits?.images && media.prices.imageMicros > 0) ||
+              (fits?.video && media.prices.videoMicros > 0))
+              ? mediaBalance(prisma, organizationId)
+              : null,
+            trialDays(organizationId),
+            organizationOwnerHadTrial(prisma, organizationId, "byok"),
+            monthlyCreditUsage(prisma, organizationId),
+          ]);
         const now = new Date();
         const subscriptionStatus = account?.status ?? null;
         const free = activeFreeByokTier(credits, subscriptionStatus, now);
@@ -750,6 +778,17 @@ export function createBillingService(deps: {
                 : null,
           balanceUsd: Number(credits.balanceMicros) / MICROS_PER_DOLLAR,
           monthlyAmountCents: account?.creditAmountCents ?? null,
+          ...(credits.mode === "credits" &&
+            account?.creditAmountCents &&
+            hasBillingAccess(subscriptionStatus) &&
+            usage && {
+              planUsage: {
+                usedPercent: usage.usedPercent,
+                resetsAt: usage.resetsAt.toISOString(),
+                // Top-ups stay outside the meter, so what is left of them is shown beside it.
+                extraUsd: Number(usage.extraMicros) / MICROS_PER_DOLLAR,
+              },
+            }),
           ...(isOwner && provider.setMonthlyCredits && { canChangeMonthlyCredits: true as const }),
           creditPurchasesEnabled: deps.managedModelsAvailable ?? true,
           byokPriceCents:
@@ -887,16 +926,12 @@ export function createBillingService(deps: {
     },
 
     async endTrial(actor) {
-      if (!provider.endTrial) throw new ORPCError("NOT_FOUND");
+      const endTrial = provider.endTrial?.bind(provider);
+      if (!endTrial) throw new ORPCError("NOT_FOUND");
       const { organizationId } = await managedOrganization(actor);
       const account = await billingAccountForOrganization(prisma, organizationId);
       if (!account) throw new ORPCError("NOT_FOUND", { message: "No billing account" });
-      try {
-        await provider.endTrial(account.customerId);
-      } catch (error) {
-        if (!(error instanceof BillingPaymentNotCompletedError)) throw error;
-        throw new ORPCError("PAYMENT_REQUIRED", { status: 402, message: error.message });
-      }
+      await endTrial(account.customerId);
       await sync(account.customerId);
     },
 

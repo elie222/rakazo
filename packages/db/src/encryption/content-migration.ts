@@ -18,6 +18,9 @@ interface TableSpec {
     | "event"
     | "memoryDocument"
     | "memoryRevision"
+    | "memberMemoryDocument"
+    | "memberMemoryRevision"
+    | "memorySuggestion"
     | "thread"
     | "botEmailMessage"
     | "meetingSession"
@@ -25,7 +28,9 @@ interface TableSpec {
     | "nativeCalendarRequest"
     | "routineItem"
     | "pageReaderState"
-    | "task";
+    | "collectionRecord"
+    | "task"
+    | "externalMessage";
   /** Scans return them in this order as `values`. */
   columns: string[];
   json: boolean;
@@ -80,17 +85,34 @@ const TABLES: TableSpec[] = [
       UPDATE page_reader_states SET "values" = ${JSON.stringify(row.values)}::jsonb WHERE id = ${id}`,
   },
   {
+    model: "CollectionRecord",
+    delegate: "collectionRecord",
+    columns: ["values"],
+    json: true,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array("values") AS values, "spaceId", "collectionId" AS owner,
+        "searchTokens" IS NOT NULL AS tokens
+      FROM collection_records WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE collection_records SET "values" = ${JSON.stringify(row.values)}::jsonb,
+        "searchTokens" = ARRAY[]::INTEGER[] WHERE id = ${id}`,
+  },
+  {
     model: "MeetingSession",
     delegate: "meetingSession",
-    columns: ["meetingUrl", "transcript"],
+    columns: ["meetingUrl", "transcript", "attendees"],
     json: false,
     scan: (cursor, limit) => Prisma.sql`
-      SELECT id, jsonb_build_array("meetingUrl", transcript) AS values, "spaceId", "userId" AS owner
-      FROM meeting_sessions WHERE id > ${cursor} AND ("meetingUrl" IS NOT NULL OR transcript IS NOT NULL)
+      SELECT id, jsonb_build_array("meetingUrl", transcript, attendees) AS values, "spaceId",
+        "userId" AS owner
+      FROM meeting_sessions WHERE id > ${cursor}
+        AND ("meetingUrl" IS NOT NULL OR transcript IS NOT NULL OR attendees IS NOT NULL)
       ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE meeting_sessions SET "meetingUrl" = ${row.meetingUrl as string | null},
-        transcript = ${typeof row.transcript === "string" ? row.transcript : null} WHERE id = ${id}`,
+        transcript = ${typeof row.transcript === "string" ? row.transcript : null},
+        attendees = ${typeof row.attendees === "string" ? row.attendees : null} WHERE id = ${id}`,
   },
   {
     model: "PhoneCall",
@@ -184,6 +206,42 @@ const TABLES: TableSpec[] = [
       Prisma.sql`UPDATE memory_revisions SET content = ${row.content as string} WHERE id = ${id}`,
   },
   {
+    model: "MemberMemoryDocument",
+    delegate: "memberMemoryDocument",
+    columns: ["content"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(content) AS values, "spaceId", "botId" AS owner FROM member_memory_documents
+      WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE member_memory_documents SET content = ${row.content as string} WHERE id = ${id}`,
+  },
+  {
+    model: "MemberMemoryRevision",
+    delegate: "memberMemoryRevision",
+    columns: ["content"],
+    json: false,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT r.id, jsonb_build_array(r.content) AS values, d."spaceId", r."documentId" AS owner
+      FROM member_memory_revisions r JOIN member_memory_documents d ON d.id = r."documentId"
+      WHERE r.id > ${cursor} ORDER BY r.id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE member_memory_revisions SET content = ${row.content as string} WHERE id = ${id}`,
+  },
+  {
+    model: "MemorySuggestion",
+    delegate: "memorySuggestion",
+    columns: ["content"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(content) AS values, "spaceId", "botId" AS owner FROM memory_suggestions
+      WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE memory_suggestions SET content = ${row.content as string} WHERE id = ${id}`,
+  },
+  {
     model: "Thread",
     delegate: "thread",
     columns: ["historyCompactionSummary"],
@@ -205,6 +263,20 @@ const TABLES: TableSpec[] = [
       WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE tasks SET prompt = ${row.prompt as string} WHERE id = ${id}`,
+  },
+  {
+    model: "ExternalMessage",
+    delegate: "externalMessage",
+    columns: ["voiceTranscripts"],
+    json: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT m.id, jsonb_build_array(m."voiceTranscripts") AS values, c."spaceId",
+        m."externalConversationId" AS owner
+      FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId"
+      WHERE m.id > ${cursor} AND m."voiceTranscripts" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE external_messages SET "voiceTranscripts" = ${JSON.stringify(row.voiceTranscripts)}::jsonb
+      WHERE id = ${id}`,
   },
   {
     model: "BotEmailMessage",
@@ -238,8 +310,9 @@ async function needsWork(
 ): Promise<boolean> {
   const ids = keyIds(table, row.values);
   if (mode === "decrypt") return ids.length > 0 || row.tokens === true;
-  const plaintext = row.values.some((value) =>
-    table.json ? jsonNeedsSealing(value) : !isCiphertext(value),
+  // An empty column has nothing to seal; rewrite() skips it as well.
+  const plaintext = row.values.some(
+    (value) => value != null && (table.json ? jsonNeedsSealing(value) : !isCiphertext(value)),
   );
   if (plaintext || row.tokens === false) return true;
   if (mode !== "reencrypt" || !row.spaceId) return false;
@@ -456,17 +529,31 @@ export async function contentEncryptionStatus(
     UNION ALL
     SELECT 'memory_revisions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM memory_revisions
     UNION ALL
+    SELECT 'member_memory_documents', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM member_memory_documents
+    UNION ALL
+    SELECT 'member_memory_revisions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM member_memory_revisions
+    UNION ALL
+    SELECT 'memory_suggestions', count(*), count(*) FILTER (WHERE content NOT LIKE 'rkz1:%') FROM memory_suggestions
+    UNION ALL
     SELECT 'threads', count(*) FILTER (WHERE "historyCompactionSummary" IS NOT NULL),
       count(*) FILTER (WHERE "historyCompactionSummary" NOT LIKE 'rkz1:%') FROM threads
     UNION ALL
     SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%') FROM tasks
     UNION ALL
+    SELECT 'external_messages.voiceTranscripts', count(*) FILTER (WHERE "voiceTranscripts" IS NOT NULL),
+      count(*) FILTER (WHERE jsonb_typeof("voiceTranscripts") = 'array'
+        AND jsonb_array_length("voiceTranscripts") > 0
+        AND NOT jsonb_exists("voiceTranscripts"->0, '$sealed'))
+      FROM external_messages
+    UNION ALL
     SELECT 'bot_email_messages', count(*), count(*) FILTER (WHERE NOT (text LIKE 'rkz1:%'
       AND subject LIKE 'rkz1:%' AND "fromAddress" LIKE 'rkz1:%' AND "fromName" LIKE 'rkz1:%'))
       FROM bot_email_messages
     UNION ALL
-    SELECT 'meeting_sessions', count(*) FILTER (WHERE "meetingUrl" IS NOT NULL OR transcript IS NOT NULL),
-      count(*) FILTER (WHERE "meetingUrl" NOT LIKE 'rkz1:%' OR transcript NOT LIKE 'rkz1:%')
+    SELECT 'meeting_sessions',
+      count(*) FILTER (WHERE "meetingUrl" IS NOT NULL OR transcript IS NOT NULL OR attendees IS NOT NULL),
+      count(*) FILTER (WHERE "meetingUrl" NOT LIKE 'rkz1:%' OR transcript NOT LIKE 'rkz1:%'
+        OR attendees NOT LIKE 'rkz1:%')
       FROM meeting_sessions
     UNION ALL
     SELECT 'native_calendar_requests', count(*) FILTER (WHERE operation IS NOT NULL OR result IS NOT NULL),
@@ -478,6 +565,12 @@ export async function contentEncryptionStatus(
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))
       FROM page_reader_states
+    UNION ALL
+    SELECT 'collection_records', count(*), count(*) FILTER (WHERE NOT CASE jsonb_typeof("values")
+      WHEN 'object' THEN jsonb_exists("values", '$sealed')
+      WHEN 'array' THEN jsonb_array_length("values") = 0 OR jsonb_exists("values"->0, '$sealed')
+      ELSE false END)
+      FROM collection_records
     UNION ALL
     SELECT 'phone_calls', count(*), count(*) FILTER (WHERE "toNumber" NOT LIKE 'rkz1:%'
       OR "toLabel" NOT LIKE 'rkz1:%' OR goal NOT LIKE 'rkz1:%' OR outcome NOT LIKE 'rkz1:%'

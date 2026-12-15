@@ -272,7 +272,7 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
     ),
   );
   let personalLinkAvailable = false;
-  let bots: Array<{ id: string; name: string }> = [];
+  let bots: Array<{ id: string; name: string; spaceName: string }> = [];
   await page.route("**/rpc/messaging/installations/list", (route) =>
     route.fulfill(fixture({ available: true, installations: [], bots, personalLinkAvailable })),
   );
@@ -310,7 +310,7 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
     notifyOnFinish: false,
   });
   bots = (await rpc<Array<{ id: string; name: string }>>(page, "bots/list", {})).map(
-    ({ id, name }) => ({ id, name }),
+    ({ id, name }) => ({ id, name, spaceName: id === scout.id ? "Work" : "Personal" }),
   );
   await page.reload();
   await page.getByRole("button", { name: new RegExp(name) }).click();
@@ -327,10 +327,14 @@ test("Slack setup asks which bot answers, then opens workspace authorization", a
   await expect(settings.getByRole("button", { name: "Link DMs", exact: true })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "messaging-connect-slack");
   await connect.click();
-  await expect(page.getByRole("menuitem", { name: "Scout", exact: true })).toBeVisible();
+  const scoutOption = page.getByRole("menuitem", { name: /^Scout/ });
+  await expect(scoutOption.getByText("Work", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: /^Chief/ }).getByText("Personal", { exact: true }),
+  ).toBeVisible();
   await captureScreenshot(page, testInfo, "messaging-connect-slack-bot");
   const popupPromise = page.waitForEvent("popup");
-  await page.getByRole("menuitem", { name: "Scout", exact: true }).click();
+  await scoutOption.click();
   const popup = await popupPromise;
   await expect(popup.getByRole("heading", { name: "Slack authorization" })).toBeVisible();
   expect(installs).toBe(1);

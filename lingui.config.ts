@@ -17,6 +17,7 @@ export default defineConfig({
     "es",
     "ru",
     "fr",
+    "ar",
     "he",
     "id",
     "it",

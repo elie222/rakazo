@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { pageViewerCode } from "./compile.js";
+import { pageLiveBindings, pageViewerCode } from "./compile.js";
 
 /** Runs viewer code the way the runtime's factory does, with only `exports` and `require`. */
 function run(code: string) {
@@ -27,6 +27,20 @@ describe("pageViewerCode", () => {
     // Strict like the source's own module code: the stray assignment throws, from line 5.
     expect(() => exports.default!()).toThrow(ReferenceError);
     expect(code.split("\n")[4]).toContain("undeclared = 1");
+  });
+
+  it("reads live bindings from the stored source and leaves only the interval to the viewer", () => {
+    const source =
+      '/* page-sources\n{"a":{"snapshot":1,"live":{"tool":"x.read","args":{"k":1},"refreshSeconds":60}},"b":{"snapshot":2}}\n*/\nexport default 1;';
+    expect(pageLiveBindings(source)).toEqual({
+      a: { tool: "x.read", args: { k: 1 }, refreshSeconds: 60 },
+    });
+    expect(pageLiveBindings("export default 1;")).toEqual({});
+    run(pageViewerCode(source));
+    expect((globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources).toEqual({
+      a: { snapshot: 1, live: { refreshSeconds: 60 } },
+      b: { snapshot: 2 },
+    });
   });
 
   it("turns a page it cannot run into code that throws the reason", () => {

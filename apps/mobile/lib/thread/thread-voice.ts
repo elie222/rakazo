@@ -19,7 +19,7 @@ import { errorText } from "../api/user-error";
 import { findSwitchTarget, ringOnArrival, takeRingOnArrival } from "../calls/bot-switch";
 import {
   autoLanguageNeedsTranscription,
-  loadCallAutoLanguage,
+  setupWithCallAutoLanguage,
 } from "../calls/call-language-preference";
 import {
   getSnapshot as getCallSnapshot,
@@ -180,6 +180,7 @@ export function useThreadVoiceCall({
   displayName,
   mentionBots,
   mentionBotsRef,
+  shownThreadIdRef,
   activeBotId,
 }: {
   botId?: string;
@@ -188,6 +189,8 @@ export function useThreadVoiceCall({
   mentionBots: MobileBot[];
   /** The newest bot list, read by a call that outlives renders. */
   mentionBotsRef: RefObject<MobileBot[]>;
+  /** The open bot's chat on screen, which the loaded chat knows before the bot list does. */
+  shownThreadIdRef: RefObject<string | undefined>;
   /** The bot whose chat is open now. */
   activeBotId: RefObject<string | undefined>;
 }) {
@@ -225,18 +228,22 @@ export function useThreadVoiceCall({
       setupSession === currentSessionGeneration() &&
       selectedSpaceId() === spaceId;
     try {
-      const autoLanguage = await loadCallAutoLanguage();
-      if (!stillHere()) return;
-      const [plan, callerName, greet] = await Promise.all([
-        resolveVoiceCallPlan({
-          autoLanguage,
-          loadDeviceVoiceEnabled,
-          dictationAvailable,
-          loadVoiceStatus,
-        }),
-        loadCallCallerName(() => rpc("me")),
-        loadCallGreetingEnabled().catch(() => true),
-      ]);
+      const {
+        autoLanguage,
+        autoLanguageChoices,
+        result: [plan, callerName, greet],
+      } = await setupWithCallAutoLanguage((autoLanguage) =>
+        Promise.all([
+          resolveVoiceCallPlan({
+            autoLanguage,
+            loadDeviceVoiceEnabled,
+            dictationAvailable,
+            loadVoiceStatus,
+          }),
+          loadCallCallerName(() => rpc("me")),
+          loadCallGreetingEnabled().catch(() => true),
+        ]),
+      );
       if (!stillHere()) return;
       if (plan.kind === "settings") {
         // The call read the selected Space's own voice when it has one, so open that copy.
@@ -249,8 +256,21 @@ export function useThreadVoiceCall({
             )
           : undefined;
         if (!stillHere()) return;
-        router.push(
-          overrides?.includes("voice") ? { pathname: "/voice", params: { spaceId } } : "/voice",
+        const voiceRoute = overrides?.includes("voice")
+          ? ({ pathname: "/voice", params: { spaceId } } as const)
+          : "/voice";
+        Alert.alert(
+          t`Connect a voice provider`,
+          t`Voice calls work best with a connected voice provider in Voice settings.`,
+          [
+            { text: t`Not now`, style: "cancel" },
+            {
+              text: t`Open Voice`,
+              onPress: () => {
+                if (stillHere()) router.push(voiceRoute);
+              },
+            },
+          ],
         );
         return;
       }
@@ -279,9 +299,13 @@ export function useThreadVoiceCall({
         botAvatarSet: mentionBots.find((bot) => bot.id === targetBotId)?.avatarSet,
         transcribe: plan.transcribe,
         autoLanguage,
+        autoLanguageChoices,
         greeting: greet ? callGreeting(botName, callerName, switchedHere) : undefined,
         session: setupSession,
         requestContext,
+        threadId:
+          shownThreadIdRef.current ??
+          mentionBotsRef.current.find((bot) => bot.id === targetBotId)?.threadId,
         switchBot: (text) => {
           const target = findSwitchTarget(text, mentionBotsRef.current);
           if (!target || target.id === targetBotId) return undefined;

@@ -5,6 +5,7 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "撤銷本機電腦存取權",
   "Change Rakazo Server…": "更換 Rakazo 伺服器…",
   "Switch Server": "切換伺服器",
+  "Open Server in New Window": "在新視窗中開啟伺服器",
   "Add Server…": "新增伺服器…",
   "Hide {name}": "隱藏 {name}",
   "Hide Others": "隱藏其他",
@@ -67,12 +68,14 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "無法連線到更新伺服器。",
   "Allow local computer access?": "要允許存取本機電腦嗎？",
   "Allow bots to use this computer?": "要允許機器人使用這台電腦嗎？",
+  "Let a bot browse through this computer?": "允許機器人透過這台電腦瀏覽網頁嗎？",
+  "Approved sites": "已核准的網站",
   Cancel: "取消",
   Allow: "允許",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host} 上的機器人可以用你帳號的權限執行指令、讀取和更改檔案，以及開啟 App。你可以在設定中撤銷存取權。",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "此本機執行個體上的機器人可以用你帳號的權限執行指令、讀取和更改檔案，以及開啟 App。你可以從 App 選單撤銷存取權。",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "此本機執行個體上的機器人可以用你帳號的權限執行指令、讀取和更改檔案，以及開啟 App。你可以在設定中關閉它。",
   "Local computer access requires an app-managed local instance.":
     "本機電腦存取權需要由 App 管理的本機執行個體。",
   "Local server is unavailable": "無法使用本機伺服器",
@@ -172,6 +175,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
     "Rakazo 服務未能啟動。請查看下方輸出後再試一次。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "服務堆疊已啟動，但網頁 App 沒有回應。請重試並查看下方輸出。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "請確認桌面應用程式本機服務堆疊的 .env 檔案可讀取，且大小不超過 4 MiB，然後再試一次。",
   "Could not prepare the local stack. Retry.": "無法準備本機服務堆疊。請再試一次。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "無法停止本機服務堆疊。請確認 Docker 正在執行後再試一次。",
@@ -241,4 +246,21 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "允許「{name}」顯示通知嗎？",
   "{name} was removed.": "「{name}」已被移除。",
   "Move to Trash": "丟到垃圾桶",
+  "Can't read this part of the screen.": "無法讀取螢幕的這個部分。",
+  "Can't tell which window is on top here.": "無法判斷這裡哪個視窗在最上層。",
+  "Password fields can't be picked.": "無法選取密碼欄位。",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "此桌面無法選取。按 Enter 鍵即可直接提問。",
+  "Point and Ask": "指向提問",
+  "Region of {app}": "{app} 的區域",
+  Screen: "螢幕",
+  "Screen region": "螢幕區域",
+  "This looks like a password or key, so it can't be picked.":
+    "這看起來像密碼或金鑰，因此無法選取。",
+  "This window is private, so it can't be picked.": "此視窗是私密視窗，因此無法選取。",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "若要選取區域，請在「系統設定 > 隱私權與安全性 > 螢幕與系統錄音」中允許 Rakazo。",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "若要選取，請在「系統設定 > 隱私權與安全性 > 輔助使用」中允許 Rakazo。",
+  "Turn on accessibility support to pick.": "請開啟輔助使用支援以進行選取。",
 };

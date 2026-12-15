@@ -23,6 +23,7 @@ const defaultCatalogLoaders: Record<UiLocale, CatalogLoader> = {
   es: () => import("@rakazo/i18n/locales/es/messages.po") as Promise<CatalogModule>,
   ru: () => import("@rakazo/i18n/locales/ru/messages.po") as Promise<CatalogModule>,
   fr: () => import("@rakazo/i18n/locales/fr/messages.po") as Promise<CatalogModule>,
+  ar: () => import("@rakazo/i18n/locales/ar/messages.po") as Promise<CatalogModule>,
   he: () => import("@rakazo/i18n/locales/he/messages.po") as Promise<CatalogModule>,
   id: () => import("@rakazo/i18n/locales/id/messages.po") as Promise<CatalogModule>,
   it: () => import("@rakazo/i18n/locales/it/messages.po") as Promise<CatalogModule>,
@@ -104,12 +105,7 @@ export async function bootstrapI18n(preferred: UiLocale = resolveUiLocale()): Pr
 
 export async function setUiLocale(locale: UiLocale): Promise<UiLocale> {
   persistUiLocale(locale);
-  const activation = activateUiLocale(locale);
-  const generation = activationGeneration;
-  const activated = await activation;
-  // Only rewrite storage on fallback when this call is still the latest selection.
-  if (generation === activationGeneration && activated !== locale) {
-    persistUiLocale(activated);
-  }
-  return activated;
+  // The chosen language stays stored even when its catalog cannot load right now: a failed chunk
+  // is transient, and rewriting storage to the fallback would lose the choice for good.
+  return activateUiLocale(locale);
 }

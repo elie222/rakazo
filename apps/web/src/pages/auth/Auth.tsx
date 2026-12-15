@@ -1,7 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { BOT_COLOR_LIST, signInProviders } from "@rakazo/contracts";
+import type { AuthMode } from "@rakazo/core";
 import {
+  authCapabilities,
+  authFlow,
   credentialIssue,
+  initialAuthFlow,
   MAX_PASSWORD_LENGTH,
   MIN_PASSWORD_LENGTH,
   signupRequiresEmailVerification,
@@ -9,7 +13,7 @@ import {
 } from "@rakazo/core";
 import { Button, Field, FieldGroup, FieldLabel, Input, Label, LogoAvatar } from "@rakazo/ui-web";
 import { ChevronLeft } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { EMAIL_CODE_LENGTH, EmailCodeInput } from "../../components/account/EmailCodeInput";
 import { PasskeySignIn, usePasskeySignIn } from "../../components/account/PasskeySignIn";
@@ -30,8 +34,7 @@ import { clearComposerDrafts } from "../../lib/composer/composer-draft";
 import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { clearSpaceSelection } from "../../lib/query/rpc";
 import { authErrorText, credentialIssueText } from "../../lib/query/user-error";
-
-type AuthMode = "in" | "up" | "forgot";
+import { PasswordResetUnavailable } from "./PasswordResetUnavailable";
 
 const fieldClass = "mt-2";
 export const submitClass = "mt-3 w-full";
@@ -79,10 +82,15 @@ export function AuthPage({
   const [pending, setPending] = useState(false);
   const entering = useRef(false);
   const passkey = usePasskeySignIn({ onSignedIn: enterApp, onError: setError });
-  const [resetSent, setResetSent] = useState(false);
+  // The mode comes from the route here, so the flow's own mode stays as it started.
+  const [flow, dispatch] = useReducer(
+    authFlow<AuthCapabilities>,
+    mode,
+    initialAuthFlow<AuthCapabilities>,
+  );
   // Signup triggers a session refresh that remounts the anonymous auth page.
-  const sent = resetSent || searchParams.get("verify") === "email";
-  const [reset, setReset] = useState<AuthCapabilities | null>(null);
+  const sent = flow.step === "sent" || searchParams.get("verify") === "email";
+  const reset = authCapabilities(flow);
   const firstAccountCreated = mode === "in" && location.state?.firstAccountCreated === true;
   const firstAccountSetup = setupPage && !firstAccountCreated && reset?.firstAccountSetup === true;
   const setupClosed = firstAccountCreated || (reset !== null && reset.firstAccountSetup !== true);
@@ -112,15 +120,15 @@ export function AuthPage({
     setupClosed,
   ]);
   const showAccountSwitch = mode !== "in" || reset?.registrationOpen !== false;
-  const [capabilityError, setCapabilityError] = useState(false);
-  const [capabilityAttempt, setCapabilityAttempt] = useState(0);
-  const [codeSent, setCodeSent] = useState(false);
+  const resetUnavailable =
+    mode === "forgot" && Boolean(reset && (!reset.passwordReset || !reset.resetUrl));
+  const capabilityError = flow.capabilities.status === "failed";
   const [code, setCode] = useState("");
   const useCode =
     Boolean(reset?.passwordAuth && reset.emailCode) && mode !== "forgot" && !firstAccountSetup;
   // A blank password asks for an emailed code, so code-only accounts need no toggle.
   const codeMode = useCode && !password;
-  const codeStep = useCode && codeSent;
+  const codeStep = useCode && flow.step === "code";
   const providers = reset ? signInProviders(reset) : [];
   const chooser = Boolean(
     reset?.passwordAuth && providers.length > 0 && !emailStep && mode !== "forgot" && !codeStep,
@@ -144,15 +152,14 @@ export function AuthPage({
     );
 
   useEffect(() => {
-    setReset(null);
-    setCapabilityError(false);
+    dispatch({ type: "load" });
     let active = true;
     void fetchAuthCapabilities()
       .then((capabilities) => {
-        if (active) setReset(capabilities);
+        if (active) dispatch({ type: "loaded", capabilities });
       })
       .catch(() => {
-        if (active) setCapabilityError(true);
+        if (active) dispatch({ type: "loadFailed" });
       });
     return () => {
       // Do not abort on unmount: a guard redirect that bounces through this
@@ -161,7 +168,7 @@ export function AuthPage({
       // keeps its own time bound.
       active = false;
     };
-  }, [mode, capabilityAttempt]);
+  }, [mode, flow.attempt]);
 
   // A server whose only way in is one provider starts it at once, on sign-up too since a first
   // visit lands there, but never after the provider sent back an error. Desktop keeps the click,
@@ -235,7 +242,7 @@ export function AuthPage({
         });
         if (response.status === 409) {
           clearSetupToken();
-          setReset({ ...reset, firstAccountSetup: false });
+          dispatch({ type: "loaded", capabilities: { ...reset, firstAccountSetup: false } });
           goToSetupSignIn(false);
           return;
         }
@@ -282,7 +289,7 @@ export function AuthPage({
           setError(authErrorText(result.error, t`Could not send reset email`));
           return;
         }
-        setResetSent(true);
+        dispatch({ type: "emailSent" });
         return;
       }
       const trimmedEmail = email.trim();
@@ -296,7 +303,7 @@ export function AuthPage({
           return;
         }
         setCode("");
-        setCodeSent(true);
+        dispatch({ type: "codeSent" });
         return;
       }
       const result =
@@ -383,7 +390,7 @@ export function AuthPage({
   }
 
   function leaveCodeStep() {
-    setCodeSent(false);
+    dispatch({ type: "back" });
     setCode("");
     setError(null);
   }
@@ -551,11 +558,7 @@ export function AuthPage({
               <p>
                 <Trans>Could not load sign-in options</Trans>
               </p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCapabilityAttempt((attempt) => attempt + 1)}
-              >
+              <Button type="button" variant="outline" onClick={() => dispatch({ type: "retry" })}>
                 <Trans>Retry</Trans>
               </Button>
             </div>
@@ -618,137 +621,143 @@ export function AuthPage({
           ) : null}
           {reset?.passwordAuth && !chooser ? (
             <>
-              {mode === "up" && !codeStep ? (
-                <div className="mb-4 w-full">
-                  <Label htmlFor="name" className="text-muted-foreground">
-                    <Trans>Name</Trans>
-                  </Label>
-                  <Input
-                    id="name"
-                    name="name"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder={t`Your name`}
-                    size="xl"
-                    className={fieldClass}
-                  />
-                </div>
-              ) : null}
-              {codeStep ? (
-                <EmailCodeInput
-                  value={code}
-                  onChange={setCode}
-                  onComplete={(value) => void verifyCode(value)}
-                />
+              {resetUnavailable ? (
+                <PasswordResetUnavailable />
               ) : (
-                <div className="w-full">
-                  <Label htmlFor="email" className="text-muted-foreground">
-                    <Trans>Email</Trans>
-                  </Label>
-                  <Input
-                    id="email"
-                    name="email"
-                    autoComplete={mode === "in" ? "username webauthn" : "username"}
-                    value={email}
-                    onChange={(event) => updateEmail(event.target.value)}
-                    onBlur={() => setEmailBlurred(true)}
-                    placeholder={t`Your email address`}
-                    type="email"
-                    required
-                    size="xl"
-                    className={fieldClass}
-                  />
-                  {emailTypoHint}
-                </div>
-              )}
-              {mode !== "forgot" && !codeStep ? (
-                <div className="mt-4 w-full">
-                  <Label htmlFor={passwordFieldId} className="text-muted-foreground">
-                    <Trans>Password</Trans>
-                  </Label>
-                  <Input
-                    id={passwordFieldId}
-                    name="password"
-                    autoComplete={mode === "in" ? "current-password" : "new-password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder={t`Password`}
-                    type="password"
-                    required={!useCode}
-                    minLength={mode === "up" ? MIN_PASSWORD_LENGTH : undefined}
-                    maxLength={MAX_PASSWORD_LENGTH}
-                    size="xl"
-                    className={fieldClass}
-                  />
-                  {mode === "in" && reset?.passwordReset ? (
-                    <div className="mt-2 text-right text-body">
-                      <Link
-                        to={`/forgot-password${next ? `?next=${encodeURIComponent(next)}` : ""}`}
-                        className="font-medium text-foreground"
-                      >
-                        <Trans>Forgot password?</Trans>
-                      </Link>
+                <>
+                  {mode === "up" && !codeStep ? (
+                    <div className="mb-4 w-full">
+                      <Label htmlFor="name" className="text-muted-foreground">
+                        <Trans>Name</Trans>
+                      </Label>
+                      <Input
+                        id="name"
+                        name="name"
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder={t`Your name`}
+                        size="xl"
+                        className={fieldClass}
+                      />
                     </div>
                   ) : null}
-                </div>
-              ) : null}
-              {error ? (
-                <p role="alert" className="mt-3 w-full text-body text-destructive">
-                  {error}
-                </p>
-              ) : null}
-              <Button
-                type="submit"
-                size="xl"
-                disabled={pending || (codeStep && code.length < EMAIL_CODE_LENGTH)}
-                className={submitClass}
-              >
-                {pending ? (
-                  <Trans>Working…</Trans>
-                ) : codeMode ? (
-                  <Trans>Continue</Trans>
-                ) : mode === "in" ? (
-                  <Trans>Sign in</Trans>
-                ) : mode === "forgot" ? (
-                  <Trans>Send reset link</Trans>
-                ) : (
-                  <Trans>Create account</Trans>
-                )}
-              </Button>
-              {mode === "in" && !codeStep ? (
-                <PasskeySignIn
-                  autoFillOnly={presented}
-                  disabled={pending}
-                  className={submitClass}
-                  onSignedIn={enterApp}
-                  onError={setError}
-                />
-              ) : null}
-              {reset?.demoAccount && mode !== "forgot" && !codeStep ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xl"
-                  disabled={pending}
-                  className={submitClass}
-                  onClick={() => reset.demoAccount && void signInAsDemo(reset.demoAccount)}
-                >
-                  <Trans>Sign in with demo account</Trans>
-                </Button>
-              ) : null}
-              {codeStep ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  size="sm"
-                  disabled={pending}
-                  className="mt-3 text-muted-foreground"
-                  onClick={leaveCodeStep}
-                >
-                  <Trans>Back</Trans>
-                </Button>
-              ) : null}
+                  {codeStep ? (
+                    <EmailCodeInput
+                      value={code}
+                      onChange={setCode}
+                      onComplete={(value) => void verifyCode(value)}
+                    />
+                  ) : (
+                    <div className="w-full">
+                      <Label htmlFor="email" className="text-muted-foreground">
+                        <Trans>Email</Trans>
+                      </Label>
+                      <Input
+                        id="email"
+                        name="email"
+                        autoComplete={mode === "in" ? "username webauthn" : "username"}
+                        value={email}
+                        onChange={(event) => updateEmail(event.target.value)}
+                        onBlur={() => setEmailBlurred(true)}
+                        placeholder={t`Your email address`}
+                        type="email"
+                        required
+                        size="xl"
+                        className={fieldClass}
+                      />
+                      {emailTypoHint}
+                    </div>
+                  )}
+                  {mode !== "forgot" && !codeStep ? (
+                    <div className="mt-4 w-full">
+                      <Label htmlFor={passwordFieldId} className="text-muted-foreground">
+                        <Trans>Password</Trans>
+                      </Label>
+                      <Input
+                        id={passwordFieldId}
+                        name="password"
+                        autoComplete={mode === "in" ? "current-password" : "new-password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder={t`Password`}
+                        type="password"
+                        required={!useCode}
+                        minLength={mode === "up" ? MIN_PASSWORD_LENGTH : undefined}
+                        maxLength={MAX_PASSWORD_LENGTH}
+                        size="xl"
+                        className={fieldClass}
+                      />
+                      {mode === "in" ? (
+                        <div className="mt-2 text-right text-body">
+                          <Link
+                            to={`/forgot-password${next ? `?next=${encodeURIComponent(next)}` : ""}`}
+                            className="font-medium text-foreground"
+                          >
+                            <Trans>Forgot password?</Trans>
+                          </Link>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {error ? (
+                    <p role="alert" className="mt-3 w-full text-body text-destructive">
+                      {error}
+                    </p>
+                  ) : null}
+                  <Button
+                    type="submit"
+                    size="xl"
+                    disabled={pending || (codeStep && code.length < EMAIL_CODE_LENGTH)}
+                    className={submitClass}
+                  >
+                    {pending ? (
+                      <Trans>Working…</Trans>
+                    ) : codeMode ? (
+                      <Trans>Continue</Trans>
+                    ) : mode === "in" ? (
+                      <Trans>Sign in</Trans>
+                    ) : mode === "forgot" ? (
+                      <Trans>Send reset link</Trans>
+                    ) : (
+                      <Trans>Create account</Trans>
+                    )}
+                  </Button>
+                  {mode === "in" && !codeStep ? (
+                    <PasskeySignIn
+                      autoFillOnly={presented}
+                      disabled={pending}
+                      className={submitClass}
+                      onSignedIn={enterApp}
+                      onError={setError}
+                    />
+                  ) : null}
+                  {reset?.demoAccount && mode !== "forgot" && !codeStep ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xl"
+                      disabled={pending}
+                      className={submitClass}
+                      onClick={() => reset.demoAccount && void signInAsDemo(reset.demoAccount)}
+                    >
+                      <Trans>Sign in with demo account</Trans>
+                    </Button>
+                  ) : null}
+                  {codeStep ? (
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      disabled={pending}
+                      className="mt-3 text-muted-foreground"
+                      onClick={leaveCodeStep}
+                    >
+                      <Trans>Back</Trans>
+                    </Button>
+                  ) : null}
+                </>
+              )}
               {!codeStep && showAccountSwitch ? (
                 <p className="mt-8 text-center text-muted-foreground">
                   {mode === "in" ? (

@@ -1,4 +1,5 @@
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { taughtSkillVisibleWhere } from "@rakazo/db";
 import { listSchedulesFromTool } from "../tools/schedule-tools.js";
 import { listAgentSkillRecords } from "../tools/skill-tools.js";
 import { listScratchpadItems } from "./scratchpad-tools.js";
@@ -12,6 +13,8 @@ type TaskCatalogInput = {
   spaceId: string;
   botId: string;
   userId: string;
+  memberUserId?: string | null;
+  visible?: Prisma.RoutineWhereInput;
   /** In a group run, marks which routines post in the group. */
   groupThreadId?: string;
 };
@@ -21,11 +24,13 @@ export async function taskCatalogFromTool(deps: TaskCatalogToolDeps, input: Task
     listScratchpadItems(deps, {
       spaceId: input.spaceId,
       botId: input.botId,
+      memberUserId: input.memberUserId,
       includeDone: false,
     }),
     listSchedulesFromTool(deps, {
       spaceId: input.spaceId,
       botId: input.botId,
+      visible: input.visible,
       ...(input.groupThreadId ? { groupThreadId: input.groupThreadId } : {}),
     }),
     deps.prisma.taughtSkill.findMany({
@@ -33,6 +38,7 @@ export async function taskCatalogFromTool(deps: TaskCatalogToolDeps, input: Task
         spaceId: input.spaceId,
         botId: input.botId,
         status: "saved",
+        ...taughtSkillVisibleWhere(input.memberUserId ?? null),
       },
       orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
       select: { id: true, name: true, goal: true, status: true },

@@ -71,8 +71,9 @@ describePostgres("routine item decisions", () => {
     }
   });
 
-  async function start() {
+  async function start(runThreadId = threadId) {
     const { spaceId, botId, userId, routineId } = scope;
+    const threadId = runThreadId;
     const task = await system.task.create({
       data: { spaceId, botId, threadId, userId, prompt: "Check the feed", status: "running" },
     });
@@ -140,6 +141,24 @@ describePostgres("routine item decisions", () => {
     );
     expect(await lookup(["quiet-skip", "omitted"])).toEqual([
       expect.objectContaining({ key: "quiet-skip", decision: "reported" }),
+    ]);
+  });
+
+  it("records a private chat routine's decisions for its next run", async () => {
+    const memberThread = await system.thread.create({
+      data: { spaceId, userId, memberBotId: scope.botId, memberUserId: userId },
+    });
+    const input = await start(memberThread.id);
+    await runAsTenant(scope, () =>
+      finalizeRun(db.prisma, {
+        ...input,
+        outcome: "completed",
+        blocks: [],
+        routineItemNotes: [skipped("private-skip")],
+      }),
+    );
+    expect(await lookup(["private-skip"])).toEqual([
+      expect.objectContaining(skipped("private-skip")),
     ]);
   });
 

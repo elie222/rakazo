@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import { MessageBlock } from "@rakazo/contracts";
 import type { Prisma } from "../database/client.js";
 import { warnJsonColumnOnce } from "../database/json-column.js";
 
@@ -17,6 +17,16 @@ function isStoredBlock(entry: unknown): entry is MessageBlock {
     !Array.isArray(entry) &&
     typeof (entry as { kind?: unknown }).kind === "string"
   );
+}
+
+export function isRunStatusEcho(
+  message: { role: string; runId: string | null },
+  blocks: MessageBlock[],
+  runId: string,
+): boolean {
+  if (message.role !== "bot" || message.runId !== runId || blocks.length !== 1) return false;
+  const block = MessageBlock.safeParse(blocks[0]).data;
+  return block?.kind === "bot_message_sent" && block.intent === "status";
 }
 
 function warnDropped(message: StoredMessage, dropped: number | "all") {

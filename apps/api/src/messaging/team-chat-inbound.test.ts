@@ -1,15 +1,15 @@
 import type { MessagingInboundMessage, TeamChatInboundMessage } from "@rakazo/adapter-kit";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Inbound from "./messaging-inbound.js";
 import type { MessagingInboundDeps } from "./messaging-inbound.js";
+import type * as RoutineWakes from "./messaging-routine-wakes.js";
 import type { TeamChatBridge } from "./team-chat-bridge.js";
 import { createTeamChatInboundHandler } from "./team-chat-inbound.js";
 
 const routing = vi.hoisted(() => ({ canWake: true, wake: vi.fn() }));
 
-vi.mock("./messaging-inbound.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof Inbound>()),
+vi.mock("./messaging-routine-wakes.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof RoutineWakes>()),
   teamChatSenderCanWakeMessageRoutines: async () => routing.canWake,
   wakeMessageRoutines: routing.wake,
 }));
@@ -111,6 +111,32 @@ describe("TeamChat routine routing", () => {
     );
     expect(chat.teamChat.routeToAgent).not.toHaveBeenCalled();
     expect(chat.teamChat.drop).not.toHaveBeenCalled();
+  });
+
+  it("hands routine routing the files the delivery stored, with their transcripts", async () => {
+    routing.wake.mockResolvedValue(true);
+    const chat = setup();
+    const files = {
+      artifacts: [
+        { id: "file-1", name: "voice.ogg", mimeType: "audio/ogg", size: 3, transcript: "Ship it" },
+      ],
+      unavailable: ["[file: huge.mov (unavailable)]"],
+    };
+    chat.bridge.receive.mockImplementationOnce(async () => ({
+      ...chat.target,
+      deferred: true,
+      files,
+    }));
+    const message = event();
+
+    await chat.handle(message);
+
+    expect(routing.wake).toHaveBeenCalledExactlyOnceWith(
+      chat.deps,
+      { ...chat.target, deferred: true, files },
+      message,
+      { deliveryProvider: "slack", externalMessageId: "external-1", ...files },
+    );
   });
 
   it.each(["mention", "ambient"] as const)(

@@ -42,11 +42,13 @@ export function useThreadBots({
   const [mentionBots, setMentionBots] = useState<MobileBot[]>(
     () => queryClient.getQueryData(rpcQuery("bots/list").queryKey) ?? [],
   );
-  const [rosterLoaded, setRosterLoaded] = useState(false);
+  const [rosterSource, setRosterSource] = useState<"live" | "saved" | null>(null);
   // The call outlives renders, so its switch check reads the newest bot list from here.
   const mentionBotsRef = useRef<MobileBot[]>([]);
   mentionBotsRef.current = mentionBots;
-  const [mentionGroups, setMentionGroups] = useState<MobileGroup[]>([]);
+  const [mentionGroups, setMentionGroups] = useState<MobileGroup[]>(
+    () => queryClient.getQueryData(rpcQuery("groups/list").queryKey) ?? [],
+  );
 
   const refreshMentionBots = useCallback(async () => {
     if (!botId && !groupId) return;
@@ -66,7 +68,7 @@ export function useThreadBots({
       if (!isCurrent() || targetBotId !== activeBotId.current) return;
       mentionBotsAppliedGeneration.current = generation;
       setMentionBots((current) => retainUnchangedBotRoster(current, bots));
-      setRosterLoaded(true);
+      setRosterSource("live");
       if (targetBotId) {
         const next = bots.find((bot) => bot.id === targetBotId);
         // Read the route name from a ref so renaming does not recreate this
@@ -84,20 +86,22 @@ export function useThreadBots({
       if (!isCurrent() || targetBotId !== activeBotId.current) return;
       // Nothing from this chat has applied yet, so the saved inbox replaces the cached roster.
       setMentionBots(saved.bots);
-      setRosterLoaded(true);
+      setRosterSource("saved");
     }
   }, [botId, groupId, router]);
 
   const refreshMentionGroups = useCallback(async () => {
     if (!botId && !groupId) return;
     const generation = ++mentionGroupsRefreshGeneration.current;
+    const read = rpcQuery("groups/list");
     try {
       const groups = await rpc("groups/list");
+      if (generation < mentionGroupsAppliedGeneration.current) return;
+      queryClient.setQueryData(read.queryKey, groups);
       if (
         !mounted.current ||
         activeTarget.current.botId !== botId ||
-        activeTarget.current.groupId !== groupId ||
-        generation < mentionGroupsAppliedGeneration.current
+        activeTarget.current.groupId !== groupId
       )
         return;
       mentionGroupsAppliedGeneration.current = generation;
@@ -120,8 +124,9 @@ export function useThreadBots({
     mentionBots,
     mentionBotsRef,
     mentionGroups,
-    rosterLoaded,
+    rosterSource,
     refreshMentionBots,
+    refreshMentionGroups,
     refreshMentionRoster,
   };
 }

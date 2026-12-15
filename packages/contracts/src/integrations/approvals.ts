@@ -16,6 +16,10 @@ export const ActionApprovalRuleSchema = z.object({
 export type ActionApprovalRule = z.infer<typeof ActionApprovalRuleSchema>;
 
 export const ALWAYS_ALLOW_BATCH_LABEL = "Always allow these tools";
+/** A site rule with this value covers every site. */
+export const ANY_SITE_RULE_VALUE = "*";
+/** The approval answer that saves an Always allow rule for every site. */
+export const ALLOW_ANY_SITE_ANSWER = "always_any_site";
 
 export const ConnectionToolPath = z
   .string()

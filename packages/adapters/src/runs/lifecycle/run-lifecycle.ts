@@ -26,7 +26,11 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
-import { sleepDeferReason } from "../../computers/computer-idle.js";
+import {
+  routineSleepNotAfter,
+  scheduleComputerSleep,
+  sleepDeferReason,
+} from "../../computers/computer-idle.js";
 import type { ComputerExecutionLease } from "../../computers/computer-lifecycle.js";
 import {
   ComputerBusyError,
@@ -449,12 +453,11 @@ export async function claimRun(
           where: {
             id: run.id,
             ...continueRunClaimFence(run),
-            AND: [
-              { OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
-              ...(waitsForChat ? [claimWaitsForChat(run, now)] : []),
-            ],
+            ...(waitsForChat ? { AND: [claimWaitsForChat(run, now)] } : {}),
             OR: [
-              { status: { in: ["queued", "waiting_input", "waiting_takeover"] } },
+              { status: "queued", OR: [{ wakeAt: null }, { wakeAt: { lte: now } }] },
+              // Human waits only resume on an explicit wake (answer or due retry), never a stale continue.
+              { status: { in: ["waiting_input", "waiting_takeover"] }, wakeAt: { lte: now } },
               {
                 status: { in: ["leased", "running"] },
                 leaseExpiresAt: { lte: now },
@@ -480,14 +483,8 @@ export async function claimRun(
   const current = await deps.prisma.run.findUniqueOrThrow({
     where: { id: run.id },
   });
-  if (
-    current.status === "queued" ||
-    current.status === "leased" ||
-    current.status === "waiting_input" ||
-    current.status === "waiting_takeover"
-  ) {
-    assertTransition(current.status as RunStatus, "running");
-  }
+  if (current.status !== "leased") return undefined;
+  assertTransition(current.status as RunStatus, "running");
   const started = await deps.prisma.run.updateMany({
     where: {
       id: run.id,
@@ -630,7 +627,7 @@ export async function retryRunSetup(
 /** Releases what an attempt held, however it ended, and lets the next waiting run start. */
 export async function finishRunAttempt(
   deps: ExecutorDeps,
-  run: { id: string; botId: string; threadId: string },
+  run: { id: string; botId: string; threadId: string; trigger?: string | null },
   attempt: { id: string; workerId: string; fence: number },
   state: {
     lease: RunLeaseState;
@@ -666,6 +663,9 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
+    if (run.trigger === "routine" && computerLease && computerUse.screenRelease?.computer.started) {
+      scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
+    }
     // A stopping process requeues this run instead, and a run handed back after a database
     // outage resumes here; either must keep its turn.
     if (!deps.shutdownSignal?.aborted && !lease.handedBack) {

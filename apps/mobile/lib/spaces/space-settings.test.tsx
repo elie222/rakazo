@@ -46,6 +46,7 @@ vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
@@ -70,6 +71,10 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   Alert: { alert: state.alert },
+  Platform: {
+    OS: "ios",
+    select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+  },
   ScrollView: element("div"),
   View: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
@@ -110,6 +115,7 @@ vi.mock("../../components/native/native-action-button", () => ({
     createElement("button", { type: "button", onClick: onPress }, label),
 }));
 vi.mock("../../components/native/native-switch", () => ({ NativeSwitch: toggle }));
+vi.mock("../../components/settings/space-policy-group", () => ({ SpacePolicyGroup: () => null }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: element("section"),
   SettingsRow: ({
@@ -131,6 +137,7 @@ vi.mock("../../components/settings/settings-group", () => ({
       onPress ? createElement("button", { type: "button", onClick: onPress }, title) : title,
       trailing,
     ),
+  useStackedSettings: () => false,
 }));
 
 const spaceContext = {

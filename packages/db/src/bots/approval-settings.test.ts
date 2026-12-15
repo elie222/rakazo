@@ -7,6 +7,7 @@ import {
   removeApprovalRule,
   saveApprovalRule,
   saveAutoReviewPreference,
+  saveStandingApproval,
 } from "./approval-settings.js";
 
 const scope = { userId: "user", spaceId: "space" };
@@ -75,6 +76,25 @@ describe("approval rules", () => {
     expect(client.userActionApprovalRule.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ["upper", "ask"] } },
     });
+  });
+
+  it("refuse to replace a rule that asks about every site when a card allows every site", async () => {
+    const everySite = { matchKind: "site", matchValue: "*" };
+    const asking = confirmationsClient();
+    asking.userActionApprovalRule.findMany.mockResolvedValue([
+      { id: "rule", effect: "require_approval", ...everySite },
+    ]);
+    await expect(saveStandingApproval(asking.prisma, scope, everySite)).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
+    expect(asking.userActionApprovalRule.deleteMany).not.toHaveBeenCalled();
+
+    const allowing = confirmationsClient();
+    allowing.userActionApprovalRule.findMany.mockResolvedValue([
+      { id: "rule", effect: "always_allow", ...everySite },
+    ]);
+    await saveStandingApproval(allowing.prisma, scope, everySite);
+    expect(allowing.userActionApprovalRule.upsert).toHaveBeenCalledTimes(1);
   });
 
   it("lock, compare and save by the match value as its row stores it", async () => {
@@ -212,6 +232,26 @@ describe("auto review", () => {
     });
     expect(client.actionAutoReviewPreference.findUnique).not.toHaveBeenCalled();
     expect(client.actionAutoReviewPreference.upsert).not.toHaveBeenCalled();
+  });
+
+  it("locks the account's approvals after the member's settings and before writing its mode", async () => {
+    const client = confirmationsClient();
+
+    await saveAutoReviewPreference(
+      client.prisma,
+      scope,
+      { skipApprovals: true },
+      { enabled: false, skipApprovals: false },
+    );
+
+    const locks = vi.mocked(client.prisma.$queryRaw).mock;
+    const locked = (text: string) =>
+      locks.calls.findIndex((call) => JSON.stringify(call[0]).includes(text));
+    expect(locked("space_members")).toBeGreaterThanOrEqual(0);
+    expect(locked("space_members")).toBeLessThan(locked("approval-account"));
+    expect(locks.invocationCallOrder[locked("approval-account")]).toBeLessThan(
+      client.userActionAutoReviewPreference.upsert.mock.invocationCallOrder[0]!,
+    );
   });
 
   it("writes the Space's own choice when asked for the Space", async () => {

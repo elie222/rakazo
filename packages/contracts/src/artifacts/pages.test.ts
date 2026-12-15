@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { AccountExportRecordSchema } from "../account/account-export.js";
-import { appContract } from "../index.js";
 import {
   PAGE_SOURCE_MAX_BYTES,
   PAGE_TITLE_MAX_LENGTH,
@@ -56,16 +55,6 @@ describe("PageSourceSchema", () => {
     expect(PageSourceSchema.safeParse(`${"é".repeat(PAGE_SOURCE_MAX_BYTES / 2)}x`).success).toBe(
       false,
     );
-  });
-});
-
-it("lets a newer client's reply from a page reach an older server, which drops what it does not know", () => {
-  const send = appContract.threads.send["~orpc"].inputSchema!;
-  // An older server's thread send is this object without fromPage: an unknown key is dropped, not refused.
-  expect(send.parse({ botId: "bot-1", text: "hi", fromPage: true, notYetKnown: true })).toEqual({
-    botId: "bot-1",
-    text: "hi",
-    fromPage: true,
   });
 });
 

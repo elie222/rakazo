@@ -8,6 +8,7 @@ import {
   isNonPublicAddress,
   normalizeHost,
 } from "@rakazo/contracts";
+import { withAbort } from "@rakazo/core";
 import type { SafeRemoteFetch } from "../mcp/remote-mcp.js";
 import {
   createPrivateNetworkFetch,
@@ -15,7 +16,6 @@ import {
   isPrivateRemoteMcpHostname,
 } from "../mcp/remote-mcp.js";
 import { MemoryProviderPrivateEndpointRequiredError } from "../providers/memory/serenity/serenity-memory-provider.js";
-import { withAbort } from "../web/web-ssrf.js";
 import type { ResolvedAddress, ResolveHostname } from "./network-address.js";
 import { egressRefused } from "./network-address.js";
 

@@ -1,0 +1,228 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import { EncryptedSecretStore, FakeSandboxProvider, ScriptedAgentRuntime } from "@rakazo/adapters";
+import type { createApp } from "@rakazo/api/app";
+import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
+import { runAsSystem } from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { discardBotIntroFromCreate } from "../discard-bot-intro.js";
+import { asSystem } from "../system-db.js";
+
+const hasDb = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
+const CREDENTIAL = "oc_agent_fakeproductcredential";
+const GATEWAY = "gateway.onecli.test:443";
+const calls: string[] = [];
+
+/** The OneCLI API calls the adapter makes, answered as an approved sign-up and a working agent. */
+const fakeOneCli = createServer((request, response) => {
+  const route = `${request.method} ${request.url}`;
+  calls.push(route);
+  const send = (status: number, body: unknown) => {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(body));
+  };
+  if (route === "POST /v2/agent-signups") {
+    return send(201, {
+      id: "signup_1",
+      pollToken: "fake-poll-token",
+      userCode: "ABCD-EFGH",
+      verificationUrl: "https://app.onecli.test/connect-agent",
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      interval: 1,
+    });
+  }
+  const agent = {
+    id: "agent_1",
+    name: "Researcher",
+    runtime: "linux",
+    provider: null,
+    expiresAt: null,
+    gateway: { scheme: "https", address: GATEWAY },
+  };
+  if (route === "POST /v2/agent-signups/signup_1/token") {
+    return send(200, { ...agent, vaultId: "vault_1", credential: CREDENTIAL });
+  }
+  if (route === "GET /v2/agents/me") return send(200, { ...agent, vault: { id: "vault_1" } });
+  send(404, { error: { code: "not_found", message: "Not found" } });
+});
+
+describe.skipIf(!hasDb)("connecting a bot to a credential proxy", () => {
+  let handles: Awaited<ReturnType<typeof createApp>>;
+  let db: Awaited<ReturnType<typeof createApp>>["prisma"];
+  let dataDir = "";
+  const stamp = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => fakeOneCli.listen(0, "127.0.0.1", resolve));
+    const { port } = fakeOneCli.address() as AddressInfo;
+    // Read once, when the executor is built.
+    process.env.CREDENTIAL_PROXY_PROVIDER = "onecli";
+    process.env.CREDENTIAL_PROXY_BASE_URL = `http://127.0.0.1:${port}`;
+    dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-credential-proxy-"));
+    const { createApp } = await import("@rakazo/api/app");
+    handles = await createApp({
+      databaseUrl: process.env.DATABASE_URL!,
+      dataDir,
+      sandboxProvider: "fake",
+      agentRuntime: "scripted",
+      wakeupDriver: "memory",
+      defaultProvider: "scripted",
+      defaultModel: "scripted",
+    });
+    db = asSystem(handles.prisma);
+  });
+  afterAll(async () => {
+    delete process.env.CREDENTIAL_PROXY_PROVIDER;
+    delete process.env.CREDENTIAL_PROXY_BASE_URL;
+    try {
+      await handles?.stop();
+    } finally {
+      fakeOneCli.close();
+      if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("saves the approved credential, then sends the bot's shell commands through the proxy", async () => {
+    let script: Array<{ name: string; args: Record<string, unknown> } | { text: string }> = [];
+    const instructions: string[] = [];
+    const runtime = vi
+      .spyOn(ScriptedAgentRuntime.prototype, "run")
+      .mockImplementation(async function* (request): AsyncIterable<AgentRuntimeEvent> {
+        instructions.push(request.instructions);
+        for (const [index, call] of script.entries()) {
+          if ("text" in call) yield { type: "text", text: call.text };
+          else yield { type: "tool", ...call, executionId: `${request.runId}:${index}` };
+        }
+        yield { type: "done", text: "Done" };
+      });
+    const execute = vi.spyOn(FakeSandboxProvider.prototype, "execute");
+    const connect = { name: "connect_credential_proxy", args: {} };
+    try {
+      const { me, bot, thread } = await seedOwner("connect");
+      // The first call starts the sign-up. Waiting is refused until the bot has shown the link
+      // and code, then waits for the approval and saves it.
+      script = [
+        connect,
+        connect,
+        { text: "Open https://app.onecli.test/connect-agent and enter ABCD-EFGH." },
+        connect,
+      ];
+      const first = await finishRun(me, bot.id, thread.id);
+      expect(instructions[0]).not.toContain("go through OneCLI");
+      const item = await db.vaultCredential.findFirstOrThrow({
+        where: { userId: me.userId, name: "onecli-agent-credential" },
+      });
+      expect(item.auth).toEqual({ type: "command" });
+      const store = new EncryptedSecretStore(resolveEncryptionKey());
+      expect(await store.load(item.ciphertext, item.id)).toBe(CREDENTIAL);
+      const shown = await Promise.all([
+        db.message.findMany({ where: { runId: first } }),
+        db.externalEffect.findMany({ where: { runId: first } }),
+      ]);
+      expect(JSON.stringify(shown)).toContain("ABCD-EFGH");
+      expect(JSON.stringify(shown)).toContain("has not seen the link and code yet");
+      expect(JSON.stringify(shown)).not.toContain(CREDENTIAL);
+
+      // Connecting again finds it saved; each shell command goes through the proxy, set up once.
+      script = [
+        connect,
+        { name: "shell", args: { command: "echo one" } },
+        { name: "shell", args: { command: "echo two" } },
+      ];
+      execute.mockClear();
+      await finishRun(me, bot.id, thread.id);
+      expect(instructions[1]).toContain("Your shell's HTTPS calls go through OneCLI");
+      const requests = execute.mock.calls.map(([, request]) => request);
+      const setups = requests.filter((request) => request.argv[0] === "sh");
+      expect(setups).toEqual([
+        expect.objectContaining({ argv: ["sh", "-c", expect.stringMatching(/^test -s /)] }),
+      ]);
+      const commands = requests.filter((request) =>
+        request.argv.includes("rakazo-background-launch"),
+      );
+      expect(commands).toHaveLength(2);
+      for (const command of commands) {
+        expect(command.env).toMatchObject({
+          ONECLI_AGENT_CREDENTIAL: CREDENTIAL,
+          HTTPS_PROXY: `https://x:${CREDENTIAL}@${GATEWAY}`,
+        });
+      }
+      expect(calls.filter((call) => call === "POST /v2/agent-signups")).toHaveLength(1);
+      expect(calls.filter((call) => call === "GET /v2/agents/me")).toHaveLength(1);
+    } finally {
+      runtime.mockRestore();
+      execute.mockRestore();
+    }
+  });
+
+  async function finishRun(
+    me: { userId: string; spaceId: string },
+    botId: string,
+    threadId: string,
+  ) {
+    const task = await db.task.create({
+      data: { ...me, botId, threadId, prompt: "Connect OneCLI", status: "queued" },
+    });
+    const run = await db.run.create({
+      data: { ...me, botId, threadId, taskId: task.id, trigger: "user", status: "queued" },
+    });
+    await runAsSystem("background job run.continue", () =>
+      handles.executor.continueRun(run.id, "test-worker"),
+    );
+    await vi.waitFor(
+      async () => {
+        expect(await db.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
+          status: "completed",
+          error: null,
+        });
+      },
+      { timeout: 15_000 },
+    );
+    return run.id;
+  }
+
+  async function seedOwner(label: string) {
+    const response = await handles.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173" },
+      body: JSON.stringify({
+        email: `credential-proxy-${label}-${stamp}@rakazo.test`,
+        password: "password12",
+        name: "Owner",
+      }),
+    });
+    expect(response.status).toBeLessThan(400);
+    const token = (response.headers.get("set-cookie") ?? "").match(
+      /better-auth\.session_token=([^;]+)/,
+    )?.[1];
+    expect(token).toBeTruthy();
+    const cookie = `better-auth.session_token=${token}`;
+    const me = await rpc<{ userId: string; spaceId: string }>(cookie, "me");
+    const bot = await rpc<{ id: string }>(cookie, "bots/create", {
+      name: "Researcher",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const thread = await db.thread.findUniqueOrThrow({ where: { botId: bot.id } });
+    return { me: { userId: me.userId, spaceId: me.spaceId }, bot, thread };
+  }
+
+  async function rpc<T>(cookie: string, procedure: string, body: unknown = {}): Promise<T> {
+    const response = await handles.app.request(`/rpc/${procedure}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://127.0.0.1:5173", cookie },
+      body: JSON.stringify({ json: body }),
+    });
+    const payload = (await response.json()) as { json?: T; error?: { message?: string } };
+    if (!response.ok || payload.error) {
+      throw new Error(payload.error?.message ?? `${procedure} failed (${response.status})`);
+    }
+    return discardBotIntroFromCreate(handles, cookie, procedure, payload.json as T);
+  }
+});

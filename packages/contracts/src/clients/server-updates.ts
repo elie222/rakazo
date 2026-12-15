@@ -13,12 +13,6 @@ export const DeploymentSettingsSchema = z.object({
   sandboxProvider: z.string(),
 });
 
-export const ServerUpdateSourceSchema = z.object({
-  repoUrl: z.string().max(400),
-  branch: z.string().max(200),
-  official: z.boolean(),
-});
-
 export const ServerUpdateStepSchema = z.object({
   id: z.string().max(40),
   label: z.string().max(200),
@@ -29,17 +23,6 @@ export const ServerUpdateStepSchema = z.object({
 
 /** How an update reaches new code: published images, a build on the server, or a git checkout. */
 export const ServerUpdateStrategySchema = z.enum(["pull", "build", "checkout"]);
-
-/** `sidecar` is the Compose deployment; `checkout` is a supervised source install. */
-export const ServerUpdateModeSchema = z.enum(["sidecar", "checkout", "unavailable"]);
-
-/**
- * What Settings should render for a deployment owner.
- * `sidecar`: Check / Update / Rollback through the updater sidecar.
- * `compose`: Compose install without a reachable sidecar; show host pull/up commands.
- * `source`: git checkout / `pnpm dev`; show terminal commands, never a fake Apply.
- */
-export const ServerUpdateInstallKindSchema = z.enum(["sidecar", "compose", "source"]);
 
 export const ServerUpdateRunSchema = z.object({
   startedAt: z.iso.datetime(),
@@ -64,44 +47,24 @@ export const ServerUpdateRunSchema = z.object({
 export type ServerUpdateRun = z.infer<typeof ServerUpdateRunSchema>;
 
 export const ServerUpdateStatusSchema = z.object({
-  supported: z.boolean(),
-  unsupportedReason: z.string().nullable(),
-  installKind: ServerUpdateInstallKindSchema,
-  /** Host commands to run when `installKind` is not `sidecar`. Empty when the sidecar applies. */
-  manualCommands: z.array(z.string()),
-  mode: ServerUpdateModeSchema,
-  strategy: ServerUpdateStrategySchema.nullable(),
-  strategyNote: z.string().nullable(),
-  version: z.string(),
-  revision: z.string().nullable(),
-  commit: z.string().nullable(),
-  branch: z.string().nullable(),
-  remoteUrl: z.string().nullable(),
-  dirty: z.boolean(),
-  dirtyPaths: z.array(z.string()),
-  image: z.string().nullable(),
-  imageTag: z.string().nullable(),
-  previousImageTag: z.string().nullable(),
-  canRollback: z.boolean(),
-  source: ServerUpdateSourceSchema,
-  officialRepoUrl: z.string(),
-  restartSupervisor: z.enum(["systemd", "pm2", "declared", "none"]),
-  restartAdvice: z.string(),
+  available: z.boolean(),
   running: z.boolean(),
+  currentTag: z.string().nullable(),
+  previousTag: z.string().nullable(),
+  revision: z.string().nullable(),
   lastRun: ServerUpdateRunSchema.nullable(),
 });
+export type ServerUpdateStatus = z.infer<typeof ServerUpdateStatusSchema>;
 
 export const ServerUpdateCheckSchema = z.object({
-  status: z.enum(["unavailable", "dirty", "up-to-date", "available"]),
-  reason: z.string().nullable(),
-  changed: z.array(z.string()),
-  commit: z.string().nullable(),
-  targetCommit: z.string().nullable(),
+  upToDate: z.boolean(),
+  currentTag: z.string().nullable(),
   targetTag: z.string().nullable(),
-  behindBy: z.number().int().nonnegative(),
+  targetCommit: z.string().nullable(),
+  reason: z.string(),
 });
+export type ServerUpdateCheck = z.infer<typeof ServerUpdateCheckSchema>;
 
-export const ServerUpdateRequestSchema = z.object({
-  repoUrl: z.string().max(400).optional(),
-  branch: z.string().max(200).optional(),
+export const ServerUpdateApplyResultSchema = z.object({
+  started: z.literal(true),
 });

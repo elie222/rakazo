@@ -505,7 +505,7 @@ describe("Docker sandbox", () => {
 
         await expect(
           provider.prepare(computer, { ...context, signal: stopped.signal }),
-        ).rejects.toEqual(reason instanceof Error ? reason : new Error("Request timed out"));
+        ).rejects.toBe(reason);
         expect(fetchMock).not.toHaveBeenCalled();
       },
     );

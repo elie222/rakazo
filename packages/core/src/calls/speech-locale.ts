@@ -8,6 +8,7 @@ export const callAutoLanguagePreference = {
 /** Speech recognizers need regional BCP-47 tags for the app's UI locale codes. */
 const SPEECH_LOCALE_TAGS = {
   en: "en-US",
+  ar: "ar-SA",
   de: "de-DE",
   es: "es-ES",
   fr: "fr-FR",

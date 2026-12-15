@@ -208,22 +208,34 @@ export function ChatContextMenu({
             toast.error(errorText(error, t`Could not export chat`), { id: toastId }),
           );
       }}
-      onClear={() => {
-        dialogs.setClearTarget(target);
-        onClose();
-      }}
-      onArchive={() => {
-        onClose();
-        const request = bot
-          ? rpc.bots.archive({ botId: bot.id })
-          : rpc.groups.archive({ groupId: group!.id });
-        void request.then(() => refreshBots(true));
-      }}
-      onDelete={() => {
-        if (bot) dialogs.setDeleteTarget(bot);
-        else dialogs.setDeleteGroupTarget(group!);
-        onClose();
-      }}
+      onClear={
+        !bot || bot.conversationMode === "private" || (bot.canEdit ?? true)
+          ? () => {
+              dialogs.setClearTarget(target);
+              onClose();
+            }
+          : undefined
+      }
+      onArchive={
+        !bot || (bot.canManageAccess ?? true)
+          ? () => {
+              onClose();
+              const request = bot
+                ? rpc.bots.archive({ botId: bot.id })
+                : rpc.groups.archive({ groupId: group!.id });
+              void request.then(() => refreshBots(true));
+            }
+          : undefined
+      }
+      onDelete={
+        !bot || (bot.canManageAccess ?? true)
+          ? () => {
+              if (bot) dialogs.setDeleteTarget(bot);
+              else dialogs.setDeleteGroupTarget(group!);
+              onClose();
+            }
+          : undefined
+      }
     />
   );
 }

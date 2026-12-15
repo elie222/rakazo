@@ -7,7 +7,6 @@ import type { FoldRegion } from "./fold-regions";
 let folds: FoldRegion[] = [];
 vi.mock("./fold-regions", () => ({ useFoldRegions: () => folds }));
 vi.mock("react-native", () => ({ useWindowDimensions: () => ({ width: 951, height: 669 }) }));
-vi.mock("expo-secure-store", () => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn() }));
 
 const { setInboxHidden, useSplitView } = await import("./split-view");
 

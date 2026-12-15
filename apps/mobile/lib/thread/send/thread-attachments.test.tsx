@@ -156,6 +156,31 @@ it("counts a read that settles before the next render against the attachment lim
   expect(attachments.attachmentNotice).toBe("Skipped d2.txt (max 4 attachments)");
 });
 
+it("never lands a file picked in a bot's shared chat in its private chat", async () => {
+  const scope = (threadKey: string) => ({
+    apiBase: "https://example.test",
+    userId: "user-1",
+    threadKey,
+  });
+  const picked = deferred<{
+    attachments: PickedAttachment[];
+    skipped: Array<{ name: string; reason: string }>;
+  }>();
+  vi.mocked(pickDocuments).mockReturnValueOnce(picked.promise);
+  mount(<Probe botId="bot-mode" draftScope={scope("bot:bot-mode:shared")} />);
+  act(() => attachments.attachFrom("file"));
+  // The bot switches to private chats while the picker is open: same bot, another chat.
+  act(() => root.render(<Probe botId="bot-mode" draftScope={scope("bot:bot-mode:private")} />));
+  await act(async () => {
+    picked.resolve({
+      attachments: [{ id: "p1", name: "p1.txt", mimeType: "text/plain", contentBase64: "aGk=" }],
+      skipped: [],
+    });
+  });
+  expect(attachments.pendingAttachments).toEqual([]);
+  expect(attachments.activePendingAttachments).toEqual([]);
+});
+
 it("keeps a chat's unsent attachments when the chat is left and reopened", () => {
   const scope = { apiBase: "https://example.test", userId: "user-1", threadKey: "bot-a" };
   mount(<Probe botId="bot-a" draftScope={scope} />);
@@ -221,6 +246,25 @@ it("restores the destination chat's draft on a warm link to another chat", () =>
   act(() => root.render(<Probe botId="bot-b" draftScope={scope("bot-b")} />));
 
   expect(attachments.activePendingAttachments.map((item) => item.id)).toEqual(["b1"]);
+});
+
+it("drops the skipped-file notice on a warm link to another chat", async () => {
+  const scope = (threadKey: string) => ({
+    apiBase: "https://example.test",
+    userId: "user-8",
+    threadKey,
+  });
+  vi.mocked(pickDocuments).mockResolvedValueOnce({
+    attachments: [],
+    skipped: [{ name: "big.zip", reason: "over 25 MB" }],
+  });
+  mount(<Probe botId="bot-a" draftScope={scope("bot-a")} />);
+  await act(async () => attachments.attachFrom("file"));
+  expect(attachments.attachmentNotice).not.toBeNull();
+
+  act(() => root.render(<Probe botId="bot-b" draftScope={scope("bot-b")} />));
+
+  expect(attachments.attachmentNotice).toBeNull();
 });
 
 it("bounds retained drafts for inactive chats, dropping the oldest", () => {

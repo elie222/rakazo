@@ -6,6 +6,7 @@ export const ID_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Cabut Akses Komputer Lokal",
   "Change Rakazo Server…": "Ubah Server Rakazo…",
   "Switch Server": "Ganti Server",
+  "Open Server in New Window": "Buka server di jendela baru",
   "Add Server…": "Tambah Server…",
   "Hide {name}": "Sembunyikan {name}",
   "Hide Others": "Sembunyikan Lainnya",
@@ -76,12 +77,14 @@ export const ID_MESSAGES: Record<string, string> = {
   // Computer access
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",
+  "Let a bot browse through this computer?": "Izinkan bot menjelajah web melalui komputer ini?",
+  "Approved sites": "Situs yang disetujui",
   Cancel: "Batal",
   Allow: "Izinkan",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Bot di {host} dapat menjalankan perintah, membaca dan mengubah file, serta membuka aplikasi dengan izin akun Anda. Anda dapat mencabut akses di Pengaturan.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bot di instans lokal ini dapat menjalankan perintah, membaca dan mengubah file, serta membuka aplikasi dengan izin akun Anda. Anda dapat mencabut akses dari menu aplikasi.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bot di instans lokal ini dapat menjalankan perintah, membaca dan mengubah file, serta membuka aplikasi dengan izin akun Anda. Anda dapat mematikannya di Pengaturan.",
   "Local computer access requires an app-managed local instance.":
     "Akses komputer lokal memerlukan instans lokal yang dikelola aplikasi.",
   "Local server is unavailable": "Server lokal tidak tersedia",
@@ -197,6 +200,8 @@ export const ID_MESSAGES: Record<string, string> = {
     "Layanan Rakazo tidak dapat dimulai. Periksa output di bawah, lalu coba lagi.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Stack sudah dimulai tetapi aplikasi web tidak merespons. Coba lagi dan periksa output di bawah.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Pastikan file .env stack lokal aplikasi desktop dapat dibaca dan ukurannya tidak lebih dari 4 MiB, lalu coba lagi.",
   "Could not prepare the local stack. Retry.": "Tidak dapat menyiapkan stack lokal. Coba lagi.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Tidak dapat menghentikan stack lokal. Pastikan Docker berjalan, lalu coba lagi.",
@@ -268,4 +273,23 @@ export const ID_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Izinkan {name} menampilkan notifikasi?",
   "{name} was removed.": "{name} telah dihapus.",
   "Move to Trash": "Pindahkan ke Sampah",
+  "Can't read this part of the screen.": "Tidak dapat membaca bagian layar ini.",
+  "Can't tell which window is on top here.":
+    "Tidak dapat mengetahui jendela mana yang paling atas di sini.",
+  "Password fields can't be picked.": "Kolom kata sandi tidak dapat dipilih.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Memilih tidak tersedia di desktop ini. Tekan Enter untuk bertanya tanpa memilih.",
+  "Point and Ask": "Tunjuk dan Tanya",
+  "Region of {app}": "Area {app}",
+  Screen: "Layar",
+  "Screen region": "Area layar",
+  "This looks like a password or key, so it can't be picked.":
+    "Ini tampak seperti kata sandi atau kunci, jadi tidak dapat dipilih.",
+  "This window is private, so it can't be picked.":
+    "Jendela ini pribadi, jadi tidak dapat dipilih.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Untuk memilih area, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Perekaman Layar.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Untuk memilih, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Aksesibilitas.",
+  "Turn on accessibility support to pick.": "Aktifkan dukungan aksesibilitas untuk memilih.",
 };
