@@ -37,6 +37,7 @@ export type McpServerHealthUpdate = {
   status: McpServerHealth["status"];
   message?: string | null;
   toolCount?: number | null;
+  observedAt?: Date;
 };
 
 /**
@@ -47,7 +48,7 @@ export async function writeMcpServerHealth(
   prisma: Pick<PrismaClient, "mcpServer">,
   where: Prisma.McpServerWhereInput & { id: string },
   update: McpServerHealthUpdate,
-  observedAt?: Date,
+  observedAt = update.observedAt,
 ): Promise<void> {
   // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
   // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by

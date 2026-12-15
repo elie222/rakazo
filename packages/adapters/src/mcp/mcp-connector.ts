@@ -80,7 +80,6 @@ export {
 /** A probe's health plus, when the server answered, the tools it listed under their approval names. */
 export type McpServerProbe = McpServerHealthUpdate & {
   tools?: ReturnType<typeof mcpPermissionTools>;
-  observedAt?: Date;
 };
 
 /** After a failed discovery, runs skip the server for this long, doubling up to the max. */
@@ -748,6 +747,7 @@ export class McpConnector implements ConnectorProvider {
       return {
         status: "ok",
         message: null,
+        observedAt: new Date(),
         toolCount: tools.length,
         tools: mcpPermissionTools(server, tools, peer),
       };

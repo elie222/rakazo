@@ -667,6 +667,7 @@ describe("MCP connector managed stdio launch", () => {
         const result = await connector.probe(SERVER as never, { spaceId: "w1", userId: "u1" });
         expect(result).toEqual({
           status: "ok",
+          observedAt: expect.any(Date),
           message: null,
           toolCount: 1,
           tools: [{ name: "hello", description: "hello", approvalKey: "mcp__mail__hello" }],

@@ -234,7 +234,8 @@ export class McpSessions {
       options.revision ?? null,
     ]);
     const last = this.healthWrites.get(serverId);
-    const now = Date.now();
+    const now = update.observedAt?.getTime() ?? Date.now();
+    if (last && last.revision === options.revision && last.at > now) return;
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
     this.healthWrites.set(serverId, {
       value,

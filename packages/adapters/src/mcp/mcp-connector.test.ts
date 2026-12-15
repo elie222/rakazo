@@ -1571,9 +1571,21 @@ describe("MCP connector session cache", () => {
       );
       try {
         // Signing in bumps the revision, so a check of revision 1 must not land on revision 2.
-        await connector.probe({ ...SERVER, revision: 1 } as never, { spaceId: "w1", userId: "u1" });
+        const result = await connector.probe({ ...SERVER, revision: 1 } as never, {
+          spaceId: "w1",
+          userId: "u1",
+        });
         expect(writes).toHaveBeenCalledWith(
-          expect.objectContaining({ where: { id: SERVER.id, revision: 1 } }),
+          expect.objectContaining({
+            where: {
+              AND: [
+                { id: SERVER.id, revision: 1 },
+                {
+                  OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: result.observedAt } }],
+                },
+              ],
+            },
+          }),
         );
       } finally {
         vi.restoreAllMocks();
@@ -4094,6 +4106,46 @@ describe("MCP connector tool list cache", () => {
       expect(state.lists).toBe(2);
       expect(health).toEqual(["ok", "error", "ok"]);
     } finally {
+      await connector.close();
+    }
+  });
+
+  it("dates shared manual and automatic probe success before standalone cleanup", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }));
+    const writes = vi.fn().mockResolvedValue({ count: 0 });
+    const connector = new McpConnector(
+      { mcpServer: { ...NO_SHARED_SERVERS, updateMany: writes } } as never,
+      {} as never,
+      { network: TEST_NETWORK },
+    );
+    const close = McpSession.prototype.close;
+    const observedAt = new Date();
+    vi.spyOn(McpSession.prototype, "close").mockImplementationOnce(async function (
+      this: McpSession,
+      afterClose,
+    ) {
+      vi.setSystemTime(Date.now() + 1000);
+      await close.call(this, afterClose);
+    });
+    try {
+      const scope = { spaceId: "w1", userId: "u1" };
+      const [manual] = await Promise.all([
+        connector.probe(SERVER as never, { ...scope, recordHealth: false }),
+        connector.probe(SERVER as never, scope),
+      ]);
+      expect(manual).toMatchObject({ status: "ok", observedAt });
+      expect(writes).toHaveBeenCalledWith({
+        where: {
+          AND: [
+            expect.anything(),
+            { OR: [{ healthCheckedAt: null }, { healthCheckedAt: { lte: observedAt } }] },
+          ],
+        },
+        data: expect.objectContaining({ healthCheckedAt: observedAt }),
+      });
+    } finally {
+      vi.useRealTimers();
       await connector.close();
     }
   });
