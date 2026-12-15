@@ -5,7 +5,7 @@
 # and always runs this file from origin/main. The deploy user needs passwordless sudo for Docker.
 #
 # CI publishes the app image for a main commit before it deploys that commit, so this pulls
-# <RAKAZO_DEPLOY_IMAGE>:sha-<commit> instead of building on the host that serves traffic. It builds
+# a commit-specific tag instead of building on the host that serves traffic. It builds
 # the checkout instead when the pull fails or times out, or when no image repository is configured.
 set -Eeuo pipefail
 
@@ -42,7 +42,7 @@ BUILD_CACHE_GB="${RAKAZO_DEPLOY_BUILD_CACHE_GB:-8}"
 
 cd "${APP_DIR}"
 # Where CI publishes the app image. Unset: the GHCR app image of the GitHub repository the checkout
-# tracks, which is where publish-server-image.yml pushes. Empty: always build on the host.
+# tracks, where both image workflows publish. Empty: always build on the host.
 if [[ -z "${RAKAZO_DEPLOY_IMAGE+set}" ]]; then
   RAKAZO_DEPLOY_IMAGE=""
   origin_url="$(git config --get remote.origin.url || true)"
@@ -109,9 +109,14 @@ use_revision_image() {
   local revision="$1" limit="$2" published
   if [[ -n "${RAKAZO_DEPLOY_IMAGE}" ]]; then
     published="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
+    # Only the CI rollout has a dedicated AMD64 build. Manual pulls and rollback still
+    # work with older releases and registries that only have multi-architecture tags.
+    if [[ "${SSH_ORIGINAL_COMMAND:-}" == "deploy-main ${revision}" && "$(uname -m)" == x86_64 ]]; then
+      published="${RAKAZO_DEPLOY_IMAGE}:cloud-amd64-${revision}"
+    fi
     if timeout --kill-after=30s "${PULL_TIMEOUT}" sudo docker pull --quiet "${published}" >/dev/null; then
       sudo docker tag "${published}" "${app_image}"
-      # Drop the sha- tag; the image stays as the app image, so these tags never pile up.
+      # Drop the commit tag; the image stays as the app image, so these tags never pile up.
       sudo docker rmi "${published}" >/dev/null || true
       echo "Using the published image ${published}."
       return 0

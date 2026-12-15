@@ -239,6 +239,7 @@ echo "/dev/fake 104857600 0 \${FREE_KB:-52428800} 0% /"
     0o755,
   );
   write(path.join(bin, "flock"), `#!/bin/bash\n[[ -z "\${LOCK_HELD:-}" ]]\n`, 0o755);
+  write(path.join(bin, "uname"), `#!/bin/bash\necho "\${TEST_ARCH:-x86_64}"\n`, 0o755);
   const env = {
     PATH: [bin, "/usr/bin", "/bin"].join(path.delimiter),
     HOME: root,
@@ -460,6 +461,22 @@ describe("production deploy script", () => {
     const published = (revision: string) => `${REGISTRY}:sha-${revision}`;
     const commandsOf = (deploy: ReturnType<typeof fixture>) =>
       deploy.commands().map((line) => line.split(" @ ")[0]!);
+
+    it.each([
+      ["x86_64", "cloud-amd64"],
+      ["aarch64", "sha"],
+    ])("pulls the checked image for a CI rollout on %s", (arch, tag) => {
+      const deploy = fixture();
+      const next = commit(deploy.upstream, "next");
+      const result = deploy.run({
+        TEST_ARCH: arch,
+        SSH_ORIGINAL_COMMAND: `deploy-main ${next}`,
+        RAKAZO_DEPLOY_REVISION: next,
+        RAKAZO_DEPLOY_IMAGE: REGISTRY,
+      });
+      expect(result.status).toBe(0);
+      expect(commandsOf(deploy)).toContain(`docker pull --quiet ${REGISTRY}:${tag}-${next}`);
+    });
 
     it("pulls the image published for the commit instead of building", () => {
       const deploy = fixture();
