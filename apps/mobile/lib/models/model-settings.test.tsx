@@ -1146,6 +1146,11 @@ it("offers the image models the member's keys make and saves the one chosen", as
   await remount(async () => {
     await act(async () => root.render(createElement(Models)));
   });
+  expect(container.textContent).not.toContain("Image model");
+  const moreModels = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("More models"),
+  )!;
+  await act(async () => moreModels.click());
   expect(container.textContent).not.toContain("Video model");
   const row = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Draw 2"),

@@ -14,7 +14,7 @@ import {
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { Button, DropdownMenuItem, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
+import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -30,7 +30,7 @@ import { CompatibleModelFields } from "./compatible-model-fields";
 import { CompatibleKeyInput, ConnectionControls } from "./connection-controls";
 import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings, useModelRole } from "./ModelRoleSettings";
-import { MediaModelSettings } from "./media-model-settings";
+import { MediaModelSettings, useMediaModels } from "./media-model-settings";
 import { ModelSettingsPanel } from "./model-settings-panel";
 import { ModelsInUse } from "./models-in-use";
 import { ProviderPage } from "./provider-page";
@@ -157,19 +157,32 @@ export function ModelSettingsOverlay({
   const approvalMode = useQuery(
     queries.autoReview.get.queryOptions({ input: scope === "account" ? { scope } : {} }),
   ).data?.mode;
-  // Screen work runs on the main model unless it cannot read images, so the computer-use
-  // list shows only then, once one is chosen, or when asked for from the main model's menu.
-  const [computerOpened, setComputerOpened] = useState(false);
+  const [moreModelsOpen, setMoreModelsOpen] = useState(false);
   const mainRole = useModelRole(me, scope, "main");
   const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
-  const computerRole = useModelRole(me, scope, "computer");
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
-  // The server answers as runs do. A model it could not check may not see, so the list shows.
+  // The server answers as runs do. A model it could not check may not see, so computer-use shows up front.
   const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
-  const showComputer =
-    computerOpened ||
-    !mainSeesImages ||
-    Boolean(computerRole?.primary || computerRole?.backups.length);
+  const connectionIds = credentials.map((credential) => credential.id);
+  const mainModelKey = mainChoice ? modelRoleChoiceKey(mainChoice) : undefined;
+  const { data: mediaModels } = useMediaModels({
+    userId: me?.userId,
+    spaceId: me?.spaceId,
+    scope,
+    connectionIds,
+    mainModelKey,
+    enabled: Boolean(me && !firstConnection),
+  });
+  const hasImageModels = Boolean(mediaModels?.image.options.length);
+  const hasVideoModels = Boolean(mediaModels?.video.options.length);
+  const moreModelSummary = [
+    mainSeesImages ? t`Computer-use` : null,
+    hasImageModels ? t`Image` : null,
+    hasVideoModels ? t`Video` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const hasMoreModels = mainSeesImages || hasImageModels || hasVideoModels;
 
   // A hosted preset shares the compatible provider id with a saved local server.
   const connected = Boolean(
@@ -441,13 +454,6 @@ export function ModelSettingsOverlay({
                 />
               ) : null
             }
-            primaryMenuItems={
-              showComputer ? null : (
-                <DropdownMenuItem onClick={() => setComputerOpened(true)}>
-                  <Trans>Computer-use model…</Trans>
-                </DropdownMenuItem>
-              )
-            }
           />
           {!firstConnection && approvalMode === "auto" ? (
             <ModelRoleSettings
@@ -466,7 +472,7 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "approval" ? panelFor(true) : null}
             />
           ) : null}
-          {!firstConnection && showComputer ? (
+          {!firstConnection && !mainSeesImages ? (
             <ModelRoleSettings
               userId={me.userId}
               spaceId={me.spaceId}
@@ -474,9 +480,7 @@ export function ModelSettingsOverlay({
               credentials={credentials}
               modelRole="computer"
               title={t`Computer-use model`}
-              defaultLabel={
-                mainSeesImages ? t`Same as main model` : t`Choose a model that can see the screen`
-              }
+              defaultLabel={t`Choose a model that can see the screen`}
               providers={providers}
               providerLabel={providerLabel}
               onConnect={(next, intent) => openConnection(next, intent, null, "computer")}
@@ -485,15 +489,6 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "computer" ? panelFor(true) : null}
             />
           ) : null}
-          {firstConnection ? null : (
-            <MediaModelSettings
-              userId={me.userId}
-              spaceId={me.spaceId}
-              scope={scope}
-              connectionIds={credentials.map((credential) => credential.id)}
-              mainModelKey={mainChoice ? modelRoleChoiceKey(mainChoice) : undefined}
-            />
-          )}
           {scope === "space" || firstConnection ? null : (
             <ProvidersSection
               credentials={credentials}
@@ -505,6 +500,54 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "providers:add" ? panelFor(true) : null}
             />
           )}
+          {!firstConnection && hasMoreModels ? (
+            <Disclosure
+              open={moreModelsOpen}
+              onOpenChange={setMoreModelsOpen}
+              className="mb-4"
+              contentClassName="pt-4"
+              data-testid="more-models-section"
+              summary={
+                <span className="flex items-baseline gap-2 text-body text-muted-foreground">
+                  <span>
+                    <Trans>More models</Trans>
+                  </span>
+                  <span className="text-body-sm text-muted-foreground/70">{moreModelSummary}</span>
+                </span>
+              }
+            >
+              {moreModelsOpen ? (
+                <>
+                  {mainSeesImages ? (
+                    <ModelRoleSettings
+                      userId={me.userId}
+                      spaceId={me.spaceId}
+                      scope={scope}
+                      credentials={credentials}
+                      modelRole="computer"
+                      title={t`Computer-use model`}
+                      defaultLabel={t`Same as main model`}
+                      providers={providers}
+                      providerLabel={providerLabel}
+                      onConnect={(next, intent) => openConnection(next, intent, null, "computer")}
+                      onManage={(_id, credentialId) => openProvider(credentialId)}
+                      onManageModel={(choice) =>
+                        openModel(choice.credentialId, choice.modelId, null)
+                      }
+                      panel={connectionAt === "computer" ? panelFor(true) : null}
+                    />
+                  ) : null}
+                  <MediaModelSettings
+                    userId={me.userId}
+                    spaceId={me.spaceId}
+                    scope={scope}
+                    connectionIds={connectionIds}
+                    mainModelKey={mainModelKey}
+                  />
+                </>
+              ) : null}
+            </Disclosure>
+          ) : null}
           <ModelsInUse
             userId={me.userId}
             spaceId={me.spaceId}

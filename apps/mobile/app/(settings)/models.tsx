@@ -92,6 +92,7 @@ export default function Models() {
   const organizationModels =
     useQuery({ ...organizationModelsRead, enabled: false }, queryClient).data ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [moreModelsOpen, setMoreModelsOpen] = useState(false);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
   const connectionRequestRef = useRef<string | null>(null);
@@ -357,6 +358,13 @@ export default function Models() {
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
   const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
+  const moreModelSummary = [
+    t`Computer-use`,
+    media?.image.options.length ? t`Image` : null,
+    media?.video.options.length ? t`Video` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
   const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
@@ -453,23 +461,6 @@ export default function Models() {
                 defaultLabel={t`Choose a model`}
               />
             )}
-            {firstConnection ? null : (
-              <ModelRoleSettings
-                {...shared}
-                modelRole="computer"
-                title={t`Computer-use model`}
-                defaultLabel={t`Same as main model`}
-              />
-            )}
-            {media && !firstConnection ? (
-              <MediaModelSettings
-                view={media}
-                target={target}
-                scope={target.scope}
-                readKey={mediaRead.queryKey}
-                openPicker={pushModelPicker}
-              />
-            ) : null}
             {/* Connections are the account's in every Space, so a Space's override lists only its models. */}
             {target.scope === "account" && !firstConnection ? (
               <ModelProviders
@@ -495,6 +486,38 @@ export default function Models() {
                 }
               />
             ) : null}
+            {firstConnection ? null : (
+              <>
+                <SettingsGroup accessibilityLabel={t`More models`}>
+                  <SettingsRow
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: moreModelsOpen }}
+                    title={t`More models`}
+                    detail={moreModelSummary}
+                    onPress={() => setMoreModelsOpen((open) => !open)}
+                  />
+                </SettingsGroup>
+                {moreModelsOpen ? (
+                  <>
+                    <ModelRoleSettings
+                      {...shared}
+                      modelRole="computer"
+                      title={t`Computer-use model`}
+                      defaultLabel={t`Same as main model`}
+                    />
+                    {media ? (
+                      <MediaModelSettings
+                        view={media}
+                        target={target}
+                        scope={target.scope}
+                        readKey={mediaRead.queryKey}
+                        openPicker={pushModelPicker}
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            )}
           </>
         ) : null}
       </ScrollView>
