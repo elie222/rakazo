@@ -935,7 +935,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       databaseProbe(prisma),
     ),
   );
-  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor);
+  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor, botUserDevices);
   app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;

@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "@axiomhq/js": "2.0.0",
-    "@sentry/node": "11.11.0",
+    "@sentry/node": "11.27.0",
     "hono": "4.13.24"
   },
   "devDependencies": {

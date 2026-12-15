@@ -6,6 +6,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import type { UserDeviceGateway } from "@rakazo/adapters";
 import { LiveVoiceBridge } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -136,6 +137,9 @@ async function openInAppRealtime(
       provider: providerId,
       maxDurationSeconds,
       session: {
+        interrupt: session.interrupt?.bind(session),
+        appendImage: session.appendImage?.bind(session),
+        appendText: session.appendText?.bind(session),
         appendAudio: (payload) => session.appendAudio(payload),
         instruct: (text) => session.instruct(text),
         toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
@@ -156,6 +160,7 @@ export function apiLiveVoice(
   enabled: boolean,
   deps: VoiceDeps & {
     prisma: PrismaClient;
+    userDevices?: UserDeviceGateway;
     events: ThreadEvents;
     jobs: JobPublisher;
     realtime: Pick<RealtimeFanout, "subscribe">;
@@ -167,6 +172,7 @@ export function apiLiveVoice(
   if (!enabled) return { upgrade: fallback, close: async () => undefined };
   const bridge = new LiveVoiceBridge({
     prisma: deps.prisma,
+    userDevices: deps.userDevices,
     events: deps.events,
     jobs: deps.jobs,
     realtime: deps.realtime,

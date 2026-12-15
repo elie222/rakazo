@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PointBackend } from "./point-backend.js";
 import type { PointHost } from "./point-controller.js";
-import { createPointController } from "./point-controller.js";
+import { createPointController, liveWindowTarget } from "./point-controller.js";
 import type { OverlayFrame } from "./point-overlays.js";
 import type { RawHit } from "./point-target.js";
 
@@ -34,7 +34,7 @@ const cell = (x: number): RawHit => ({
 const bots = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ id: `bot-${index}`, name: `Bot ${index}` }));
 
-function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
+function setup(options: { enabled?: boolean; wayland?: boolean; mac?: boolean } = {}) {
   let enabled = options.enabled ?? true;
   let panel: Panel | null = null;
   const opened: Panel[] = [];
@@ -64,6 +64,7 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
     return win;
   }
   const backend = {
+    highlight: vi.fn(async () => ({ x: 450, y: 110, width: 50, height: 18 })),
     hit: vi.fn(async (at: { x: number }) => cell(Math.floor(at.x / 100) * 100)),
     windowsIn: vi.fn(async () => [{ ...cell(0).window!, title: "Budget" }]),
     remember: vi.fn(async () => {}),
@@ -81,8 +82,10 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
     render: (frame: (on: typeof display) => OverlayFrame) => void frames.push(frame(display)),
     hide: () => restore,
   };
+  const confirmLive = vi.fn(async () => true);
   const host: PointHost = {
-    platform: "win32",
+    confirmLive,
+    platform: options.mac ? "darwin" : "win32",
     wayland: options.wayland ?? false,
     ownPids: new Set([1]),
     permissions: {
@@ -129,6 +132,7 @@ function setup(options: { enabled?: boolean; wayland?: boolean } = {}) {
   }
   return {
     point,
+    confirmLive,
     backend,
     overlays,
     opened,
@@ -148,6 +152,57 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("Point and Ask controller", () => {
+  it("ties image access to the panel session and selected process", async () => {
+    const { point, ask, confirmLive } = setup({ mac: true });
+    const { session } = await ask(150);
+    expect(await point.shareWindow(session - 1, true)).toBeUndefined();
+    expect(confirmLive).not.toHaveBeenCalled();
+    confirmLive.mockResolvedValueOnce(false);
+    expect(await point.shareWindow(session, true)).toBeUndefined();
+    const pending = point.shareWindow(session, true);
+    await point.shareWindow(session, false);
+    expect(await pending).toBeUndefined();
+    const grant = (await point.shareWindow(session, true))!;
+    const signal = liveWindowTarget(grant)?.signal;
+    expect(signal?.aborted).toBe(false);
+    expect(liveWindowTarget(grant)).toMatchObject({ pid: 4242, appId: "sheets" });
+    expect(point.liveApp()).toBe("sheets");
+    expect(point.liveAlternate()).toBeUndefined();
+    expect(liveWindowTarget("wrong")).toBeUndefined();
+    point.invalidate();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("guides within a Windows window whose title exceeds 512 characters", async () => {
+    const { point, backend, ask, frames } = setup();
+    const { session } = await ask(150);
+    await point.shareWindow(session, true);
+    const title = "A".repeat(1024);
+    await point.highlight(session, "File", title);
+    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal), title);
+    expect(frames.at(-1)?.picks[0]?.label).toBe("File");
+    await point.shareWindow(session, false);
+  });
+
+  it("guides within the selected process without changing the source or applying stale requests", async () => {
+    const { point, backend, ask, frames } = setup({ mac: true });
+    const state = await ask(150);
+    await point.highlight(state.session, "File", "8");
+    await point.shareWindow(state.session, true);
+    await point.highlight(state.session - 1, "File", "8");
+    expect(backend.highlight).not.toHaveBeenCalled();
+    await point.highlight(state.session, "File", "8");
+    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal), "8");
+    expect(frames.at(-1)?.picks[0]).toMatchObject({ label: "File", rect: { x: 450 } });
+    expect(point.state()).toEqual(state);
+    await point.shareWindow(state.session, false);
+    await point.highlight(state.session, "File", "8");
+    expect(backend.highlight).toHaveBeenCalledTimes(1);
+    expect(frames.at(-1)?.picks[0]?.rect.x).toBe(100);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(frames.at(-1)?.picks[0]?.rect.x).toBe(100);
+  });
+
   it("highlights what is under the pointer, then hands a click to the composer", async () => {
     const { point, frames, pick, opened } = setup();
     await point.activate();
