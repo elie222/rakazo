@@ -11,6 +11,7 @@
     "./native": "./src/markdown.native.tsx",
     "./page-state": "./src/page-state.ts",
     "./reply-swipe": "./src/reply-swipe.ts",
+    "./text-direction": "./src/text-direction.ts",
     "./web": "./src/markdown.web.tsx"
   },
   "scripts": {
