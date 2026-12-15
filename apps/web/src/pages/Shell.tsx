@@ -248,7 +248,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       roster: rosterSignals,
     },
   );
-  const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe });
+  const live = voiceStatus?.realtime && voiceStatus.ready;
+  const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
   const read = useChatRead({
     rpc,
     active,

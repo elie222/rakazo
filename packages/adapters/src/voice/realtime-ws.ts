@@ -4,6 +4,7 @@ import type {
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
 } from "@rakazo/adapter-kit";
+import { newClientId } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import WebSocket from "ws";
 import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.js";
@@ -16,7 +17,7 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 interface RealtimeSocketHandle {
   /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
-  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): void;
+  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): boolean;
   markOpened(): void;
   failBeforeOpen(reason: string): void;
   close(): Promise<void>;
@@ -83,9 +84,10 @@ export function openRealtimeSocket<T>(
     let session: T;
     const handle: RealtimeSocketHandle = {
       send: (payload, options) => {
-        if (ws.readyState !== WebSocket.OPEN) return;
-        if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
+        if (ws.readyState !== WebSocket.OPEN) return false;
+        if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return false;
         ws.send(JSON.stringify(payload));
+        return true;
       },
       markOpened: () => {
         if (!opened) {
@@ -151,16 +153,23 @@ export function openRealtimeSocket<T>(
 }
 
 interface ServerEvent {
+  response_id?: string;
+  item_id?: string;
   type?: string;
   delta?: string;
   transcript?: string;
   error?: { type?: string; code?: string; message?: string };
   response?: {
+    id?: string;
+    status?: string;
     output?: { type?: string; call_id?: string; name?: string; arguments?: string }[];
   };
 }
 
 interface OpenAiStyleRealtimeConfig {
+  screen?: boolean;
+  windowImages?: boolean;
+  waitForView?: boolean;
   providerName: string;
   url: URL;
   apiKey: string;
@@ -186,6 +195,33 @@ export function openOpenAiStyleRealtimeSession(
 ): Promise<RealtimeVoiceSession> {
   const log = getLogger();
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
+  let speechItem: string | undefined;
+  const pendingCalls = new Set<string>();
+  let needsResponse = false;
+  function resetCalls() {
+    pendingCalls.clear();
+    needsResponse = false;
+  }
+  let responseId: string | undefined;
+  let interrupted = false;
+  let responseActive = false;
+  let awaitingCreation = false;
+  let cancelledCreations = 0;
+  function createResponse(handle: RealtimeSocketHandle) {
+    const sent = handle.send({ type: "response.create" });
+    if (config.screen && sent) awaitingCreation = true;
+    return sent;
+  }
+  // Speech and the desktop read overlap. Whichever finishes last starts the reply.
+  let spoken: { id: string; committed: boolean; view: boolean } | undefined;
+  function replyWhenReady(handle: RealtimeSocketHandle) {
+    if (!spoken?.committed || !spoken.view) return;
+    spoken = undefined;
+    createResponse(handle);
+  }
+  let imageId: string | undefined;
+  let viewId: string | undefined;
+  const screenOutputs = new Set<string>();
 
   return openRealtimeSocket<RealtimeVoiceSession>(
     {
@@ -204,42 +240,108 @@ export function openOpenAiStyleRealtimeSession(
           log.warn(`${config.providerName} realtime sent an unreadable event`);
           return;
         }
+        if (config.screen && event.response_id && (interrupted || event.response_id !== responseId))
+          return;
         switch (event.type) {
           case "session.updated":
             handle.markOpened();
             return;
           case "response.output_audio.delta":
           case "response.audio.delta":
-            if (event.delta) emit({ type: "audio", payload: event.delta });
+            if (!interrupted && event.delta) emit({ type: "audio", payload: event.delta });
+            return;
+          case "response.created":
+            // A cancelled creation can arrive after the caller has already sent a correction.
+            if (cancelledCreations) {
+              cancelledCreations--;
+              return;
+            }
+            awaitingCreation = false;
+            if (interrupted) {
+              handle.send({ type: "response.cancel", response_id: event.response?.id });
+              return;
+            }
+            responseActive = true;
+            responseId = event.response?.id;
             return;
           case "input_audio_buffer.speech_started":
+            interrupted = false;
+            responseActive = false;
+            responseId = undefined;
+            resetCalls();
+            speechItem = event.item_id;
+            if (config.waitForView && speechItem)
+              spoken = { id: speechItem, committed: false, view: false };
             emit({ type: "speech_started" });
+            return;
+          case "input_audio_buffer.committed":
+            if (spoken && spoken.id === event.item_id) {
+              spoken.committed = true;
+              replyWhenReady(handle);
+            }
             return;
           case "response.output_audio_transcript.done":
           case "response.audio_transcript.done": {
+            if (interrupted) return;
             const text = event.transcript?.trim();
             if (text) emit({ type: "transcript", speaker: "agent", text });
             return;
           }
+          case "conversation.item.input_audio_transcription.delta":
+            if (config.screen && speechItem && speechItem === event.item_id && event.delta)
+              emit({ type: "speech_partial", delta: event.delta });
+            return;
           case "conversation.item.input_audio_transcription.completed": {
+            const currentFinal = config.screen && !!speechItem && speechItem === event.item_id;
+            if (event.item_id === speechItem) speechItem = undefined;
             const text = event.transcript?.trim();
-            if (text) emit({ type: "transcript", speaker: "party", text });
+            if (text)
+              emit({
+                type: "transcript",
+                speaker: "party",
+                text,
+                ...(currentFinal ? { currentFinal } : {}),
+              });
             return;
           }
-          case "response.done":
-            for (const item of event.response?.output ?? []) {
-              if (item.type !== "function_call" || !item.call_id || !item.name) continue;
+          case "response.done": {
+            if (
+              config.screen &&
+              (interrupted || !responseActive || responseId !== event.response?.id)
+            )
+              return;
+            responseActive = false;
+            responseId = undefined;
+            if (
+              event.response?.status === "cancelled" ||
+              (config.screen && event.response?.status && event.response.status !== "completed")
+            )
+              return;
+            const calls = (event.response?.output ?? []).filter(
+              (item) => item.type === "function_call" && item.call_id && item.name,
+            );
+            if (config.screen) for (const item of calls) pendingCalls.add(item.call_id!);
+            for (const item of calls) {
               emit({
                 type: "tool_call",
-                callId: item.call_id,
-                name: item.name,
+                ...(config.screen ? { currentResponse: true } : {}),
+                callId: item.call_id!,
+                name: item.name!,
                 arguments: item.arguments ?? "{}",
               });
             }
             return;
+          }
           case "error": {
             const { type, code, message } = event.error ?? {};
             log.warn(`${config.providerName} realtime error`, { errorType: type, errorCode: code });
+            if (config.screen && code === "conversation_already_has_active_response") {
+              emit({
+                type: "closed",
+                error: "The voice service is still replying. Please reconnect.",
+              });
+              return;
+            }
             handle.failBeforeOpen(message || code || "The voice service refused the call.");
             return;
           }
@@ -251,21 +353,91 @@ export function openOpenAiStyleRealtimeSession(
     },
     context,
     (handle) => ({
+      interrupt: config.screen
+        ? () => {
+            resetCalls();
+            interrupted = true;
+            spoken = undefined;
+            speechItem = undefined;
+            if (awaitingCreation) {
+              cancelledCreations++;
+              awaitingCreation = false;
+              handle.send({ type: "response.cancel" });
+            } else if (responseActive)
+              handle.send({ type: "response.cancel", response_id: responseId });
+            responseActive = false;
+            responseId = undefined;
+          }
+        : undefined,
       appendAudio: (audio) =>
         handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
+      appendImage: config.windowImages
+        ? (jpeg) => {
+            const nextId = newClientId().replaceAll("-", "");
+            const image = { type: "input_image", image_url: `data:image/jpeg;base64,${jpeg}` };
+            const sent = handle.send(
+              {
+                type: "conversation.item.create",
+                item: { id: nextId, type: "message", role: "user", content: [image] },
+              },
+              { dropIfBackedUp: true },
+            );
+            if (!sent) return;
+            if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
+            imageId = nextId;
+          }
+        : undefined,
+      appendText: (text, respond) => {
+        if (respond) {
+          interrupted = false;
+          responseId = undefined;
+          speechItem = undefined;
+        }
+        if (config.screen && !respond) {
+          for (const id of screenOutputs)
+            handle.send({ type: "conversation.item.delete", item_id: id });
+          screenOutputs.clear();
+          if (viewId) handle.send({ type: "conversation.item.delete", item_id: viewId });
+          if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
+          imageId = undefined;
+          viewId = newClientId().replaceAll("-", "");
+        }
+        const sent = handle.send({
+          type: "conversation.item.create",
+          item: {
+            id: config.screen && !respond ? viewId : undefined,
+            type: "message",
+            role: "user",
+            content: [{ type: "input_text", text }],
+          },
+        });
+        if (sent && !respond && spoken) {
+          spoken.view = true;
+          replyWhenReady(handle);
+        }
+        return sent && (!respond || createResponse(handle));
+      },
       instruct: (text) => {
         handle.send({
           type: "conversation.item.create",
           item: { type: "message", role: "system", content: [{ type: "input_text", text }] },
         });
-        handle.send({ type: "response.create" });
+        createResponse(handle);
       },
       toolResult: (callId, output, respond) => {
-        handle.send({
+        if (config.screen && !pendingCalls.delete(callId)) return;
+        const id = config.screen ? newClientId().replaceAll("-", "") : undefined;
+        const sent = handle.send({
           type: "conversation.item.create",
-          item: { type: "function_call_output", call_id: callId, output },
+          item: { id, type: "function_call_output", call_id: callId, output },
         });
-        if (respond) handle.send({ type: "response.create" });
+        if (sent && id) screenOutputs.add(id);
+        if (config.screen) {
+          needsResponse ||= respond;
+          if (pendingCalls.size || !needsResponse) return;
+          needsResponse = false;
+        } else if (!respond) return;
+        createResponse(handle);
       },
       close: () => handle.close(),
     }),
