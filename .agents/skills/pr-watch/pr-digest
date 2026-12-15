@@ -539,9 +539,9 @@ digest() {
     local at="head"
     [[ $head == "$QODO_SHA"* || $QODO_SHA == "$head"* ]] || at="${QODO_SHA:0:8}, not the head yet"
     jq -r --arg at "$at" '"qodo reviewed \($at) · \([.[] | select(.answered or .advisory | not)] | length) open · \([.[] | select(.answered)] | length) answered"
-      + ([.[] | select(.advisory and (.answered | not)) | "\n  advisory (qodo \(.n)) \(.title)"] | join(""))
       + ([.[] | select(.answered) | "\n  answered (qodo \(.n)) \(.title)"] | join(""))' <<<"$QODO"
   fi
+  jq -r '.[] | select(.advisory and (.answered | not)) | "  advisory (qodo \(.n)) \(.title)"' <<<"$QODO"
 
   if [ "$open_n" -gt 0 ]; then
     # Show a finding in full once. On later cycles it stays listed — nothing is

@@ -379,6 +379,16 @@ describe("pr-digest", () => {
       expect(mixed.stdout).toContain("Low severity in title only [");
     });
 
+    it("shows advice without claiming a completed review when the commit marker is missing", () => {
+      const review = sticky([
+        finding(1, "Move the helper", ["📘 Rule violation", "⚙ Maintainability"]),
+      ]);
+      review.body = review.body.replace(/<!-- .*? -->/, "");
+      const result = runDigest({ conversation: [review] });
+      expect(result.stdout).toContain("advisory (qodo 1) Move the helper");
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
     it("stops blocking on a finding your reply quotes, even after Qodo edits the comment", () => {
       const current = sticky([
         finding(1, "Don&#x27;t drop the key", bug),
