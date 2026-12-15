@@ -49,9 +49,18 @@ function mergeComputerUpdates(
     return fetched;
   const merged = { ...fetched };
   const keys = Object.keys({ ...initial, ...current }) as (keyof ComputerStatus)[];
-  for (const key of keys) {
-    if (current[key] !== initial[key]) Object.assign(merged, { [key]: current[key] });
+  const changed = new Set(keys.filter((key) => current[key] !== initial[key]));
+  // Ownership and the lease authorizing it must come from the same observation.
+  const ownership = [
+    "controlHolder",
+    "controlBotId",
+    "controlledByOther",
+    "controlLeaseId",
+  ] as const;
+  if (ownership.some((key) => changed.has(key))) {
+    for (const key of ownership) changed.add(key);
   }
+  for (const key of changed) Object.assign(merged, { [key]: current[key] });
   return merged;
 }
 

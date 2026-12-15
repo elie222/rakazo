@@ -155,6 +155,31 @@ describe("preload-chats", () => {
     });
   });
 
+  it("keeps the owner with a replacement lease when prefetch saw the gap between leases", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-lease");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const owner = { ...target, controlHolder: "user", controlBotId: target.botId };
+    const initial = {
+      ...snap(target),
+      computer: { ...owner, controlLeaseId: "first" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    const replacement = {
+      ...initial,
+      computer: { ...owner, controlLeaseId: "second" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, replacement);
+    pending.resolve({
+      ...initial,
+      computer: { ...target, controlHolder: "none", controlBotId: null },
+    } as ThreadSnapshot);
+    await expect(prefetched).resolves.toEqual(replacement);
+  });
+
   it("keeps a live takeover request when a prefetch has the same cursor", async () => {
     const pending = deferred<ThreadSnapshot>();
     const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;

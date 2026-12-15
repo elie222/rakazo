@@ -1039,16 +1039,20 @@ it.each(["search", "ordinary", "failed"])(
   },
 );
 
-it.each([false, true])(
-  "reuses a matching chat head unless the computer cache still shows a dismissed warning (stale: %s)",
-  async (stale) => {
+it.each(["matching", "dismissed", "new", "leave"])(
+  "checks conflicting disk warnings on a matching chat head (%s)",
+  async (scenario) => {
+    const stale = scenario !== "matching";
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.mocked(runThreadSubscription).mockClear();
     const cached = {
       botId: "bot-1",
       threadId: "thread-1",
       cursor: 42,
-      computer: { botId: "bot-1" },
+      computer: {
+        botId: "bot-1",
+        diskFullPercent: scenario === "new" || scenario === "leave" ? 95 : undefined,
+      },
       messages: [],
       olderCursor: null,
       run: null,
@@ -1061,7 +1065,7 @@ it.each([false, true])(
     if (stale) {
       input.computerState.computerRef.current = {
         botId: "bot-1",
-        diskFullPercent: 95,
+        diskFullPercent: scenario === "dismissed" ? 95 : undefined,
       } as ComputerStatus;
       input.computerState.commitComputer = (value) => {
         input.computerState.computerRef.current = value;
@@ -1077,6 +1081,12 @@ it.each([false, true])(
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(createElement(Probe)));
     const subscription = vi.mocked(runThreadSubscription).mock.calls[0]![0];
+    if (scenario === "leave") {
+      input.thread.snapshotRef.current = cached;
+      act(() => root.unmount());
+      expect(queryClient.getQueryData(["thread"])).toEqual(cached);
+      return;
+    }
     const initial = await subscription.loadInitial();
     expect(head).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledTimes(stale ? 1 : 0);

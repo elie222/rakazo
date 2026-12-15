@@ -438,6 +438,7 @@ export function useThreadSync({
       pinnedAroundRef.current = null;
     }
     showCachedComputer(active.id);
+    const initialComputer = computerRef.current;
     expandedHistoryThread.current = null;
     historyEpoch.current += 1;
     const threadKey = cachedThreadKey({ botId: active.id });
@@ -479,7 +480,6 @@ export function useThreadSync({
           const local = computerRef.current;
           const verifyWarning =
             local?.botId === active.id &&
-            local.diskFullPercent !== undefined &&
             local.diskFullPercent !== paintedCached.computer?.diskFullPercent;
           if (
             !verifyWarning &&
@@ -589,7 +589,7 @@ export function useThreadSync({
       if (left?.botId === active.id && !left.groupId) {
         // Live computer events update the panel independently of the transcript.
         const computer = computerRef.current;
-        if (computer?.botId === active.id) {
+        if (computer?.botId === active.id && computer !== initialComputer) {
           cacheComputerFor(active.id, { computer });
           cacheLatestThread(threadKey, { ...left, computer });
         } else cacheLatestThread(threadKey, left);
