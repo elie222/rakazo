@@ -261,6 +261,45 @@ postgres("phone call bridge (PostgreSQL)", () => {
     });
   });
 
+  it("drains a dropped socket before waking the bot on a remote hangup", async () => {
+    const { run, bridge, calls, callId, externalId, socket, started } = await connect();
+    const session = await started();
+    const entered = deferred();
+    const release = deferred();
+    const append = calls.addLines.bind(calls);
+    vi.spyOn(calls, "addLines").mockImplementationOnce(async (call, lines) => {
+      entered.resolve();
+      await release.promise;
+      return append(call, lines);
+    });
+    const wakes = () =>
+      db.fixture(() =>
+        db.prisma.run.count({
+          where: { threadId: run.threadId, trigger: "phone_call" },
+        }),
+      );
+    session.emit({ type: "transcript", speaker: "party", text: "Confirmed" });
+    await entered.promise;
+    socket.close(1000);
+    const drained = vi.fn();
+    const draining = bridge.drain().then(drained);
+    try {
+      await calls.observe({ externalId, status: "completed" });
+      await calls.recover(callId);
+      expect(await wakes()).toBe(0);
+      expect(drained).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      await draining;
+    }
+    expect((await calls.transcript(run, callId)).lines.map((line) => line.text)).toEqual([
+      "Confirmed",
+    ]);
+    expect(await wakes()).toBe(1);
+    await calls.recover(callId);
+    expect(await wakes()).toBe(1);
+  });
+
   it("honors a stop buffered during setup before handing over", async () => {
     const { bridge, telephony, externalId, socket, start } = await connect();
     start();
@@ -330,9 +369,15 @@ postgres("phone call bridge (PostgreSQL)", () => {
 
   it("passes the user's message to the call agent", async () => {
     const { run, bridge, calls, callId, socket, started } = await connect();
-    const session = await started();
-
+    await db.fixture(() =>
+      db.prisma.phoneCall.update({
+        where: { id: callId },
+        data: { createdAt: new Date(Date.now() - 30_000) },
+      }),
+    );
     await calls.say(run, callId, "Ask for a window seat");
+    const session = await started();
+    session.emit({ type: "transcript", speaker: "party", text: "Hello" });
     await vi.waitFor(() =>
       expect(session.instructions).toEqual([`From ${CALLER_NAME}: Ask for a window seat`]),
     );
@@ -340,5 +385,9 @@ postgres("phone call bridge (PostgreSQL)", () => {
     socket.receive({ event: "stop" });
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
     await bridge.drain();
+    expect((await calls.transcript(run, callId)).lines).toMatchObject([
+      { text: "Ask for a window seat", atMs: 0 },
+      { text: "Hello" },
+    ]);
   });
 });

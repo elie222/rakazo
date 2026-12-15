@@ -199,7 +199,6 @@ export class PhoneCallBridge {
             phoneCallLeaseKey(call.id),
             {
               ttlMs: PHONE_CALL_LEASE_MS,
-              signal: socketClosed.signal,
               onRenew: async () => {
                 if (!(await this.load(call.id))) {
                   removed = true;
@@ -215,7 +214,7 @@ export class PhoneCallBridge {
                 start.streamId,
                 call,
                 listen,
-                AbortSignal.any([lease.signal, stopped]),
+                AbortSignal.any([lease.signal, mediaEnded]),
               ),
           ),
         {
@@ -225,6 +224,7 @@ export class PhoneCallBridge {
           signal: mediaEnded,
         },
       );
+      await this.deps.service.wakeAfterMedia(call.id, call.threadId);
       // The lease is released by now, so the process the call moves to can take it.
       if (handOver && !mediaEnded.aborted) await this.handOver(call.id);
     } catch (error) {
@@ -303,7 +303,6 @@ export class PhoneCallBridge {
     };
     if (signal.aborted || socket.readyState !== socket.OPEN) return false;
     signal.addEventListener("abort", stop, { once: true });
-    socket.once("close", stop);
 
     // Each append rewrites the sealed transcript. Share one append for lines arriving
     // in the same turn or while the previous append is in flight, without a timer.

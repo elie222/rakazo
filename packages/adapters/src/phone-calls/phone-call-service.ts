@@ -16,7 +16,7 @@ import type {
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
 import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
@@ -146,10 +146,49 @@ export function placeCallCardSummary(
   };
 }
 
-async function leaseLive(prisma: PrismaClient, key: string): Promise<boolean> {
+async function leaseLive(prisma: Pick<PrismaClient, "$queryRaw">, key: string): Promise<boolean> {
   const rows = await prisma.$queryRaw<unknown[]>`
     SELECT 1 FROM "leases" WHERE "key" = ${key} AND "expiresAt" > clock_timestamp()`;
   return rows.length > 0;
+}
+
+async function createCallWake(
+  tx: Prisma.TransactionClient,
+  call: {
+    id: string;
+    spaceId: string;
+    botId: string;
+    threadId: string;
+    userId: string;
+    toLabel: string;
+  },
+  reason: string,
+) {
+  const clientNonce = `phone-call-wake:${call.id}`;
+  const task = await tx.task.create({
+    data: {
+      spaceId: call.spaceId,
+      botId: call.botId,
+      threadId: call.threadId,
+      userId: call.userId,
+      prompt: phoneCallWakePrompt(call.id, call.toLabel, reason),
+      status: "queued",
+    },
+  });
+  const wake = await tx.run.create({
+    data: {
+      spaceId: call.spaceId,
+      botId: call.botId,
+      threadId: call.threadId,
+      userId: call.userId,
+      taskId: task.id,
+      status: "queued",
+      trigger: "phone_call",
+      clientNonce,
+    },
+    select: { id: true },
+  });
+  return wake.id;
 }
 
 function hashToken(token: string): string {
@@ -624,16 +663,22 @@ export class PhoneCallService {
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
         const reason =
           (call.endReason as PhoneCallEndReason | null) ?? (cut ? "time_limit" : input.reason);
+        // A remote hangup can arrive before the speech provider emits its last words.
+        const wakePending =
+          input.wake !== false && (await leaseLive(tx, phoneCallLeaseKey(callId)));
         await tx.phoneCall.update({
           where: { id: callId },
           data: {
             status: "ended",
+            wakePending,
             endReason: reason,
             outcome: outcome ?? null,
             endedAt,
           },
         });
-        await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
+        if (wakePending)
+          await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+        else await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
         // The card ends with the call, so it never shows a live call that is over.
         const card = await changePhoneCallCard(tx, call, (block) => {
           const { question: _question, ...rest } = block;
@@ -645,32 +690,8 @@ export class PhoneCallService {
             ...(durationSeconds === undefined ? {} : { durationSeconds }),
           };
         });
-        if (input.wake === false) return { call, card };
-        const clientNonce = `phone-call-wake:${callId}`;
-        const task = await tx.task.create({
-          data: {
-            spaceId: call.spaceId,
-            botId: call.botId,
-            threadId: call.threadId,
-            userId: call.userId,
-            prompt: phoneCallWakePrompt(callId, call.toLabel, reason),
-            status: "queued",
-          },
-        });
-        const wake = await tx.run.create({
-          data: {
-            spaceId: call.spaceId,
-            botId: call.botId,
-            threadId: call.threadId,
-            userId: call.userId,
-            taskId: task.id,
-            status: "queued",
-            trigger: "phone_call",
-            clientNonce,
-          },
-          select: { id: true },
-        });
-        return { call, card, wakeId: wake.id };
+        if (input.wake === false || wakePending) return { call, card };
+        return { call, card, wakeId: await createCallWake(tx, call, reason) };
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
     if (!result) return;
@@ -682,6 +703,41 @@ export class PhoneCallService {
     }
     await this.signal(callId);
     if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
+  }
+
+  /** The media holder calls this after flushing and releasing its lease. Recovery covers a crash. */
+  async wakeAfterMedia(callId: string, threadId: string): Promise<void> {
+    const wakeId = await runAsSystem("wake after the call transcript is complete", () =>
+      this.deps.prisma.$transaction(async (tx) => {
+        // Serialize with a callback that saw the lease but has not committed yet.
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        const call = await tx.phoneCall.findUnique({
+          where: { id: callId, threadId, wakePending: true },
+          select: {
+            id: true,
+            spaceId: true,
+            botId: true,
+            threadId: true,
+            userId: true,
+            toLabel: true,
+            endReason: true,
+          },
+        });
+        if (!call?.endReason) return;
+        if (await leaseLive(tx, phoneCallLeaseKey(callId))) {
+          await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+          return;
+        }
+        const claimed = await tx.phoneCall.updateMany({
+          where: { id: callId, wakePending: true },
+          data: { wakePending: false },
+        });
+        if (!claimed.count) return;
+        await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
+        return createCallWake(tx, call, call.endReason);
+      }, THREAD_LOCK_TRANSACTION_OPTIONS),
+    );
+    if (wakeId) await wakeRun(this.deps.jobs, wakeId);
   }
 
   /** Tells the process holding the call to re-read it. */
@@ -805,17 +861,14 @@ export class PhoneCallService {
     const call = await runAsSystem("find the user's live call", () =>
       this.deps.prisma.phoneCall.findFirst({
         where: { id: callId, userId: actor.userId, spaceId: actor.spaceId },
-        select: { id: true, threadId: true, status: true, connectedAt: true, createdAt: true },
+        select: { id: true, threadId: true, status: true, connectedAt: true },
       }),
     );
     if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
     if (call.status === "ended") throw new ClientError("CONFLICT", "The call has ended.");
-    const startedAt = (call.connectedAt ?? call.createdAt).getTime();
-    const added = await this.addLines(
-      call,
-      [{ speaker: "user", text, atMs: Math.max(0, Date.now() - startedAt) }],
-      true,
-    );
+    // The transcript clock starts at connection, even for guidance sent while ringing.
+    const atMs = call.connectedAt ? Math.max(0, Date.now() - call.connectedAt.getTime()) : 0;
+    const added = await this.addLines(call, [{ speaker: "user", text, atMs }], true);
     // The call may have ended since it was read.
     if (!added) throw new ClientError("CONFLICT", "The call has ended or its transcript is full.");
     await this.signal(call.id);
@@ -829,10 +882,11 @@ export class PhoneCallService {
     const call = await runAsSystem("recover a phone call", () =>
       this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
-        select: { id: true, status: true, externalId: true, endReason: true },
+        select: { id: true, threadId: true, status: true, externalId: true, endReason: true },
       }),
     );
-    if (!call || call.status === "ended") return;
+    if (!call) return;
+    if (call.status === "ended") return this.wakeAfterMedia(callId, call.threadId);
     // The user ended it, but the process hanging up stopped first: finish the hang-up.
     if (call.endReason === "ended_by_user") {
       if (call.externalId) {

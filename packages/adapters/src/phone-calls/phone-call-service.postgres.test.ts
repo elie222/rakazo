@@ -1,8 +1,10 @@
 import { phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
+import { withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import type { PlaceCallRun } from "./phone-call-service.js";
+import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-service.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 
@@ -163,6 +165,26 @@ postgres("phone calls (PostgreSQL)", () => {
     const ended = calls.say(run, callId, "One more thing");
     await expect(ended).rejects.toBeInstanceOf(ClientError);
     await expect(ended).rejects.toMatchObject({ kind: "CONFLICT" });
+  });
+
+  it("recovers a pending wake once when the media holder exits after a remote hangup", async () => {
+    const run = await seed();
+    const { calls, jobs } = service();
+    const callId = await placed(calls, run);
+    const { externalId } = await row(callId);
+    await withLease(
+      db.prisma,
+      phoneCallLeaseKey(callId),
+      { ttlMs: PHONE_CALL_LEASE_MS },
+      async () => {
+        await calls.observe({ externalId: externalId!, status: "completed" });
+        expect(await wakes(run)).toHaveLength(0);
+        expect(jobs.cancelIn).not.toHaveBeenCalled();
+      },
+    );
+    await Promise.all([calls.recover(callId), calls.recover(callId)]);
+    expect(await wakes(run)).toHaveLength(1);
+    expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));
   });
 
   it("settles a call the provider never accepted as failed", async () => {

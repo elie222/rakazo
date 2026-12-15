@@ -4097,6 +4097,8 @@ model PhoneCall {
   facts           Json      @default("[]")
   language        String?
   status          String
+  /// The media holder still owes the bot its final transcript before waking it.
+  wakePending     Boolean   @default(false)
   endReason       String?
   outcome         String?   @db.Text
   /// `PhoneCallLine` entries.
