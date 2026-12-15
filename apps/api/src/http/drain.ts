@@ -15,7 +15,12 @@ const isStream = (request: IncomingMessage) =>
 // RPC subscriptions also arrive with Accept: */*. Reopening them triggers a burst of catch-up reads.
 function isSubscription(request: IncomingMessage) {
   const path = request.url?.split("?", 1)[0];
-  return path === "/rpc/notifications/subscribe" || path === "/rpc/threads/subscribe";
+  return (
+    path === "/rpc/notifications/subscribe" ||
+    path === "/rpc/notifications/subscribeCalls" ||
+    path === "/rpc/threads/subscribe" ||
+    path === "/rpc/pages/followSource"
+  );
 }
 
 function prepareForDrain(response: ServerResponse) {

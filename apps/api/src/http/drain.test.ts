@@ -110,7 +110,7 @@ describe("trackConnections", () => {
   });
 
   it.each(["deploy", "rollback", "natural end"])(
-    "drains wildcard RPC subscriptions on %s",
+    "staggers reconnecting RPC feeds on reused sockets during %s",
     async (mode) => {
       const responses: ServerResponse[] = [];
       const previousStreams = new Set<ServerResponse["socket"]>();
@@ -124,15 +124,15 @@ describe("trackConnections", () => {
         res.write("data: hello\n\n");
         responses.push(res);
       });
-      await Promise.all([
-        get(port, "text/event-stream", "/events"),
-        get(port, "text/event-stream", "/events"),
-      ]);
-      const clients = Promise.allSettled([
-        get(port, "*/*", "/rpc/notifications/subscribe"),
-        get(port, "*/*", "/rpc/threads/subscribe?cursor=1"),
-      ]);
-      await vi.waitFor(() => expect(responses).toHaveLength(2));
+      const feeds = [
+        ["/rpc/notifications/subscribe", "*/*"],
+        ["/rpc/threads/subscribe?cursor=1", "*/*"],
+        ["/rpc/notifications/subscribeCalls", "text/event-stream"],
+        ["/rpc/pages/followSource", "*/*"],
+      ] as const;
+      await Promise.all(feeds.map(() => get(port, "text/event-stream", "/events")));
+      const clients = Promise.allSettled(feeds.map(([path, accept]) => get(port, accept, path)));
+      await vi.waitFor(() => expect(responses).toHaveLength(feeds.length));
       expect(responses.every((res) => previousStreams.has(res.socket))).toBe(true);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
@@ -140,13 +140,18 @@ describe("trackConnections", () => {
         const drained = drain(20_000, deploy.signal);
         expect(responses.filter((res) => res.socket?.destroyed)).toHaveLength(1);
         if (mode === "natural end") {
-          responses.find((res) => !res.destroyed)?.end("data: done\n\n");
+          for (const res of responses) if (!res.destroyed) res.end("data: done\n\n");
           expect(await clients).toContainEqual({
             status: "fulfilled",
             value: { status: 200, body: "data: hello\n\ndata: done\n\n" },
           });
         } else if (mode === "rollback") deploy.abort();
-        else vi.advanceTimersByTime(10_000);
+        else {
+          for (let count = 2; count <= feeds.length; count++) {
+            vi.advanceTimersByTime(20_000 / feeds.length);
+            expect(responses.filter((res) => res.destroyed)).toHaveLength(count);
+          }
+        }
         expect(responses.every((res) => res.destroyed)).toBe(true);
         await drained;
         await clients;
