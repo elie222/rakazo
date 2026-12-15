@@ -105,7 +105,13 @@ export function createPageSourceFollower<Reading extends object>(options: {
         const stopFollow = options.follow(
           id,
           (frame) => {
-            if (frame.type !== "tick" || !options.current()) return;
+            if (
+              ended ||
+              generation !== followGeneration ||
+              frame.type !== "tick" ||
+              !options.current()
+            )
+              return;
             if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
             feed.begin(false);
             void options.read(id).then(
@@ -127,12 +133,14 @@ export function createPageSourceFollower<Reading extends object>(options: {
             );
           },
           () => {
-            if (generation !== followGeneration) return;
+            if (ended || generation !== followGeneration) return;
             ended = true;
             follows.delete(id);
           },
         );
-        if (!ended && generation === followGeneration) follows.set(id, stopFollow);
+        // stop() may have run before follow returned its cleanup function.
+        if (generation !== followGeneration) stopFollow();
+        else if (!ended) follows.set(id, stopFollow);
       }
       return reading;
     },

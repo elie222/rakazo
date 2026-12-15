@@ -126,7 +126,22 @@ describe("a page's live-source follower", () => {
     expect(opened).toHaveLength(2);
   });
 
-  it("ignores a stale onEnded after stop and refollows after a synchronous end", async () => {
+  it("closes a stream if the page stops while it is opening", async () => {
+    const close = vi.fn();
+    const follower = createPageSourceFollower({
+      read: async () => ({ value: 1 }),
+      follow: () => {
+        follower.stop();
+        return close;
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+    await follower.read("sales", () => {});
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("ignores an old stream ending after stop", async () => {
     const { opened, follower } = setup();
     await follower.read("sales", () => {});
     follower.stop();
@@ -134,7 +149,9 @@ describe("a page's live-source follower", () => {
     opened[0]!.end();
     await follower.read("sales", () => {});
     expect(opened).toHaveLength(2);
+  });
 
+  it("follows again after a synchronous end", async () => {
     let syncCalls = 0;
     const syncFollower = createPageSourceFollower({
       read: async () => ({ value: 1 }),
