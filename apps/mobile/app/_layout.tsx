@@ -56,7 +56,7 @@ import {
   subscribeSessionRejected,
   subscribeSpaceSelection,
 } from "../lib/api/api";
-import { loadApiBase } from "../lib/api/api-server";
+import { loadApiBase, subscribeConfirmedSpaceSwitch } from "../lib/api/api-server";
 import { installClientUpdates, watchForegroundUpdates } from "../lib/api/client-update";
 import {
   currentReadySessionGeneration,
@@ -129,7 +129,6 @@ import {
   trustLinkSite,
   useTrustedLinkSites,
 } from "../lib/settings/trusted-link-sites";
-import { subscribeOrganizationSwitch } from "../lib/spaces/organizations";
 import { startUnsentSends } from "../lib/thread/send/unsent-sends";
 import { InboxPane } from "./index";
 
@@ -369,14 +368,14 @@ function LayoutContent() {
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;
-    const unsubscribeOrganization = subscribeOrganizationSwitch(() =>
+    const unsubscribeSwitch = subscribeConfirmedSpaceSwitch(() =>
       invalidateHomeBotsForSpace(selectedSpaceId()),
     );
     let previousSpace = selectedSpaceId();
     const unsubscribeSpace = subscribeSpaceSelection(() => {
       const space = selectedSpaceId();
-      // Restoring the initial selection on launch is not a switch.
-      if (previousSpace) invalidateHomeBotsForSpace(space);
+      // Recovery can drop an inaccessible space without committing a replacement.
+      if (previousSpace && !space) publishHomeBots(null);
       previousSpace = space;
       invalidateWatchChat("space", space ?? "");
     });
@@ -395,7 +394,7 @@ function LayoutContent() {
       active = false;
       unsubscribe();
       unsubscribeSpace();
-      unsubscribeOrganization();
+      unsubscribeSwitch();
     };
   }, []);
   const callSession = useSyncExternalStore(

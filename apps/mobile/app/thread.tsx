@@ -43,10 +43,11 @@ export default function ThreadRoute() {
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const router = useRouter();
-  const { spaceId, botId, widget } = useLocalSearchParams<{
+  const { spaceId, botId, widget, widgetOpen } = useLocalSearchParams<{
     spaceId?: string | string[];
     botId?: string;
     widget?: string;
+    widgetOpen?: string;
   }>();
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => selectedSpaceId());
   const [switchFailed, setSwitchFailed] = useState(false);
@@ -66,7 +67,7 @@ export default function ThreadRoute() {
   const request = threadSpaceRequest(spaceId, focusSync.activeSpaceId);
   const widgetKey =
     widget === "1" && botId && typeof spaceId === "string"
-      ? JSON.stringify([generation, spaceId, botId])
+      ? JSON.stringify([generation, spaceId, botId, widgetOpen])
       : null;
   const [verifiedWidget, setVerifiedWidget] = useState<string | null>(null);
   const needsValidation = widgetKey !== null && verifiedWidget !== widgetKey;

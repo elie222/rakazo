@@ -63,6 +63,9 @@ vi.mock("../api/session", () => ({
 }));
 vi.mock("../api/user-error", () => ({ errorText: () => "error" }));
 
+vi.mock("../composer/incoming-share", () => ({ receiveIncomingShare: vi.fn() }));
+
+import { redirectSystemPath } from "../../app/+native-intent";
 import ThreadRoute from "../../app/thread";
 
 let root: Root;
@@ -156,6 +159,22 @@ it("does not mount an editable chat for an archived widget pick in the selected 
   state.params = { spaceId: "space-1", botId: "archived", widget: "1" };
   state.selectSpace.mockResolvedValue(false);
   await render();
+  expect(container.querySelector("main")).toBeNull();
+  expect(container.textContent).toContain("Could not open this chat");
+});
+
+it("rechecks a repeated tap on the same widget when the focused chat was archived", async () => {
+  const tap = async () => {
+    const path = "rakazo://thread?spaceId=space-1&botId=planner&widget=1";
+    state.params = Object.fromEntries(
+      new URL(redirectSystemPath({ path, initial: false })).searchParams,
+    );
+    await render();
+  };
+  state.selectSpace.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  await tap();
+  expect(container.querySelector("main")).not.toBeNull();
+  await tap();
   expect(container.querySelector("main")).toBeNull();
   expect(container.textContent).toContain("Could not open this chat");
 });
