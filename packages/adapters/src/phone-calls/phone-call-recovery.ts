@@ -1,15 +1,29 @@
-import type { JobPublisher, TelephonyProvider } from "@rakazo/adapter-kit";
+import type { JobPublisher, PhoneCallObservation, TelephonyProvider } from "@rakazo/adapter-kit";
 import {
   phoneCallHangupJob,
   phoneCallHangupJobKey,
   phoneCallRecoverJob,
 } from "@rakazo/adapter-kit";
+import type { PhoneCallEndReason } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 
+export const ENDED_BY: Record<
+  Exclude<PhoneCallObservation["status"], "ringing" | "answered">,
+  PhoneCallEndReason
+> = {
+  completed: "completed",
+  busy: "busy",
+  no_answer: "no_answer",
+  failed: "failed",
+  canceled: "failed",
+};
+
 /** How long a holder's lease outlives its last renewal; the recover job waits a little longer. */
 export const PHONE_CALL_LEASE_MS = 30_000;
+// Terminal callbacks and redirects can precede the last frames on the media socket.
+export const PHONE_MEDIA_TAIL_MS = 500;
 const RECOVER_MARGIN_MS = 15_000;
 export function phoneCallRecoverAt(now = Date.now()): Date {
   return new Date(now + PHONE_CALL_LEASE_MS + RECOVER_MARGIN_MS);

@@ -15,6 +15,7 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
+import { phoneCallTopic } from "./phone-call-service.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -59,6 +60,7 @@ class FakeSession implements RealtimeVoiceSession {
   appendAudio(payload: string) {
     this.audio.push(payload);
     this.heard();
+    return true;
   }
 
   instruct(text: string) {
@@ -137,6 +139,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       start,
       started,
       authenticated,
+      realtime,
     };
   }
 
@@ -159,6 +162,21 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
     await bridge.drain();
     expect(sessions).toHaveLength(0);
+  });
+
+  it("keeps opening speech when completion commits before socket authentication", async () => {
+    const { bridge, calls, callId, socket, sessions, start, externalId, realtime } =
+      await connect();
+    const unsubscribe = await realtime.subscribe(phoneCallTopic(callId), () => {
+      start();
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      socket.receive({ event: "stop" });
+    });
+    await calls.observe({ externalId, status: "completed" });
+    await unsubscribe();
+    await bridge.drain();
+    expect(sessions[0]?.audio).toEqual([GREETING]);
+    expect((await db.row(callId)).wakePending).toBe(false);
   });
 
   it("replays a short call when the terminal callback deferred the wake to media", async () => {
@@ -895,7 +913,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
   });
 
-  it("accounts for opening audio dropped before live speech", async () => {
+  it("accounts for startup overflow and voice socket congestion in speech timestamps", async () => {
     const { bridge, calls, socket, run, callId, start, sessions } = await connect();
     const frame = {
       event: "media",
@@ -907,7 +925,10 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 15_000);
     try {
       socket.receive(frame);
-      for (const offset of [5000, 10000]) {
+      vi.spyOn(sessions[0]!, "appendAudio").mockReturnValueOnce(false);
+      socket.receive(frame);
+      socket.receive(frame);
+      for (const offset of [5000, 10000, 10020]) {
         sessions[0]!.emit({ type: "speech_started", audioStartMs: offset });
         sessions[0]!.emit({ type: "transcript", speaker: "party", text: String(offset) });
       }
@@ -918,6 +939,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
     const { lines } = await calls.transcript(run, callId);
     expect(lines[1]!.atMs - lines[0]!.atMs).toBe(6000);
+    expect(lines[2]!.atMs - lines[1]!.atMs).toBe(40);
   });
 
   it.each([true, false])(
@@ -963,6 +985,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const session = await started();
     session.emit({ type: "audio", itemId: "a", payload: GREETING });
     session.emit({ type: "audio", itemId: "b", payload: GREETING });
+    session.emit({ type: "audio", itemId: "no-final", payload: GREETING });
     session.finishInput = async () => {
       session.emit({ type: "audio", itemId: "b", payload: GREETING });
       session.emit({ type: "transcript", itemId: "a", speaker: "agent", text: "Hello" });
@@ -970,6 +993,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     };
     await bridge.drain();
     expect((await calls.transcript(run, callId)).lines).toMatchObject([
+      { speaker: "note" },
       { speaker: "note" },
       { speaker: "note" },
     ]);

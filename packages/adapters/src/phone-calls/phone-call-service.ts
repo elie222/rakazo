@@ -23,6 +23,7 @@ import type {
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
 import {
+  abortableDelay,
   ClientError,
   callableNumber,
   deadlineSignal,
@@ -53,8 +54,10 @@ import {
 import { callIdFor, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
+  ENDED_BY,
   hangUpProviderCall,
   mediaPending,
+  PHONE_MEDIA_TAIL_MS,
   phoneCallLeaseKey,
   phoneCallRecoverAt,
   publishPhoneCallId,
@@ -161,17 +164,6 @@ export function placeCallCardSummary(
     onceOnly: true,
   };
 }
-
-const ENDED_BY: Record<
-  Exclude<PhoneCallObservation["status"], "ringing" | "answered">,
-  PhoneCallEndReason
-> = {
-  completed: "completed",
-  busy: "busy",
-  no_answer: "no_answer",
-  failed: "failed",
-  canceled: "failed",
-};
 
 /**
  * Phone calls a bot places for its user: placing them, following their status, ending them and
@@ -647,12 +639,17 @@ export class PhoneCallService {
               ? "time_limit"
               : input.reason;
         // A remote hangup can arrive before the speech provider emits its last words.
-        const wakePending = input.wake !== false && (await mediaPending(tx, callId));
+        const media = input.wake !== false && (await mediaPending(tx, callId));
+        // The first socket may still be authenticating when a short call completes.
+        const opening =
+          input.wake !== false && !media && input.reason === "completed" && !requested;
+        const wakePending = media || opening;
         await tx.phoneCall.update({
           where: { id: callId },
           data: {
             status: "ended",
             wakePending,
+            handoverUntil: opening ? new Date(Date.now() + PHONE_MEDIA_TAIL_MS) : undefined,
             userHangupPending: false,
             endReason: reason,
             outcome: outcome ?? null,
@@ -677,19 +674,23 @@ export class PhoneCallService {
             ...(durationSeconds === undefined ? {} : { durationSeconds }),
           };
         });
-        if (input.wake === false || wakePending) return { call, card };
+        if (input.wake === false || wakePending) return { call, card, opening };
         return { call, card, wakeId: await createCallWake(tx, call, reason) };
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
     if (!result) return;
     if ("recheck" in result) return this.recover(callId);
-    if (result.card) {
+    const { card, call } = result;
+    if (card)
       void bestEffort(
         "notify a phone call card change",
-        this.deps.events.notify(result.call.threadId, result.card.seq),
+        this.deps.events.notify(call.threadId, card.seq),
       );
-    }
     await this.signal(callId);
+    if (result.opening) {
+      await abortableDelay(PHONE_MEDIA_TAIL_MS);
+      await this.wakeAfterMedia(callId, call.threadId);
+    }
     if (result.wakeId) await wakeRun(this.deps.jobs, result.wakeId);
   }
 

@@ -34,6 +34,7 @@ import { phoneCallTokenMatches } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
 import {
   PHONE_CALL_LEASE_MS,
+  PHONE_MEDIA_TAIL_MS,
   phoneCallLeaseKey,
   renewPhoneCallRecovery,
 } from "./phone-call-recovery.js";
@@ -64,15 +65,13 @@ const LEASE_RETRY_MS = 500;
 const TAKE_LEASE_ATTEMPTS = 1 + Math.ceil((EARLY_EVENTS * 20) / LEASE_RETRY_MS);
 /** Lets the call agent's goodbye play out before the line drops. */
 const GOODBYE_MS = 2_500;
-// The redirect response can precede the final media frames and stream stop.
-const REDIRECT_TAIL_MS = 500;
 
 type MediaListener = (event: PhoneMediaEvent) => void;
 /** Starts or stops handing the socket's media events to `listener`; held ones go first. */
 type MediaInput = {
   listen: (listener: MediaListener | undefined) => void;
   firstAudioAt?: number;
-  gap?: { afterMs: number; durationMs: number };
+  overflowBytes: number;
   stopMedia: () => void;
   stopped: AbortSignal;
   ended: AbortSignal;
@@ -151,7 +150,13 @@ export class PhoneCallBridge {
       stopped.abort();
       if (!early?.length) ended.abort();
     };
-    const input: MediaInput = { listen, stopMedia, stopped: stopped.signal, ended: ended.signal };
+    const input: MediaInput = {
+      overflowBytes: 0,
+      listen,
+      stopMedia,
+      stopped: stopped.signal,
+      ended: ended.signal,
+    };
     const onMessage = (data: unknown) => {
       const event = parse(String(data));
       if (!event) return;
@@ -164,16 +169,7 @@ export class PhoneCallBridge {
           input.firstAudioAt ??= Date.now();
           if (listener) listener(event);
           else if (early && early.length < EARLY_EVENTS) early.push(event);
-          else if (early) {
-            // The provider counts only forwarded audio. G.711 at 8 kHz has eight bytes per ms.
-            input.gap ??= {
-              afterMs:
-                early.reduce((sum, frame) => sum + Buffer.byteLength(frame.payload, "base64"), 0) /
-                8,
-              durationMs: 0,
-            };
-            input.gap.durationMs += Buffer.byteLength(event.payload, "base64") / 8;
-          }
+          else if (early) input.overflowBytes += Buffer.byteLength(event.payload, "base64");
         }
         return;
       }
@@ -235,12 +231,17 @@ export class PhoneCallBridge {
     // A call deleted with its Space, user or thread gets no signal, so each renewal checks.
     let removed = false;
     let media: Promise<boolean> | undefined;
+    const wake = () =>
+      bestEffort(
+        "wake the bot after phone media",
+        this.deps.service.wakeAfterMedia(call.id, call.threadId),
+      );
     // The process handing the call over may still be letting go of it.
     try {
       // HTTP drain may close an upgrade while its token is being verified. An explicit
       // provider stop still wins, but a verified call can transfer without its old socket.
       if (mediaEnded.aborted && (!this.draining || stopped.aborted)) {
-        if (call.wakePending) await this.deps.service.wakeAfterMedia(call.id, call.threadId);
+        if (call.wakePending) await wake();
         return;
       }
       const redirected = await retry(
@@ -268,7 +269,7 @@ export class PhoneCallBridge {
         },
       );
       if (redirected) return;
-      await this.deps.service.wakeAfterMedia(call.id, call.threadId);
+      await wake();
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
       if (!mediaEnded.aborted) throw error;
@@ -358,7 +359,7 @@ export class PhoneCallBridge {
     if (call.status === "ended" || call.endReason) {
       // The terminal webhook may beat the last frames on a replacement stream.
       if (call.status === "ended" && call.wakePending && !signal.aborted)
-        await abortableDelay(REDIRECT_TAIL_MS, AbortSignal.any([stopped, signal]));
+        await abortableDelay(PHONE_MEDIA_TAIL_MS, AbortSignal.any([stopped, signal]));
       input.stopMedia();
       if ((call.status === "ended" && !call.wakePending) || signal.aborted) return false;
     }
@@ -454,24 +455,40 @@ export class PhoneCallBridge {
       closing ??= close();
       return closing;
     };
+    // The provider clock advances only for accepted G.711 audio (eight bytes per ms).
+    let forwardedBytes = 0;
+    const gaps: { offset: number; bytes: number }[] = [];
+    const skip = (bytes: number) => {
+      const last = gaps.at(-1);
+      if (last?.offset === forwardedBytes) last.bytes += bytes;
+      else gaps.push({ offset: forwardedBytes, bytes });
+    };
+    const elapsedMs = (ms: number) => {
+      let missing = 0;
+      for (const gap of gaps) {
+        if (gap.offset > ms * 8) break;
+        missing += gap.bytes;
+      }
+      return ms + Math.round(missing / 8);
+    };
     const speechStarts = new Map<string | undefined, number>();
     const sentAudio = new Set<string | undefined>();
     const droppedAudio = new Set<string | undefined>();
     const awaitingPlayback = new Map<string, PhoneCallLine>();
-    const interruptPending = () => {
+    const interruptReplies = () => {
       // Clearing the queue also echoes its marks. Discard them before sending clear.
       for (const line of awaitingPlayback.values())
         void record({ speaker: "note", text: CALL_AGENT_INTERRUPTED_NOTE, atMs: line.atMs });
       awaitingPlayback.clear();
-    };
-    const clearPlayback = () => {
-      interruptPending();
       // The transport cannot tell us how much queued audio the caller heard.
       for (const item of sentAudio) {
         droppedAudio.add(item);
         void record({ speaker: "note", text: CALL_AGENT_INTERRUPTED_NOTE, atMs: atMs() });
       }
       sentAudio.clear();
+    };
+    const clearPlayback = () => {
+      interruptReplies();
       send(codec.clear(streamId));
     };
     const onEvent = (event: RealtimeVoiceEvent) => {
@@ -500,15 +517,7 @@ export class PhoneCallBridge {
           )
             speechStarts.set(
               event.itemId,
-              Math.max(
-                0,
-                input.firstAudioAt -
-                  startedAt +
-                  event.audioStartMs +
-                  (input.gap && event.audioStartMs >= input.gap.afterMs
-                    ? Math.round(input.gap.durationMs)
-                    : 0),
-              ),
+              Math.max(0, input.firstAudioAt - startedAt + elapsedMs(event.audioStartMs)),
             );
           if (!muted() && !done.signal.aborted && !stopped.aborted) clearPlayback();
           return;
@@ -741,10 +750,14 @@ export class PhoneCallBridge {
         }
         if (signal.aborted || (done.signal.aborted && lifecycle.phase !== "handover")) return;
         if (event.type === "audio") {
-          heardAudio = true;
-          session?.appendAudio(event.payload);
+          const bytes = Buffer.byteLength(event.payload, "base64");
+          if (session?.appendAudio(event.payload)) {
+            heardAudio = true;
+            forwardedBytes += bytes;
+          } else skip(bytes);
         }
       });
+      if (input.overflowBytes) skip(input.overflowBytes);
       if (done.signal.aborted) {
         if (this.draining && input.ended.aborted) redirected = await redirect();
         return redirected;
@@ -798,11 +811,11 @@ export class PhoneCallBridge {
           }
           if (saved) redirected = await redirect();
         } else redirected = await redirect();
-        if (redirected) await abortableDelay(REDIRECT_TAIL_MS, signal);
+        if (redirected) await abortableDelay(PHONE_MEDIA_TAIL_MS, signal);
       }
       listen(undefined);
       await closeSession();
-      interruptPending();
+      interruptReplies();
       // Closing can deliver final lines. Keep the lease until the next owner can read them.
       await writing;
       if (!redirected && socket.readyState === socket.OPEN) socket.close(1000, "done");

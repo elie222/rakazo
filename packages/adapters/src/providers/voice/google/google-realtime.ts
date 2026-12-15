@@ -230,7 +230,7 @@ export function openGoogleRealtimeSession(
     context,
     (handle) => ({
       appendAudio: (payload) => {
-        handle.send(
+        return handle.send(
           {
             realtimeInput: {
               mediaChunks: [
