@@ -77,8 +77,12 @@ def install(root):
     os.environ["UV_PYTHON_INSTALL_DIR"] = str(root / "python")
     subprocess.run([uv, "venv", "--no-cache", "--python", ">=3.12,<3.14", root / "env"], check=True)
     python = root / "env/bin/python"
-    subprocess.run([uv, "pip", "install", "--python", python, "--no-cache", "--only-binary=:all:",
+    subprocess.run([uv, "pip", "install", "--python", python, "--no-cache", "--no-deps", "--only-binary=:all:",
                     "-r", root / "requirements.txt"], check=True)
+    # The complete dependency list is pinned. Both launch libraries import orjson,
+    # whose native releases have unpatched advisories. Use stdlib JSON in this venv.
+    site = next(root.glob("env/lib/python*/site-packages"))
+    shutil.copyfile(root / "launcher_json.py", site / "orjson.py")
     subprocess.run([python, "-I", "-c", "from camoucore.fpgen_model import ensure_fpgen_model; ensure_fpgen_model()"], check=True)
     # launch_options only needs the Python API. Rakazo drives the browser itself.
     for driver in root.glob("env/lib/python*/site-packages/playwright/driver"):

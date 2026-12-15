@@ -21,7 +21,6 @@ markdown-it-py==4.3.0
 mdurl==0.1.2
 myuri==4.0.0
 numpy==2.5.5
-orjson==3.13.0
 platformdirs==4.15.0
 playwright==1.62.0
 pyee==13.0.1

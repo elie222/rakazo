@@ -5,7 +5,7 @@ import { shellQuote } from "@rakazo/core/node/desktop-runtime";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { computerFile } from "./page-browser-install.js";
 
-const recipes = { camouwolf: ["install.py", "launch.py", "requirements.txt"] };
+const recipes = { camouwolf: ["install.py", "launch.py", "launcher_json.py", "requirements.txt"] };
 
 function computerBrowserCommand(browser?: ComputerBrowser) {
   const setup = [
