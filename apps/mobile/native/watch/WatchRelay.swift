@@ -23,7 +23,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     let spaceId: String
     let value: String
     let version: String
-    var key: String { "\(version)-\(WatchRelay.facePixels)" }
+    var key: String { "\(version)-\(WatchRelay.facePixels)-2" }
   }
   private var pictures: [String: FaceSource] = [:]
   /// The recording the watch is sending in parts.
@@ -525,16 +525,27 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
   nonisolated private static let facePixels = 360
 
-  private func thumbnail(_ value: String, pixels: Int) -> CGImage? {
+  private func thumbnail(_ value: String, pixels: Int, square: Bool = false) -> CGImage? {
     guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
       let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
       let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-    // Decodes straight to the small size, whatever the picture's own dimensions.
-    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+    // Size for the shorter edge of a face crop, bounding work for extreme panoramas.
+    var limit = pixels
+    if square, let dimensions = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = dimensions[kCGImagePropertyPixelWidth] as? Int,
+      let height = dimensions[kCGImagePropertyPixelHeight] as? Int, min(width, height) > 0 {
+      let ratio = Double(max(width, height)) / Double(min(width, height))
+      limit = Int(ceil(Double(pixels) * min(ratio, 8)))
+    }
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: pixels,
-    ] as CFDictionary)
+      kCGImageSourceThumbnailMaxPixelSize: limit,
+    ] as CFDictionary) else { return nil }
+    guard square else { return image }
+    let side = min(pixels, image.width, image.height)
+    return image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2,
+      width: side, height: side))
   }
 
   /// A small copy of a picture avatar and its average color; drawn avatars show as their color on
@@ -547,7 +558,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
   /// A copy as sharp as the largest complication shows it, well inside one watch message.
   private func facePicture(_ value: String) -> Data? {
-    guard let thumbnail = thumbnail(value, pixels: Self.facePixels) else { return nil }
+    guard let thumbnail = thumbnail(value, pixels: Self.facePixels, square: true) else { return nil }
     // The reply carries the picture in base64, a third larger, inside one 64 KB message.
     let image = UIImage(cgImage: thumbnail)
     return [0.8, 0.6, 0.4].lazy.compactMap { image.jpegData(compressionQuality: $0) }.first { $0.count <= 44_000 }
