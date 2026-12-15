@@ -1,6 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCredential, ModelSettings } from "@rakazo/contracts";
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import {
+  MAX_MODEL_CONTEXT_WINDOW,
+  MAX_MODEL_MAX_TOKENS,
+  MODEL_THINKING_CONTROLS,
+} from "@rakazo/contracts";
 import type { ModelSettingsFields as Fields } from "@rakazo/core";
 import {
   credentialModelSettings,
@@ -11,9 +15,10 @@ import {
   modelSettingsFields,
   modelSettingsRequest,
   modelSettingsThinkingLevels,
+  modelThinkingControlConfigurable,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
+import { thinkingControlLabel, thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import { Button, FormActions, ModelSettingsFields, toast } from "@rakazo/ui-web";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -68,6 +73,7 @@ export function ModelSettingsPanel({
   const runs = credential.modelDefaults?.[modelId];
   const defaults = modelSettingsDefaults(provider, entry, runs);
   const capabilities = modelCapabilitiesConfigurable(provider, entry);
+  const thinkingControl = modelThinkingControlConfigurable(credential);
   const dirty = (Object.keys(fields) as (keyof Fields)[]).some((key) => fields[key] !== saved[key]);
 
   const customized = modelHasOwnSettings(credential, modelId);
@@ -139,6 +145,13 @@ export function ModelSettingsPanel({
         }))}
         onThinkingLevelChange={(thinkingLevel) => update({ thinkingLevel })}
         thinkingLabel={t`Thinking`}
+        thinkingControl={thinkingControl ? fields.thinkingControl : undefined}
+        thinkingControls={MODEL_THINKING_CONTROLS.map((control) => ({
+          value: control,
+          label: thinkingControlLabel(control),
+        }))}
+        onThinkingControlChange={(thinkingControl) => update({ thinkingControl })}
+        thinkingControlLabel={t`Thinking control`}
       />
       {dirty || customized ? (
         <FormActions

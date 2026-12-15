@@ -198,6 +198,7 @@ export function modelsForRequest(
       headers: request.model.headers,
       allowPrivate: request.model.allowPrivateEndpoint,
       reasoning: request.model.reasoning,
+      thinkingControl: request.model.thinkingControl,
       acceptsImages: request.model.acceptsImages,
       maxTokens: request.model.maxTokens,
       contextWindow: request.model.contextWindow,

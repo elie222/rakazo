@@ -36,6 +36,7 @@ const fields = {
   images: false,
   maxImagesPerPrompt: "",
   thinkingLevel: "off" as const,
+  thinkingControl: "reasoning-effort" as const,
 };
 
 describe("modelCapabilitiesConfigurable", () => {

@@ -1,7 +1,11 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ModelSettings, ThinkingLevel } from "@rakazo/contracts";
-import { MAX_MODEL_CONTEXT_WINDOW, MAX_MODEL_MAX_TOKENS } from "@rakazo/contracts";
+import type { ModelSettings, ModelThinkingControl, ThinkingLevel } from "@rakazo/contracts";
+import {
+  MAX_MODEL_CONTEXT_WINDOW,
+  MAX_MODEL_MAX_TOKENS,
+  MODEL_THINKING_CONTROLS,
+} from "@rakazo/contracts";
 import type { ModelSettingsFields } from "@rakazo/core";
 import {
   catalogEntryFor,
@@ -14,8 +18,9 @@ import {
   modelSettingsFields,
   modelSettingsRequest,
   modelSettingsThinkingLevels,
+  modelThinkingControlConfigurable,
 } from "@rakazo/core";
-import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
+import { thinkingControlLabel, thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import type { QueryFunction } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -268,6 +273,20 @@ function ModelSettingsForm(route: ModelRoute) {
             onChange={(thinkingLevel) => update({ thinkingLevel: thinkingLevel as ThinkingLevel })}
             disabled={pending}
           />
+          {modelThinkingControlConfigurable(credential) ? (
+            <MenuPicker
+              label={t`Thinking control`}
+              choices={MODEL_THINKING_CONTROLS.map((control) => ({
+                key: control,
+                label: thinkingControlLabel(control),
+              }))}
+              value={fields.thinkingControl}
+              onChange={(thinkingControl) =>
+                update({ thinkingControl: thinkingControl as ModelThinkingControl })
+              }
+              disabled={pending}
+            />
+          ) : null}
         </SettingsGroup>
       ) : null}
       {fields.images ? (

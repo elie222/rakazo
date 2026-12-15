@@ -7,7 +7,7 @@ import type { SelectOption } from "./components/ui/option-select.js";
 import { OptionSelect } from "./components/ui/option-select.js";
 
 /** One model's limits and, where the catalog cannot tell, what it reads and how hard it thinks. */
-export function ModelSettingsFields<Level extends string>({
+export function ModelSettingsFields<Level extends string, Control extends string = string>({
   disabled,
   contextWindow,
   onContextWindowChange,
@@ -28,6 +28,10 @@ export function ModelSettingsFields<Level extends string>({
   thinkingLevels = [],
   onThinkingLevelChange,
   thinkingLabel,
+  thinkingControl,
+  thinkingControls = [],
+  onThinkingControlChange,
+  thinkingControlLabel,
 }: {
   disabled?: boolean;
   contextWindow: string;
@@ -50,12 +54,18 @@ export function ModelSettingsFields<Level extends string>({
   thinkingLevels?: readonly SelectOption<Level>[];
   onThinkingLevelChange?: (thinkingLevel: Level) => void;
   thinkingLabel?: string;
+  /** Shown only where the server's way of switching thinking has to be chosen. */
+  thinkingControl?: Control;
+  thinkingControls?: readonly SelectOption<Control>[];
+  onThinkingControlChange?: (thinkingControl: Control) => void;
+  thinkingControlLabel?: string;
 }) {
   const contextWindowId = useId();
   const maxTokensId = useId();
   const imagesId = useId();
   const maxImagesId = useId();
   const thinkingId = useId();
+  const thinkingControlId = useId();
   return (
     <div className="text-body text-muted-foreground">
       <Field orientation="horizontal">
@@ -128,6 +138,19 @@ export function ModelSettingsFields<Level extends string>({
             onValueChange={onThinkingLevelChange}
             disabled={disabled}
             className="w-28 text-foreground"
+          />
+        </Field>
+      ) : null}
+      {capabilities && onThinkingControlChange && thinkingControl !== undefined ? (
+        <Field orientation="horizontal" className="mt-3">
+          <FieldLabel htmlFor={thinkingControlId}>{thinkingControlLabel}</FieldLabel>
+          <OptionSelect
+            id={thinkingControlId}
+            value={thinkingControl}
+            options={thinkingControls}
+            onValueChange={onThinkingControlChange}
+            disabled={disabled}
+            className="w-40 text-foreground"
           />
         </Field>
       ) : null}

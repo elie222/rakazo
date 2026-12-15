@@ -305,6 +305,7 @@ export async function approvedModelCreditMaterial(
     contextWindow: settings.contextWindow,
     maxTokens: settings.maxTokens,
     reasoning: settings.reasoning,
+    thinkingControl: settings.thinkingControl,
     thinkingLevel: settings.thinkingLevel,
     acceptsImages: settings.images,
     maxImagesPerPrompt: settings.maxImagesPerPrompt,

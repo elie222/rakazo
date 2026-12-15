@@ -1,6 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
+import type { ModelThinkingControl } from "@rakazo/contracts";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildModelConnectPlaintext } from "../models/model-connect.js";
@@ -37,6 +38,7 @@ type Payload = {
   max_tokens?: number;
   max_completion_tokens?: number;
   chat_template_kwargs?: Record<string, unknown>;
+  enable_thinking?: boolean;
   reasoning_effort?: string;
 };
 
@@ -90,6 +92,7 @@ describe("OpenAI-compatible standard thinking transport", () => {
     reasoning?: "minimal" | "low" | "medium" | "high" | "xhigh" | "max",
     supportsThinking = true,
     maxTokens?: number,
+    thinkingControl?: ModelThinkingControl,
   ) {
     let payload: Payload | undefined;
     const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -103,6 +106,7 @@ describe("OpenAI-compatible standard thinking transport", () => {
       allowPrivate: true,
       reasoning: supportsThinking,
       maxTokens,
+      thinkingControl,
     });
     const model = models.getModel(provider, modelId) as Model<"openai-completions">;
     const stream = models.streamSimple(
@@ -136,6 +140,42 @@ describe("OpenAI-compatible standard thinking transport", () => {
       expect(payload.chat_template_kwargs).toBeUndefined();
     },
   );
+
+  it("sends a top-level switch, graded by effort, for a server that reads enable_thinking", async () => {
+    const on = (await capture("high", true, undefined, "enable-thinking")).payload;
+    expect(on).toMatchObject({ enable_thinking: true, reasoning_effort: "high" });
+    // Off for a thinking model, and for one set not to think, whose server may think by default.
+    for (const supportsThinking of [true, false]) {
+      const off = (await capture(undefined, supportsThinking, undefined, "enable-thinking"))
+        .payload;
+      expect(off.enable_thinking).toBe(false);
+      expect(off.reasoning_effort).toBeUndefined();
+    }
+  });
+
+  it("sends the switch through the chat template, with no effort field", async () => {
+    const on = (await capture("high", true, undefined, "chat-template")).payload;
+    expect(on.chat_template_kwargs).toMatchObject({ enable_thinking: true });
+    expect(on.reasoning_effort).toBeUndefined();
+    const off = (await capture(undefined, false, undefined, "chat-template")).payload;
+    expect(off.chat_template_kwargs).toMatchObject({ enable_thinking: false });
+    expect(off.reasoning_effort).toBeUndefined();
+  });
+
+  it("offers no thinking level to a switched model that does not think", () => {
+    const model = openAiCompatibleModel(
+      modelId,
+      baseUrl,
+      false,
+      false,
+      undefined,
+      undefined,
+      "chat-completions",
+      undefined,
+      "enable-thinking",
+    );
+    expect(getSupportedThinkingLevels(model)).toEqual(["off"]);
+  });
 
   it("sends the configured maximum output-token limit", async () => {
     const { payload } = await capture("medium", true, 8192);

@@ -31,7 +31,13 @@ export function connectionModelSettings(
       );
     return merged;
   }
-  const { images: _images, reasoning: _reasoning, thinkingLevel: _level, ...limits } = settings;
+  const {
+    images: _images,
+    reasoning: _reasoning,
+    thinkingLevel: _level,
+    thinkingControl: _control,
+    ...limits
+  } = settings;
   return limits;
 }
 

@@ -423,6 +423,26 @@ advanced settings; mobile inherits the same backend policy. Rakazo sends standar
 model-specific translation. Leave **Supports thinking** off when the server lacks standard effort
 support. Existing token limits still apply; effort is not a separate reasoning-token budget.
 
+Not every server reads `reasoning_effort`. For a Chat Completions connection, a model's settings
+under **Settings → Models** offer **Thinking control**:
+
+| Choice                     | Rakazo sends                                                              | Use it for                                                          |
+| -------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Reasoning effort (default) | `reasoning_effort`                                                        | Ollama, llama.cpp, vLLM, SGLang, LiteLLM, LocalAI                   |
+| Thinking switch            | top-level `enable_thinking`, plus `reasoning_effort` while thinking is on | Lemonade, Halogen, TabbyAPI, Xinference                             |
+| Chat template              | `chat_template_kwargs.enable_thinking`                                    | mlx-lm, and vLLM or SGLang models whose template has its own switch |
+
+The two switches are also sent when **Thinking** is off, so a model that thinks by default is
+told to stop. With **Reasoning effort**, a model set to off gets no thinking field at all and
+follows its server's default.
+
+A server has to separate thoughts from the answer for them to show as thinking. vLLM and SGLang
+need `--reasoning-parser` for the model's family (and `--enable-auto-tool-choice` with
+`--tool-call-parser` on vLLM, or `--tool-call-parser` on SGLang, for tools); LM Studio has a
+developer setting that reports reasoning in its own field. Ollama cuts a conversation to its
+context length without an error, so set `OLLAMA_CONTEXT_LENGTH` on the server and the same
+**Context limit** on the model in Rakazo.
+
 ## Prompt cache capabilities
 
 The model connection API accepts `cacheCapabilities`, including `scope`,

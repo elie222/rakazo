@@ -2,6 +2,7 @@ import type {
   ModelCatalogEntry,
   ModelCredential,
   ModelSettings,
+  ModelThinkingControl,
   ThinkingLevel,
 } from "@rakazo/contracts";
 import {
@@ -44,6 +45,7 @@ export type ModelSettingsFields = {
   maxImagesPerPrompt: string;
   /** "off" when the model does not think. */
   thinkingLevel: ThinkingLevel;
+  thinkingControl: ModelThinkingControl;
 };
 
 /** A field whose number is out of range; each app words the message. */
@@ -62,6 +64,21 @@ export function modelCapabilitiesConfigurable(
   entry: Pick<ModelCatalogEntry, "live"> | undefined,
 ): boolean {
   return provider === OPENAI_COMPATIBLE_PROVIDER_ID || !entry || entry.live === true;
+}
+
+const DEFAULT_THINKING_CONTROL: ModelThinkingControl = "reasoning-effort";
+
+/**
+ * Servers disagree on the Chat Completions field that switches thinking, so only a compatible
+ * connection on that protocol chooses one.
+ */
+export function modelThinkingControlConfigurable(
+  credential: Pick<ModelCredential, "provider" | "apiProtocol">,
+): boolean {
+  return (
+    credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+    (credential.apiProtocol ?? "chat-completions") === "chat-completions"
+  );
 }
 
 /** The catalog's entry for a model, matching provider aliases the way runs do. */
@@ -336,6 +353,7 @@ export function modelSettingsFields(
     maxImagesPerPrompt:
       settings.maxImagesPerPrompt !== undefined ? String(settings.maxImagesPerPrompt) : "",
     thinkingLevel: reasoning && level ? (level as ThinkingLevel) : "off",
+    thinkingControl: settings.thinkingControl ?? DEFAULT_THINKING_CONTROL,
   };
 }
 
@@ -382,6 +400,8 @@ export function modelSettingsRequest(input: {
     settings.reasoning = fields.thinkingLevel !== "off";
     if (settings.reasoning && fields.thinkingLevel !== followedThinkingLevel)
       settings.thinkingLevel = fields.thinkingLevel;
+    if (fields.thinkingControl !== DEFAULT_THINKING_CONTROL)
+      settings.thinkingControl = fields.thinkingControl;
   }
   if (fields.images && fields.maxImagesPerPrompt.trim()) {
     const maxImagesPerPrompt = parseModelMaxImagesPerPrompt(fields.maxImagesPerPrompt.trim());
