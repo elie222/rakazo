@@ -2194,6 +2194,14 @@ describe("watch tool guard", () => {
             inputSchema: { type: "object" },
             readOnly: true,
           },
+          {
+            id: "notes",
+            name: "list_notes",
+            method: "GET",
+            path: "/notes",
+            readOnly: true,
+            inputSchema: { type: "object" },
+          },
           ...Array.from({ length: extraCount }, (_, index) => ({
             id: `extra_${index}`,
             method: "GET",
@@ -2237,6 +2245,18 @@ describe("watch tool guard", () => {
       await validateRoutineWatch(deps, RoutineWatchSchema.parse(routine.watch), routine);
       await expect(checkRoutineWatch(deps, routine)).resolves.toMatchObject({ changed: false });
       expect(fetch).toHaveBeenCalledOnce();
+
+      // A newly visible installation qualifies the previously bare action in both catalogs.
+      const notes = { ...routine, watch: { kind: "tool", tool: "list_notes", args: {} } };
+      prisma.capabilityInstall.findMany.mockResolvedValue([makeInstall(0)]);
+      const { state } = await checkRoutineWatch(deps, notes);
+      prisma.capabilityInstall.findMany.mockResolvedValue([{ ...install, id: "other" }, install]);
+      await expect(checkRoutineWatch(deps, { ...notes, watchState: state })).resolves.toMatchObject(
+        {
+          changed: false,
+          state: { installId: install.id },
+        },
+      );
     }
   });
 });

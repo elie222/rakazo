@@ -615,7 +615,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await expect(check()).rejects.toBeInstanceOf(RoutineWatchToolFailure);
   });
 
-  it("defers a bare preset watch without switching installations or blocking unrelated tools", async () => {
+  it("defers ambiguous bare preset watches but still runs identified installations", async () => {
     const { owner, spaceId, organizationId } = await team();
     const { userId } = owner;
     const install = await system.capabilityInstall.create({
@@ -674,7 +674,11 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await expect(check(null)).rejects.toBeInstanceOf(RoutineWatchRetry);
     await expect(check(baseline.state, "different")).rejects.toBeInstanceOf(RoutineWatchRetry);
     expect(execute).toHaveBeenCalledOnce();
-    await expect(check(null, "unrelated", "list_contacts")).resolves.toMatchObject({
+    await expect(check(null, "different")).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).toHaveBeenCalledOnce();
+    await expect(
+      check(null, "unrelated", "installed__unrelated__list_contacts"),
+    ).resolves.toMatchObject({
       changed: false,
     });
     await allow(true);
@@ -755,8 +759,9 @@ describePostgres("Space policies (PostgreSQL)", () => {
 
     await system.mcpServer.update({ where: { id: personal.id }, data: { slug: "my" } });
     await allow(false);
-    await expect(check(shared.id)).resolves.toMatchObject({ changed: false });
-    expect(execute).toHaveBeenCalledTimes(2);
+    // The hidden server may own notes__read, which has the same qualified name.
+    await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("keeps cleanup available and pauses event polling while personal MCP is blocked", async () => {
