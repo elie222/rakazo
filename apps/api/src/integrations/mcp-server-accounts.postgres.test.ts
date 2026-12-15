@@ -269,12 +269,14 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       vi.mocked(mcpOAuth.begin).mockRejectedValueOnce(
         new McpOAuthClientRequiredError(1, "https://accounts.google.com"),
       );
+      await rpc.mcp.servers.addAccount({ id: parent.id, name: "2" });
       const { server: replacement, setupRequired } = await servers.connect({
         ...request,
-        account: { id: parent.id, addName: "Replacement" },
+        account: { id: parent.id, addName: null },
       });
       expect(setupRequired).toBe(true);
       expect(replacement.oauthAuthorizationServer).toBe("https://accounts.google.com");
+      expect(replacement.name).toBe(`${parent.name} (3)`);
       expect(replacement.accountOfId).toBe(parent.id);
       await expect(
         servers.connect({ ...request, account: { id: parent.id, editClient: true } }),

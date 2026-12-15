@@ -85,3 +85,24 @@ export function mcpEndpointRequiresOAuthClient(endpoint: string | null | undefin
   const { protocol, hostname } = new URL(trimmed);
   return protocol === "https:" && PRE_REGISTERED_MCP_HOSTS.has(hostname);
 }
+
+/** Shared by the account list and sign-in after each has checked visibility and ownership. */
+export function canReuseMcpOAuthClient(
+  parent: {
+    enabled: boolean;
+    accountOfId?: string | null;
+    endpoint: string | null;
+    oauthClientId?: string | null;
+    oauthAuthorizationServer?: string | null;
+  },
+  endpoint: string | null,
+) {
+  return Boolean(
+    parent.enabled &&
+      !parent.accountOfId &&
+      parent.endpoint === endpoint &&
+      mcpEndpointRequiresOAuthClient(endpoint) &&
+      parent.oauthClientId &&
+      parent.oauthAuthorizationServer,
+  );
+}

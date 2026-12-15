@@ -5,7 +5,7 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { mcpOAuthStatePrefix } from "@rakazo/contracts";
-import { mcpEndpointRequiresOAuthClient, normalizeMcpEndpoint } from "@rakazo/core";
+import { canReuseMcpOAuthClient, normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { personalOrOrganizationItemIn, runAsSystem, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -172,12 +172,7 @@ export class McpOAuthBroker {
     server: ServerRef & { accountOfId: string; userId: string | null; revision: number },
     context: ActorRef,
   ) {
-    if (
-      server.userId !== context.userId ||
-      !server.endpoint ||
-      !mcpEndpointRequiresOAuthClient(server.endpoint)
-    )
-      return;
+    if (server.userId !== context.userId || !server.endpoint) return;
     const parentWhere = {
       id: server.accountOfId,
       userId: context.userId,
@@ -190,12 +185,23 @@ export class McpOAuthBroker {
     const parent = await this.prisma.mcpServer.findFirst({ where: parentWhere });
     if (!parent?.secretId) return;
     const { oauthClient } = (await this.loadMaterial(parent, context)).material;
-    if (!oauthClient?.authorization_server) return;
+    if (
+      !oauthClient ||
+      !canReuseMcpOAuthClient(
+        {
+          ...parent,
+          oauthClientId: oauthClient.client_id,
+          oauthAuthorizationServer: oauthClient.authorization_server,
+        },
+        server.endpoint,
+      )
+    )
+      return;
     const snapshot = await this.prisma.$transaction((tx) =>
       snapshotMaterial(tx, server.id, context, server.endpoint),
     );
     const material: OAuthMaterial = snapshot.secret
-      ? JSON.parse(await this.secrets.load(snapshot.secret.ciphertext, snapshot.secret.id))
+      ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
       : {};
     if (
       material.oauthClient ||

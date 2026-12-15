@@ -24,12 +24,7 @@ import {
   McpServerSchema,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
-import {
-  ClientError,
-  mcpAppLogo,
-  mcpEndpointRequiresOAuthClient,
-  mcpPresetLogo,
-} from "@rakazo/core";
+import { ClientError, canReuseMcpOAuthClient, mcpAppLogo, mcpPresetLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
@@ -201,14 +196,7 @@ export function filterValidMcpServerDtos(dtos: McpServer[]): McpServer[] {
     )
       continue;
     const parent = byId.get(account.accountOfId);
-    if (
-      parent?.enabled &&
-      !parent.organization &&
-      parent.oauthClientId &&
-      parent.oauthAuthorizationServer &&
-      parent.endpoint === account.endpoint &&
-      mcpEndpointRequiresOAuthClient(parent.endpoint)
-    ) {
+    if (parent && !parent.organization && canReuseMcpOAuthClient(parent, account.endpoint)) {
       account.health = {
         status: "unknown",
         message: null,

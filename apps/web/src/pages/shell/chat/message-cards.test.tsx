@@ -486,7 +486,7 @@ it("adds a separate account directly when the original is signed in", async () =
     );
     expect(calls.mcpConnect).toHaveBeenCalledWith(
       expect.objectContaining({
-        account: expect.objectContaining({ id: "original", addName: "3" }),
+        account: expect.objectContaining({ id: "original", addName: null }),
       }),
     );
   } finally {

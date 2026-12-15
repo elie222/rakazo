@@ -61,8 +61,6 @@ export function useAppConnectAccount(
       : [];
   const connected = family.filter((row) => row.enabled && row.oauthStatus === "connected");
   const existing = connected.find((row) => row.id === block.accountParentId);
-  let next = family.length + 1;
-  while (family.some((row) => row.name.endsWith(` (${next})`))) next++;
   const adding = !accountId && (accountName !== null || !!existing);
   const canEdit = Boolean(
     (block.accountParentId || accountId) &&
@@ -79,7 +77,7 @@ export function useAppConnectAccount(
       card: appCard,
       account:
         appCard && id
-          ? { id, addName: create ? accountName?.trim() || String(next) : undefined, editClient }
+          ? { id, addName: create ? accountName?.trim() || null : undefined, editClient }
           : undefined,
       offerSetup: true,
       onServer: ({ server, setupRequired }: RpcOutput<"mcp/servers/connect">) => {
