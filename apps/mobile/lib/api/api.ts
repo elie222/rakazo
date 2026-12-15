@@ -221,6 +221,15 @@ export function passwordChangeInFlight() {
   return passwordChangesInFlight > 0;
 }
 const headerRecord = (headers: HeadersInit | undefined) => Object.fromEntries(new Headers(headers));
+export async function rejectAccountSession(context: ApiRequestContext) {
+  if (
+    context.headers.authorization &&
+    context.apiBase === currentApiBase() &&
+    context.sessionGeneration === currentSessionGeneration() &&
+    !passwordChangesInFlight
+  )
+    await rejectSession();
+}
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
   init: RequestInit,
@@ -235,15 +244,7 @@ export async function fetchAuthenticatedAccountJson<T>(
     },
     context.apiBase,
     async (response, signal) => {
-      if (
-        response.status === 401 &&
-        context.headers.authorization &&
-        context.apiBase === currentApiBase() &&
-        context.sessionGeneration === currentSessionGeneration() &&
-        !passwordChangesInFlight
-      ) {
-        await rejectSession();
-      }
+      if (response.status === 401) await rejectAccountSession(context);
       if (!response.ok || init.method === "DELETE") {
         cancelResponseBody(response);
         return { response, body: invalidJsonFallback };
@@ -806,6 +807,8 @@ async function request(
       if (
         unauthorized &&
         !requestSpaceId &&
+        !controller.signal.aborted &&
+        requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
         !options.requestContext &&
         !passwordChangesInFlight &&

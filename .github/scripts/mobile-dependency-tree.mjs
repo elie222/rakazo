@@ -31,7 +31,7 @@ for (const line of readFileSync(0, "utf8").split("\n")) {
     } else if (depth === 6) {
       depName = unquote(text.replace(/:$/, ""));
     } else if (depth === 8 && text.startsWith("version:") && group.endsWith("ependencies")) {
-      owner.push([depName, text.slice("version:".length).trim()]);
+      owner.push([depName, text.slice("version:".length).trim(), group]);
     }
   } else if (section === "snapshots") {
     if (depth === 2) {
@@ -47,7 +47,9 @@ for (const line of readFileSync(0, "utf8").split("\n")) {
 }
 
 const seen = new Set();
-const visit = (from, [name, version]) => {
+const importerEdges = new Set();
+const visit = (from, [name, version, depGroup]) => {
+  if (depGroup) importerEdges.add(`${from}:${depGroup}:${name}@${version}`);
   if (version.startsWith("link:")) {
     const importer = posix.join(from, version.slice("link:".length));
     if (!seen.has(importer) && importers.has(importer)) {
@@ -66,9 +68,7 @@ if (!importers.has(ROOT)) throw new Error(`${ROOT} is missing from the lockfile`
 seen.add(ROOT);
 for (const dep of importers.get(ROOT)) visit(ROOT, dep);
 const workspaceOnly = process.argv.includes("--workspace-only");
-console.log(
-  [...seen]
-    .filter((entry) => !workspaceOnly || importers.has(entry))
-    .sort()
-    .join("\n"),
-);
+const entries = workspaceOnly
+  ? [...seen].filter((entry) => importers.has(entry))
+  : [...seen, ...importerEdges];
+console.log(entries.sort().join("\n"));

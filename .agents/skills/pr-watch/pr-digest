@@ -155,7 +155,9 @@ failed_workflows() {
 # "Authorization required to deploy.", so it never gates a PR here.
 commit_statuses() {
   get_list "repos/$1/commits/$2/status" .statuses |
-    jq '[.[] | select(.context | startswith("Vercel") | not) | {context, state}]'
+    jq --arg pr "$3" '[.[] | select(.context | startswith("Vercel") | not)
+      | select((.context | test("^PR metadata #[0-9]+$") | not) or .context == ("PR metadata #" + $pr))
+      | {context, state, target_url}]'
 }
 
 # The checks the base branch requires, as a JSON array, or empty when none are
@@ -176,9 +178,11 @@ required_checks() {
 pending_count() {
   jq -n --argjson req "${REQUIRED:-[]}" --argjson runs "$1" --argjson statuses "$2" \
     --argjson workflows "$3" --argjson all "$ALL_CHECKS" --argjson web "$WEB_E2E" \
-    --arg web_check "$WEB_E2E_CHECK" '
+    --arg web_check "$WEB_E2E_CHECK" --arg metadata_check "PR metadata #$4" '
     ($all == 1 or ($req | length == 0)) as $all_pending
-    | ($req + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
+    | (if ($req | index("ci / Tests / Checks")) or any($statuses[]; .context == $metadata_check)
+       then [$metadata_check] else [] end) as $metadata
+    | ($req + $metadata + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
     | ([$watched[] as $c
        | ([$runs[] | select(.name == $c)]) as $r
        | ([$statuses[] | select(.context == $c)]) as $s
@@ -334,6 +338,15 @@ findings() {
     def qodo_sha:
       [select(qodo_restarted | not) | qodo_current
        | scan("<!-- https://github\\.com/[^ ]+/commit/([0-9a-f]{7,40}) -->") | .[0]] | first;
+    # Use structured tags only. Unknown formats still require review.
+    def advisory:
+      (map(sub("^[^[:alnum:]]+"; "") | ascii_downcase) - ["new"]) as $tags
+      | ["low", "medium", "informational", "remediation recommended"] as $advice
+      | ($tags - $advice | unique) as $kind
+      | $kind == ["maintainability", "rule violation"]
+        or (($tags - $advice | length) < ($tags | length)
+            and ($kind - ["bug", "rule violation", "correctness", "reliability", "performance",
+                          "observability", "maintainability"] | length) == 0);
     def qodo_findings:
       [qodo_current | split("<summary>\\s+(?=\\d+\\.\\s)"; null) | .[1:][]
        | capture("^(?<n>\\d+)\\.\\s+(?<head>[\\s\\S]*?)</summary>(?<rest>[\\s\\S]*)")
@@ -342,6 +355,7 @@ findings() {
           title: (.head | sub("<code>[\\s\\S]*$"; "") | gsub("<[^>]+>"; "") | decode
                   | gsub("\\s+"; " ") | printable | sub("^ "; "") | sub(" $"; "")),
           closed: ((.head | test("<s>")) or ($tags | any(test("Resolved|Outdated")))),
+          advisory: ($tags | advisory),
           new: ($tags | any(test("New"))),
           category: ($tags | map(select(test("New") | not)) | join(", ")),
           detail: ((.rest | capture("<pre>(?<p>[\\s\\S]*?)</pre>").p) // "")}];'
@@ -393,7 +407,7 @@ findings() {
        | {key: \"\(.id):\(.updated_at)\", id, author: .user.login,
           path: \"(conversation)\", line: 0, body: (.body | clean)}]" <<<"$convo")
 
-  # A Qodo finding stays open until Qodo marks it resolved, or until *you* post
+  # A blocking Qodo finding stays open until Qodo marks it resolved, or until *you* post
   # a conversation comment that quotes the sticky permalink and the finding's
   # title. Its key is its title, not the comment's updated_at, so re-reviews
   # of a new head do not reopen findings already answered, while a finding
@@ -415,7 +429,7 @@ findings() {
   qodo_open=$(jq --argjson n "$BODY_CHARS" "
     $clean_def
     $qodo_def
-    [.[] | select(.answered | not)
+    [.[] | select(.answered or .advisory | not)
      | {key: \"q\(.id):\(.title)\", id, author, path: \"(qodo \(.n))\", line: 0,
         body: (\"\(.title) [\(.category)\(if .new then \", new\" else \"\" end)] \"
                + (.detail | gsub(\"\\n>\"; \"\\n\") | clean | decode))}]" <<<"$qodo")
@@ -479,13 +493,13 @@ digest() {
 
   local runs statuses workflows wf_failed pending failed
   runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-  statuses=$(commit_statuses "$repo" "$head") || die "could not read commit statuses"
+  statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
   workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
   wf_failed=$(failed_workflows "$runs" "$workflows")
 
   # Legacy commit statuses gate a PR exactly like check runs do, so they have to
   # reach the verdict rather than only being printed.
-  pending=$(pending_count "$runs" "$statuses" "$workflows")
+  pending=$(pending_count "$runs" "$statuses" "$workflows" "$pr")
   failed=$(( $(jq '[.[] | select(.conclusion != null and (.conclusion | test("^(success|neutral|skipped)$") | not))] | length' <<<"$runs") +
              $(jq '[.[] | select(.state | test("^(failure|error)$"))] | length' <<<"$statuses") +
              $(jq length <<<"$wf_failed") ))
@@ -494,7 +508,7 @@ digest() {
     else ([.[].conclusion // "pending"] | group_by(.) | map("\(length) \(.[0])") | join(" · ")) end)
     + ([$wf[] | select(.status != "completed") | .status]
        | group_by(.) | map(" · \(length) workflow \(.[0])") | join(""))' <<<"$runs"
-  jq -r '.[] | select(.state != "success") | "STATUS \(.context) \(.state)"' <<<"$statuses"
+  jq -r '.[] | select(.state != "success") | "STATUS \(.context) \(.state)" + (if .target_url then " " + .target_url else "" end)' <<<"$statuses"
   jq -r '.[] | "FAIL workflow \(.name) [\(.conclusion)]\n     \(.html_url)"' <<<"$wf_failed"
 
   # Report the failed step and skipped successors without inferring whether
@@ -527,9 +541,10 @@ digest() {
   if [ -n "$QODO_SHA" ]; then
     local at="head"
     [[ $head == "$QODO_SHA"* || $QODO_SHA == "$head"* ]] || at="${QODO_SHA:0:8}, not the head yet"
-    jq -r --arg at "$at" '"qodo reviewed \($at) · \([.[] | select(.answered | not)] | length) open · \([.[] | select(.answered)] | length) answered"
+    jq -r --arg at "$at" '"qodo reviewed \($at) · \([.[] | select(.answered or .advisory | not)] | length) open · \([.[] | select(.answered)] | length) answered"
       + ([.[] | select(.answered) | "\n  answered (qodo \(.n)) \(.title)"] | join(""))' <<<"$QODO"
   fi
+  jq -r '.[] | select(.advisory and (.answered | not)) | "  advisory (qodo \(.n)) \(.title)"' <<<"$QODO"
 
   if [ "$open_n" -gt 0 ]; then
     # Show a finding in full once. On later cycles it stays listed — nothing is
@@ -625,7 +640,7 @@ main() {
       # Re-read each poll (free while unchanged) in case the PR was retargeted.
       required_checks "$repo" "$(jq -r .base.ref <<<"$pull")"
       runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-      statuses=$(commit_statuses "$repo" "$head") || die "could not read commit statuses"
+      statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
       workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
       # Wake as soon as there is something to act on, rather than when the slowest
       # check settles: a check that newly failed, or a finding not yet shown.
@@ -639,7 +654,7 @@ main() {
       if [ -n "$(comm -13 <(sort -u "$seen" 2>/dev/null) <(jq -r '.[].key' <<<"$OPEN" | sort -u))" ]; then
         break
       fi
-      if [ "$(pending_count "$runs" "$statuses" "$workflows")" = "0" ] \
+      if [ "$(pending_count "$runs" "$statuses" "$workflows" "$pr")" = "0" ] \
         && [ -z "$(pending_reviewer "$head" "$pull" "$runs")" ]; then
         # Nothing outstanding. Wait a few polls before believing a PR that has
         # reported nothing at all, in case checks are still registering.

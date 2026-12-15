@@ -360,11 +360,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     await deps.prisma.$transaction(async (tx) => {
       await tx.page.update({
         where: { id: page.id },
-        data: {
-          ...appIcon,
-          // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
-        },
+        data: appIcon,
       });
       if (pin === true) {
         const existingPin = await tx.sidebarPin.findUnique({
@@ -520,8 +516,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
             memberUserId: ctx.privateMemberUserId,
             title: title!,
             ...appIcon,
-            // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-            ...(pin ? { pinnedAt: new Date() } : {}),
             versions: {
               create: {
                 version: 1,
@@ -561,8 +555,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           currentVersion: version,
           title,
           ...appIcon,
-          // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-          ...(pin === undefined ? {} : { pinnedAt: pin ? new Date() : null }),
           updatedAt: new Date(),
         },
       });

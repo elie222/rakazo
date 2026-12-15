@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { JobPublisher, MeetingJoinRequest } from "@rakazo/adapter-kit";
+import type {
+  JobPublisher,
+  MeetingCalendarProvider,
+  MeetingJoinRequest,
+} from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { createDb, leaveSpace, runAsSystem, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -453,6 +457,18 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       });
       clock = new Date(lateReview.startsAt - 1);
       const listEvents = emulator.provider.listEvents.bind(emulator.provider);
+      const partial = vi
+        .spyOn(emulator.provider, "listEvents")
+        .mockImplementationOnce(async function* (...args) {
+          const filter: Parameters<MeetingCalendarProvider["listEvents"]>[1] = args[1];
+          filter.onIncomplete?.((id) => id === lateReview.id);
+          for await (const event of listEvents(...args)) {
+            if (event.id !== lateReview.id) yield event;
+          }
+        });
+      await service.sync(connected.id);
+      partial.mockRestore();
+      expect(emulator.scheduled(lateReview.id)).toBeTruthy();
       const slowList = vi
         .spyOn(emulator.provider, "listEvents")
         .mockImplementationOnce(async function* (...args) {

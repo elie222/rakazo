@@ -3,11 +3,15 @@
 handle_push_trigger = true
 
 [review_agent]
-issues_user_guidelines = "Do not request comments that restate code, tests, or schema fields. Request a comment only when you can name a missing contract or constraint the code cannot express and explain why it matters."
+issues_user_guidelines = """
+Report concrete regressions introduced by this change that threaten correctness, security, privacy, data integrity, availability, or performance.
+Identify a reachable trigger and the observable impact. Skip speculative edge cases, style preferences, redundant comments, and defensive changes without a demonstrated failure.
+Do not repeat a finding already addressed in the code or discussion unless new evidence changes the conclusion.
+"""
 
 [review_agent.comments_routing]
 action_required = "both"
-remediation_recommended = "summary"
+remediation_recommended = "drop"
 informational = "drop"
 
 [review_agent_ux]

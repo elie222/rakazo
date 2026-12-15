@@ -5,6 +5,28 @@ a snapshot or a moment in time.
 
 English | [简体中文](./zh-CN/self-host-backups.md)
 
+## Keep the encryption key
+
+Snapshots hold the database and the data directory, but not `ENCRYPTION_KEY` (or
+`ENCRYPTION_MASTER_KEYS`, if set), which encrypts stored credentials and content. A restore
+without the same key cannot read them. Keep a copy apart from the snapshots, for example in a
+password manager, so one stolen backup does not carry both.
+
+- **Installer, source checkout or production Compose:** the key is in the deployment's `.env`.
+  Keep the whole file; a restored database volume also needs the passwords in it.
+- **[Docker panel](./self-host.md#from-a-docker-panel):** the key was generated into the
+  `secrets` volume. Print it with:
+
+  ```bash
+  docker compose exec api sh /run/rakazo-secrets/start sh -c 'printf "%s\n" "$ENCRYPTION_KEY"'
+  ```
+
+  To restore onto a new install, set `ENCRYPTION_KEY` in the panel before its first start. A value
+  set there takes the place of a generated one.
+
+If `MASTER_KEY_PROVIDER` wraps these keys in `.env`, a restore also needs access to that key
+manager.
+
 ## Source checkout backups
 
 ```bash
@@ -220,25 +242,29 @@ umask 077
 COMPOSE="sudo docker compose --env-file .env -f infra/compose/docker-compose.prod.yml"
 VOLUME=rakazo-prod_appdata
 
+PSQL="$COMPOSE exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -v db=\"\$POSTGRES_DB\" -v restore=\"\$POSTGRES_DB\"_restore -v previous=\"\$POSTGRES_DB\"_before_restore -U \"\$POSTGRES_USER\" -d postgres'"
+
 ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE stop api worker web"
-ROLLBACK_DUMP="$(mktemp "$PWD/before-restore.dump.XXXXXX")"
-if ! ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_dump -Fc -U \"\$POSTGRES_USER\" \"\$POSTGRES_DB\"'" \
-  > "$ROLLBACK_DUMP"; then
-  printf 'Pre-restore dump failed. Do not use the partial file at %s. Keep the application stopped.\n' "$ROLLBACK_DUMP" >&2
-  exit 1
-fi
 
 APPDATA="$(ssh deploy@app.example.com "sudo docker volume inspect -f '{{.Mountpoint}}' '$VOLUME'")"
 RESTORE="$(ssh deploy@app.example.com "sudo mktemp -d '${APPDATA%/*}/rakazo-restore.XXXXXX'")"
 ssh deploy@app.example.com "sudo mkdir '$RESTORE/staged'"
-printf 'Record this rollback pair:\nDatabase dump: %s\nData tree on deploy@app.example.com: %s/previous\n' \
-  "$ROLLBACK_DUMP" "$RESTORE"
+printf 'Record this rollback tree on deploy@app.example.com: %s/previous\n' "$RESTORE"
 age -d -i rakazo-backup.key <stamp>/appdata.tgz.age | ssh deploy@app.example.com \
   "sudo tar -xzf - --numeric-owner -C '$RESTORE/staged'"
 
+printf '%s\n' \
+  'CREATE DATABASE :"restore";' \
+  "ALTER DATABASE :\"restore\" SET timezone TO 'UTC';" |
+  ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
 age -d -i rakazo-backup.key <stamp>/rakazo.dump.age | ssh deploy@app.example.com \
-  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_restore --clean --if-exists --no-owner --exit-on-error --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"'"
+  "cd /srv/rakazo && $COMPOSE exec -T postgres sh -c 'pg_restore --no-owner --exit-on-error --single-transaction -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"_restore'"
+printf '%s\n' \
+  'BEGIN;' \
+  'ALTER DATABASE :"db" RENAME TO :"previous";' \
+  'ALTER DATABASE :"restore" RENAME TO :"db";' \
+  'COMMIT;' |
+  ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
 
 ssh deploy@app.example.com \
   "sudo mv -- '$APPDATA' '$RESTORE/previous' && sudo mv -- '$RESTORE/staged' '$APPDATA'"
@@ -249,32 +275,59 @@ ssh deploy@app.example.com \
 The archive must extract successfully before the SQL import starts. The clean staging directory
 and the rollback tree sit beside the volume's active data directory, on the same filesystem.
 Recreating the application containers makes them mount the replacement directory.
-`--single-transaction` rolls back SQL errors, but it cannot include the directory switch.
-After the import commits, a failed switch or startup can leave the database and active tree
-out of sync. If startup fails, stop `api worker web` again, including containers that did start.
 
-`$ROLLBACK_DUMP` names a private, plaintext rollback dump. `mktemp` creates a new mode-`0600`
-file for each attempt without overwriting `before-restore.dump`, earlier rollback dumps, or
-existing symlink targets. If the dump fails, the commands stop with the application still
-stopped. The printed partial file is not usable rollback data. Preserve earlier rollback pairs
-and fix the dump failure before starting another recovery attempt.
+The snapshot loads into a new, empty database, `rakazo_restore`, so tables that migrations
+added after the snapshot cannot get in its way. Names follow `POSTGRES_DB`, which is `rakazo`
+by default; keep it to 48 bytes or fewer so the longer names stay distinct within PostgreSQL's
+63-byte limit. Creating `rakazo_restore` stops if that name is taken. If anything fails up to
+this point, the current database is unchanged. Before you try again, drop `rakazo_restore` only
+if you confirm it is the copy an earlier attempt loaded.
+The swap then renames the current database to `rakazo_before_restore` and the restored one to
+`rakazo`, in one transaction. It changes nothing and stops if anything else is still connected
+to the database, so wait for a running backup to finish first. It also stops if a
+`rakazo_before_restore` from an earlier restore still exists. The final start applies any
+migrations newer than the snapshot.
+The snapshot holds the database's contents, not settings you added to the database itself with
+`ALTER DATABASE ... SET` or `GRANT`/`REVOKE ... ON DATABASE`; reapply those after the swap.
 
-Record the printed database dump path together with its matching remote `$RESTORE/previous`
-tree path. Keep that pair until you have checked the restored application. Do not remove the
-Docker volume while you need the rollback tree. For rollback after SQL commits, keep the
-application stopped and restore the recorded `$ROLLBACK_DUMP` into a freshly created empty
-database. Move the failed active tree to a separate path for diagnosis, then move that attempt's
-recorded `$RESTORE/previous` tree back to `$APPDATA` and recreate the application containers.
-If the first directory move failed, the old tree is still at `$APPDATA`. Inspect both paths
-before moving anything. Switching the tree alone does not roll back the database.
+The swap cannot include the directory switch. After it commits, a failed switch or startup can
+leave the database and active tree out of sync. If startup fails, stop `api worker web` again,
+including containers that did start.
+
+Keep `rakazo_before_restore` and the printed `$RESTORE/previous` tree until you have checked the
+restored application. Do not remove the Docker volume while you need the rollback tree. To roll
+back, keep the application stopped and swap the databases back. In a new shell, set `COMPOSE`
+and `PSQL` as at the start of the procedure first.
+
+```bash
+printf '%s\n' \
+  'BEGIN;' \
+  'ALTER DATABASE :"db" RENAME TO :"restore";' \
+  'ALTER DATABASE :"previous" RENAME TO :"db";' \
+  'COMMIT;' |
+  ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
+```
+
+Then move the failed active tree to a separate path for diagnosis, move that attempt's
+`$RESTORE/previous` tree back to `$APPDATA` and recreate the application containers. If the
+first directory move failed, the old tree is still at `$APPDATA`. Inspect both paths before
+moving anything. Switching the tree alone does not roll back the database. The rejected
+database stays as `rakazo_restore`, and so does one left by a refused swap. Once you no longer
+need it, drop it the way the next command drops the old one, with `:"restore"` in place of
+`:"previous"`.
+
+Once the restored application checks out, drop the old database to free its disk space:
+
+```bash
+printf '%s\n' 'DROP DATABASE :"previous";' | ssh deploy@app.example.com "cd /srv/rakazo && $PSQL"
+```
 
 Plaintext snapshots use `cat` in place of `age -d` and the filenames `rakazo.dump` and
 `appdata.tgz`. Use the same clean-directory procedure.
 
-To restore into a new stack, create the `rakazo_app` role before the procedure above. The dump
-grants to it, and on a new stack only the migration step would create it, so `pg_restore`
-stops without it. Do not run the migrations first: tables newer than the snapshot would block
-the restore. The procedure's final start applies them.
+To restore into a new stack, create the `rakazo_app` role before the procedure above. The
+dump's row-level security policies name it, and on a new stack only the migration step would
+create it, so `pg_restore` stops without it.
 
 ```bash
 ssh deploy@app.example.com "cd /srv/rakazo && $COMPOSE up -d --wait postgres"

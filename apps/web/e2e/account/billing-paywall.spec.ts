@@ -295,16 +295,19 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
     monthlyAmountCents: null,
   });
   await page.reload();
-  await expect(page.getByText("Free plan ends Jan 15, 2030", { exact: true })).toBeVisible();
-  await captureScreenshot(page, testInfo, "sidebar-free-plan-ends");
-  await page.getByRole("button", { name: "Upgrade", exact: true }).click();
+  await expect(page.getByText("Chief").first()).toBeVisible();
+  await expect(page.getByText("Free plan ends Jan 15, 2030")).toHaveCount(0);
+
+  await page.goto("/app?plans");
+  // The bare route redirects to the first chat and keeps the link's `plans` param.
+  await expect(page).toHaveURL(/\/app\/[^/?]+\?plans$/);
   const plans = page.getByRole("dialog", { name: "Choose how to use Rakazo" });
+  await expect(plans).toBeVisible();
   await expect(plans.getByText("$10 / month", { exact: true })).toBeVisible();
   await expect(
     plans.getByRole("button", { name: "Subscribe with your own AI", exact: true }),
   ).toBeVisible();
   await expect(plans.getByRole("button", { name: "Account", exact: true })).toHaveCount(0);
-  await expect(page).toHaveURL(/[?&]plans/);
   await captureScreenshot(page, testInfo, "billing-upgrade-plans");
   await page.keyboard.press("Escape");
   await expect(plans).toHaveCount(0);
@@ -312,7 +315,6 @@ test("choose your own key or monthly credits, then add a one-time top-up", async
   await expect(page.getByText("Chief").first()).toBeVisible();
 
   await page.goto("/app?plans");
-  // The bare route redirects to the first chat and keeps the link's `plans` param.
   await expect(page).toHaveURL(/\/app\/[^/?]+\?plans$/);
   await expect(plans).toBeVisible();
   let selectedFunding = false;

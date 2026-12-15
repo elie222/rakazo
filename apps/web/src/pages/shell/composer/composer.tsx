@@ -15,7 +15,7 @@ import {
   updateComposerMentionBindings,
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Box, Plus } from "lucide-react";
+import { Box } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
   memo,
@@ -58,6 +58,7 @@ import { ComposerError } from "./composer-error";
 import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
+  ComposerAttach,
   composerGrid,
   MentionPicker,
   PendingAttachmentChips,
@@ -113,6 +114,9 @@ const ComposerBody = memo(function Composer({
   onSlashOpen,
   onSlashAction,
   draftKey,
+  pickKeys,
+  point,
+  leading,
   enterToSend,
   sendColors,
   modelPicker,
@@ -161,6 +165,9 @@ const ComposerBody = memo(function Composer({
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   draftKey: string;
+  pickKeys?: string;
+  point?: "pill" | "panel";
+  leading?: ReactNode;
   enterToSend: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
@@ -258,7 +265,7 @@ const ComposerBody = memo(function Composer({
     onSlashAction,
   });
   const onCall = useCallSession() !== null;
-  const hasExtras = selectedSkill !== null || pendingAttachments.length > 0;
+  const hasExtras = selectedSkill !== null || Boolean(pickKeys || pendingAttachments.length);
   const hasDraft = draft.trim().length > 0 || hasExtras;
   const talk = useHoldToTalk({
     draftKey,
@@ -315,18 +322,19 @@ const ComposerBody = memo(function Composer({
   // came; its nonce is stored beside it. Anything that would change the next
   // payload (attachments, an armed reply, an open page) disqualifies the stored nonce.
   const [storedRetryNonce] = useState(() =>
-    pendingAttachments.length === 0 && !replyTarget && openPageId === null
+    !pickKeys && pendingAttachments.length === 0 && !replyTarget && openPageId === null
       ? readComposerRetryNonce(draftKey)
       : null,
   );
   const retryNonce = useRef(storedRetryNonce);
   // Opening or closing a page counts as an edit, like a reply change.
-  const previousPageId = useRef(openPageId);
+  const payloadKey = JSON.stringify([pickKeys, openPageId]);
+  const previousPayload = useRef(payloadKey);
   useEffect(() => {
-    if (previousPageId.current === openPageId) return;
-    previousPageId.current = openPageId;
+    if (previousPayload.current === payloadKey) return;
+    previousPayload.current = payloadKey;
     markEdited();
-  }, [openPageId]);
+  }, [payloadKey]);
   const replyId = replyTarget?.id ?? null;
   const quote = replyTarget ? (replyQuotes ?? null) : null;
   const previousReply = useRef({ id: replyId, quote });
@@ -489,11 +497,7 @@ const ComposerBody = memo(function Composer({
     setLargePaste(null);
     const revision = editRevision.current;
     // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
-    const nonceRecoverable =
-      !replyTarget &&
-      pendingAttachments.length === 0 &&
-      selectedSkill === null &&
-      openPageId === null;
+    const nonceRecoverable = !replyTarget && !hasExtras && openPageId === null;
     const clientNonce =
       retryNonce.current ??
       // A chat reopened before its unsettled send failed has not edited since
@@ -655,7 +659,7 @@ const ComposerBody = memo(function Composer({
     <fieldset
       ref={setFieldset}
       aria-label={t`Message composer`}
-      className={`@container/composer relative z-30 m-0 min-w-0 border-0 ${docked ? "p-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`@container/composer relative z-30 m-0 min-w-0 border-0 ${docked || point === "pill" ? "p-0" : point ? "px-2.5 pb-2.5 pt-0" : "px-3 pb-4 pt-0 md:px-[max(1.5rem,calc((100%_-_60rem)/2))] md:pb-6"} [&>*]:pointer-events-auto ${fileDragActive ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       {fileDropOverlay}
       <div role="status" data-testid="composer-announcement" className="sr-only">
@@ -756,8 +760,10 @@ const ComposerBody = memo(function Composer({
           event.preventDefault();
           textareaRef.current?.focus({ preventScroll: true });
         }}
-        className={`grid content-end items-center rounded-[26px] border border-border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] focus-within:border-input [&_button:disabled]:pointer-events-auto ${
-          docked ? "bg-card" : "bg-background dark:bg-card"
+        className={`grid content-end items-center rounded-[26px] border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] [&_button:disabled]:pointer-events-auto ${
+          point === "pill"
+            ? "point-pill border-transparent bg-transparent"
+            : `border-border focus-within:border-input ${docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card"}`
         } ${grid.bar}`}
       >
         <input
@@ -768,19 +774,13 @@ const ComposerBody = memo(function Composer({
           className="hidden"
           onChange={(event) => pickAttachments(event.target.files)}
         />
-        <Button
-          ref={attachButtonRef}
-          variant="ghost"
-          size="icon"
-          aria-label={t`Attach file`}
+        <ComposerAttach
+          attachRef={attachButtonRef}
+          secondRow={grid.secondRow}
           disabled={disabled}
-          onClick={() => fileInputRef.current?.click()}
-          className={`col-start-1 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            grid.secondRow
-          }`}
-        >
-          <Plus size={16} strokeWidth={2} />
-        </Button>
+          onAttach={() => fileInputRef.current?.click()}
+          leading={leading}
+        />
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
@@ -909,7 +909,7 @@ const ComposerBody = memo(function Composer({
                   event.altKey
                 )
                   return;
-                if (running && !sending && !talk.recording?.locked) {
+                if (pickKeys === undefined && running && !sending && !talk.recording?.locked) {
                   event.preventDefault();
                   void onStop();
                 }
@@ -951,7 +951,7 @@ const ComposerBody = memo(function Composer({
           secondRow={grid.secondRow}
           talk={talk}
           running={running}
-          showTalk={Boolean(phoneCallsEnabled)}
+          showTalk={Boolean(phoneCallsEnabled) && (point && !draft.trim() ? "voice" : true)}
           voiceCall={!disabled && !canSend && !imeComposing ? voiceCall : undefined}
           talkDisabled={disabled || onCall}
           sendDisabled={sending || !canSend || disabled}

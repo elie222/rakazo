@@ -38,3 +38,10 @@ export async function createApnsActivityProvider(config: ApnsVoipConfig | undefi
   const { ApnsActivityProvider } = await import("../notifications/apns-activity.js");
   return new ApnsActivityProvider(config);
 }
+
+/** The desktop app shares the team key and environment but has its own signed topic. */
+export async function createApnsDesktopProvider(config: ApnsVoipConfig | undefined) {
+  if (!config) return undefined;
+  const { ApnsDesktopProvider } = await import("../providers/notifications/apns/apns-desktop.js");
+  return new ApnsDesktopProvider({ ...config, bundleId: "dev.rakazo.desktop" });
+}

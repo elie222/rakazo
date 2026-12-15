@@ -1,5 +1,5 @@
 import * as z from "zod";
-import type { ComputerSize } from "../computers/computer.js";
+import type { ComputerSize, DevSandboxSize } from "../computers/computer.js";
 import { ComputerSizeSchema } from "../computers/computer.js";
 
 export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
@@ -21,6 +21,11 @@ export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
   xlarge: SANDBOX_HOURLY_COST_MICROS,
 } satisfies Record<ComputerSize, number>;
 
+export const DEV_SANDBOX_SIZE_HOURLY_COST_MICROS = {
+  small: 25_000,
+  ...SANDBOX_SIZE_HOURLY_COST_MICROS,
+} satisfies Record<DevSandboxSize, number>;
+
 /** How quickly a size uses the computer allowance relative to Standard. */
 export function computerSizeUsageRate(size: ComputerSize): number {
   return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
@@ -28,6 +33,10 @@ export function computerSizeUsageRate(size: ComputerSize): number {
 
 export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
   return ComputerSizeSchema.options.slice(0, ComputerSizeSchema.options.indexOf(max) + 1);
+}
+
+export function devSandboxSizesUpTo(max: ComputerSize): DevSandboxSize[] {
+  return ["small", ...computerSizesUpTo(max)];
 }
 /** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
 export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 100;

@@ -28,6 +28,25 @@ export function mcpPresetForBlock(
   return publicPreset;
 }
 
+/** A fixed browser OAuth preset can resume the same chat card on any client. */
+export function appOAuthRequest(
+  block: AppConnectBlock,
+  botId?: string,
+  threadId?: string,
+  messageId?: string,
+) {
+  const preset = mcpPresetForBlock(block);
+  if (!preset?.url || !preset.signIn || preset.deviceFlow || !botId || !threadId || !messageId)
+    return;
+  const id = block.accountServerId ?? block.accountParentId;
+  return {
+    name: preset.name,
+    endpoint: preset.url,
+    card: { botId, threadId, messageId, appProvider: block.provider },
+    account: id ? { id } : undefined,
+  };
+}
+
 /** Shared form gating and endpoint resolution for preset-backed `AppConnectCard` on web and mobile. */
 export function mcpPresetFormState(
   preset: McpSourcePreset | undefined,
@@ -153,39 +172,13 @@ export function connectedAppBlock(
     : block;
 }
 
-/** Find the oldest manageable MCP server for a preset endpoint, matching `mcp/servers/connect`. */
-export function findOAuthSetupServer<
-  T extends {
-    endpoint: string | null;
-    enabled: boolean;
-    accountOfId?: string | null;
-    manageable?: boolean;
-    createdAt?: string;
-  },
->(servers: readonly T[], endpoint: string): T | undefined {
-  let normalized: string;
+export function normalizeMcpEndpoint(url: string | null | undefined): string | null {
+  if (!url) return null;
   try {
-    normalized = new URL(endpoint).href;
+    return new URL(url).href;
   } catch {
-    return undefined;
+    return null;
   }
-  let match: T | undefined;
-  for (const server of servers) {
-    if (!server.enabled || (server.accountOfId ?? null) !== null || server.manageable === false)
-      continue;
-    if (!server.endpoint) continue;
-    let candidate: string;
-    try {
-      candidate = new URL(server.endpoint).href;
-    } catch {
-      continue;
-    }
-    if (candidate !== normalized) continue;
-    if (!match || (server.createdAt && (!match.createdAt || server.createdAt < match.createdAt))) {
-      match = server;
-    }
-  }
-  return match;
 }
 
 /** Shared completion input for inline cards on every client. */
