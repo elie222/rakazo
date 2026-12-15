@@ -212,3 +212,7 @@ them, the computer stays on UTC and the browser's default language. A changed ti
 language replaces the computer on its next start, so after upgrading, each computer whose owner
 has either set is replaced once. The home and saved browser profiles are kept. A custom computer
 image should not set `TZ` or `LANGUAGE`: the computer gets them from the account.
+
+## Browser backend (MoliPanda default)
+
+The computer sandbox image defaults to `ARG BROWSER=molipanda` (no Chromium or Playwright installed inside the container) and ships the `molipanda-browser` CLI bridge. Both `rakazo-browser` inside the sandbox and Rakazo's `MolipandaBrowserProvider` (`BROWSER_PROVIDER=molipanda`, `MOLIPANDA_URL=http://172.19.0.1:8765`) connect to the host MoliPanda v0.4.7 Streamable-HTTP MCP server (`bash infra/compose/install-molipanda.sh`).

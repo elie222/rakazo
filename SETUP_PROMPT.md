@@ -53,8 +53,9 @@ Setup:
    If I use mirrored Postgres/busybox images, require digest-qualified references and follow
    `docs/self-host-restricted-network.md#digest-verified-hub-mirror-startup`; use that section's
    explicit pull, digest-check, and no-repull start sequence instead of Setup step 5.
-5. Run `bash install-images.sh`. It preserves `.env`, pulls the images, and starts the stack.
-6. Wait until api, web, and supervisor are healthy. Default image tag is `edge` (amd64 + arm64). Do not pin `latest` unless that tag exists in GHCR.
+5. Install and start the default **MoliPanda v0.4.7** browser service on the host (`bash infra/compose/install-molipanda.sh` or `molipanda mcp --no-llm --host 0.0.0.0 --port 8765`) so `BROWSER_PROVIDER=molipanda` and `MOLIPANDA_URL` are ready.
+6. Run `bash install-images.sh`. It preserves `.env`, pulls the images, and starts the stack.
+7. Wait until api, web, and supervisor are healthy (and confirm `http://127.0.0.1:8765/health` returns `ok: true` for MoliPanda). Default image tag is `edge` (amd64 + arm64). Do not pin `latest` unless that tag exists in GHCR.
 
 Verification:
 
@@ -127,7 +128,7 @@ Setup:
    `pnpm db:migrate`
    `pnpm sandbox:build`
 
-   The first sandbox build may take several minutes because it installs a graphical Linux desktop and Chromium. If a command fails, diagnose the cause; do not bypass the lockfile or approve arbitrary dependency build scripts just to make progress.
+   The sandbox image defaults to `BROWSER=molipanda` (skipping Chromium/Playwright) and delegates browser calls to the host MoliPanda v0.4.7 service (`bash infra/compose/install-molipanda.sh`). If a command fails, diagnose the cause; do not bypass the lockfile or approve arbitrary dependency build scripts just to make progress.
 
 7. Start `pnpm dev` in a persistent terminal. Wait until the API, worker, web app, and sandbox supervisor are ready. Keep the process running for me.
 

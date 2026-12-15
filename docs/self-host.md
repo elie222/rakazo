@@ -82,6 +82,27 @@ instead of this host proxy.
 If the installer, Compose downloads, or image pulls are blocked, use the
 [restricted-network guide](./self-host-restricted-network.md) for mirror settings and local files.
 
+## Default browser: MoliPanda v0.4.7 (Moli engine)
+
+Rakazo uses **[MoliPanda v0.4.7](https://github.com/gogibeta/molipanda/releases/tag/v0.4.7)** (pure-Rust anti-detect browser controller built on the Moli engine with `cfsolve`) by default instead of bundling Chromium/Playwright inside bot sandboxes.
+
+- **Host setup (one command)**:
+
+  ```bash
+  bash infra/compose/install-molipanda.sh
+  ```
+
+  This installs `molipanda`, the `moli` binary, and `cfsolve`, then runs MoliPanda's zero-key Streamable-HTTP MCP server on `0.0.0.0:8765` (`GET /health`, `POST /mcp`, 36 direct browser tools).
+- **Default `.env` settings** (pre-populated in `.env.images.example` and `.env.example`):
+
+  ```env
+  BROWSER_PROVIDER=molipanda
+  MOLIPANDA_URL=http://172.19.0.1:8765   # or http://127.0.0.1:8765 for local pnpm dev
+  MOLIPANDA_MCP_TOKEN=                   # optional Bearer token
+  ```
+
+- **Sandbox image**: `infra/sandboxes/computer/Dockerfile` defaults to `ARG BROWSER=molipanda`, skipping Chromium/Playwright and installing the `molipanda-browser` CLI bridge so `rakazo-browser` always delegates directly to MoliPanda.
+
 ## Docker Compose (single machine)
 
 1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (`openssl rand -hex 16` each), plus `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, and `SCREEN_PROXY_SECRET` to independent long random strings (32+ characters; 64 hex for `ENCRYPTION_KEY`). Docker sandboxes also need a dedicated `SANDBOX_SUPERVISOR_TOKEN`. Keep existing `ENCRYPTION_KEY` values so stored credentials stay decryptable.

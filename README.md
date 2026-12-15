@@ -109,8 +109,14 @@ curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/
 bash install-images.sh
 ```
 
-The installer downloads the Compose files, creates `.env` with random secrets, and starts Rakazo.
+The installer downloads the Compose files, creates `.env` with random secrets (configured for **MoliPanda v0.4.7** as the default pure-Rust browser), and starts Rakazo.
 It preserves an existing `.env` when rerun.
+
+Install and start the default **MoliPanda** browser sidecar on the host (zero Chromium/Playwright required):
+
+```bash
+bash infra/compose/install-molipanda.sh
+```
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173), create an account, and connect a model.
 Local Docker computers are on by default. Optional remote providers: `e2b`, `novita`, `daytona`, `createos`, `boat`, `boxd`, `instabox`, or `railway`
