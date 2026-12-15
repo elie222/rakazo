@@ -71,8 +71,10 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     case .space:
       // The watch lists every Space, so a new choice on the iPhone only reorders the list.
       self.selectedSpace = selectedSpace
+      pictures = [:]
       rosterRevision = UUID()
     case .roster:
+      pictures = [:]
       rosterRevision = UUID()
     case .chat:
       break
@@ -200,6 +202,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
   private func handle(_ request: WatchRequest) async throws -> WatchReply {
     let revision = identityRevision
+    let requestedRoster = rosterRevision
     let session = try currentSession()
     // A recording's earlier parts only wait for the last one, which checks the account.
     if request.action == .transcribe, let part = request.part, part + 1 < request.parts ?? 0 {
@@ -230,6 +233,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       let spaces = ([list.current] + list.spaces.filter { $0.id != list.current.id })
         .filter { $0.paused != true }
       try verify(session, revision: revision)
+      guard requestedRoster == rosterRevision else { throw WatchFailure.reload }
       if scopedSession.map({ sameSession($0, session) }) != true {
         scope = UUID()
         scopedSession = session
@@ -464,19 +468,24 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return picture
   }
 
+  private static let facePixels = 360
+
+  private func thumbnail(_ value: String, pixels: Int) -> CGImage? {
+    guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
+      let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
+      let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    // Decodes straight to the small size, whatever the picture's own dimensions.
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: pixels,
+    ] as CFDictionary)
+  }
+
   /// A small copy of a picture avatar and its average color; drawn avatars show as their color on
   /// the watch.
   private func watchAvatar(_ value: String) -> WatchPicture? {
-    guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
-      let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
-      let source = CGImageSourceCreateWithData(data as CFData, nil),
-      // Decodes straight to the small size, whatever the picture's own dimensions.
-      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: 64,
-      ] as CFDictionary)
-    else { return nil }
+    guard let thumbnail = thumbnail(value, pixels: 64) else { return nil }
     return WatchPicture(
       data: UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7), color: averageColor(thumbnail))
   }
@@ -484,20 +493,12 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// Stays the same while the picture does, across launches, unlike `hashValue`.
   private func pictureKey(_ value: String) -> String {
     // The size is part of it, so a watch keeping a smaller copy fetches the new one.
-    SHA256.hash(data: Data((value + "@360").utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    SHA256.hash(data: Data((value + "@\(Self.facePixels)").utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
   }
 
   /// A copy as sharp as the largest complication shows it, well inside one watch message.
   private func facePicture(_ value: String) -> Data? {
-    guard let comma = value.firstIndex(of: ","),
-      let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
-      let source = CGImageSourceCreateWithData(data as CFData, nil),
-      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: 360,
-      ] as CFDictionary)
-    else { return nil }
+    guard let thumbnail = thumbnail(value, pixels: Self.facePixels) else { return nil }
     // The reply carries the picture in base64, a third larger, inside one 64 KB message.
     let image = UIImage(cgImage: thumbnail)
     return [0.8, 0.6, 0.4].lazy.compactMap { image.jpegData(compressionQuality: $0) }.first { $0.count <= 44_000 }
