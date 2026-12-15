@@ -13,6 +13,7 @@ import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
+import { canRecordMeeting } from "../meetings/recording-support";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazyOverlay(() =>
@@ -98,7 +99,7 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
-        {(meetingsEnabled || typeof indexedDB !== "undefined") && !inGroup && active ? (
+        {(meetingsEnabled || canRecordMeeting()) && !inGroup && active ? (
           <MeetingsControl
             key={active.id}
             bot={{

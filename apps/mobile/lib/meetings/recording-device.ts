@@ -115,10 +115,11 @@ export function mobileMeetingDevice(spaceId?: MeetingBot["spaceId"]): MeetingDev
       if (signal.aborted) return;
       if (getSnapshot()) throw new ClientError("CONFLICT", "Microphone in use", "MICROPHONE_BUSY");
       const uri = new Directory(root, recording.record.id).uri;
+      const owner = Symbol("meeting");
       if (Platform.OS === "android") {
-        const active = await startCallBackground(t`Recording meeting`, "meeting");
+        const active = await startCallBackground(t`Recording meeting`, owner);
         if (!active || signal.aborted) {
-          await stopCallBackground("meeting");
+          await stopCallBackground(owner);
           if (signal.aborted) return;
           throw new Error("Microphone service unavailable");
         }
@@ -142,7 +143,7 @@ export function mobileMeetingDevice(spaceId?: MeetingBot["spaceId"]): MeetingDev
             () => undefined,
           );
         } finally {
-          await stopCallBackground("meeting");
+          await stopCallBackground(owner);
         }
       });
       await started;

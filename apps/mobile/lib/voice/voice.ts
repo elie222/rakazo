@@ -656,18 +656,29 @@ export async function speakUtterance(
 export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
   scope?: SettingsScope,
+  signal?: AbortSignal,
 ): Promise<void> {
+  signal?.throwIfAborted();
   await ensureAiDataConsent({
     uses: ["voice"],
     status: () =>
       rpc(
         "aiConsent/status",
         { uses: ["voice"], ...(scope ? { settingsScope: scope } : {}) },
-        { requestContext },
+        { requestContext, signal },
       ),
-    prompt: promptAiConsent,
-    allow: (input) =>
-      allowPromptedAiConsent(scope ? { ...input, settingsScope: scope } : input, requestContext),
+    prompt: (recipient) => {
+      signal?.throwIfAborted();
+      return promptAiConsent(recipient);
+    },
+    allow: (input) => {
+      signal?.throwIfAborted();
+      return allowPromptedAiConsent(
+        scope ? { ...input, settingsScope: scope } : input,
+        requestContext,
+        signal,
+      );
+    },
     coalesceKey: aiConsentCoalesceKey(requestContext),
   });
 }

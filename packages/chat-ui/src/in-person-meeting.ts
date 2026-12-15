@@ -6,6 +6,7 @@ import {
   emptyRecording,
   LocalRecording,
   newRecording,
+  parseMessagingCommand,
   transcriptTime,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
@@ -37,7 +38,7 @@ export function useInPersonMeeting(
   foreground = true,
 ) {
   const [records, setRecords] = useState<Recording[]>([]);
-  const [phase, setPhase] = useState<
+  const [stage, setPhase] = useState<
     "loading" | "ready" | "starting" | "recording" | "saving" | "stopped"
   >("loading");
   const [problem, setProblem] = useState<
@@ -48,7 +49,8 @@ export function useInPersonMeeting(
   const session = useRef<LocalRecording | undefined>(undefined);
   const release = useRef<(() => void) | undefined>(undefined);
   const capture = useRef<AbortController | undefined>(undefined);
-  const submitWhenReady = useRef(false);
+  const [submitWhenReady, setSubmitWhenReady] = useState(false);
+  const phase = stage === "stopped" && submitWhenReady && state.transcribing ? "saving" : stage;
   const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
@@ -58,7 +60,7 @@ export function useInPersonMeeting(
     setRecords([]);
     setState(emptyRecording);
     setProblem(undefined);
-    submitWhenReady.current = false;
+    setSubmitWhenReady(false);
     void device
       .open()
       .then(async (storage) => {
@@ -94,7 +96,7 @@ export function useInPersonMeeting(
     if (!current || !capture.current) return;
     capture.current.abort();
     capture.current = undefined;
-    submitWhenReady.current = submit;
+    setSubmitWhenReady(submit);
     setPhase("saving");
     void current.finish().then(() => {
       if (session.current === current) setPhase("stopped");
@@ -187,22 +189,21 @@ export function useInPersonMeeting(
         botId: bot.id,
         expectedThreadId: record.threadId,
         clientNonce: record.id,
-        text: state.text,
+        // Quote spoken commands so the chat treats them as meeting content.
+        text: parseMessagingCommand(state.text) ? `> ${state.text}` : state.text,
       });
     }
   }
   useEffect(() => {
-    if (phase !== "stopped" || !submitWhenReady.current) return;
-    if (state.paused || state.storageFailed) submitWhenReady.current = false;
-    if (!state.complete) return;
-    submitWhenReady.current = false;
-    submit();
-  }, [phase, state]);
+    if (phase !== "stopped" || !submitWhenReady) return;
+    setSubmitWhenReady(false);
+    if (state.complete) submit();
+  }, [phase, submitWhenReady, state]);
 
   async function back(remove = false) {
     const current = session.current;
     if (!current) return;
-    submitWhenReady.current = false;
+    setSubmitWhenReady(false);
     await current.close();
     if (remove) {
       try {
@@ -232,6 +233,8 @@ export function useInPersonMeeting(
       setExporting(false);
     }
   }
+  const capturing = phase === "recording" || phase === "starting";
+  const tooLong = !messageTextFits(state.text);
   return {
     ...state,
     records: bot
@@ -258,7 +261,9 @@ export function useInPersonMeeting(
           !state.storageFailed)),
     retry: () => bot && session.current?.retry(),
     duration: transcriptTime(state.savedMs),
-    tooLong: !messageTextFits(state.text),
-    active: phase === "recording" || phase === "starting" || phase === "saving",
+    tooLong,
+    capturing,
+    canSend: Boolean(bot && state.complete && state.text && !tooLong),
+    active: capturing || phase === "saving",
   };
 }

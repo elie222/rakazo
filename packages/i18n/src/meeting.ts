@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import type { MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
+import type { Bot, MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { meetingPlatformNames } from "@rakazo/core";
 import {
@@ -77,6 +77,21 @@ function nameList(names: string[], locale: string) {
     message: "{names} and {last}",
     values: { names: names.slice(0, -1).join(", "), last },
   });
+}
+
+export function recordingConsent({
+  name,
+  conversationMode,
+}: Pick<Bot, "name" | "conversationMode">) {
+  return conversationMode === "private"
+    ? i18n._({
+        id: "Get permission to record, transcribe and send to your private chat with {name}. A copy of the audio is saved on this device.",
+        values: { name },
+      })
+    : i18n._({
+        id: "Get permission to record, transcribe and send to the shared chat with {name}. A copy of the audio is saved on this device.",
+        values: { name },
+      });
 }
 
 export function recordingStatus(state: {

@@ -2,9 +2,9 @@ import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/in-person-meeting";
 import { useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
 
-import { meetingTime, recordingStatus } from "@rakazo/i18n/meeting";
+import { meetingTime, recordingConsent, recordingStatus } from "@rakazo/i18n/meeting";
 import { useIsFocused, usePreventRemove, useRouter } from "expo-router";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Alert, Text } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { useCallActive } from "../../lib/calls/call-session";
@@ -22,7 +22,6 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
   const focused = useIsFocused();
   const call = useCallActive();
   const spaceId = bot?.spaceId;
-  const name = bot?.name;
   const device = useMemo(() => mobileMeetingDevice(spaceId), [spaceId]);
   const send = useSave({
     save: (message: MeetingMessage, request) => request("threads/send", message),
@@ -31,13 +30,24 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
   });
   const foreground = useAppForeground();
   const m = useInPersonMeeting(bot, device, send.run, foreground);
-  usePreventRemove(m.active, () => {
+  const [signIn, setSignIn] = useState<() => void>();
+  const allowRemoval = usePreventRemove(m.active && !signIn, ({ data, repeat }) => {
+    const payload = data.action.payload;
+    if (payload && "name" in payload && payload.name === "sign-in") {
+      m.interrupt();
+      setSignIn(() => repeat);
+      allowRemoval();
+      return;
+    }
     if (m.phase === "recording")
       Alert.alert(t`Stop recording?`, undefined, [
         { text: t`Keep recording`, style: "cancel" },
         { text: t`Stop and save`, onPress: () => m.stop() },
       ]);
   });
+  useEffect(() => {
+    signIn?.();
+  }, [signIn]);
   useEffect(() => {
     if (!focused || call) m.interrupt();
   }, [focused, call]);
@@ -49,11 +59,7 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
         <>
           {bot ? (
             <>
-              <Text style={{ color: tokens.mutedForeground }}>
-                {bot.conversationMode === "private"
-                  ? t`Get permission to record, transcribe and send to your private chat with ${name}. A copy of the audio is saved on this device.`
-                  : t`Get permission to record, transcribe and send to the shared chat with ${name}. A copy of the audio is saved on this device.`}
-              </Text>
+              <Text style={{ color: tokens.mutedForeground }}>{recordingConsent(bot)}</Text>
               <NativeActionButton
                 label={t`Start recording`}
                 disabled={call}
@@ -109,7 +115,7 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
           {errorText(send.error, t`Could not send transcript`)}
         </Text>
       ) : null}
-      {m.phase === "recording" || m.phase === "starting" ? (
+      {m.capturing ? (
         <>
           {!m.paused ? (
             <NativeActionButton
@@ -127,7 +133,7 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
       ) : null}
       {m.phase === "stopped" ? (
         <>
-          {bot && m.complete && m.text && !m.tooLong ? (
+          {m.canSend ? (
             <NativeActionButton
               label={t`Send transcript`}
               busy={send.pending}

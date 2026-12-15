@@ -29,7 +29,7 @@ function serialized<T>(task: () => Promise<T>): Promise<T> {
 
 // Calls and meetings share the Android microphone service. A late cleanup from
 // the previous owner must not drop the new owner's wake lock.
-type Owner = "call" | "meeting";
+type Owner = "call" | symbol;
 let activeOwner: Owner | undefined;
 
 export async function startCallBackground(title: string, owner: Owner = "call"): Promise<boolean> {

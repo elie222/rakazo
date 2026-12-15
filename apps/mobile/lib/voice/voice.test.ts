@@ -138,6 +138,30 @@ describe("mobile speech", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(["status", "prompt"])(
+    "does not grant voice consent after cancellation during %s",
+    async (step) => {
+      const controller = new AbortController();
+      vi.mocked(rpc).mockImplementationOnce(async () => {
+        if (step === "status") controller.abort();
+        return {
+          scope: "account-space",
+          version: "2026-09-14",
+          recipients: [{ key: "speech", name: "Speech", use: "voice", detail: "", allowed: false }],
+        } as never;
+      });
+      vi.mocked(promptAiConsent).mockImplementation(async () => {
+        controller.abort();
+        return true;
+      });
+      await expect(
+        ensureVoiceConsent(await captureApiRequestContext(), undefined, controller.signal),
+      ).rejects.toBeDefined();
+      expect(promptAiConsent).toHaveBeenCalledTimes(step === "status" ? 0 : 1);
+      expect(allowPromptedAiConsent).not.toHaveBeenCalled();
+    },
+  );
+
   it("saves an allowed voice prompt the way that tells the permissions screen", async () => {
     const recipient = { key: "speech", name: "Speech", use: "voice", detail: "", allowed: false };
     vi.mocked(rpc).mockResolvedValue({
@@ -157,6 +181,7 @@ describe("mobile speech", () => {
         settingsScope: "space",
       },
       requestContext,
+      undefined,
     );
   });
 
@@ -187,6 +212,7 @@ describe("mobile speech", () => {
         expect(allowPromptedAiConsent).toHaveBeenCalledWith(
           expect.objectContaining({ settingsScope: "account", keys: [recipient.key] }),
           expect.objectContaining({ apiBase: "https://support.example" }),
+          undefined,
         );
         expect(fetch).toHaveBeenCalledOnce();
       } else {

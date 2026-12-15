@@ -14,6 +14,7 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import { InPersonMeeting } from "./in-person-meeting";
 import { MeetingCalendar } from "./meeting-calendar";
 import { MeetingTranscript } from "./meeting-transcript";
+import { canRecordMeeting } from "./recording-support";
 
 export default function MeetingsDialog({
   bot,
@@ -24,10 +25,10 @@ export default function MeetingsDialog({
   showCalendar: boolean;
   onClose: () => void;
 }) {
-  const [destination] = useState(bot);
+  const canRecord = canRecordMeeting();
   const botId = bot.id;
   const { t } = useLingui();
-  const [inPerson, setInPerson] = useState(false);
+  const [destination, setDestination] = useState<MeetingBot>();
   const [selected, select] = useState<string>();
   const [url, setUrl] = useState("");
   const queries = useSpaceQueries();
@@ -48,9 +49,13 @@ export default function MeetingsDialog({
     ? undefined
     : list.data?.meetings.find((meeting) => meeting.id === selected && meeting.transcriptAvailable);
   const error = join.error ?? leave.error ?? list.error;
-  if (inPerson)
+  if (destination)
     return (
-      <InPersonMeeting bot={destination} onClose={onClose} onBack={() => setInPerson(false)} />
+      <InPersonMeeting
+        bot={destination}
+        onClose={onClose}
+        onBack={() => setDestination(undefined)}
+      />
     );
   return (
     <OverlayDialog
@@ -84,8 +89,8 @@ export default function MeetingsDialog({
         />
       ) : (
         <div className="flex flex-col gap-5">
-          {typeof indexedDB !== "undefined" ? (
-            <Button variant="outline" size="lg" onClick={() => setInPerson(true)}>
+          {canRecord ? (
+            <Button variant="outline" size="lg" onClick={() => setDestination(bot)}>
               <Mic />
               <Trans>Record meeting</Trans>
             </Button>
@@ -128,7 +133,7 @@ export default function MeetingsDialog({
             <p role="status" className="text-muted-foreground">
               <Trans>Loading meetings…</Trans>
             </p>
-          ) : list.data && typeof indexedDB === "undefined" ? (
+          ) : list.data && !canRecord ? (
             <p className="text-muted-foreground">
               <Trans>Meeting joins are unavailable.</Trans>
             </p>

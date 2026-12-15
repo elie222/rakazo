@@ -36,10 +36,14 @@ describe("call background service bridge", () => {
 });
 
 it("keeps microphone protection during a handoff from recording to a call", async () => {
-  await startCallBackground("Recording", "meeting");
+  const first = Symbol();
+  const second = Symbol();
+  await startCallBackground("Recording", first);
+  await startCallBackground("Recording", second);
+  await stopCallBackground(first);
   await stopCallBackground();
   await startCallBackground("Call");
-  await stopCallBackground("meeting");
+  await stopCallBackground(second);
   expect(native.stopCall).not.toHaveBeenCalled();
   await stopCallBackground();
   expect(native.stopCall).toHaveBeenCalledOnce();

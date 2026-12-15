@@ -138,6 +138,8 @@ it("waits for the last caption before sending once and keeps the audio", async (
     await flush();
   });
   expect(f.send).not.toHaveBeenCalled();
+  expect(f.meeting.active).toBe(true);
+  expect(f.meeting.phase).toBe("saving");
   await act(async () => {
     pending.resolve("start");
     await flush();
@@ -269,4 +271,18 @@ it("distinguishes microphone contention from denied permission", async () => {
   await f.mount();
   await act(() => f.meeting.open());
   expect(f.meeting.problem).toBe("busy");
+});
+
+it("quotes a spoken stop command without changing the saved transcript", async () => {
+  const f = fixture();
+  f.transcribe.mockResolvedValueOnce("Stop now!");
+  await f.mount();
+  await act(() => f.meeting.open());
+  await f.speak(second);
+  await act(async () => {
+    f.meeting.stop(true);
+    await flush();
+  });
+  expect(f.meeting.text).toBe("Stop now!");
+  expect(f.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: "> Stop now!" }));
 });

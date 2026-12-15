@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/in-person-meeting";
 import { useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
-import { meetingTime, recordingStatus } from "@rakazo/i18n/meeting";
+import { meetingTime, recordingConsent, recordingStatus } from "@rakazo/i18n/meeting";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
@@ -25,7 +25,6 @@ export function InPersonMeeting({
   const { t } = useLingui();
   const user = useQueryUserId();
   const spaceId = bot?.spaceId;
-  const name = bot?.name;
   const device = useMemo(() => browserMeetingDevice(user, spaceId), [user, spaceId]);
   const send = useSave({
     save: (message: MeetingMessage, rpc) => rpc.threads.send(message),
@@ -57,11 +56,7 @@ export function InPersonMeeting({
         <>
           {bot ? (
             <>
-              <p className="text-muted-foreground">
-                {bot.conversationMode === "private"
-                  ? t`Get permission to record, transcribe and send to your private chat with ${name}. A copy of the audio is saved on this device.`
-                  : t`Get permission to record, transcribe and send to the shared chat with ${name}. A copy of the audio is saved on this device.`}
-              </p>
+              <p className="text-muted-foreground">{recordingConsent(bot)}</p>
               <div className="flex justify-end gap-2">
                 <Button variant="outline" onClick={onBack}>
                   <Trans>Back to meetings</Trans>
@@ -116,7 +111,7 @@ export function InPersonMeeting({
       {send.error ? (
         <ErrorNotice error={errorDetails(send.error, t`Could not send transcript`)} />
       ) : null}
-      {m.phase === "recording" || m.phase === "starting" ? (
+      {m.capturing ? (
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => m.stop()}>
             <Trans>Stop and save</Trans>
@@ -148,7 +143,7 @@ export function InPersonMeeting({
           <Button disabled={busy} variant="ghost" onClick={() => setConfirm(true)}>
             <Trans>Delete</Trans>
           </Button>
-          {bot && m.complete && m.text && !m.tooLong ? (
+          {m.canSend ? (
             <Button disabled={busy} onClick={m.submit}>
               <Trans>Send transcript</Trans>
             </Button>
