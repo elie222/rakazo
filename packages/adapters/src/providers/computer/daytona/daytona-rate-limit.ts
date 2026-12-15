@@ -12,7 +12,11 @@ export async function daytonaRateLimitError(
   const value: unknown =
     typeof (headers as { get?: unknown } | null)?.get === "function"
       ? (headers as { get: (name: string) => unknown }).get("retry-after")
-      : (headers as Record<string, unknown> | null)?.["retry-after"];
+      : headers && typeof headers === "object"
+        ? Object.entries(headers as Record<string, unknown>).find(
+            ([key]) => key.toLowerCase() === "retry-after",
+          )?.[1]
+        : undefined;
   return new SandboxRateLimitError({
     cause: error,
     retryAfterMs: parseRetryAfter(typeof value === "string" ? value : undefined),
