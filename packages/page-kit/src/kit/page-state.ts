@@ -34,12 +34,15 @@ function cooled() {
 /** The values the host saved for this reader; without them the page saves nothing. */
 export function startPageState(saved: unknown) {
   if (!saved || typeof saved !== "object" || Array.isArray(saved)) return;
+  const first = !saving;
   saving = true;
   for (const [key, value] of Object.entries(saved)) values.set(key, value);
-  addEventListener("pagehide", send);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") send();
-  });
+  if (first) {
+    addEventListener("pagehide", send);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") send();
+    });
+  }
 }
 
 function asJson(value: unknown): unknown {

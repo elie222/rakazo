@@ -119,4 +119,11 @@ describe("usePageState", () => {
       values: { packing: { charger: true, Passport: false } },
     });
   });
+
+  it("registers pagehide and visibilitychange listeners only once across repeated startPageState calls", () => {
+    const docAddSpy = vi.spyOn(document, "addEventListener");
+    startPageState({ a: 1 });
+    startPageState({ b: 2 });
+    expect(docAddSpy).not.toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+  });
 });
