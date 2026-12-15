@@ -23,7 +23,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       # The checkout is the merge commit, so its first parent is the base branch.
-      - run: BASE_SHA="$(git rev-parse HEAD^1)" node scripts/checks/pr-metadata.mjs
+      # A change to the checker takes effect only after it lands on the base branch.
+      - run: |
+          export BASE_SHA="$(git rev-parse HEAD^1)"
+          git show "$BASE_SHA:scripts/checks/pr-metadata.mjs" > "$RUNNER_TEMP/pr-metadata.mjs"
+          node "$RUNNER_TEMP/pr-metadata.mjs"
         env:
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           PR_TITLE: ${{ github.event.pull_request.title }}

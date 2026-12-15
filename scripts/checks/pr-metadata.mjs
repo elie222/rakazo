@@ -103,10 +103,13 @@ export function pullRequestProblems({ title, body, files }) {
 
 const sizeBaseline = /^scripts\/checks\/ratchets\/(?:[^/]+\/)*max-file-lines\.baseline\.json$/;
 
-export function fileSizeProblems(before, after) {
+export function fileSizeProblems(before, after, files = []) {
+  const moves = new Map(
+    files.filter((file) => file.previousPath).map((file) => [file.path, file.previousPath]),
+  );
   return Object.entries(after)
-    .filter(([path, excess]) => excess > (before[path] ?? 0))
-    .map(([path]) => `Split ${path} instead of raising its 1,000-line exception.`);
+    .filter(([path, excess]) => excess > (before[moves.get(path) ?? path] ?? 0))
+    .map(([path]) => `Split ${JSON.stringify(path)} instead of raising its 1,000-line exception.`);
 }
 
 function baselineAt(ref, paths) {
@@ -117,15 +120,25 @@ function baselineAt(ref, paths) {
 }
 
 function changedFiles(base) {
-  return execFileSync("git", ["diff", "--name-status", "--no-renames", `${base}...HEAD`], {
-    encoding: "utf8",
-  })
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [status, path] = line.split("\t");
-      return { status: status[0], path };
-    });
+  const fields = execFileSync(
+    "git",
+    ["diff", "--name-status", "-z", "--find-renames", base, "HEAD"],
+    {
+      encoding: "utf8",
+    },
+  ).split("\0");
+  const files = [];
+  for (let i = 0; fields[i]; ) {
+    const status = fields[i++][0];
+    const path = fields[i++];
+    // Keep the old delete/add semantics for scope checks, but carry the allowance with the source.
+    if (status === "R") {
+      files.push({ status: "D", path }, { status: "A", path: fields[i++], previousPath: path });
+    } else {
+      files.push({ status, path });
+    }
+  }
+  return files;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -142,7 +155,6 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
         });
   const changed = files.filter((file) => sizeBaseline.test(file.path));
   if (changed.length) {
-    // --no-renames reports a rule moving into a topic folder as a deletion and an addition.
     const before = baselineAt(
       BASE_SHA,
       changed.filter((file) => file.status !== "A"),
@@ -151,7 +163,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       "HEAD",
       changed.filter((file) => file.status !== "D"),
     );
-    problems.push(...fileSizeProblems(before, after));
+    problems.push(...fileSizeProblems(before, after, files));
   }
   for (const problem of problems) console.error(`::error::${problem}`);
   process.exitCode = problems.length > 0 ? 1 : 0;

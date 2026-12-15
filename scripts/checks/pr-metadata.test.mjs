@@ -82,3 +82,10 @@ test("file size exceptions may shrink or disappear but cannot be added or raised
   assert.match(problems[0], /large.ts/);
   assert.match(problems[1], /new.ts/);
 });
+
+test("a renamed file keeps only its own allowance", () => {
+  const before = { "large.ts": 12 };
+  const files = [{ status: "A", path: "moved.ts", previousPath: "large.ts" }];
+  assert.deepEqual(fileSizeProblems(before, { "moved.ts": 12 }, files), []);
+  assert.equal(fileSizeProblems(before, { "moved.ts": 13 }, files).length, 1);
+});
