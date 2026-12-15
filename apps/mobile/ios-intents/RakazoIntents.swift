@@ -518,20 +518,35 @@ struct RakazoSession {
   }
 
   private func request(
-    path: String, body: [String: Any], spaceId: String?, timeout: TimeInterval
+    path: String, body: [String: Any]?, spaceId: String?, timeout: TimeInterval
   ) throws -> URLRequest {
     guard let url = URL(string: "\(apiBase)\(path)") else {
       throw MessageBotError.signedOut
     }
     var request = URLRequest(url: url, timeoutInterval: timeout)
-    request.httpMethod = "POST"
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-    request.setValue("application/json", forHTTPHeaderField: "content-type")
+    if let body {
+      request.httpMethod = "POST"
+      request.setValue("application/json", forHTTPHeaderField: "content-type")
+      request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    }
     request.setValue("rakazo://", forHTTPHeaderField: "origin")
     request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
     if let spaceId { request.setValue(spaceId, forHTTPHeaderField: "x-rakazo-space-id") }
-    request.httpBody = try JSONSerialization.data(withJSONObject: body)
     return request
+  }
+
+  /// Validate the roster copy without downloading the same image again.
+  func canReadAvatar(spaceId: String, bot: String, version: String) async throws -> Bool {
+    guard [spaceId, bot].allSatisfy({ id in
+      !id.isEmpty && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }) else { return false }
+    var check = try request(path: "/api/v1/bot-avatars/\(spaceId)/\(bot)/\(version)",
+      body: nil, spaceId: spaceId, timeout: 8)
+    check.cachePolicy = .reloadIgnoringLocalCacheData
+    check.setValue("\"\(version)\"", forHTTPHeaderField: "If-None-Match")
+    let (_, response) = try await Self.transport.data(for: check)
+    return (response as? HTTPURLResponse)?.statusCode == 304
   }
 
   /// Posts JSON to one of the server's plain HTTP routes, answering its status and body.

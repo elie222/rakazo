@@ -19,7 +19,13 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var scopedSession: RakazoSession?
   private var chats: [WatchChat] = []
   /// The picture avatars of the listed bots, for the face's sharper copies.
-  private var pictures: [String: (value: String, key: String)] = [:]
+  private struct FaceSource {
+    let spaceId: String
+    let value: String
+    let version: String
+    var key: String { "\(version)-\(WatchRelay.facePixels)" }
+  }
+  private var pictures: [String: FaceSource] = [:]
   /// The recording the watch is sending in parts.
   private var upload: (id: UUID, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
@@ -212,11 +218,15 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       _ = try receive(request)
       return WatchReply()
     }
-    // The authenticated roster already supplied these bytes. Check the local session and key.
+    // The phone may have missed a revocation while its roster stream was asleep.
     if request.action == .picture {
       guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
         let bot = request.bot, let picture = pictures[bot], request.pictureKey == picture.key
       else { throw WatchFailure.reload }
+      guard try await session.canReadAvatar(spaceId: picture.spaceId, bot: bot, version: picture.version)
+      else { throw WatchFailure.reload }
+      try verify(session, revision: revision)
+      guard requestedRoster == rosterRevision, pictures[bot]?.key == picture.key else { throw WatchFailure.reload }
       return WatchReply(picture: facePicture(picture.value))
     }
 
@@ -268,13 +278,14 @@ final class WatchRelay: NSObject, WCSessionDelegate {
           return row
         }
       let listedBots = sorted.filter { $0.0 == .bot }.prefix(100)
-      var updated: [String: (value: String, key: String)] = [:]
-      for (_, entry, _, _) in listedBots {
+      var updated: [String: FaceSource] = [:]
+      for (_, entry, spaceId, _) in listedBots {
         guard let value = entry.color, value.hasPrefix("data:image/") else { continue }
-        if let cached = pictures[entry.id], cached.value == value {
+        if let cached = pictures[entry.id], cached.spaceId == spaceId, cached.value == value {
           updated[entry.id] = cached
         } else {
-          updated[entry.id] = (value, pictureKey(value))
+          let version = SHA256.hash(data: Data(value.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+          updated[entry.id] = FaceSource(spaceId: spaceId, value: value, version: version)
         }
       }
       pictures = updated
@@ -486,7 +497,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return cached.picture?.color
   }
 
-  private static let facePixels = 360
+  nonisolated private static let facePixels = 360
 
   private func thumbnail(_ value: String, pixels: Int) -> CGImage? {
     guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
@@ -506,12 +517,6 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     guard let thumbnail = thumbnail(value, pixels: 64) else { return nil }
     return WatchPicture(
       data: UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7), color: averageColor(thumbnail))
-  }
-
-  /// Stays the same while the picture does, across launches, unlike `hashValue`.
-  private func pictureKey(_ value: String) -> String {
-    // The size is part of it, so a watch keeping a smaller copy fetches the new one.
-    SHA256.hash(data: Data((value + "@\(Self.facePixels)").utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
   }
 
   /// A copy as sharp as the largest complication shows it, well inside one watch message.
