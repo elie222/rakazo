@@ -292,8 +292,22 @@ export class PhoneCallBridge {
     signal.addEventListener("abort", stop, { once: true });
     socket.once("close", stop);
 
-    const record = (lines: PhoneCallLine[]) =>
-      bestEffort("record call transcript", service.addLines(call, lines));
+    // Each append rewrites the sealed transcript. Share one append for lines arriving
+    // in the same turn or while the previous append is in flight, without a timer.
+    const pendingLines: PhoneCallLine[] = [];
+    let writing = Promise.resolve();
+    const record = (line: PhoneCallLine) => {
+      pendingLines.push(line);
+      if (pendingLines.length === 1) {
+        writing = writing.then(async () => {
+          await bestEffort(
+            "record call transcript",
+            service.addLines(call, pendingLines.splice(0)),
+          );
+        });
+      }
+      return writing;
+    };
     const send = (message: string) => {
       if (socket.readyState === socket.OPEN) socket.send(message);
     };
@@ -321,7 +335,7 @@ export class PhoneCallBridge {
         case "transcript":
           // Hold announcements would fill the transcript before the conversation that matters.
           if (onHold) return;
-          void record([{ speaker: event.speaker, text: event.text, atMs: atMs() }]);
+          void record({ speaker: event.speaker, text: event.text, atMs: atMs() });
           return;
         case "tool_call":
           if (lifecycle.phase !== "live") return;
@@ -351,7 +365,7 @@ export class PhoneCallBridge {
             return;
           }
           send(codec.keys(streamId, digits));
-          await record([{ speaker: "note", text: "Used the keypad", atMs: atMs() }]);
+          await record({ speaker: "note", text: "Used the keypad", atMs: atMs() });
           reply(CALL_AGENT_TOOL_REPLIES.pressed, false);
           return;
         }
@@ -402,6 +416,7 @@ export class PhoneCallBridge {
             );
           }
           try {
+            await writing;
             await service.finish(call.id, { reason: "completed", outcome });
           } finally {
             stop();
@@ -435,6 +450,7 @@ export class PhoneCallBridge {
         },
       );
     } catch (error) {
+      await writing;
       // The line dropped or the call moved while the agent connected: nothing failed here.
       if (done.signal.aborted) return false;
       // Nobody would speak on the line: end the call rather than leave it silent.
@@ -486,6 +502,7 @@ export class PhoneCallBridge {
       })
       .catch(async (error: unknown) => {
         await bestEffort("close the call agent", session?.close());
+        await writing;
         throw error;
       });
     await deliverUserLines();
@@ -524,6 +541,8 @@ export class PhoneCallBridge {
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
       await bestEffort("close the call agent", session.close());
+      // Closing can deliver final lines. Keep the lease until the next owner can read them.
+      await writing;
       if (lifecycle.phase !== "handover" && socket.readyState === socket.OPEN)
         socket.close(1000, "done");
     }

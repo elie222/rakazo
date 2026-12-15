@@ -198,6 +198,11 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const { run, bridge, telephony, callId, externalId, started, socket } = await connect();
     const hangUp = vi.spyOn(telephony, "hangUp");
     const session = await started();
+    const close = session.close.bind(session);
+    vi.spyOn(session, "close").mockImplementation(async () => {
+      session.emit({ type: "transcript", speaker: "agent", text: "Goodbye" });
+      await close();
+    });
     session.emit({
       type: "tool_call",
       callId: "tool-1",
@@ -207,6 +212,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     session.emit({ type: "tool_call", callId: "duplicate", name: "end_call", arguments: "{}" });
     await bridge.drain();
 
+    expect((await db.card(run, callId))?.lines).toBe(1);
     expect(hangUp).toHaveBeenCalledOnce();
     expect(socket.closedWith).toBe(1000);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
@@ -258,6 +264,36 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(session.toolResults).toEqual([]);
     expect(socket.closedWith).toBe(1000);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
+  });
+
+  it("batches lines behind an active append before redirecting the stream", async () => {
+    const { run, bridge, calls, callId, started } = await connect();
+    const session = await started();
+    const entered = deferred();
+    const release = deferred();
+    const append = calls.addLines.bind(calls);
+    const writes = vi.spyOn(calls, "addLines").mockImplementationOnce(async (call, lines) => {
+      entered.resolve();
+      await release.promise;
+      return append(call, lines);
+    });
+    const redirect = calls.redirect.bind(calls);
+    let atRedirect: string[] = [];
+    vi.spyOn(calls, "redirect").mockImplementation(async (id, externalId) => {
+      atRedirect = (await calls.transcript(run, id)).lines.map((line) => line.text);
+      return redirect(id, externalId);
+    });
+    session.emit({ type: "transcript", speaker: "party", text: "Hello" });
+    await entered.promise;
+    session.emit({ type: "transcript", speaker: "agent", text: "A table for two?" });
+    session.emit({ type: "transcript", speaker: "party", text: "At seven?" });
+    const draining = bridge.drain();
+    await vi.waitFor(() => expect(session.closed).toBe(true));
+    release.resolve();
+    await draining;
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(atRedirect).toEqual(["Hello", "A table for two?", "At seven?"]);
+    expect((await db.card(run, callId))?.lines).toBe(3);
   });
 
   it("hands a call to another process on drain under a new token", async () => {
