@@ -191,6 +191,7 @@ describe("deleteAccountContent private rows", () => {
     bot: model(),
     botDeletion: model(),
     userModelCredential: model(),
+    user: { updateMany: async () => ({ count: 1 }) },
     computer: model(),
     meetingCalendarConnection: { findFirst: vi.fn(async () => null) },
     page: model(),

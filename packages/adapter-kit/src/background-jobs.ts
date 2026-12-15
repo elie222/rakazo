@@ -3,7 +3,13 @@ import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
 import type { TransactionalEmail } from "./notifications.js";
 
+// Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
+export const SEAT_SYNC_TASK = "billing.sync-seats" as const;
+export const SEAT_JOB_PREFIX = `${SEAT_SYNC_TASK}:`;
+export const SEAT_LEASE_PREFIX = "billing-seats:";
+
 export interface BackgroundJobPayloads {
+  [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
   "cli.profile.cleanup":
     | { provider: string; userId: string; profileId: string }
@@ -252,13 +258,17 @@ export interface BackgroundJobAttempt {
   max: number;
 }
 
-export type BackgroundJobHandlers = {
+type JobHandlers = {
   [Name in BackgroundJobName]: (
     payload: BackgroundJobPayloads[Name],
     execution?: BackgroundJobExecution,
     attempt?: BackgroundJobAttempt,
   ) => Promise<void>;
 };
+
+// Only the API has billing credentials. General workers must not claim seat updates.
+export type BackgroundJobHandlers = Omit<JobHandlers, "billing.sync-seats"> &
+  Partial<Pick<JobHandlers, "billing.sync-seats">>;
 
 /**
  * Files one direct message's backup settle lists by name, those past the attachment cap
@@ -287,6 +297,7 @@ const payloadSchemas = {
     }),
     z.strictObject({ deletedUserId: z.string().min(1) }),
   ]),
+  [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),
@@ -484,7 +495,7 @@ export function parseBackgroundJob(name: string, payload: unknown): BackgroundJo
 }
 
 export async function dispatchBackgroundJob(
-  handlers: BackgroundJobHandlers,
+  handlers: Partial<BackgroundJobHandlers>,
   name: string,
   payload: unknown,
   execution?: BackgroundJobExecution,
@@ -496,6 +507,7 @@ export async function dispatchBackgroundJob(
     execution?: BackgroundJobExecution,
     attempt?: BackgroundJobAttempt,
   ) => Promise<void>;
+  if (!handler) throw new Error(`No handler registered for ${name}`);
   if (attempt) await handler(job.payload, execution, attempt);
   else if (execution) await handler(job.payload, execution);
   else await handler(job.payload);

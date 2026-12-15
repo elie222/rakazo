@@ -752,6 +752,19 @@ describe("web origin", () => {
 });
 
 describe("directory provisioning environment", () => {
+  it("requires a single explicit enrollment target and a configured identity source", () => {
+    const config = { ...base, SCIM_BEARER_TOKEN: "a".repeat(32) };
+    expect(loadEnv(config).enrollmentOrganizationId).toBeUndefined();
+    expect(
+      loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: " org-1 " }).enrollmentOrganizationId,
+    ).toBe("org-1");
+    expect(() => loadEnv({ ...base, AUTH_ENROLLMENT_ORGANIZATION_ID: "org-1" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+    expect(() => loadEnv({ ...config, AUTH_ENROLLMENT_ORGANIZATION_ID: "one,two" })).toThrow(
+      "AUTH_ENROLLMENT_ORGANIZATION_ID",
+    );
+  });
   it("stays off without a token and keeps a long one", () => {
     expect(loadEnv(base).scimBearerToken).toBeUndefined();
     expect(loadEnv({ ...base, SCIM_BEARER_TOKEN: " " }).scimBearerToken).toBeUndefined();

@@ -21,7 +21,6 @@
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 1,
   "packages/adapters/src/runs/lifecycle/work-activity.ts": 1,
   "packages/adapters/src/runs/tools/run-tools-memory.ts": 1,
-  "packages/adapters/src/runs/wakeups/wakeup.ts": 1,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 1,
   "packages/core/src/integrations/connection-catalog.ts": 1,
   "packages/db/src/artifacts/artifact-versions.ts": 1,

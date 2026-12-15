@@ -302,6 +302,8 @@ export function spacesRoutes(ctx: RouterContext) {
               userId: context.actor.userId,
               memberUserId: input.userId,
             });
+            if (departure.guestOrganizationId)
+              void deps.events?.publishOrganizationChange?.(departure.guestOrganizationId);
             await recordAuditEvent({
               action: "space.member.removed",
               actor: { type: "user", id: context.actor.userId },
@@ -323,6 +325,8 @@ export function spacesRoutes(ctx: RouterContext) {
               spaceId: input.spaceId,
               userId: context.actor.userId,
             });
+            if (departure.guestOrganizationId)
+              void deps.events?.publishOrganizationChange?.(departure.guestOrganizationId);
             await recordAuditEvent({
               action: "space.member.left",
               actor: { type: "user", id: context.actor.userId },
@@ -396,6 +400,7 @@ export function spacesRoutes(ctx: RouterContext) {
             requireVerifiedEmail: Boolean(deps.email),
           });
           if (accepted.joined) {
+            void deps.events?.publishOrganizationChange?.(accepted.organizationId);
             await recordAuditEvent({
               action: "space.member.joined",
               actor: { type: "user", id: context.actor.userId },

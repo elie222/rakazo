@@ -72,7 +72,7 @@ export function connectorTrustKeys(
   });
 }
 
-/** Approval and trust lookups a run's tool calls share, each loaded at most once. */
+/** A run can cache restrictions, but a new organization policy can revoke a grant mid-run. */
 export function createRunTrustLoaders(
   deps: ExecutorDeps,
   input: {
@@ -111,7 +111,10 @@ export function createRunTrustLoaders(
     approvalRulesPromise ??= listApprovalRules(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,
-    }).then((rules) => rules as ActionApprovalRule[]);
+    }).then((rules) => {
+      if (rules.some((rule) => rule.effect === "always_allow")) approvalRulesPromise = undefined;
+      return rules as ActionApprovalRule[];
+    });
     return approvalRulesPromise;
   };
   // After the run itself changes a rule, later calls in this attempt read the rules again.
@@ -136,10 +139,10 @@ export function createRunTrustLoaders(
     autoReviewPreferencePromise ??= findAutoReviewPreference(deps.prisma, {
       userId: run.userId,
       spaceId: run.spaceId,
-    }).then((row) => ({
-      enabled: row?.enabled ?? true,
-      skipApprovals: row?.skipApprovals ?? false,
-    }));
+    }).then((row) => {
+      if (row?.skipApprovals) autoReviewPreferencePromise = undefined;
+      return row ?? { enabled: true, skipApprovals: false };
+    });
     return autoReviewPreferencePromise;
   };
   const startingOwnerWords = async () => {

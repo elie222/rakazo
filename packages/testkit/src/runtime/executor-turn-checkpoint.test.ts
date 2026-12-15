@@ -93,6 +93,10 @@ function fixture(
               },
             }
           : undefined,
+      space: {
+        ...empty,
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+      },
       spaceSettingOverride: { findUnique: async () => null },
       userActionApprovalRule: {
         findMany: async () => [
