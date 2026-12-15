@@ -579,12 +579,23 @@ describe("MCP connector session cache", () => {
       await connector.discoverTools(context);
       expect(state.initializations).toBe(1);
       expect(changed).not.toHaveBeenCalled();
+      // A slower check of the old session must not evict the replacement.
+      const entered = deferred();
+      const late = deferred<string>();
+      vi.spyOn(store, "load").mockImplementationOnce(() => {
+        entered.resolve();
+        return late.promise;
+      });
+      const stale = connector.discoverTools(context);
+      await entered.promise;
       fake.values.set(
         record.ref.split(":").at(-1)!,
         JSON.stringify({ headers: { Authorization: "Bearer rotated" } }),
       );
       await vi.advanceTimersByTimeAsync(100);
       await connector.discoverTools(context);
+      late.resolve(JSON.stringify({ headers: { Authorization: "Bearer rotated" } }));
+      await stale;
       expect(changed).toHaveBeenCalledExactlyOnceWith(record.ref);
       expect(state.initializations).toBe(2);
       expect(state.headers.some((headers) => headers.authorization === "Bearer rotated")).toBe(

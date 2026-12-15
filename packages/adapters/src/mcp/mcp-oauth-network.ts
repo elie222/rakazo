@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { isUnreachableHost } from "../integrations/connector-source.js";
 import { closeMcpResource } from "./mcp-close.js";
@@ -91,10 +91,16 @@ export function oauthFetch(
   // The most recent answer's own rejection, so an earlier one cannot explain a later failure.
   let lastRejection: OAuthRejection | undefined;
   let lastFailedRequest: FailedOAuthRequest | undefined;
+  const lifetime = new AbortController();
   const recordingFetch: typeof fetch = async (input, init) => {
     lastFailedRequest = undefined;
     try {
-      const response = await fallbackFetch(input, init);
+      const caller =
+        init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
+      const response = await fallbackFetch(input, {
+        ...init,
+        signal: combineSignals(lifetime.signal, caller ?? undefined),
+      });
       lastAnswerFailed = !response.ok;
       lastRejection = undefined;
       if (!response.ok) {
@@ -118,7 +124,13 @@ export function oauthFetch(
   return {
     headers,
     fetch: recordingFetch,
-    close: () => closeMcpResource(() => safeFetch.close()),
+    close: () => {
+      // Cancel unread bodies before closing the dispatcher. Loopback uses Node's own pool.
+      lifetime.abort();
+      return closeMcpResource(async () => {
+        await bestEffort("close MCP OAuth network", safeFetch.close());
+      });
+    },
     refusedRedirect: () => lastRejection?.code === "invalid_redirect_uri",
     failedRequest: () => lastFailedRequest,
     publicError: (error, message) => {

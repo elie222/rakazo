@@ -413,12 +413,18 @@ export class McpSessions {
       // different record means another process (an API or worker) changed the grant.
       else if ((server.secretId ?? undefined) !== existing.recordId) await this.evict(sessionKey);
       else if (existing.ref && server.secretId) {
+        // A concurrent refresh can replace either the session or its credentials.
+        const checked = existing.signature;
+        const evictChecked = async () => {
+          if (this.sessions.get(sessionKey) === existing && existing.signature === checked)
+            await this.evict(sessionKey);
+        };
         try {
           const plaintext = await this.secrets.load(existing.ref, {
             recordId: existing.recordId ?? server.secretId,
             signal: context.signal,
           });
-          const signature = await existing.signature;
+          const signature = await checked;
           if (
             !signature ||
             !(await crypto.subtle.verify(
@@ -428,11 +434,11 @@ export class McpSessions {
               Buffer.from(plaintext),
             ))
           )
-            await this.evict(sessionKey);
+            await evictChecked();
         } catch (error) {
           context.signal.throwIfAborted();
           if (!(error instanceof SecretStoreUnavailableError)) {
-            await this.evict(sessionKey);
+            await evictChecked();
             throw error;
           }
           // Keep live sessions usable during a store outage. Never log the error:
