@@ -9,6 +9,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   selected: "space-1" as string | null,
   selectSpace: vi.fn(),
+  signIn: vi.fn(),
+  signedIn: true,
   replace: vi.fn(),
   params: {} as { spaceId?: string },
 }));
@@ -42,14 +44,17 @@ vi.mock("../api/api", () => ({
 vi.mock("../spaces/organizations", () => ({ selectSpaceAcrossOrganizations: state.selectSpace }));
 vi.mock("../api/verified-scope", () => ({ verifiedScope: () => null }));
 vi.mock("../native/native", () => ({ useMobileTokens: () => ({}) }));
+vi.mock("../auth/auth-routing", () => ({ replaceWithSignIn: state.signIn }));
 vi.mock("../api/session", () => ({
-  currentReadySessionGeneration: () => 1,
-  currentSessionGeneration: () => 1,
+  currentReadySessionGeneration: () => (state.signedIn ? 1 : 2),
+  currentSessionGeneration: () => (state.signedIn ? 1 : 2),
   subscribeSessionGeneration: () => () => undefined,
-  loadVerifiedScope: async () => ({
-    apiBase: "https://app.example.test",
-    userId: "user-1",
-  }),
+  settledSessionSnapshot: async () => ({ ok: true, value: state.signedIn ? "token" : "" }),
+  loadVerifiedScope: async () =>
+    state.signedIn && {
+      apiBase: "https://app.example.test",
+      userId: "user-1",
+    },
 }));
 vi.mock("../api/user-error", () => ({ errorText: () => "error" }));
 
@@ -62,6 +67,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.selected = "space-1";
   state.params = {};
+  state.signedIn = true;
   state.selectSpace.mockReset();
   state.replace.mockReset();
   container = document.createElement("div");
@@ -74,6 +80,14 @@ afterEach(() => {
 });
 
 const render = () => act(async () => root.render(createElement(ThreadRoute)));
+
+it("sends a signed-out widget tap to sign-in before switching spaces", async () => {
+  state.signedIn = false;
+  state.params = { spaceId: "space-2" };
+  await render();
+  expect(state.signIn).toHaveBeenCalledOnce();
+  expect(state.selectSpace).not.toHaveBeenCalled();
+});
 
 it("switches to the requested space before showing the thread", async () => {
   state.params = { spaceId: "space-2" };

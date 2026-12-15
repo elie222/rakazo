@@ -10,10 +10,12 @@ import {
   currentReadySessionGeneration,
   currentSessionGeneration,
   loadVerifiedScope,
+  settledSessionSnapshot,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { errorText } from "../lib/api/user-error";
 import { verifiedScope } from "../lib/api/verified-scope";
+import { replaceWithSignIn } from "../lib/auth/auth-routing";
 import { useMobileTokens } from "../lib/native/native";
 import {
   threadRouteSpaceOnFocus,
@@ -28,6 +30,7 @@ type ThreadOwner = { key: string; generation: number; userId: string; apiBase: s
 let confirmedOwner: ThreadOwner | null = null;
 
 export default function ThreadRoute() {
+  const focused = useIsFocused();
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
   const [owner, setOwner] = useState<ThreadOwner | null>(() =>
@@ -38,14 +41,28 @@ export default function ThreadRoute() {
       : null,
   );
   useEffect(() => {
-    if (generation !== ready) return;
+    if (!focused || generation !== ready) return;
     const apiBase = currentApiBase();
     let cancelled = false;
     let notified = false;
     let timer: ReturnType<typeof setTimeout>;
     const verify = () =>
       void loadVerifiedScope()
-        .then((saved) => (saved?.apiBase === apiBase ? saved : verifiedScope()))
+        .then(async (saved) => {
+          if (saved?.apiBase === apiBase) return saved;
+          const session = await settledSessionSnapshot();
+          if (
+            cancelled ||
+            generation !== currentSessionGeneration() ||
+            apiBase !== currentApiBase()
+          )
+            return null;
+          if (session.ok && !session.value) {
+            replaceWithSignIn();
+            return null;
+          }
+          return verifiedScope();
+        })
         .then((scope) => {
           if (
             !cancelled &&
@@ -76,11 +93,10 @@ export default function ThreadRoute() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [generation, ready]);
+  }, [focused, generation, ready]);
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const router = useRouter();
-  const focused = useIsFocused();
   const { spaceId } = useLocalSearchParams<{ spaceId?: string | string[] }>();
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => selectedSpaceId());
   const [switchFailed, setSwitchFailed] = useState(false);
@@ -100,7 +116,7 @@ export default function ThreadRoute() {
   const request = threadSpaceRequest(spaceId, focusSync.activeSpaceId);
 
   useEffect(() => {
-    if (!focused) return;
+    if (!focused || owner?.generation !== generation) return;
     const next = threadSpaceRequest(spaceId, activeSpaceId);
     if (next.action === "show") {
       setSwitchFailed(false);
@@ -125,7 +141,7 @@ export default function ThreadRoute() {
     return () => {
       cancelled = true;
     };
-  }, [activeSpaceId, focused, spaceId]);
+  }, [activeSpaceId, focused, generation, owner?.generation, spaceId]);
 
   if (request.action === "show" && !focusSync.switchFailed)
     return (

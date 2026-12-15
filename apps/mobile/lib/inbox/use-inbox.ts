@@ -103,11 +103,11 @@ export function useInbox(
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
     const organization = organizationSwitchEpoch();
-    const isCurrent = () =>
-      requestId === inboxRequestId.current &&
+    const sameSession = () =>
       generation === currentSessionGeneration() &&
       organization === organizationSwitchEpoch() &&
       apiBase === currentApiBase();
+    const isCurrent = () => requestId === inboxRequestId.current && sameSession();
     setError(null);
     setInboxLoading(true);
     try {
@@ -180,7 +180,7 @@ export function useInbox(
           rpc("onboarding/firstBot"),
         )
           .then(async (botId) => {
-            if (botId && isCurrent()) await fetchBotsRef.current();
+            if (botId && sameSession()) await coalescerRef.current?.invalidate();
           })
           .finally(() => setCreatingFirstBot(false));
       }

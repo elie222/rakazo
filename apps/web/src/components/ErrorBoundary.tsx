@@ -49,7 +49,7 @@ export function SectionLoadFailed() {
  * up. Browsers keep a failed module import for the page's lifetime, so loading
  * the chunk again takes a page refresh.
  */
-export function lazyOverlay<Props extends { onClose: () => void }>(
+export function lazyOverlay<Props extends { onClose: () => void } | { onCancel: () => void }>(
   load: () => Promise<ComponentType<Props>>,
 ) {
   const Overlay = lazyComponent(load);
@@ -61,7 +61,7 @@ export function lazyOverlay<Props extends { onClose: () => void }>(
           <AlertDialog
             open
             onOpenChange={(open) => {
-              if (!open) props.onClose();
+              if (!open) ("onClose" in props ? props.onClose : props.onCancel)();
             }}
           >
             <AlertDialogContent>

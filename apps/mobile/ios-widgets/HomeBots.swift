@@ -30,22 +30,33 @@ struct HomeBotChoice: AppEntity {
   static let defaultQuery = HomeBotQuery()
   let id: String
   let name: String
-  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
+  let spaceName: String?
+
+  init(_ bot: HomeBot) {
+    id = bot.id
+    name = bot.name
+    spaceName = bot.spaceName
+  }
+
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(name)", subtitle: spaceName.map { "\($0)" })
+  }
 }
 
 struct HomeBotQuery: EntityQuery {
   func entities(for identifiers: [String]) async throws -> [HomeBotChoice] {
-    HomeBot.load(ids: identifiers).map { HomeBotChoice(id: $0.id, name: $0.name) }
+    HomeBot.load(ids: identifiers).map(HomeBotChoice.init)
   }
 
   func suggestedEntities() async throws -> [HomeBotChoice] {
-    HomeBot.load().map { HomeBotChoice(id: $0.id, name: $0.name) }
+    HomeBot.load().map(HomeBotChoice.init)
   }
 }
 
 struct HomeBot: Decodable, Identifiable {
   let id: String
   let spaceId: String
+  var spaceName: String?
   let name: String
   let color: String?
   let unread: Bool
@@ -107,20 +118,25 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
   }
 
   func snapshot(for configuration: HomeBotsIntent, in context: Context) async -> HomeBotsEntry {
-    context.isPreview ? placeholder(in: context) : entry(configuration, family: context.family)
+    if context.isPreview { return placeholder(in: context) }
+    let selection = selection(configuration, family: context.family)
+    return HomeBotsEntry(bots: selection.bots, automatic: selection.automatic)
   }
 
   func timeline(for configuration: HomeBotsIntent, in context: Context) async -> Timeline<HomeBotsEntry> {
-    let current = entry(configuration, family: context.family)
-    return Timeline(entries: [current], policy: current.nextWake.map { .after($0) } ?? .never)
+    let selection = selection(configuration, family: context.family)
+    let current = HomeBotsEntry(bots: selection.bots, automatic: selection.automatic)
+    guard let wake = current.nextWake else { return Timeline(entries: [current], policy: .never) }
+    let next = HomeBotsEntry(bots: selection.bots, automatic: selection.automatic, date: wake)
+    return Timeline(entries: [current, next], policy: next.nextWake == nil ? .never : .after(wake))
   }
 
-  private func entry(_ configuration: HomeBotsIntent, family: WidgetFamily) -> HomeBotsEntry {
+  private func selection(_ configuration: HomeBotsIntent, family: WidgetFamily) -> (bots: [HomeBot], automatic: Bool) {
     // Resizing can leave a longer selection saved by the previous family.
     let limit = family == .systemSmall ? 1 : family == .systemMedium ? 3 : 6
     let ids = configuration.bots?.prefix(limit).map(\.id) ?? []
     let bots = HomeBot.load(ids: ids.isEmpty ? nil : ids)
-    return HomeBotsEntry(bots: bots, automatic: ids.isEmpty)
+    return (bots, ids.isEmpty)
   }
 }
 

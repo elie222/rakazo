@@ -21,8 +21,17 @@ it("ranks pins across spaces while retaining snoozed choices without message tex
     current,
     {
       id: "personal",
+      name: "Personal",
       bots: [
-        { ...bot, id: "unread", unread: true, updatedAt: "2026-01-01" },
+        {
+          ...bot,
+          id: "unread",
+          color: "#abc",
+          status: "waiting_input",
+          threadStatus: "idle",
+          unread: true,
+          updatedAt: "2026-01-01",
+        },
         { ...bot, id: "pin", pinned: true, status: "waiting_input" },
       ],
     },
@@ -34,7 +43,12 @@ it("ranks pins across spaces while retaining snoozed choices without message tex
   });
   expect(result.find((bot) => bot.id === "pin")).toMatchObject({
     spaceId: "personal",
+    spaceName: "Personal",
     waiting: true,
+  });
+  expect(result.find((bot) => bot.id === "unread")).toMatchObject({
+    waiting: false,
+    color: "#aabbcc",
   });
   expect(JSON.stringify(result)).not.toContain("preview");
 });

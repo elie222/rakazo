@@ -4,7 +4,7 @@ import { DEFAULT_NEW_BOT_AVATAR_SET } from "@rakazo/contracts";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
-import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { ErrorBoundary, lazyOverlay } from "../../components/ErrorBoundary";
 import { forgetBotDrafts, forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
@@ -25,22 +25,22 @@ const KeyboardShortcutsDialog = lazyComponent(() =>
   import("./keyboard-shortcuts-dialog").then((module) => module.KeyboardShortcutsDialog),
 );
 
-const ClearConversationDialog = lazyComponent(() =>
+const ClearConversationDialog = lazyOverlay(() =>
   import("./create-delete-dialogs").then((module) => module.ClearConversationDialog),
 );
-const DeleteBotDialog = lazyComponent(() =>
+const DeleteBotDialog = lazyOverlay(() =>
   import("./create-delete-dialogs").then((module) => module.DeleteBotDialog),
 );
-const DeleteItemDialog = lazyComponent(() =>
+const DeleteItemDialog = lazyOverlay(() =>
   import("./create-delete-dialogs").then((module) => module.DeleteItemDialog),
 );
-const NewBotSectionDialog = lazyComponent(() =>
+const NewBotSectionDialog = lazyOverlay(() =>
   import("./create-delete-dialogs").then((module) => module.NewBotSectionDialog),
 );
-const NewSpaceDialog = lazyComponent(() =>
+const NewSpaceDialog = lazyOverlay(() =>
   import("./create-delete-dialogs").then((module) => module.NewSpaceDialog),
 );
-const RenameBotSectionDialog = lazyComponent(() =>
+const RenameBotSectionDialog = lazyOverlay(() =>
   import("./create-delete-dialogs").then((module) => module.RenameBotSectionDialog),
 );
 
@@ -168,7 +168,7 @@ export function ShellDialogs({
     placeholderData: keepPreviousData,
   });
   return (
-    <>
+    <Suspense fallback={null}>
       {deleteTarget ? (
         <DeleteBotDialog
           bot={deleteTarget}
@@ -351,6 +351,6 @@ export function ShellDialogs({
       ) : null}
 
       {deleteRoutineDialogProps ? <DeleteItemDialog {...deleteRoutineDialogProps} /> : null}
-    </>
+    </Suspense>
   );
 }
