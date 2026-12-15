@@ -631,7 +631,12 @@ export class McpSession {
   async callTool(
     name: string,
     args: Record<string, unknown> = {},
-    options?: { signal?: AbortSignal; timeoutMs?: number; asker?: McpCallAsker },
+    options?: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      asker?: McpCallAsker;
+      authorize?: () => Promise<void>;
+    },
   ): Promise<CallToolResult> {
     this.assertConnected();
     const timeout = options?.timeoutMs ?? MCP_TOOL_TIMEOUT_MS;
@@ -641,6 +646,7 @@ export class McpSession {
       idleMs: timeout,
       totalMs: Math.max(timeout, MCP_TOOL_MAX_TOTAL_MS),
       asker: options?.asker,
+      authorize: options?.authorize,
     })) as CallToolResult;
     // Allowlist standard MCP CallToolResult fields so external servers cannot inject
     // internal control keys such as `kind: "agent_tool_result"`.

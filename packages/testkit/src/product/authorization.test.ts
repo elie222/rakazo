@@ -957,6 +957,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mcp/servers/remove"],
       ["mcp/servers/test"],
       ["mcp/servers/tools"],
+      ["mcp/servers/organizationTools"],
       ["mcp/servers/agents"],
       ["mcp/assignments/list"],
       ["mcp/assignments/all"],

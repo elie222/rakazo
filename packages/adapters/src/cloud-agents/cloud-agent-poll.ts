@@ -108,8 +108,11 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
       } catch (error) {
         if (error instanceof CloudAgentPermissionDenied) {
           // A blocked replay cannot tell us whether the first dispatch was accepted.
-          // Keep its key for recovery while someone can still manage the agent.
-          if (agent.launchDispatched && !abandoned) await retryPoll(deps, agent);
+          // A cleared chat still needs the remote id to cancel the accepted launch.
+          if (agent.launchDispatched && member && bot)
+            await retryPoll(deps, agent, undefined, {
+              cancelRequested: abandoned || agent.cancelRequested,
+            });
           else
             await finishPoll(
               deps,

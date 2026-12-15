@@ -136,7 +136,7 @@ function accessOf(draft: Draft): McpServerAccess {
     : { allBots: true, botIds: [] };
 }
 
-async function serverOf(store: Store, spaceId: string, id: string): Promise<McpServer> {
+export async function serverOf(store: Store, spaceId: string, id: string): Promise<McpServer> {
   const servers = await rpc(store, "mcp/servers/list", undefined, { space: spaceId });
   const server = servers.find((entry) => entry.id === id);
   if (!server) throw new Refusal("This server was removed.");

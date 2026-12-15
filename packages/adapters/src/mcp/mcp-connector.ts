@@ -271,8 +271,7 @@ export class McpConnector implements ConnectorProvider {
         const catalogGroup = catalogGroups.get(server.id);
         const key = this.sessions.sessionKey(server, context);
         const live = this.sessions.get(key)?.revision === server.revision;
-        // As an idle connection that is closed and reopened would, a session nobody used for
-        // `idleMs` lists again, so tools added without `list_changed` reach the next conversation.
+        // Relist idle sessions to pick up tools added without a list_changed notification.
         const idleMs = this.options.idleMs ?? DEFAULT_MCP_STDIO_IDLE_MS;
         const lastUsedAt = this.sessions.get(key)?.lastUsedAt;
         const idle = idleMs > 0 && lastUsedAt !== undefined && Date.now() - lastUsedAt >= idleMs;
@@ -341,11 +340,11 @@ export class McpConnector implements ConnectorProvider {
                     return lookupMcpApprovalActions(
                       this.prisma,
                       server,
-                      tool.name,
+                      { wrapper: tool.name, lookup: name },
                       lookupContext,
-                      (current) =>
+                      (current, recheck) =>
                         this.invokeMcpTool(current, lookupContext, (session) =>
-                          session.callTool(name, args, { signal }),
+                          session.callTool(name, args, { signal, authorize: recheck }),
                         ),
                     );
                   },
@@ -535,25 +534,24 @@ export class McpConnector implements ConnectorProvider {
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      async (session) => {
-        if (call.approvalBinding && server.organizationId) {
-          const current = await currentMcpAssignment(this.prisma, server.id, context);
-          if (
-            !current ||
-            current.server.revision !== server.revision ||
-            !mcpToolAllowed(current, toolName)
-          )
-            throw new McpApprovalConnectionChanged();
-        }
-        return session.callTool(toolName, call.args, {
+      (session) =>
+        session.callTool(toolName, call.args, {
           signal: context.signal,
+          authorize: async () => {
+            const current = await currentMcpAssignment(this.prisma, server.id, context);
+            if (
+              !current ||
+              current.server.revision !== server.revision ||
+              !mcpToolAllowed(current, toolName)
+            )
+              throw new McpApprovalConnectionChanged();
+          },
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
             ask: context.askPerson,
           },
-        });
-      },
+        }),
       call.approvalBinding,
     );
     if ("error" in outcome) {
