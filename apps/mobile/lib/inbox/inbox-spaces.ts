@@ -126,13 +126,21 @@ export function spaceHeadingKey(spaceId: string) {
 }
 
 /** Pins stay above the list unless snoozed. Keep the Space identity even for current chats. */
-export function inboxWithPins(
-  spaces: InboxSpace[],
+export function buildInboxListData(
+  { spaces, labels }: { spaces: InboxSpace[]; labels: ReadonlyMap<string, string> },
   collapsed: ReadonlySet<string>,
   editableSpaceId: string | undefined,
   now: number,
-  labels: ReadonlyMap<string, string>,
+  sharing: boolean,
 ): InboxItem[] {
+  if (sharing) {
+    return spaceInboxItems(
+      spaces.filter((space) => space.bots.length > 0).map((space) => ({ ...space, groups: [] })),
+      collapsed,
+      undefined,
+      now,
+    );
+  }
   const pinned: PinnedChat[] = [];
   const listed = spaces.map((space) => {
     const origin = labels.get(space.id);

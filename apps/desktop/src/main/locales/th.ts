@@ -66,6 +66,11 @@ export const TH_MESSAGES: Record<string, string> = {
     "ตรวจสอบการอัปเดตนี้ไม่สำเร็จ โปรดติดตั้ง Rakazo ใหม่จากแหล่งดาวน์โหลดที่เชื่อถือได้",
   "The update could not be completed. Try again later.": "ทำการอัปเดตไม่สำเร็จ โปรดลองอีกครั้งภายหลัง",
   "Could not reach the update server.": "เข้าถึงเซิร์ฟเวอร์อัปเดตไม่สำเร็จ",
+  "Let your voice provider read and control {app} while you talk?":
+    "อนุญาตให้ผู้ให้บริการเสียงอ่านเนื้อหาและควบคุม {app} ขณะที่คุณพูดไหม",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "ผู้ให้บริการจะได้รับเสียงของคุณและข้อความในหน้าต่าง และอาจเห็นภาพของหน้าต่างแอปทั้งบาน",
+  "Start live control": "เริ่มควบคุมแบบเรียลไทม์",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",
   "Allow bots to use this computer?": "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้ไหม",
   "Let a bot browse through this computer?": "อนุญาตให้บอทท่องเว็บผ่านคอมพิวเตอร์เครื่องนี้ไหม",

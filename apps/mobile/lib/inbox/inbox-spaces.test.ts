@@ -8,12 +8,12 @@ import { mobileLogoAvatarActivity } from "../bots/logo-avatar-activity";
 import { activateUiLocale } from "../i18n/i18n";
 import type { InboxSpace } from "./inbox-spaces";
 import {
+  buildInboxListData,
   canDeleteInboxSpace,
   deleteSpaceTitle,
   inboxHasNoChats,
   inboxNeedsCreateHint,
   inboxSignal,
-  inboxWithPins,
   removeInboxSpace,
   retryInboxSpaceFallback,
   selectInboxSpace,
@@ -79,7 +79,7 @@ describe("spaceInboxItems", () => {
       ["other", "Work / Shared"],
       ["empty", "Work / New"],
     ]);
-    expect(inboxWithPins(spaces, new Set(), "first", 0, labels)).toMatchObject([
+    expect(buildInboxListData({ spaces, labels }, new Set(), "first", 0, false)).toMatchObject([
       { type: "pinned", chats: [{ origin: "Home" }] },
       { type: "heading", space: { hasGuests: true } },
       { type: "bot", origin: "Work / Shared" },
