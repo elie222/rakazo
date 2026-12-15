@@ -11,7 +11,7 @@ import type {
 import { phoneCallRecoverJob } from "@rakazo/adapter-kit";
 import type { PhoneCallLine } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
   LeaseHeldError,
   runAsSystem,
@@ -214,13 +214,7 @@ export class PhoneCallBridge {
               },
             },
             (lease) => {
-              media = this.carry(
-                socket,
-                start.streamId,
-                call,
-                listen,
-                AbortSignal.any([lease.signal, mediaEnded]),
-              );
+              media = this.carry(socket, start.streamId, call, listen, lease, mediaEnded);
               return media;
             },
           ),
@@ -293,8 +287,10 @@ export class PhoneCallBridge {
     streamId: string,
     initial: LoadedCall,
     listen: ListenMedia,
-    signal: AbortSignal,
+    lease: HeldLease,
+    mediaEnded: AbortSignal,
   ): Promise<boolean> {
+    const signal = AbortSignal.any([lease.signal, mediaEnded]);
     const call = await this.load(initial.id, initial.threadId);
     if (!call || call.status === "ended" || call.streamTokenHash !== initial.streamTokenHash) {
       socket.close(1000, "ended");
@@ -335,7 +331,7 @@ export class PhoneCallBridge {
         writing = writing.then(async () => {
           await bestEffort(
             "record call transcript",
-            service.addLines(call, pendingLines.splice(0)),
+            service.addLines(call, pendingLines.splice(0), lease),
           );
         });
       }
@@ -447,16 +443,17 @@ export class PhoneCallBridge {
           });
           const endedAt = new Date();
           stop();
-          // Closing can deliver a final transcript. Persist it before hangUp can trigger the provider callback.
-          await closeSession();
-          await writing;
-          if (call.externalId) {
-            await bestEffort(
-              "hang up a finished call",
-              service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
-            );
-          }
-          await service.finish(call.id, { reason: "completed", outcome, endedAt });
+          // The lease defers the bot wake until cleanup flushes the final transcript.
+          // Neither the caller nor the card needs to wait for voice shutdown.
+          await Promise.all([
+            service.finish(call.id, { reason: "completed", outcome, endedAt }),
+            call.externalId &&
+              bestEffort(
+                "hang up a finished call",
+                service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
+              ),
+            closeSession(),
+          ]);
           return;
         }
         default:

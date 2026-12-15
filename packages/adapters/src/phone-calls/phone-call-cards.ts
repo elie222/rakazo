@@ -1,8 +1,9 @@
 import type { MessageBlock, PhoneCallLine } from "@rakazo/contracts";
 import { PHONE_CALL_MAX_LINES } from "@rakazo/contracts";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertLeaseHeld,
   changeMessageBlocks,
   runAsSystem,
   storedMessageBlocks,
@@ -85,14 +86,14 @@ export async function changePhoneCallCard(
 
 /**
  * Appends lines to the call's transcript, keeping at most PHONE_CALL_MAX_LINES. Returns its
- * length and how many of the lines fit; with `liveOnly`, none fit once the call has ended. The
+ * length and how many of the lines fit; user guidance stops when the call ends. The
  * transcript is sealed content, so it is read and written whole under the row lock.
  */
 export async function appendPhoneCallLines(
   tx: Prisma.TransactionClient,
   callId: string,
   lines: PhoneCallLine[],
-  liveOnly = false,
+  source: HeldLease | "user",
 ): Promise<{ length: number; added: number }> {
   await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
   const call = await tx.phoneCall.findUnique({
@@ -100,9 +101,11 @@ export async function appendPhoneCallLines(
     select: { id: true, status: true, transcript: true },
   });
   if (!call) return { length: 0, added: 0 };
-  if (liveOnly && call.status === "ended") {
+  if (source === "user" && call.status === "ended") {
     return { length: readPhoneCallLines(call).length, added: 0 };
   }
+  // Check after taking the row lock. A queued batch may have outlived its media owner.
+  if (source !== "user") await assertLeaseHeld(tx, source);
   const current = readPhoneCallLines(call);
   const next = [...current];
   for (const line of lines) {

@@ -16,7 +16,7 @@ import type {
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
 import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
@@ -556,10 +556,10 @@ export class PhoneCallService {
   async addLines(
     call: { id: string; threadId: string },
     lines: PhoneCallLine[],
-    liveOnly = false,
+    source: HeldLease | "user",
   ): Promise<number> {
     const { length, added } = await runAsSystem("record call transcript lines", () =>
-      this.deps.prisma.$transaction((tx) => appendPhoneCallLines(tx, call.id, lines, liveOnly)),
+      this.deps.prisma.$transaction((tx) => appendPhoneCallLines(tx, call.id, lines, source)),
     );
     // Lines the call recorded as it ended still count, so the card can show them.
     await updatePhoneCallCard(
@@ -868,7 +868,7 @@ export class PhoneCallService {
     if (call.status === "ended") throw new ClientError("CONFLICT", "The call has ended.");
     // The transcript clock starts at connection, even for guidance sent while ringing.
     const atMs = call.connectedAt ? Math.max(0, Date.now() - call.connectedAt.getTime()) : 0;
-    const added = await this.addLines(call, [{ speaker: "user", text, atMs }], true);
+    const added = await this.addLines(call, [{ speaker: "user", text, atMs }], "user");
     // The call may have ended since it was read.
     if (!added) throw new ClientError("CONFLICT", "The call has ended or its transcript is full.");
     await this.signal(call.id);

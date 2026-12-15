@@ -129,6 +129,7 @@ export function phoneCallFixture() {
           outcome: true,
           externalId: true,
           streamTokenHash: true,
+          wakePending: true,
         },
       }),
     );

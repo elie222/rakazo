@@ -1,6 +1,6 @@
 import { phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
-import { withLease } from "@rakazo/db";
+import { LeaseLostError, withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import type { PlaceCallRun } from "./phone-call-service.js";
@@ -172,17 +172,25 @@ postgres("phone calls (PostgreSQL)", () => {
     const { calls, jobs } = service();
     const callId = await placed(calls, run);
     const { externalId } = await row(callId);
-    await withLease(
+    const stale = await withLease(
       db.prisma,
       phoneCallLeaseKey(callId),
       { ttlMs: PHONE_CALL_LEASE_MS },
-      async () => {
+      async (lease) => {
         await calls.observe({ externalId: externalId!, status: "completed" });
         expect(await wakes(run)).toHaveLength(0);
         expect(jobs.cancelIn).not.toHaveBeenCalled();
+        return lease;
       },
     );
     await Promise.all([calls.recover(callId), calls.recover(callId)]);
+    await expect(
+      calls.addLines(
+        { id: callId, threadId: run.threadId },
+        [{ speaker: "party", text: "Late", atMs: 1 }],
+        stale,
+      ),
+    ).rejects.toBeInstanceOf(LeaseLostError);
     expect(await wakes(run)).toHaveLength(1);
     expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));
   });
