@@ -23,14 +23,14 @@ import { EncryptedSecretStore } from "../secrets/secrets.js";
 import { CATALOG_EXECUTE, DIRECT_TOOL_LIMIT } from "../tools/lazy-tool-catalog.js";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
 import { DEFAULT_MCP_STDIO_IDLE_MS, McpConnector } from "./mcp-connector.js";
-import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
-import { McpOAuthBroker as RealMcpOAuthBroker, StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import * as installer from "./mcp-package-installer.js";
 import type * as reconnectCard from "./mcp-reconnect-card.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import { needsMcpOAuthClient } from "./mcp-server-health.js";
 import { allowlistDrift } from "./mcp-tool-permissions.js";
 import { McpSession } from "./mcp-transport.js";
+import type { McpOAuthBroker, OAuthMaterial } from "./oauth/mcp-oauth.js";
+import { McpOAuthBroker as RealMcpOAuthBroker, StoredMcpOAuthProvider } from "./oauth/mcp-oauth.js";
 import { MCP_TOOL_TIMEOUT_MS } from "./remote-mcp.js";
 import { McpSessions } from "./sessions/mcp-sessions.js";
 
@@ -1522,6 +1522,42 @@ describe("MCP connector session cache", () => {
           vi.restoreAllMocks();
           await connector.close();
         }
+      },
+    );
+
+    it.each(["before", "during"])(
+      "clears the saved install if its rewrite fails %s cleanup",
+      async (when) => {
+        const saved = { ...SERVER, revision: 1, healthCheckedAt: new Date(100) };
+        let status = "installing";
+        const release = deferred();
+        const updateMany = vi
+          .fn()
+          .mockImplementationOnce(async () => {
+            await release.promise;
+            throw new Error("write failed");
+          })
+          .mockImplementation(({ where, data }) => {
+            if (where.healthStatus !== status || Number(where.healthCheckedAt) !== 100)
+              return { count: 0 };
+            status = data.healthStatus;
+            return { count: 1 };
+          });
+        const sessions = new McpSessions({ mcpServer: { updateMany } } as never, {} as never);
+        const writing = sessions.recordHealth(
+          saved.id,
+          { status: "installing", observedAt: new Date(200) },
+          { revision: 1 },
+        );
+        if (when === "before") {
+          release.resolve();
+          await writing;
+        }
+        const cleanup = sessions.clearInstallation(saved as never);
+        release.resolve();
+        await Promise.all([writing, cleanup]);
+        await sessions.close();
+        expect(status).toBe("unknown");
       },
     );
 

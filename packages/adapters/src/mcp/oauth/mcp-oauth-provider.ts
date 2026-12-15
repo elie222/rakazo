@@ -16,19 +16,16 @@ import { parseMcpOAuthAuthorizationParams } from "@rakazo/contracts";
 import { ClientError, isAbortError, mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { REFRESH_REQUEST_TIMEOUT_MS } from "../../locks/refresh-lock.js";
-import type {
-  McpOAuthDefaultClient,
-  McpOAuthDefaultClients,
-} from "../mcp-oauth-default-clients.js";
-import { deploymentClient } from "../mcp-oauth-default-clients.js";
+import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED } from "../mcp-server-health.js";
+import { MAX_AUTHORIZATION_URL_LENGTH, validateUrl } from "../mcp-transport.js";
+import type { McpOAuthDefaultClient, McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
+import { deploymentClient } from "./mcp-oauth-default-clients.js";
 import {
   McpOAuthRefusedError,
   McpOAuthServerMismatchError,
   McpOAuthStoreError,
   McpReauthorizationRequiredError,
-} from "../mcp-oauth-errors.js";
-import { MCP_DYNAMIC_REGISTRATION_UNSUPPORTED } from "../mcp-server-health.js";
-import { MAX_AUTHORIZATION_URL_LENGTH, validateUrl } from "../mcp-transport.js";
+} from "./mcp-oauth-errors.js";
 import type {
   OAuthMaterial,
   OAuthState,

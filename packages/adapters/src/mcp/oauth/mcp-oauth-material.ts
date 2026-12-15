@@ -4,8 +4,8 @@ import type {
   OAuthClientInformationMixed,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import type { McpOAuthDefaultClients } from "../mcp-oauth-default-clients.js";
-import { defaultClientApplies } from "../mcp-oauth-default-clients.js";
+import type { McpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
+import { defaultClientApplies } from "./mcp-oauth-default-clients.js";
 
 export type OAuthState = {
   tokens?: OAuthTokens;

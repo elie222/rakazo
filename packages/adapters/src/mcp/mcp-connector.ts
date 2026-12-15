@@ -40,7 +40,6 @@ import {
   UNAVAILABLE_TOOL,
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
-import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
@@ -55,6 +54,7 @@ import {
   sharedMcpAssignment,
 } from "./mcp-tool-permissions.js";
 import type { McpSession } from "./mcp-transport.js";
+import type { McpOAuthBroker, OAuthMaterial } from "./oauth/mcp-oauth.js";
 import {
   expectedFailure,
   keepsMcpSession,

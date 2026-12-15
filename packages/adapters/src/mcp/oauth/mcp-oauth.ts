@@ -13,12 +13,14 @@ import {
   serverSecretOwner,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { advisoryLock } from "../locks/advisory-lock.js";
-import { withRefreshLock } from "../locks/refresh-lock.js";
-import type { SecretCleanup, SecretCleanupDeps } from "../secrets/secret-cleanup.js";
-import { attemptSecretCleanup, cleanUpUnsavedSecret } from "../secrets/secret-cleanup.js";
-import { persistPreparedSecret } from "../secrets/secret-persistence.js";
-import { holdSecretNotifications } from "../secrets/secret-store-factory.js";
+import { advisoryLock } from "../../locks/advisory-lock.js";
+import { withRefreshLock } from "../../locks/refresh-lock.js";
+import type { SecretCleanup, SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
+import { attemptSecretCleanup, cleanUpUnsavedSecret } from "../../secrets/secret-cleanup.js";
+import { persistPreparedSecret } from "../../secrets/secret-persistence.js";
+import { holdSecretNotifications } from "../../secrets/secret-store-factory.js";
+import { needsMcpOAuthClient, refusedRegistration } from "../mcp-server-health.js";
+import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import type { McpOAuthDefaultClientSource } from "./mcp-oauth-default-clients.js";
 import { defaultListsServer, fixedMcpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
 import {
@@ -26,8 +28,7 @@ import {
   McpOAuthRefusedError,
   McpOAuthServerMismatchError,
 } from "./mcp-oauth-errors.js";
-import { needsMcpOAuthClient, refusedRegistration } from "./mcp-server-health.js";
-import type { McpOAuthSummary, OAuthMaterial, TokenGrant } from "./oauth/mcp-oauth-material.js";
+import type { McpOAuthSummary, OAuthMaterial, TokenGrant } from "./mcp-oauth-material.js";
 import {
   accessTokenExpired,
   accessTokenExpiresAt,
@@ -37,30 +38,29 @@ import {
   hasCredential,
   sameOAuthClient,
   summarize,
-} from "./oauth/mcp-oauth-material.js";
+} from "./mcp-oauth-material.js";
 import {
   authorizeAtIssuer,
   inspectOAuthRequirements,
   oauthFetch,
   startRemoteAuthorization,
   withoutRequestCredentials,
-} from "./oauth/mcp-oauth-network.js";
-import type { ProviderOptions } from "./oauth/mcp-oauth-provider.js";
+} from "./mcp-oauth-network.js";
+import type { ProviderOptions } from "./mcp-oauth-provider.js";
 import {
   isCredentialRefusal,
   McpCredentialRefusedError,
   requestRefresh,
   StoredMcpOAuthProvider,
-} from "./oauth/mcp-oauth-provider.js";
-import type { RemoteTransportDependencies } from "./remote-mcp.js";
+} from "./mcp-oauth-provider.js";
 
 export {
   accessTokenExpiresAt,
   type McpOAuthSummary,
   type OAuthMaterial,
   TOKEN_REFRESH_SKEW_MS,
-} from "./oauth/mcp-oauth-material.js";
-export { StoredMcpOAuthProvider } from "./oauth/mcp-oauth-provider.js";
+} from "./mcp-oauth-material.js";
+export { StoredMcpOAuthProvider } from "./mcp-oauth-provider.js";
 
 type McpOAuthCard = { botId: string; threadId: string; messageId: string };
 type OAuthSessionMaterial = OAuthMaterial & { approvalCard?: McpOAuthCard };

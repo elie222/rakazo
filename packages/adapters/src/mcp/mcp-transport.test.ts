@@ -8,7 +8,6 @@ import { deferred } from "@rakazo/core/test-async";
 import { Agent } from "undici";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCP_CLOSE_TIMEOUT_MS } from "./mcp-close.js";
-import { StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import {
   McpSession,
   McpStdioLaunchError,
@@ -17,6 +16,7 @@ import {
   validateUrl,
   withEndpointOriginFallback,
 } from "./mcp-transport.js";
+import { StoredMcpOAuthProvider } from "./oauth/mcp-oauth.js";
 import { oauthFetch } from "./oauth/mcp-oauth-network.js";
 
 afterEach(() => vi.unstubAllGlobals());

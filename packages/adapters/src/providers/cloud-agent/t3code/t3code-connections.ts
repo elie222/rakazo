@@ -9,9 +9,9 @@ import type {
   UserCloudAgents,
 } from "../../../cloud-agents/cloud-agent-factory.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../../cloud-agents/cloud-agent-factory.js";
-import type { McpOAuthBroker } from "../../../mcp/mcp-oauth.js";
-import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/mcp-oauth.js";
 import { mcpToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
+import type { McpOAuthBroker } from "../../../mcp/oauth/mcp-oauth.js";
+import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/oauth/mcp-oauth.js";
 import { listRemoteMcpTools } from "../../../mcp/remote-mcp.js";
 import { mcpCacheKey } from "../../../mcp/sessions/mcp-session-fingerprint.js";
 import type { T3CodeCloudAgentOptions } from "./t3code-cloud-agent.js";

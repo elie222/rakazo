@@ -15,14 +15,6 @@ import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { closeMcpResource } from "../mcp-close.js";
-import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
-import { McpReauthorizationRequiredError } from "../mcp-oauth-errors.js";
-import {
-  launchArgSecrets,
-  looksLikeSecretValue,
-  mcpBearerHeader,
-  oauthMaterialSecrets,
-} from "../mcp-oauth-secrets.js";
 import type { InstalledMcpBin } from "../mcp-package-installer.js";
 import {
   defaultMcpPackagesRoot,
@@ -33,7 +25,15 @@ import {
 import type { McpServerHealthUpdate } from "../mcp-server-health.js";
 import { recordMcpServerHealth } from "../mcp-server-health.js";
 import { McpSession, mcpStdioRefusal } from "../mcp-transport.js";
+import type { McpOAuthBroker, OAuthMaterial } from "../oauth/mcp-oauth.js";
+import { McpReauthorizationRequiredError } from "../oauth/mcp-oauth-errors.js";
 import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "../oauth/mcp-oauth-material.js";
+import {
+  launchArgSecrets,
+  looksLikeSecretValue,
+  mcpBearerHeader,
+  oauthMaterialSecrets,
+} from "../oauth/mcp-oauth-secrets.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import { isMcpSessionGoneError } from "../remote-mcp.js";
 import {
@@ -231,10 +231,13 @@ export class McpSessions {
     const marker = this.healthWrites.get(server.id);
     let healthCheckedAt = server.healthCheckedAt ?? null;
     if (marker?.status === "installing" && marker.revision === server.revision) {
-      healthCheckedAt = new Date(marker.at);
-      await marker.pending;
-      if (this.healthWrites.get(server.id) !== marker) return;
-      this.healthWrites.delete(server.id);
+      const written = await marker.pending;
+      const current = this.healthWrites.get(server.id);
+      // If the advisory write failed, save's original timestamp still owns the marker.
+      if (current === marker) {
+        healthCheckedAt = new Date(marker.at);
+        this.healthWrites.delete(server.id);
+      } else if (current || written !== false) return;
     }
     await bestEffort(
       "clear MCP installation status",

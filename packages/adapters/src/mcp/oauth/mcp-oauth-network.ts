@@ -11,22 +11,22 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { isUnreachableHost } from "../../integrations/connector-source.js";
 import { closeMcpResource } from "../mcp-close.js";
-import type { McpOAuthDefaultClientSource } from "../mcp-oauth-default-clients.js";
-import { defaultClientApplies, defaultListsServer } from "../mcp-oauth-default-clients.js";
+import type { FailedOAuthRequest } from "../mcp-server-health.js";
+import { mcpRequestSignal, secureFetch, withEndpointOriginFallback } from "../mcp-transport.js";
+import type { RemoteTransportDependencies } from "../remote-mcp.js";
+import type { McpOAuthDefaultClientSource } from "./mcp-oauth-default-clients.js";
+import { defaultClientApplies, defaultListsServer } from "./mcp-oauth-default-clients.js";
 import {
   McpOAuthRefusedError,
   McpOAuthStoreError,
   McpOAuthUnavailableError,
-} from "../mcp-oauth-errors.js";
-import type { OAuthRejection } from "../mcp-oauth-rejection.js";
-import { formatOAuthRejection, readOAuthRejection } from "../mcp-oauth-rejection.js";
-import { mcpBearerHeader, oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
-import type { FailedOAuthRequest } from "../mcp-server-health.js";
-import { mcpRequestSignal, secureFetch, withEndpointOriginFallback } from "../mcp-transport.js";
-import type { RemoteTransportDependencies } from "../remote-mcp.js";
+} from "./mcp-oauth-errors.js";
 import type { OAuthMaterial } from "./mcp-oauth-material.js";
 import type { StoredMcpOAuthProvider } from "./mcp-oauth-provider.js";
 import { REGISTRATION_AUTH_METHODS } from "./mcp-oauth-provider.js";
+import type { OAuthRejection } from "./mcp-oauth-rejection.js";
+import { formatOAuthRejection, readOAuthRejection } from "./mcp-oauth-rejection.js";
+import { mcpBearerHeader, oauthMaterialSecrets } from "./mcp-oauth-secrets.js";
 
 const OAUTH_INSPECT_TIMEOUT_MS = 5_000;
 
