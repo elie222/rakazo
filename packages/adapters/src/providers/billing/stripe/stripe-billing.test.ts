@@ -627,4 +627,20 @@ describe("stripeBillingConfigFromEnv", () => {
       "STRIPE_WEBHOOK_SECRET",
     );
   });
+
+  it("accepts whitespace around stripe-signature header fields", () => {
+    const rawBody = JSON.stringify({
+      type: "customer.subscription.updated",
+      data: { object: { customer: "cus_123" } },
+    });
+    const now = Date.now();
+    const signed = signStripeWebhook("whsec_fake", rawBody, Math.floor(now / 1000)).replace(
+      ",",
+      ", ",
+    );
+    const headers = new Headers({ "stripe-signature": signed });
+    expect(parseStripeWebhook("whsec_fake", rawBody, headers, now)).toEqual({
+      customerId: "cus_123",
+    });
+  });
 });

@@ -25,7 +25,7 @@ import {
   HeldCreditAmountSchema,
   ModelCreditRequestAmountSchema,
 } from "@rakazo/contracts";
-import { readBoundedJsonResponse } from "@rakazo/core";
+import { parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { stripeInvoiceRefund } from "./stripe-invoice-refund.js";
 
@@ -999,8 +999,8 @@ function shouldRetry(response: Response): boolean {
 }
 
 function retryDelayMs(response: Response, attempt: number): number {
-  const retryAfter = Number(response.headers.get("retry-after"));
-  const delay = retryAfter > 0 ? retryAfter * 1000 : 500 * 2 ** attempt;
+  const retryAfterMs = parseRetryAfter(response.headers.get("retry-after"));
+  const delay = retryAfterMs !== undefined && retryAfterMs > 0 ? retryAfterMs : 500 * 2 ** attempt;
   return Math.min(delay, MAX_RETRY_DELAY_MS);
 }
 
@@ -1170,7 +1170,11 @@ export function parseStripeWebhook(
   headers: Headers,
   nowMs: number,
 ): { customerId: string } | { paymentId: string } | "ignored" | null {
-  const parts = (headers.get("stripe-signature") ?? "").split(",").map((part) => part.split("="));
+  const parts = (headers.get("stripe-signature") ?? "").split(",").map((part) => {
+    const equals = part.indexOf("=");
+    if (equals === -1) return [part.trim(), ""] as const;
+    return [part.slice(0, equals).trim(), part.slice(equals + 1).trim()] as const;
+  });
   const timestamp = Number(parts.find(([key]) => key === "t")?.[1]);
   if (!Number.isFinite(timestamp)) return null;
   if (Math.abs(nowMs / 1000 - timestamp) > WEBHOOK_TOLERANCE_SECONDS) return null;
