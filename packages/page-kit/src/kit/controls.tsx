@@ -335,7 +335,7 @@ export function Input({
   min,
 }: {
   label?: string;
-  /** Names the field when there is no visible label; the label wins when both are given. */
+  /** Names the field when there is no visible label. A visible label wins when both are given, so the announced name never disagrees with what sighted readers see. */
   ariaLabel?: string;
   value?: string | number;
   onChange?: (value: string) => void;
@@ -377,7 +377,7 @@ export function Toggle({
   disabled = false,
 }: {
   label?: string;
-  /** Names the switch when there is no visible label; the label wins when both are given. */
+  /** Names the switch when there is no visible label; see Input for the precedence rule. */
   ariaLabel?: string;
   value?: boolean;
   onChange?: (value: boolean) => void;
@@ -409,7 +409,7 @@ export function Checkbox({
   value,
 }: {
   label?: string;
-  /** Names the box when there is no visible label; the label wins when both are given. */
+  /** Names the box when there is no visible label; see Input for the precedence rule. */
   ariaLabel?: string;
   value?: boolean;
 }) {
