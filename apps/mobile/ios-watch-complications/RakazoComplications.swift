@@ -68,7 +68,7 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
     guard let chat = WatchShelf.load().first(where: { $0.id == id }) else {
       return ChatComplicationEntry(date: .now, chat: nil)
     }
-    let data = chat.picture.flatMap { WatchShelf.facePicture(chat.id, key: $0) } ?? chat.avatar
+    let data = chat.picture.flatMap { WatchShelf.facePicture(chat.id, key: $0) }
     // Twice the points for the watch's Retina screen. A corner or a row shows the picture small,
     // whatever room the complication has, and refuses to draw a larger one.
     let side: CGFloat
@@ -77,7 +77,8 @@ struct ChatComplicationProvider: AppIntentTimelineProvider {
     case .accessoryRectangular: side = 72
     default: side = max(min(context.displaySize.width, context.displaySize.height), 32) * 2
     }
-    return ChatComplicationEntry(date: .now, chat: chat, image: data.flatMap { fitted($0, side: side) })
+    let image = data.flatMap { fitted($0, side: side) } ?? chat.avatar.flatMap { fitted($0, side: side) }
+    return ChatComplicationEntry(date: .now, chat: chat, image: image)
   }
 
   private func fitted(_ data: Data, side: CGFloat) -> UIImage? {

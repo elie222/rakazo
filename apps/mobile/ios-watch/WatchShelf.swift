@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import ImageIO
 import SwiftUI
 
 /// A bot the watch face can offer, as the watch app last listed it.
@@ -38,7 +39,11 @@ enum WatchShelf {
   }
 
   static func facePicture(_ id: String, key: String) -> Data? {
-    pictureFile(id, key: key).flatMap { try? Data(contentsOf: $0) }
+    guard let file = pictureFile(id, key: key), let data = try? Data(contentsOf: file),
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete
+    else { return nil }
+    return data
   }
 
   /// Keep exactly the versions referenced by the saved shelf, even for IDs sharing a prefix.
