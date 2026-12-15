@@ -89,9 +89,9 @@ describe("thread foreground subscription", () => {
     act(() => root.unmount());
   });
 
-  it.each([true, false])(
-    "resumes from a snapshot after an opening refusal (saved copy %s)",
-    async (saved) => {
+  it.each(["saved", "opening", "stream"])(
+    "resumes from a snapshot after a refusal (%s)",
+    async (scenario) => {
       vi.mocked(subscribeThread).mockImplementation(async (_target, _cursor, _onEvent, signal) => {
         await new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve()));
       });
@@ -103,9 +103,11 @@ describe("thread foreground subscription", () => {
         messages: [],
         run: null,
       } as unknown as MobileSnapshot;
-      const snapRef = ref<MobileSnapshot | null>(saved ? snapshot : null);
-      const refresh = vi.fn(async () => snapshot).mockRejectedValueOnce(paused);
-      if (!saved) vi.mocked(subscribeThread).mockRejectedValueOnce(paused);
+      const snapRef = ref<MobileSnapshot | null>(scenario === "saved" ? snapshot : null);
+      const refresh = vi
+        .fn(async () => snapshot)
+        .mockRejectedValueOnce(scenario === "opening" ? paused : new Error("offline"));
+      if (scenario === "stream") vi.mocked(subscribeThread).mockRejectedValueOnce(paused);
       const options = {
         botId: "bot-1",
         foreground: true,
@@ -134,12 +136,12 @@ describe("thread foreground subscription", () => {
         return null;
       }
       await act(async () => root.render(createElement(Probe, null)));
-      await vi.waitFor(() => expect(subscribeThread).toHaveBeenCalledTimes(1));
-      if (!saved) {
+      expect(subscribeThread).toHaveBeenCalledTimes(scenario === "opening" ? 0 : 1);
+      if (scenario !== "saved") {
         expect(refresh).toHaveBeenCalledTimes(1);
         await act(async () => signalSpaceAvailabilityChange());
         expect(refresh).toHaveBeenCalledTimes(2);
-        expect(subscribeThread).toHaveBeenCalledTimes(2);
+        expect(subscribeThread).toHaveBeenCalledTimes(scenario === "opening" ? 1 : 2);
       }
       expect(vi.mocked(subscribeThread).mock.calls.at(-1)![1]).toBe(50);
       act(() => root.unmount());

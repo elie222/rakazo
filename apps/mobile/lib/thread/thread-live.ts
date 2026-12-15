@@ -213,20 +213,31 @@ export function useThreadLiveSubscription({
     void (async () => {
       // Pending search jumps load the around-page separately; avoid replacing it with latest.
       const resuming = liveCursor.current !== null;
-      const next = resuming
-        ? null
-        : messageId
-          ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! }).catch(
-              (err: unknown) => {
-                setError(errorText(err));
-                return null;
-              },
-            )
-          : await refresh().catch((err: unknown) => {
-              setError(errorText(err));
-              return null;
-            });
-      if (abort.signal.aborted || readOnly) return;
+      let next: { cursor?: number | null } | undefined;
+      // A resume can race the opening refusal. A healthy stream will never
+      // retry the missing snapshot, so wait here before subscribing.
+      while (
+        !resuming &&
+        !abort.signal.aborted &&
+        sessionGeneration === currentSessionGeneration()
+      ) {
+        const seen = spaceAvailabilityGeneration();
+        try {
+          next = messageId
+            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! })
+            : await refresh();
+          break;
+        } catch (error) {
+          const resume = waitForSpaceChange(error, seen, abort.signal);
+          if (!resume) {
+            setError(errorText(error));
+            break;
+          }
+          await resume;
+        }
+      }
+      if (abort.signal.aborted || readOnly || sessionGeneration !== currentSessionGeneration())
+        return;
       // A failed/empty opening fetch leaves no head cursor. Wait for the saved copy to commit
       // (its scope read can lag the fast-failing fetch), then resume from its event cursor
       // instead of -1, which would replay the whole history (#8448).
