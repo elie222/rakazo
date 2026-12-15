@@ -545,6 +545,31 @@ describe("controls", () => {
   });
 });
 
+describe("control accessible names", () => {
+  it("names an input from ariaLabel when there is no visible label", () => {
+    render(<Input ariaLabel="Search tickets" value="" />);
+    expect(q<HTMLInputElement>("input")!.getAttribute("aria-label")).toBe("Search tickets");
+  });
+
+  it("names a toggle and a checkbox from ariaLabel when there is no visible label", () => {
+    render(
+      <>
+        <Toggle ariaLabel="Only active" value={false} />
+        <Checkbox ariaLabel="Paid" value={true} />
+      </>,
+    );
+    const [toggle] = host.querySelectorAll<HTMLInputElement>('[role="switch"]');
+    expect(toggle!.getAttribute("aria-label")).toBe("Only active");
+    expect(q<HTMLInputElement>('.rk-checkbox input[type="checkbox"]')!.getAttribute("aria-label")).toBe("Paid");
+  });
+
+  it("keeps the visible label as the name when both are given", () => {
+    render(<Toggle label="Only active" ariaLabel="Ignored" value={false} />);
+    const [toggle] = host.querySelectorAll<HTMLInputElement>('[role="switch"]');
+    expect(toggle!.getAttribute("aria-label")).toBeNull();
+  });
+});
+
 function Broken(): never {
   throw new Error("bad period");
 }
