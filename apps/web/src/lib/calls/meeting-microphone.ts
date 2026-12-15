@@ -22,27 +22,26 @@ export function claimMeetingMicrophone(signal: AbortSignal, interrupt: () => voi
   });
 }
 
-export function claimCallMicrophone(signal: AbortSignal, start: () => void, failed: () => void) {
+export function claimVoiceMicrophone(signal: AbortSignal) {
   if (
     typeof window === "undefined" ||
     !navigator.locks?.request ||
     typeof BroadcastChannel === "undefined"
   )
-    return start();
-  const channel = new BroadcastChannel(name);
-  // Queue before interrupting the recorder so another recording cannot slip in.
-  navigator.locks
-    .request(name, { mode: "shared", signal }, () => {
-      if (signal.aborted) return;
-      const held = new Promise<void>((release) =>
-        signal.addEventListener("abort", () => release(), { once: true }),
-      );
-      start();
-      return held;
-    })
-    .catch(() => {
-      if (!signal.aborted) failed();
-    });
-  channel.postMessage("call");
-  channel.close();
+    return;
+  return new Promise<void>((resolve, reject) => {
+    const channel = new BroadcastChannel(name);
+    // Queue before interrupting the recorder so another recording cannot slip in.
+    navigator.locks
+      .request(name, { mode: "shared", signal }, () => {
+        signal.throwIfAborted();
+        resolve();
+        return new Promise<void>((release) =>
+          signal.addEventListener("abort", () => release(), { once: true }),
+        );
+      })
+      .catch(reject);
+    channel.postMessage("voice");
+    channel.close();
+  });
 }

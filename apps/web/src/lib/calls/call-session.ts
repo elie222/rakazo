@@ -49,7 +49,7 @@ import {
   usesServerDictation,
 } from "./dictation.js";
 import type { LiveVoiceClient } from "./live-voice-client.js";
-import { claimCallMicrophone } from "./meeting-microphone.js";
+import { claimVoiceMicrophone } from "./meeting-microphone.js";
 import { speaker } from "./tts.js";
 
 export type { CallState } from "./call-state.js";
@@ -269,7 +269,18 @@ export function startCall(call: {
 
   if (!state || callId !== startedCallId) return;
   microphone = new AbortController();
-  claimCallMicrophone(microphone.signal, startAudio, endCall);
+  const { signal } = microphone;
+  const ready = claimVoiceMicrophone(signal);
+  if (ready)
+    void ready.then(
+      () => {
+        if (!signal.aborted) startAudio();
+      },
+      () => {
+        if (!signal.aborted) endCall();
+      },
+    );
+  else startAudio();
   function startAudio() {
     if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
       liveMode = true;

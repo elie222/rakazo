@@ -1,5 +1,5 @@
 import { MAX_TRANSCRIPTION_RESPONSE_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginCallAnswer, beginMeetingCapture, voiceWorkInProgress } from "./call-activity";
 import {
@@ -11,6 +11,7 @@ import {
   webSpeechAvailable,
   webSpeechNeedsServerFallback,
 } from "./dictation.js";
+import { claimMeetingMicrophone } from "./meeting-microphone.js";
 import { ensureVoiceConsent } from "./voice-consent.js";
 
 vi.mock("./voice-consent.js", () => ({
@@ -2337,4 +2338,31 @@ it("stops meeting capture before an incoming call takes over the microphone", ()
   expect(() => beginMeetingCapture(vi.fn(), new AbortController().signal)).toThrow();
   done();
   expect(voiceWorkInProgress()).toBe(false);
+});
+
+it("interrupts a meeting in another tab before starting composer dictation", async () => {
+  const meeting = new AbortController();
+  const other = new AbortController();
+  const start = vi.fn(() => meeting.signal.aborted);
+  vi.stubGlobal("window", {
+    SpeechRecognition: class {
+      start = start;
+      abort() {}
+    },
+  });
+  try {
+    await claimMeetingMicrophone(meeting.signal, () => meeting.abort());
+    await composerDictation.listen({ mode: "hold", onFinal: vi.fn() });
+    expect(start).toHaveReturnedWith(true);
+    await expect(claimMeetingMicrophone(other.signal, vi.fn())).rejects.toMatchObject({
+      code: "MICROPHONE_BUSY",
+    });
+    composerDictation.stop();
+    await flush();
+    await claimMeetingMicrophone(other.signal, vi.fn());
+  } finally {
+    composerDictation.stop();
+    meeting.abort();
+    other.abort();
+  }
 });

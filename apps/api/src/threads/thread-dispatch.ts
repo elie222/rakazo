@@ -13,7 +13,7 @@ import type {
   ReplyPreview,
   ReplyQuoteInput,
 } from "@rakazo/contracts";
-import { MessageBlock as MessageBlockSchema } from "@rakazo/contracts";
+import { MessageBlock as MessageBlockSchema, messageTextFits } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
@@ -22,6 +22,7 @@ import {
   isConversationalRun,
   isQuestionAskBlock,
   MODEL_REQUIRED_SEND_ERROR,
+  meetingTranscriptMessage,
   memberMessageAlerts,
   messageBypassesTakeoverWait,
   pointSourceBlocks,
@@ -252,6 +253,7 @@ export async function sendThreadMessage(
   target: ThreadTarget,
   input: {
     text?: string;
+    meetingTranscript?: string;
     artifactIds?: string[];
     imageHandling?: "confirm" | "file";
     mentions?: MentionTargetInput[];
@@ -270,6 +272,12 @@ export async function sendThreadMessage(
   /** Runs saved with the message, after the thread lock and before the message is routed. */
   startRoutines?: (tx: Prisma.TransactionClient) => Promise<Array<{ id: string; status: string }>>,
 ) {
+  if (input.meetingTranscript) {
+    const text = meetingTranscriptMessage(input.meetingTranscript);
+    if (!messageTextFits(text))
+      throw new ClientError("BAD_REQUEST", "The transcript is too long for one message.");
+    input = { ...input, text };
+  }
   const existing = await replayExistingSend(
     deps,
     target.threadId,
@@ -480,7 +488,11 @@ export async function sendThreadMessage(
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
-          (run) => !stopping && run.status === "waiting_input" && run.userId === actor.userId,
+          (run) =>
+            !input.meetingTranscript &&
+            !stopping &&
+            run.status === "waiting_input" &&
+            run.userId === actor.userId,
         )) {
           if (targetedRunId && run.id !== targetedRunId) continue;
           if (

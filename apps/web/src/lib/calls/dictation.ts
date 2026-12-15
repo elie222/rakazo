@@ -17,6 +17,7 @@ import { desktopBridge } from "../platform/desktop.js";
 import { selectedSpaceId, withSpaceHeaders } from "../query/rpc.js";
 import { errorText, voiceAccountErrorText } from "../query/user-error.js";
 import { DesktopSpeechRecognition } from "./desktop-speech.js";
+import { claimVoiceMicrophone } from "./meeting-microphone.js";
 import { ensureVoiceConsent, invalidateVoiceConsent } from "./voice-consent.js";
 
 export type DictationMode = "hold" | "endpoint";
@@ -174,6 +175,7 @@ export class Dictation {
   private silenceTimer: ReturnType<typeof setTimeout> | undefined;
   private restartTimer: ReturnType<typeof setTimeout> | undefined;
   private requestCallId: string | undefined;
+  private microphone?: AbortController;
   private transcribeAbort: AbortController | null = null;
   private audioContext: AudioContext | null = null;
   private vadTimer: ReturnType<typeof setInterval> | undefined;
@@ -210,6 +212,10 @@ export class Dictation {
   }
 
   private set(next: DictationSnapshot) {
+    if (next.status === "idle") {
+      this.microphone?.abort();
+      this.microphone = undefined;
+    }
     this.snapshot = next;
     for (const watcher of [...this.watchers]) watcher(next);
   }
@@ -282,6 +288,19 @@ export class Dictation {
     this.onFinal = opts.onFinal;
     this.mode = opts.mode;
     this.set({ status: "listening", transcript: "" });
+    // Calls already hold a lock for their entire session, including gaps between turns.
+    if (this === dictation) {
+      const microphone = new AbortController();
+      this.microphone = microphone;
+      try {
+        const ready = claimVoiceMicrophone(microphone.signal);
+        if (ready) await ready;
+      } catch {
+        this.failListening(mine, t`Microphone failed`);
+        return;
+      }
+      if (mine !== this.token) return;
+    }
     const transcribe = Boolean(opts.transcribe);
     // Desktop system speech is a fallback for an unconfigured transcription provider.
     // An unknown capability is not a refusal: a device whose browser cannot hold the
