@@ -16,7 +16,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { deadlineSignal, retry, withAbort } from "@rakazo/core";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { installPageBrowserCommand, privatePageInput } from "../../browser/page-browser-install.js";
@@ -165,6 +165,7 @@ export interface RemoteDesktopSdk {
   ): Promise<RemoteDesktop>;
   keepAlive?(id: string, options: { apiKey: string; timeoutMs: number }): Promise<void>;
   /** Reads the sandbox's status without resuming it. */
+  isStopped?(id: string, options: { apiKey: string; signal: AbortSignal }): Promise<boolean>;
   isRunning?(id: string, options: { apiKey: string; signal: AbortSignal }): Promise<boolean>;
   pause(id: string, options: { apiKey: string }): Promise<unknown>;
   kill(id: string, options: { apiKey: string }): Promise<boolean>;
@@ -421,14 +422,32 @@ export class RemoteDesktopSandboxProvider extends LinuxDesktopSandbox implements
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
-    if (computer.kind !== this.config.id || !this.config.sdk.isRunning) return false;
+    return this.checkState(computer, context, "isRunning");
+  }
+
+  async isStopped(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
+    return this.checkState(computer, context, "isStopped");
+  }
+
+  private async checkState(
+    computer: ComputerRef,
+    context: AdapterContext,
+    check: "isRunning" | "isStopped",
+  ) {
+    const sdk = this.config.sdk;
+    if (computer.kind !== this.config.id || !sdk[check]) return false;
     try {
-      return await this.config.sdk.isRunning(sandboxId(computer), {
-        apiKey: this.config.apiKey,
-        signal: context.signal,
-      });
+      const signal =
+        check === "isStopped" ? deadlineSignal(15_000, context.signal) : context.signal;
+      return await withAbort(
+        sdk[check](sandboxId(computer), {
+          apiKey: this.config.apiKey,
+          signal,
+        }),
+        signal,
+      );
     } catch (error) {
-      if (isSandboxGoneError(error)) return false;
+      if (check === "isRunning" && isSandboxGoneError(error)) return false;
       throw error;
     }
   }

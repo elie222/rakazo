@@ -22,7 +22,7 @@ import { headFollowers, isFollowerPayload, queuedAhead } from "./named-queue-ord
  * (see createBackgroundJobHandlers).
  */
 export function dispatchJob(
-  handlers: BackgroundJobHandlers,
+  handlers: Partial<BackgroundJobHandlers>,
   name: string,
   payload: unknown,
   execution?: BackgroundJobExecution,
@@ -70,7 +70,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   private readonly scheduled = new Map<ReturnType<typeof setTimeout>, QueuedJob>();
   private readonly keyed = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly active = new Set<Promise<void>>();
-  private readonly running = new Set<QueuedJob>();
+  private readonly running = new Map<QueuedJob, number>();
   private places = 0;
   private readonly failures = new Map<BackgroundJob["name"], number>();
   private readonly closingJobs: QueuedJob[] = [];
@@ -85,11 +85,27 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     const stored = toQueuedJob(job);
     if (this.closed) throw new Error("Background job publisher is closed");
     if (this.stopped) throw new Error("Background job publisher is stopped");
-    // Keep a keyed job only while attempts remain. An exhausted row stays
-    // queued in Graphile and would never run again under unsafe_dedupe.
     const existing = this.existingJob(stored.replaceKey);
-    if (job.keepExisting && existing && existing.attempts < existing.maxAttempts) {
-      return;
+    if (job.keepExisting) {
+      const pending = existing && existing.attempts < existing.maxAttempts;
+      if (job.name === "routine.wakeup") {
+        const matches = (candidate: QueuedJob) => {
+          if (candidate.replaceKey !== job.replaceKey || candidate.name !== job.name) return false;
+          const { payload } = unwrapJobPayload(candidate.payload);
+          return (
+            payload &&
+            typeof payload === "object" &&
+            "scheduledFor" in payload &&
+            payload.scheduledFor === job.payload.scheduledFor
+          );
+        };
+        // Dispatch removes the keyed timer before the routine advances its schedule.
+        if (pending && matches(existing)) return;
+        for (const [running, startedAt] of this.running) {
+          if (job.replaceLockedBefore && startedAt <= job.replaceLockedBefore.getTime()) continue;
+          if (matches(running)) return;
+        }
+      } else if (pending) return;
     }
     if (!existing) this.places += 1;
     stored.place = existing?.place ?? this.places;
@@ -187,7 +203,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     return [
       ...[...this.scheduled].map(([timer, job]) => of(job, false, timer)),
       ...this.closingJobs.map((job) => of(job, false)),
-      ...[...this.running].map((job) => of(job, true)),
+      ...[...this.running.keys()].map((job) => of(job, true)),
     ].filter(({ job }) => job.queueName === queueName && !job.ended) satisfies OrderedJob[];
   }
 
@@ -254,7 +270,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   }
 
   private dispatch(handlers: BackgroundJobHandlers, job: QueuedJob): Promise<void> {
-    this.running.add(job);
+    this.running.set(job, Date.now());
     const unpacked = unwrapJobPayload(job.payload);
     const active = runCorrelatedJob({
       name: job.name,

@@ -5,6 +5,7 @@ export const DE_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Zugriff auf lokalen Computer widerrufen",
   "Change Rakazo Server…": "Rakazo-Server wechseln …",
   "Switch Server": "Server wechseln",
+  "Open Server in New Window": "Server in neuem Fenster öffnen",
   "Add Server…": "Server hinzufügen …",
   "Hide {name}": "{name} ausblenden",
   "Hide Others": "Andere ausblenden",
@@ -69,6 +70,11 @@ export const DE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Das Update konnte nicht abgeschlossen werden. Versuche es später erneut.",
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Darf dein Sprachdienst während des Gesprächs den Inhalt von {app} lesen und die App steuern?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Der Dienst erhält deine Audiodaten und den Fenstertext und kann Bilder des gesamten App-Fensters sehen.",
+  "Start live control": "Live-Steuerung starten",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",
   "Let a bot browse through this computer?":
@@ -148,8 +154,6 @@ export const DE_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Diese Adresse ist nicht erreichbar.",
   "A connection attempt is already running.": "Ein Verbindungsversuch läuft bereits.",
   "Could not open that server. {detail}": "Dieser Server konnte nicht geöffnet werden. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Die Verbindung zum gespeicherten Server konnte nicht wiederhergestellt werden. {detail}",
   "The server page did not become ready.": "Die Serverseite wurde nicht bereit.",
   "Page failed to load.": "Die Seite konnte nicht geladen werden.",
   "Renderer stopped ({reason}).": "Der Renderer wurde beendet ({reason}).",
@@ -192,6 +196,8 @@ export const DE_MESSAGES: Record<string, string> = {
     "Die Rakazo-Dienste wurden nicht gestartet. Sieh dir die Ausgabe unten an und versuche es erneut.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Der Stack wurde gestartet, aber die Web-App hat nicht geantwortet. Versuche es erneut und sieh dir die Ausgabe unten an.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Prüfe, ob die .env-Datei des lokalen Desktop-Stacks lesbar und höchstens 4 MiB groß ist. Versuche es dann erneut.",
   "Could not prepare the local stack. Retry.":
     "Der lokale Stack konnte nicht vorbereitet werden. Versuche es erneut.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -265,4 +271,28 @@ export const DE_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} erlauben, Mitteilungen anzuzeigen?",
   "{name} was removed.": "{name} wurde entfernt.",
   "Move to Trash": "In den Papierkorb legen",
+  "Can't read this part of the screen.": "Dieser Teil des Bildschirms kann nicht gelesen werden.",
+  "Can't tell which window is on top here.":
+    "Hier ist nicht erkennbar, welches Fenster vorne liegt.",
+  "Password fields can't be picked.": "Passwortfelder können nicht ausgewählt werden.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Auswählen ist auf diesem Desktop nicht verfügbar. Drücke die Eingabetaste, um ohne Auswahl zu fragen.",
+  "Point and Ask": "Zeigen und fragen",
+  "Region of {app}": "Bereich von {app}",
+  Screen: "Bildschirm",
+  "Screen region": "Bildschirmbereich",
+  "This looks like a password or key, so it can't be picked.":
+    "Das sieht nach einem Passwort oder Schlüssel aus und kann daher nicht ausgewählt werden.",
+  "This window is private, so it can't be picked.":
+    "Dieses Fenster ist privat und kann daher nicht ausgewählt werden.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Um einen Bereich auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bildschirmaufnahme.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Um auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen.",
+  "Turn on accessibility support to pick.":
+    "Aktiviere die Unterstützung für Barrierefreiheit, um auszuwählen.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud nicht erreichbar",
+  "Can’t reach {host}": "{host} nicht erreichbar",
+  "Reconnecting…": "Verbindung wird wiederhergestellt…",
+  "Switch server": "Server wechseln",
 };

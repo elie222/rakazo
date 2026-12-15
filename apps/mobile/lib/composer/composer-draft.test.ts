@@ -1,81 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { failing, files } from "./composer-disk.test-support";
 import type { ComposerDraftScope } from "./composer-draft";
 import { composerDraftScope, readComposerDraft, writeComposerDraft } from "./composer-draft";
 
 vi.mock("../api/api", () => ({ currentApiBase: () => "https://api.example.test" }));
-
-const files = vi.hoisted(() => new Map<string, string>());
-/**
- * Copy steps throw while `copy` is true; file creation is silent while `create` is, as on iOS.
- * Copies pass over the `skip` directory without an error while it is set, as Android does
- * with a directory it cannot list.
- */
-const failing = vi.hoisted(() => ({ copy: false, create: false, skip: "" }));
-vi.mock("expo-file-system", () => {
-  class Directory {
-    uri: string;
-    constructor(...parts: Array<string | { uri: string }>) {
-      this.uri = parts.map((part) => (typeof part === "string" ? part : part.uri)).join("/");
-    }
-    get name() {
-      return this.uri.split("/").pop()!;
-    }
-    get exists() {
-      return [...files.keys()].some((path) => path.startsWith(`${this.uri}/`));
-    }
-    create() {}
-    delete() {
-      for (const path of [...files.keys()]) if (path.startsWith(`${this.uri}/`)) files.delete(path);
-    }
-    list() {
-      const names = new Set(
-        [...files.keys()]
-          .filter((path) => path.startsWith(`${this.uri}/`))
-          .map((path) => path.slice(this.uri.length + 1).split("/")[0]!),
-      );
-      return [...names].map((name) =>
-        files.has(`${this.uri}/${name}`) ? new File(this, name) : new Directory(this, name),
-      );
-    }
-    // Like the device, a directory lands inside an existing destination.
-    copySync(destination: Directory) {
-      if (failing.copy) throw new Error("Copy failed");
-      const target = destination.exists
-        ? `${destination.uri}/${this.uri.split("/").pop()}`
-        : destination.uri;
-      const skip = failing.skip;
-      for (const path of [...files.keys()])
-        if (path.startsWith(`${this.uri}/`) && !(skip && path.startsWith(`${skip}/`)))
-          files.set(target + path.slice(this.uri.length), files.get(path)!);
-    }
-  }
-  class File extends Directory {
-    override get exists() {
-      return files.has(this.uri);
-    }
-    textSync() {
-      return files.get(this.uri);
-    }
-    override create(options?: { overwrite?: boolean }) {
-      if (this.exists && !options?.overwrite) throw new Error("File exists");
-      if (failing.create) return;
-      files.set(this.uri, "");
-    }
-    override delete() {
-      files.delete(this.uri);
-    }
-    writeSync(text: string) {
-      files.set(this.uri, text);
-    }
-    moveSync(destination: File, options?: { overwrite?: boolean }) {
-      if (destination.exists && !options?.overwrite) throw new Error("Destination exists");
-      files.set(destination.uri, files.get(this.uri)!);
-      files.delete(this.uri);
-      this.uri = destination.uri;
-    }
-  }
-  return { Directory, File, Paths: { cache: "cache", document: "document" } };
-});
 
 const scope: ComposerDraftScope = {
   apiBase: "https://api.example.test",
@@ -102,6 +30,17 @@ it("keeps a bot's private and shared chats in separate drafts", () => {
   expect(writeComposerDraft(privateChat, "For me only", [])).toBe(true);
   expect(readComposerDraft(sharedChat).text).toBe("");
   expect(readComposerDraft(privateChat).text).toBe("For me only");
+});
+
+it("does not restore a sent draft after a failed move to a thread", () => {
+  const thread = composerDraftScope("user-a", "bot-1", undefined, "thread")!;
+  expect(writeComposerDraft(scope, "Send once", [])).toBe(true);
+  failing.create = true;
+  expect(readComposerDraft(thread).text).toBe("Send once");
+  failing.create = false;
+  expect(readComposerDraft(thread).text).toBe("Send once");
+  expect(writeComposerDraft(thread, "", [])).toBe(true);
+  expect(readComposerDraft(thread).text).toBe("");
 });
 
 it("keeps drafts in documents, not the cache", () => {
@@ -143,11 +82,16 @@ it("reads the draft from the cache while the copy to documents fails", () => {
   expect(writeComposerDraft(scope, "Unsent draft", [])).toBe(true);
   expect(readComposerDraft(scope).text).toBe("Unsent draft");
 });
-it("does not save drafts when the clean-launch marker cannot be verified", () => {
+it("keeps failed writes in memory until the next successful save", () => {
   failing.create = true;
   expect(writeComposerDraft(scope, "First draft", [])).toBe(false);
   expect(files.has(draftPath("document"))).toBe(false);
-  expect(readComposerDraft(scope).text).toBe("");
+  expect(readComposerDraft(scope).text).toBe("First draft");
+  expect(writeComposerDraft(scope, "Edited draft", [])).toBe(false);
+  expect(readComposerDraft(scope).text).toBe("Edited draft");
+  failing.create = false;
+  expect(writeComposerDraft(scope, "Recovered", [])).toBe(true);
+  expect(readComposerDraft(scope).text).toBe("Recovered");
 });
 
 it("copies again when the copy silently skipped a folder of drafts", () => {

@@ -2,7 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
@@ -43,6 +43,7 @@ export function McpApprovalCard({
   const readOnly = useThreadReadOnly();
   const tokens = useMobileTokens();
   const [localStatus, setLocalStatus] = useState<"pending" | "connected" | "dismissed">("pending");
+  const signIn = useRef<AbortController | null>(null);
   const card = threadId && messageId ? { botId, threadId, messageId } : undefined;
   const answer = useSave({
     save: async (action: "approve" | "dismiss", send): Promise<typeof localStatus> => {
@@ -53,8 +54,17 @@ export function McpApprovalCard({
       }
       if (block.needsOAuth) {
         if (!card) return "pending";
-        const result = await signInToMcpServer(send, block.serverId, card);
-        if (result === "cancelled") return "pending";
+        const controller = new AbortController();
+        signIn.current = controller;
+        const result = await signInToMcpServer(
+          send,
+          block.serverId,
+          block.endpoint ?? undefined,
+          controller.signal,
+          undefined,
+          card,
+        );
+        if (controller.signal.aborted || result === "cancelled") return "pending";
       }
       await send("mcp/assignments/approve", input);
       return "connected";
@@ -71,6 +81,7 @@ export function McpApprovalCard({
     setLocalStatus((current) =>
       current === "connected" || current === "dismissed" ? "pending" : current,
     );
+    return () => signIn.current?.abort();
   }, [block.status]);
   const status = block.status && block.status !== "pending" ? block.status : localStatus;
   const summary = block.endpoint ?? `stdio (${block.transport})`;

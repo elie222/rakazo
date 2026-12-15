@@ -24,14 +24,16 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
+import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, Reply } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
   Fragment,
   memo,
   startTransition,
+  use,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -58,6 +60,7 @@ import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
+import { PointPanelContext } from "../point-ask/point-panel-context";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
@@ -66,6 +69,7 @@ import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
+import { useReplySwipe } from "./use-reply-swipe";
 
 /** Bubbles stop at a readable line length instead of stretching with wide windows. */
 export function bubbleFrameWidth(role: ThreadMessage["role"]) {
@@ -186,6 +190,7 @@ export const Transcript = memo(function Transcript({
   rpc: ReturnType<typeof createSpaceRpc>;
 }) {
   const { t } = useLingui();
+  const replySwipe = useReplySwipe(scrollRef, onReply);
   const [atEnd, setAtEnd] = useState(true);
   const following = useRef(true);
   // The messages loaded when the reader last sent: following stops at the first reply row after them.
@@ -194,6 +199,7 @@ export const Transcript = memo(function Transcript({
   const heldAt = useRef<number | null>(null);
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
+  const touchScrollTop = useRef<number | null>(null);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -320,8 +326,11 @@ export const Transcript = memo(function Transcript({
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
   );
-  const separatorIds = timeSeparatorIds(shownMessages);
-  const unreadDividerId = unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+  const pointPanel = use(PointPanelContext);
+  const separatorIds = pointPanel ? new Set<string>() : timeSeparatorIds(shownMessages);
+  const unreadDividerId = pointPanel
+    ? null
+    : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
@@ -331,10 +340,20 @@ export const Transcript = memo(function Transcript({
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
     (item) => item.kind === "voiceChat" || shown(item.message),
   );
-  const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
+  const exchangeItems = pointPanel
+    ? items.filter((item) =>
+        (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
+          pointPanel.inExchange(message, pointPanel.since),
+        ),
+      )
+    : items;
+  const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const activity = liveActivityLine(messages);
+  const retrying = activity?.modelRetry;
+  const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
   const workingLabel =
-    liveActivityLine(messages) ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
+    activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
     message: ThreadMessage;
     text: string;
@@ -655,7 +674,18 @@ export const Transcript = memo(function Transcript({
               return;
             pauseFollowing(event.currentTarget.scrollTop);
           }}
-          onTouchStart={(event) => pauseFollowing(event.currentTarget.scrollTop)}
+          onTouchStart={(event) => {
+            touchScrollTop.current = event.currentTarget.scrollTop;
+            pauseFollowing(event.currentTarget.scrollTop);
+          }}
+          onTouchEnd={(event) => {
+            // Reply swipes have no scrollend. Leave scrolling to the element that consumed it.
+            if (
+              event.touches.length === 0 &&
+              touchScrollTop.current === event.currentTarget.scrollTop
+            )
+              followIfNearEnd();
+          }}
           onScrollEnd={() => {
             previewWheelTop.current = null;
             followIfNearEnd();
@@ -674,6 +704,7 @@ export const Transcript = memo(function Transcript({
             pauseFollowing(top);
           }}
           onScrollCapture={(event) => {
+            touchScrollTop.current = null;
             const wheelTop = previewWheelTop.current;
             if (
               wheelTop !== null &&
@@ -720,7 +751,7 @@ export const Transcript = memo(function Transcript({
               : undefined
           }
         >
-          {olderCursor != null && !showTail ? (
+          {!pointPanel && olderCursor != null && !showTail ? (
             <Button
               variant="ghost"
               size="sm"
@@ -760,6 +791,7 @@ export const Transcript = memo(function Transcript({
             }
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
+            const swipe = peerReceipt ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={message.id}>
@@ -781,6 +813,7 @@ export const Transcript = memo(function Transcript({
                     }
                   >
                     <div
+                      {...swipe}
                       data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                       className={
                         peerReceipt
@@ -810,6 +843,13 @@ export const Transcript = memo(function Transcript({
                                 } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
+                      {swipe ? (
+                        <Reply
+                          aria-hidden
+                          size={18}
+                          className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
+                        />
+                      ) : null}
                       <MessageView
                         artifactTarget={artifactTarget}
                         message={message}
@@ -872,10 +912,21 @@ export const Transcript = memo(function Transcript({
             );
           })}
           {running &&
-          !messages.some(
-            (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-          ) ? (
-            <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+          (retrying ||
+            !messages.some(
+              (message) =>
+                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
+            )) ? (
+            pointPanel ? (
+              <pointPanel.Working
+                bots={workingBots}
+                activity={activityLine}
+                retrying={retrying}
+                messages={messages}
+              />
+            ) : (
+              <ActiveBotGlyph bots={workingBots} label={workingLabel} />
+            )
           ) : null}
         </div>
       </ImageGalleryProvider>

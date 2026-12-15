@@ -98,6 +98,11 @@
       "development": "./src/devices/user-devices.ts",
       "default": "./src/devices/user-devices.ts"
     },
+    "./voice-live": {
+      "types": "./src/models/voice-live.ts",
+      "development": "./src/models/voice-live.ts",
+      "default": "./src/models/voice-live.ts"
+    },
     "./test-timing": {
       "types": "./src/testing/timing.test-support.ts",
       "development": "./src/testing/timing.test-support.ts",
@@ -149,6 +154,6 @@
   },
   "devDependencies": {
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

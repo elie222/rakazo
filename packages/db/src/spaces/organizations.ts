@@ -1,7 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, OrganizationList } from "@rakazo/contracts";
+import { OrganizationPolicySchema } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { createOrganizationWithDefaultSpace } from "../account/bootstrap-user.js";
+import {
+  createOrganizationWithDefaultSpace,
+  lockWorkspaceSetup,
+  spaceCreationOptions,
+} from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION as LIVE } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -9,6 +14,7 @@ import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { organizationsWithUnread } from "../threads/unread-inbox-chats.js";
 import { organizationRole } from "./organization-members.js";
+import { organizationPolicySelect } from "./organization-policy.js";
 import { hiddenPersonalOrganizationId } from "./personal-organization.js";
 import {
   claimSpaceForDeletion,
@@ -60,6 +66,7 @@ export async function createOrganizationForUser(
   await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
       await lockUserOrganizations(tx, input.userId);
+      await lockWorkspaceSetup(tx, input.userId);
       const owned = await tx.member.count({
         where: { userId: input.userId, role: OWNER, organization: LIVE },
       });
@@ -70,7 +77,7 @@ export async function createOrganizationForUser(
         name,
         slug: `org-${randomUUID()}`,
       });
-    }),
+    }, spaceCreationOptions(prisma)),
   );
   return { id: orgId, name, defaultSpaceId: orgId };
 }
@@ -93,6 +100,7 @@ export async function listMemberOrganizations(
       select: {
         id: true,
         name: true,
+        ...organizationPolicySelect,
         spaces: { where: { isDefault: true }, select: { id: true }, take: 1 },
         members: { where: { userId: actor.userId }, select: { role: true }, take: 1 },
       },
@@ -137,6 +145,7 @@ export async function listMemberOrganizations(
           own[0]?.spaceId ??
           defaultSpaceId,
         canManage: role === "owner",
+        policy: role === "member" ? undefined : OrganizationPolicySchema.parse(organization),
         role,
         memberCount: memberCount.get(organization.id) ?? 0,
         hasUnread: unread.has(organization.id),
@@ -199,6 +208,8 @@ export async function claimOrganizationForDeletion(
     prisma.$transaction(
       async (tx) => {
         await lockUserOrganizations(tx, input.userId);
+        // Read a fresh snapshot after any pending join has committed.
+        await lockOrganizationSpaces(tx, input.organizationId);
         const [owner, otherMembers, otherOwned] = await Promise.all([
           tx.member.findFirst({
             where: { organizationId: input.organizationId, userId: input.userId, role: OWNER },
@@ -224,7 +235,6 @@ export async function claimOrganizationForDeletion(
         if (!owner) throw new IsolationError();
         if (otherMembers > 0) throw new SharedOrganizationError();
         if (otherOwned === 0) throw new CannotDeleteLastOrganizationError();
-        await lockOrganizationSpaces(tx, input.organizationId);
         // Any earlier claim counts, whichever operation placed it: an attempt that takes over
         // another's claim must never release it.
         const claimed: Prisma.SpaceWhereInput = {
@@ -254,7 +264,7 @@ export async function claimOrganizationForDeletion(
         for (const { id } of spaces) await claimSpaceForDeletion(tx, id, claimId);
         return { claimId, spaceIds: spaces.map((space) => space.id), fresh };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 }

@@ -79,14 +79,17 @@ export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">)
   // The call a paused turn resumes on already shows as a step in the reply it saved.
   if (!reply.toolCalls.some((call) => call.executionId === event.executionId))
     showToolStep(ctx, event);
-  // Text before ask_user stays pending: the run pauses next, and the question needs it.
+  // Text before ask_user stays pending: the run pauses next, and the question needs it. So does
+  // text before a group handoff, which the handoff posts (see handoff_to_bot).
   const heldNote =
-    event.name === "message_user" || event.name === "ask_user"
+    event.name === "message_user" ||
+    event.name === "ask_user" ||
+    (event.name === "handoff_to_bot" && thread.groupId)
       ? undefined
       : await publishMidTurnNarration(ctx);
   // A step without a note of its own replaces the earlier one in the live view, so its status
   // lines show again.
-  if (!heldNote) reply.narrationStatusShowing = false;
+  if (!heldNote) reply.narrationStatus = undefined;
   reply.assistantTurnText = "";
   reply.textSinceLastStep = "";
   reply.assistantTurnBreakPending = true;

@@ -1,5 +1,10 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
 import type { AppIcon } from "./app-icons.js";
+import type {
+  RakazoDesktopPointAsk,
+  RakazoDesktopPointAskPrefs,
+  RakazoDesktopPointAskSettings,
+} from "./desktop-point-ask.js";
 import type { RakazoDesktopPhoneAccess } from "./phone-pairing.js";
 
 /**
@@ -49,6 +54,8 @@ export interface RakazoDesktopSsoAttempt {
 
 /** Where a single sign-in the app started in the browser ended: an app page, `error` included. */
 export interface RakazoDesktopSsoResult {
+  /** Older shells return only the URL, whose destination may have its own error parameter. */
+  signedIn?: boolean;
   nonce: string;
   /** Same origin as the page that started the sign-in. */
   url: string;
@@ -143,6 +150,10 @@ export interface RakazoDesktop {
     /** False when the icon could not be applied or saved. */
     set: (icon: AppIcon) => Promise<boolean>;
   };
+  /** Absent on older desktop releases, whose native frame ignores in-app light/dark switches. */
+  appearance?: {
+    set: (preference: "system" | "light" | "dark") => Promise<void>;
+  };
   /** Optional for compatibility with older desktop releases. */
   badge?: {
     set: (count: number) => Promise<boolean>;
@@ -200,8 +211,26 @@ export interface RakazoDesktop {
     /** Relying parties this build is associated with for system passkeys (macOS); others fail. */
     rpIds: () => Promise<string[]>;
   };
+  pointAsk?: RakazoDesktopPointAsk;
+  pointAskSettings?: {
+    get: () => Promise<RakazoDesktopPointAskSettings>;
+    set: (prefs: RakazoDesktopPointAskPrefs) => Promise<RakazoDesktopPointAskSettings | null>;
+  };
   /** Absent on older desktop releases or remote servers; manages explicit phone access for This computer. */
   phoneAccess?: RakazoDesktopPhoneAccess;
+  /** macOS builds that can get notifications while closed. Absent elsewhere and on older releases. */
+  push?: {
+    /** The token for this app's server to push to; null when this build cannot get one. */
+    token: () => Promise<string | null>;
+    /** The chat a notification click opened the app for, once. */
+    takeOpened: () => Promise<{
+      botId: string;
+      threadId: string;
+      spaceId?: string;
+      groupId?: string;
+      externalConversationId?: string;
+    } | null>;
+  };
   /** Absent on older desktop releases. */
   server?: {
     /** Opens the desktop setup window to pick another Rakazo server. */
@@ -210,6 +239,8 @@ export interface RakazoDesktop {
     saved?: () => Promise<string[]>;
     /** Opens one of `saved`; any other address is refused. Absent on older releases. */
     switch?: (serverUrl: string) => Promise<void>;
+    /** Opens or focuses a saved server without replacing the current window. */
+    openWindow?: (serverUrl: string) => Promise<void>;
   };
   /** Absent on older desktop releases, which have no Settings… menu item. */
   settings?: {
@@ -237,8 +268,16 @@ export interface RakazoDesktop {
     /** Empties that jar, cache included, so the next sign-in looks like a first visit. */
     clear: (serverId: string) => Promise<void>;
     /**
-     * Codes captured from that browser's redirect to the app callback, which has
-     * no app session of its own. Returns an unsubscribe function.
+     * Opens the MCP sign-in in the user's default browser, returning via `rakazo://mcp-oauth`
+     * or a temporary loopback listener. Absent where `rakazo://` links do not return to this
+     * app or on older desktop releases, which sign in through an in-app popup.
+     */
+    open?: (serverId: string, authorizationUrl: string, sessionId: string) => Promise<void>;
+    /** Ends an in-flight system-browser MCP sign-in attempt. */
+    cancel?: (sessionId: string) => Promise<void>;
+    /**
+     * Codes captured from the system browser or a legacy per-server popup.
+     * Returns an unsubscribe function.
      */
     onOAuthCallback: (listener: (callback: RakazoDesktopMcpOAuthCallback) => void) => () => void;
   };
@@ -273,7 +312,7 @@ export interface RakazoDesktop {
   /**
    * Single sign-on through the user's browser, where an identity provider's passkey prompt can
    * complete: the in-app popup cannot serve a passkey for a domain other than Rakazo's own.
-   * Absent on older desktop releases, which sign in through the popup.
+   * Absent when the app is not the default handler for rakazo:// links.
    */
   sso?: {
     /**
@@ -281,10 +320,12 @@ export interface RakazoDesktop {
      * cannot swap the one-time code the return carries for a session.
      */
     prepare: () => Promise<RakazoDesktopSsoAttempt>;
+    /** Older desktop builds only signal completion after the session exchange. */
+    onCallback?: (listener: (nonce: string) => void) => () => void;
     /** Opens the provider's sign-in in the default browser for a prepared attempt. The result arrives through `onComplete`. */
     open: (authorizationUrl: string, nonce: string) => Promise<void>;
-    /** Ends the attempt, so a return that arrives afterwards is ignored. */
-    cancel: (nonce: string) => Promise<void>;
+    /** Ends this attempt (all in the calling window if omitted) and waits for cookie cleanup. */
+    cancel: (nonce?: string) => Promise<void>;
     /** The browser returned to the app with the finished sign-in. Returns an unsubscribe function. */
     onComplete: (listener: (result: RakazoDesktopSsoResult) => void) => () => void;
   };

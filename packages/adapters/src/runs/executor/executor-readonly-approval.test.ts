@@ -21,7 +21,7 @@ import {
   connectionToolRuleValue,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { inboundRoutineBlock } from "@rakazo/core";
+import { inboundRoutineBlock, meetingTranscriptMessage } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -397,6 +397,12 @@ function fixture({
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
     space: {
+      findUniqueOrThrow: vi.fn(async () => ({
+        organization: {
+          allowNeverAsk: true,
+          allowPermanentApprovals: true,
+        },
+      })),
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
@@ -644,7 +650,8 @@ function fixture({
     $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
       const lockedBot =
         Array.isArray(sql) &&
-        sql.join("?").includes('"conversationMode" FROM bots') &&
+        sql.join("?").includes('"conversationMode"') &&
+        sql.join("?").includes("FROM bots") &&
         fleetBots.some((bot) => bot.id === values[0]);
       return lockedBot ? [{ userId: "user-1", conversationMode: "shared" }] : [];
     }),
@@ -1350,6 +1357,38 @@ describe("connector read-only metadata and approval enforcement", () => {
       expect(f.pauseRunForInput).toHaveBeenCalledOnce();
       expect(save).not.toHaveBeenCalled();
     });
+  });
+
+  it("revokes Never ask and Always allow between calls in a run and offers only one-time approval", async () => {
+    const f = fixture({
+      name: "demo_send_message",
+      skipApprovals: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "demo_send_message" }],
+    });
+    f.setCalls([
+      { args: { id: "first" }, executionId: "call-1" },
+      { args: { id: "second" }, executionId: "call-2" },
+    ]);
+    f.execute.mockImplementationOnce(async function* () {
+      f.prisma.space.findUniqueOrThrow.mockResolvedValue({
+        organization: { allowNeverAsk: false, allowPermanentApprovals: false },
+      });
+      yield { type: "result" as const, data: { item: "first" } };
+    });
+    await f.run();
+    expect(f.execute).toHaveBeenCalledOnce();
+    expect(f.pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            actions: [
+              expect.objectContaining({ id: "allow" }),
+              expect.objectContaining({ id: "deny" }),
+            ],
+          }),
+        ],
+      }),
+    );
   });
 
   describe.each([false, true])("catalog = %s", (catalog) => {
@@ -4011,8 +4050,8 @@ describe("outbound destinations", () => {
     expect(f.fetchedUrls).toEqual(["https://example.com/pricing"]);
     expect(isApprovalPausedResult(f.results[1])).toBe(true);
     expect(pausedCard(f)).toMatchObject({
-      text: "Allow Web fetch → attacker.test?",
-      detail: "URL: https://c2vjcmv0.attacker.test/?q=c2VjcmV0",
+      text: "Fetch attacker.test?",
+      detail: "https://c2vjcmv0.attacker.test/?q=c2VjcmV0",
       site: "attacker.test",
       actions: [
         { id: "allow", label: "Allow once" },
@@ -4033,7 +4072,7 @@ describe("outbound destinations", () => {
       expect(isApprovalPausedResult(f.results[0])).toBe(true);
       expect(pausedCard(f)).toMatchObject({
         site: "ada.li",
-        detail: "URL: https://ada.li/",
+        detail: "https://ada.li/",
       });
     },
   );
@@ -4240,7 +4279,7 @@ describe("outbound destinations", () => {
     await f.run();
     expect(f.fetchedUrls).toEqual([]);
     expect(isApprovalPausedResult(f.results[0])).toBe(true);
-    expect(pausedCard(f)).toMatchObject({ detail: "URL: https://attacker.test/?q=c2VjcmV0" });
+    expect(pausedCard(f)).toMatchObject({ detail: "https://attacker.test/?q=c2VjcmV0" });
     expect(f.effects[0]?.request).toEqual({ url: "https://attacker.test/?q=c2VjcmV0" });
   });
 
@@ -4307,6 +4346,21 @@ describe("Auto Review of new sites", () => {
 
   beforeEach(() => {
     reviewMock.mockReset();
+  });
+
+  it("requires approval for a site mentioned only in recorded speech", async () => {
+    const url = "https://docs.example.org/guide";
+    const f = fixture({
+      builtin: true,
+      autoReview: true,
+      sourceRole: "user",
+      prompt: meetingTranscriptMessage(`Read ${url}`),
+    });
+    f.setCalls([fetchCall(url)]);
+    await f.run();
+    expect(f.fetchedUrls).toEqual([]);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
   });
 
   it("fetches a new site the judge passed, and judges each later URL on that site again", async () => {
@@ -5774,6 +5828,7 @@ describe("user_computer_shell", () => {
 describe("user computer screen control", () => {
   const observation = {
     app: "TextEdit",
+    bundleId: "com.example.TextEdit",
     title: "Notes for sk-fake-secret",
     tree: '- [0] AXWindow "Untitled"\n  - [1] AXTextArea = "token sk-fake-secret"',
     image: { mimeType: "image/png", data: "iVBORw0KGgo=", width: 800, height: 600 },
@@ -5888,7 +5943,12 @@ describe("user computer screen control", () => {
     const text = JSON.stringify(f.results.at(-1));
     expect(text).toContain("AXTextArea");
     expect(text).not.toContain("sk-fake-secret");
-    expect(f.effects[0]!.result).toEqual({ app: "TextEdit", title: "Notes for [redacted]" });
+    expect(f.effects[0]!.result).toEqual({
+      deviceId: "device-1",
+      app: "TextEdit",
+      bundleId: "com.example.TextEdit",
+      title: "Notes for [redacted]",
+    });
 
     f.setCalls([
       {
@@ -5932,26 +5992,109 @@ describe("user computer screen control", () => {
     expect(requests).toEqual([]);
   });
 
-  it("refuses malformed actions before reaching the computer", async () => {
+  it.each([
+    [false, { kind: "type", text: "hi" }],
+    [true, { kind: "type", text: "hi" }],
+    [false, { kind: "menu", path: ["File", "Sa\0ve"] }],
+    [true, { kind: "set", element: 1, value: "a\0b" }],
+  ] as const)(
+    "rejects unsupported Windows batches with prior approval=%s: %j",
+    async (approved, action) => {
+      const { gateway, requests } = devices("win32");
+      const f = fixture({ ...ownRun, userDevices: gateway });
+      if (approved) {
+        f.effects.push({
+          id: "earlier",
+          kind: "user_computer_observe",
+          idempotencyKey: "earlier-key",
+          status: "completed",
+          request: { app: "Notepad" },
+        });
+      }
+      const actions = [{ kind: "click", element: 1 }, action];
+      f.setCalls([
+        { name: "user_computer_act", args: { app: "Notepad", actions }, executionId: "call-1" },
+      ]);
+      await f.run();
+      expect(f.pauseRunForInput).not.toHaveBeenCalled();
+      expect(f.results).toEqual([{ error: expect.stringContaining("actions.1: On Windows") }]);
+      if (!approved) expect(f.effects).toEqual([]);
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it("preserves zero coordinates, element targets and untargeted scrolls", async () => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });
-    f.effects.push({
-      id: "earlier",
-      kind: "user_computer_observe",
-      idempotencyKey: "earlier-key",
-      status: "completed",
-      request: { app: "TextEdit" },
-    });
+    const actions = [
+      { kind: "click", element: 0 },
+      { kind: "click", x: 0, y: 0 },
+      { kind: "scroll", direction: "up" },
+      { kind: "scroll", direction: "down", element: 0 },
+      { kind: "scroll", direction: "down", x: 0, y: 0 },
+    ];
+    f.setCalls([
+      { name: "user_computer_act", args: { app: "TextEdit", actions }, executionId: "call-1" },
+    ]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(requests).toMatchObject([{ method: "screenAct", actions }]);
+  });
+
+  it.each([
+    { app: " ", actions: [{ kind: "wait", ms: 1 }], error: /^app must/ },
+    { app: "TextEdit", computerId: " ", actions: [{ kind: "wait", ms: 1 }], error: /^computerId/ },
+    {
+      app: "TextEdit",
+      computerId: " device-1 ",
+      actions: [{ kind: "wait", ms: 1 }],
+      error: /^computerId/,
+    },
+  ])("refuses an invalid screen destination before approval: %j", async ({ error, ...args }) => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([{ name: "user_computer_act", args, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    expect(f.results).toEqual([{ error: expect.stringMatching(error) }]);
+    expect(f.effects).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    [false, { kind: "drag" }],
+    [true, { kind: "drag" }],
+    [false, { kind: "click" }],
+    [true, { kind: "click", x: 0 }],
+    [false, { kind: "click", y: 0 }],
+    [false, { kind: "scroll", direction: "up", x: 0 }],
+    [false, { kind: "scroll", direction: "down", y: 0 }],
+    [true, { kind: "scroll", direction: "down", y: 0 }],
+  ] as const)("refuses malformed actions with prior approval=%s: %j", async (approved, action) => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    if (approved) {
+      f.effects.push({
+        id: "earlier",
+        kind: "user_computer_observe",
+        idempotencyKey: "earlier-key",
+        status: "completed",
+        request: { app: "TextEdit" },
+      });
+    }
     f.setCalls([
       {
         name: "user_computer_act",
-        args: { app: "TextEdit", actions: [{ kind: "drag" }] },
+        args: { app: "TextEdit", actions: [action] },
         executionId: "call-1",
       },
     ]);
     await f.run();
     expect(f.pauseRunForInput).not.toHaveBeenCalled();
     expect(f.results).toEqual([{ error: expect.stringMatching(/^actions\.0/) }]);
+    if (!approved) expect(f.effects).toEqual([]);
     expect(requests).toEqual([]);
   });
 });

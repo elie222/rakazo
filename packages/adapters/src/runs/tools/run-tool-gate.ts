@@ -27,7 +27,7 @@ import {
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma } from "@rakazo/db";
-import { readJsonColumn, runSecretKind } from "@rakazo/db";
+import { organizationPolicyForSpace, readJsonColumn, runSecretKind } from "@rakazo/db";
 import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
@@ -484,10 +484,10 @@ export async function gateToolCall(
     nextApprovedTool !== name &&
     !approvedEffectKey
   ) {
-    const mismatch = await userComputerCallRefusal(ctx, name, args);
-    if (mismatch) {
-      await auditToolCall(ctx, name, "denied", { reason: "user_computer_unsupported" });
-      return { result: refusal("user_computer_unsupported", mismatch) };
+    const rejected = await userComputerCallRefusal(ctx, name, args);
+    if (rejected) {
+      await auditToolCall(ctx, name, "denied", { reason: rejected.reason });
+      return { result: refusal(rejected.reason, rejected.message) };
     }
   }
   // A pay click counts against the user's spending limit, unless it pays with a wallet purchase,
@@ -948,7 +948,12 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         name,
         name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
         ctx.secrets,
-        card,
+        {
+          ...card,
+          onceOnly:
+            card.onceOnly ||
+            !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals,
+        },
       ),
     ],
   });

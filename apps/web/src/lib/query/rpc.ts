@@ -2,19 +2,19 @@ import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { ContractRouterClient } from "@orpc/contract";
 import type { AppContract, ProductEvent } from "@rakazo/contracts";
-import { CLIENT_BUILD_HEADER, formatClientBuild } from "@rakazo/contracts";
 import { displayIdentityEvent, displayIdentityResult } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import { clientCorrelationHeaders, responseCorrelation } from "@rakazo/logging/monitoring";
 import { authClient } from "../auth/auth";
 import { i18n } from "../locale/i18n";
-import { CLIENT_BUILD } from "../platform/client-build";
+import { CLIENT_BUILD_HEADERS } from "../platform/client-build";
 import { reportClientError } from "../platform/monitoring";
 
 const SPACE_STORAGE_KEY = "rakazo:space-id";
 export const ORGANIZATION_SPACES_STORAGE_KEY = "rakazo:org-spaces";
 
 type RpcClientContext = {
+  expectedUserId?: string;
   spaceId?: string | null;
   /** Finish the call even if the page is closing. */
   keepalive?: boolean;
@@ -62,8 +62,10 @@ export function clearSpaceSelection(): void {
 export function withSpaceHeaders(
   init?: HeadersInit,
   spaceId: string | null = selectedSpaceId(),
+  expectedUserId?: string,
 ): Headers {
   const headers = new Headers(init);
+  if (expectedUserId !== undefined) headers.set("x-rakazo-expected-user-id", expectedUserId);
   if (spaceId) headers.set("x-rakazo-space-id", spaceId);
   else headers.delete("x-rakazo-space-id");
   return headers;
@@ -87,8 +89,8 @@ const link = new RPCLink<RpcClientContext>({
     const spaceId =
       options.context.spaceId === undefined ? selectedSpaceId() : options.context.spaceId;
     const correlation = clientCorrelationHeaders();
-    const headers = withSpaceHeaders(request.headers, spaceId);
-    if (CLIENT_BUILD) headers.set(CLIENT_BUILD_HEADER, formatClientBuild("web", CLIENT_BUILD));
+    const headers = withSpaceHeaders(request.headers, spaceId, options.context.expectedUserId);
+    for (const [key, value] of Object.entries(CLIENT_BUILD_HEADERS)) headers.set(key, value);
     for (const [key, value] of Object.entries(correlation)) headers.set(key, value);
     let response: Response;
     try {
@@ -177,7 +179,7 @@ const displayLink = {
 export const rpc: RpcClient = createORPCClient(displayLink);
 
 /** Keep late async follow-up requests in the shell's original auth boundary. */
-export function createSpaceRpc(spaceId: string | null): typeof rpc {
+export function createSpaceRpc(spaceId: string | null, expectedUserId?: string): typeof rpc {
   return createORPCClient({
     call: (path, input, options) =>
       displayLink.call(path, input, {
@@ -185,6 +187,7 @@ export function createSpaceRpc(spaceId: string | null): typeof rpc {
         // A call that names its own space (e.g. renaming another space's section) keeps it.
         context: {
           ...options.context,
+          expectedUserId: expectedUserId ?? options.context.expectedUserId,
           spaceId: options.context.spaceId === undefined ? spaceId : options.context.spaceId,
         },
       }),

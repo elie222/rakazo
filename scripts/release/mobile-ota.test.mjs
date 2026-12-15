@@ -23,6 +23,12 @@ test("bundled JavaScript, TypeScript, shared CSS and translation catalogs ship o
     "packages/logging/src/index.ts",
     "packages/i18n/src/cron.ts",
     "packages/i18n/locales/zh-TW/messages.po",
+    "packages/chat-ui/package.json",
+    "packages/contracts/package.json",
+    "packages/core/package.json",
+    "packages/i18n/package.json",
+    "packages/logging/package.json",
+    "packages/ui-tokens/package.json",
   ];
   assert.deepEqual(otaEligibility(files), { publish: true, blocked: [] });
 });
@@ -51,9 +57,7 @@ test("anything else that changed blocks the update", () => {
     "apps/mobile/assets/icon.png",
     "apps/mobile/app/styles.css",
     "packages/core/src/data.json",
-    "packages/core/package.json",
     "packages/logging/src/style.css",
-    "packages/i18n/package.json",
     "pnpm-lock.yaml (mobile dependency tree)",
   ];
   assert.deepEqual(otaEligibility(["apps/mobile/lib/query/query.ts", ...blocked]), {

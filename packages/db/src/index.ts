@@ -25,6 +25,7 @@ export * from "./billing/spending.js";
 export * from "./billing/usage.js";
 export * from "./billing/usage-breakdown.js";
 export * from "./bots/approval-settings.js";
+export * from "./bots/bot-access.js";
 export * from "./bots/bot-email-address.js";
 export * from "./bots/bot-email-attachments.js";
 export * from "./bots/bot-email-sends.js";
@@ -80,9 +81,12 @@ export * from "./spaces/external-conversations.js";
 export * from "./spaces/groups.js";
 export * from "./spaces/name-claims.js";
 export * from "./spaces/organization-changes.js";
+export * from "./spaces/organization-enrollment.js";
 export * from "./spaces/organization-items.js";
 export * from "./spaces/organization-members.js";
+export * from "./spaces/organization-policy.js";
 export * from "./spaces/organizations.js";
+export { inboxOrganizations } from "./spaces/personal-organization.js";
 export * from "./spaces/space-changes.js";
 export * from "./spaces/space-invites.js";
 export * from "./spaces/space-members.js";
@@ -91,6 +95,7 @@ export * from "./spaces/space-policy.js";
 export * from "./spaces/space-settings.js";
 export * from "./spaces/spaces.js";
 export * from "./speech/costs.js";
+export * from "./threads/approval-locks.js";
 export * from "./threads/chat-alerts.js";
 export {
   eventsAfter,

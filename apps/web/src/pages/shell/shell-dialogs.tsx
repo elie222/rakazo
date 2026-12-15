@@ -5,12 +5,13 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { Suspense, useDeferredValue, useEffect, useState } from "react";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { forgetBotDrafts, forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { PAGE_PARAM } from "../../lib/pages/pages";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
-import { useBoundSpaceId } from "../../lib/query/space-rpc";
+import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import type { CommandPaletteAction } from "./command-palette";
 
@@ -19,6 +20,9 @@ const CreateBotDialog = lazyComponent(() =>
 );
 const CommandPalette = lazyComponent(() =>
   import("./command-palette").then((module) => module.CommandPalette),
+);
+const KeyboardShortcutsDialog = lazyComponent(() =>
+  import("./keyboard-shortcuts-dialog").then((module) => module.KeyboardShortcutsDialog),
 );
 
 import {
@@ -35,6 +39,16 @@ type ChatTarget = { kind: "bot"; chat: Bot } | { kind: "group"; chat: Group };
 type NewSectionTarget = ChatTarget | { kind: "empty" };
 type SectionTarget = { section: BotSection; spaceId: string };
 
+export function KeyboardShortcuts(props: ComponentProps<typeof KeyboardShortcutsDialog>) {
+  return props.open ? (
+    <ErrorBoundary fallback={null}>
+      <Suspense fallback={null}>
+        <KeyboardShortcutsDialog {...props} />
+      </Suspense>
+    </ErrorBoundary>
+  ) : null;
+}
+
 /** Which of the shell's dialogs and menus are open, and on what. */
 export function useShellDialogs() {
   const [deleteTarget, setDeleteTarget] = useState<Bot | null>(null);
@@ -43,7 +57,7 @@ export function useShellDialogs() {
   const [newSectionTarget, setNewSectionTarget] = useState<NewSectionTarget | null>(null);
   const [renameSectionTarget, setRenameSectionTarget] = useState<SectionTarget | null>(null);
   const [deleteSectionTarget, setDeleteSectionTarget] = useState<SectionTarget | null>(null);
-  const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  const [newSpaceOpen, setNewSpaceOpen] = useState<boolean | { spaceId: string }>(false);
   const [createBotOpen, setCreateBotOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   return {
@@ -149,7 +163,12 @@ export function ShellDialogs({
           bot={deleteTarget}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={async (deleteMemories) => {
-            await rpc.bots.remove({ botId: deleteTarget.id, deleteMemories });
+            const { removedGroupIds = [] } = await rpc.bots.remove({
+              botId: deleteTarget.id,
+              deleteMemories,
+            });
+            forgetBotDrafts(deleteTarget.id, removedGroupIds);
+            for (const groupId of removedGroupIds) discardChatAttachments(groupId);
             discardChatAttachments(deleteTarget.id);
             setDeleteTarget(null);
             setPanel(null);
@@ -165,6 +184,7 @@ export function ShellDialogs({
           onCancel={() => setDeleteGroupTarget(null)}
           onConfirm={async () => {
             await rpc.groups.remove({ groupId: deleteGroupTarget.id });
+            forgetUnsavedDrafts({ groupId: deleteGroupTarget.id });
             discardChatAttachments(deleteGroupTarget.id);
             setDeleteGroupTarget(null);
             setPanel(null);
@@ -275,26 +295,28 @@ export function ShellDialogs({
       ) : null}
 
       {newSpaceOpen ? (
-        <NewSpaceDialog
-          onCancel={() => setNewSpaceOpen(false)}
-          onCreate={async (name, client) => (await client.spaces.create({ name })).id}
-          loadItems={() => rpc.availability.items()}
-          chooseItems={async (spaceId, items, client) => {
-            await client.availability.chooseForSpace({
-              spaceId,
-              items: items.map(({ kind, id }) => ({ kind, id })),
-            });
-          }}
-          onDone={(spaceId) => {
-            if (!alive.current) return;
-            if (!selectSpace(spaceId)) {
-              setNewSpaceOpen(false);
-              void refreshBots();
-              return;
-            }
-            window.location.assign("/onboarding");
-          }}
-        />
+        <SpaceRpcProvider spaceId={newSpaceOpen === true ? undefined : newSpaceOpen.spaceId}>
+          <NewSpaceDialog
+            onCancel={() => setNewSpaceOpen(false)}
+            onCreate={async (name, client) => (await client.spaces.create({ name })).id}
+            loadItems={() => rpc.availability.items()}
+            chooseItems={async (spaceId, items, client) => {
+              await client.availability.chooseForSpace({
+                spaceId,
+                items: items.map(({ kind, id }) => ({ kind, id })),
+              });
+            }}
+            onDone={(spaceId) => {
+              if (!alive.current) return;
+              if (!selectSpace(spaceId)) {
+                setNewSpaceOpen(false);
+                void refreshBots();
+                return;
+              }
+              window.location.assign("/onboarding");
+            }}
+          />
+        </SpaceRpcProvider>
       ) : null}
 
       {clearTarget ? (

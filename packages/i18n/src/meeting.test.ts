@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { meetingAttendeesLabel, transcriptTime } from "./meeting";
+import { meetingAttendeesLabel, recordingStatus, transcriptTime } from "./meeting";
 
 beforeAll(() => {
   i18n.activate("en");
@@ -42,3 +42,26 @@ it("still names attendees on an engine without Intl.ListFormat", () => {
     "Attended by Alex",
   );
 });
+
+it.each([{ multipart: true }, { audienceUnknown: true }, { destinationChanged: true }])(
+  "retains send warnings after interruption %o",
+  (warning) => {
+    const saved = {
+      phase: "stopped",
+      savedMs: 1000,
+      duration: "0:01",
+      text: "Hello",
+      complete: true,
+      storageFailed: false,
+      quiet: false,
+      destinationChanged: false,
+      audienceUnknown: false,
+      multipart: false,
+    } as const;
+    const interrupted = { ...saved, problem: "interrupted" } as const;
+    const combined = recordingStatus({ ...interrupted, ...warning });
+    expect(combined).toContain(recordingStatus(interrupted));
+    expect(combined).toContain(recordingStatus({ ...saved, ...warning }));
+    expect(combined).not.toContain(recordingStatus(saved));
+  },
+);

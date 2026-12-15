@@ -233,7 +233,7 @@ describe("shell RPC space isolation", () => {
         Response.json({ json: {} }),
       );
       vi.stubGlobal("fetch", fetch);
-      const shellRpc = createSpaceRpc(selectedSpaceId());
+      const shellRpc = createSpaceRpc(selectedSpaceId(), "original-owner");
       await shellRpc.me();
       selected = "space-b";
       // For example, an upload continues after reading a file or awaiting another RPC.
@@ -249,6 +249,11 @@ describe("shell RPC space isolation", () => {
         return new Headers(init.headers).get("x-rakazo-space-id");
       });
       expect(headers).toEqual([originalSpace, originalSpace, "space-b"]);
+      expect(
+        fetch.mock.calls.map(([, init]) =>
+          new Headers(init.headers).get("x-rakazo-expected-user-id"),
+        ),
+      ).toEqual(["original-owner", "original-owner", null]);
     },
   );
 

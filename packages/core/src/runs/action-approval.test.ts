@@ -1151,6 +1151,7 @@ describe("ownComputerActionNeedsReview", () => {
 
   it.each([
     ["shell", { command: "ls" }],
+    ["sandbox", { action: "exec", sandbox_id: "sb-1", command: "ls" }],
     [
       "browser_act",
       {

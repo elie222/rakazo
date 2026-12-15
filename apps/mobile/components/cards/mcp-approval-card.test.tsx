@@ -71,7 +71,7 @@ let root: Root;
 let container: HTMLDivElement;
 let answer: Deferred<unknown>;
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   root = createRoot(container);
@@ -113,9 +113,27 @@ it("alerts a failed dismissal and offers both buttons again", async () => {
   expect(button("Not now")!.disabled).toBe(false);
 });
 
-it("opens one sign-in for the tapped card and waits for assignment before showing Connected", async () => {
+function holdBrowser() {
   const browser = deferred<{ type: "success"; url: string }>();
-  openAuthSessionAsync.mockReturnValueOnce(browser.promise);
+  const opened = deferred<void>();
+  openAuthSessionAsync.mockImplementationOnce(() => {
+    opened.resolve();
+    return browser.promise;
+  });
+  return {
+    opened: opened.promise,
+    finish: () =>
+      act(async () =>
+        browser.resolve({
+          type: "success",
+          url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=example&state=session-1`,
+        }),
+      ),
+  };
+}
+
+it("opens one sign-in for the tapped card and waits for assignment before showing Connected", async () => {
+  const browser = holdBrowser();
   rpc.mockResolvedValueOnce(signIn).mockResolvedValueOnce({ ok: true });
   await render({ block: oauthBlock });
   await act(async () => {
@@ -124,17 +142,13 @@ it("opens one sign-in for the tapped card and waits for assignment before showin
   });
   expect(rpc).toHaveBeenCalledExactlyOnceWith(
     "mcp/oauth/begin",
-    { serverId: block.serverId, client: "mobile", card },
+    { serverId: block.serverId, client: "mobile", expectedEndpoint: block.endpoint, card },
     expect.anything(),
   );
+  await browser.opened;
   expect(openAuthSessionAsync).toHaveBeenCalledTimes(1);
   expect(button("Not now")!.disabled).toBe(true);
-  await act(async () =>
-    browser.resolve({
-      type: "success",
-      url: `${MOBILE_MCP_OAUTH_CALLBACK_URL}?code=example&state=session-1`,
-    }),
-  );
+  await browser.finish();
   expect(rpc.mock.calls.map(([path]) => path)).toEqual([
     "mcp/oauth/begin",
     "mcp/oauth/complete",
@@ -143,6 +157,19 @@ it("opens one sign-in for the tapped card and waits for assignment before showin
   expect(container.textContent).not.toContain("Connected.");
   await act(async () => answer.resolve({}));
   expect(container.textContent).toContain("Connected.");
+});
+
+it("ignores a browser callback after the card was dismissed elsewhere", async () => {
+  const browser = holdBrowser();
+  rpc.mockResolvedValueOnce(signIn);
+  await render({ block: oauthBlock });
+  await act(async () => button("Authorize")!.click());
+  await browser.opened;
+  expect(openAuthSessionAsync).toHaveBeenCalledTimes(1);
+  await render({ block: { ...oauthBlock, status: "dismissed" } });
+  await browser.finish();
+  expect(rpc.mock.calls.map(([path]) => path)).toEqual(["mcp/oauth/begin"]);
+  expect(container.textContent).toContain("Dismissed.");
 });
 
 it("keeps a cancelled sign-in retryable and lets the user dismiss without assigning", async () => {

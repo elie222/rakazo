@@ -2,11 +2,9 @@ import { t } from "@lingui/core/macro";
 import type { RpcInput, RpcOutput, RpcPath, ThreadSnapshot } from "@rakazo/contracts";
 import { CLIENT_UPDATE_REQUIRED_STATUS, parseServerHeaders } from "@rakazo/contracts";
 import {
-  aiConsentTargets,
   aiDataUsesForProcedure,
   cancelResponseBody,
   displayIdentityResult,
-  ensureAiDataConsent,
   isServerUnreachable,
   isUnreachableStatus,
   MAX_RPC_RESPONSE_BYTES,
@@ -25,10 +23,10 @@ import {
 } from "../bots/logo-avatar-activity";
 import { resumeLiveNotifications } from "../notifications/live-notifications";
 import { reportMobileError } from "../platform/monitoring";
-import { promptAiConsent, promptPageRevisionConsent } from "../settings/ai-consent";
 import { clearUnsentSends } from "../thread/send/thread-feedback";
 import type { EndpointResult } from "./endpoint";
 import { defaultApiBase, normalizeApiBase } from "./endpoint";
+import { ensureMobileRequestConsent } from "./request-consent";
 import { fetchServer } from "./server-headers";
 import { forgetServerSession, noteSessionAccount } from "./server-sessions";
 import {
@@ -111,7 +109,7 @@ export function queueEndpointChange(
   return result;
 }
 /** Keeps a timeout or cancel reason; turns transport and parsing detail into copy. */
-function requestError(error: unknown, signal: AbortSignal): unknown {
+export function requestError(error: unknown, signal: AbortSignal): unknown {
   return signal.aborted ? (signal.reason ?? error) : new Error(errorText(error), { cause: error });
 }
 let serverReachable = true;
@@ -198,8 +196,9 @@ export function subscribeAiConsentGranted(listener: () => void): () => void {
 export async function allowPromptedAiConsent(
   input: RpcInput<"aiConsent/allow">,
   requestContext?: ApiRequestContext,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await rpc("aiConsent/allow", input, { requestContext });
+  await rpc("aiConsent/allow", input, { requestContext, signal });
   for (const listener of aiConsentListeners) listener();
 }
 /** Pins a request to the current server and session, and to a Space (the selected one by default). */
@@ -222,6 +221,15 @@ export function passwordChangeInFlight() {
   return passwordChangesInFlight > 0;
 }
 const headerRecord = (headers: HeadersInit | undefined) => Object.fromEntries(new Headers(headers));
+export async function rejectAccountSession(context: ApiRequestContext) {
+  if (
+    context.headers.authorization &&
+    context.apiBase === currentApiBase() &&
+    context.sessionGeneration === currentSessionGeneration() &&
+    !passwordChangesInFlight
+  )
+    await rejectSession();
+}
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
   init: RequestInit,
@@ -236,15 +244,7 @@ export async function fetchAuthenticatedAccountJson<T>(
     },
     context.apiBase,
     async (response, signal) => {
-      if (
-        response.status === 401 &&
-        context.headers.authorization &&
-        context.apiBase === currentApiBase() &&
-        context.sessionGeneration === currentSessionGeneration() &&
-        !passwordChangesInFlight
-      ) {
-        await rejectSession();
-      }
+      if (response.status === 401) await rejectAccountSession(context);
       if (!response.ok || init.method === "DELETE") {
         cancelResponseBody(response);
         return { response, body: invalidJsonFallback };
@@ -290,8 +290,16 @@ async function withMobileResponse<T>(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("Request timed out")), RPC_TIMEOUT_MS);
   try {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const originalHeaders =
+      init.headers ??
+      (typeof input === "string" || input instanceof URL ? undefined : input.headers);
+    const headers =
+      new URL(url).origin === new URL(apiBase).origin
+        ? { ...headerRecord(originalHeaders), ...clientBuild.headers() }
+        : init.headers;
     const response = await withAbort(
-      fetchServer(input, { ...init, signal: controller.signal }, apiBase),
+      fetchServer(input, { ...init, headers, signal: controller.signal }, apiBase),
       controller.signal,
       "Request timed out",
     ).catch((error: unknown) => {
@@ -695,35 +703,17 @@ async function request(
   const uses = aiDataUsesForProcedure(proc, body);
   const consentContext =
     options.requestContext ?? (uses.length ? await captureApiRequestContext() : undefined);
-  for (const consentTarget of aiConsentTargets(body, proc)) {
-    await ensureAiDataConsent({
-      uses,
-      status: () =>
-        rpc("aiConsent/status", { uses, ...consentTarget }, { requestContext: consentContext }),
-      prompt: consentTarget.pageId ? promptPageRevisionConsent : promptAiConsent,
-      allow: (input) =>
-        allowPromptedAiConsent(
-          consentTarget.pageId
-            ? { ...input, pageId: consentTarget.pageId }
-            : consentTarget.settingsScope
-              ? { ...input, settingsScope: consentTarget.settingsScope }
-              : input,
-          consentContext,
-        ),
-      decline: (input) =>
-        rpc(
-          "aiConsent/decline",
-          {
-            ...input,
-            botId: consentTarget.botId,
-            groupId: consentTarget.groupId,
-            routineId: consentTarget.routineId,
-          },
-          { requestContext: consentContext },
-        ),
-      coalesceKey: consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
-    });
-  }
+  const consentSignal = proc === "routines/runFromPage" ? options.signal : undefined;
+  await ensureMobileRequestConsent(
+    rpc,
+    allowPromptedAiConsent,
+    proc,
+    body,
+    uses,
+    consentContext,
+    consentSignal,
+    consentContext ? aiConsentCoalesceKey(consentContext) : undefined,
+  );
   // Abort with an explicit reason so every consumer of the signal (the fetch, the bounded body
   // read, and nested recovery calls that share this signal) reports the same cause.
   const controller = new AbortController();
@@ -742,12 +732,12 @@ async function request(
             ),
           options.timeoutMs ?? RPC_TIMEOUT_MS,
         );
-  // Bind recovery to the Space + selection epoch this request was sent with:
-  // a 401 arriving after the user switched Spaces — including A → B → A —
-  // belongs to a stale request and must not touch the current selection.
-  const requestHeaders = consentContext?.headers ?? (await authHeaders());
-  const requestSpaceId = requestHeaders["x-rakazo-space-id"];
   try {
+    // Bind recovery to the Space + selection epoch this request was sent with:
+    // a 401 arriving after the user switched Spaces — including A → B → A —
+    // belongs to a stale request and must not touch the current selection.
+    const requestHeaders = consentContext?.headers ?? (await authHeaders());
+    const requestSpaceId = requestHeaders["x-rakazo-space-id"];
     if (
       consentContext?.sessionGeneration !== undefined &&
       consentContext.sessionGeneration !== currentSessionGeneration()
@@ -817,6 +807,8 @@ async function request(
       if (
         unauthorized &&
         !requestSpaceId &&
+        !controller.signal.aborted &&
+        requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
         !options.requestContext &&
         !passwordChangesInFlight &&
