@@ -171,9 +171,8 @@ describe("publishRosterChange", () => {
     await publishRosterChange(
       fanout as never,
       { spaceIds: ["space-1"], userIds: ["user-1"] },
-      { sleep: async () => {} },
+      { sleep: async () => {}, waitForDelivery: true },
     );
-    await flush();
     expect(calls).toEqual(["roster-space:space-1", "roster-user:user-1", "roster-space:space-1"]);
   });
 });

@@ -20,6 +20,8 @@ export const MeetingCalendarAccountSchema = z.object({
   password: z.string().min(1).max(1024),
 });
 
+export type MeetingCalendarAccount = z.infer<typeof MeetingCalendarAccountSchema>;
+
 const bot = z.object({ botId: z.string().min(1).max(128) });
 const event = bot.extend({ eventId: z.string().min(1).max(256) });
 const MeetingCalendarOccurrenceSchema = z.object({

@@ -1,3 +1,4 @@
+import type { MeetingCalendarAccount } from "@rakazo/contracts";
 import type { MeetingJoinRequest } from "./meetings.js";
 
 export interface MeetingCalendarEvent {
@@ -37,13 +38,6 @@ export class MeetingCalendarScheduleRejected extends Error {
   ) {
     super(message);
   }
-}
-
-/** Sign-in details for a calendar account reached with a password rather than OAuth. */
-export interface MeetingCalendarAccount {
-  serverUrl: string;
-  username: string;
-  password: string;
 }
 
 /** Reads the account sealed for a connected calendar, by its provider calendar ID. */

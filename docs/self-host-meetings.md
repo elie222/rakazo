@@ -59,7 +59,7 @@ Rakazo reads every event calendar in the account. It finds the Zoom, Google Meet
 
 Use a public HTTPS address. Rakazo sends credentials only to that origin or, for iCloud, its assigned calendar server. Private network addresses and HTTP redirects are blocked.
 
-Before removing calendar credentials or switching meeting providers, disconnect the calendars associated with the old credentials. Account, organization, and Space deletion require confirmed calendar cleanup before cancelling billing or removing content. If billing cancellation fails and you keep the account or organization, reconnect the calendar and select its meetings again.
+Before changing `MEETING_CALENDAR_PROVIDER` or removing calendar credentials, have members disconnect their calendars and wait for cleanup to finish. If you switched too early, restore the previous provider and credentials on the API and worker, finish disconnecting, then switch again. Only the previous provider can cancel its reservations. Account, organization, and Space deletion require confirmed calendar cleanup before cancelling billing or removing content. If billing cancellation fails and you keep the account or organization, reconnect the calendar and select its meetings again.
 
 To exercise connection and scheduling with the local emulator, run:
 

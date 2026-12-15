@@ -1,10 +1,10 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import type { BackgroundJob, MeetingCalendarAccount } from "@rakazo/adapter-kit";
+import type { BackgroundJob } from "@rakazo/adapter-kit";
 import {
   MeetingCalendarConnectRejected,
   MeetingCalendarConnectUnavailable,
 } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MeetingCalendarAccount } from "@rakazo/contracts";
 import {
   DESKTOP_MEETING_CALENDAR_LAUNCH_PATH,
   MEETING_CALENDAR_CALLBACK_PATH,
@@ -44,6 +44,20 @@ export class CalendarAuthorization {
     private readonly now: () => Date,
   ) {}
 
+  async connection({ spaceId, userId }: Owner) {
+    const connection = await this.options.prisma.meetingCalendarConnection.findFirst({
+      where: { spaceId, userId },
+    });
+    // The old provider alone can release its reservations. Keep its handles intact.
+    if (connection && connection.provider !== this.options.provider.id) {
+      throw new ClientError(
+        "CONFLICT",
+        "Ask your administrator to restore the previous calendar provider so you can disconnect your calendar.",
+      );
+    }
+    return connection;
+  }
+
   async begin(
     { spaceId, userId }: Owner,
     client: "web" | "mobile" | "desktop" | "exact",
@@ -62,11 +76,7 @@ export class CalendarAuthorization {
       );
     }
     const { prisma, webOrigin } = this.options;
-    if (
-      await prisma.meetingCalendarConnection.findFirst({
-        where: { spaceId, userId, provider: this.options.provider.id },
-      })
-    ) {
+    if (await this.connection({ spaceId, userId })) {
       throw new ClientError(
         "CONFLICT",
         "Disconnect the current calendar before connecting another.",
@@ -267,7 +277,7 @@ export class CalendarAuthorization {
       throw new ClientError("BAD_REQUEST", "This calendar connects through its sign-in page.");
     }
     const scope = { spaceId: actor.spaceId, userId: actor.userId };
-    if (await prisma.meetingCalendarConnection.findFirst({ where: scope })) {
+    if (await this.connection(scope)) {
       throw new ClientError(
         "CONFLICT",
         "Disconnect the current calendar before connecting another.",

@@ -175,6 +175,19 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
 
       const listing = (owner: typeof first) =>
         runAsTenant(owner, () => service.upcoming(owner, botId));
+      const switchProvider = (id: string) =>
+        runAsSystem("simulate a calendar provider change", () =>
+          prisma.meetingCalendarConnection.update({
+            where: { id: stored.id },
+            data: { provider: id },
+          }),
+        );
+      await switchProvider("previous");
+      await expect(listing(first)).rejects.toMatchObject({ kind: "CONFLICT" });
+      await expect(runAsTenant(first, () => service.disconnect(first))).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      await switchProvider(stored.provider);
       const firstView = await listing(first);
       expect(firstView).toMatchObject({ connected: true, signIn: "password" });
       const [firstEvent] = firstView.events;

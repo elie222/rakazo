@@ -1,3 +1,4 @@
+import type { MeetingCalendarAccount } from "@rakazo/contracts";
 import { cancelResponseBody } from "@rakazo/core";
 import { XMLParser } from "fast-xml-parser";
 import { readBoundedText } from "../../../integrations/connector-http.js";
@@ -7,11 +8,7 @@ const MAX_REPORT_BYTES = 16 * 1024 * 1024;
 const MAX_OBJECT_BYTES = 1024 * 1024;
 const MAX_CALENDARS = 50;
 
-export interface CalDavAccount {
-  /** The CalDAV address the member entered, such as https://caldav.icloud.com. */
-  serverUrl: string;
-  username: string;
-  password: string;
+export interface CalDavAccount extends MeetingCalendarAccount {
   /** The calendar homes found at sign-in, so syncs skip principal discovery. */
   homeUrls?: string[];
 }

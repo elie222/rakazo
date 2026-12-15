@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import type {
   CreateMeetingReservation,
-  MeetingCalendarAccount,
   MeetingCalendarAccountStore,
   MeetingCalendarConnectionState,
   MeetingCalendarEvent,
@@ -14,6 +13,7 @@ import {
   MeetingCalendarConnectRejected,
   MeetingCalendarConnectUnavailable,
 } from "@rakazo/adapter-kit";
+import type { MeetingCalendarAccount } from "@rakazo/contracts";
 import { ClientError, sliceWellFormed } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";

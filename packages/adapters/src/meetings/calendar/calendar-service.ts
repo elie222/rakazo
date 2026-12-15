@@ -86,7 +86,7 @@ export class MeetingCalendarService {
     if (!this.available(actor.spaceId)) {
       return { available: false, connected: false, calendarLabel: "", events: [] };
     }
-    const connection = await this.connection(actor);
+    const connection = await this.authorization.connection(actor);
     const calendar = {
       available: true,
       connected: Boolean(connection?.externalCalendarId && !connection.disconnecting),
@@ -175,7 +175,7 @@ export class MeetingCalendarService {
   ) {
     this.requireEnabled(actor.spaceId);
     const { prisma, provider } = this.options;
-    const connection = await this.connection(actor);
+    const connection = await this.authorization.connection(actor);
     if (!connection?.externalCalendarId || connection.disconnecting) {
       throw new ClientError("CONFLICT", "Connect a calendar first.");
     }
@@ -238,7 +238,7 @@ export class MeetingCalendarService {
   }
 
   async disconnect(actor: Owner) {
-    const connection = await this.connection(actor);
+    const connection = await this.authorization.connection(actor);
     if (!connection) return;
     const backup = this.backup(connection.id);
     await this.options.prisma.$transaction(async (tx) => {
@@ -916,12 +916,6 @@ export class MeetingCalendarService {
     if (owner) {
       await tx.meetingSession.update({ where: { id: sessionId }, data: owner });
     }
-  }
-
-  private connection({ spaceId, userId }: Owner): Promise<Connection | null> {
-    return this.options.prisma.meetingCalendarConnection.findFirst({
-      where: { spaceId, userId, provider: this.options.provider.id },
-    });
   }
 
   private upcomingWindow() {

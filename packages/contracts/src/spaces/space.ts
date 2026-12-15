@@ -49,6 +49,7 @@ export const SpaceGroupSchema = GroupSchema.pick({
 export type SpaceGroup = z.infer<typeof SpaceGroupSchema>;
 
 export const SpaceSchema = z.object({
+  paused: z.boolean().optional(),
   id: Id,
   name: z.string(),
   isDefault: z.boolean(),
@@ -112,6 +113,7 @@ export type SpaceInvitePreview = z.infer<typeof SpaceInvitePreviewSchema>;
 
 export const SpaceNavigationSchema = z.object({
   current: z.object({
+    paused: z.boolean().optional(),
     id: Id,
     name: z.string(),
     bots: z.array(ListedBotSchema),
