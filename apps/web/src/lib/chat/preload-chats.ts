@@ -76,8 +76,7 @@ export function prefetchThread(
       const initialComputer = queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer;
       const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
       const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
-        if (!existing || existing.threadId !== snap.threadId || existing.cursor < snap.cursor)
-          return snap;
+        if (!existing || existing.threadId !== snap.threadId) return snap;
         // Computer updates (e.g. dismissing a disk warning) don't advance the transcript cursor.
         // Apply them before reconciliation so a live takeover can still clear the busy flag.
         const current = existing.computer;
