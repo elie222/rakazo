@@ -4,6 +4,8 @@ import {
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
+  HELPER_RESULT_TRIGGER,
+  isLiveCallClientNonce,
   promptInvokesSkill,
   redactSecrets,
   renderBotDirectory,
@@ -24,6 +26,7 @@ import {
   formatRecalledMemory,
 } from "../../runtime/context/history-compaction.prompt.js";
 import { inferScript } from "../../runtime/scripted-runtime.js";
+import { backgroundHelpersAllowed } from "../../tasks/background-helpers.js";
 import { runningHelpersPrompt } from "../../tasks/background-helpers.prompt.js";
 import { runningHelpers } from "../../tasks/running-helpers.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
@@ -59,6 +62,7 @@ import {
   conversationReplyPrompt,
   taughtSkillsInstruction,
   userComputerTurnInstruction,
+  VOICE_CALL_RESULT_INSTRUCTION,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
 import { loadSharedSpaceNote } from "./shared-space-note.js";
@@ -333,6 +337,7 @@ export async function buildTurnPrompt(
   const { resolved, runModelId, runModelProvider } = parts.model;
   const { attachedFilesPrompt, modelSeesImages } = parts.computer;
   const {
+    callClientNonceForRun,
     callEndRun,
     disabledBuiltinTools,
     ownerStartedRun,
@@ -506,7 +511,16 @@ export async function buildTurnPrompt(
     takeoverResume?.promptNote,
     approvalContinuation,
     // A hang-up turn is read, not heard: no spoken-reply constraint.
-    voiceCall && !callEndRun ? voiceCallInstruction(disabledBuiltinTools) : undefined,
+    voiceCall && !callEndRun
+      ? voiceCallInstruction(
+          disabledBuiltinTools,
+          isLiveCallClientNonce(callClientNonceForRun) && backgroundHelpersAllowed(run),
+        )
+      : undefined,
+    run.trigger === HELPER_RESULT_TRIGGER &&
+    isLiveCallClientNonce(parts.records.origin?.sourceMessage?.clientNonce)
+      ? VOICE_CALL_RESULT_INSTRUCTION
+      : undefined,
     runningSubagents,
     // Per-turn, not in the system prompt: the timestamp changes every call and would break the cacheable prefix.
     // Tagged so it is never read as part of what the user asked for, such as text to save.

@@ -32,10 +32,11 @@ import {
 } from "./live-voice.prompt.js";
 import { LIVE_SCREEN_TOOL, LIVE_VOICE_TOOLS } from "./live-voice.tool-definition.js";
 import { LiveVoiceDelegations } from "./live-voice-delegations.js";
-import { followLiveVoiceRun } from "./live-voice-run.js";
+import { LiveVoiceFloor } from "./live-voice-floor.js";
+import { liveVoiceNewsText, repeatsLiveModel, repliesToCaller } from "./live-voice-news.js";
+import { LiveVoiceRuns } from "./live-voice-run.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
-const BOT_HANDOFF_TIMEOUT_MS = 45_000;
 const AUTH_TIMEOUT_MS = 10_000;
 const MAX_PENDING_UPGRADES = 32;
 const MAX_SESSIONS_PER_USER = 2;
@@ -236,6 +237,7 @@ export class LiveVoiceBridge {
     let screenAudio: ((payload: string) => void) | undefined;
     let screen: ReturnType<typeof liveScreenSession> | undefined;
     let delegations: LiveVoiceDelegations | undefined;
+    const floor = new LiveVoiceFloor();
     /** Chat writes of the call, one after another so they keep the order of the conversation. */
     let transcriptChain = Promise.resolve();
 
@@ -274,6 +276,7 @@ export class LiveVoiceBridge {
         providerSession && bestEffort("live-voice.close-provider", providerSession.close());
       closed = true;
       delegations?.end();
+      floor.end();
       if (durationTimer) {
         clearTimeout(durationTimer);
         durationTimer = null;
@@ -404,38 +407,78 @@ export class LiveVoiceBridge {
         }
       };
 
-      const delegated = new LiveVoiceDelegations(
-        {
-          record: persistTranscript,
-          send: async (words) => {
-            const sending = transcriptChain.then(async () => {
-              const refused = await refusal();
-              if (refused) return { refused };
-              return this.sendToBot(actor, setup.bot.id, setup.threadId, params.callId, words);
-            });
-            transcriptChain = bestEffort("live-voice.send-words", sending).then(() => undefined);
-            const sent = await sending;
-            if ("refused" in sent) {
-              await cleanup(sent.refused);
-              return null;
-            }
-            return sent.runId ? { runId: sent.runId, messageId: sent.messageId } : null;
-          },
-          follow: (sent, signal, pastNeedsUser) =>
-            followLiveVoiceRun(this.deps, actor, {
-              ...sent,
-              threadId: setup.threadId,
-              botId: setup.bot.id,
-              timeoutMs: BOT_HANDOFF_TIMEOUT_MS,
-              signal,
-              pastNeedsUser,
-            }),
-          answer: (callId, text, speak) => providerSession?.toolResult(callId, text, speak),
-          working: () => sendClient({ type: "phase", phase: "thinking" }),
-          hangUp: () => void cleanup(),
+      /** Delegations with an answer: a tool call takes one, so later news is said another way. */
+      const answered = new Set<string>();
+      const answer = (callId: string, text: string, speak: boolean) => {
+        if (!answered.has(callId) || providerSession?.delegates) {
+          answered.add(callId);
+          providerSession?.toolResult(callId, text, speak);
+        } else if (speak) {
+          providerSession?.instruct(LIVE_VOICE_TOOL_REPLIES.laterNews(text));
+        }
+      };
+      const runs = new LiveVoiceRuns(
+        this.deps,
+        actor,
+        { threadId: setup.threadId, botId: setup.bot.id },
+        (callId, news, stillTrue) => {
+          const text = liveVoiceNewsText(news);
+          // Not even silently: the model can decide to say what it only had to know.
+          if (delegations && repeatsLiveModel(news, delegations.acknowledged)) return;
+          if (news.kind === "joined") {
+            answer(callId, text, false);
+            return;
+          }
+          floor.speak({
+            say: () => answer(callId, text, true),
+            unprompted: !repliesToCaller(news),
+            stillTrue,
+          });
         },
         controller.signal,
       );
+      let sendingWords = 0;
+
+      /** Sends words to the bot after the lines already said, and follows the work on them. */
+      const handOver = async (callId: string, words: string) => {
+        sendingWords += 1;
+        sendClient({ type: "phase", phase: "thinking" });
+        try {
+          const sending = transcriptChain.then(async () => {
+            const refused = await refusal();
+            if (refused) return { refused };
+            return this.sendToBot(actor, setup.bot.id, setup.threadId, params.callId, words);
+          });
+          transcriptChain = bestEffort("live-voice.send-words", sending).then(() => undefined);
+          const sent = await sending;
+          if ("refused" in sent) {
+            await cleanup(sent.refused);
+          } else if (sent.runId) {
+            const { messageId, runId, taskId } = sent;
+            await runs.follow({ callId, messageId, runId, joined: !taskId });
+          } else {
+            answer(callId, liveVoiceNewsText({ kind: "queued" }), true);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Could not reach the bot.";
+          answer(callId, LIVE_VOICE_TOOL_REPLIES.handoffFailed(message), true);
+        } finally {
+          sendingWords -= 1;
+        }
+      };
+
+      const delegated = new LiveVoiceDelegations({
+        record: persistTranscript,
+        send: handOver,
+        underWay: () => sendingWords > 0 || runs.working,
+        answer,
+        waiting: () => {
+          if (sendingWords > 0 || runs.unanswered) {
+            sendClient({ type: "phase", phase: "thinking" });
+          }
+        },
+        hangUp: () => void cleanup(),
+      });
 
       const handleBotTool = async (event: Extract<RealtimeVoiceEvent, { type: "tool_call" }>) => {
         const { callId: toolCallId, name, currentResponse, signal } = event;
@@ -476,37 +519,14 @@ export class LiveVoiceBridge {
           return;
         }
 
-        const refused = await refusal();
-        if (refused) {
-          await cleanup(refused);
-          return;
-        }
-
-        sendClient({ type: "phase", phase: "thinking" });
-        try {
-          const reply = await this.delegateToBot(
-            actor,
-            setup.bot.id,
-            setup.threadId,
-            params.callId,
-            requestText,
-            controller.signal,
-          );
-          providerSession?.toolResult(toolCallId, reply, true);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "Could not reach the bot.";
-          providerSession?.toolResult(
-            toolCallId,
-            LIVE_VOICE_TOOL_REPLIES.handoffFailed(message),
-            true,
-          );
-        }
+        await handOver(toolCallId, requestText);
       };
 
       const onProviderEvent = (event: RealtimeVoiceEvent) => {
         if (closed) return;
         switch (event.type) {
           case "audio":
+            floor.modelSpoke(event.payload);
             sendClient({ type: "audio", payload: event.payload });
             return;
           case "speech_partial":
@@ -515,9 +535,11 @@ export class LiveVoiceBridge {
           case "speech_started":
             screen?.begin();
             hasUserSpoken = true;
+            floor.callerStarted();
             sendClient({ type: "speech_started" });
             return;
           case "party_speaking":
+            floor.callerSpoke();
             delegations?.speaking();
             return;
           case "transcript": {
@@ -527,6 +549,7 @@ export class LiveVoiceBridge {
               screen?.transcript(event.text);
               hasUserSpoken = true;
             }
+            if (speaker === "user") floor.callerFinished();
             sendClient({ type: "transcript", speaker, text: event.text });
             if (!delegations) persistTranscript(speaker, event.text);
             else if (speaker === "user") delegations.heard(event.text);
@@ -718,48 +741,6 @@ export class LiveVoiceBridge {
     }
   }
 
-  /**
-   * Sends the delegated request through the bot's real thread/run pipeline and waits for the
-   * finished bot reply (or timeout) so the live voice model can speak it back.
-   */
-  private async delegateToBot(
-    actor: Actor,
-    botId: string,
-    threadId: string,
-    callId: string,
-    requestText: string,
-    signal: AbortSignal,
-  ): Promise<string> {
-    const sent = await this.sendToBot(actor, botId, threadId, callId, requestText);
-    // Only wait on the run if this message created a fresh run (taskId is set);
-    // otherwise the message was queued behind work already holding the chat.
-    if (!sent.taskId || !sent.runId) {
-      return LIVE_VOICE_TOOL_REPLIES.queued;
-    }
-    const outcome = await followLiveVoiceRun(this.deps, actor, {
-      threadId,
-      botId,
-      messageId: sent.messageId,
-      runId: sent.runId,
-      timeoutMs: BOT_HANDOFF_TIMEOUT_MS,
-      signal,
-    });
-    switch (outcome.kind) {
-      case "answer":
-        return outcome.text || LIVE_VOICE_TOOL_REPLIES.done;
-      case "needs_user":
-        return LIVE_VOICE_TOOL_REPLIES.needsApproval;
-      case "failed":
-        return LIVE_VOICE_TOOL_REPLIES.actionFailed;
-      case "timeout":
-        return LIVE_VOICE_TOOL_REPLIES.stillWorking;
-      case "aborted":
-        return LIVE_VOICE_TOOL_REPLIES.callEndedEarly;
-      case "unreachable":
-        return LIVE_VOICE_TOOL_REPLIES.sentToChat;
-    }
-  }
-
   private async sendToBot(
     actor: Actor,
     botId: string,
@@ -777,7 +758,7 @@ export class LiveVoiceBridge {
         blocks: [{ kind: "text", text }],
         prompt: text,
         trigger: "user",
-        clientNonce: callClientNonce(callId),
+        clientNonce: callClientNonce(callId, { live: true }),
       }),
     );
     if (sent.taskId && sent.runId) await wakeRun(this.deps.jobs, sent.runId);

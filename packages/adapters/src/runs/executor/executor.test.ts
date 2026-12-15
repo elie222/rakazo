@@ -2214,8 +2214,12 @@ describe("voiceCallInstruction", () => {
     expect(voiceCallInstruction()).toBe(
       "You are on a live voice call. Reply in one to three short spoken sentences. No markdown, lists, links, or option cards; do not use ask_user unless you truly cannot proceed. Answer directly from what you already know when you can; use tools or subagents only when the answer requires them. If the user asks to end the call or hang up, or the conversation is finished, call end_call with a short title and a one-sentence farewell instead of saying goodbye in text, then do any remaining work as a normal chat reply.",
     );
-    expect(voiceCallInstruction(new Set())).toBe(VOICE_CALL_INSTRUCTION);
     expect(voiceCallInstruction(new Set(["shell"]))).toBe(VOICE_CALL_INSTRUCTION);
+  });
+
+  it("hands long work to a subagent only on a live call that can start one", () => {
+    expect(voiceCallInstruction(undefined, true)).toContain("Give longer work to run_subagent");
+    expect(voiceCallInstruction(new Set(["run_subagent"]), true)).not.toContain("run_subagent");
   });
 
   it("keeps spoken guidance without prescribing an unavailable hang-up tool", () => {
