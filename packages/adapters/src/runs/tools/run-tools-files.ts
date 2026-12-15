@@ -353,7 +353,7 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
   try {
     source = await (
       saved ?? (name === "generate_image" ? ctx.providers.media.image : ctx.providers.media.video)
-    )?.();
+    )?.(context.signal);
   } catch (error) {
     if (!(error instanceof SecretStoreUnavailableError)) throw error;
     getLogger().warn("media.connection_secret_unavailable", { "run.id": run.id, error });

@@ -150,8 +150,6 @@ export const AR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "تعذّر الوصول إلى هذا العنوان.",
   "A connection attempt is already running.": "توجد محاولة اتصال قيد التشغيل بالفعل.",
   "Could not open that server. {detail}": "تعذّر فتح هذا الخادم. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "تعذّرت إعادة الاتصال بالخادم المحفوظ. {detail}",
   "The server page did not become ready.": "لم تصبح صفحة الخادم جاهزة.",
   "Page failed to load.": "فشل تحميل الصفحة.",
   "Renderer stopped ({reason}).": "توقف العارض ({reason}).",
@@ -282,4 +280,8 @@ export const AR_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "للاختيار، اسمح لـ Rakazo في إعدادات النظام > الخصوصية والأمن > تسهيلات الاستخدام.",
   "Turn on accessibility support to pick.": "شغّل دعم تسهيلات الاستخدام للاختيار.",
+  "Can’t reach Rakazo Cloud": "تعذّر الوصول إلى Rakazo Cloud",
+  "Can’t reach {host}": "تعذّر الوصول إلى {host}",
+  "Reconnecting…": "جارٍ إعادة الاتصال…",
+  "Switch server": "تبديل الخادم",
 };
