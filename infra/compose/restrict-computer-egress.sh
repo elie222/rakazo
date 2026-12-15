@@ -351,6 +351,18 @@ install_persistence() {
       fi
     done
   fi
+  # A unit becomes a root service at boot, so only install the committed file when the
+  # operator (or root) owns it and nobody else can write it; otherwise generate our own.
+  if [[ -n "${committed_unit}" ]]; then
+    local unit_owner unit_mode
+    unit_owner="$(stat -c %U "${committed_unit}")"
+    unit_mode="$(stat -c %a "${committed_unit}")"
+    if [[ "${unit_owner}" != "root" && "${unit_owner}" != "$(id -un)" ]]; then
+      committed_unit=""
+    fi
+    # Refuse group/world-writable units (mode ends in 2, 3, 6, or 7 from the last two digits).
+    case "${unit_mode}" in *[2367]) committed_unit="" ;; esac
+  fi
   if [[ -n "${committed_unit}" ]]; then
     install -m 0644 "${committed_unit}" "$UNIT_PATH"
   else
