@@ -1,5 +1,5 @@
 import type { ComputerStatus, ThreadSnapshot } from "@rakazo/contracts";
-import { reconcileRefreshedThread } from "@rakazo/core";
+import { reconcileRefreshedThread, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useCallback, useEffect, useRef } from "react";
 import type { ChatTarget, SpaceQueries } from "../query/query";
@@ -35,24 +35,7 @@ export function takeInflightThread(
   signal?: AbortSignal,
 ): Promise<ThreadSnapshot> | undefined {
   const pending = inflightThreads.get(inflightKey(queryKey));
-  if (!pending) return undefined;
-  if (!signal) return pending;
-  if (signal.aborted)
-    return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-  return new Promise<ThreadSnapshot>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    pending.then(
-      (snap) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(snap);
-      },
-      (error) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
-  });
+  return pending && withAbort(pending, signal);
 }
 
 // A live event can change one field while the server independently updates another.
