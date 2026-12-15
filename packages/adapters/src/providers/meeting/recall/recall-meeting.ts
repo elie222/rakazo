@@ -465,6 +465,8 @@ function statusFor(
 ): Pick<MeetingObservation, "status" | "error"> {
   switch (code) {
     case "ready":
+      // A reservation exists but admission has not started.
+      return {};
     case "joining_call":
       return { status: "joining" };
     case "in_waiting_room":

@@ -146,6 +146,17 @@ export async function importBundle(input: {
         [landed],
       );
     }
+    if (!header.rehearsal && received.meeting_calendar_connections) {
+      // The source's refresh jobs do not travel with password-based calendars.
+      await client.query(
+        `SELECT graphile_worker.add_job('meeting.calendar-sync',
+        json_build_object('connectionId', id), queue_name := 'meeting-calendar:' || id,
+        job_key := 'meeting-calendar:import:' || id)
+        FROM meeting_calendar_connections
+        WHERE "spaceId" = ANY($1) AND "accountCiphertext" IS NOT NULL AND NOT disconnecting`,
+        [landed],
+      );
+    }
     const dangling = await danglingReferences(client, catalog);
     clock.step("references checked");
     if (dangling.length)

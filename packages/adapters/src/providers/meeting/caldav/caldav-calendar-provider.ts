@@ -21,7 +21,7 @@ import { parseMeetingUrl } from "../../../meetings/meeting-link.js";
 import type { CalDavAccount } from "./caldav-client.js";
 import { CalDavAuthError, CalDavClient, CalDavProtocolError } from "./caldav-client.js";
 import type { ICalOccurrence } from "./ical-events.js";
-import { expandCalendarObject } from "./ical-events.js";
+import { expandCalendarObject, recurrenceBudget } from "./ical-events.js";
 
 /** Reserves and releases the meeting participant for a Rakazo session. */
 export interface ScheduledMeetingBots {
@@ -165,6 +165,7 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     if (!account) return;
     const from = filter.upcoming ?? this.now();
     const window = {
+      budget: recurrenceBudget(),
       from,
       through: filter.startsThrough ?? new Date(from.getTime() + DEFAULT_LOOKAHEAD_MS),
     };
@@ -191,7 +192,9 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
         if (error instanceof CalDavAuthError) throw error;
         failed = true;
         onIncomplete();
-        getLogger().warn("meeting.calendar_report_failed");
+        getLogger().warn("meeting.calendar_report_failed", {
+          reason: error instanceof CalDavProtocolError ? "protocol" : "transport",
+        });
         continue;
       }
       for (const object of objects) {
@@ -205,6 +208,10 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
           attendeeEmails(account),
         )) {
           yield this.toEvent(calendarId, calendar.url, object.url, occurrence);
+        }
+        if (!window.budget.remaining) {
+          // Abort reconciliation before a partial list can cancel unseen bookings.
+          throw new CalDavProtocolError("Calendar recurrence scan limit reached.");
         }
       }
     }
@@ -260,7 +267,10 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     const match = occurrences.find(
       (occurrence) => (occurrence.recurrenceId ?? null) === decoded.recurrenceId,
     );
-    return match ? this.toEvent(calendarId, calendar.url, objectUrl.href, match) : null;
+    // An existing resource can be unreadable or outside our expansion window.
+    // Only a confirmed deletion should let cleanup discard the saved choice.
+    if (!match) throw new ClientError("NOT_FOUND", "This calendar meeting is no longer available.");
+    return this.toEvent(calendarId, calendar.url, objectUrl.href, match);
   }
 
   eventCalendarId(eventId: string) {

@@ -37,7 +37,7 @@ export async function configuredMeetingProviders(
     import("../mcp/remote-mcp.js"),
   ]);
   // Members choose the server, so it gets the same address checks as remote connectors.
-  const safeFetch = createSafeRemoteFetch();
+  const safeFetch = createSafeRemoteFetch(undefined, undefined, { allowSafeRedirects: "manual" });
   const calendar = new CalDavCalendarProvider({
     accounts: calendarAccounts,
     bots: recall.scheduledBots,

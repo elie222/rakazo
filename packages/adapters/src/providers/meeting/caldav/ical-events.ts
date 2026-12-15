@@ -19,13 +19,16 @@ interface ICalWindow {
   from: Date;
   through: Date;
   timeZone?: string;
+  budget?: { remaining: number };
   onIncomplete?: () => void;
 }
 
 /** Recognizes a supported meeting link in free text. Returns the link as written. */
 type MeetingLinkMatcher = (candidate: string) => boolean;
 
-const MAX_OCCURRENCES_SCANNED = 20_000;
+export function recurrenceBudget() {
+  return { remaining: 20_000 };
+}
 const MAX_CALENDAR_OBJECT_CHARS = 1024 * 1024;
 const URL_PATTERN = /https:\/\/[^\s<>"'\\]+/giu;
 // Calendars often move a single occurrence of a series by up to a few days.
@@ -177,19 +180,19 @@ export function expandCalendarObject(
   matches: MeetingLinkMatcher,
   attendeeEmails: readonly string[] = [],
 ): ICalOccurrence[] {
-  function incomplete() {
+  function incomplete(reason: string) {
     window.onIncomplete?.();
-    getLogger().warn("meeting.calendar_series_incomplete");
+    getLogger().warn("meeting.calendar_series_incomplete", { reason });
   }
   if (text.length > MAX_CALENDAR_OBJECT_CHARS) {
-    incomplete();
+    incomplete("object_size");
     return [];
   }
   let root: ICAL.Component;
   try {
     root = new ICAL.Component(ICAL.parse(text) as unknown[]);
   } catch {
-    incomplete();
+    incomplete("parse");
     return [];
   }
   const emails = new Set(attendeeEmails.map((email) => email.trim().toLowerCase()));
@@ -208,7 +211,7 @@ export function expandCalendarObject(
   const inWindow = (value: ICalOccurrence | null): value is ICalOccurrence =>
     value !== null && value.startsAt >= window.from && value.startsAt <= window.through;
 
-  let scanned = 0;
+  const budget = window.budget ?? recurrenceBudget();
   for (const { master, exceptions } of byUid.values()) {
     try {
       if (!master) {
@@ -251,8 +254,8 @@ export function expandCalendarObject(
       // A moved occurrence is kept by where it now starts, so overrides whose original slot the
       // scan below skips are read on their own.
       const scannedSlots = new Set<number>();
-      while (scanned < MAX_OCCURRENCES_SCANNED) {
-        scanned++;
+      while (budget.remaining > 0) {
+        budget.remaining--;
         const next = iterator.next();
         if (!next) break;
         const original = toUtc(next, window.timeZone).getTime();
@@ -272,8 +275,8 @@ export function expandCalendarObject(
         );
         if (inWindow(found)) results.push(found);
       }
-      if (scanned === MAX_OCCURRENCES_SCANNED) {
-        incomplete();
+      if (!budget.remaining) {
+        incomplete("scan_limit");
         break;
       }
       for (const exception of exceptions) {
@@ -296,7 +299,7 @@ export function expandCalendarObject(
         if (inWindow(found)) results.push(found);
       }
     } catch {
-      incomplete();
+      incomplete("expansion");
     }
   }
   return results;

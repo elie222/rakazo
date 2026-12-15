@@ -182,6 +182,31 @@ describe("expandCalendarObject", () => {
     expect(events).toHaveLength(168);
   });
 
+  it("shares recurrence work across different calendar objects in a sync", () => {
+    const budget = { remaining: 3 };
+    const series = (uid: string) =>
+      calendar(
+        "BEGIN:VEVENT",
+        "UID:" + uid,
+        "DTSTART:20261119T110000Z",
+        "DTEND:20261119T120000Z",
+        "RRULE:FREQ=DAILY;COUNT=1",
+        "END:VEVENT",
+      );
+    let incomplete = false;
+    const options = {
+      ...window,
+      budget,
+      onIncomplete: () => {
+        incomplete = true;
+      },
+    };
+    expect(expandCalendarObject(series("first"), options, isMeeting)).toHaveLength(1);
+    expect(incomplete).toBe(false);
+    expandCalendarObject(series("second"), options, isMeeting);
+    expect(incomplete).toBe(true);
+    expect(expandCalendarObject(series("third"), options, isMeeting)).toHaveLength(0);
+  });
   it("skips malformed calendar data", () => {
     expect(expandCalendarObject("BEGIN:VCALENDAR\r\nnot ical", window, isMeeting)).toEqual([]);
   });
