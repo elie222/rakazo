@@ -14,6 +14,7 @@ import {
   AccountExportRecordSchema,
   attachmentSizeLabel,
 } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { isAccountHomePath } from "./account-home-path.js";
 import { inflateEntry, parseZipArchive, readExact, ZipFormatError } from "./account-zip-reader.js";
@@ -35,12 +36,12 @@ export const SPOOL_PREFIX = "rakazo-account-import-archive-";
 
 const READ_SPILL_BYTES = 16 * 1024;
 
-export class AccountImportError extends Error {
+export class AccountImportError extends ClientError {
   constructor(
     message: string,
     readonly status: 400 | 413 = 400,
   ) {
-    super(message);
+    super("BAD_REQUEST", message);
     this.name = "AccountImportError";
   }
 }
