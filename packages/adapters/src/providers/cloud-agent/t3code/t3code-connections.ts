@@ -1,5 +1,4 @@
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
-import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
 import { enabledMcpServerIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -8,7 +7,10 @@ import type {
   CloudAgentConnection,
   UserCloudAgents,
 } from "../../../cloud-agents/cloud-agent-factory.js";
-import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../../cloud-agents/cloud-agent-factory.js";
+import {
+  CloudAgentPermissionDenied,
+  USER_CLOUD_AGENT_KEY_PREFIX,
+} from "../../../cloud-agents/cloud-agent-factory.js";
 import type { McpOAuthBroker } from "../../../mcp/mcp-oauth.js";
 import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/mcp-oauth.js";
 import { mcpToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
@@ -171,7 +173,7 @@ export class T3CodeConnections implements UserCloudAgents {
         !context.botId ||
         !(await this.authorized(server.id, actor, [context.botId]))
       )
-        throw new CloudAgentRequestRejected("expired");
+        throw new CloudAgentPermissionDenied();
     };
     return {
       key: `${USER_CLOUD_AGENT_KEY_PREFIX}${server.id}`,

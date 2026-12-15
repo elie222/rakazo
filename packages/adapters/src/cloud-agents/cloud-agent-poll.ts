@@ -19,6 +19,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
+import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock, cloudAgentFor, enqueueCloudAgent } from "./cloud-agent-service.js";
 import { cloudAgentLaunchSchema, cloudAgentPromptSchema } from "./cloud-agent-tools.js";
@@ -105,6 +106,12 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           abandoned,
         );
       } catch (error) {
+        // A blocked replay tells us nothing about the original dispatch. Keep its key and
+        // request until permission returns so we can recover the remote id and honor a cancel.
+        if (agent.launchDispatched && error instanceof CloudAgentPermissionDenied) {
+          await retryPoll(deps, agent);
+          return;
+        }
         if (!(error instanceof CloudAgentRequestRejected)) throw error;
         await finishPoll(
           deps,

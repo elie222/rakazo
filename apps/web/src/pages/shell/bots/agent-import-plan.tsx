@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { BOT_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { looksLikeCredential } from "@rakazo/core";
+import { importSkipMessage } from "@rakazo/i18n/import-need";
 import { Checkbox, Input, Label, OptionSelect, SectionHeading } from "@rakazo/ui-web";
 import {
   Collapsible,
@@ -45,7 +46,7 @@ export function AgentImportPlanReview({
   plan: AgentImportPlan;
   source: AgentImportSource;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const statusText = useImportStatusText();
   const {
     unchecked,
@@ -109,9 +110,9 @@ export function AgentImportPlanReview({
     </li>
   );
 
-  const defaultNote = plan.source === "hermes" ? t`Default from Hermes` : t`Default from OpenClaw`;
+  const defaultNote = i18n._(importSkipMessage("default", plan.source));
   // Never the matched text: the expanded item shows the user's own text, unchanged.
-  const keyNote = t`Looks like it contains a key`;
+  const keyNote = i18n._(importSkipMessage("contains_key", plan.source));
   // A label that itself looks like a key is replaced by its kind and position.
   const safeLabel = (label: string, containsKey: boolean | undefined, fallback: string) =>
     containsKey && looksLikeCredential(label) ? fallback : label;
@@ -129,19 +130,7 @@ export function AgentImportPlanReview({
     return t`Skill ${position}`;
   };
   const skipReason = (reason: AgentImportSkipReason) =>
-    ({
-      runtime: t`Not used by Rakazo`,
-      invalid_skill: t`Not a valid skill`,
-      builtin: t`Built-in`,
-      unsupported: t`Not supported in Rakazo`,
-      organization_policy: t`Blocked by your organization`,
-      connected: t`Already connected`,
-      invalid_file: t`Could not read these files`,
-      default: defaultNote,
-      reconnect: t`Connect it again`,
-      contains_key: keyNote,
-      not_copied: "",
-    })[reason];
+    reason === "not_copied" ? "" : i18n._(importSkipMessage(reason, plan.source));
   const skippedLabel = ({ path, reason }: { path: string; reason: AgentImportSkipReason }) =>
     reason !== "not_copied" ? path : path === "files" ? t`Workspace files` : t`Chat history`;
   const warningText = (warning: AgentImportWarning) =>

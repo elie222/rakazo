@@ -361,7 +361,7 @@ export function mcpRoutes(ctx: RouterContext) {
             where: { id: input.id, ...managed },
           });
           if (!current) throw new IsolationError();
-          if (material) await assertMcpOrganizationPolicy(tx, actor, current);
+          if (moves || material) await assertMcpOrganizationPolicy(tx, actor, current);
           if (
             current.revision !== existing.revision ||
             current.secretId !== existing.secretId ||
