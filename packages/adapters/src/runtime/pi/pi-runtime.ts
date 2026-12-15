@@ -358,6 +358,7 @@ export class PiAgentRuntime implements AgentRuntime {
           selfRecoveries: 0,
           cutReplies: new WeakMap(),
           retriesEmptyReply: output.wouldEndEmpty,
+          onRetrying: output.onRetrying,
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;

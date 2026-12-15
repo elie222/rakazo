@@ -3,6 +3,7 @@ import { t } from "@lingui/core/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
+  errorStatus,
   organizationLandingSpaceId,
   organizationOfSpace,
 } from "@rakazo/core";
@@ -178,7 +179,7 @@ export async function openInboxChat(
       "select chat Space",
       selectSpaceAcrossOrganizations(
         spaceId,
-        async (id) => current() && (selectedSpaceId() === id || selectSpace(id)),
+        async (id) => current() && (selectedSpaceId() === id || selectSpace(id, current)),
       ),
     ));
   if (!current()) return;
@@ -240,9 +241,18 @@ export async function selectSpaceAcrossOrganizations(
     if (selectedSpaceId() === spaceId) return select ? select(spaceId) : true;
     const account = currentSessionAccountGeneration();
     const query = organizationsQuery();
-    const list =
-      (await queryClient.fetchQuery({ ...query, retry: false }).catch(() => undefined)) ??
-      queryClient.getQueryData(query.queryKey);
+    const list = await queryClient
+      .fetchQuery({ ...query, retry: false })
+      .catch((error: unknown) => {
+        const cached = queryClient.getQueryData(query.queryKey);
+        const status = errorStatus(error);
+        // On a cold link the space being left may be paused or inaccessible.
+        if (cached || (status !== 403 && status !== 401) || spaceId === selectedSpaceId())
+          return cached;
+        return queryClient
+          .fetchQuery({ ...rpcQuery("organizations/list", {}, spaceId), retry: false })
+          .catch(() => undefined);
+      });
     if (account !== currentSessionAccountGeneration()) return false;
     const leaving = organizationOfSpace(list?.organizations ?? [], selectedSpaceId());
     if (!leaving || leaving.spaceIds.includes(spaceId)) return (select ?? selectSpace)(spaceId);

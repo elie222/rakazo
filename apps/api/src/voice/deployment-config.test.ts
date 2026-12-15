@@ -1,18 +1,23 @@
 import * as adapters from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type * as Database from "@rakazo/db";
 import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { includedBotVoice } from "../calls/bot-voice.js";
+import { selectVoice } from "../calls/select-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import {
   effectiveVoiceStatus,
   loadDefaultVoiceCredential,
   loadVoiceCredential,
+  prepareVoice,
   synthesizeVoice,
   transcribeInboundVoice,
   transcribeVoice,
+  voiceContext,
 } from "../calls/voice.js";
 import { deploymentVoiceFromEnv } from "./deployment-config.js";
 
@@ -263,6 +268,8 @@ describe("deployment speech default", () => {
       d.env!.deploymentVoice!.pricing[operation].maxRequestMicros = 10;
       vi.mocked(remainingSpeechAllowance).mockResolvedValue(50n);
       const status = await effectiveVoiceStatus(d, actor);
+      expect(status.included).toBe("active");
+      expect(status.realtime).toBe(false);
       expect(status.ready).toBe(operation === "synthesize");
       expect(status.transcribe).toBe(operation === "transcribe");
       if (operation === "synthesize") {
@@ -310,7 +317,11 @@ describe("deployment speech default", () => {
   });
   it("makes speech ready without storing user credentials", async () => {
     const d = deps();
-    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({ ready: true, configured: true });
+    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({
+      ready: true,
+      configured: true,
+      included: "active",
+    });
     expect(await loadDefaultVoiceCredential(d, actor)).toMatchObject({
       deployment: true,
       cred: { provider: "scripted", voiceId: "test-voice" },
@@ -318,6 +329,116 @@ describe("deployment speech default", () => {
     });
     expect(d.secrets.load).not.toHaveBeenCalled();
   });
+  it.each([
+    ["personal-only", config.voiceId],
+    ["alloy-test", "alloy-test"],
+  ])(
+    "uses a bot override only if the included provider offers it (%s)",
+    async (voiceId, expected) => {
+      const d = deps();
+      Object.assign(d.prisma, { bot: { findFirst: async () => ({ voiceId }) } });
+      const provider = adapters.createVoiceProvider("scripted");
+      const synthesize = vi.spyOn(provider, "synthesize");
+      const create = vi.spyOn(adapters, "createVoiceProvider").mockReturnValue(provider);
+      try {
+        await synthesizeVoice(d, actor, { botId: "bot", text: "Hello" });
+        expect(synthesize.mock.calls[0]?.[0].voiceId).toBe(expected);
+      } finally {
+        create.mockRestore();
+      }
+    },
+  );
+
+  it("keeps speech and live overrides separate and falls back to the configured live voice", async () => {
+    const provider = adapters.createVoiceProvider("openai");
+    const deployment = { ...deps().env!.deploymentVoice!, provider: "openai", voiceId: "cedar" };
+    const select = (id: string, mode: "speech" | "realtime") =>
+      includedBotVoice(id, deployment, provider, "test-key", voiceContext(actor), mode);
+    expect(await select("nova", "speech")).toBe("nova");
+    expect(await select("nova", "realtime")).toBe("cedar");
+    expect(await select("alloy", "realtime")).toBe("alloy");
+  });
+
+  it("caches a failed voice list without logging provider response details", async () => {
+    const provider = adapters.createVoiceProvider("scripted");
+    const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => {});
+    const deployment = deps().env!.deploymentVoice!;
+    const list = vi
+      .spyOn(provider, "listVoices")
+      .mockRejectedValue(new Error("private response", { cause: "private detail" }));
+    try {
+      for (const id of ["other", "another"]) {
+        expect(
+          await includedBotVoice(
+            id,
+            deployment,
+            provider,
+            "test-key",
+            voiceContext(actor),
+            "realtime",
+          ),
+        ).toBe(config.voiceId);
+      }
+      expect(list).toHaveBeenCalledOnce();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+        provider: "scripted",
+        mode: "realtime",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("skips the catalog during preparation and cancels a pending lookup before reserving funds", async () => {
+    const d = deps();
+    Object.assign(d.prisma, { bot: { findFirst: async () => ({ voiceId: "personal-only" }) } });
+    const provider = adapters.createVoiceProvider("scripted");
+    const create = vi.spyOn(adapters, "createVoiceProvider").mockReturnValue(provider);
+    const controller = new AbortController();
+    const catalog = deferred<[]>();
+    const started = deferred();
+    const list = vi.spyOn(provider, "listVoices").mockImplementation(() => {
+      started.resolve();
+      return catalog.promise;
+    });
+    vi.mocked(admitSpeech).mockClear();
+    try {
+      const input = { botId: "bot", text: "Hello", signal: controller.signal };
+      await prepareVoice(d, actor, input);
+      expect(list).not.toHaveBeenCalled();
+      const speech = synthesizeVoice(d, actor, input);
+      await started.promise;
+      controller.abort();
+      await expect(speech).rejects.toMatchObject({ name: "AbortError" });
+      expect(admitSpeech).not.toHaveBeenCalled();
+    } finally {
+      catalog.resolve([]);
+      create.mockRestore();
+    }
+  });
+
+  it("returns the validated cloud voice without reading allowance again after the switch", async () => {
+    const d = deps();
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    Object.assign(d.prisma, {
+      $transaction: async (run: (tx: unknown) => Promise<unknown>) =>
+        run({ $queryRaw: async () => [{ locked: 1 }], userVoicePreference: { updateMany } }),
+    });
+    const selection = { scope: "account", useIncluded: true } as const;
+    vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(0n);
+    await expect(selectVoice(d, actor, selection)).rejects.toThrow("Included voice is unavailable");
+    expect(updateMany).not.toHaveBeenCalled();
+    vi.mocked(remainingSpeechAllowance).mockResolvedValueOnce(1000000n).mockResolvedValue(0n);
+    await expect(selectVoice(d, actor, selection)).resolves.toMatchObject({
+      included: "active",
+      ready: true,
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { userId: actor.userId, isDefault: true },
+      data: { isDefault: false },
+    });
+  });
+
   it("respects an empty Space override and explicit connection requests", async () => {
     expect(await loadDefaultVoiceCredential(deps(true), actor)).toBeNull();
     expect(await loadVoiceCredential(deps(), actor, "scripted")).toBeNull();
@@ -329,7 +450,14 @@ describe("deployment speech default", () => {
       voiceId: "explicit",
       isDefault: true,
     });
-    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({ voiceId: "explicit" });
+    expect(await effectiveVoiceStatus(d, actor, "account")).toMatchObject({
+      voiceId: "explicit",
+      included: "available",
+    });
+    vi.mocked(remainingSpeechAllowance).mockRejectedValueOnce(new Error("allowance unavailable"));
+    const personal = await effectiveVoiceStatus(d, actor, "account");
+    expect(personal.voiceId).toBe("explicit");
+    expect(personal.included).toBeUndefined();
     expect(await loadDefaultVoiceCredential(d, actor)).toBeNull();
     expect(d.secrets.load).not.toHaveBeenCalled();
   });

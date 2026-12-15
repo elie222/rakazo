@@ -4104,6 +4104,14 @@ model PhoneCall {
   facts           Json      @default("[]")
   language        String?
   status          String
+  /// A user requested termination and the provider has yet to confirm it.
+  userHangupPending Boolean @default(false)
+  /// The media holder still owes the bot its final transcript before waking it.
+  wakePending     Boolean   @default(false)
+  /// A replacement may be buffering speech before it acquires the media lease.
+  handoverUntil   DateTime?
+  /// The media lease serializes batches. Older guidance writers replace the transcript JSON.
+  lastBatchId     String?   @db.Uuid
   endReason       String?
   outcome         String?   @db.Text
   /// `PhoneCallLine` entries.

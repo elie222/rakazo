@@ -40,6 +40,7 @@ export * from "./bots/bot-sections.js";
 export * from "./bots/bot-sender-name.js";
 export * from "./bots/bot-templates.js";
 export * from "./bots/display-name.js";
+export * from "./bots/home-bots.js";
 export * from "./bots/identity-display.js";
 export { identitySource } from "./bots/identity-source.js";
 export * from "./bots/instruction-diff.js";

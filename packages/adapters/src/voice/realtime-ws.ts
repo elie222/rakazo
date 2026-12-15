@@ -1,10 +1,11 @@
+import { once } from "node:events";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
 } from "@rakazo/adapter-kit";
-import { newClientId } from "@rakazo/core";
+import { newClientId, settleWithTimeout } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import WebSocket from "ws";
 import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.js";
@@ -18,6 +19,7 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 interface RealtimeSocketHandle {
   /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
   send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): boolean;
+  finishInput(payload: Record<string, unknown>): Promise<void>;
   markOpened(): void;
   failBeforeOpen(reason: string): void;
   close(): Promise<void>;
@@ -89,6 +91,12 @@ export function openRealtimeSocket<T>(
         ws.send(JSON.stringify(payload));
         return true;
       },
+      finishInput: async (payload) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        handle.send(payload);
+        // Multiple turns may still be transcribing. No single transcript acknowledges them all.
+        await settleWithTimeout(once(ws, "close"), 1_500);
+      },
       markOpened: () => {
         if (!opened) {
           opened = true;
@@ -155,6 +163,7 @@ export function openRealtimeSocket<T>(
 interface ServerEvent {
   response_id?: string;
   item_id?: string;
+  audio_start_ms?: number;
   type?: string;
   delta?: string;
   transcript?: string;
@@ -240,6 +249,7 @@ export function openOpenAiStyleRealtimeSession(
           log.warn(`${config.providerName} realtime sent an unreadable event`);
           return;
         }
+        const item = typeof event.item_id === "string" ? { itemId: event.item_id } : {};
         if (config.screen && event.response_id && (interrupted || event.response_id !== responseId))
           return;
         switch (event.type) {
@@ -248,7 +258,7 @@ export function openOpenAiStyleRealtimeSession(
             return;
           case "response.output_audio.delta":
           case "response.audio.delta":
-            if (!interrupted && event.delta) emit({ type: "audio", payload: event.delta });
+            if (!interrupted && event.delta) emit({ type: "audio", payload: event.delta, ...item });
             return;
           case "response.created":
             // A cancelled creation can arrive after the caller has already sent a correction.
@@ -272,7 +282,7 @@ export function openOpenAiStyleRealtimeSession(
             speechItem = event.item_id;
             if (config.waitForView && speechItem)
               spoken = { id: speechItem, committed: false, view: false };
-            emit({ type: "speech_started" });
+            emit({ type: "speech_started", ...item, audioStartMs: event.audio_start_ms });
             return;
           case "input_audio_buffer.committed":
             if (spoken && spoken.id === event.item_id) {
@@ -284,7 +294,7 @@ export function openOpenAiStyleRealtimeSession(
           case "response.audio_transcript.done": {
             if (interrupted) return;
             const text = event.transcript?.trim();
-            if (text) emit({ type: "transcript", speaker: "agent", text });
+            if (text) emit({ type: "transcript", speaker: "agent", text, ...item });
             return;
           }
           case "conversation.item.input_audio_transcription.delta":
@@ -300,6 +310,7 @@ export function openOpenAiStyleRealtimeSession(
                 type: "transcript",
                 speaker: "party",
                 text,
+                ...item,
                 ...(currentFinal ? { currentFinal } : {}),
               });
             return;
@@ -369,8 +380,12 @@ export function openOpenAiStyleRealtimeSession(
             responseId = undefined;
           }
         : undefined,
-      appendAudio: (audio) =>
-        handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
+      appendAudio: (audio, boundedReplay) =>
+        handle.send(
+          { type: "input_audio_buffer.append", audio },
+          { dropIfBackedUp: !boundedReplay },
+        ),
+      finishInput: () => handle.finishInput({ type: "input_audio_buffer.commit" }),
       appendImage: config.windowImages
         ? (jpeg) => {
             const nextId = newClientId().replaceAll("-", "");

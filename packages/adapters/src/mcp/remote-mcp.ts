@@ -29,6 +29,7 @@ import type { ResolvedAddress, ResolveHostname } from "../network/network-addres
 import {
   createAddressCheckedLookup,
   egressRefused,
+  privateAddressReason,
   withPinnedDnsLookup,
 } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
@@ -946,7 +947,7 @@ function assertPublicAddresses(addresses: ResolvedAddress[]): void {
       (entry) => isCloudMetadataAddress(entry.address) || isNonPublicAddress(entry.address),
     )
   ) {
-    throw new ConnectionSetupError("Connector URL resolves to a private address");
+    throw new ConnectionSetupError(`Connector URL ${privateAddressReason(addresses)}`);
   }
 }
 

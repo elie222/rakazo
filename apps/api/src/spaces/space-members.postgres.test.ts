@@ -748,12 +748,14 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const spaces = listed.json.spaces as Array<Record<string, unknown>>;
     expect(spaces.find((space) => space.id === invitee.spaceId)).toMatchObject({
       shared: false,
+      inHomeOrganization: true,
       isDefault: true,
       canRename: true,
     });
     expect(spaces.find((space) => space.id === home)).toMatchObject({
       name: "Home",
       shared: true,
+      inHomeOrganization: false,
       isDefault: false,
       canRename: false,
       canDelete: false,

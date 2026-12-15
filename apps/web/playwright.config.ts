@@ -28,6 +28,7 @@ const prSmokeSpecs = [
   "chat/mixed-arabic.spec.ts",
   "chat/peer-messages.spec.ts",
   "chat/stop-by-message.spec.ts",
+  "chat/unusable-answer-retry.spec.ts",
   "computers/computer-boot-leave.spec.ts",
   "pages/page-web-app.spec.ts",
   "settings/integration-setup.spec.ts",
