@@ -359,24 +359,27 @@ describe("deployment speech default", () => {
     expect(await select("alloy", "realtime")).toBe("alloy");
   });
 
-  it("keeps provider response details out of logs when the voice list fails", async () => {
+  it("caches a failed voice list without logging provider response details", async () => {
     const provider = adapters.createVoiceProvider("scripted");
     const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => {});
     const deployment = deps().env!.deploymentVoice!;
-    vi.spyOn(provider, "listVoices").mockRejectedValue(
-      new Error("private response", { cause: "private detail" }),
-    );
+    const list = vi
+      .spyOn(provider, "listVoices")
+      .mockRejectedValue(new Error("private response", { cause: "private detail" }));
     try {
-      expect(
-        await includedBotVoice(
-          "other",
-          deployment,
-          provider,
-          "test-key",
-          voiceContext(actor),
-          "realtime",
-        ),
-      ).toBe(config.voiceId);
+      for (const id of ["other", "another"]) {
+        expect(
+          await includedBotVoice(
+            id,
+            deployment,
+            provider,
+            "test-key",
+            voiceContext(actor),
+            "realtime",
+          ),
+        ).toBe(config.voiceId);
+      }
+      expect(list).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
         provider: "scripted",
         mode: "realtime",

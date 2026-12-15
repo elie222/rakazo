@@ -1,5 +1,6 @@
 import type { SettingsScope, VoiceCatalogEntry } from "@rakazo/contracts";
 import {
+  activeVoiceProvider,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   savedVoiceTranscriptionVocabulary,
   voiceConnectionForm,
@@ -62,7 +63,7 @@ export const voiceSources: Pick<
       customized: true,
       ready: status.ready,
       included: status.included ?? "",
-      defaultProvider: status.included === "active" ? "" : (status.provider ?? ""),
+      defaultProvider: activeVoiceProvider(status),
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
         const { modelConnections, modelSignIn, serverEndpoint, minKeyLength } = voiceConnectionForm(

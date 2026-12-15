@@ -140,6 +140,11 @@ export function savedVoiceTranscriptionVocabulary(
 
 export const INCLUDED_VOICE = "included";
 
+/** The active connection can differ from the provider whose setup form is open. */
+export function activeVoiceProvider(status: VoiceStatus | null): string {
+  return status?.included === "active" ? INCLUDED_VOICE : (status?.provider ?? "");
+}
+
 export function selectVoiceProvider(
   catalog: VoiceCatalogEntry[],
   status: VoiceStatus,
@@ -150,9 +155,8 @@ export function selectVoiceProvider(
     if (id === INCLUDED_VOICE && status.included) return id;
     if (id && catalog.some((entry) => entry.id === id)) return id;
   }
-  if (status.included === "active") return INCLUDED_VOICE;
-  if (status.provider && catalog.some((entry) => entry.id === status.provider))
-    return status.provider;
+  const active = activeVoiceProvider(status);
+  if (active === INCLUDED_VOICE || catalog.some((entry) => entry.id === active)) return active;
   // A saved voice needs an explicit selection to activate it, even when listed first.
   const first = catalog[0]?.id;
   return credentials.some((entry) => entry.provider === first && entry.voiceId)
@@ -171,7 +175,7 @@ export function voiceProviderSelection(
       ? ({ scope, useIncluded: true } as const)
       : undefined;
   }
-  if (credential?.voiceId && (status?.included === "active" || status?.provider !== provider)) {
+  if (credential?.voiceId && activeVoiceProvider(status) !== provider) {
     return { scope, provider, voiceId: credential.voiceId };
   }
   return undefined;

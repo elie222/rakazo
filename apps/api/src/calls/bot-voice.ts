@@ -40,26 +40,22 @@ export async function includedBotVoice(
   const model = deployment.pricing.synthesize.model;
   // Cancel only this caller's wait. Other requests may share the catalog read.
   const voices = await withAbort(
-    catalog
-      .get([mode, model], () =>
-        provider.listVoices(
+    catalog.get([mode, model], async () => {
+      try {
+        return await provider.listVoices(
           apiKey,
           { ...context, signal: AbortSignal.timeout(2_000) },
-          {
-            model,
-            confirmedOnly: true,
-            realtime: mode === "realtime",
-          },
-        ),
-      )
-      .catch(() => {
-        // Provider errors may include response bodies or credentials.
+          { model, confirmedOnly: true, realtime: mode === "realtime" },
+        );
+      } catch {
+        // Cache the fallback for the catalog TTL without logging provider response bodies.
         getLogger().warn("Could not list included bot voices", {
           provider: deployment.provider,
           mode,
         });
         return [];
-      }),
+      }
+    }),
     context.signal,
   );
   return voices.some((voice) => voice.id === id) ? id : deployment.voiceId;
