@@ -187,6 +187,19 @@ let run = 0;
 describe("S3ObjectStorage", () => {
   objectStorageConformance(async () => storage(`run-${++run}/`));
 
+  it("does not start another deletion batch after shutdown", async () => {
+    const stop = new AbortController();
+    fake.requests.length = 0;
+    fake.server.once("request", (_req, res) => res.once("finish", () => stop.abort()));
+    const keys = Array.from({ length: 1001 }, (_, index) => String(index));
+    await expect(storage("drain/").delete(keys, stop.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(
+      fake.requests.filter((request) => request.startsWith("POST bucket?delete")),
+    ).toHaveLength(1);
+  });
+
   it("keeps every object under the configured prefix", async () => {
     await storage("deployment-a/").put(
       "homes/x/1",
@@ -466,6 +479,15 @@ describe("S3ObjectStorage timeouts", () => {
         }
       })(),
     ).rejects.toThrow();
+  });
+
+  it("cancels a stalled download after headers and the first chunk", async () => {
+    const controller = new AbortController();
+    const reader = slowStorage.get("stalled", controller.signal);
+    expect((await reader.next()).done).toBe(false);
+    const pending = reader.next();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("fails a read whose body stops after the headers", async () => {

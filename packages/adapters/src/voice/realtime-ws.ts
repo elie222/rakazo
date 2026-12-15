@@ -27,9 +27,18 @@ interface RealtimeSocketConfig {
   url: URL;
   headers: Record<string, string>;
   signal?: AbortSignal;
+  /** Some realtime APIs (e.g. Google Gemini Live) deliver UTF-8 JSON payloads in binary frames. */
+  acceptBinaryJson?: boolean;
   onOpen(handle: RealtimeSocketHandle): void;
   onMessage(raw: string, handle: RealtimeSocketHandle): void;
   onClose(closedOnPurpose: boolean, lastError: string | undefined): void;
+}
+
+function rawDataToUtf8(data: WebSocket.RawData): string {
+  if (typeof data === "string") return data;
+  if (Buffer.isBuffer(data)) return data.toString("utf8");
+  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
+  return Buffer.from(data).toString("utf8");
 }
 
 /**
@@ -114,8 +123,8 @@ export function openRealtimeSocket<T>(
     ws.on("open", () => config.onOpen(handle));
 
     ws.on("message", (data, isBinary) => {
-      if (isBinary) return;
-      config.onMessage(data.toString(), handle);
+      if (isBinary && !config.acceptBinaryJson) return;
+      config.onMessage(rawDataToUtf8(data), handle);
     });
 
     ws.on("error", (error) => {

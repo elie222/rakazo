@@ -266,4 +266,22 @@ export const JA_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}に通知の表示を許可しますか？",
   "{name} was removed.": "{name}は削除されました。",
   "Move to Trash": "ゴミ箱に入れる",
+  "Can't read this part of the screen.": "画面のこの部分は読み取れません。",
+  "Can't tell which window is on top here.": "ここでどのウインドウが最前面か判断できません。",
+  "Password fields can't be picked.": "パスワード欄は選択できません。",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "このデスクトップでは選択できません。選択せずに質問するには Enter キーを押してください。",
+  "Point and Ask": "指して質問",
+  "Region of {app}": "{app} の領域",
+  Screen: "画面",
+  "Screen region": "画面の領域",
+  "This looks like a password or key, so it can't be picked.":
+    "パスワードまたはキーのようなので選択できません。",
+  "This window is private, so it can't be picked.": "このウインドウは非公開のため選択できません。",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "領域を選択するには、システム設定 > プライバシーとセキュリティ > 画面収録 で Rakazo を許可してください。",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "選択するには、システム設定 > プライバシーとセキュリティ > アクセシビリティ で Rakazo を許可してください。",
+  "Turn on accessibility support to pick.":
+    "選択するには、アクセシビリティのサポートをオンにしてください。",
 };

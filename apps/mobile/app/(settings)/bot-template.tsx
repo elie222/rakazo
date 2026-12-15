@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, LinkFaviconsContext, RemoteImagesContext } from "@rakazo/chat-ui/native";
 import type { Bot, BotTemplateListing } from "@rakazo/contracts";
 import { isBotTemplateChanged } from "@rakazo/contracts";
+import { botTemplateCopy } from "@rakazo/i18n/bot-template-copy";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { Alert, StyleSheet, Text, View } from "react-native";
@@ -12,7 +13,6 @@ import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { errorText } from "../../lib/api/user-error";
-import { botTemplateCopy } from "../../lib/bots/bot-template-copy";
 import {
   native,
   useMobileTokens,

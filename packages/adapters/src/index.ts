@@ -226,6 +226,10 @@ export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
 export * from "./providers/billing/stripe/stripe-billing.js";
 export * from "./providers/cloud-agent/cursor/cursor-cloud-agent.js";
 export { T3CodeConnections } from "./providers/cloud-agent/t3code/t3code-connections.js";
+export {
+  MAX_CREATEOS_ERROR_RESPONSE_BYTES,
+  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
+} from "./providers/computer/createos/createos-response.js";
 export * from "./providers/computer/createos/createos-sandbox.js";
 export * from "./providers/computer/desktop/desktop-sandbox.js";
 export * from "./providers/computer/docker/docker-sandbox.js";
@@ -379,10 +383,13 @@ export * from "./server/release-freshness.js";
 export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";
+export * from "./storage/create-home-store.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
+export type { HomeCacheOptions } from "./storage/home-cache-lock.js";
 export * from "./storage/home-object-store.js";
 export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
+export * from "./storage/home-sweep.js";
 export { ObjectStorageUnavailableError } from "./storage/object-storage-common.js";
 export * from "./storage/storage-migration.js";
 export { workspaceSaveLimits } from "./storage/workspace-save-policy.js";

@@ -87,11 +87,11 @@ export {
 export { GROK_BOT_EXPORT_PROMPT } from "./grok-bot.prompt.js";
 export type { ResolvedGrokBotGroup } from "./grok-bot-archive.js";
 export {
+  importBotBatch,
   isCredentialWorkspacePath,
   isSafeWorkspaceImportPath,
   readGrokBotArchive,
   resolveGrokBotGroups,
-  restoreGrokBotGroups,
 } from "./grok-bot-archive.js";
 export { bundledSkillNames } from "./hermes.js";
 export type { RakazoBotArchiveEntry } from "./rakazo-bot.js";

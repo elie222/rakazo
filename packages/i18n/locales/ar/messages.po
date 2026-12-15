@@ -998,8 +998,7 @@ msgstr "@{0}، {details}"
 msgid "@{name}"
 msgstr "@{name}"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**12 new since 8:00**\n"
 "\n"
 "**Reply needed**\n"
@@ -1021,8 +1020,7 @@ msgstr "**12 رسالة جديدة منذ 8:00**\n"
 "\n"
 "**أولوية منخفضة**: 7 نشرات بريدية وإشعارات"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**2 pull requests are waiting on you**\n"
 "\n"
 "**#482 Add retry to webhook delivery**\n"
@@ -1044,8 +1042,7 @@ msgstr "**طلبا سحب بانتظارك**\n"
 "**#479 إصلاح تحليل التواريخ في التقارير**\n"
 "يبدو جيدًا. المراجعة المقترحة: موافقة."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**This week**\n"
 "\n"
 "**Open-source AI agents**\n"
@@ -1067,8 +1064,7 @@ msgstr "**هذا الأسبوع**\n"
 "\n"
 "لا جديد بشأن إعادة تدوير البطاريات."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**Thursday**\n"
 "\n"
 "**Calendar**\n"
@@ -1196,8 +1192,7 @@ msgstr "يلزم اشتراك لاستخدام Rakazo."
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "تقويم موحّد للسجلات المؤرخة والروتينات والاجتماعات"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "A weekly digest of what changed on topics you follow"
 msgstr "ملخص أسبوعي لما تغيّر في المواضيع التي تتابعها"
 
@@ -1229,6 +1224,11 @@ msgstr "سر مفتاح الوصول"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Access token (optional)"
 msgstr "رمز الوصول (اختياري)"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Accessory"
+msgstr "إكسسوار"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
@@ -2271,6 +2271,11 @@ msgstr "مُخرَج"
 msgid "Artifacts"
 msgstr "المُخرَجات"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Artist"
+msgstr "فنان"
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2347,7 +2352,7 @@ msgid "Attach as file"
 msgstr "إرفاق كملف"
 
 #: apps/mobile/components/composer/thread-composer.tsx
-#: apps/web/src/pages/shell/composer/composer.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Attach file"
 msgstr "إرفاق ملف"
 
@@ -2445,6 +2450,11 @@ msgstr "متاح لـ"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Available to shell commands as {commandVariable}"
 msgstr "متاح لأوامر الصدفة باسم {commandVariable}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Avatar"
+msgstr "الصورة الرمزية"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -2556,6 +2566,11 @@ msgstr "مصادقة أساسية ({username})"
 msgid "Beanie"
 msgstr "قبعة صوفية"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Beanie"
+msgstr "قبعة صوفية"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
 msgstr "Bearer"
@@ -2595,6 +2610,15 @@ msgstr "عنوان الفوترة"
 msgid "Billing period"
 msgstr "فترة الفوترة"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Bind it in your desktop"
+msgstr "اربطه في سطح المكتب"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Birds"
+msgstr "طيور"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Block"
@@ -2616,6 +2640,11 @@ msgstr "محظور"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Board"
 msgstr "اللوحة"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Book"
+msgstr "كتاب"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -2720,6 +2749,10 @@ msgstr "أسلوب البوت"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Bot templates"
 msgstr "قوالب البوتات"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Bot to ask"
+msgstr "البوت المطلوب سؤاله"
 
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Bot's model"
@@ -2857,6 +2890,11 @@ msgstr "الزر “{button}” · مقروء من الصفحة، لم يُتح�
 msgid "Cached"
 msgstr "مخزّن مؤقتًا"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Calendar"
+msgstr "تقويم"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
@@ -2948,6 +2986,11 @@ msgstr "تحتاج المكالمات إلى تحويل الكلام إلى نص
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Calls, dictation, and replies read aloud."
 msgstr "المكالمات والإملاء الصوتي وقراءة الردود بصوت عالٍ."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Camera"
+msgstr "كاميرا"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Camera"
@@ -3073,6 +3116,7 @@ msgstr "لا يمكن قراءة الصور"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3177,6 +3221,10 @@ msgstr "نسخة"
 msgid "Cc:"
 msgstr "نسخة:"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Change"
+msgstr "تغيير"
+
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
 msgid "Change {0}"
@@ -3232,6 +3280,11 @@ msgstr "جارٍ التغيير…"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
 msgstr "قناة"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Chart"
+msgstr "رسم بياني"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -3622,6 +3675,7 @@ msgstr "سر العميل (اختياري)"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "إغلاق"
@@ -3735,6 +3789,11 @@ msgstr "الرمز"
 msgid "Code from {host}"
 msgstr "رمز من {host}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Coffee"
+msgstr "قهوة"
+
 #. placeholder {0}: headerName(group)
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Collapse {0}"
@@ -3768,6 +3827,7 @@ msgstr "مريح"
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Command"
 msgstr "الأمر"
 
@@ -6061,6 +6121,7 @@ msgstr "تعذّر إرسال الرسالة"
 msgid "Couldn't send reply"
 msgstr "تعذّر إرسال الرد"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
 msgstr "تعذّر بدء إنشاء الصور الرمزية"
@@ -6104,6 +6165,10 @@ msgstr "تعذّر تحديث منطقتك الزمنية"
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 msgid "Couldn't update your wallet"
 msgstr "تعذّر تحديث محفظتك"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn't use that shortcut. Another app may have it."
+msgstr "تعذّر استخدام هذا الاختصار. ربما يستخدمه تطبيق آخر."
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -6348,7 +6413,7 @@ msgstr "كلمة المرور الحالية"
 msgid "Current plan"
 msgstr "الخطة الحالية"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+#: apps/web/src/pages/shell/bots/avatar-pack-picker.tsx
 msgid "Custom"
 msgstr "مخصص"
 
@@ -6368,6 +6433,10 @@ msgstr "خادم مخصص"
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server {host}"
 msgstr "خادم مخصص {host}"
+
+#: apps/mobile/components/bots/avatar-pack-picker.tsx
+msgid "Custom…"
+msgstr "مخصص…"
 
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -7015,6 +7084,11 @@ msgstr "تم التجاهل. يمكنك إعادة الاتصال في أي وق
 msgid "Display name"
 msgstr "الاسم المعروض"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "DJ"
+msgstr "DJ"
+
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Docs"
 msgstr "المستندات"
@@ -7023,6 +7097,10 @@ msgstr "المستندات"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "تغيّر المستند. أعد فتحه لتعديل أحدث إصدار."
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Doing some reading"
+msgstr "يقرأ قليلًا"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -7267,6 +7345,10 @@ msgstr "تم إرسال الرسالة"
 msgid "Email setup guide"
 msgstr "دليل إعداد البريد الإلكتروني"
 
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Email submitter"
+msgstr "مراسلة مقدّم الطلب"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Email us"
@@ -7410,6 +7492,11 @@ msgstr "إدخال"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
 msgstr "عنوان الإدخال"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Envelope"
+msgstr "ظرف"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7828,6 +7915,11 @@ msgstr "جارٍ إنهاء اتصال MCP…"
 msgid "Flower"
 msgstr "زهرة"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Flower"
+msgstr "زهرة"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "التركيز على الرسالة"
@@ -7897,7 +7989,7 @@ msgstr "صديق، X، بحث…"
 msgid "From"
 msgstr "من"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "من {0}"
@@ -7925,6 +8017,11 @@ msgstr "الاسم الكامل"
 msgid "Fullscreen"
 msgstr "ملء الشاشة"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gardener"
+msgstr "بستاني"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -7949,6 +8046,14 @@ msgstr "عام"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate"
 msgstr "إنشاء"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Generate a matching set"
+msgstr "إنشاء مجموعة متناسقة"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate a portrait"
+msgstr "إنشاء صورة شخصية"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -7997,6 +8102,11 @@ msgstr "احصل على تطبيق الهاتف"
 msgid "Getting ready"
 msgstr "جارٍ التجهيز"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gift"
+msgstr "هدية"
+
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -8018,6 +8128,11 @@ msgstr "امنح بوتًا عنوان بريد إلكتروني"
 msgid "Give a friend {weeks} weeks free"
 msgstr "امنح صديقًا {weeks} أسابيع مجانًا"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Globe"
+msgstr "كرة أرضية"
+
 #: apps/web/src/pages/NotFound.tsx
 msgid "Go home"
 msgstr "الانتقال إلى الرئيسية"
@@ -8037,6 +8152,11 @@ msgstr "منح"
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Granting…"
 msgstr "جارٍ المنح…"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Graphic"
+msgstr "جرافيك"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "GraphQL endpoint"
@@ -8175,6 +8295,16 @@ msgstr "العنوان بعد تسجيل الدخول"
 #: packages/i18n/src/app-icon.ts
 msgid "Headphones"
 msgstr "سماعات الرأس"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headphones"
+msgstr "سماعات رأس"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headwear"
+msgstr "غطاء الرأس"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -8389,6 +8519,10 @@ msgstr "مجموعة الأيقونات"
 msgid "If something goes wrong"
 msgstr "إذا حدث خطأ ما"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
+msgstr "إذا لم يعمل الاختصار على Wayland، فاجعل سطح المكتب يشغّل هذا الأمر. في GNOME، أضفه من الإعدادات ← لوحة المفاتيح ← الاختصارات المخصصة."
+
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
 msgstr "إذا كان هذا الحاسوب غير متصل عند بدء التشغيل، فسيتصفح البوت من السحابة."
@@ -8531,8 +8665,7 @@ msgstr "البريد الوارد"
 msgid "Inbox & email"
 msgstr "صندوق الوارد والبريد الإلكتروني"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Inbox triage"
 msgstr "فرز صندوق الوارد"
 
@@ -8868,6 +9001,10 @@ msgstr "اسم المفتاح"
 msgid "Key options"
 msgstr "خيارات المفتاح"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Keyboard shortcut"
+msgstr "اختصار لوحة المفاتيح"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Keyboard shortcuts"
@@ -8911,6 +9048,11 @@ msgstr "الميزات التجريبية"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "اللغة"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Laptop"
+msgstr "حاسوب محمول"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Large"
@@ -9319,6 +9461,11 @@ msgstr "منخفض"
 msgid "Made by bots"
 msgstr "من صنع البوتات"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Magnifying glass"
+msgstr "عدسة مكبّرة"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -9488,6 +9635,11 @@ msgstr "جدول Markdown"
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Marketing"
 msgstr "التسويق"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Matte"
+msgstr "مطفي"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Max"
@@ -9767,6 +9919,11 @@ msgstr "المراسلة"
 msgid "Microphone failed"
 msgstr "فشل الميكروفون"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Minimal"
+msgstr "بسيط"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Minimal"
 msgstr "أدنى حد"
@@ -9930,6 +10087,7 @@ msgstr "الخطة الشهرية"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "More"
 msgstr "المزيد"
 
@@ -9951,8 +10109,7 @@ msgstr "مزيد من التطبيقات"
 msgid "More providers"
 msgstr "مزوّدون آخرون"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Morning briefing"
 msgstr "الموجز الصباحي"
 
@@ -10384,6 +10541,11 @@ msgstr "الأسبوع القادم"
 msgid "No"
 msgstr "لا"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No accessory"
+msgstr "بلا إكسسوار"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "لم يتم إعداد أي خدمات ذكاء اصطناعي."
@@ -10465,6 +10627,11 @@ msgstr "لا توجد محادثات"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No CRM lists yet"
 msgstr "لا توجد قوائم CRM بعد"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No headwear"
+msgstr "بلا غطاء رأس"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10677,6 +10844,11 @@ msgstr "لا يوجد استخدام لهذا التحديد."
 #: packages/i18n/src/vault.ts
 msgid "No website and password columns found."
 msgstr "لم يُعثر على عمودَي الموقع وكلمة المرور."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "None"
+msgstr "لا شيء"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -11171,6 +11343,10 @@ msgstr "فتح في نافذة كاملة"
 msgid "Open in new window"
 msgstr "فتح في نافذة جديدة"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Open in Rakazo"
+msgstr "فتح في Rakazo"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "فتح الرابط"
@@ -11305,13 +11481,14 @@ msgstr "خيارات المؤسسة"
 msgid "Organization settings"
 msgstr "إعدادات المؤسسة"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: packages/i18n/src/app-icon.ts
 msgid "Original"
 msgstr "الأصلي"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Original"
+msgstr "أصلي"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -11356,6 +11533,11 @@ msgstr "نموذج آخر…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "نفد من المخزون"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Outfit"
+msgstr "الزي"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11751,6 +11933,11 @@ msgstr "اختر حدث MCP"
 msgid "Pick an MCP server"
 msgstr "اختر خادم MCP"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Pilot"
+msgstr "طيار"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
@@ -11852,6 +12039,14 @@ msgstr "الإضافات المقدَّمة"
 msgid "Plugins"
 msgstr "الإضافات"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Point and Ask"
+msgstr "أشِر واسأل"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a bot with private chats."
+msgstr "تحتاج ميزة «أشِر واسأل» إلى بوت يدعم المحادثات الخاصة."
+
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "وجّه مصدره إلى webhook الجديد"
@@ -11875,8 +12070,7 @@ msgstr "انشر رسالة في المحادثة عندما لا يجد الف�
 msgid "Post comment"
 msgstr "نشر التعليق"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "PR reviewer"
 msgstr "مراجع طلبات السحب"
 
@@ -11888,6 +12082,14 @@ msgstr "التفضيلات"
 #: packages/i18n/src/meeting-status.ts
 msgid "Preparing transcript…"
 msgstr "جارٍ تجهيز النص المكتوب…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press keys…"
+msgstr "اضغط المفاتيح…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press the new shortcut, or Esc to cancel"
+msgstr "اضغط الاختصار الجديد، أو Esc للإلغاء"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12110,6 +12312,10 @@ msgstr "طلب سحب"
 msgid "Put your bots to work"
 msgstr "شغّل بوتاتك"
 
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Putting it together"
+msgstr "يجمع النتائج"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
 msgstr "رمز QR لفتح {app}"
@@ -12141,12 +12347,13 @@ msgstr "اقتباس التحديد"
 msgid "Quotes"
 msgstr "الاقتباسات"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rain hat"
+msgstr "قبعة مطر"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Rakazo"
 msgstr "Rakazo"
 
@@ -12161,6 +12368,11 @@ msgstr "Rakazo مجاني للاستضافة الذاتية. إذا أردت د�
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
 msgstr "المعرّف rakazo-shared والمعرّفات التي تبدأ بـ bot- محجوزة لـ Rakazo."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Ranger"
+msgstr "حارس غابات"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
@@ -12322,6 +12534,11 @@ msgstr "لن تؤدي إعادة الاتصال إلى استعادة اختيا
 #: packages/i18n/src/model-disconnect.ts
 msgid "Reconnecting will not restore the main model choice that uses this connection."
 msgstr "لن تؤدي إعادة الاتصال إلى استعادة اختيار النموذج الرئيسي الذي يستخدم هذا الاتصال."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Record"
+msgstr "أسطوانة"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -13099,8 +13316,7 @@ msgstr "مراجعة الصفحة"
 msgid "Reviewer notes"
 msgstr "ملاحظات المراجع"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Reviews pull requests waiting on you"
 msgstr "يراجع طلبات السحب التي تنتظرك"
 
@@ -13131,6 +13347,11 @@ msgstr "مُبطَل"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Right"
 msgstr "إلى اليمين"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rocket"
+msgstr "صاروخ"
 
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -13276,6 +13497,11 @@ msgstr "يعمل على حسابك في {0}."
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "يعمل عندما يتلقى هذا البوت رسالة موثّقة من هذا المزوّد."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Sailor"
+msgstr "بحّار"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -14148,6 +14374,10 @@ msgstr "يشارك اسمه ووصفه وتعليماته وروتيناته و�
 msgid "Short texts"
 msgstr "رسائل قصيرة"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut keys"
+msgstr "مفاتيح الاختصار"
+
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14185,6 +14415,14 @@ msgstr "إظهار البوتات"
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
 msgstr "إظهار المحادثات"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the menu bar"
+msgstr "إظهار في شريط القوائم"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the tray menu"
+msgstr "إظهار في قائمة علبة النظام"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Show key"
@@ -14615,8 +14853,7 @@ msgstr "مرتب حسب {column}، تصاعديًا"
 msgid "Sorted by {column}, descending"
 msgstr "مرتب حسب {column}، تنازليًا"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Sorts new email and drafts the replies"
 msgstr "يفرز البريد الجديد ويصيغ مسودات الردود"
 
@@ -14708,6 +14945,11 @@ msgid "Split view"
 msgstr "عرض مقسّم"
 
 #: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "برعم"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr "برعم"
 
@@ -15083,6 +15325,10 @@ msgstr "جدول"
 msgid "Take control"
 msgstr "التحكم"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Talk hands-free"
+msgstr "تحدّث دون استخدام اليدين"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
 msgstr "اضغط على «ابدأ» خلال 10 دقائق، أو أرسل {code} إلى {address}."
@@ -15411,6 +15657,14 @@ msgstr "تتعذر قراءة هذه الإعدادات المحفوظة. أزل
 msgid "They get {weeks} weeks free."
 msgstr "يحصلون على {weeks} أسابيع مجانًا."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to one bot."
+msgstr "لا يمكن إرسال ما تختاره على الشاشة إلا إلى بوت واحد."
+
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to your own chat with a bot."
+msgstr "لا يمكن إرسال ما تختاره على الشاشة إلا إلى محادثتك الخاصة مع بوت."
+
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/chat-model.tsx
@@ -15441,6 +15695,7 @@ msgstr "التفكير: {thinkingLabel} ({name})"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "جارٍ التفكير…"
 
@@ -15560,6 +15815,10 @@ msgstr "يؤدي هذا إلى حذف جميع إصدارات هذا المُخ�
 msgid "This deletes all {count} versions of this artifact. This can't be undone."
 msgstr "يؤدي هذا إلى حذف جميع إصدارات هذا المُخرَج ({count}). لا يمكن التراجع عن هذا."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "This desktop didn't take the shortcut. Add it in your system settings."
+msgstr "لم يقبل سطح المكتب هذا الاختصار. أضفه من إعدادات النظام."
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "This device"
 msgstr "هذا الجهاز"
@@ -15567,6 +15826,14 @@ msgstr "هذا الجهاز"
 #: apps/web/src/components/pages/PageReviewHost.tsx
 msgid "This draft isn't available"
 msgstr "هذه المسودة غير متاحة"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "This draft will be lost if you reload the page."
+msgstr "ستضيع هذه المسودة إذا أعدت تحميل الصفحة."
+
+#: apps/mobile/app/(settings)/general.tsx
+msgid "This draft will be lost if you restart the app."
+msgstr "ستضيع هذه المسودة إذا أعدت تشغيل التطبيق."
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
@@ -15892,7 +16159,7 @@ msgstr "العنوان"
 msgid "To"
 msgstr "إلى"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "إلى {0}"
@@ -15945,6 +16212,10 @@ msgstr "غدًا"
 msgid "Too large to export: {tooLarge}."
 msgstr "أكبر من أن يُصدَّر: {tooLarge}."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Too many attachments. Remove one and try again."
+msgstr "المرفقات كثيرة جدًا. أزل واحدًا وحاول مرة أخرى."
+
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "محاولات كثيرة جدًا. حاول مرة أخرى بعد بضع دقائق."
@@ -15990,8 +16261,7 @@ msgstr "الأدوات"
 msgid "Tools for your bot."
 msgstr "أدوات لبوتك."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
 msgstr "مراقبة موضوع"
 
@@ -17107,6 +17377,11 @@ msgstr "سحب جميع الأذونات؟"
 msgid "Without {names}"
 msgstr "بدون {names}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Wizard hat"
+msgstr "قبعة ساحر"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Woke"
@@ -17128,9 +17403,18 @@ msgstr "العمل"
 msgid "Working"
 msgstr "يعمل"
 
+#. placeholder {0}: phrase[1]
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working in {0}"
+msgstr "يعمل في {0}"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Working instructions"
 msgstr "تعليمات العمل"
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working on your computer"
+msgstr "يعمل على حاسوبك"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -17327,8 +17611,7 @@ msgstr "قرص حاسوبك ممتلئ تقريبًا. حرّر مساحة بإ�
 msgid "Your data"
 msgstr "بياناتك"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Your day at a glance, every weekday morning"
 msgstr "نظرة سريعة على يومك، كل صباح من أيام الأسبوع"
 

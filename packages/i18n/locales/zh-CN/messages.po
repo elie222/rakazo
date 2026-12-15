@@ -998,8 +998,7 @@ msgstr "@{0}，{details}"
 msgid "@{name}"
 msgstr "@{name}"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**12 new since 8:00**\n"
 "\n"
 "**Reply needed**\n"
@@ -1021,8 +1020,7 @@ msgstr "**8:00 以来 12 封新邮件**\n"
 "\n"
 "**低优先级**：7 封新闻通讯和通知"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**2 pull requests are waiting on you**\n"
 "\n"
 "**#482 Add retry to webhook delivery**\n"
@@ -1044,8 +1042,7 @@ msgstr "**有 2 个拉取请求在等你**\n"
 "**#479 修复报表中的日期解析**\n"
 "看起来不错。建议审查结果：批准。"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**This week**\n"
 "\n"
 "**Open-source AI agents**\n"
@@ -1067,8 +1064,7 @@ msgstr "**本周**\n"
 "\n"
 "电池回收方面没有新动态。"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**Thursday**\n"
 "\n"
 "**Calendar**\n"
@@ -1196,8 +1192,7 @@ msgstr "使用 Rakazo 需要订阅。"
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "在同一个日历中查看带日期的记录、例行任务和会议"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "A weekly digest of what changed on topics you follow"
 msgstr "每周汇总你关注话题的最新变化"
 
@@ -1229,6 +1224,11 @@ msgstr "访问密钥 Secret"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Access token (optional)"
 msgstr "访问令牌（可选）"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Accessory"
+msgstr "配饰"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
@@ -2271,6 +2271,11 @@ msgstr "产物"
 msgid "Artifacts"
 msgstr "产物"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Artist"
+msgstr "艺术家"
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2347,7 +2352,7 @@ msgid "Attach as file"
 msgstr "作为文件附加"
 
 #: apps/mobile/components/composer/thread-composer.tsx
-#: apps/web/src/pages/shell/composer/composer.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Attach file"
 msgstr "附加文件"
 
@@ -2445,6 +2450,11 @@ msgstr "可用范围"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Available to shell commands as {commandVariable}"
 msgstr "Shell 命令可通过 {commandVariable} 使用"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Avatar"
+msgstr "头像"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -2556,6 +2566,11 @@ msgstr "基本认证（{username}）"
 msgid "Beanie"
 msgstr "毛线帽"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Beanie"
+msgstr "毛线帽"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
 msgstr "Bearer"
@@ -2595,6 +2610,15 @@ msgstr "账单地址"
 msgid "Billing period"
 msgstr "账单周期"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Bind it in your desktop"
+msgstr "在桌面环境中绑定"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Birds"
+msgstr "鸟类"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Block"
@@ -2616,6 +2640,11 @@ msgstr "已阻塞"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Board"
 msgstr "看板"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Book"
+msgstr "书"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -2720,6 +2749,10 @@ msgstr "Bot 风格"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Bot templates"
 msgstr "Bot 模板"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Bot to ask"
+msgstr "要提问的 Bot"
 
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Bot's model"
@@ -2857,6 +2890,11 @@ msgstr "按钮“{button}”· 读取自页面，未核实"
 msgid "Cached"
 msgstr "缓存"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Calendar"
+msgstr "日历"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
@@ -2948,6 +2986,11 @@ msgstr "通话需要语音转文字"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Calls, dictation, and replies read aloud."
 msgstr "通话、听写和朗读回复。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Camera"
+msgstr "相机"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Camera"
@@ -3073,6 +3116,7 @@ msgstr "无法读取图像"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3177,6 +3221,10 @@ msgstr "抄送"
 msgid "Cc:"
 msgstr "抄送："
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Change"
+msgstr "更改"
+
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
 msgid "Change {0}"
@@ -3232,6 +3280,11 @@ msgstr "正在修改…"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
 msgstr "频道"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Chart"
+msgstr "图表"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -3622,6 +3675,7 @@ msgstr "客户端密钥（可选）"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "关闭"
@@ -3735,6 +3789,11 @@ msgstr "验证码"
 msgid "Code from {host}"
 msgstr "来自 {host} 的验证码"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Coffee"
+msgstr "咖啡"
+
 #. placeholder {0}: headerName(group)
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Collapse {0}"
@@ -3768,6 +3827,7 @@ msgstr "舒适"
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Command"
 msgstr "命令"
 
@@ -6061,6 +6121,7 @@ msgstr "无法发送邮件"
 msgid "Couldn't send reply"
 msgstr "无法发送回复"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
 msgstr "无法开始生成头像"
@@ -6104,6 +6165,10 @@ msgstr "无法更新你的时区"
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 msgid "Couldn't update your wallet"
 msgstr "无法更新钱包"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn't use that shortcut. Another app may have it."
+msgstr "无法使用该快捷键，可能已被其他应用占用。"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -6348,7 +6413,7 @@ msgstr "当前密码"
 msgid "Current plan"
 msgstr "当前方案"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+#: apps/web/src/pages/shell/bots/avatar-pack-picker.tsx
 msgid "Custom"
 msgstr "自定义"
 
@@ -6368,6 +6433,10 @@ msgstr "自定义服务器"
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server {host}"
 msgstr "自定义服务器 {host}"
+
+#: apps/mobile/components/bots/avatar-pack-picker.tsx
+msgid "Custom…"
+msgstr "自定义…"
 
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -7015,6 +7084,11 @@ msgstr "已关闭，可随时在 MCP 设置中重新连接。"
 msgid "Display name"
 msgstr "显示名称"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "DJ"
+msgstr "DJ"
+
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Docs"
 msgstr "文档"
@@ -7023,6 +7097,10 @@ msgstr "文档"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "文档已更改。请重新打开以编辑最新版本。"
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Doing some reading"
+msgstr "正在查阅资料"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -7267,6 +7345,10 @@ msgstr "邮件已发送"
 msgid "Email setup guide"
 msgstr "电子邮件设置指南"
 
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Email submitter"
+msgstr "邮件通知提交者"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Email us"
@@ -7410,6 +7492,11 @@ msgstr "日程"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
 msgstr "日程标题"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Envelope"
+msgstr "信封"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7828,6 +7915,11 @@ msgstr "正在完成 MCP 连接…"
 msgid "Flower"
 msgstr "花朵"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Flower"
+msgstr "花朵"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "聚焦消息框"
@@ -7897,7 +7989,7 @@ msgstr "朋友、X、搜索…"
 msgid "From"
 msgstr "从"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "从 {0}"
@@ -7925,6 +8017,11 @@ msgstr "全名"
 msgid "Fullscreen"
 msgstr "全屏"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gardener"
+msgstr "园丁"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -7949,6 +8046,14 @@ msgstr "通用"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate"
 msgstr "生成"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Generate a matching set"
+msgstr "生成一套配套头像"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate a portrait"
+msgstr "生成肖像"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -7997,6 +8102,11 @@ msgstr "获取移动应用"
 msgid "Getting ready"
 msgstr "正在准备"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gift"
+msgstr "礼物"
+
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -8018,6 +8128,11 @@ msgstr "为 Bot 分配邮箱地址"
 msgid "Give a friend {weeks} weeks free"
 msgstr "送朋友 {weeks} 周免费"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Globe"
+msgstr "地球仪"
+
 #: apps/web/src/pages/NotFound.tsx
 msgid "Go home"
 msgstr "返回首页"
@@ -8037,6 +8152,11 @@ msgstr "授予"
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Granting…"
 msgstr "正在授予…"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Graphic"
+msgstr "图形"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "GraphQL endpoint"
@@ -8175,6 +8295,16 @@ msgstr "登录后的标题"
 #: packages/i18n/src/app-icon.ts
 msgid "Headphones"
 msgstr "耳机"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headphones"
+msgstr "耳机"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headwear"
+msgstr "头饰"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -8389,6 +8519,10 @@ msgstr "图标集"
 msgid "If something goes wrong"
 msgstr "如果出了问题"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
+msgstr "如果快捷键在 Wayland 上不起作用，请让桌面环境运行此命令。在 GNOME 中，可在“设置 → 键盘 → 自定义快捷键”中添加。"
+
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
 msgstr "如果运行开始时此电脑处于离线状态，Bot 将通过云端浏览。"
@@ -8531,8 +8665,7 @@ msgstr "收件箱"
 msgid "Inbox & email"
 msgstr "收件箱和邮件"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Inbox triage"
 msgstr "收件箱整理"
 
@@ -8868,6 +9001,10 @@ msgstr "密钥名称"
 msgid "Key options"
 msgstr "密钥选项"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Keyboard shortcut"
+msgstr "键盘快捷键"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Keyboard shortcuts"
@@ -8911,6 +9048,11 @@ msgstr "实验室"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "语言"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Laptop"
+msgstr "笔记本电脑"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Large"
@@ -9319,6 +9461,11 @@ msgstr "低"
 msgid "Made by bots"
 msgstr "由 Bot 创建"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Magnifying glass"
+msgstr "放大镜"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -9488,6 +9635,11 @@ msgstr "Markdown 表格"
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Marketing"
 msgstr "营销"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Matte"
+msgstr "哑光"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Max"
@@ -9767,6 +9919,11 @@ msgstr "消息"
 msgid "Microphone failed"
 msgstr "麦克风失败"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Minimal"
+msgstr "极简"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Minimal"
 msgstr "最低"
@@ -9930,6 +10087,7 @@ msgstr "月度方案"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "More"
 msgstr "更多"
 
@@ -9951,8 +10109,7 @@ msgstr "更多应用"
 msgid "More providers"
 msgstr "更多提供商"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Morning briefing"
 msgstr "晨间简报"
 
@@ -10384,6 +10541,11 @@ msgstr "下周"
 msgid "No"
 msgstr "否"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No accessory"
+msgstr "无配饰"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "未配置 AI 服务。"
@@ -10465,6 +10627,11 @@ msgstr "没有会话"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No CRM lists yet"
 msgstr "还没有 CRM 列表"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No headwear"
+msgstr "无头饰"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10677,6 +10844,11 @@ msgstr "所选范围内没有用量。"
 #: packages/i18n/src/vault.ts
 msgid "No website and password columns found."
 msgstr "未找到网站列和密码列。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "None"
+msgstr "无"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -11171,6 +11343,10 @@ msgstr "在完整窗口中打开"
 msgid "Open in new window"
 msgstr "在新窗口中打开"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Open in Rakazo"
+msgstr "在 Rakazo 中打开"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "打开链接"
@@ -11305,13 +11481,14 @@ msgstr "组织选项"
 msgid "Organization settings"
 msgstr "组织设置"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: packages/i18n/src/app-icon.ts
 msgid "Original"
 msgstr "原始"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Original"
+msgstr "原版"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -11356,6 +11533,11 @@ msgstr "其他模型…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "缺货"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Outfit"
+msgstr "服装"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11751,6 +11933,11 @@ msgstr "请选择 MCP 事件"
 msgid "Pick an MCP server"
 msgstr "请选择 MCP 服务器"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Pilot"
+msgstr "飞行员"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
@@ -11852,6 +12039,14 @@ msgstr "插件提交"
 msgid "Plugins"
 msgstr "插件"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Point and Ask"
+msgstr "指点提问"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a bot with private chats."
+msgstr "指点提问需要一个支持私有聊天的 Bot。"
+
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "将其来源指向新的 Webhook"
@@ -11875,8 +12070,7 @@ msgstr "检查未发现变化时发送一条聊天消息。例行任务不会运
 msgid "Post comment"
 msgstr "发表评论"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "PR reviewer"
 msgstr "PR 审查员"
 
@@ -11888,6 +12082,14 @@ msgstr "偏好设置"
 #: packages/i18n/src/meeting-status.ts
 msgid "Preparing transcript…"
 msgstr "正在准备文字记录…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press keys…"
+msgstr "请按键…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press the new shortcut, or Esc to cancel"
+msgstr "按下新的快捷键，或按 Esc 取消"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12110,6 +12312,10 @@ msgstr "拉取请求"
 msgid "Put your bots to work"
 msgstr "让你的 Bot 开始工作"
 
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Putting it together"
+msgstr "正在整理结果"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
 msgstr "用于打开 {app} 的二维码"
@@ -12141,12 +12347,13 @@ msgstr "引用所选内容"
 msgid "Quotes"
 msgstr "引用"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rain hat"
+msgstr "雨帽"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Rakazo"
 msgstr "Rakazo"
 
@@ -12161,6 +12368,11 @@ msgstr "Rakazo 可免费自托管。如果你想支持 Rakazo，订阅用户可�
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
 msgstr "rakazo-shared 和以 bot- 开头的 ID 保留给 Rakazo 使用。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Ranger"
+msgstr "护林员"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
@@ -12322,6 +12534,11 @@ msgstr "重新连接不会恢复使用此连接的主模型选择或其他选择
 #: packages/i18n/src/model-disconnect.ts
 msgid "Reconnecting will not restore the main model choice that uses this connection."
 msgstr "重新连接不会恢复使用此连接的主模型选择。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Record"
+msgstr "黑胶唱片"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -13099,8 +13316,7 @@ msgstr "审阅页面"
 msgid "Reviewer notes"
 msgstr "审核备注"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Reviews pull requests waiting on you"
 msgstr "审查等你处理的拉取请求"
 
@@ -13131,6 +13347,11 @@ msgstr "已撤销"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Right"
 msgstr "向右"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rocket"
+msgstr "火箭"
 
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -13276,6 +13497,11 @@ msgstr "在你的 {0} 账户上运行。"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "这个 Bot 收到该提供商发来的已验证消息时会运行。"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Sailor"
+msgstr "水手"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -14148,6 +14374,10 @@ msgstr "将共享其名称、描述、指令、例行任务和技能。聊天、
 msgid "Short texts"
 msgstr "简短消息"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut keys"
+msgstr "按键组合"
+
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14185,6 +14415,14 @@ msgstr "显示 Bot"
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
 msgstr "显示聊天"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the menu bar"
+msgstr "在菜单栏中显示"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the tray menu"
+msgstr "在托盘菜单中显示"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Show key"
@@ -14615,8 +14853,7 @@ msgstr "按 {column} 排序，升序"
 msgid "Sorted by {column}, descending"
 msgstr "按 {column} 排序，降序"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Sorts new email and drafts the replies"
 msgstr "分拣新邮件并起草回复"
 
@@ -14708,6 +14945,11 @@ msgid "Split view"
 msgstr "分栏视图"
 
 #: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "嫩芽"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr "嫩芽"
 
@@ -15083,6 +15325,10 @@ msgstr "表格"
 msgid "Take control"
 msgstr "接管控制权"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Talk hands-free"
+msgstr "免提对话"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
 msgstr "请在 10 分钟内点按“开始”，或将 {code} 发送到 {address}。"
@@ -15411,6 +15657,14 @@ msgstr "无法读取这些已保存的设置。请移除后重新添加。"
 msgid "They get {weeks} weeks free."
 msgstr "对方可免费使用 {weeks} 周。"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to one bot."
+msgstr "屏幕上选取的内容只能发送给一个 Bot。"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to your own chat with a bot."
+msgstr "屏幕上选取的内容只能发送到你自己与 Bot 的聊天中。"
+
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/chat-model.tsx
@@ -15441,6 +15695,7 @@ msgstr "思考：{thinkingLabel}（{name}）"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "思考中…"
 
@@ -15560,6 +15815,10 @@ msgstr "会删除这个产物的全部 {0} 个版本，而且无法撤销。"
 msgid "This deletes all {count} versions of this artifact. This can't be undone."
 msgstr "这将删除此产物的全部 {count} 个版本，且无法撤销。"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "This desktop didn't take the shortcut. Add it in your system settings."
+msgstr "此桌面环境未接受该快捷键。请在系统设置中添加。"
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "This device"
 msgstr "本设备"
@@ -15567,6 +15826,14 @@ msgstr "本设备"
 #: apps/web/src/components/pages/PageReviewHost.tsx
 msgid "This draft isn't available"
 msgstr "此草稿不可用"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "This draft will be lost if you reload the page."
+msgstr "如果重新加载页面，此草稿将会丢失。"
+
+#: apps/mobile/app/(settings)/general.tsx
+msgid "This draft will be lost if you restart the app."
+msgstr "如果重启应用，此草稿将会丢失。"
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
@@ -15892,7 +16159,7 @@ msgstr "标题"
 msgid "To"
 msgstr "到"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "至 {0}"
@@ -15945,6 +16212,10 @@ msgstr "明天"
 msgid "Too large to export: {tooLarge}."
 msgstr "过大，无法导出：{tooLarge}。"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Too many attachments. Remove one and try again."
+msgstr "附件过多。请移除一个后重试。"
+
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "尝试次数过多。请过几分钟再试。"
@@ -15990,8 +16261,7 @@ msgstr "工具"
 msgid "Tools for your bot."
 msgstr "为你的 Bot 提供的工具。"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
 msgstr "话题追踪"
 
@@ -17107,6 +17377,11 @@ msgstr "撤销所有权限？"
 msgid "Without {names}"
 msgstr "不含 {names}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Wizard hat"
+msgstr "巫师帽"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Woke"
@@ -17128,9 +17403,18 @@ msgstr "工作"
 msgid "Working"
 msgstr "工作中"
 
+#. placeholder {0}: phrase[1]
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working in {0}"
+msgstr "正在使用 {0}"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Working instructions"
 msgstr "工作指令"
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working on your computer"
+msgstr "正在你的电脑上操作"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -17327,8 +17611,7 @@ msgstr "电脑的磁盘快满了。请删除不再需要的构建输出和缓存
 msgid "Your data"
 msgstr "你的数据"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Your day at a glance, every weekday morning"
 msgstr "每个工作日早上，一眼了解当天安排"
 

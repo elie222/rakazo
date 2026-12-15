@@ -4,6 +4,10 @@ import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
 import type { SettingsScope } from "../settings-scope.js";
 
+/** Null uses the computer image's browser. Only explicit choices download an extra browser. */
+export const ComputerBrowserSchema = z.enum(["camouwolf"]);
+export type ComputerBrowser = z.infer<typeof ComputerBrowserSchema>;
+
 export const ComputerModeSchema = z.enum(["team", "dedicated"]);
 export type ComputerMode = z.infer<typeof ComputerModeSchema>;
 

@@ -16,6 +16,7 @@ import { crossSiteCookieGet, crossSiteCookieRequest } from "../http/rpc-route.js
 import type { RouterDeps } from "../router.js";
 import { failedOnDatabaseOutage } from "../rpc-errors.js";
 import { assertShownThread } from "../threads/chat-moved.js";
+import { assertPointUpload } from "../threads/point-chat.js";
 import { createOwnedArtifactStream, openArtifactStream } from "./artifacts.js";
 
 const ARTIFACT_PATH = "/api/artifacts";
@@ -97,6 +98,7 @@ export function mountArtifactHttpRoutes(
       const mimeType = c.req.query("mimeType")?.trim() ?? "";
       const clientNonce = c.req.query("clientNonce") || undefined;
       const expectedThreadId = c.req.query("expectedThreadId") || undefined;
+      const pointSource = c.req.query("pointSource") === "1";
       // A non-simple content type also keeps a cross-site form post from uploading.
       if (
         request.headers.get("content-type") !== "application/octet-stream" ||
@@ -106,6 +108,7 @@ export function mountArtifactHttpRoutes(
         !hasNoNulByte(name) ||
         name.length > ARTIFACT_NAME_MAX_LENGTH ||
         !mimeType ||
+        (pointSource && mimeType !== "image/png") ||
         (clientNonce?.length ?? 0) > 200
       )
         return c.json({ error: "Invalid attachment upload." }, 400);
@@ -114,18 +117,20 @@ export function mountArtifactHttpRoutes(
           { error: `Attachment exceeds the ${attachmentSizeLabel(maxBytes)} limit` },
           413,
         );
-      const artifact = await runAsTenant(actor, async () =>
-        createOwnedArtifactStream({ ...deps, maxUploadSizeBytes: maxBytes }, actor, {
-          ...target,
-          botId: await contextBot(actor, target, expectedThreadId),
+      const artifact = await runAsTenant(actor, async () => {
+        const botId = await contextBot(actor, target, expectedThreadId);
+        const upload = { ...target, botId, expectedThreadId };
+        if (pointSource) await assertPointUpload(deps.prisma, actor, upload);
+        return createOwnedArtifactStream({ ...deps, maxUploadSizeBytes: maxBytes }, actor, {
+          ...upload,
           name,
           mimeType,
           clientNonce,
-          expectedThreadId,
+          pointSource,
           bytes: request.body!,
           signal: request.signal,
-        }),
-      );
+        });
+      });
       await deps.events?.publishSpaceChange?.(actor.spaceId, "artifacts");
       return c.json(artifact, 200, { "cache-control": "no-store" });
     } catch (error) {
