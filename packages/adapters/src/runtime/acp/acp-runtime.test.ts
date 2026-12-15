@@ -718,6 +718,32 @@ describe("acpAgentRuntime", () => {
     }
   });
 
+  it.each([3, 4])("checks ownership before configuration write at step %i", async (denyAt) => {
+    let starts = 0;
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({
+        descriptor: descriptor({ sessionMeta: () => ({ fake: { thinkingLevels: true } }) }),
+        start: async (write) => {
+          if (++starts === denyAt) throw new ClientError("FORBIDDEN", "Revoked");
+          return write();
+        },
+      }),
+    });
+    const { error } = await collect(
+      runtime,
+      request({
+        model: {
+          ...request().model,
+          thinkingLevel: "low",
+          cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+        },
+      }),
+    );
+    expect(error).toMatchObject({ code: "FORBIDDEN" });
+    expect(requests("session/set_config_option")).toHaveLength(denyAt - 3);
+    expect(requests("session/prompt")).toHaveLength(0);
+  });
+
   it("drops unsent context when authorization fails before prompt dispatch", async () => {
     let starts = 0;
     const runtime = acpAgentRuntime(fallback, descriptor(), {

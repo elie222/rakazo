@@ -111,12 +111,16 @@ it.skipIf(process.platform !== "linux")(
     } as unknown as PrismaClient;
     try {
       await expect(
-        saveSpacePolicy(prisma, scope, NO_SPACE_POLICY, assertUnlockedInboundModels),
+        saveSpacePolicy(prisma, scope, NO_SPACE_POLICY, (tx, id) =>
+          assertUnlockedInboundModels(tx, id, { load: vi.fn() }),
+        ),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
       locked = true;
       rows.length = 0;
       await expect(
-        saveSpacePolicy(prisma, scope, NO_SPACE_POLICY, assertUnlockedInboundModels),
+        saveSpacePolicy(prisma, scope, NO_SPACE_POLICY, (tx, id) =>
+          assertUnlockedInboundModels(tx, id, { load: vi.fn() }),
+        ),
       ).resolves.toEqual(NO_SPACE_POLICY);
     } finally {
       vi.unstubAllEnvs();
@@ -802,6 +806,69 @@ it.skipIf(process.platform !== "linux")(
     expect(
       selectConfiguredModel({ ...defaults, main: unavailable, override: bot, overrideCredential }),
     ).toMatchObject({ id: bot.modelId, credential: overrideCredential });
+  },
+);
+
+it.skipIf(process.platform !== "linux")(
+  "checks each unlocked routine pin against its owner's connections",
+  async () => {
+    vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+    const provider = "scripted";
+    const rows = ["member", "other"].map((userId) => ({
+      userId,
+      modelProvider: provider,
+      modelId: "scripted",
+      bot: {},
+    }));
+    const findMany = vi.fn(async ({ where }: { where: { userId: string } }) =>
+      where.userId === "member" ? [{ ...credential(provider, "scripted"), userId: "member" }] : [],
+    );
+    const tx = {
+      $queryRaw: async () => [],
+      routine: { findMany: async () => rows },
+      spacePolicy: { findUnique: async () => null },
+      spaceMember: {
+        findUnique: async () => ({
+          organizationModelConnectionId: "fixture",
+          organizationModelProvider: provider,
+          organizationModelId: "other",
+        }),
+      },
+      userModelPreference: { findMany: async () => [] },
+      userModelCredential: { findMany, findFirst: async () => null },
+      space: { findFirst: async () => ({ organization: { modelCredits: { mode: "credits" } } }) },
+    } as unknown as PrismaClient;
+    await expect(
+      assertUnlockedInboundModels(tx, scope.spaceId, { load: vi.fn() }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: "other" }) }),
+    );
+    const hosted = "openrouter";
+    vi.stubEnv(
+      "MODEL_CREDIT_OFFERINGS",
+      JSON.stringify({
+        defaultOfferingId: "default",
+        offerings: [
+          { id: "default", connectionId: "fixture", provider: hosted, modelId: "listed" },
+        ],
+      }),
+    );
+    const unlock = () =>
+      assertUnlockedInboundModels(tx, scope.spaceId, { load: vi.fn() }, { hostedProvider: hosted });
+    rows.splice(
+      1,
+      1,
+      ...["listed", "unlisted"].map((modelId) => ({
+        userId: "other",
+        modelProvider: hosted,
+        modelId,
+        bot: {},
+      })),
+    );
+    await expect(unlock()).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    rows.pop();
+    await expect(unlock()).resolves.toBeUndefined();
   },
 );
 

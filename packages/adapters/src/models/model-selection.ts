@@ -82,7 +82,7 @@ export function isCatalogModelChoice(provider: string, modelId: string) {
 }
 
 async function credentialLiveListsModel(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   secrets: Pick<SecretStore, "load">,
   userId: string,
   secretId: string,
@@ -1188,7 +1188,7 @@ export function compatibleThinkingLevels(
 }
 
 export async function validateConnectedModelChoice(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   secretStore: Pick<SecretStore, "load">,
   actor: Pick<Actor, "userId" | "spaceId">,
   provider: string,
@@ -1224,7 +1224,7 @@ export async function validateConnectedModelChoice(
 }
 
 async function validateSelectedModelChoice(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   secretStore: Pick<SecretStore, "load">,
   actor: Pick<Actor, "userId" | "spaceId">,
   provider: string,
@@ -1420,7 +1420,7 @@ export function pinnedModelCredentialError(
  * A personal connection takes precedence over hosted credits in every funding mode.
  */
 export async function hasHostedModelCredits(
-  prisma: PrismaClient,
+  prisma: Prisma.TransactionClient,
   scope: { userId: string; spaceId: string },
   provider: string,
   allowPersonal = false,

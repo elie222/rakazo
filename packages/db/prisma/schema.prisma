@@ -4167,3 +4167,11 @@ model MeetingCalendarBooking {
   @@index([sessionId])
   @@map("meeting_calendar_bookings")
 }
+
+/// Retained after account deletion until the memory worker removes the on-disk login.
+model CliProfileCleanup {
+  key String @id
+  job Json
+
+  @@map("cli_profile_cleanups")
+}

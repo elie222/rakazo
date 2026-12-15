@@ -282,7 +282,7 @@ const inFlightPersonalCliProbes = new Map<string, InFlightProbe>();
 export async function assertPersonalCliAvailable(
   provider: string,
   deps: {
-    prisma: PrismaClient;
+    prisma: Pick<PrismaClient, "deploymentSettings" | "user">;
     billingEnabled?: boolean;
     hostEligible?: PersonalCliHostCheck;
   },

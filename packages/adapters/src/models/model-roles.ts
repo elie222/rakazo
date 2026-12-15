@@ -50,6 +50,7 @@ import {
   findConnectedModelCredential,
   UnavailableModelForAuthError,
   validateCompatibleModel,
+  validateConnectedModelChoice,
 } from "./model-selection.js";
 
 export const ORGANIZATION_MODEL_CONNECTION_PREFIX = "organization:";
@@ -359,6 +360,7 @@ async function spaceInboundChoices(
     select: {
       userId: true,
       modelProvider: true,
+      modelId: true,
       messageProvider: true,
       webhookEnabled: true,
       githubEnabled: true,
@@ -450,7 +452,12 @@ async function checkInboundChoices(
 }
 
 /** Removing a policy exposes both explicit routine choices and inherited defaults. */
-export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, spaceId: string) {
+export async function assertUnlockedInboundModels(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+  secrets: Pick<SecretStore, "load">,
+  resolution: Pick<ConnectedModelResolution, "hostedProvider" | "codexCatalog"> = {},
+) {
   if (!ownerCliProfilesEnabled()) return;
   await runAsSystemInTransaction(
     tx,
@@ -458,6 +465,19 @@ export async function assertUnlockedInboundModels(tx: Prisma.TransactionClient, 
     async () => {
       const choices = await spaceInboundChoices(tx, spaceId);
       await checkInboundChoices(tx, spaceId, choices);
+      const checked = new Set<string>();
+      const options = { ...resolution, reads: new Map() };
+      for (const { userId, modelProvider, modelId } of choices) {
+        if (!modelProvider || !modelId) continue;
+        const key = JSON.stringify([userId, modelProvider, modelId]);
+        if (checked.has(key)) continue;
+        checked.add(key);
+        const actor = { userId, spaceId };
+        const refusal = await runAsTenant(actor, () =>
+          validateConnectedModelChoice(tx, secrets, actor, modelProvider, modelId, options),
+        );
+        if (refusal) throw new ClientError("BAD_REQUEST", refusal);
+      }
     },
   );
 }

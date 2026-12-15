@@ -16,7 +16,7 @@ export const PERSONAL_CLI_SHARED_REFUSAL =
  * no account to sign in. Checked on every model turn, so a second account is refused at once.
  */
 export function personalCliAccessCheck(deps: {
-  prisma: PrismaClient;
+  prisma: Pick<PrismaClient, "deploymentSettings" | "user">;
   billingEnabled?: boolean;
 }): PersonalCliAccessCheck {
   return async () => {

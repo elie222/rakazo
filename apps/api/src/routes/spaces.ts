@@ -102,7 +102,14 @@ export function spacesRoutes(ctx: RouterContext) {
           await spacePolicyOwnTools(deps.prisma, actor, input),
           () => ctx.chatCatalog(actor, "runnable"),
         );
-        await saveSpacePolicy(deps.prisma, actor, policy, assertUnlockedInboundModels);
+        await saveSpacePolicy(deps.prisma, actor, policy, (tx, spaceId) =>
+          assertUnlockedInboundModels(tx, spaceId, deps.secrets, {
+            hostedProvider: deps.billing?.modelCreditsEnabled
+              ? deps.env.defaultProvider
+              : undefined,
+            codexCatalog: ctx.codexCatalog,
+          }),
+        );
         // Members' open chats read the policy for their limits.
         await deps.events.publishSpaceChange?.(actor.spaceId, "capabilities");
         return spacePolicyView(deps.prisma, context.actor);

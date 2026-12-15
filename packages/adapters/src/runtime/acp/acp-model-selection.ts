@@ -2,7 +2,6 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { DEFAULT_THINKING_LEVEL } from "@rakazo/contracts";
 import { clampCatalogThinkingLevel } from "@rakazo/core";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
-import type { AcpConnection } from "./acp-connection.js";
 import {
   extractAcpThinkingLevels,
   findAcpConfigOption,
@@ -10,10 +9,11 @@ import {
 } from "./acp-probe.js";
 
 type Update = Record<string, unknown>;
+type Dispatch = (method: string, params: Update) => Promise<Update>;
 
 /** Chooses the deployment model when the CLI offers a model choice for the session. */
 export async function selectModel(
-  agent: AcpConnection,
+  dispatch: Dispatch,
   sessionId: string,
   opened: Update | undefined,
   modelId: string,
@@ -31,7 +31,7 @@ export async function selectModel(
     );
   }
   const updated = await step(
-    agent.request<Update>("session/set_config_option", {
+    dispatch("session/set_config_option", {
       sessionId,
       configId: choice.id,
       value: modelId,
@@ -43,7 +43,7 @@ export async function selectModel(
 
 /** Sets the session's thinking effort when the CLI exposes a `thought_level` config option. */
 export async function selectThinkingLevel(
-  agent: AcpConnection,
+  dispatch: Dispatch,
   sessionId: string,
   configOptions: unknown,
   thinkingLevel: AgentRunRequest["model"]["thinkingLevel"],
@@ -60,7 +60,7 @@ export async function selectThinkingLevel(
     : clampCatalogThinkingLevel(requested, values);
   if (!target || choice.currentValue === target) return;
   await step(
-    agent.request("session/set_config_option", {
+    dispatch("session/set_config_option", {
       sessionId,
       configId: choice.id,
       value: target,

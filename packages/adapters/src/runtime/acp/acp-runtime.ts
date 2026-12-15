@@ -562,7 +562,7 @@ async function runAcpTurn(
     }
     const activeSessionId = sessionId!;
     const configOptions = await selectModel(
-      agent,
+      dispatch,
       activeSessionId,
       opened,
       request.model.id,
@@ -570,7 +570,7 @@ async function runAcpTurn(
       step,
     );
     await selectThinkingLevel(
-      agent,
+      dispatch,
       activeSessionId,
       configOptions,
       request.model.thinkingLevel,
