@@ -9,8 +9,9 @@ import {
   parseSkillMd,
 } from "@rakazo/core";
 import { z } from "zod";
+import { githubSource } from "../providers/skill-source/github/source.js";
+import { gitlabSource } from "../providers/skill-source/gitlab/source.js";
 import { fetchSafeWebBytes, isBlockedHostname } from "../web/web-ssrf.js";
-import { parsePluginSource, safePath } from "./plugin-source.js";
 
 const MAX_SKILLS = 100;
 const MAX_CONTENT_BYTES = 2 * 1024 * 1024;
@@ -33,40 +34,6 @@ export function skillStoreUrl(value: string) {
   if (isBlockedHostname(url.hostname))
     throw invalid("Use a publicly reachable server or upload a ZIP.");
   return url.href;
-}
-
-function sourceRequest(value: string) {
-  const url = new URL(skillStoreUrl(value));
-  if (url.hostname === "github.com") {
-    const { gitUrl, ref, subdir } = parsePluginSource(url.href);
-    return {
-      url: `https://api.github.com/repos${new URL(gitUrl).pathname}/zipball/${encodeURIComponent(ref ?? "HEAD")}`,
-      subdir,
-      provider: "github",
-    };
-  }
-  if (
-    url.hostname === "gitlab.com" ||
-    url.pathname.includes("/-/tree/") ||
-    /\.git\/?$/.test(url.pathname)
-  ) {
-    const [project, tree] = url.pathname.slice(1).replace(/\/$/, "").split("/-/tree/");
-    const path = project?.replace(/\.git$/, "");
-    if (!path || !/^[\w.-]+(?:\/[\w.-]+)+$/.test(path))
-      throw invalid("Enter a GitLab project URL.");
-    const [ref, ...folders] = tree?.split("/") ?? [];
-    const archive = new URL(
-      `/api/v4/projects/${encodeURIComponent(path)}/repository/archive.zip`,
-      url,
-    );
-    if (ref) archive.searchParams.set("sha", safePath(ref));
-    return {
-      url: archive.href,
-      subdir: folders.length ? safePath(folders.join("/")) : undefined,
-      provider: "gitlab",
-    };
-  }
-  return { url: url.href, subdir: undefined, provider: "store" };
 }
 
 function documents(bytes: Uint8Array, subdir?: string) {
@@ -102,8 +69,9 @@ export async function previewSkillSource(
     if ("archive" in input) {
       contents = documents(Buffer.from(input.archive, "base64"));
     } else {
-      const request = sourceRequest(input.url);
-      const { body } = await fetchBytes(request.url, {
+      const url = new URL(skillStoreUrl(input.url));
+      const request = githubSource(url) ?? gitlabSource(url);
+      const { body } = await fetchBytes(request?.url ?? url.href, {
         signal,
         maxBytes: SKILL_ARCHIVE_BYTES,
         allowedPorts: [443],
@@ -111,13 +79,13 @@ export async function previewSkillSource(
           accept: "*/*",
           ...(input.token ? { authorization: `Bearer ${input.token}` } : {}),
         },
-        maxRedirects: request.provider === "github" ? 1 : 0,
+        maxRedirects: request?.redirectOrigin ? 1 : 0,
         allowRedirect: (next) =>
-          next.origin === "https://codeload.github.com" && !next.username && !next.password,
+          next.origin === request?.redirectOrigin && !next.username && !next.password,
       });
       contents =
-        body[0] === 0x50 || request.provider !== "store"
-          ? documents(body, request.subdir)
+        body[0] === 0x50 || request
+          ? documents(body, request?.subdir)
           : store
               .parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)))
               .skills.map((skill) => skill.content);

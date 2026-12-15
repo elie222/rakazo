@@ -1,14 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { AgentSkill } from "@rakazo/contracts";
-import { followStream } from "@rakazo/core";
+import { followStream, refreshQueriesAfterInFlight } from "@rakazo/core";
 import { Button, Disclosure, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { SkillImport } from "../../components/integrations/SkillImport";
-import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { spaceChanged } from "../../lib/query/space-changes";
+import { queryClient, useSave, useSpaceQueries } from "../../lib/query/query";
+
 import { errorDetails } from "../../lib/query/user-error";
 import { AdminReviewPage } from "../plugins/AdminPluginsPage";
 
@@ -33,10 +33,15 @@ function SharedSkills() {
         (signal) => subscribe(undefined, { signal }),
         (frame) => {
           if (frame.type === "capabilities" || frame.type === "preferences")
-            void spaceChanged(frame.type);
+            void refreshQueriesAfterInFlight(queryClient, {
+              queryKey:
+                frame.type === "capabilities"
+                  ? queries.agentSkills.shared.key()
+                  : queries.agentSkills.stores.key(),
+            });
         },
       ),
-    [subscribe],
+    [subscribe, queries],
   );
   const remove = useSave({
     save: (skillId: string, rpc) => rpc.agentSkills.unpublish({ skillId }),
@@ -64,13 +69,13 @@ function SharedSkills() {
           </ErrorNotice>
         ) : null}
         {shared.data?.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-body-sm text-muted-foreground">
             <Trans>No published skills yet.</Trans>
           </p>
         ) : null}
         {shared.data?.map((skill) => (
           <Disclosure key={skill.id} summary={skill.name} className="break-words">
-            <pre className="my-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-sm">
+            <pre className="my-3 max-h-72 overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-body-sm">
               {skill.content}
             </pre>
             <Button variant="destructive-secondary" onClick={() => setRemoving(skill)}>

@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { useSkillImport } from "@rakazo/chat-ui/hooks";
+import { useSkillImport } from "@rakazo/chat-ui/skill-import";
 import type { SkillPreview } from "@rakazo/contracts";
-import { SKILL_ARCHIVE_BYTES } from "@rakazo/contracts";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -28,8 +27,10 @@ export function SkillImport() {
       if (result.canceled || !result.assets[0]) return null;
       const file = new File(result.assets[0].uri);
       try {
-        if (file.size > SKILL_ARCHIVE_BYTES) throw new Error(t`Choose a ZIP up to 8 MB.`);
-        return await send("agentSkills/preview", { archive: await file.base64() });
+        return await send(
+          "agentSkills/preview",
+          await state.archive(file.size, () => file.base64(), t`Choose a ZIP up to 8 MB.`),
+        );
       } finally {
         if (file.exists) file.delete();
       }
@@ -48,14 +49,7 @@ export function SkillImport() {
     stale: [rpcQuery("agentSkills/list").queryKey],
     onSaved: (_, skill) => state.markAdded(skill.name),
   });
-  const busy = preview.pending || bookmark.pending || add.pending;
-  const error = preview.error ?? bookmark.error ?? add.error;
-  const saved = stores.data?.includes(state.url.trim());
-  function change(value: string) {
-    state.changeUrl(value);
-    preview.reset();
-    bookmark.reset();
-  }
+  const { busy, failure, saved, change } = state.controls(stores.data, preview, bookmark, add);
   return (
     <View style={styles.card}>
       {state.skills.length ? (
@@ -85,6 +79,9 @@ export function SkillImport() {
             : null}
           {state.selected ? (
             <>
+              <Text
+                style={styles.secondary}
+              >{t`Only add instructions you trust. They can guide how agents use your tools and data.`}</Text>
               <Text selectable style={styles.text}>
                 {state.selected.content}
               </Text>
@@ -172,9 +169,9 @@ export function SkillImport() {
         </>
       )}
       {preview.pending ? <Text style={styles.secondary}>{t`Reading skills…`}</Text> : null}
-      {error ? (
+      {failure ? (
         <Text accessibilityRole="alert" style={styles.text}>
-          {errorText(error, t`Could not import skills.`)}
+          {errorText(failure, t`Could not import skills.`)}
         </Text>
       ) : null}
     </View>

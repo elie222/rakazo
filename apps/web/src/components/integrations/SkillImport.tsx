@@ -1,7 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useSkillImport } from "@rakazo/chat-ui/hooks";
+import { useSkillImport } from "@rakazo/chat-ui/skill-import";
 import type { SkillPreview } from "@rakazo/contracts";
-import { SKILL_ARCHIVE_BYTES } from "@rakazo/contracts";
 import { Button, Field, FieldDescription, FieldLabel, FormActions, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
@@ -33,8 +32,11 @@ export function SkillImport({
   const stores = useQuery(queries.agentSkills.stores.queryOptions());
   const preview = useSave({
     save: async (file: File | undefined, rpc) => {
-      if (file && file.size > SKILL_ARCHIVE_BYTES) throw new Error(t`Choose a ZIP up to 8 MB.`);
-      return rpc.agentSkills.preview(file ? { archive: await readZip(file) } : state.source());
+      return rpc.agentSkills.preview(
+        file
+          ? await state.archive(file.size, () => readZip(file), t`Choose a ZIP up to 8 MB.`)
+          : state.source(),
+      );
     },
     onSaved: state.show,
   });
@@ -48,14 +50,7 @@ export function SkillImport({
     stale: [queries.agentSkills.key()],
     onSaved: (_, skill) => state.markAdded(skill.name),
   });
-  const busy = preview.pending || bookmark.pending || add.pending;
-  const failure = preview.error ?? bookmark.error ?? add.error;
-  const saved = stores.data?.includes(state.url.trim());
-  function change(value: string) {
-    state.changeUrl(value);
-    preview.reset();
-    bookmark.reset();
-  }
+  const { busy, failure, saved, change } = state.controls(stores.data, preview, bookmark, add);
   return (
     <div className="min-w-0 space-y-4">
       {state.skills.length ? (
@@ -88,9 +83,15 @@ export function SkillImport({
             ))}
           {state.selected ? (
             <>
+              <p className="text-body-sm">
+                <Trans>
+                  Only add instructions you trust. They can guide how agents use your tools and
+                  data.
+                </Trans>
+              </p>
               <pre
                 dir="auto"
-                className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-sm"
+                className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-body-sm"
               >
                 {state.selected.content}
               </pre>

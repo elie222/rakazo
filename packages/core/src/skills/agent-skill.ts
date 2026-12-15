@@ -89,6 +89,8 @@ export function parseSkillMd(content: string): ParsedSkillMd | { error: string }
   }
   const name = stringifySkillField(frontmatter.name);
   const description = stringifySkillField(frontmatter.description);
+  if (name.includes("\0") || description.includes("\0"))
+    return { error: "Skill names and descriptions cannot contain NUL characters." };
   if (!name) return { error: "SKILL.md frontmatter requires name." };
   if (!description) return { error: "SKILL.md frontmatter requires description." };
   if (name.length > 80) return { error: "Skill name must be at most 80 characters." };

@@ -3,7 +3,8 @@ import { createRouterClient } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { listAgentSkillRecords, skillReadFromTool } from "@rakazo/adapters";
 import { buildSkillMd } from "@rakazo/core";
-import { asSystem, createDb, runAsTenant } from "@rakazo/db";
+import { asSystem, createDb, runAsTenant, withLease } from "@rakazo/db";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -72,6 +73,13 @@ describePostgres("instance skills and personal stores", () => {
         { prefix: "/rpc", context: { actor: admin } },
       );
       expect(response?.status).toBe(200);
+      const archive = Buffer.from(zipSync({ "SKILL.md": strToU8(content) })).toString("base64");
+      await withLease(db.prisma, `skill-preview:${reader.userId}`, { ttlMs: 30000 }, async () => {
+        await expect(member.preview({ archive })).rejects.toMatchObject({
+          code: "TOO_MANY_REQUESTS",
+        });
+        expect(await owner.preview({ archive })).toMatchObject([{ content }]);
+      });
       expect(await owner.stores()).toEqual([url]);
       expect(await member.stores()).toEqual([]);
       await expect(member.shared()).rejects.toMatchObject({ code: "FORBIDDEN" });

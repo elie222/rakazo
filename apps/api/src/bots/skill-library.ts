@@ -9,8 +9,10 @@ import {
   accountPreferencesChangesScope,
   deploymentModelChangesScope,
   isUniqueViolation,
+  LeaseHeldError,
   lockOwner,
   runAsSystem,
+  withLease,
 } from "@rakazo/db";
 import { requireAdmin } from "../auth/admins.js";
 import type { RouterContext } from "../routes/context.js";
@@ -20,9 +22,23 @@ export function skillLibraryRoutes({ authed, deps }: RouterContext) {
   const { prisma, events } = deps;
   const skills = authed.agentSkills;
   return {
-    preview: skills.preview.handler(({ input, context }) =>
-      previewSkillSource(input, context.signal),
-    ),
+    preview: skills.preview.handler(async ({ input, context }) => {
+      try {
+        return await withLease(
+          prisma,
+          `skill-preview:${context.actor.userId}`,
+          { ttlMs: 30000, signal: context.signal },
+          (lease) => previewSkillSource(input, lease.signal),
+        );
+      } catch (error) {
+        if (error instanceof LeaseHeldError)
+          throw new ClientError(
+            "TOO_MANY_REQUESTS",
+            "Finish the current preview before starting another.",
+          );
+        throw error;
+      }
+    }),
     stores: skills.stores.handler(async ({ context }) => {
       const user = await prisma.user.findUniqueOrThrow({
         where: { id: context.actor.userId },

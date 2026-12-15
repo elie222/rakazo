@@ -100,3 +100,24 @@ it("keeps credentials out of bookmarks and source errors", async () => {
     }),
   ).rejects.toThrow(/^Could not read the skill source\./);
 });
+
+it.each(["github.com/team/repo/tree", "gitlab.com/team/repo/-/tree"])(
+  "decodes folder names once for %s",
+  async (path) => {
+    const bytes = zipSync({ "repo/Team café/SKILL.md": strToU8(content) });
+    const read = (folder: string) =>
+      previewSkillSource({ url: `https://${path}/main/${folder}` }, undefined, async () =>
+        response(bytes),
+      );
+    expect(await read("Team%20caf%C3%A9")).toMatchObject([{ content }]);
+    await expect(read("Team%2Fcaf%C3%A9")).rejects.toThrow();
+  },
+);
+it("rejects NUL characters decoded from YAML before previewing", async () => {
+  const archive = zipSync({
+    "SKILL.md": strToU8('---\nname: "bad\\0name"\ndescription: Test\n---\nBody'),
+  });
+  await expect(
+    previewSkillSource({ archive: Buffer.from(archive).toString("base64") }),
+  ).rejects.toThrow("frontmatter");
+});
