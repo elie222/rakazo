@@ -25,6 +25,7 @@ type Handlers = ReturnType<typeof createSsoHandlers>;
 type Page = ReturnType<typeof fakePage>;
 
 function fakePage(url = `${ORIGIN}/sign-in`) {
+  const get = vi.fn<() => Promise<Record<string, unknown>[]>>(async () => []);
   const set = vi.fn<(cookie: Record<string, unknown>) => Promise<void>>(async () => undefined);
   const remove = vi.fn<(url: string, name: string) => Promise<void>>(async () => undefined);
   const send = vi.fn();
@@ -32,9 +33,10 @@ function fakePage(url = `${ORIGIN}/sign-in`) {
   const webContents = Object.assign(new EventEmitter(), {
     send,
     isDestroyed,
-    session: { cookies: { set, remove } },
+    session: { cookies: { get, set, remove } },
   }) as unknown as WebContents & { send: typeof send };
   return {
+    get,
     set,
     remove,
     send,
@@ -334,6 +336,60 @@ describe("desktop SSO through the browser", () => {
     expect(page.set).not.toHaveBeenCalled();
     expect(page.remove).not.toHaveBeenCalled();
     expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
+  });
+
+  it.each([true, false])(
+    "undoes a cancelled session write only if still current (current=%s)",
+    async (current) => {
+      const { handlers } = signedIn(vi.fn<SessionExchange>(async () => [SESSION_COOKIE]));
+      const page = fakePage();
+      const nonce = await prepareAndOpen(handlers, page);
+      page.set.mockImplementationOnce(async (cookie) => {
+        handlers.cancel(page.event, nonce);
+        page.get.mockResolvedValue([
+          { ...cookie, domain: "rakazo.example", value: current ? cookie.value : "newer" },
+        ]);
+      });
+      await handlers.complete(link(nonce, { code: "code_1" }));
+      if (current) {
+        expect(page.remove).toHaveBeenCalledExactlyOnceWith(
+          ORIGIN,
+          "__Secure-better-auth.session_token",
+        );
+      } else expect(page.remove).not.toHaveBeenCalled();
+      expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
+    },
+  );
+
+  it("restores the previous session when a later cookie fails", async () => {
+    const { handlers } = signedIn(
+      vi.fn<SessionExchange>(async () => [SESSION_COOKIE, ACCOUNT_COOKIE]),
+    );
+    const page = fakePage();
+    const nonce = await prepareAndOpen(handlers, page);
+    const previous = {
+      value: "previous",
+      path: "/",
+      domain: "rakazo.example",
+      hostOnly: true,
+      httpOnly: true,
+      secure: true,
+    };
+    page.get
+      .mockResolvedValueOnce([previous])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...previous, value: "tok%2Een%3Dsig" }]);
+    page.set.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("cookie rejected"));
+    await handlers.complete(link(nonce, { code: "code_1" }));
+    expect(page.set).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        name: "__Secure-better-auth.session_token",
+        value: "previous",
+        domain: undefined,
+        httpOnly: true,
+        secure: true,
+      }),
+    );
   });
 
   it("keeps browser sign-ins independent across server windows", async () => {
