@@ -61,7 +61,10 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
     const pending = await runAsSystem("recover pending phone call work", () =>
       prisma.phoneCall.findMany({
         where: {
-          OR: [{ wakePending: true }, { endedAt: null, endReason: { not: null } }],
+          OR: [
+            { wakePending: true },
+            { endedAt: null, OR: [{ endReason: { not: null } }, { userHangupPending: true }] },
+          ],
           id: cursor ? { gt: cursor } : undefined,
         },
         select: { id: true, threadId: true, wakePending: true },

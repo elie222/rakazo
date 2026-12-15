@@ -99,10 +99,17 @@ export async function appendPhoneCallLines(
   await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
   const call = await tx.phoneCall.findUnique({
     where: { id: callId },
-    select: { id: true, status: true, endReason: true, transcript: true, lastBatchId: true },
+    select: {
+      id: true,
+      status: true,
+      endReason: true,
+      userHangupPending: true,
+      transcript: true,
+      lastBatchId: true,
+    },
   });
   if (!call) return { length: 0, added: 0 };
-  if (source === "user" && (call.status === "ended" || call.endReason)) {
+  if (source === "user" && (call.status === "ended" || call.endReason || call.userHangupPending)) {
     return { length: readPhoneCallLines(call).length, added: 0 };
   }
   // Check after taking the row lock. A queued batch may have outlived its media owner.

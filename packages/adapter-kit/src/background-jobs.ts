@@ -29,9 +29,9 @@ export interface BackgroundJobPayloads {
    * process, or settle it when the call already ended.
    */
   "phone_call.recover": { callId: string };
-  /** Older workers would try to reconnect a call the agent asked to end. */
+  /** Retry termination independently of the media lease, which postpones recovery. */
   "phone_call.hangup": { callId: string };
-  /** Older workers acknowledge recovery for ended calls, so only wake-aware workers may claim this. */
+  /** Wake the thread once the media holder finishes writing the final transcript. */
   "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */

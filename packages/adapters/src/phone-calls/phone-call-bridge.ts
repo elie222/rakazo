@@ -294,6 +294,7 @@ export class PhoneCallBridge {
           threadId: true,
           status: true,
           endReason: true,
+          userHangupPending: true,
           externalId: true,
           toLabel: true,
           goal: true,
@@ -306,7 +307,7 @@ export class PhoneCallBridge {
           createdAt: true,
         },
       });
-    return runAsSystem("load a phone call for its media", () => {
+    const call = await runAsSystem("load a phone call for its media", () => {
       if (!lockThreadId) return read(this.deps.prisma);
       // Join any finish transaction that checked for a lease before this stream acquired it.
       return this.deps.prisma.$transaction(async (tx) => {
@@ -314,6 +315,7 @@ export class PhoneCallBridge {
         return read(tx);
       }, THREAD_LOCK_TRANSACTION_OPTIONS);
     });
+    return call?.userHangupPending ? { ...call, endReason: "ended_by_user" } : call;
   }
 
   /**
@@ -594,11 +596,17 @@ export class PhoneCallBridge {
       reading = reading.then(() => bestEffort("deliver user lines to a call", readUserLines()));
       return reading;
     };
+    // Replay opening audio before a terminal status read can stop the session.
+    listen((event) => {
+      if (done.signal.aborted) return;
+      if (event.type === "audio") session?.appendAudio(event.payload);
+    });
     const unsubscribe = await this.deps.realtime
       ?.subscribe(phoneCallTopic(call.id), () => {
         void deliverUserLines();
       })
       .catch(async (error: unknown) => {
+        listen(undefined);
         await closeSession();
         await writing;
         throw error;
@@ -612,10 +620,6 @@ export class PhoneCallBridge {
       warnAt > 0 ? setTimeout(() => session?.instruct(CALL_AGENT_TIME_WARNING), warnAt) : undefined;
 
     this.live.set(call.id, handOver);
-    listen((event) => {
-      if (done.signal.aborted) return;
-      if (event.type === "audio") session?.appendAudio(event.payload);
-    });
     // A drain that began while this call was being set up did not see it.
     if (this.draining) handOver();
     try {

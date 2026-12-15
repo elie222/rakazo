@@ -440,25 +440,24 @@ export class PhoneCallService {
       const [published] = await this.deps.prisma.phoneCall.updateManyAndReturn({
         where: { id: callId, externalId: null },
         data: { externalId },
-        select: { status: true, endReason: true },
+        select: { status: true, userHangupPending: true, endReason: true },
       });
-      if (published) return published;
+      if (published)
+        return {
+          status: published.status,
+          hangUp: published.userHangupPending || published.endReason === "ended_by_user",
+        };
       return this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
         select: { status: true },
       });
     });
     // A hangup can commit without the provider ID before the card is marked ended.
-    if (
-      call &&
-      call.status !== "ended" &&
-      "endReason" in call &&
-      call.endReason === "ended_by_user"
-    ) {
+    if (call && call.status !== "ended" && "hangUp" in call && call.hangUp) {
       // The ID is durable. completeHangup schedules its own retry on failure.
       await bestEffort(
         "hang up during placement",
-        this.completeHangup(callId, externalId, call.endReason),
+        this.completeHangup(callId, externalId, "ended_by_user"),
       );
       return;
     }
@@ -520,7 +519,13 @@ export class PhoneCallService {
         // Match finish and thread deletion: lock the thread before updating the call.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
         const moved = await tx.phoneCall.updateMany({
-          where: { id: call.id, threadId: call.threadId, status: from, endReason: null },
+          where: {
+            id: call.id,
+            threadId: call.threadId,
+            status: from,
+            endReason: null,
+            userHangupPending: false,
+          },
           data: { status, connectedAt: source instanceof Date ? source : undefined },
         });
         if (!moved.count) return null;
@@ -636,6 +641,7 @@ export class PhoneCallService {
             externalId: true,
             status: true,
             endReason: true,
+            userHangupPending: true,
             outcome: true,
             connectedAt: true,
             maxSeconds: true,
@@ -654,9 +660,10 @@ export class PhoneCallService {
             : undefined);
         // The provider reports a call it cut at the limit as completed.
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
+        const requested = call.userHangupPending ? "ended_by_user" : call.endReason;
         const reason =
-          call.endReason === "ended_by_user" || call.endReason === "failed"
-            ? call.endReason
+          requested === "ended_by_user" || requested === "failed"
+            ? requested
             : cut
               ? "time_limit"
               : input.reason;
@@ -668,13 +675,14 @@ export class PhoneCallService {
           data: {
             status: "ended",
             wakePending,
+            userHangupPending: false,
             endReason: reason,
             outcome: outcome ?? null,
             endedAt,
           },
         });
         await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
-        if (call.endReason) await this.deps.jobs.cancelIn(tx, phoneCallHangupJobKey(callId));
+        if (requested) await this.deps.jobs.cancelIn(tx, phoneCallHangupJobKey(callId));
         if (wakePending)
           await this.deps.jobs.enqueueIn(
             tx,
@@ -791,9 +799,10 @@ export class PhoneCallService {
             status: { not: "ended" },
             ...("actor" in input
               ? { userId: input.actor.userId, spaceId: input.actor.spaceId }
-              : { OR: [{ endReason: null }, { endReason }] }),
+              : { userHangupPending: false, OR: [{ endReason: null }, { endReason }] }),
           },
-          data: { endReason },
+          // An older API can clear endReason when its own hangup attempt fails.
+          data: { endReason, userHangupPending: "actor" in input },
           select: { externalId: true },
         });
         if (call) {
@@ -908,21 +917,25 @@ export class PhoneCallService {
     const call = await runAsSystem("recover a phone call", () =>
       this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
-        select: { id: true, threadId: true, status: true, externalId: true, endReason: true },
+        select: {
+          id: true,
+          threadId: true,
+          status: true,
+          externalId: true,
+          userHangupPending: true,
+          endReason: true,
+        },
       }),
     );
     if (!call) return;
     if (call.status === "ended") return this.wakeAfterMedia(callId, call.threadId);
     // A hangup is still pending, including a call whose voice setup failed.
-    if (
-      call.endReason === "ended_by_user" ||
-      call.endReason === "completed" ||
-      call.endReason === "failed"
-    ) {
+    const reason = call.userHangupPending ? "ended_by_user" : call.endReason;
+    if (reason === "ended_by_user" || reason === "completed" || reason === "failed") {
       if (call.externalId) {
         await this.deps.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000));
       }
-      await this.finish(callId, { reason: call.endReason, unplaced: !call.externalId });
+      await this.finish(callId, { reason, unplaced: !call.externalId });
       return;
     }
     // A holder still renewing pushed this job forward; one that ran anyway leaves it alone.
@@ -959,7 +972,13 @@ export class PhoneCallService {
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
         const result = await tx.phoneCall.updateMany({
-          where: { id: callId, externalId, status: { not: "ended" }, endReason: null },
+          where: {
+            id: callId,
+            externalId,
+            status: { not: "ended" },
+            endReason: null,
+            userHangupPending: false,
+          },
           data: { streamTokenHash: hashToken(token) },
         });
         if (result.count)

@@ -249,6 +249,18 @@ postgres("phone calls (PostgreSQL)", () => {
     }
   });
 
+  it("leaves the call usable when its hangup backup cannot commit", async () => {
+    const { calls, jobs } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const { externalId } = await row(callId);
+    await calls.observe({ externalId: externalId!, status: "answered" });
+    jobs.enqueueIn.mockRejectedValueOnce(new Error("queue unavailable"));
+    await expect(calls.end(run, callId)).rejects.toThrow("queue unavailable");
+    await calls.say(run, callId, "Still here");
+    expect((await calls.transcript(run, callId)).lines.at(-1)?.text).toBe("Still here");
+  });
+
   it("retries a user hangup without reporting completion before confirmation", async () => {
     const { calls, telephony, jobs } = service();
     const run = await seed();
@@ -257,6 +269,13 @@ postgres("phone calls (PostgreSQL)", () => {
     await calls.observe({ externalId: externalId!, status: "answered" });
     vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("unavailable"));
     await expect(calls.end(run, callId)).rejects.toThrow("unavailable");
+    // Simulate the previous release rolling back its own concurrent hangup.
+    await fixture(() =>
+      db.prisma.phoneCall.updateMany({
+        where: { id: callId, status: { not: "ended" }, endReason: "ended_by_user" },
+        data: { endReason: null },
+      }),
+    );
     await expect(calls.say(run, callId, "Too late")).rejects.toMatchObject({ code: "CONFLICT" });
     const retry = jobs.enqueue.mock.calls.at(-1)?.[0];
     await createPhoneCallWakeReconciler(db.prisma, jobs)();

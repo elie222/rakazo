@@ -455,6 +455,26 @@ postgres("phone call bridge (PostgreSQL)", () => {
     },
   );
 
+  it("replays speech buffered before a terminal callback during voice setup", async () => {
+    const opening = deferred();
+    const release = deferred();
+    const { bridge, calls, externalId, sessions, socket, start } = await connect(async () => {
+      opening.resolve();
+      await release.promise;
+    });
+    start();
+    await opening.promise;
+    try {
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      socket.receive({ event: "stop" });
+      await calls.observe({ externalId, status: "completed" });
+    } finally {
+      release.resolve();
+      await bridge.drain();
+    }
+    expect(sessions[0]?.audio).toEqual([GREETING]);
+  });
+
   it("refuses a late start after the bridge has drained", async () => {
     const { bridge, socket, start, authenticated } = await connect();
     await bridge.drain();
