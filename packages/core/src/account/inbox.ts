@@ -19,7 +19,8 @@ export function inboxView<T extends InboxSpace>(spaces: T[], filter: string | nu
     }
     return { value, label: name };
   });
-  const selected = options.find((option) => option.value === filter);
+  const selected =
+    options.length > 1 ? options.find((option) => option.value === filter) : undefined;
   const labels = new Map<string, string>();
   if (!selected && options.length > 1) {
     for (const space of spaces) {

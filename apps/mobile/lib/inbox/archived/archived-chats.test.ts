@@ -98,18 +98,23 @@ it("keeps the active organization's archive after unified inbox is disabled else
     if (procedure === "spaces/list")
       return {
         spaces: [
-          { id: "a", inboxOrganization: unified ? { id: "home" } : undefined },
+          {
+            id: "a",
+            inboxOrganizationId: "home",
+            inboxOrganization: unified ? { id: "home" } : undefined,
+          },
           { id: "guest" },
         ],
       };
     if (procedure === "organizations/list")
       return {
         activeOrganizationId: "home",
-        organizations: [{ id: "home", spaceIds: ["a", "missing"] }],
+        organizations: [{ id: "home", spaceIds: ["a", "guest"] }],
       };
     return [{ id: options.requestContext.headers["x-rakazo-space-id"] }];
   });
   const before = await loadArchivedChatsBySpace(undefined, "home");
+  expect(before.spaces?.map((space) => space.spaceId)).toEqual(["a"]);
   unified = false;
   expect((await loadArchivedChatsBySpace(undefined, "home")).spaces).toEqual(before.spaces);
   expect((await loadArchivedChatsBySpace(undefined, "other")).spaces).toEqual([]);

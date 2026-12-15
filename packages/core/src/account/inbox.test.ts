@@ -25,6 +25,10 @@ it("distinguishes identically named organizations and filters all their Spaces b
   const filtered = inboxView(spaces, work.id);
   expect(filtered.spaces.map((space) => space.id)).toEqual(["two", "three"]);
   expect(filtered.labels.size).toBe(0);
+  const remaining = [spaces[1]!, spaces[3]!];
+  const single = inboxView(remaining, work.id);
+  expect(single.selected).toBeUndefined();
+  expect(single.spaces).toEqual(remaining);
   expect(inboxView([spaces[0]!], work.id).spaces).toEqual([spaces[0]]);
 });
 

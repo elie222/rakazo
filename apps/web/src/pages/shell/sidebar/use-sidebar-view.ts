@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space } from "@rakazo/contracts";
 import { chatSnoozed, inboxView } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useDesktopBadge } from "../../../lib/platform/use-desktop-badge";
 import {
   readBotsSidebarCollapsed,
@@ -18,6 +18,7 @@ import { useDesktopRecentBots } from "./use-desktop-recent-bots";
  */
 export function useSidebarView({
   filter,
+  setFilter,
   userId,
   isMobile,
   bootstrapMe,
@@ -30,6 +31,7 @@ export function useSidebarView({
   openSpaceChat,
 }: {
   filter: string | null;
+  setFilter: (value: string | null) => void;
   userId: string | undefined;
   isMobile: boolean;
   bootstrapMe: Me | null | undefined;
@@ -83,6 +85,14 @@ export function useSidebarView({
     () => inboxView(sidebarSpaces, mini ? null : filter),
     [sidebarSpaces, mini, filter],
   );
+  useEffect(() => {
+    if (
+      filter &&
+      spaces.length &&
+      (inbox.options.length < 2 || !inbox.options.some(({ value }) => value === filter))
+    )
+      setFilter(null);
+  }, [filter, spaces.length, inbox.options, setFilter]);
   const sidebarGroups = useMemo(() => {
     const sections = sidebarGroupsForSpaces(
       inbox.spaces,

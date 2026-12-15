@@ -675,6 +675,12 @@ async function memberSpaceNavigation(
       return {
         id: membership.spaceId,
         name: membership.space.name,
+        inboxOrganizationId:
+          inbox &&
+          (membership.organizationId === organizationId ||
+            organizations?.has(membership.organizationId))
+            ? membership.organizationId
+            : undefined,
         inboxOrganization: organizations?.get(membership.organizationId),
         // Another person's default Space is not this member's default.
         isDefault: membership.space.isDefault && owner,

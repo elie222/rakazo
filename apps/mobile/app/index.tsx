@@ -65,6 +65,7 @@ import { useUiLocale } from "../lib/i18n/i18n";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
 import type { CreateAction } from "../lib/inbox/create-chooser";
+import { creationSpace } from "../lib/inbox/create-chooser";
 import { onInboxChanged, onOpenChatFromInbox } from "../lib/inbox/inbox-changes";
 import { retainInboxValue } from "../lib/inbox/inbox-retention";
 import type { InboxItem, InboxSpace } from "../lib/inbox/inbox-spaces";
@@ -364,6 +365,9 @@ function Home({
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
   const inbox = useMemo(() => inboxView<InboxSpace>(inboxSpaces, filter), [inboxSpaces, filter]);
+  useEffect(() => {
+    if (filter && !inboxLoading && inboxLoaded.current && !inbox.selected) setFilter(null);
+  }, [filter, inbox.selected, inboxLoaded, inboxLoading, setFilter]);
   const archivedCount = useArchivedCount(
     me?.spaceId,
     hasSession,
@@ -629,28 +633,24 @@ function Home({
     [router],
   );
 
-  const filteredTarget =
-    inbox.selected && !inbox.spaces.some((space) => space.id === me?.spaceId)
-      ? (inbox.spaces.find((space) => space.isDefault) ?? inbox.spaces[0])?.id
-      : undefined;
-  const newBot = useCallback(
-    (spaceId: string | undefined = filteredTarget) =>
-      openCreate({
-        pathname: "/new-bot",
-        params: { avatarSet: me?.botAvatarSet, ...(spaceId ? { spaceId } : {}) },
-      }),
-    [filteredTarget, me?.botAvatarSet, openCreate],
-  );
-
+  const filteredTarget = creationSpace(inbox, me?.spaceId);
   const runCreateAction = useCallback(
-    (action: CreateAction) => {
-      if (action === "bot") newBot();
-      else if (action === "section") {
-        if (Platform.OS === "ios" && spaces.length === 1) promptCreateSection();
-        else openCreate("/new-section");
-      } else openCreate(action === "group" ? "/new-group" : "/new-space");
+    (action: CreateAction, spaceId = filteredTarget) => {
+      if (action === "section" && Platform.OS === "ios" && spaces.length === 1 && !spaceId)
+        return promptCreateSection();
+      openCreate({
+        pathname: `/new-${action}`,
+        params: {
+          ...(spaceId ? { spaceId } : {}),
+          ...(action === "bot" ? { avatarSet: me?.botAvatarSet } : {}),
+        },
+      });
     },
-    [newBot, openCreate, promptCreateSection, spaces.length],
+    [filteredTarget, me?.botAvatarSet, openCreate, promptCreateSection, spaces.length],
+  );
+  const newBot = useCallback(
+    (spaceId?: string) => runCreateAction("bot", spaceId),
+    [runCreateAction],
   );
 
   const workspaceApps = useMemo(() => enabledWorkspaceApps(me?.labs), [me?.labs]);

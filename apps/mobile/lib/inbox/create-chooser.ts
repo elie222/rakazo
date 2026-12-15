@@ -38,3 +38,12 @@ export function createMenuActions(platform: string): MenuAction[] {
 export function isCreateAction(id: string): id is CreateAction {
   return createMenuItems.some((item) => item.id === id);
 }
+
+/** A filter does not switch the session. Name the destination when it differs. */
+export function creationSpace(
+  inbox: { selected?: { value: string }; spaces: readonly { id: string; isDefault: boolean }[] },
+  currentId?: string,
+) {
+  if (!inbox.selected || inbox.spaces.some((space) => space.id === currentId)) return;
+  return (inbox.spaces.find((space) => space.isDefault) ?? inbox.spaces[0])?.id;
+}
