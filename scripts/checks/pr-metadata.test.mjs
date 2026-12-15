@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   bodyProblems,
+  fileSizeProblems,
   privacyProblems,
   pullRequestProblems,
   scopeProblems,
@@ -71,4 +72,13 @@ test("skips the description sections only when every file is a catalog", () => {
   const pr = { title: "Translate new strings", body: "Fills the German gaps." };
   assert.deepEqual(pullRequestProblems({ ...pr, files: [catalog] }), []);
   assert.equal(pullRequestProblems({ ...pr, files: [readme] }).length, 1);
+});
+
+test("file size exceptions may shrink or disappear but cannot be added or raised", () => {
+  const before = { "large.ts": 12, "split.ts": 8 };
+  assert.deepEqual(fileSizeProblems(before, { "large.ts": 11 }), []);
+  const problems = fileSizeProblems(before, { "large.ts": 13, "new.ts": 1 });
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /large.ts/);
+  assert.match(problems[1], /new.ts/);
 });

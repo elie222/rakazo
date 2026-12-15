@@ -101,6 +101,18 @@ export function pullRequestProblems({ title, body, files }) {
   ];
 }
 
+const sizeBaseline = "scripts/checks/ratchets/max-file-lines.baseline.json";
+
+export function fileSizeProblems(before, after) {
+  return Object.entries(after)
+    .filter(([path, excess]) => excess > (before[path] ?? 0))
+    .map(([path]) => `Split ${path} instead of raising its 1,000-line exception.`);
+}
+
+function baselineAt(ref) {
+  return JSON.parse(execFileSync("git", ["show", `${ref}:${sizeBaseline}`], { encoding: "utf8" }));
+}
+
 function changedFiles(base) {
   return execFileSync("git", ["diff", "--name-status", "--no-renames", `${base}...HEAD`], {
     encoding: "utf8",
@@ -116,11 +128,15 @@ function changedFiles(base) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { PR_TITLE = "", PR_BODY = "", BASE_SHA } = process.env;
   if (!BASE_SHA) throw new Error("Set BASE_SHA to the pull request's base commit.");
+  const files = changedFiles(BASE_SHA);
   const problems = pullRequestProblems({
     title: PR_TITLE,
     body: PR_BODY,
-    files: changedFiles(BASE_SHA),
+    files,
   });
+  if (files.some((file) => file.path === sizeBaseline && file.status !== "D")) {
+    problems.push(...fileSizeProblems(baselineAt(BASE_SHA), baselineAt("HEAD")));
+  }
   for (const problem of problems) console.error(`::error::${problem}`);
   process.exitCode = problems.length > 0 ? 1 : 0;
 }
