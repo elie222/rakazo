@@ -93,6 +93,23 @@ describe("Google Gemini realtime session", () => {
     while (!events.some((e) => e.type === "tool_call"))
       await new Promise((resolve) => setImmediate(resolve));
     expect(events.at(-1)).toMatchObject({ type: "tool_call", currentResponse: true });
+    session.interrupt?.();
+    const reply = {
+      modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm", data: "AAAAAA==" } }] },
+    };
+    const send = (serverContent: object) => sockets[0]!.send(JSON.stringify({ serverContent }));
+    send(reply);
+    session.appendText?.("Updated view", false);
+    send(reply);
+    send({ turnComplete: true });
+    send({ inputTranscription: { text: "New turn" } });
+    while (!events.some((e) => e.type === "speech_partial" && e.delta === "New turn"))
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(events.some((e) => e.type === "audio")).toBe(false);
+    session.appendText?.("Correction", true);
+    send(reply);
+    while (!events.some((e) => e.type === "audio"))
+      await new Promise((resolve) => setImmediate(resolve));
     await session.close();
   });
 

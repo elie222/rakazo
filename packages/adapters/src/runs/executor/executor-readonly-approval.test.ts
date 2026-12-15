@@ -5891,6 +5891,7 @@ describe("user computer screen control", () => {
     expect(text).toContain("AXTextArea");
     expect(text).not.toContain("sk-fake-secret");
     expect(f.effects[0]!.result).toEqual({
+      deviceId: "device-1",
       app: "TextEdit",
       bundleId: "com.example.TextEdit",
       title: "Notes for [redacted]",

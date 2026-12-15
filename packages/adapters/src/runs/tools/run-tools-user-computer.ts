@@ -124,18 +124,24 @@ export async function screenApprovalId(
   run: { userId: string; spaceId: string },
   pairedSince: Date,
   app: string | { bundleId: string },
-  approvalId?: string,
+  live?: { deviceId: string; approvalId?: string },
 ): Promise<string | undefined> {
-  const where = computerApprovalWhere(run, pairedSince);
+  const where = {
+    ...computerApprovalWhere(run, pairedSince),
+    ...(live && {
+      status: "completed" as const,
+      result: { path: ["deviceId"], equals: live.deviceId },
+      ...(live.approvalId && { id: live.approvalId }),
+    }),
+  };
   // A Mac live grant must match the identity the driver observed, not a requested display name.
   if (typeof app !== "string") {
     const match = await prisma.externalEffect.findFirst({
       where: {
         ...where,
-        ...(approvalId ? { id: approvalId } : {}),
         kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
         status: "completed",
-        result: { path: ["bundleId"], equals: app.bundleId },
+        AND: [{ result: { path: ["bundleId"], equals: app.bundleId } }],
       },
       select: { id: true },
     });
@@ -147,7 +153,6 @@ export async function screenApprovalId(
     const page = await prisma.externalEffect.findMany({
       where: {
         ...where,
-        ...(approvalId ? { id: approvalId } : {}),
         kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
       },
       select: { id: true, request: true },
@@ -160,7 +165,7 @@ export async function screenApprovalId(
         userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
         app,
     );
-    if (match || approvalId || page.length < SCREEN_APPROVAL_PAGE) return match?.id;
+    if (match || live?.approvalId || page.length < SCREEN_APPROVAL_PAGE) return match?.id;
     cursor = page.at(-1)!.id;
   }
 }
@@ -446,7 +451,9 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
       ),
     );
     if (request.method === "screenObserve")
-      return call.finish(screenToolResult(ctx, value as HostScreenObservation, "observed"));
+      return call.finish(
+        screenToolResult(ctx, deviceId, value as HostScreenObservation, "observed"),
+      );
     const acted = value as HostScreenActResult;
     const total = request.actions.length;
     const note = `completed ${acted.completed} of ${total} action${total === 1 ? "" : "s"}${
@@ -454,7 +461,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
     }`;
     return call.finish(
       acted.observation
-        ? screenToolResult(ctx, acted.observation, note)
+        ? screenToolResult(ctx, deviceId, acted.observation, note)
         : { completed: acted.completed, ...(acted.error ? { error: note } : {}) },
     );
   } catch (error) {
@@ -467,9 +474,10 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
   }
 }
 
-/** Only app identity, window title and size are stored; the rows and screenshot reach the model alone. */
+/** Only device and app identity, window title and size are stored; the rows and screenshot reach the model alone. */
 function screenToolResult(
   ctx: RunContext,
+  deviceId: string,
   observation: HostScreenObservation,
   note: string,
 ): AgentToolExecutionResult {
@@ -489,6 +497,6 @@ function screenToolResult(
       },
       ...(image ? [{ type: "image" as const, data: image.data, mimeType: image.mimeType }] : []),
     ],
-    details,
+    details: { ...details, deviceId },
   });
 }

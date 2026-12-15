@@ -3,6 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
+import { HOST_SCREEN_MAX_TREE_CHARS } from "../computers/screens/host-screen.js";
 import { liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 
 const actor = {
@@ -21,8 +22,14 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   const rules: { effect: string; matchKind: string; matchValue: string }[] = [];
   let owner = "owner";
   let revoked = false;
-  const findMany = vi.fn(async ({ where }: { where: { id?: string } }) =>
-    revoked && where.id === "grant" ? [] : [{ id: "grant", request: { app: "Notes" } }],
+  type Filter = { result: { path: string[]; equals: string } };
+  let observedOn = "laptop";
+  const matchesDevice = (where: Filter) =>
+    where.result.path[0] === "deviceId" && where.result.equals === observedOn;
+  const findMany = vi.fn(async ({ where }: { where: Filter & { id?: string } }) =>
+    !matchesDevice(where) || (revoked && where.id === "grant")
+      ? []
+      : [{ id: "grant", request: { app: "Notes" } }],
   );
   const prisma = {
     bot: {
@@ -33,8 +40,11 @@ it("requires the caller's private bot, a matching app grant and no block on eith
     userActionApprovalRule: { findMany: async () => rules },
     externalEffect: {
       findMany,
-      findFirst: async ({ where }: { where: { result: { path: string[]; equals: string } } }) =>
-        where.result.path[0] === "bundleId" && where.result.equals === "com.example.Notes"
+      findFirst: async ({ where }: { where: Filter & { AND: Filter[] } }) =>
+        matchesDevice(where) &&
+        where.AND.some(
+          ({ result }) => result.path[0] === "bundleId" && result.equals === "com.example.Notes",
+        )
           ? { id: "mac-grant" }
           : null,
     },
@@ -46,6 +56,9 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   expect(await check(id)).toBeUndefined();
   expect(findMany).toHaveBeenCalledTimes(2);
   revoked = false;
+  observedOn = "other";
+  expect(await check()).toBeUndefined();
+  observedOn = "laptop";
   target.app = "Mail";
   expect(await check()).toBeUndefined();
   device.platform = "darwin";
@@ -55,6 +68,9 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   expect(await check()).toBeUndefined();
   target.app = "com.example.Notes";
   expect(await check()).toBe("mac-grant");
+  observedOn = "other";
+  expect(await check()).toBeUndefined();
+  observedOn = "laptop";
   owner = "other";
   expect(await check()).toBeUndefined();
   owner = "owner";
@@ -145,6 +161,28 @@ it("only guides to a label from the current view without clicking", async () => 
   await session.tool({ kind: "highlight", revision: 0, label: "Green" });
   await session.tool({ kind: "highlight", revision: 1, label: "Green" });
   expect(highlight).toHaveBeenCalledExactlyOnceWith("Green", undefined);
+  expect(requests).toHaveLength(1);
+});
+
+it("matches decoded control names including quotes and backslashes", async () => {
+  const { session, context, highlight, view } = fixture();
+  const label = 'Open "A\\B"';
+  view.tree = `- [1] Button ${JSON.stringify(label)}`;
+  session.begin();
+  await context.promise;
+  await session.tool({ kind: "highlight", revision: 1, label });
+  expect(highlight).toHaveBeenCalledExactlyOnceWith(label, undefined);
+});
+
+it("rejects an oversized desktop tree before caching it or starting images", async () => {
+  const { session, context, requests, view } = fixture(true);
+  view.tree = "x".repeat(HOST_SCREEN_MAX_TREE_CHARS + 1);
+  session.begin();
+  expect(JSON.parse(await context.promise)).toMatchObject({
+    revision: 0,
+    error: expect.any(String),
+  });
+  expect(await session.tool({ kind: "click", revision: 1, element: 1 })).toBeUndefined();
   expect(requests).toHaveLength(1);
 });
 

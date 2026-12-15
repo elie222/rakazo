@@ -194,12 +194,13 @@ export function checkScreenSnapshot(
 
 /** Caps the tree the model reads and says when rows were left out. */
 export function boundedHostScreenTree(tree: string, truncated: boolean) {
-  const bounded =
-    tree.length > HOST_SCREEN_MAX_TREE_CHARS
-      ? `${tree.slice(0, HOST_SCREEN_MAX_TREE_CHARS)}\n…`
-      : tree;
-  const treeComplete = !truncated && !bounded.endsWith("…");
-  return { tree: treeComplete ? bounded : `${bounded}\n${OMITTED_ROWS}`, treeComplete };
+  if (!truncated && !tree.endsWith("…") && tree.length <= HOST_SCREEN_MAX_TREE_CHARS)
+    return { tree, treeComplete: true };
+  const suffix = `\n${OMITTED_ROWS}`;
+  return {
+    tree: tree.slice(0, HOST_SCREEN_MAX_TREE_CHARS - suffix.length) + suffix,
+    treeComplete: false,
+  };
 }
 
 /**

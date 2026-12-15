@@ -76,6 +76,7 @@ export function openGoogleRealtimeSession(
   const toolNameByCallId = new Map<string, string>();
   let partyTranscript = "";
   let interrupted = false;
+  let awaitingCorrection = false;
   let agentTranscript = "";
 
   const screen = request.tools.some((tool) => tool.name === "screen");
@@ -181,6 +182,10 @@ export function openGoogleRealtimeSession(
           if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
         }
+        // A typed correction fetches its window before sending the replacement turn.
+        // Keep accepting microphone input, but discard playback from the superseded reply.
+        if (awaitingCorrection && !content.inputTranscription?.text) return;
+        awaitingCorrection = false;
         if (content.outputTranscription?.text) {
           flushTranscript("party");
           agentTranscript += content.outputTranscription.text;
@@ -227,7 +232,12 @@ export function openGoogleRealtimeSession(
           { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
           { dropIfBackedUp: true },
         ),
+      interrupt: () => {
+        awaitingCorrection = true;
+        agentTranscript = "";
+      },
       appendText: (text, respond) => {
+        if (respond) awaitingCorrection = false;
         return handle.send({
           clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
         });

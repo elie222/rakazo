@@ -33,6 +33,7 @@ import type {
 } from "../computers/screens/host-screen.js";
 import {
   EXPIRED_LIVE_GRANT_MESSAGE,
+  HOST_SCREEN_MAX_TREE_CHARS,
   hostScreenMethods,
   LIVE_SCREEN_READ_MS,
   PRIVATE_WINDOW_MESSAGE,
@@ -101,6 +102,14 @@ function controlRows(tree: string) {
   });
 }
 
+const liveView = z.object({
+  tree: z.string().max(HOST_SCREEN_MAX_TREE_CHARS),
+  snapshot: z.string().min(1).max(512),
+  treeComplete: z.boolean().optional(),
+  canWatch: z.boolean().optional(),
+  guideWindow: z.string().max(4096).optional(),
+});
+
 const element = z.number().int().min(0).max(100_000);
 const observe = z.strictObject({
   kind: z.literal("observe"),
@@ -155,9 +164,15 @@ export async function liveScreenApprovalId(
   });
   if (resolved.decision === "deny") return;
   if (device.platform === "darwin")
-    return screenApprovalId(prisma, actor, pairedSince, { bundleId: app }, approvalId);
+    return screenApprovalId(
+      prisma,
+      actor,
+      pairedSince,
+      { bundleId: app },
+      { deviceId, approvalId },
+    );
   if (userComputerAppName(app) !== app) return;
-  return screenApprovalId(prisma, actor, pairedSince, app.toLowerCase(), approvalId);
+  return screenApprovalId(prisma, actor, pairedSince, app.toLowerCase(), { deviceId, approvalId });
 }
 
 /** One app, one caller turn, and one consumable view. Speech invalidates the previous turn. */
@@ -181,7 +196,7 @@ export function liveScreenSession(input: {
     target: { app, deviceId },
   } = input;
   let current: AbortController | undefined;
-  let view: HostScreenObservation | undefined;
+  let view: z.infer<typeof liveView> | undefined;
   let revision = 0;
   let busy = false;
   let pending: Promise<string | undefined> | undefined;
@@ -246,7 +261,8 @@ export function liveScreenSession(input: {
     }
   }
 
-  function describe(observation: HostScreenObservation, signal: AbortSignal) {
+  function describe(raw: HostScreenObservation, signal: AbortSignal) {
+    const observation = liveView.parse(raw);
     const { tree } = observation;
     const { selection } = input.target;
     if (looksLikeCredential(tree) || (selection && looksLikeCredential(selection))) {
@@ -538,7 +554,7 @@ export function liveScreenSession(input: {
         typeof raw.label === "string" &&
         raw.label.trim() &&
         raw.label.length <= 160 &&
-        view.tree.includes(raw.label)
+        controlRows(view.tree).some((row) => row.label === raw.label)
       ) {
         return run(
           { kind: "highlight", label: raw.label },
