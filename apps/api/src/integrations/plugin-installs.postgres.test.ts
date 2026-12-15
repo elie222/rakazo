@@ -659,6 +659,16 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
             data: { prompt: "Run @Weekly review." },
           });
         });
+        await runAsSystem("a disabled plugin no longer shadows the shared skill", async () => {
+          await prisma.agentSkill.update({
+            where: { id: fixtures.shadow.id },
+            data: { name: destination, source: "plugin" },
+          });
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins: false },
+          });
+        });
         await rpc.agentSkills.update({ skillId: shared.id, name: "Monthly review" });
         await runAsTenant(teammate, async () => {
           expect(
@@ -668,6 +678,10 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       } finally {
         await rpc.agentSkills.remove({ skillId: shared.id });
         await runAsSystem("remove routine skill rename fixture", async () => {
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins: true },
+          });
           await prisma.bot.deleteMany({
             where: { id: { in: [fixtures.ownerBot.id, fixtures.teammateBot.id] } },
           });

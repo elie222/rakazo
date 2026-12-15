@@ -211,6 +211,7 @@ export const AgentImportSkipReasonSchema = z.enum([
   "invalid_skill",
   "builtin",
   "unsupported",
+  "organization_policy",
   "connected",
   "invalid_file",
   /** An unchanged default the source wrote when the agent was created. */

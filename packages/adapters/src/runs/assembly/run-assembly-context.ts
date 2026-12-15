@@ -334,7 +334,7 @@ export async function buildTurnPrompt(
   } = parts.capabilities;
   const { approvedEffects, tools } = parts.tools;
   const { ctx } = parts;
-  // A routine with its owner's computer runs the exact text they approved, skills already expanded,
+  // A routine with its owner's computer runs the exact text they approved
   // and reads no app or skill names, which others can change after the owner approved it.
   const pluginLine = ownerComputerRoutine
     ? undefined

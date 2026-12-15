@@ -588,7 +588,9 @@ export default function AgentImportScreen() {
                   detail={
                     entry.reason === "contains_key"
                       ? t`Looks like it contains a key`
-                      : t`Not supported in Rakazo`
+                      : entry.reason === "organization_policy"
+                        ? t`Blocked by your organization`
+                        : t`Not supported in Rakazo`
                   }
                 />
               ))}
