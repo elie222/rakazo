@@ -781,7 +781,7 @@ export async function acceptOrganizationInvitation(
         if (!(await lockOrganizationJoin(tx, organizationId, input)))
           throw new OrganizationInvitationNotFoundError();
         // Validate the invitation and address under the locks. Read committed also sees
-        // every sharing change that committed while this join waited on the member lock.
+        // sharing changes and first checkouts that commit while this join waits.
         const invitation = await findInvitation(tx, input);
         const claimed = await tx.invitation.updateMany({
           where: {

@@ -124,7 +124,7 @@ export function createDeadJobPruner(
 
 // Graphile keeps a crashed API's job locked for four hours. Once its seat lease is gone,
 // replace the keyed job so a late completion of the old attempt cannot delete the retry.
-async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
+export async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
   await pool.query(`
     SELECT graphile_worker.add_job('billing.sync-seats', jobs.payload, job_key => jobs.key)
     FROM graphile_worker._private_jobs AS jobs
