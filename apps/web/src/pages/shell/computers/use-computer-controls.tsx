@@ -492,6 +492,8 @@ export function useComputerControls({
   // A force restart replaces the machine, so the screen starts over like an explicit reconnect.
   const afterComputerRestart = async () => {
     if (!computerBot) return;
+    setComputerError(null);
+    setComputerErrorFromScreen(false);
     setScreenLoadError(null);
     setScreenUrlLoadedBotId(null);
     screenAwaitsRetry.current = false;

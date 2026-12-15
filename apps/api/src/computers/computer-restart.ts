@@ -1,8 +1,12 @@
-import { ORPCError } from "@orpc/server";
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
-import { endTeachingWithLease, isSandboxGoneError, toComputerRef } from "@rakazo/adapters";
+import {
+  EXECUTION_LEASE_MS,
+  endTeachingWithLease,
+  isSandboxGoneError,
+  toComputerRef,
+} from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
-import { stoppedComputer } from "@rakazo/core";
+import { ClientError, stoppedComputer } from "@rakazo/core";
 import { expireComputerExecutionLeases, IsolationError, recordComputerRunEnd } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
@@ -20,7 +24,8 @@ import {
  * saved home. Unlike Stop it claims from any state — a row wedged in "booting" is exactly what
  * it exists to recover — and it skips the checkpoint a guest that cannot answer would hang on.
  * The claim still fences on the state and machine first read, so a boot that finished in between
- * refuses instead of being knocked out from under its bot.
+ * refuses instead of being knocked out from under its bot. A boot or suspend claim younger than
+ * an execution lease is live and also refuses: only abandoned claims may be stolen.
  */
 export async function restartComputer(
   deps: RouterDeps,
@@ -32,15 +37,30 @@ export async function restartComputer(
   if (!bot.computer) throw new IsolationError();
   assertComputerRepairTarget(bot.computer.id, expectedComputerId);
   assertNotAnotherPersonsControl(bot.computer, actor);
+  if (bot.computer.state === "quarantined") {
+    throw new ClientError(
+      "CONFLICT",
+      "Computer is quarantined; recover it instead of restarting it",
+    );
+  }
   const controlLeaseId = bot.computer.controlLeaseId;
   const now = new Date();
+  const bootClaim = bot.computer.state === "booting" || bot.computer.state === "suspending";
+  if (bootClaim && now.getTime() - bot.computer.updatedAt.getTime() < EXECUTION_LEASE_MS) {
+    throw new ClientError("CONFLICT", "Computer is busy");
+  }
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: bot.computer.id,
       state: bot.computer.state,
       providerRef: bot.computer.providerRef,
       kind: bot.computer.kind,
-      maintenanceId: bot.computer.maintenanceId ?? null,
+      // An update, recovery or reset reserves the computer; forcing a restart over it would
+      // stop the machine out from under that operation and boot into its reservation.
+      maintenanceId: null,
+      controlHolder: bot.computer.controlHolder,
+      controlLeaseId,
+      ...(bootClaim ? { updatedAt: bot.computer.updatedAt } : {}),
       executionLeases: {
         none: { botId: { not: bot.id }, expiresAt: { gt: now } },
       },
@@ -48,9 +68,7 @@ export async function restartComputer(
     data: { state: "suspending" },
   });
   if (claimed.count !== 1) {
-    throw new ORPCError("CONFLICT", {
-      message: "Computer is busy",
-    });
+    throw new ClientError("CONFLICT", "Computer is busy");
   }
   const otherRun = await otherActiveRunOnComputer(deps.prisma, bot.computer.id, bot.id);
   if (otherRun) {
@@ -58,9 +76,7 @@ export async function restartComputer(
       where: { id: bot.computer.id, state: "suspending" },
       data: { state: bot.computer.state },
     });
-    throw new ORPCError("CONFLICT", {
-      message: "Other Team bots are still using this computer",
-    });
+    throw new ClientError("CONFLICT", "Other Team bots are still using this computer");
   }
   await expireComputerExecutionLeases(deps.prisma, {
     computerId: bot.computer.id,
@@ -68,13 +84,18 @@ export async function restartComputer(
   });
   // No checkpoint: a guest that cannot answer cannot save, and discarding its unsaved
   // work is what forcing means. The last saved home is what the fresh boot restores.
+  let paused = false;
   try {
     if (bot.computer.providerRef) {
       try {
-        await deps.sandbox.stop(
+        const outcome = await deps.sandbox.stop(
           toComputerRef(bot.computer),
           computerContext(actor, bot.id, "stop"),
+          {
+            discardUnsaved: true,
+          },
         );
+        paused = outcome === "paused";
       } catch (error) {
         // The sandbox is already gone: nothing left to stop.
         if (!isSandboxGoneError(error)) throw error;
@@ -96,8 +117,12 @@ export async function restartComputer(
       state: "suspending",
       providerRef: bot.computer.providerRef,
       kind: bot.computer.kind,
+      controlLeaseId,
     },
-    data: stoppedComputer({ machine: "gone", control: "release" }),
+    data:
+      paused && bot.computer.providerRef
+        ? stoppedComputer({ machine: "kept", control: "release" })
+        : stoppedComputer({ machine: "gone", control: "release" }),
   });
   if (stopped.count !== 1) return computerStatus(deps, actor, bot.id);
   await recordComputerRunEnd(deps.prisma, bot.computer, "gone");

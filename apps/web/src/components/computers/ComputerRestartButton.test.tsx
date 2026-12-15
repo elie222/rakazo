@@ -71,8 +71,8 @@ it("offers Restart for a running computer and restarts it on confirm", async () 
   computer.restart.mockReturnValueOnce(restarted.promise);
   const onChanged = vi.fn(async () => {});
   await render(status("bot-1"), onChanged);
-  expect(labels()).toEqual(["Restart computer"]);
-  await click("Restart computer");
+  expect(labels()).toEqual(["Force restart computer"]);
+  await click("Force restart computer");
   await act(async () => {
     const confirm = [...host.querySelectorAll("button")].find((b) => b.textContent === "Confirm");
     confirm?.click();
@@ -91,7 +91,7 @@ it("offers Restart for a running computer and restarts it on confirm", async () 
 
 it("offers Restart while the computer is booting", async () => {
   await render(status("bot-1", { state: "booting" }));
-  expect(labels()).toEqual(["Restart computer"]);
+  expect(labels()).toEqual(["Force restart computer"]);
 });
 
 it("hides the button when the shared status belongs to another bot's computer", async () => {
@@ -107,7 +107,7 @@ it("hides the button while another person controls the computer", async () => {
 it("keeps the confirmation open with the reason when the restart fails", async () => {
   computer.restart.mockRejectedValueOnce(new Error("Computer is busy"));
   await render(status("bot-1"));
-  await click("Restart computer");
+  await click("Force restart computer");
   await click("Confirm");
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Computer is busy");
   expect(host.querySelector<HTMLButtonElement>('[data-testid="confirm"] button')?.disabled).toBe(

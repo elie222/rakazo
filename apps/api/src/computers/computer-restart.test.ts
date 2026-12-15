@@ -11,13 +11,6 @@ import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
 
-// The plan's size is read from billing, which these Prisma doubles do not model.
-vi.mock("@rakazo/db", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@rakazo/db")>()),
-  planComputerSize: vi.fn(async () => "standard"),
-  planComputerStart: vi.fn(async () => ({ size: "standard", trial: false })),
-}));
-
 const context = {
   operationId: "restart",
   traceId: "test",
@@ -69,7 +62,15 @@ async function harness(
         computer: { ...row },
       })),
     },
+    user: { findUnique: vi.fn(async () => ({ computerSize: null })) },
     computer: {
+      // The row plus the space relation the real plan lookup reads beside it.
+      findUnique: vi.fn(async () => ({
+        ...row,
+        size: "standard",
+        userId: "user",
+        space: { computerSize: null, computerBrowser: null, organization: null },
+      })),
       findUniqueOrThrow: vi.fn(async () => ({ ...row })),
       findFirst: vi.fn(async () => ({
         state: "running",
@@ -168,6 +169,8 @@ it("recovers a computer wedged in booting with a stale provider reference", asyn
     state: "booting",
     providerRef: "vm-gone",
   });
+  // The wedged claim is long abandoned; a fresh one belongs to a live boot and must refuse.
+  row.updatedAt = new Date(Date.now() - 10 * 60_000);
   const stop = vi.spyOn(sandbox, "stop");
   const response = await restart(deps);
   expect(response.status).toBe(200);

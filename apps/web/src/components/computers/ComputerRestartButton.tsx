@@ -57,12 +57,12 @@ export function ComputerRestartButton({
           setConfirming(true);
         }}
       >
-        <Trans>Restart computer</Trans>
+        <Trans>Force restart computer</Trans>
       </Button>
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}
-        title={<Trans>Restart computer?</Trans>}
+        title={<Trans>Force restart computer?</Trans>}
         description={
           <Trans>
             The computer is stopped and started again. Unsaved work on it is lost, and anything it
@@ -72,7 +72,7 @@ export function ComputerRestartButton({
         error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
         confirmDisabled={pending}
         onConfirm={() => restart.run()}
-        confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Restart</Trans>}
+        confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}
       />
     </>
   );
