@@ -18,7 +18,6 @@
   "packages/adapters/src/providers/computer/boat/boat-files.ts": 2,
   "packages/adapters/src/providers/computer/boat/boat-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/boxd/boxd-sandbox.ts": 1,
-  "packages/adapters/src/providers/computer/createos/createos-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/docker/docker-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/incus/incus-sandbox.ts": 1,
   "packages/adapters/src/providers/computer/kubernetes/kubernetes-sandbox.ts": 1,
