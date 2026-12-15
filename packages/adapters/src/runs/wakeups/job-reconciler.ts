@@ -497,24 +497,30 @@ export function createJobReconciler(
                 },
               }),
         ]);
+        let repairFailure: { reason: unknown } | undefined;
         await publishAll([
           // Leave pool connections available for workers during a full page of repairs.
           mapConcurrent(routines, 4, async ({ id, nextRunAt }) => {
             if (!nextRunAt) return;
             const job = routineWakeupJob(id, nextRunAt);
-            await deps.prisma.$transaction(async (tx) => {
-              // A claim or edit may have advanced since the page was read. Serialize the repair
-              // with that write and preserve backoff only for the same occurrence.
-              const current = await tx.$queryRaw<{ id: string }[]>`
+            await deps.prisma
+              .$transaction(async (tx) => {
+                // A claim or edit may have advanced since the page was read. Serialize the repair
+                // with that write and preserve backoff only for the same occurrence.
+                const current = await tx.$queryRaw<{ id: string }[]>`
                 SELECT id FROM routines WHERE id = ${id} AND active AND "nextRunAt" = ${nextRunAt}
                 FOR UPDATE SKIP LOCKED`;
-              if (current.length)
-                await deps.jobs.enqueueIn(tx, {
-                  ...job,
-                  keepExisting: true,
-                  replaceLockedBefore: abandonedQueuedLockAt,
-                });
-            });
+                if (current.length)
+                  await deps.jobs.enqueueIn(tx, {
+                    ...job,
+                    keepExisting: true,
+                    replaceLockedBefore: abandonedQueuedLockAt,
+                  });
+              })
+              .catch((reason: unknown) => {
+                // Drain the page before releasing leadership or retrying any of its jobs.
+                repairFailure ??= { reason };
+              });
           }),
           ...controls.flatMap((computer) =>
             computer.controlLeaseId
@@ -530,6 +536,7 @@ export function createJobReconciler(
           ),
         ]);
 
+        if (repairFailure) throw repairFailure.reason;
         const lastRoutine = routines.at(-1);
         routineCursor =
           routines.length === batchSize && lastRoutine?.nextRunAt
