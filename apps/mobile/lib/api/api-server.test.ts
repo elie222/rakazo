@@ -1414,6 +1414,30 @@ describe("mobile API server and Space selection", () => {
     expect(selectedSpaceId()).toBe("team");
   });
 
+  it("keeps a newer selection when a widget rollback backup lands late", async () => {
+    const store = new Map([["rakazo.space_id", "original"]]);
+    mockSecureStore(store);
+    await loadApiBase();
+    store.set(
+      "rakazo.space_rollback",
+      JSON.stringify({ apiBase: currentApiBase(), spaceId: "original" }),
+    );
+    const started = deferred();
+    const release = deferred();
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(async (key, value) => {
+      started.resolve();
+      await release.promise;
+      store.set(key, value);
+    });
+    const pending = selectSpace("widget-target", () => true);
+    await started.promise;
+    expect(await selectSpace("newer")).toBe(true);
+    release.resolve();
+    expect(await pending).toBe(false);
+    await loadApiBase();
+    expect(selectedSpaceId()).toBe("newer");
+  });
+
   it("does not claim a widget selection cancelled during rollback cleanup", async () => {
     const store = new Map([["rakazo.space_id", "original"]]);
     mockSecureStore(store);

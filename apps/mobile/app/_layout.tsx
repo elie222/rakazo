@@ -369,7 +369,9 @@ function LayoutContent() {
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;
-    const unsubscribeOrganization = subscribeOrganizationSwitch(() => publishHomeBots(null));
+    const unsubscribeOrganization = subscribeOrganizationSwitch(() =>
+      invalidateHomeBotsForSpace(selectedSpaceId()),
+    );
     let previousSpace = selectedSpaceId();
     const unsubscribeSpace = subscribeSpaceSelection(() => {
       const space = selectedSpaceId();

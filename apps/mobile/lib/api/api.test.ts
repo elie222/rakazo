@@ -20,6 +20,7 @@ import { listUserDevices, removeUserDevice } from "../account/user-devices";
 import { artifactContentRead } from "../artifacts/artifact-detail-read";
 import { changePassword } from "../auth/api-auth.js";
 import {
+  beginHomeBotsRead,
   invalidateHomeBotsForSpace,
   publishHomeBots,
   selectWidgetSpace,
@@ -43,7 +44,7 @@ import {
   subscribeSessionRejected,
 } from "./api.js";
 import { subscribeThread } from "./api-live.js";
-import { loadApiBase, selectSpace } from "./api-server.js";
+import { loadApiBase, selectSpace, subscribeConfirmedSpaceSwitch } from "./api-server.js";
 import type { MobileModelCredential } from "./mobile-types.js";
 import { saveServerHeaders } from "./server-headers";
 import { restoreSessionToken, saveSessionToken } from "./session.js";
@@ -1306,6 +1307,8 @@ describe("widget destinations", () => {
           },
         });
       expect(new Headers(init.headers).get("x-rakazo-space-id")).toBe("team");
+      // An inbox refresh in the old space completes during the tap.
+      publishHomeBots(null);
       return jsonResponse({ json: { current: team, spaces: [team] } });
     });
     expect(await selectWidgetSpace("team", "planner", new AbortController().signal)).toBe(true);
@@ -1313,6 +1316,25 @@ describe("widget destinations", () => {
     expect(organizationSwitchEpoch()).toBe(epoch + 1);
     expect(setHomeBots).toHaveBeenLastCalledWith(expect.stringContaining("Planner"));
   });
+  it("publishes a committed destination even if the chat loses focus during notification setup", async () => {
+    await start("work");
+    const controller = new AbortController();
+    const unsubscribe = subscribeConfirmedSpaceSwitch(() => controller.abort());
+    vi.stubGlobal("fetch", async (url: string) =>
+      String(url).endsWith("/organizations/list")
+        ? jsonResponse({ json: { organizations: [] } })
+        : jsonResponse({ json: { current: team, spaces: [team] } }),
+    );
+    try {
+      setHomeBots.mockClear();
+      expect(await selectWidgetSpace("team", "planner", controller.signal)).toBe(false);
+      expect(selectedSpaceId()).toBe("team");
+      expect(setHomeBots).toHaveBeenLastCalledWith(expect.stringContaining("Planner"));
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it.each([true, false])(
     "distinguishes expired credentials from revoked space access (expired %s)",
     async (expired) => {
@@ -1321,6 +1343,8 @@ describe("widget destinations", () => {
       vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
         const space = new Headers(init.headers).get("x-rakazo-space-id");
         spaces.push(space);
+        if (String(_url).endsWith("/api/auth/get-session"))
+          return jsonResponse(expired ? null : { user: { id: "owner" } });
         if (space === "team" || expired)
           return rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized");
         return jsonResponse({ json: { current: { id: "work", bots: [] }, spaces: [] } });
@@ -1329,8 +1353,7 @@ describe("widget destinations", () => {
       const unsubscribe = subscribeSessionRejected(rejected);
       try {
         const result = selectWidgetSpace("team", "planner", new AbortController().signal);
-        if (expired) await expect(result).rejects.toMatchObject({ status: 401 });
-        else await expect(result).resolves.toBe(false);
+        await expect(result).resolves.toBe(false);
         expect(spaces).toEqual(expired ? ["team", null] : ["team", null, "work"]);
         if (!expired) expect(setHomeBots).toHaveBeenLastCalledWith("[]");
         expect(rejected).toHaveBeenCalledTimes(expired ? 1 : 0);
@@ -1361,7 +1384,29 @@ describe("widget destinations", () => {
     expect(setHomeBots).toHaveBeenLastCalledWith("[]");
   });
 
-  it("refuses paused destinations and archived picks but permits cached same-space history offline", async () => {
+  it("keeps revoked bots cleared when an older inbox response arrives", async () => {
+    const store = await start("team");
+    const publish = beginHomeBotsRead();
+    vi.stubGlobal("fetch", async (url: string) =>
+      String(url).endsWith("/api/auth/get-session")
+        ? jsonResponse({ user: { id: "owner" } })
+        : rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized"),
+    );
+    expect(await selectWidgetSpace("team", "planner", new AbortController().signal)).toBe(false);
+    const current = {
+      ...team,
+      name: "Team",
+      bots: [],
+      groups: [],
+      botSections: [],
+      externalConversations: [],
+    };
+    publish({ current, spaces: [], firstBotDue: false });
+    expect(setHomeBots).toHaveBeenLastCalledWith(null);
+    expect(store.has("rakazo.session_token")).toBe(true);
+  });
+
+  it("refuses paused destinations and archived picks even when the next tap is offline", async () => {
     await start("work");
     const signal = new AbortController().signal;
     vi.stubGlobal("fetch", async () =>
@@ -1375,7 +1420,11 @@ describe("widget destinations", () => {
     vi.stubGlobal("fetch", async () => {
       throw new TypeError("Network request failed");
     });
-    expect(await selectWidgetSpace("work", "planner", signal)).toBe(true);
-    expect(await selectWidgetSpace("team", "planner", signal)).toBe(false);
+    await expect(selectWidgetSpace("work", "planner", signal)).rejects.toSatisfy(
+      isServerUnreachable,
+    );
+    await expect(selectWidgetSpace("team", "planner", signal)).rejects.toSatisfy(
+      isServerUnreachable,
+    );
   });
 });

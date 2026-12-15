@@ -4,15 +4,18 @@ import * as SecureStore from "expo-secure-store";
 import { resumeLiveNotifications } from "../notifications/live-notifications";
 import type { PendingSignOut } from "./api";
 import {
+  captureApiRequestContext,
   clearStoredValue,
   currentApiBase,
   currentSpaceSelectionGeneration,
   deliverSignOutRecord,
+  fetchMobileJson,
   flushPendingSignOut,
   nextSpaceSelectionRequest,
   promotePendingSignOut,
   queueEndpointChange,
   rawSelectedSpaceId,
+  rejectAccountSession,
   removePendingSignOut,
   resumeSelectedSpaceNotifications,
   SPACE_KEY,
@@ -80,6 +83,21 @@ async function readSecureItem(
   }
 }
 
+/** Check a rejected destination without changing the selected space. A valid session may have no open spaces. */
+export async function checkAccountSession(signal: AbortSignal): Promise<void> {
+  const context = await captureApiRequestContext(null);
+  const { response, body, invalidJson } = await fetchMobileJson<unknown>(
+    `${context.apiBase}/api/auth/get-session`,
+    { signal, headers: { ...context.headers, origin: "rakazo://" } },
+    {},
+  );
+  if (
+    !signal.aborted &&
+    (response.status === 401 || (response.status === 200 && !invalidJson && body === null))
+  )
+    await rejectAccountSession(context);
+}
+
 export async function loadApiBase() {
   let apiBase = defaultApiBase();
   const [storedEndpoint, storedSpace] = await Promise.all([
@@ -111,6 +129,11 @@ export async function loadApiBase() {
   void flushPendingSignOut(true);
   return currentApiBase();
 }
+// A newer selection can finish persisting before an older write lands.
+async function reconcileSpaceWrite(written: string) {
+  const live = rawSelectedSpaceId();
+  if (live && live !== written) await writeStoredValue(SPACE_KEY, live);
+}
 export async function selectSpace(id: string, canCommit?: () => boolean) {
   const requestGeneration = nextSpaceSelectionRequest();
   const ownsRequest = () => requestGeneration === spaceSelectionSeq() && canCommit?.() !== false;
@@ -119,7 +142,10 @@ export async function selectSpace(id: string, canCommit?: () => boolean) {
     const rollback = await readSecureItem(SPACE_ROLLBACK_KEY);
     if (!rollback.ok || !ownsRequest()) return false;
     const current = selectedSpaceId();
-    if (rollback.value && current && !(await writeStoredValue(SPACE_KEY, current))) return false;
+    if (rollback.value && current) {
+      if (!(await writeStoredValue(SPACE_KEY, current))) return false;
+      await reconcileSpaceWrite(current);
+    }
     if (!ownsRequest()) return false;
   }
   if (!(await clearStoredValue(SPACE_ROLLBACK_KEY)) || !ownsRequest()) return false;
@@ -132,15 +158,7 @@ export async function selectSpace(id: string, canCommit?: () => boolean) {
   const claimGeneration = currentSpaceSelectionGeneration();
   try {
     await SecureStore.setItemAsync(SPACE_KEY, id);
-    // Our write may have landed stale behind a newer overlapping selection's
-    // write. Re-assert the live selection best-effort so durable converges
-    // to it; each selector heals at most once, so overlapping chains settle
-    // on the latest claim. Never delete here: a missing memory owner means
-    // another path (recovery, sign-out) owns cleanup.
-    const liveSpaceId = rawSelectedSpaceId();
-    if (liveSpaceId && liveSpaceId !== id) {
-      await writeStoredValue(SPACE_KEY, liveSpaceId);
-    }
+    await reconcileSpaceWrite(id);
   } catch {
     // Roll back the claim and heal durable state: a concurrent recovery may
     // have persisted the rolled-back id after reading it, which would leave

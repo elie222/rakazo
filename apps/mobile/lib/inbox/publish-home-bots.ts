@@ -1,14 +1,13 @@
-import { homeBots, isServerUnreachable, isUnauthorizedError } from "@rakazo/core";
+import { homeBots, isUnauthorizedError } from "@rakazo/core";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import {
   captureApiRequestContext,
-  checkAccountSession,
   currentApiBase,
   currentSpaceSelectionGeneration,
   rpc,
   selectedSpaceId,
 } from "../api/api";
-import { selectSpace } from "../api/api-server";
+import { checkAccountSession, selectSpace } from "../api/api-server";
 import type { MobileSpaceNavigation } from "../api/mobile-types";
 import { currentSessionGeneration, sessionOnlyInMemory } from "../api/session";
 import { selectSpaceAcrossOrganizations } from "../spaces/organizations";
@@ -20,23 +19,26 @@ const widgets = requireOptionalNativeModule<{ setHomeBots?(json: string | null):
 const inboxSpaces = new Set<string>();
 let started = 0;
 let published = 0;
+let publishedSelection = -1;
 
 /** Inbox loads and widget taps can finish in either order. */
 export function beginHomeBotsRead() {
   const order = ++started;
   return (navigation: MobileSpaceNavigation) => {
-    if (order > published) publishHomeBots(navigation, order);
+    if (publishedSelection !== currentSpaceSelectionGeneration() || order > published)
+      publishHomeBots(navigation, order);
   };
 }
 
 export function publishHomeBots(navigation: MobileSpaceNavigation | null, order = ++started) {
   if (!widgets?.setHomeBots) return;
+  publishedSelection = currentSpaceSelectionGeneration();
+  published = order;
   inboxSpaces.clear();
   if (!navigation || sessionOnlyInMemory()) {
     widgets.setHomeBots(null);
     return;
   }
-  published = order;
   for (const space of navigation.spaces) {
     if (space.inHomeOrganization) inboxSpaces.add(space.id);
   }
@@ -44,7 +46,10 @@ export function publishHomeBots(navigation: MobileSpaceNavigation | null, order 
 }
 
 export function invalidateHomeBotsForSpace(spaceId: string | null) {
-  if (!spaceId || !inboxSpaces.has(spaceId)) publishHomeBots(null);
+  // Switching clears the old display without superseding a read for the new selection.
+  if (spaceId && inboxSpaces.has(spaceId)) return;
+  inboxSpaces.clear();
+  widgets?.setHomeBots?.(null);
 }
 
 /** A cold widget tap can arrive before the inbox has loaded or after access was revoked. */
@@ -53,10 +58,10 @@ export async function selectWidgetSpace(spaceId: string, botId: string, signal: 
   const selection = currentSpaceSelectionGeneration();
   const requestContext = await captureApiRequestContext(spaceId);
   const sameSession = () =>
-    !signal.aborted &&
     requestContext.sessionGeneration === currentSessionGeneration() &&
     requestContext.apiBase === currentApiBase();
-  const canCommit = () => sameSession() && selection === currentSpaceSelectionGeneration();
+  const canCommit = () =>
+    !signal.aborted && sameSession() && selection === currentSpaceSelectionGeneration();
   const alreadySelected = selectedSpaceId() === spaceId;
   const refreshCurrent = async () => {
     if (!canCommit()) return;
@@ -70,12 +75,12 @@ export async function selectWidgetSpace(spaceId: string, botId: string, signal: 
   } catch (error) {
     if (!canCommit()) return false;
     if (isUnauthorizedError(error)) {
+      if (alreadySelected) publishHomeBots(null);
       await checkAccountSession(signal);
-      if (alreadySelected && canCommit()) publishHomeBots(null);
-      else await refreshCurrent();
+      if (!alreadySelected) await refreshCurrent();
       return false;
     }
-    return alreadySelected && isServerUnreachable(error);
+    throw error;
   }
   if (!canCommit() || navigation.current.id !== spaceId) return false;
   const available = homeBots(navigation).some((bot) => bot.spaceId === spaceId && bot.id === botId);
@@ -98,5 +103,5 @@ export async function selectWidgetSpace(spaceId: string, botId: string, signal: 
   )
     return false;
   publish(navigation);
-  return true;
+  return !signal.aborted;
 }
