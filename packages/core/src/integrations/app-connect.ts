@@ -1,8 +1,6 @@
 import type {
   Connection,
   ConnectionCatalogItem,
-  McpServer,
-  McpServerAccountInput,
   McpSourcePreset,
   MessageBlock,
 } from "@rakazo/contracts";
@@ -155,6 +153,15 @@ export function connectedAppBlock(
     : block;
 }
 
+export function normalizeMcpEndpoint(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).href;
+  } catch {
+    return null;
+  }
+}
+
 /** Find the oldest manageable MCP server for a preset endpoint, matching `mcp/servers/connect`. */
 export function findOAuthSetupServer<
   T extends {
@@ -165,24 +172,13 @@ export function findOAuthSetupServer<
     createdAt?: string;
   },
 >(servers: readonly T[], endpoint: string): T | undefined {
-  let normalized: string;
-  try {
-    normalized = new URL(endpoint).href;
-  } catch {
-    return undefined;
-  }
+  const normalized = normalizeMcpEndpoint(endpoint);
+  if (!normalized) return undefined;
   let match: T | undefined;
   for (const server of servers) {
     if (!server.enabled || (server.accountOfId ?? null) !== null || server.manageable === false)
       continue;
-    if (!server.endpoint) continue;
-    let candidate: string;
-    try {
-      candidate = new URL(server.endpoint).href;
-    } catch {
-      continue;
-    }
-    if (candidate !== normalized) continue;
+    if (normalizeMcpEndpoint(server.endpoint) !== normalized) continue;
     if (!match || (server.createdAt && (!match.createdAt || server.createdAt < match.createdAt))) {
       match = server;
     }
@@ -241,36 +237,4 @@ export function appConnectRequest(block: AppConnectBlock) {
           displayName: appConnectLabel(block),
         },
       };
-}
-
-/** Keep a cancelled sign-in tied to its new account so retry never creates a second one. */
-export async function appConnectAccount(
-  parentId: string | undefined,
-  endpoint: string,
-  name: string | null,
-  account: McpServer | null,
-  add: (input: McpServerAccountInput) => Promise<McpServer>,
-) {
-  if (!parentId || name === null) return null;
-  return (
-    account ?? add({ id: parentId, name: name.trim(), headers: {}, expectedEndpoint: endpoint })
-  );
-}
-
-/** A saved card must never open a credential form for a different account or address. */
-export function appConnectSetupServer(
-  servers: readonly McpServer[],
-  id: string | undefined,
-  endpoint: string,
-) {
-  return servers.find(
-    (server) =>
-      server.id === id &&
-      server.enabled &&
-      server.manageable !== false &&
-      !server.organization &&
-      server.endpoint &&
-      URL.canParse(server.endpoint) &&
-      new URL(server.endpoint).href === new URL(endpoint).href,
-  );
 }

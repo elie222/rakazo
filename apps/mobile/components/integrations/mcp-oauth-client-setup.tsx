@@ -1,13 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useOAuthClientSignIn, useTimeout } from "@rakazo/chat-ui/hooks";
 import type { McpServer } from "@rakazo/contracts";
-import {
-  MCP_OAUTH_CLIENT_GUIDE_URL,
-  mcpOAuthIssuerHint,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "@rakazo/core";
+import { MCP_OAUTH_CLIENT_GUIDE_URL, mcpOAuthIssuerHint } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { QueryKey } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
@@ -27,12 +22,14 @@ const COPY_CONFIRMATION_MS = 1500;
 /** Inline setup form for a plugin MCP server whose authorization server requires a pre-registered client. */
 export function McpOAuthClientSetup({
   server,
+  botId,
   authorizationServer,
   stale,
   onDone,
   onCancel,
 }: {
   server: McpServer;
+  botId?: string;
   authorizationServer?: string | null;
   stale: readonly QueryKey[];
   onDone: () => void;
@@ -40,6 +37,7 @@ export function McpOAuthClientSetup({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
+  const saveClient = useOAuthClientSignIn(server, botId);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [copied, copy] = useCopyConfirmation();
@@ -53,15 +51,12 @@ export function McpOAuthClientSetup({
 
   const saveAndSignIn = useSave({
     save: async (input: { clientId: string; clientSecret: string }, send) => {
-      const config = remoteMcpServerUpdate(server, {
-        ...remoteMcpServerEdit(server),
-        oauthClientId: input.clientId,
-        oauthClientSecret: input.clientSecret,
+      const result = await saveClient(input, {
+        update: (edit) => send("mcp/servers/update", edit),
+        signIn: (signal) =>
+          signInToMcpServer(send, server.id, server.endpoint ?? undefined, signal),
+        approve: (assignment) => send("mcp/assignments/approve", assignment),
       });
-      if (config && config.oauthClient !== undefined) {
-        await send("mcp/servers/update", { id: server.id, config });
-      }
-      const result = await signInToMcpServer(send, server.id);
       if (result === "authorization_not_requested") {
         throw new Error(t`This server did not request browser authorization.`);
       }

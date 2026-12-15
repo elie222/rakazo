@@ -3,28 +3,44 @@ import type { RpcOutput } from "@rakazo/contracts";
 import { MOBILE_MCP_OAUTH_CALLBACK_URL } from "@rakazo/contracts";
 import type { SaveSend } from "../query/query";
 
-export type McpSignIn = "connected" | "cancelled" | RpcOutput<"mcp/oauth/begin">["status"];
+type McpSignIn = "connected" | "cancelled" | RpcOutput<"mcp/oauth/begin">["status"];
 
 /** Signs in to an MCP server in the in-app browser, which the web callback hands back to the app. */
-export async function signInToMcpServer(send: SaveSend, serverId: string): Promise<McpSignIn> {
-  return finishMcpSignIn(send, await send("mcp/oauth/begin", { serverId, client: "mobile" }));
+export async function signInToMcpServer(
+  send: SaveSend,
+  serverId: string,
+  expectedEndpoint?: string,
+  signal?: AbortSignal,
+): Promise<McpSignIn> {
+  return finishMcpSignIn(
+    send,
+    await send("mcp/oauth/begin", {
+      serverId,
+      client: "mobile",
+      ...(expectedEndpoint ? { expectedEndpoint } : {}),
+    }),
+    signal,
+  );
 }
 
 /** Runs a sign-in the server started, such as one from connecting a catalog server. */
 export async function finishMcpSignIn(
   send: SaveSend,
   started: RpcOutput<"mcp/oauth/begin">,
+  signal?: AbortSignal,
 ): Promise<McpSignIn> {
+  if (signal?.aborted) return "cancelled";
   if (started.status !== "authorization_required") return started.status;
   // Deferred, as sign-in does, so an older binary without the module fails with a message.
   const { openAuthSessionAsync } = await import("expo-web-browser").catch(() => {
     throw new Error(t`Could not continue`);
   });
+  if (signal?.aborted) return "cancelled";
   const result = await openAuthSessionAsync(
     started.authorizationUrl,
     MOBILE_MCP_OAUTH_CALLBACK_URL,
   );
-  if (result.type !== "success") return "cancelled";
+  if (signal?.aborted || result.type !== "success") return "cancelled";
   const params = new URL(result.url).searchParams;
   const code = params.get("code");
   const state = params.get("state");

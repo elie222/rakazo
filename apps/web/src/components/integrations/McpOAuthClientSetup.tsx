@@ -1,12 +1,8 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useOAuthClientSignIn } from "@rakazo/chat-ui/hooks";
 import type { McpServer } from "@rakazo/contracts";
 import type { McpOAuthIssuerHint } from "@rakazo/core";
-import {
-  MCP_OAUTH_CLIENT_GUIDE_URL,
-  mcpOAuthIssuerHint,
-  remoteMcpServerEdit,
-  remoteMcpServerUpdate,
-} from "@rakazo/core";
+import { MCP_OAUTH_CLIENT_GUIDE_URL, mcpOAuthIssuerHint } from "@rakazo/core";
 import { Button, Field, FieldLabel, FormActions, Input } from "@rakazo/ui-web";
 import { ArrowUpRight, Check, Copy } from "lucide-react";
 import { useId, useState } from "react";
@@ -22,11 +18,13 @@ import { ErrorNotice } from "../ErrorNotice";
 /** Inline setup form for an MCP server whose authorization server requires a pre-registered OAuth client. */
 export function McpOAuthClientSetup({
   server,
+  botId,
   authorizationServer,
   onSaved,
   onCancel,
 }: {
   server: McpServer;
+  botId?: string;
   authorizationServer?: string | null;
   onSaved: () => Promise<unknown>;
   onCancel?: () => void;
@@ -34,6 +32,7 @@ export function McpOAuthClientSetup({
   const { t } = useLingui();
   const baseId = useId();
   const boundSpaceId = useBoundSpaceId();
+  const saveClient = useOAuthClientSignIn(server, botId);
   const [clientId, setClientId] = useState(server.oauthClientId ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [cancelledNotice, setCancelledNotice] = useState<ErrorDetails | null>(null);
@@ -49,16 +48,15 @@ export function McpOAuthClientSetup({
       input: { clientId: string; clientSecret: string; spaceId: string | null },
       client,
     ) => {
-      const config = remoteMcpServerUpdate(server, {
-        ...remoteMcpServerEdit(server),
-        oauthClientId: input.clientId,
-        oauthClientSecret: input.clientSecret,
+      return saveClient(input, {
+        update: (edit) => client.mcp.servers.update(edit),
+        signIn: (signal) =>
+          connectMcpOauth(server.id, input.spaceId, undefined, {
+            signal,
+            expectedEndpoint: server.endpoint ?? undefined,
+          }),
+        approve: (assignment) => client.mcp.assignments.approve(assignment),
       });
-      if (config && config.oauthClient !== undefined) {
-        await client.mcp.servers.update({ id: server.id, config });
-      }
-      // Sign in for the Space the client was saved in, whatever is selected by then.
-      return connectMcpOauth(server.id, input.spaceId);
     },
     // A cancelled or non-OAuth sign-in keeps the form open with its notice; the client is saved either way.
     onSaved: async (result) => {

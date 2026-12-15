@@ -135,6 +135,17 @@ it("approves the bot after OAuth completes while a COOP popup keeps focus", asyn
   }
 });
 
+it("closes the sign-in popup when its card is unmounted", async () => {
+  const { popup, channels } = popupFlow({ focused: false });
+  const controller = new AbortController();
+  const flow = connectMcpOauth("server", undefined, undefined, { signal: controller.signal });
+  await vi.waitFor(() => expect(window.open).toHaveBeenCalled());
+  controller.abort();
+  await expect(flow).resolves.toBe("cancelled");
+  expect(popup.close).toHaveBeenCalledOnce();
+  expect(channels[0]?.close).toHaveBeenCalledOnce();
+});
+
 it("cancels once the popup is closed and the app has focus again", async () => {
   vi.useFakeTimers();
   const { channels } = popupFlow({ focused: true });
@@ -329,6 +340,7 @@ it("retries sign-in on the new inbox without creating another or authorizing the
         <AppConnectCard
           botId="bot"
           threadId="chat"
+          messageId="card"
           block={{
             kind: "app_connect",
             connectorId: "mcp_preset",
@@ -357,8 +369,13 @@ it("retries sign-in on the new inbox without creating another or authorizing the
     await act(async () => button("Connect").click());
     await act(async () => button("Connect").click());
     expect(calls.addAccount).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: "original", name: "Work" }),
+      expect.objectContaining({
+        id: "original",
+        name: "Work",
+        card: { threadId: "chat", messageId: "card" },
+      }),
     );
+    expect(calls.approve).toHaveBeenCalledWith({ botId: "bot", serverId: "second" });
     expect(calls.oauthBegin.mock.calls.slice(-2)).toEqual(
       Array(2).fill([expect.objectContaining({ serverId: "second" })]),
     );
@@ -463,9 +480,11 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
     expect(submit?.disabled).toBe(false);
     await act(async () => submit?.click());
 
+    expect(calls.approve).toHaveBeenCalledWith({ botId: "bot", serverId: "srv-gmail" });
     expect(calls.mcpUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "srv-gmail",
+        expectedRevision: 1,
         config: expect.objectContaining({
           oauthClient: expect.objectContaining({
             clientId: "client-123.apps.googleusercontent.com",

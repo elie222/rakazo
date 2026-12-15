@@ -103,6 +103,91 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     }),
   );
 
+  it("pins an unfinished sign-in to its card and grants only the new account to the requesting bot", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const endpoint = "https://inbox.example.test/mcp";
+      const parent = await rpc.mcp.servers.createForBots({
+        config: {
+          name: "Inbox",
+          slug: "inbox",
+          transport: "streamable_http",
+          endpoint,
+          headers: {},
+        },
+        botIds: [botIds[0]!],
+      });
+      const botId = botIds[1]!;
+      const owner = { spaceId: actor.spaceId, userId: actor.userId, botId };
+      const thread = await prisma.thread.create({ data: owner });
+      const task = await prisma.task.create({
+        data: { ...owner, threadId: thread.id, prompt: "Connect", status: "completed" },
+      });
+      const run = await prisma.run.create({
+        data: {
+          ...owner,
+          threadId: thread.id,
+          taskId: task.id,
+          trigger: "user",
+          status: "completed",
+        },
+      });
+      const message = await prisma.message.create({
+        data: {
+          threadId: thread.id,
+          botId,
+          runId: run.id,
+          role: "bot",
+          seq: 1,
+          blocks: [
+            {
+              kind: "app_connect",
+              connectorId: "mcp_preset",
+              provider: "gmail",
+              name: "Gmail",
+              description: "",
+              logo: null,
+              status: "pending",
+              accountParentId: parent.id,
+            },
+          ],
+        },
+      });
+      const input = {
+        id: parent.id,
+        name: "Other",
+        expectedEndpoint: endpoint,
+        card: { threadId: thread.id, messageId: message.id },
+      };
+      const child = await rpc.mcp.servers.addAccount(input);
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
+      ).toMatchObject([{ accountServerId: child.id }]);
+      await expect(
+        rpc.mcp.servers.addAccount({ ...input, name: "Duplicate" }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await prisma.mcpServer.count({ where: { accountOfId: parent.id } })).toBe(1);
+      await expect(
+        rpc.mcp.oauth.begin({
+          serverId: child.id,
+          expectedEndpoint: "https://other.example.test/mcp",
+        }),
+      ).rejects.toThrow(/address changed/);
+      await rpc.mcp.assignments.approve({ serverId: child.id, botId });
+      const assignments = await prisma.botMcpServer.findMany({
+        where: { serverId: { in: [parent.id, child.id] } },
+      });
+      expect(
+        assignments
+          .filter((row) => row.serverId === child.id)
+          .map((row) => row.botId)
+          .sort(),
+      ).toEqual([...botIds].sort());
+      expect(
+        assignments.filter((row) => row.serverId === parent.id).map((row) => row.botId),
+      ).toEqual([botIds[0]]);
+    }));
+
   it("adds an account with the server's address and bots but its own client and tool names", () =>
     runAsTenant(actor, async () => {
       const rpc = client();

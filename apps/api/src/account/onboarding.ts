@@ -434,13 +434,27 @@ export async function markAppConnected(
         })
       : [];
     const runs = new Map(ownedRuns.map((run) => [run.id, run]));
-    const changes = messages.flatMap((message) => {
+    // A separate sign-in belongs to the request that created it. Ordinary cards still resume the latest request.
+    const targeted = own.some((message) =>
+      storedMessageBlocks(message).some(
+        (block) =>
+          block.kind === "app_connect" &&
+          block.accountParentId &&
+          block.provider === provider &&
+          block.connectorId === connectorId,
+      ),
+    );
+    const changes = (targeted ? own : messages).flatMap((message) => {
       const requestingBotId = message.botId ?? bot.id;
       if (!chatBots.has(requestingBotId)) return [];
       const origin = message.runId ? runs.get(message.runId) : undefined;
       if (message.runId && origin?.botId !== requestingBotId) return [];
       const next = changeMessageBlocks(message, (block) => {
-        if (block.kind === "app_connect" && block.organizationConnectionId !== shared?.id)
+        if (
+          block.kind === "app_connect" &&
+          (block.organizationConnectionId !== shared?.id ||
+            (block.accountParentId && message.id !== messageId))
+        )
           return block;
         return connectedAppBlock(
           block,

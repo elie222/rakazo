@@ -6,11 +6,14 @@ import {
   McpServerConfigInput,
   parseConnectionToolRuleValue,
 } from "@rakazo/contracts";
-import { ClientError, deriveMcpSlug } from "@rakazo/core";
+import { ClientError, deriveMcpSlug, normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
+  appendEventInTransaction,
+  assertThreadVisible,
+  changeMessageBlocks,
   IsolationError,
   isUniqueViolation,
   lockOwner,
@@ -125,9 +128,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     const matchesExpected = (server: { endpoint: string | null; transport: string }) =>
       (!input.expectedTransport || server.transport === input.expectedTransport) &&
       (!input.expectedEndpoint ||
-        (Boolean(server.endpoint) &&
-          URL.canParse(server.endpoint!) &&
-          new URL(server.endpoint!).href === new URL(input.expectedEndpoint).href));
+        normalizeMcpEndpoint(server.endpoint) === normalizeMcpEndpoint(input.expectedEndpoint));
     if (!matchesExpected(parent)) throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
     const accountConfig = (server: typeof parent) =>
       McpServerConfigInput.parse({
@@ -144,68 +145,77 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       });
     const config = accountConfig(parent);
     const stored = await prepareMcpServer(actor, config);
-    const row = await persistPreparedSecret(deps.prisma, deps.secrets, stored ?? undefined, () =>
-      deps.prisma.$transaction(async (tx) => {
-        // Names, Space policy, then the server's material and row, so this stays in lock order
-        // with policy saves (policy -> tool slots) and address moves (names -> tool slots -> material).
-        await lockOwner(tx, actor.userId, "names:mcpServer");
-        await lockSpacePolicy(tx, actor.spaceId);
-        await lockMcpOAuthMaterial(tx, parent.id);
-        await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
-        // Read under the lock, so an access change saved meanwhile reaches the account.
-        const current = await tx.mcpServer.findFirst({
-          where: ownParent,
-          include: { availableIn: AVAILABILITY_SELECT },
-        });
-        if (!current) throw new IsolationError();
-        if (
-          current.spaceId !== parent.spaceId ||
-          current.slug !== parent.slug ||
-          current.transport !== parent.transport ||
-          current.endpoint !== parent.endpoint
-        )
-          throw new ClientError(
-            "CONFLICT",
-            !matchesExpected(current)
-              ? ACCOUNT_ADDRESS_CHANGED
-              : "This MCP server changed. Try again.",
-          );
-        const row = await insertMcpServer(tx, actor, accountConfig(current), stored, {
-          // The account is where its parent is and keeps the parent's bots and tool limits.
-          availability: spaceAvailability(current),
-          allBots: current.allBots,
-          accountOfId: current.id,
-        });
-        // A Space allows a server by its id, so an account is a new tool there, like a new server.
-        await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
-        // The account reaches every Space its parent does, so the member's own bots and
-        // rules there come along, not just the ones this Space's row security shows.
-        await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
-          // A server open to every bot still holds a bot's own tool limits in its assignment, and an
-          // archived bot keeps its own for when it is restored.
-          const assignments = await tx.botMcpServer.findMany({
-            where: { userId: actor.userId, serverId: current.id },
-            select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
+    const { row, event } = await persistPreparedSecret(
+      deps.prisma,
+      deps.secrets,
+      stored ?? undefined,
+      () =>
+        deps.prisma.$transaction(async (tx) => {
+          // Names, Space policy, then the server's material and row, so this stays in lock order
+          // with policy saves (policy -> tool slots) and address moves (names -> tool slots -> material).
+          await lockOwner(tx, actor.userId, "names:mcpServer");
+          await lockSpacePolicy(tx, actor.spaceId);
+          await lockMcpOAuthMaterial(tx, parent.id);
+          await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ${parent.id} FOR UPDATE`;
+          // Read under the lock, so an access change saved meanwhile reaches the account.
+          const current = await tx.mcpServer.findFirst({
+            where: ownParent,
+            include: { availableIn: AVAILABILITY_SELECT },
           });
-          await tx.botMcpServer.createMany({
-            data: assignments.map((assignment) => ({
-              ...assignment,
-              allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
-              userId: actor.userId,
-              serverId: row.id,
-            })),
-            skipDuplicates: true,
+          if (!current) throw new IsolationError();
+          if (
+            current.spaceId !== parent.spaceId ||
+            current.slug !== parent.slug ||
+            current.transport !== parent.transport ||
+            current.endpoint !== parent.endpoint
+          )
+            throw new ClientError(
+              "CONFLICT",
+              !matchesExpected(current)
+                ? ACCOUNT_ADDRESS_CHANGED
+                : "This MCP server changed. Try again.",
+            );
+          const row = await insertMcpServer(tx, actor, accountConfig(current), stored, {
+            // The account is where its parent is and keeps the parent's bots and tool limits.
+            availability: spaceAvailability(current),
+            allBots: current.allBots,
+            accountOfId: current.id,
           });
-          await copyToolRules(tx, actor.userId, current, row);
-        });
-        return row;
-      }),
+          // A Space allows a server by its id, so an account is a new tool there, like a new server.
+          await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+          // The account reaches every Space its parent does, so the member's own bots and
+          // rules there come along, not just the ones this Space's row security shows.
+          await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
+            // A server open to every bot still holds a bot's own tool limits in its assignment, and an
+            // archived bot keeps its own for when it is restored.
+            const assignments = await tx.botMcpServer.findMany({
+              where: { userId: actor.userId, serverId: current.id },
+              select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
+            });
+            await tx.botMcpServer.createMany({
+              data: assignments.map((assignment) => ({
+                ...assignment,
+                allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
+                userId: actor.userId,
+                serverId: row.id,
+              })),
+              skipDuplicates: true,
+            });
+            await copyToolRules(tx, actor.userId, current, row);
+          });
+          const event = input.card
+            ? await bindAccountToCard(tx, actor, input.card, parent.id, row.id)
+            : null;
+          return { row, event };
+        }),
     ).catch((error: unknown) => {
       // The slug comes from the name, so this account's name is already taken.
       if (isUniqueViolation(error))
         throw new ClientError("CONFLICT", "An MCP server with that name already exists.");
       throw error;
     });
+    if (event && input.card)
+      await bestEffort("notify account card", deps.events.notify(input.card.threadId, event.seq));
     return announceMcpServer(row, actor);
   }
 
@@ -214,6 +224,60 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       addAccount(context.actor, input),
     ),
   };
+}
+
+/** Persist the target before opening a browser. An abandoned or remounted card resumes the same account. */
+async function bindAccountToCard(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  card: NonNullable<McpServerAccountInput["card"]>,
+  parentId: string,
+  serverId: string,
+) {
+  const { threadId, messageId } = card;
+  await assertThreadVisible(tx, actor, threadId);
+  await tx.$executeRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+  const message = await tx.message.findFirst({
+    where: {
+      id: messageId,
+      threadId,
+      role: "bot",
+    },
+    select: { id: true, blocks: true, botId: true, runId: true },
+  });
+  if (
+    !message?.botId ||
+    !message.runId ||
+    !(await tx.run.findFirst({
+      where: {
+        id: message.runId,
+        threadId,
+        botId: message.botId,
+        userId: actor.userId,
+        spaceId: actor.spaceId,
+      },
+      select: { id: true },
+    }))
+  )
+    throw new IsolationError();
+  const next = changeMessageBlocks(message, (block) =>
+    block.kind === "app_connect" &&
+    block.status === "pending" &&
+    block.accountParentId === parentId &&
+    !block.accountServerId
+      ? { ...block, accountServerId: serverId }
+      : block,
+  );
+  if (!next)
+    throw new ClientError("CONFLICT", "This connection card changed. Reopen it to continue.");
+  await tx.message.update({ where: { id: messageId }, data: { blocks: next.stored } });
+  return appendEventInTransaction(tx, {
+    spaceId: actor.spaceId,
+    threadId,
+    botId: message.botId,
+    type: "thread.message.updated",
+    payload: { messageId, role: "bot", blocks: next.blocks },
+  });
 }
 
 const isRecord = (value: unknown): value is object =>

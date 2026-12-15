@@ -231,6 +231,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("app_connect"),
     organizationConnectionId: z.string().optional(),
     accountParentId: z.string().optional(),
+    accountServerId: z.string().optional(),
     /** Absent on cards stored before connector ids; the server reads those as its default. */
     connectorId: z.string().optional(),
     provider: z.string(),

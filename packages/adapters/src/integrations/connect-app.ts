@@ -12,6 +12,7 @@ import {
   matchesAppConnection,
   mcpEndpointRequiresOAuthClient,
   mcpPresetCatalogItem,
+  normalizeMcpEndpoint,
   presetsOutsideCatalog,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -29,15 +30,6 @@ import { loadOrganizationReconnectCheck } from "./connection-context.js";
 import { DEFAULT_CONNECTOR_ID } from "./connector-registry.js";
 
 const RECENT_MESSAGES = 50;
-
-function normalizeEndpoint(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).href;
-  } catch {
-    return null;
-  }
-}
 
 function presetKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
@@ -74,14 +66,14 @@ export async function mcpPresetCatalogItems(
   ]);
   const saved = [
     ...installs.map((row) => ({
-      url: normalizeEndpoint(row.source),
+      url: normalizeMcpEndpoint(row.source),
       secretId: row.secretId,
       presetId: installPresetId(row.config),
       nameKey: null as string | null,
       slugKey: null as string | null,
     })),
     ...servers.map((row) => ({
-      url: normalizeEndpoint(row.endpoint),
+      url: normalizeMcpEndpoint(row.endpoint),
       secretId: row.secretId,
       presetId: null as string | null,
       nameKey: row.name ? presetKey(row.name) : null,
@@ -92,12 +84,12 @@ export async function mcpPresetCatalogItems(
     noAuth ? saved : saved.filter((row) => Boolean(row.secretId));
   return presets.map((preset) => {
     const rows = eligibleRows(Boolean(preset.noAuth));
-    const fixedUrl = normalizeEndpoint(preset.url);
+    const fixedUrl = normalizeMcpEndpoint(preset.url);
     let connected: boolean;
     if (fixedUrl !== null) {
       connected = rows.some((row) => row.url === fixedUrl);
     } else {
-      const defaultUrl = normalizeEndpoint(preset.defaultUrl);
+      const defaultUrl = normalizeMcpEndpoint(preset.defaultUrl);
       const id = preset.id.toLowerCase();
       const idKey = presetKey(preset.id);
       const nameKey = presetKey(preset.name);
@@ -226,7 +218,7 @@ export async function connectApp(
       : undefined;
   const oauthEndpoint = preset?.signIn && !preset.deviceFlow && preset.url;
   if (entry.connected && !reconnect && !provider && !oauthEndpoint)
-    return { status: "connected", message: "A connection is saved. Access has not been verified." };
+    return { status: "connected", accessVerified: false };
 
   // A saved OAuth client alone can mark a preset connected, even before sign-in succeeds.
   const parent = oauthEndpoint
@@ -245,7 +237,9 @@ export async function connectApp(
           select: { id: true, endpoint: true },
           orderBy: { createdAt: "asc" },
         })
-      ).find((server) => normalizeEndpoint(server.endpoint) === normalizeEndpoint(oauthEndpoint))
+      ).find(
+        (server) => normalizeMcpEndpoint(server.endpoint) === normalizeMcpEndpoint(oauthEndpoint),
+      )
     : undefined;
   const block = {
     ...appConnectCard({ ...entry, connected: false }),

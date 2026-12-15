@@ -1,22 +1,17 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
-import type { McpServer, MessageBlock } from "@rakazo/contracts";
-import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import type { MessageBlock } from "@rakazo/contracts";
 import {
-  appConnectAccount,
   appConnectedInput,
   appConnectRequest,
-  appConnectSetupServer,
   appConnectState,
-  findOAuthSetupServer,
-  mcpEndpointRequiresOAuthClient,
   mcpPresetForBlock,
   mcpPresetFormState,
   mcpPresetInstallInput,
   waitForDeviceFlow,
   waitForSignIn,
 } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -34,7 +29,7 @@ import { importChunk } from "../../../lib/platform/preload-recovery";
 import { queryClient, useSave, useSpaceQueries } from "../../../lib/query/query";
 import { useBoundSpaceId, useSpaceRpc } from "../../../lib/query/space-rpc";
 import type { ErrorDetails } from "../../../lib/query/user-error";
-import { errorCode, errorDetails, errorText } from "../../../lib/query/user-error";
+import { errorDetails, errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
 import { galleryImageKey, ImageLightbox, useOpenImage } from "./image-gallery";
@@ -190,9 +185,20 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
-  const [accountName, setAccountName] = useState<string | null>(null);
-  const [account, setAccount] = useState<McpServer | null>(null);
-  const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
+  const {
+    accountName,
+    setAccountName,
+    accountId,
+    accountTitle,
+    adding,
+    canEdit,
+    showAccountActions,
+    missingName,
+    toggleAccount,
+    oauthSetupServer,
+    setOauthSetupServer,
+    authorizeAccount,
+  } = useAppConnectAccount(block, endpoint, threadId, messageId);
   const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
@@ -266,67 +272,33 @@ export function AppConnectCard({
           return;
         }
         if (presetAuthMode === "oauth") {
-          if (editClient) {
-            const servers = await rpc.mcp.servers.list(undefined, { signal: controller.signal });
-            if (controller.signal.aborted) return;
-            const server = appConnectSetupServer(
-              servers,
-              account?.id ?? block.accountParentId,
-              endpoint,
-            );
-            if (!server) throw new Error(t`Could not load OAuth clients`);
-            setOauthSetupServer(server);
-            return;
-          }
-          let target = account;
-          try {
-            target = await appConnectAccount(
-              block.accountParentId,
-              endpoint,
-              accountName,
-              account,
-              (input) => rpc.mcp.servers.addAccount(input),
-            );
-            if (controller.signal.aborted) return;
-            setAccount(target);
-            const result = target
-              ? await connectMcpOauth(target.id, spaceId, undefined, {
-                  signal: controller.signal,
-                  onSlow: () => setBusy(false),
-                })
-              : await connectMcpEndpoint({
-                  name: preset.name,
-                  endpoint,
-                  botId,
-                  spaceId,
-                  signal: controller.signal,
-                  onSlow: () => setBusy(false),
-                });
-            if (controller.signal.aborted) return;
-            if (result === "connected" || result === "already_connected") {
-              await finishConnect();
-            } else if (result === "authorization_not_requested") {
-              setError(t`This server did not request browser authorization.`);
-            }
-          } catch (oauthError) {
-            if (!controller.signal.aborted && errorCode(oauthError) === MCP_OAUTH_CLIENT_REQUIRED) {
-              if (target) {
-                setOauthSetupServer(target);
-                return;
-              }
-              const servers =
-                (await bestEffort(
-                  "load MCP servers for OAuth setup",
-                  rpc.mcp.servers.list(undefined, { signal: controller.signal }),
-                )) ?? [];
-              const server = findOAuthSetupServer(servers, endpoint);
-              if (server && !controller.signal.aborted) {
-                setOauthSetupServer(server);
-                return;
-              }
-            }
-            throw oauthError;
-          }
+          const result = await authorizeAccount({
+            editClient,
+            signal: controller.signal,
+            add: (input) => rpc.mcp.servers.addAccount(input),
+            list: () => rpc.mcp.servers.list(undefined, { signal: controller.signal }),
+            approve: (serverId) => rpc.mcp.assignments.approve({ botId, serverId }),
+            signIn: (serverId) =>
+              serverId
+                ? connectMcpOauth(serverId, spaceId, undefined, {
+                    expectedEndpoint: endpoint,
+                    signal: controller.signal,
+                    onSlow: () => setBusy(false),
+                  })
+                : connectMcpEndpoint({
+                    name: preset.name,
+                    endpoint,
+                    botId,
+                    spaceId,
+                    signal: controller.signal,
+                    onSlow: () => setBusy(false),
+                  }),
+          });
+          if (controller.signal.aborted) return;
+          if (result === "connected" || result === "already_connected") await finishConnect();
+          else if (result === "authorization_not_requested")
+            setError(t`This server did not request browser authorization.`);
+          else if (result === "unavailable") setError(t`Could not load OAuth clients`);
           return;
         }
         await rpc.capabilities.install(
@@ -382,7 +354,7 @@ export function AppConnectCard({
         <AppLogo name={block.name} logo={block.logo} site={preset?.site} />
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg font-medium text-foreground">
-            {account?.name ?? block.name}
+            {accountTitle ?? block.name}
           </span>
           <span className="block truncate text-body-sm text-muted-foreground">
             {block.organizationConnectionId ? <Trans>Organization</Trans> : block.description}
@@ -391,10 +363,7 @@ export function AppConnectCard({
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
         ) : needsForm || oauthSetupServer ? null : canAuthorize ? (
-          <Button
-            disabled={busy || (accountName !== null && !accountName.trim())}
-            onClick={() => void authorize()}
-          >
+          <Button disabled={busy || missingName} onClick={() => void authorize()}>
             {busy ? t`Waiting…` : block.organizationConnectionId ? t`Reconnect` : t`Connect`}
           </Button>
         ) : (
@@ -403,9 +372,9 @@ export function AppConnectCard({
           </span>
         )}
       </div>
-      {status !== "connected" && block.accountParentId && !oauthSetupServer ? (
+      {status !== "connected" && showAccountActions ? (
         <div className="mt-3 flex items-center gap-2">
-          {(accountName === null || account) && mcpEndpointRequiresOAuthClient(endpoint) ? (
+          {canEdit ? (
             <Button
               variant="secondary"
               size="sm"
@@ -415,23 +384,18 @@ export function AppConnectCard({
               <Trans>Edit OAuth client</Trans>
             </Button>
           ) : null}
-          {accountName !== null && !account ? (
+          {adding ? (
             <Input
               aria-label={t`Account name`}
               placeholder={t`Account name`}
               maxLength={60}
-              value={accountName}
+              value={accountName ?? ""}
               disabled={busy}
               onChange={(event) => setAccountName(event.target.value)}
             />
           ) : null}
-          {!account ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy}
-              onClick={() => setAccountName(accountName === null ? "" : null)}
-            >
+          {!accountId ? (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={toggleAccount}>
               {accountName === null ? t`Add another` : t`Cancel`}
             </Button>
           ) : null}
@@ -468,6 +432,7 @@ export function AppConnectCard({
         <Suspense fallback={null}>
           <LazyMcpOAuthClientSetup
             server={oauthSetupServer}
+            botId={botId}
             onSaved={finishConnect}
             onCancel={() => setOauthSetupServer(null)}
           />
