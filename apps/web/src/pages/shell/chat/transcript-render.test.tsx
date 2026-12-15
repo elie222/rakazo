@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import { MODEL_RETRY_ACTIVITY } from "@rakazo/core";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -129,6 +130,23 @@ function Host({
     />
   );
 }
+
+it("keeps an active retry visible while another bot writes and hides it once cleared", () => {
+  const retry: ThreadMessage = {
+    ...message("progress:one", ""),
+    botId: "one",
+    blocks: [{ kind: "progress", activity: true, modelRetry: true, text: "Fallback" }],
+  };
+  const writing: ThreadMessage = {
+    ...message("progress:two", ""),
+    botId: "two",
+    blocks: [{ kind: "progress", text: "Draft" }],
+  };
+  act(() => root.render(<Host running messages={[retry, writing]} />));
+  expect(container.textContent).toContain(MODEL_RETRY_ACTIVITY);
+  act(() => root.render(<Host running messages={[writing]} />));
+  expect(container.textContent).not.toContain(MODEL_RETRY_ACTIVITY);
+});
 
 it.each([false, true])(
   "leaves an unchanged message unrendered when a later one updates (mentions: %s)",
@@ -331,6 +349,8 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   expect(working()?.textContent).toBe("Working in Linear");
   expect(dots()?.children).toHaveLength(3);
   expect(working()?.querySelector('[role="img"]')).toBeNull();
+  show([{ kind: "progress", text: "Fallback", activity: true, modelRetry: true }]);
+  expect(working()?.textContent).toBe(MODEL_RETRY_ACTIVITY);
   show([{ kind: "steps", steps: [{ label: "Used Linear", count: 1 }] }]);
   expect(working()?.textContent).toBe("Putting it together");
   expect(dots()?.children).toHaveLength(3);
