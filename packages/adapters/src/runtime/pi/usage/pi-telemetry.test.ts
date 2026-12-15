@@ -457,4 +457,30 @@ describe("Pi OpenTelemetry", () => {
       );
     }
   });
+
+  it("clears the cached exporter promise when initialization fails so later runs can retry", async () => {
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "https://otel.example.test";
+    let attempts = 0;
+    const startSpan = vi.fn(async (_options: unknown, fn: (span: unknown) => Promise<string>) =>
+      fn({}),
+    );
+    const loadExporter = async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("transient init failure");
+      return {
+        context: { startSpan } as never,
+        shutdown: async () => undefined,
+      };
+    };
+
+    const request = { botId: "bot-1", runId: "run-1", routineId: null };
+    await expect(withPiTelemetry(request, async () => "first", loadExporter)).resolves.toBe(
+      "first",
+    );
+    await expect(withPiTelemetry(request, async () => "second", loadExporter)).resolves.toBe(
+      "second",
+    );
+    expect(attempts).toBe(2);
+    expect(startSpan).toHaveBeenCalledOnce();
+  });
 });

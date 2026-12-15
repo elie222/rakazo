@@ -9,11 +9,19 @@ let exporter: Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> 
 export async function withPiTelemetry<T>(
   request: Pick<AgentRunRequest, "botId" | "runId" | "routineId">,
   work: (span?: TelemetrySpan) => Promise<T>,
+  loadExporter: () => Promise<{ context: TelemetryContext; shutdown(): Promise<void> }> = () =>
+    import("./pi-telemetry-otel.js").then(({ createPiTelemetryExporter }) =>
+      createPiTelemetryExporter(),
+    ),
 ): Promise<T> {
   if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim()) return work();
-  exporter ??= import("./pi-telemetry-otel.js").then(({ createPiTelemetryExporter }) =>
-    createPiTelemetryExporter(),
-  );
+  if (!exporter) {
+    const pending = loadExporter().catch((error: unknown) => {
+      if (exporter === pending) exporter = undefined;
+      throw error;
+    });
+    exporter = pending;
+  }
   let telemetry: TelemetryContext;
   try {
     telemetry = (await exporter).context;
