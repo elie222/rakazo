@@ -389,6 +389,51 @@ describe("T3 Code environments connected as MCP servers", () => {
     expect(m.calls).toEqual([]);
   });
 
+  it("rechecks the requested tool after MCP initialization", async () => {
+    const row = server("t3", { organizationId: "org" });
+    const f = fakes([row]);
+    const m = new T3McpEmulator();
+    let revoke = false;
+    const connections = new T3CodeConnections(f.prisma, f.oauth, {
+      ...f.transport,
+      fetch: async (input, init) => {
+        const response = await m.fetch(input, init);
+        if (revoke && response.headers.has("mcp-session-id"))
+          row.organizationTools = ["t3_thread_read"];
+        return response;
+      },
+    });
+    const connection = (await connections.forActor({ ...actor, botIds: ["bot-1"] }))!;
+    revoke = true;
+    await expect(
+      connection.provider.launch({ prompt: "Task", idempotencyKey: "first" }, ctx),
+    ).rejects.toBeInstanceOf(CloudAgentPermissionDenied);
+    expect(m.calls).toEqual([]);
+  });
+
+  it("uses a reply-only server only when no environment can launch", async () => {
+    const rows = [
+      server("reply", {
+        organizationId: "org",
+        organizationTools: ["t3_thread_read", "t3_thread_send"],
+      }),
+    ];
+    const f = fakes(rows);
+    const userCloudAgents = new T3CodeConnections(f.prisma, f.oauth, f.transport);
+    const bot = { ...actor, botIds: ["bot-1"] };
+    const connection = await cloudAgentForActor({ userCloudAgents }, bot);
+    expect(connection?.provider.describe().capabilities).toMatchObject({
+      launch: false,
+      reply: true,
+    });
+    const deployment = { key: "deployment", spaceId: actor.spaceId } as CloudAgentConnection;
+    expect(await cloudAgentForActor({ userCloudAgents, cloudAgent: deployment }, bot)).toBe(
+      deployment,
+    );
+    rows.push(server("launch"));
+    expect((await userCloudAgents.forActor(bot))?.key).toBe("mcp:launch");
+  });
+
   it("uses only the approved tools needed for scratch launches, updates and cancellation", async () => {
     const row = server("t3", {
       organizationId: "org",
@@ -485,9 +530,9 @@ describe("T3 Code environments connected as MCP servers", () => {
     for (const provider of [connection.provider, recovered.provider]) {
       await expect(
         provider.launch({ prompt: "Task", idempotencyKey: "second" }, ctx),
-      ).rejects.toMatchObject({ reason: "expired" });
+      ).rejects.toMatchObject({ kind: "FORBIDDEN" });
       await expect(provider.reply(launched.id, { prompt: "Follow up" }, ctx)).rejects.toMatchObject(
-        { reason: "expired" },
+        { kind: "FORBIDDEN" },
       );
       expect((await provider.get(launched.id, ctx)).status).toBe("finished");
       await provider.cancel(launched.id, ctx);

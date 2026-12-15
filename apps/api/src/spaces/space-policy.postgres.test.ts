@@ -601,6 +601,74 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await expect(check()).rejects.toBeInstanceOf(RoutineWatchToolFailure);
   });
 
+  it("never sends a personal MCP watch to a shared server with the same slug", async () => {
+    const { owner, spaceId, organizationId } = await team();
+    const { userId } = owner;
+    const server = {
+      slug: "my__notes",
+      name: "Notes",
+      allBots: true,
+      transport: "streamable_http",
+      endpoint: "https://notes.example.test/mcp",
+    };
+    const personal = await system.mcpServer.create({ data: { ...server, spaceId, userId } });
+    const shared = await system.mcpServer.create({
+      data: { ...server, organizationId, endpoint: "https://shared.example.test/mcp" },
+    });
+    const name = "mcp__my__notes__read";
+    const execute = vi.fn(async function* () {
+      yield { type: "result" as const, data: [] };
+    });
+    const check = (resourceId?: string) =>
+      runAsTenant(owner, () =>
+        checkRoutineWatch(
+          {
+            prisma,
+            jobs: deps.jobs,
+            events: deps.events,
+            sandbox: deps.sandbox,
+            home: deps.home,
+            connector: {
+              describe: vi.fn(),
+              discoverTools: async () =>
+                resourceId
+                  ? [
+                      {
+                        name,
+                        description: "Read",
+                        inputSchema: { type: "object" },
+                        readOnly: true,
+                        route: { connectorId: "mcp", resourceId, toolName: "read" },
+                      },
+                    ]
+                  : [],
+              execute,
+            },
+          },
+          {
+            id: "watch",
+            botId: "bot",
+            spaceId,
+            userId,
+            watch: { kind: "tool", tool: name },
+            watchState: null,
+          },
+        ),
+      );
+    const allow = (allowPersonalMcp: boolean) =>
+      system.organization.update({
+        where: { id: organizationId },
+        data: { allowPersonalMcp },
+      });
+    await allow(false);
+    await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).not.toHaveBeenCalled();
+    await allow(true);
+    await expect(check(personal.id)).resolves.toMatchObject({ changed: false });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
   it("keeps cleanup available and pauses event polling while personal MCP is blocked", async () => {
     const { owner, spaceId, organizationId } = await team();
     const userId = owner.userId;

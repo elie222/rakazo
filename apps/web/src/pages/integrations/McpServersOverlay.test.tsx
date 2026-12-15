@@ -335,6 +335,15 @@ it("refreshes a stale revision and can deny every tool while the shared server i
     await act(async () => root.render(overlay()));
     await clickToolButton(host, "Tool permissions");
     for (const expectedRevision of [3, 4]) {
+      if (expectedRevision === 4) {
+        await vi.waitFor(() => expect(host.querySelector('[role="status"]')).not.toBeNull());
+        expect(host.querySelector("#organization-all-tools")?.getAttribute("aria-pressed")).toBe(
+          "false",
+        );
+        await clickToolButton(host, "Save organization access");
+        expect(mocks.organizationTools).toHaveBeenCalledOnce();
+        await clickToolButton(host, "Cancel");
+      }
       await clickToolButton(host, "Edit organization access");
       await act(async () =>
         host.querySelector<HTMLButtonElement>("#organization-all-tools")!.click(),

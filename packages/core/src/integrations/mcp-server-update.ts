@@ -247,11 +247,11 @@ function remoteMcpOAuthClient(server: McpServer, edit: RemoteMcpServerEdit) {
   });
 }
 
-export type McpToolDraft = { all: boolean; names: string[] };
+export type McpToolDraft = { revision: number; all: boolean; names: string[] };
 
 export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], draft?: McpToolDraft) {
   const saved = server.organizationTools;
-  const edit = draft ?? { all: saved === null, names: saved ?? [] };
+  const edit = draft ?? { revision: server.revision, all: saved === null, names: saved ?? [] };
   // Probes can be offline or partial. Every saved grant remains visible and revocable.
   const grantable = tools
     .map((tool) => tool.name)
@@ -274,8 +274,10 @@ export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], dra
       checked: selected.has(name),
     })),
     edit,
+    stale: edit.revision !== server.revision,
     setAll: (all: boolean) => ({ ...edit, all }),
     toggle: (name: string) => ({
+      ...edit,
       all: false,
       names: selected.has(name)
         ? edit.names.filter((item) => item !== name)
@@ -283,7 +285,7 @@ export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], dra
     }),
     request: {
       id: server.id,
-      expectedRevision: server.revision,
+      expectedRevision: edit.revision,
       tools: edit.all ? null : edit.names,
     },
   };

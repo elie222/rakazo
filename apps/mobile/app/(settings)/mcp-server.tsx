@@ -277,7 +277,6 @@ function McpServerScreen({ id }: { id: string }) {
           </SettingsGroup>
           {showTools && toolsOpen ? (
             <ServerTools
-              key={server.revision}
               server={server}
               tools={probe ? tools.data : []}
               error={probe ? tools.error : null}
@@ -517,13 +516,19 @@ function ServerTools({
     return (
       <SettingsGroup
         label={t`Organization access`}
-        footer={save.error ? errorText(save.error, t`Could not save tool access`) : undefined}
+        footer={
+          access.stale && !save.pending
+            ? t`This server changed. Cancel to review the latest tool access.`
+            : save.error
+              ? errorText(save.error, t`Could not save tool access`)
+              : undefined
+        }
       >
         <SettingsSwitch
           key="all"
           label={t`Allow all current and future tools`}
           value={draft.all}
-          disabled={save.pending}
+          disabled={save.pending || access.stale}
           onChange={(all) => setDraft(access.setAll(all))}
         />
         {!draft.all
@@ -532,7 +537,7 @@ function ServerTools({
                 key={`tool-${name}`}
                 label={label}
                 value={checked}
-                disabled={save.pending}
+                disabled={save.pending || access.stale}
                 onChange={() => setDraft(access.toggle(name))}
               />
             ))
@@ -541,14 +546,17 @@ function ServerTools({
           key="save"
           title={t`Save organization access`}
           tinted
-          disabled={save.pending}
+          disabled={save.pending || access.stale}
           onPress={() => save.run(undefined)}
         />
         <SettingsRow
           key="cancel"
           title={t`Cancel`}
           disabled={save.pending}
-          onPress={() => setDraft(undefined)}
+          onPress={() => {
+            save.reset();
+            setDraft(undefined);
+          }}
         />
       </SettingsGroup>
     );

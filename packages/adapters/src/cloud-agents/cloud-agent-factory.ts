@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import type { CloudAgentProvider } from "@rakazo/adapter-kit";
-import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import { CursorCloudAgentProvider } from "../providers/cloud-agent/cursor/cursor-cloud-agent.js";
 import { EmulatorCloudAgentProvider } from "./cloud-agent-emulator.js";
 import { resolveCloudAgentProvider } from "./cloud-agent-provider-env.js";
 
 /** A local permission check refused dispatch, without asking the remote provider. */
-export class CloudAgentPermissionDenied extends CloudAgentRequestRejected {
+export class CloudAgentPermissionDenied extends ClientError {
   constructor() {
-    super("expired");
+    super("FORBIDDEN", "This agent no longer has permission to send work to this connection.");
   }
 }
 
@@ -28,7 +28,7 @@ export type CloudAgentActor = { spaceId: string; userId: string };
 /** Environments users connected themselves as MCP servers, wherever those servers reach. */
 export interface UserCloudAgents {
   /**
-   * The actor's connection for new agents, if any. With `botIds`, require each agent's
+   * Prefer a launch connection, falling back to one that can only reply. With `botIds`, require each agent's
    * permission to use the complete bridge protocol; without, list for owner consent.
    */
   forActor(actor: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection | null>;

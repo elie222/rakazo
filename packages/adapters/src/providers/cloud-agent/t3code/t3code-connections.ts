@@ -40,17 +40,17 @@ export class T3CodeConnections implements UserCloudAgents {
   async forActor(
     actor: CloudAgentActor & { botIds?: string[] },
   ): Promise<CloudAgentConnection | null> {
-    return (await this.connections(actor, true))[0] ?? null;
+    const connections = await this.connections(actor);
+    return (
+      connections.find((c) => c.provider.describe().capabilities.launch) ?? connections[0] ?? null
+    );
   }
 
   async listForActor(actor: CloudAgentActor): Promise<CloudAgentConnection[]> {
-    return this.connections(actor, false);
+    return this.connections(actor);
   }
 
-  private async connections(
-    { botIds, ...actor }: CloudAgentActor & { botIds?: string[] },
-    firstOnly: boolean,
-  ) {
+  private async connections({ botIds, ...actor }: CloudAgentActor & { botIds?: string[] }) {
     const servers = await this.prisma.mcpServer.findMany({
       where: {
         secretId: { not: null },
@@ -75,7 +75,8 @@ export class T3CodeConnections implements UserCloudAgents {
     const found = await Promise.all(
       servers.map(async (server) => {
         try {
-          if (botIds && !(await this.authorized(server.id, actor, botIds, "launch"))) return null;
+          const operation = operationAllowed(server, "launch") ? "launch" : "reply";
+          if (botIds && !(await this.authorized(server.id, actor, botIds, operation))) return null;
           return await this.connect(server, actor, true);
         } catch (error) {
           // One unreadable server must not hide the others or the deployment's provider.
@@ -87,8 +88,7 @@ export class T3CodeConnections implements UserCloudAgents {
         }
       }),
     );
-    const connections = found.filter((connection) => connection !== null);
-    return firstOnly ? connections.slice(0, 1) : connections;
+    return found.filter((connection) => connection !== null);
   }
 
   async forKey(
@@ -126,7 +126,9 @@ export class T3CodeConnections implements UserCloudAgents {
   }
 
   private async connect(server: McpServer, actor: CloudAgentActor, connectedOnly: boolean) {
-    if (connectedOnly && !operationAllowed(server, "launch")) return null;
+    const launch = operationAllowed(server, "launch");
+    const reply = operationAllowed(server, "reply");
+    if (connectedOnly && !launch && !reply) return null;
     const oauth = await this.oauth.providerFor(server, actor);
     if (!oauth) return null;
     const discovery = oauth.discoveryState();
@@ -178,7 +180,11 @@ export class T3CodeConnections implements UserCloudAgents {
               select: { organizationTools: true },
             });
             if (!current) throw new CloudAgentRequestRejected("expired");
-            if (!organizationToolAllowed(current, tool)) {
+            if (
+              !organizationToolAllowed(current, tool) ||
+              ((tool === "t3_thread_launch" || tool === "t3_thread_send") &&
+                !organizationToolAllowed(current, "t3_thread_read"))
+            ) {
               // Revocation pauses tracking and cancellation without losing the remote run.
               if (
                 tool === "t3_thread_read" ||
@@ -206,7 +212,10 @@ export class T3CodeConnections implements UserCloudAgents {
       baseUrl: server.endpoint!,
       spaceId: actor.spaceId,
       provider: {
-        describe: () => provider.describe(),
+        describe: () => {
+          const descriptor = provider.describe();
+          return { ...descriptor, capabilities: { ...descriptor.capabilities, launch, reply } };
+        },
         launch: async (...args: Parameters<typeof provider.launch>) => {
           await authorize(args[1], "launch");
           return provider.launch(...args);

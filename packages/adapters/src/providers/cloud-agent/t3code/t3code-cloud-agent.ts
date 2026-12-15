@@ -11,6 +11,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import { z } from "zod";
+import { CloudAgentPermissionDenied } from "../../../cloud-agents/cloud-agent-factory.js";
 import type { RemoteMcpOptions } from "../../../mcp/remote-mcp.js";
 import { callRemoteMcpTool } from "../../../mcp/remote-mcp.js";
 import { CLOUD_AGENT_OPEN_PR } from "../../../runs/wakeups/wakes.prompt.js";
@@ -107,6 +108,7 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
     this.token = options.token?.trim() || undefined;
     this.transport = {
       endpoint: options.endpoint.trim(),
+      authorizeTool: options.authorizeTool,
       headers: { Authorization: `Bearer ${this.token}` },
       fetch: options.fetch,
       resolveHostname: options.resolveHostname,
@@ -352,6 +354,12 @@ export class T3CodeCloudAgentProvider implements CloudAgentProvider {
       envelope = await callRemoteMcpTool({ ...this.transport, signal }, tool, args);
     } catch (error) {
       if (signal.aborted) throw signal.reason;
+      if (
+        error instanceof CloudAgentPermissionDenied ||
+        error instanceof CloudAgentRequestRejected ||
+        error instanceof CloudAgentRetryLater
+      )
+        throw error;
       // Transport errors carry response bodies; none of them leave this adapter.
       if (error instanceof StreamableHTTPError && error.code === 401) {
         // An expired or revoked token: T3 Code issues no refresh token, so the connection

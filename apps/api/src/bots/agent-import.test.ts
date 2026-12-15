@@ -275,7 +275,11 @@ describe("importing several Grok Bots at once", () => {
       includeSecrets: false,
     });
     expect(plan.mcpServers).toEqual([]);
-    expect(plan.skipped).toContainEqual({ path: "Docs", reason: "organization_policy" });
+    expect(plan.skipped).toContainEqual({
+      path: "Docs",
+      reason: "unsupported",
+      blockedByOrganization: true,
+    });
     await expect(
       createImportedBots(deps, actor, { agents: [{ importKey: "import-key-1", files }] }),
     ).resolves.toEqual([{ bot }]);

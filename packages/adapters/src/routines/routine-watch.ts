@@ -29,9 +29,11 @@ import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
+  enabledMcpServerIn,
   isPrivateBot,
   JsonColumnMismatchError,
   listApprovalRules,
+  organizationMcpServerWhere,
   PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
   reportJsonColumnOnce,
@@ -47,7 +49,6 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { connectedContextFor } from "../integrations/connection-context.js";
-import { isBlockedApiTool } from "../integrations/installed-api-tools.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -551,6 +552,25 @@ async function run(
   return { stdout, stderr, code };
 }
 
+// A personal server wins slug collisions. If policy hides it, a saved name must
+// never send the watch's arguments to the shared server that takes its place.
+async function blockedMcpWatch(prisma: PrismaClient, routine: RoutineWatchTarget, tool: string) {
+  if (!tool.startsWith("mcp__")) return false;
+  const { botId, spaceId, userId } = routine;
+  const blocked = await prisma.mcpServer.findMany({
+    where: {
+      AND: [
+        await enabledMcpServerIn(prisma, routine),
+        { OR: [{ allBots: true }, { assignments: { some: { botId, spaceId, userId } } }] },
+      ],
+      NOT: organizationMcpServerWhere(spaceId),
+    },
+    select: { slug: true },
+  });
+  // Slugs themselves can contain double underscores.
+  return blocked.some(({ slug }) => tool.startsWith(`mcp__${slug}__`));
+}
+
 async function readTool(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
@@ -561,6 +581,7 @@ async function readTool(
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
   const ctx = await toolContext(deps.prisma, routine);
   const toolName = watch.tool ?? "";
+  if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
   let tools: Awaited<ReturnType<ConnectorProvider["discoverTools"]>>;
   try {
     tools = await connector.discoverTools(ctx);
@@ -588,7 +609,8 @@ async function readTool(
   }
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
-    if (await isBlockedApiTool(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
+    const { isBlockedInstalledTool } = await import("../integrations/installed-api-tools.js");
+    if (await isBlockedInstalledTool(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
   const approval = connectorToolApprovalIdentity(

@@ -377,6 +377,28 @@ it("saves an explicit organization selection without changing personal approvals
   ]);
 });
 
+it("retains unsaved choices after a server refresh without overwriting newer grants", async () => {
+  server = { ...remote, organization: true, manageable: true, organizationTools: [] };
+  await render();
+  await tap("Tool permissions");
+  await act(flush);
+  await tap("Edit organization access");
+  const choice = () =>
+    container.querySelector<HTMLInputElement>('input[aria-label="Create issue"]');
+  await act(async () => choice()!.click());
+  server = { ...server, revision: 2, organizationTools: ["other"] };
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: rpcQuery("mcp/servers/list").queryKey });
+    await flush();
+  });
+  expect(choice()?.checked).toBe(true);
+  await tap("Save organization access");
+  expect(writes().some(([path]) => path === "mcp/servers/organizationTools")).toBe(false);
+  await tap("Cancel");
+  await tap("Edit organization access");
+  expect(choice()?.checked).toBe(false);
+});
+
 it("blocks future tools without probing a shared server with no tools", async () => {
   server = {
     ...remote,

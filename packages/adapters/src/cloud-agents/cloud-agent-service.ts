@@ -38,7 +38,9 @@ export async function cloudAgentForActor(
     getLogger().warn("cloud_agent.user_connections_unavailable", { error });
     return null;
   });
-  return own ?? (cloudAgentsEnabled(deps.cloudAgent, actor.spaceId) ? deps.cloudAgent! : null);
+  const deployment = cloudAgentsEnabled(deps.cloudAgent, actor.spaceId) ? deps.cloudAgent! : null;
+  if (deployment && !own?.provider.describe().capabilities.launch) return deployment;
+  return own ?? null;
 }
 
 /** Everywhere the actor's agents may send work: each environment they connected, and the deployment's. */
@@ -77,7 +79,10 @@ export async function executeCloudAgentTool(
 ) {
   const connection = cloudAgentsEnabled(deps.cloudAgent, context.spaceId) ? deps.cloudAgent : null;
   const cleanup = name === "cloud_agent_status" || name === "cloud_agent_cancel";
-  if (!connection && !cleanup) {
+  if (
+    (!connection && !cleanup) ||
+    (name === "cloud_agent_launch" && !connection?.provider.describe().capabilities.launch)
+  ) {
     return { error: "Cloud agents are not configured for this space." };
   }
   let agent: CloudAgent;

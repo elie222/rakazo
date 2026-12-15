@@ -10,9 +10,11 @@ export const CLOUD_AGENT_TOOL_NAMES = new Set([
 /** Existing agents keep cleanup tools even when no connection may start work. */
 export function selectCloudAgentTools(
   tools: ConnectorTool[],
-  cloudAgentConfigured: boolean,
+  cloudAgentConfigured: boolean | "reply",
   cleanupAvailable = false,
 ): ConnectorTool[] {
+  if (cloudAgentConfigured === "reply")
+    return tools.filter((tool) => tool.name !== "cloud_agent_launch");
   return cloudAgentConfigured
     ? tools
     : tools.filter(

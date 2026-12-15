@@ -324,7 +324,12 @@ export async function aiConsentStatus(
     : botIds
       ? [
           ...(await Promise.all(
-            botIds.map((botId) => cloudAgentForActor(deps, { ...owner, botIds: [botId] })),
+            botIds.map((botId) =>
+              cloudAgentForActor(
+                { userCloudAgents: deps.userCloudAgents },
+                { ...owner, botIds: [botId] },
+              ),
+            ),
           )),
           cloudAgentsEnabled(deps.cloudAgent, actor.spaceId) ? deps.cloudAgent : null,
         ]

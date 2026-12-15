@@ -849,7 +849,11 @@ export async function selectRunTools(
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
       credentialProxy: credentialProxy?.displayName,
-      cloudAgentEnabled: Boolean(cloudAgent),
+      cloudAgentEnabled: cloudAgent
+        ? cloudAgent.provider.describe().capabilities.launch
+          ? true
+          : "reply"
+        : false,
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,

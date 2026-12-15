@@ -628,7 +628,7 @@ export function McpServersOverlay({
         }
       >
         {toolsServer ? (
-          <McpServerTools key={toolsServer.revision} server={toolsServer} />
+          <McpServerTools key={toolsServer.id} server={toolsServer} />
         ) : accountOf ? (
           <McpServerAccountForm
             server={accountOf}
@@ -707,11 +707,16 @@ function McpServerTools({ server }: { server: McpServer }) {
   if (draft !== undefined)
     return (
       <div className="space-y-3">
+        {access.stale && !save.pending ? (
+          <Notice tone="warning">
+            <Trans>This server changed. Cancel to review the latest tool access.</Trans>
+          </Notice>
+        ) : null}
         <Field orientation="horizontal">
           <Checkbox
             id="organization-all-tools"
             checked={draft.all}
-            disabled={save.pending}
+            disabled={save.pending || access.stale}
             onCheckedChange={(all) => setDraft(access.setAll(all))}
           />
           <FieldLabel htmlFor="organization-all-tools">
@@ -724,7 +729,7 @@ function McpServerTools({ server }: { server: McpServer }) {
               <Checkbox
                 id={`organization-tool-${index}`}
                 checked={checked}
-                disabled={save.pending}
+                disabled={save.pending || access.stale}
                 onCheckedChange={() => setDraft(access.toggle(name))}
               />
               <FieldLabel htmlFor={`organization-tool-${index}`}>{label}</FieldLabel>
@@ -734,7 +739,7 @@ function McpServerTools({ server }: { server: McpServer }) {
           <Button variant="secondary" disabled={save.pending} onClick={() => setDraft(undefined)}>
             <Trans>Cancel</Trans>
           </Button>
-          <Button disabled={save.pending} onClick={() => save.run(undefined)}>
+          <Button disabled={save.pending || access.stale} onClick={() => save.run(undefined)}>
             <Trans>Save organization access</Trans>
           </Button>
         </FormActions>

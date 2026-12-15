@@ -207,7 +207,12 @@ describe("consent grants", () => {
         key: "mcp:server",
         spaceId: actor.spaceId,
         baseUrl,
-        provider: { describe: () => ({ id: "t3code", capabilities: { offline: false } }) },
+        provider: {
+          describe: () => ({
+            id: "t3code",
+            capabilities: { launch: false, reply: true, offline: false },
+          }),
+        },
       });
       return (await aiConsentStatus(deps, actor, { botId: "bot", uses: ["model"] })).recipients;
     };
@@ -218,8 +223,7 @@ describe("consent grants", () => {
       userId: actor.userId,
       botIds: ["bot"],
     });
-    // The agent's work goes to the user's own environment, and to the deployment's provider
-    // once that environment's approval runs out.
+    // Replies can still go to the user's environment while launches go to the deployment.
     expect(first.map((entry) => entry.name)).toEqual(
       expect.arrayContaining(["T3 Code (https://t3.example.test)", "Cursor"]),
     );
