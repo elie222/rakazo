@@ -176,7 +176,7 @@ export interface BackgroundJobPayloads {
       | "transcript"
       | "transcript-check"
       | "cleanup";
-    detached?: { provider: string; externalId?: string; recordingId?: string };
+    detached?: { provider: string; scheduled?: boolean; externalId?: string; recordingId?: string };
   };
   "purchase.poll": { purchaseId: string };
   /** Check a submitted video and post it when ready; the ID is the bot-visible job ID. */
@@ -445,6 +445,7 @@ const payloadSchemas = {
     ]),
     detached: z
       .object({
+        scheduled: z.boolean().optional(),
         provider: z.string().min(1),
         externalId: z.string().min(1).optional(),
         recordingId: z.string().min(1).optional(),
