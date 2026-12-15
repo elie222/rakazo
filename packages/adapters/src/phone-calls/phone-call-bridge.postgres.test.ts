@@ -5,7 +5,6 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
-import { withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -16,7 +15,6 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
-import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-service.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -157,9 +155,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
   it("replays a short call when the terminal callback deferred the wake to media", async () => {
     const { bridge, calls, callId, socket, sessions, start, externalId } = await connect();
     vi.spyOn(calls, "answered").mockImplementationOnce(async () => {
-      await withLease(db.prisma, phoneCallLeaseKey(callId), { ttlMs: PHONE_CALL_LEASE_MS }, () =>
-        calls.observe({ externalId, status: "completed" }),
-      );
+      await calls.observe({ externalId, status: "completed" });
+      expect((await db.row(callId)).wakePending).toBe(true);
     });
     start();
     socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
@@ -247,6 +244,16 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
     expect((await db.row(callId)).status).toBe("connected");
     expect((await db.card(run, callId))?.status).toBe("connected");
+  });
+
+  it("does not request a greeting for a resume superseded by another hold", async () => {
+    const { bridge, started } = await connect();
+    const session = await started();
+    session.emit({ type: "tool_call", callId: "resume", name: "person_answered", arguments: "{}" });
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
+    expect(session.toolResults[0]?.respond).toBe(false);
+    await bridge.drain();
   });
 
   it("keeps audio muted until a failed resume is successfully retried", async () => {
@@ -651,6 +658,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     session.emit({ type: "transcript", speaker: "party", text: "At seven?" });
     const draining = bridge.drain();
     await vi.waitFor(() => expect(session.closed).toBe(true));
+    socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
     socket.close();
     await append(
       writes.mock.calls[0]![0],
@@ -697,8 +705,11 @@ postgres("phone call bridge (PostgreSQL)", () => {
     vi.spyOn(calls, "wakeAfterMedia").mockRejectedValue(new Error("thread lock timeout"));
     const session = await started();
     const before = await db.row(callId);
-    session.finishInput = async () =>
+    session.finishInput = async () => {
       session.emit({ type: "transcript", speaker: "party", text: "Last words" });
+      session.emit({ type: "audio", payload: GREETING });
+      session.emit({ type: "transcript", speaker: "agent", text: "Unsent reply" });
+    };
 
     await bridge.drain();
 
