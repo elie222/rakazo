@@ -16,6 +16,7 @@ import { noneComputer } from "../providers/computer/none/none-computer.js";
 import { novitaComputer } from "../providers/computer/novita/novita-computer.js";
 import { railwayComputer } from "../providers/computer/railway/railway-computer.js";
 import { wuyingComputer } from "../providers/computer/wuying/wuying-computer.js";
+import { zipboxComputer } from "../providers/computer/zipbox/zipbox-computer.js";
 import type { ComputerProviderDefinition } from "./computer-provider-descriptor.js";
 
 /**
@@ -33,6 +34,7 @@ export const computerProviders = {
   createos: createosComputer,
   boxd: boxdComputer,
   instabox: instaboxComputer,
+  zipbox: zipboxComputer,
   railway: railwayComputer,
   digitalocean: digitaloceanComputer,
   kubernetes: kubernetesComputer,

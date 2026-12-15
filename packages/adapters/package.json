@@ -63,6 +63,7 @@
     "@rakazo/logging": "workspace:*",
     "@rakazo/page-kit": "workspace:*",
     "@stripe/link-sdk": "0.15.0",
+    "@zipbox/sdk": "0.6.0",
     "chat": "4.44.0",
     "chat-adapter-sendblue": "0.2.0",
     "disk": "1.19.0",

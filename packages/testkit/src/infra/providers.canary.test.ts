@@ -20,6 +20,7 @@ const liveE2b = Boolean(process.env.VERIFY_PROVIDERS && process.env.E2B_API_KEY)
 const liveBoat = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOAT_API_KEY);
 const liveBoxd = Boolean(process.env.VERIFY_PROVIDERS && process.env.BOXD_API_KEY);
 const liveInstabox = Boolean(process.env.VERIFY_PROVIDERS && process.env.INSTABOX_API_KEY);
+const liveZipbox = Boolean(process.env.VERIFY_PROVIDERS && process.env.ZIPBOX_API_KEY);
 const liveCreateos = Boolean(process.env.VERIFY_PROVIDERS && process.env.CREATEOS_SANDBOX_API_KEY);
 const liveExe = Boolean(process.env.VERIFY_PROVIDERS && process.env.EXE_SANDBOX_KEY);
 const livePi = Boolean(process.env.VERIFY_PROVIDERS && process.env.OPENROUTER_API_KEY);
@@ -29,6 +30,7 @@ const describeE2b = liveE2b ? describe : describe.skip;
 const describeBoat = liveBoat ? describe : describe.skip;
 const describeBoxd = liveBoxd ? describe : describe.skip;
 const describeInstabox = liveInstabox ? describe : describe.skip;
+const describeZipbox = liveZipbox ? describe : describe.skip;
 const describeCreateos = liveCreateos ? describe : describe.skip;
 const describeExe = liveExe ? describe : describe.skip;
 const describePi = livePi ? describe : describe.skip;
@@ -217,6 +219,72 @@ describeInstabox("live instabox canary", () => {
       await sandbox.destroy(computer, ctx);
     }
   }, 600_000);
+});
+
+describeZipbox("live Zipbox canary", () => {
+  it("provisions a desktop, serves its screen, keeps a file across stop/resume, and destroys it", async () => {
+    // A box whose setup failed is recorded here, so the canary can still delete it.
+    const recorded: { provider: string; machineId: string; homeKey?: string }[] = [];
+    const sandbox = await createSandboxProvider("zipbox", {
+      zipboxApiKey: process.env.ZIPBOX_API_KEY,
+      unreferencedMachines: {
+        record: async (machine) => {
+          recorded.push(machine);
+        },
+        clear: async () => {},
+      },
+    });
+    const base = {
+      operationId: "zipbox-canary",
+      traceId: "zipbox-canary",
+      spaceId: "zipbox-canary",
+      userId: "zipbox-canary",
+    };
+    // A stalled step aborts before the test's own timeout, so the box is still deleted below.
+    const ctx = { ...base, signal: AbortSignal.timeout(780_000) };
+    const run = async (argv: string[]) => {
+      let stdout = "";
+      for await (const event of sandbox.execute(computer, { argv }, ctx)) {
+        if (event.type === "stdout") stdout += event.data;
+        if (event.type === "exit") expect(event.code).toBe(0);
+      }
+      return stdout;
+    };
+    const request = { botId: "zipbox-canary", homePath: "/home/user/rakazo-home" };
+    let computer: Awaited<ReturnType<typeof sandbox.provision>>;
+    try {
+      computer = await sandbox.provision(request, ctx);
+    } catch (error) {
+      for (const machine of recorded)
+        await sandbox.deleteMachine?.(machine, new AbortController().signal);
+      throw error;
+    }
+    try {
+      await sandbox.prepare(computer, ctx);
+      expect(await run(["echo", "zipbox-ok"])).toContain("zipbox-ok");
+      await sandbox.writeFile(
+        computer,
+        { path: "notes/canary.txt", content: new TextEncoder().encode("preserved") },
+        ctx,
+      );
+      expect((await sandbox.observe(computer, ctx)).image.byteLength).toBeGreaterThan(0);
+      const screen = await sandbox.connectScreen(computer, { view: "stream" }, ctx);
+      expect((await fetch(screen.url!)).status).toBe(200);
+      await sandbox.stop(computer, ctx);
+      expect(await sandbox.isRunning?.(computer, ctx)).toBe(false);
+      computer = await sandbox.provision(
+        { ...request, providerRef: computer.providerRef, providerKind: computer.kind },
+        ctx,
+      );
+      expect(computer).toMatchObject({ fresh: false });
+      await sandbox.prepare(computer, ctx);
+      expect(
+        new TextDecoder().decode(await sandbox.readFile(computer, "notes/canary.txt", ctx)),
+      ).toBe("preserved");
+    } finally {
+      await sandbox.destroy(computer, { ...base, signal: new AbortController().signal });
+    }
+  }, 900_000);
 });
 
 describeExe("live exe.dev canary", () => {
