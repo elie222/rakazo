@@ -901,6 +901,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["releaseFreshness"],
       ["preferences/update"],
       ["preferences/adoptTimezone"],
+      ["preferences/timeZones"],
       ["bootstrap"],
       ["security/events"],
       ["audit/events"],

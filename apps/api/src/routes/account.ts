@@ -15,6 +15,7 @@ import {
   nativeCalendarScope,
   PushSessionEndedError,
   settleCallRequest,
+  userTimeZone,
   validateCreditOfferingChoice,
 } from "@rakazo/adapters";
 import type {
@@ -31,6 +32,7 @@ import {
   approvalPreferenceFromMode,
   ClientError,
   callRequestClientNonce,
+  timeZoneOffsets,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -396,6 +398,9 @@ export function accountRoutes(ctx: RouterContext) {
           if (updated.count > 0) await preferencesChanged(context.actor.userId);
           return meDto(deps, context.actor);
         },
+      ),
+      timeZones: authed.preferences.timeZones.handler(async ({ context }) =>
+        timeZoneOffsets(new Date(), await userTimeZone(deps.prisma, context.actor.userId)),
       ),
     },
     // Retain wire compatibility for older clients, but app accounts have no server authority.
