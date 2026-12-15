@@ -213,7 +213,7 @@ export function OrganizationMembersSettings({
               <PersonRow
                 key={member.userId}
                 person={member}
-                badge={<RoleBadge role={member.role} />}
+                badge={<RoleBadge member={member} />}
                 trailing={
                   member.manageable ? (
                     <RowMenu label={accountDisplay(member, member.email).label}>
@@ -360,7 +360,13 @@ export function OrganizationMembersSettings({
             setRemoving(null);
           }}
           title={<Trans>Remove {removingName}?</Trans>}
-          description={<Trans>Spaces only they use pass to you.</Trans>}
+          description={
+            removing.guest ? (
+              <Trans>They lose access to every space in this organization.</Trans>
+            ) : (
+              <Trans>Spaces only they use pass to you.</Trans>
+            )
+          }
           error={change.error ? errorText(change.error, t`Could not remove member`) : null}
           busy={change.pending}
           onConfirm={() => change.run({ kind: "remove", member: removing })}
@@ -379,11 +385,17 @@ export function OrganizationMembersSettings({
   );
 }
 
-function RoleBadge({ role }: { role: OrganizationMember["role"] }) {
-  if (role === "member") return null;
+function RoleBadge({ member }: { member: OrganizationMember }) {
+  if (member.guest)
+    return (
+      <Badge variant="outline">
+        <Trans>Guest</Trans>
+      </Badge>
+    );
+  if (member.role === "member") return null;
   return (
     <Badge variant="secondary">
-      {role === "owner" ? <Trans>Owner</Trans> : <Trans>Admin</Trans>}
+      {member.role === "owner" ? <Trans>Owner</Trans> : <Trans>Admin</Trans>}
     </Badge>
   );
 }

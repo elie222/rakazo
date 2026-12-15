@@ -1164,7 +1164,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     for (const emailed of [true, true, true, false]) {
       const again = await call(ownerIn, "spaces/invites/create", {
         spaceId: clients,
-        email: "later@example.test",
+        email: `later-${owner.id}@example.test`,
       });
       expect(again).toMatchObject({ status: 200, json: { emailed } });
     }
@@ -1455,6 +1455,78 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       status: 400,
       json: { message: "Add at most 20 allowed domains" },
     });
+  });
+
+  it("blocks new guests even on old links but preserves existing access until a manager removes it", async () => {
+    const owner = await person("owner");
+    const colleague = await person("member");
+    const admin = await person("admin");
+    const guest = await person("guest");
+    const outsider = await person("outsider");
+    const organizationId = owner.organizationId;
+    const memberActor = await join(owner, colleague);
+    const adminActor = await join(owner, admin);
+    await system.member.update({
+      where: { organizationId_userId: { organizationId, userId: admin.id } },
+      data: { role: "admin" },
+    });
+    const spaceId = await sharedSpace(owner, "Client work");
+    const actor = { ...owner.actor, spaceId };
+    const link = async () => {
+      const created = await call(actor, "spaces/invites/create", { spaceId });
+      return new URL(created.json.url as string).pathname.split("/").at(-1)!;
+    };
+    const used = await link();
+    expect((await call(guest.actor, "spaces/invites/accept", { token: used })).status).toBe(200);
+    const another = await sharedSpace(owner, "Other work");
+    const second = await call({ ...owner.actor, spaceId: another }, "spaces/invites/create", {
+      spaceId: another,
+    });
+    expect(
+      (
+        await call(guest.actor, "spaces/invites/accept", {
+          token: new URL(second.json.url as string).pathname.split("/").at(-1)!,
+        })
+      ).status,
+    ).toBe(200);
+    const token = await link();
+    const policy = { organizationId, key: "allowGuests", allowed: false };
+    expect((await call(memberActor, "organizations/setPolicy", policy)).status).toBe(403);
+    expect((await call(adminActor, "organizations/setPolicy", policy)).status).toBe(200);
+    await expect(
+      system.auditEvent.findMany({
+        where: { organizationId, action: "organization.policy.changed" },
+        select: { metadata: true },
+      }),
+    ).resolves.toEqual([{ metadata: { key: "allowGuests", allowed: false } }]);
+
+    expect(
+      (await call(actor, "spaces/invites/create", { spaceId, email: outsider.email })).status,
+    ).toBe(403);
+    for (const path of ["spaces/invites/preview", "spaces/invites/accept"]) {
+      expect((await call(outsider.actor, path, { token })).status).toBe(403);
+      expect(await call(guest.actor, path, { token: used })).toMatchObject({ status: 200 });
+    }
+    expect((await call(memberActor, "spaces/invites/accept", { token })).status).toBe(200);
+    const listed = await call(adminActor, "organizations/members/list", { organizationId });
+    expect(listed.json.members).toContainEqual(
+      expect.objectContaining({
+        userId: guest.id,
+        guest: true,
+        manageable: true,
+        roleChangeable: false,
+      }),
+    );
+    const regular = await call(memberActor, "organizations/members/list", { organizationId });
+    expect(regular.json.members).not.toContainEqual(expect.objectContaining({ userId: guest.id }));
+    expect(
+      (await call(adminActor, "organizations/members/remove", { organizationId, userId: guest.id }))
+        .status,
+    ).toBe(200);
+    await expect(role(organizationId, guest.id)).resolves.toBeNull();
+    await expect(
+      system.spaceMember.count({ where: { organizationId, userId: guest.id } }),
+    ).resolves.toBe(0);
   });
 
   it("invites and admits only addresses on an organization's allowed domains", async () => {
