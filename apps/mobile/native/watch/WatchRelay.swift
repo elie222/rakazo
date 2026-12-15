@@ -18,7 +18,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var scopedSession: RakazoSession?
   private var chats: [WatchChat] = []
   /// The recording the watch is sending in parts.
-  private var upload: (id: UUID, next: Int, audio: Data)?
+  private var upload: (id: UUID, scope: UUID, chat: WatchChat, parts: Int, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
   private var cursors: [String: Int] = [:]
   /// Small avatar copies of the listed chats, kept with a fingerprint of the picture they came
@@ -197,14 +197,6 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private func handle(_ request: WatchRequest) async throws -> WatchReply {
     let revision = identityRevision
     let session = try currentSession()
-    // A recording's earlier parts only wait for the last one, which checks the account.
-    if request.action == .transcribe, let part = request.part, part + 1 < request.parts ?? 0 {
-      guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
-        listedChat(request) != nil
-      else { throw WatchFailure.reload }
-      _ = try receive(request)
-      return WatchReply()
-    }
     if request.action == .chats {
       // Paired devices can update independently across many releases. Older watches
       // need voice status on the roster and send chat IDs without a Space.
@@ -299,7 +291,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     }
 
     if request.action == .transcribe {
-      guard let audio = try receive(request) else { return WatchReply() }
+      guard let audio = try receive(request, scope: scope, chat: chat) else { return WatchReply() }
       var consent = target
       consent["voiceOperation"] = "transcribe"
       try await session.requireConsent(consent, uses: ["voice"], spaceId: spaceId, timeout: 8)
@@ -414,14 +406,16 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   }
 
   /// Adds one part of a recording, answering the whole recording once its last part arrives.
-  private func receive(_ request: WatchRequest) throws -> Data? {
+  private func receive(_ request: WatchRequest, scope: UUID, chat: WatchChat) throws -> Data? {
     guard let id = request.nonce, let audio = request.audio, let part = request.part,
       let parts = request.parts, (1...16).contains(parts), (0..<parts).contains(part)
     else { throw WatchFailure.rejected }
-    if part == 0 { upload = (id, 0, Data()) }
+    if part == 0 { upload = (id, scope, chat, parts, 0, Data()) }
     // A late part of a dismissed recording is refused without touching the current one.
     guard var current = upload, current.id == id else { throw WatchFailure.rejected }
-    guard current.next == part, current.audio.count + audio.count <= 640_000 else {
+    guard current.scope == scope, current.chat.spaceId == chat.spaceId,
+      current.chat.kind == chat.kind, current.chat.id == chat.id, current.parts == parts,
+      current.next == part, current.audio.count + audio.count <= 640_000 else {
       upload = nil
       throw WatchFailure.rejected
     }
