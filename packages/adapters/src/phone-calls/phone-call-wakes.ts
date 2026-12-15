@@ -63,7 +63,8 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
         where: {
           OR: [
             { wakePending: true },
-            { endedAt: null, OR: [{ endReason: { not: null } }, { userHangupPending: true }] },
+            { userHangupPending: true },
+            { endedAt: null, endReason: { not: null } },
           ],
           id: cursor ? { gt: cursor } : undefined,
         },

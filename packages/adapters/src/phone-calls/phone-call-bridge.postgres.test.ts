@@ -178,16 +178,27 @@ postgres("phone call bridge (PostgreSQL)", () => {
 
   it("uses the provider's connection time when it answers during setup", async () => {
     const { bridge, calls, socket, run, callId, started } = await connect();
+    const base = Date.now();
     const answered = calls.answered.bind(calls);
     vi.spyOn(calls, "answered").mockImplementationOnce(async (call) => {
-      await answered(call, new Date(Date.now() - 30_000));
+      await answered(call, new Date(base - 30_000));
       await answered(call);
     });
     const session = await started();
-    session.emit({ type: "transcript", speaker: "party", text: "Hello" });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(base + 60_000);
+    try {
+      await calls.say(run, callId, "Later guidance");
+      clock.mockReturnValue(base + 65_000);
+      session.emit({ type: "speech_started", itemId: "opening", audioStartMs: 1000 });
+      session.emit({ type: "transcript", itemId: "opening", speaker: "party", text: "Hello" });
+    } finally {
+      clock.mockRestore();
+    }
     socket.receive({ event: "stop" });
     await bridge.drain();
-    expect((await calls.transcript(run, callId)).lines[0]?.atMs).toBeGreaterThanOrEqual(30_000);
+    const { lines } = await calls.transcript(run, callId);
+    expect(lines.map((line) => line.text)).toEqual(["Hello", "Later guidance"]);
+    expect(lines[0]?.atMs).toBeGreaterThanOrEqual(30_000);
   });
 
   it("carries audio both ways until the stream stops", async () => {
@@ -282,6 +293,29 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(socket.sent.at(-1)).toBe(twilioMediaCodec.audio(STREAM, GREETING));
     expect((await db.row(callId)).status).toBe("connected");
     await bridge.drain();
+  });
+
+  it("persists the local mute before a replacement takes over a failed hold", async () => {
+    const { bridge, calls, started, callId, telephony, externalId } = await connect();
+    const session = await started();
+    vi.spyOn(calls, "setStatus").mockRejectedValueOnce(new Error("rollback"));
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    await bridge.drain();
+    expect((await db.row(callId)).status).toBe("on_hold");
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+  });
+
+  it("ends the call if the replacement cannot inherit the mute", async () => {
+    const { bridge, calls, started, callId, telephony, externalId } = await connect();
+    const session = await started();
+    vi.spyOn(calls, "setStatus").mockRejectedValue(new Error("rollback"));
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    await bridge.drain();
+    expect(await db.row(callId)).toMatchObject({ status: "ended", endReason: "failed" });
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
+    expect(session.closed).toBe(true);
   });
 
   it("stays muted after a failed hold and refuses a resume after hangup intent", async () => {
@@ -552,6 +586,15 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(sessions[0]?.audio).toEqual([GREETING]);
   });
 
+  it("replays buffered speech before a deploy transfers a newly authenticated call", async () => {
+    const { bridge, socket, start, sessions, telephony, externalId } = await connect();
+    start();
+    socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+    await bridge.drain();
+    expect(sessions[0]?.audio).toEqual([GREETING]);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+  });
+
   it("transfers a verified call if HTTP drain closed its socket during the initial lookup", async () => {
     const { bridge, socket, start, telephony, externalId, sessions } = await connect();
     start();
@@ -770,6 +813,23 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
     expect((await db.row(callId)).streamTokenHash).toBe(before.streamTokenHash);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
+  });
+
+  it("matches late agent transcripts to their audio and flags a partial reply", async () => {
+    const { bridge, calls, started, callId, run } = await connect();
+    const session = await started();
+    session.emit({ type: "audio", itemId: "a", payload: GREETING });
+    session.emit({ type: "audio", itemId: "b", payload: GREETING });
+    session.finishInput = async () => {
+      session.emit({ type: "audio", itemId: "b", payload: GREETING });
+      session.emit({ type: "transcript", itemId: "a", speaker: "agent", text: "Hello" });
+      session.emit({ type: "transcript", itemId: "b", speaker: "agent", text: "Unfinished reply" });
+    };
+    await bridge.drain();
+    expect((await calls.transcript(run, callId)).lines).toMatchObject([
+      { speaker: "agent", text: "Hello" },
+      { speaker: "note" },
+    ]);
   });
 
   it("hands a call to another process on drain under a new token", async () => {

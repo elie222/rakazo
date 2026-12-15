@@ -52,7 +52,12 @@ import {
 } from "./phone-call-cards.js";
 import { callIdFor, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
-import { phoneCallRecoverAt, renewPhoneCallRecovery } from "./phone-call-recovery.js";
+import {
+  phoneCallRecoverAt,
+  publishPhoneCallId,
+  renewPhoneCallRecovery,
+  settleLateHangup,
+} from "./phone-call-recovery.js";
 import { createCallWake } from "./phone-call-wakes.js";
 
 export const PHONE_CALL_ROUTES = {
@@ -418,24 +423,18 @@ export class PhoneCallService {
    * process saves it, so whichever comes first does.
    */
   async started(callId: string, externalId: string): Promise<void> {
-    const call = await runAsSystem("record the provider's call id", async () => {
-      const [published] = await this.deps.prisma.phoneCall.updateManyAndReturn({
-        where: { id: callId, externalId: null },
-        data: { externalId },
-        select: { status: true, userHangupPending: true, endReason: true },
-      });
-      if (published)
-        return {
-          status: published.status,
-          hangUp: published.userHangupPending || published.endReason === "ended_by_user",
-        };
-      return this.deps.prisma.phoneCall.findUnique({
-        where: { id: callId },
-        select: { status: true },
-      });
-    });
-    // A hangup can commit without the provider ID before the card is marked ended.
-    if (call && call.status !== "ended" && "hangUp" in call && call.hangUp) {
+    const call = await publishPhoneCallId(this.deps, callId, externalId);
+    if (call?.lateHangup) {
+      await bestEffort(
+        "hang up after late placement",
+        this.recover(callId).catch(async (error) => {
+          await this.retryHangup(callId);
+          throw error;
+        }),
+      );
+      return;
+    }
+    if (call?.hangUp) {
       // The ID is durable. completeHangup schedules its own retry on failure.
       await bestEffort(
         "hang up during placement",
@@ -817,12 +816,16 @@ export class PhoneCallService {
       });
       await this.finish(callId, { reason, endedAt: new Date() });
     } catch (error) {
-      await bestEffort(
-        "retry a phone hangup",
-        this.deps.jobs.enqueue(phoneCallHangupJob(callId, new Date())),
-      );
+      await this.retryHangup(callId);
       throw error;
     }
+  }
+
+  private retryHangup(callId: string) {
+    return bestEffort(
+      "retry a phone hangup",
+      this.deps.jobs.enqueue(phoneCallHangupJob(callId, new Date())),
+    );
   }
 
   async transcript(actor: PhoneCallActor, callId: string): Promise<PhoneCallTranscript> {
@@ -918,7 +921,11 @@ export class PhoneCallService {
       }),
     );
     if (!call) return;
-    if (call.status === "ended") return this.wakeAfterMedia(callId, call.threadId);
+    if (call.status === "ended") {
+      if (call.userHangupPending && call.externalId)
+        await settleLateHangup(this.deps, callId, call.externalId);
+      return this.wakeAfterMedia(callId, call.threadId);
+    }
     // A hangup is still pending, including a call whose voice setup failed.
     const reason = call.userHangupPending ? "ended_by_user" : call.endReason;
     if (reason === "ended_by_user" || reason === "completed" || reason === "failed") {

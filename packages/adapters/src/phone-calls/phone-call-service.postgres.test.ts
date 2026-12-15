@@ -220,6 +220,24 @@ postgres("phone calls (PostgreSQL)", () => {
     expect((await row(callId)).status).toBe("ended");
   });
 
+  it("retries a late provider hangup even after unplaced recovery ended the card", async () => {
+    const { calls, telephony } = service();
+    const run = await seed();
+    const id = await placed(calls, run);
+    const { externalId } = await row(id);
+    await fixture(() => db.prisma.phoneCall.update({ where: { id }, data: { externalId: null } }));
+    await calls.end(run, id);
+    await calls.recover(id);
+    expect((await row(id)).status).toBe("ended");
+    const hangup = vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("offline"));
+    await calls.started(id, externalId!);
+    await calls.recover(id);
+    await calls.recover(id);
+    expect(telephony.calls.get(externalId!)?.status).toBe("completed");
+    expect(hangup).toHaveBeenCalledTimes(2);
+    expect(await wakes(run)).toHaveLength(1);
+  });
+
   it("orders delayed ringing guidance ahead of speech without reordering user delivery", async () => {
     const { calls } = service();
     const run = await seed();

@@ -4,4 +4,4 @@
 -- DROP INDEX CONCURRENTLY IF EXISTS "phone_calls_pending_work_idx";
 -- outside a transaction before resolving this migration as rolled back and retrying.
 CREATE INDEX CONCURRENTLY "phone_calls_pending_work_idx" ON "phone_calls" ("id")
-WHERE "wakePending" OR ("endedAt" IS NULL AND ("endReason" IS NOT NULL OR "userHangupPending"));
+WHERE "wakePending" OR "userHangupPending" OR ("endedAt" IS NULL AND "endReason" IS NOT NULL);

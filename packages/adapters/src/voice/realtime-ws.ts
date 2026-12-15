@@ -160,6 +160,8 @@ export function openRealtimeSocket<T>(
 }
 
 interface ServerEvent {
+  item_id?: string;
+  audio_start_ms?: number;
   type?: string;
   delta?: string;
   transcript?: string;
@@ -213,26 +215,27 @@ export function openOpenAiStyleRealtimeSession(
           log.warn(`${config.providerName} realtime sent an unreadable event`);
           return;
         }
+        const item = typeof event.item_id === "string" ? { itemId: event.item_id } : {};
         switch (event.type) {
           case "session.updated":
             handle.markOpened();
             return;
           case "response.output_audio.delta":
           case "response.audio.delta":
-            if (event.delta) emit({ type: "audio", payload: event.delta });
+            if (event.delta) emit({ type: "audio", payload: event.delta, ...item });
             return;
           case "input_audio_buffer.speech_started":
-            emit({ type: "speech_started" });
+            emit({ type: "speech_started", ...item, audioStartMs: event.audio_start_ms });
             return;
           case "response.output_audio_transcript.done":
           case "response.audio_transcript.done": {
             const text = event.transcript?.trim();
-            if (text) emit({ type: "transcript", speaker: "agent", text });
+            if (text) emit({ type: "transcript", speaker: "agent", text, ...item });
             return;
           }
           case "conversation.item.input_audio_transcription.completed": {
             const text = event.transcript?.trim();
-            if (text) emit({ type: "transcript", speaker: "party", text });
+            if (text) emit({ type: "transcript", speaker: "party", text, ...item });
             return;
           }
           case "response.done":

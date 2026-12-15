@@ -145,9 +145,13 @@ describe("OpenAI realtime session", () => {
     });
 
     for (const event of [
-      { type: "input_audio_buffer.speech_started" },
+      { type: "input_audio_buffer.speech_started", item_id: "caller", audio_start_ms: 120 },
       { type: "conversation.item.input_audio_transcription.completed", transcript: " " },
-      { type: "conversation.item.input_audio_transcription.completed", transcript: "Hello?" },
+      {
+        type: "conversation.item.input_audio_transcription.completed",
+        item_id: "caller",
+        transcript: "Hello?",
+      },
       { type: "response.created" },
       { type: "response.output_audio.delta", delta: "/w==" },
       { type: "response.output_audio_transcript.done", transcript: "Hi, I'm an AI." },
@@ -165,8 +169,8 @@ describe("OpenAI realtime session", () => {
     }
     await until(() => events.some((event) => event.type === "tool_call"));
     expect(events).toEqual([
-      { type: "speech_started" },
-      { type: "transcript", speaker: "party", text: "Hello?" },
+      { type: "speech_started", itemId: "caller", audioStartMs: 120 },
+      { type: "transcript", speaker: "party", itemId: "caller", text: "Hello?" },
       { type: "audio", payload: "/w==" },
       { type: "transcript", speaker: "agent", text: "Hi, I'm an AI." },
       { type: "tool_call", callId: "call-1", name: "end_call", arguments: "{}" },
