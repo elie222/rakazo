@@ -17,6 +17,7 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useEffect, useRef } from "react";
+import type { ApiRequestContext } from "../api/api";
 import { rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
 import type { MobileSnapshot } from "../api/mobile-types";
@@ -60,6 +61,7 @@ export function useThreadLiveSubscription({
   terminalRunIds,
   readVisibleTarget,
   showSavedThread,
+  threadContext,
   refresh,
   commitSnap,
   setError,
@@ -88,6 +90,7 @@ export function useThreadLiveSubscription({
   terminalRunIds: RefObject<Set<string>>;
   readVisibleTarget: RefObject<string | null>;
   showSavedThread: (signal: AbortSignal) => void | Promise<void>;
+  threadContext?: () => Promise<ApiRequestContext>;
   refresh: () => Promise<MobileSnapshot | undefined>;
   commitSnap: (next: MobileSnapshot | null) => void;
   setError: (error: string | null) => void;
@@ -158,6 +161,7 @@ export function useThreadLiveSubscription({
         try {
           const head = await rpc("threads/head", groupId ? { groupId } : { botId: botId! }, {
             signal: deadline?.signal ?? abort.signal,
+            requestContext: threadContext && (await threadContext()),
           });
           if (!current()) return;
           boundary.cursor = head.cursor;
@@ -224,7 +228,9 @@ export function useThreadLiveSubscription({
         const seen = spaceAvailabilityGeneration();
         try {
           next = messageId
-            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! })
+            ? await rpc("threads/get", groupId ? { groupId } : { botId: botId! }, {
+                requestContext: threadContext && (await threadContext()),
+              })
             : await refresh();
           break;
         } catch (error) {
@@ -348,6 +354,7 @@ export function useThreadLiveSubscription({
               }
             },
             abort.signal,
+            threadContext && (await threadContext()),
           );
         } catch (error) {
           // A full refresh reconciles visible state; the event cursor still resumes without gaps.

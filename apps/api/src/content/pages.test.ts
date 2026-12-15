@@ -183,7 +183,11 @@ describe("page links", () => {
     const { shareUrl } = await share(fake.deps, "link");
     fake.store.load.mockClear();
     const card = await getPage(fake.deps, actor, { pageId: "page-1" });
-    expect(card).toMatchObject({ visibility: "link", shareUrl: null });
+    expect(card).toMatchObject({
+      visibility: "link",
+      shareUrl: null,
+      viewerSpaceId: "space-1",
+    });
     expect(fake.store.load).not.toHaveBeenCalled();
     const opened = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
     expect(opened.shareUrl).toBe(shareUrl);

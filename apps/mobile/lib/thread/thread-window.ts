@@ -9,7 +9,7 @@ import {
   waitForSpaceChange,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { rpc } from "../api/api";
+import { captureApiRequestContext, rpc } from "../api/api";
 import type { MobileSnapshot } from "../api/mobile-types";
 import { isVerifiedScopeCurrent } from "../api/verified-scope";
 import type { SavedChatsScope } from "../inbox/saved-chats";
@@ -102,18 +102,25 @@ export async function applyThreadMessageJump(
   }
   // Reload the head and the requested window together after a pause so
   // a notification or search hit can still open at the original message.
-  const load = () =>
-    Promise.allSettled([
-      rpc("threads/get", threadTarget, { signal }),
-      rpc(
-        "threads/messages",
-        {
-          ...threadTarget,
-          around: { messageId: target.messageId },
-        },
-        { signal },
+  const load = () => {
+    const options = captureApiRequestContext(scope.spaceId).then((requestContext) => ({
+      signal,
+      requestContext,
+    }));
+    return Promise.allSettled([
+      options.then((context) => rpc("threads/get", threadTarget, context)),
+      options.then((context) =>
+        rpc(
+          "threads/messages",
+          {
+            ...threadTarget,
+            around: { messageId: target.messageId },
+          },
+          context,
+        ),
       ),
     ]);
+  };
   let seen = spaceAvailabilityGeneration();
   let [snapResult, pageResult] = await load();
   while (isCurrent() && isVerifiedScopeCurrent(scope)) {

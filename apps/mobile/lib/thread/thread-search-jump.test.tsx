@@ -17,9 +17,16 @@ import { reconcileVisibleThreadSnapshot } from "./thread-snapshot";
 import type { PinnedThreadWindow } from "./thread-window";
 import { applyThreadMessageJump } from "./thread-window";
 
-vi.mock("../api/api", () => ({ rpc: vi.fn() }));
+vi.mock("../api/api", () => ({
+  rpc: vi.fn(),
+  captureApiRequestContext: async (spaceId: string) => ({
+    headers: { "x-rakazo-space-id": spaceId },
+  }),
+}));
 vi.mock("../api/verified-scope", () => ({ isVerifiedScopeCurrent: () => true }));
-vi.mock("../inbox/saved-chats", () => ({ liveSavedChatsScope: async () => ({}) }));
+vi.mock("../inbox/saved-chats", () => ({
+  liveSavedChatsScope: async () => ({ spaceId: "original" }),
+}));
 
 type JumpTarget = { botId?: string; groupId?: string; messageId: string };
 

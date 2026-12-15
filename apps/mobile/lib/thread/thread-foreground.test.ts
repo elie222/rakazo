@@ -108,7 +108,12 @@ describe("thread foreground subscription", () => {
         .fn(async () => snapshot)
         .mockRejectedValueOnce(scenario === "opening" ? paused : new Error("offline"));
       if (scenario === "stream") vi.mocked(subscribeThread).mockRejectedValueOnce(paused);
+      const context = {
+        apiBase: "https://api.example.test",
+        headers: { "x-rakazo-space-id": "original" },
+      };
       const options = {
+        threadContext: async () => context,
         botId: "bot-1",
         foreground: true,
         focused: true,
@@ -144,6 +149,7 @@ describe("thread foreground subscription", () => {
         expect(subscribeThread).toHaveBeenCalledTimes(scenario === "opening" ? 1 : 2);
       }
       expect(vi.mocked(subscribeThread).mock.calls.at(-1)![1]).toBe(50);
+      expect(vi.mocked(subscribeThread).mock.calls.at(-1)![4]).toBe(context);
       act(() => root.unmount());
     },
   );
@@ -644,6 +650,7 @@ describe("thread foreground subscription", () => {
         10,
         expect.anything(),
         expect.anything(),
+        undefined,
       );
       deliver({
         type: "thread.message.created",
@@ -750,6 +757,7 @@ describe("thread foreground subscription", () => {
           10,
           expect.any(Function),
           expect.any(AbortSignal),
+          undefined,
         );
         deliver(complete(11, "failed-window"));
         expect(snapRef.current?.cursor).toBe(11);

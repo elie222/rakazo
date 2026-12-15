@@ -136,11 +136,11 @@ export async function askPage(
  * interval the page declares, and heartbeats between. Ends when the stream does; a refusal throws.
  */
 export async function* pageSourceTicks(
-  page: { id: string; version: number },
+  page: { id: string; version: number; viewerSpaceId?: string },
   sourceId: string,
   signal: AbortSignal,
 ): AsyncGenerator<PageSourceTick> {
-  const context = await captureApiRequestContext();
+  const context = await captureApiRequestContext(page.viewerSpaceId);
   const queue: PageSourceTick[] = [];
   let wake: (() => void) | undefined;
   let ended = false;

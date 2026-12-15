@@ -559,7 +559,7 @@ export function useThreadSync({
         noteThreadCached(threadKey);
       }
     };
-  }, [active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId]);
+  }, [active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId, rpc]);
 
   useEffect(() => {
     if (!groupId || !activeGroup) return;
@@ -671,7 +671,7 @@ export function useThreadSync({
         noteThreadCached(threadKey);
       }
     };
-  }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId]);
+  }, [activeGroup?.id, groupId, notifyBrowserForEvent, markGroupReadOnReply, meId, rpc]);
 
   // Memoized children take these, so they stay referentially stable across renders.
   const refreshThreadRef = useRef(refreshThread);
