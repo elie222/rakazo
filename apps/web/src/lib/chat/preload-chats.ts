@@ -78,21 +78,23 @@ export function prefetchThread(
       const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
         if (!existing || existing.threadId !== snap.threadId || existing.cursor < snap.cursor)
           return snap;
+        // Computer updates (e.g. dismissing a disk warning) don't advance the transcript cursor.
+        // Apply them before reconciliation so a live takeover can still clear the busy flag.
+        const current = existing.computer;
+        const refreshed =
+          current &&
+          (current !== initialComputer || (existing.cursor > snap.cursor && !snap.computer))
+            ? { ...snap, computer: current }
+            : snap;
         // Progress can arrive before the request that carries the corresponding run record.
         const { snapshot, computer } = reconcileRefreshedThread(
           existing,
-          snap,
-          existing.computer ?? null,
+          refreshed,
+          current ?? null,
         );
-        // Transcript events can advance the cursor without changing the cached computer.
-        const keepComputer =
-          existing.cursor > snap.cursor &&
-          existing.computer &&
-          (existing.computer !== initialComputer || !computer);
-        const status = keepComputer ? existing.computer : computer;
-        return (snapshot.computer ?? null) === status
+        return (snapshot.computer ?? null) === computer
           ? snapshot
-          : { ...snapshot, computer: status ?? undefined };
+          : { ...snapshot, computer: computer ?? undefined };
       });
       cachedAt.set(key, Date.now());
       // A chat opened during the fetch shares this result and writes it back to the cache.

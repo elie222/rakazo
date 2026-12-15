@@ -104,6 +104,28 @@ describe("preload-chats", () => {
     expect(fetched).toHaveLength(PRELOADED_CHATS);
   });
 
+  it("keeps a disk warning dismissed during prefetch at the same transcript cursor", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-disk");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const initial = {
+      ...snap(target),
+      computer: { botId: target.botId, diskFullPercent: 95 },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    const dismissed = {
+      ...initial,
+      computer: { ...initial.computer!, diskFullPercent: undefined },
+    };
+    queryClient.setQueryData(key, dismissed);
+    pending.resolve(initial);
+    await expect(prefetched).resolves.toEqual(dismissed);
+    expect(queryClient.getQueryData(key)).toEqual(dismissed);
+  });
+
   it("keeps a live takeover request when a prefetch has the same cursor", async () => {
     const pending = deferred<ThreadSnapshot>();
     const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
