@@ -27,6 +27,7 @@ import {
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
   saveSpacePolicy,
+  setSpaceEnrollment,
   setSpaceSettingOverride,
   spaceSettingOverrides,
 } from "@rakazo/db";
@@ -192,6 +193,23 @@ export function spacesRoutes(ctx: RouterContext) {
               userId: context.actor.userId,
             }),
           ),
+        ),
+        setEnrollment: authed.spaces.members.setEnrollment.handler(({ context, input }) =>
+          asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
+            const userIds = await setSpaceEnrollment(deps.prisma, {
+              ...input,
+              userId: context.actor.userId,
+            });
+            if (!userIds) return { ok: true as const };
+            void deps.events?.publishRosterChange?.({ spaceIds: [input.spaceId], userIds });
+            await recordAuditEvent({
+              action: input.enabled ? "space.enrollment.enabled" : "space.enrollment.disabled",
+              actor: { type: "user", id: context.actor.userId },
+              spaceId: input.spaceId,
+              target: { type: "space", id: input.spaceId, label: input.spaceName },
+            });
+            return { ok: true as const };
+          }),
         ),
         add: authed.spaces.members.add.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {

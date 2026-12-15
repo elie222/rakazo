@@ -24,7 +24,7 @@ import { errorText } from "../../lib/query/user-error";
 import { useCopyInviteLink } from "../../lib/spaces/use-copy-invite-link";
 import { useSpaceInviteRequests } from "../../lib/spaces/use-space-invite-requests";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { SettingsGroup } from "../settings/SettingsRows";
+import { SettingsGroup, SettingsSwitchRow } from "../settings/SettingsRows";
 import { PersonRow } from "./PersonRow";
 
 /** A removal or a leave, with the Space it was asked for. */
@@ -49,11 +49,17 @@ export function SpaceMembersSettings({
   const { manualLink: inviteUrl, copyLink, dismissManualLink } = useCopyInviteLink();
   /** The address being invited; null while the form is closed. */
   const [email, setEmail] = useState<string | null>(null);
+  const [enrollment, setEnrollment] = useState<{
+    spaceId: string;
+    spaceName: string;
+    enabled: boolean;
+  } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   /** The Space the form and link below belong to; another one's never show. */
   const [formSpace, setFormSpace] = useState(space.id);
   if (formSpace !== space.id) {
     setFormSpace(space.id);
+    setEnrollment(null);
     setEmail(null);
     setConfirm(null);
     dismissManualLink();
@@ -87,6 +93,11 @@ export function SpaceMembersSettings({
       setConfirm(null);
       if (left) onLeft(left.activeSpaceId);
     },
+  });
+  const sharing = useSave({
+    save: (ask: NonNullable<typeof enrollment>, client) => client.spaces.members.setEnrollment(ask),
+    stale,
+    onSaved: () => setEnrollment(null),
   });
   const adding = useSave({
     save: (ask: { spaceId: string; userId: string }, client) => client.spaces.members.add(ask),
@@ -244,6 +255,17 @@ export function SpaceMembersSettings({
   return (
     <div data-testid="space-members-settings" className="space-y-2">
       <SettingsGroup title={t`Members`} action={action}>
+        {members?.enrollOrganizationMembers !== undefined ? (
+          <SettingsSwitchRow
+            label={t`Automatically add organization members`}
+            checked={members.enrollOrganizationMembers}
+            disabled={sharing.pending}
+            onCheckedChange={(enabled) => {
+              sharing.reset();
+              setEnrollment({ spaceId: space.id, spaceName: members.spaceName, enabled });
+            }}
+          />
+        ) : null}
         {members ? (
           <ul className="divide-y divide-border" aria-label={t`Members`}>
             {members.members.map((member) => (
@@ -322,6 +344,26 @@ export function SpaceMembersSettings({
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
+      ) : null}
+      {enrollment ? (
+        <ConfirmDialog
+          title={
+            enrollment.enabled
+              ? t`Share ${enrollment.spaceName} with ${organizationName}?`
+              : t`Stop adding new members to ${enrollment.spaceName}?`
+          }
+          description={
+            enrollment.enabled
+              ? t`All current and future organization members except guests will get access to all shared content in this Space, including existing chats and the team computer. Use a dedicated Space. Private chats stay private.`
+              : t`Everyone already in this Space keeps access. Remove people individually to revoke access.`
+          }
+          variant="default"
+          confirmLabel={enrollment.enabled ? t`Share Space` : t`Stop adding`}
+          onCancel={() => setEnrollment(null)}
+          onConfirm={() => sharing.run(enrollment)}
+          busy={sharing.pending}
+          error={sharing.error ? errorText(sharing.error, t`Could not update sharing`) : null}
+        />
       ) : null}
       {confirm ? (
         <ConfirmDialog

@@ -122,6 +122,7 @@ export async function listSpaceMembers(
   openInvites: number;
   addable?: Array<{ userId: string; name: string; email: string; image: string | null }>;
   organizationName?: string;
+  enrollOrganizationMembers?: boolean;
 }> {
   const rows = await prisma.spaceMember.findMany({
     where: { spaceId: input.spaceId },
@@ -129,7 +130,13 @@ export async function listSpaceMembers(
       userId: true,
       role: true,
       space: {
-        select: { name: true, organizationId: true, organization: { select: { name: true } } },
+        select: {
+          name: true,
+          organizationId: true,
+          isDefault: true,
+          enrollOrganizationMembers: true,
+          organization: { select: { name: true } },
+        },
       },
       member: {
         select: { role: true, user: { select: { name: true, email: true, image: true } } },
@@ -169,6 +176,10 @@ export async function listSpaceMembers(
     openInvites,
     addable: others,
     organizationName: self.space.organization.name,
+    enrollOrganizationMembers:
+      !self.space.isDefault && organizationRole(self.member.role) !== "member"
+        ? self.space.enrollOrganizationMembers
+        : undefined,
   };
 }
 

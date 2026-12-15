@@ -12,6 +12,7 @@ import {
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
+  SettingsSwitch,
 } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
 import { selectedSpaceId } from "../lib/api/api";
@@ -100,6 +101,13 @@ export default function SpaceMembersScreen() {
         errorText(err, t`Try again.`),
       ),
   });
+  const sharing = useSave({
+    target,
+    save: (ask: { enabled: boolean; spaceName: string }, send) =>
+      send("spaces/members/setEnrollment", { spaceId, ...ask }),
+    stale: [membersRead.queryKey],
+    onFailed: (err) => Alert.alert(t`Could not update sharing`, errorText(err, t`Try again.`)),
+  });
   const leaving = useSave({
     target,
     save: async (_, send) => {
@@ -111,7 +119,27 @@ export default function SpaceMembersScreen() {
     onFailed: (err) => Alert.alert(t`Could not leave space`, errorText(err, t`Try again.`)),
     closesScreen: true,
   });
-  const pending = change.pending || leaving.pending;
+  const pending = change.pending || leaving.pending || sharing.pending;
+
+  function confirmSharing(enabled: boolean) {
+    if (!members) return;
+    const { spaceName, organizationName } = members;
+    Alert.alert(
+      enabled
+        ? t`Share ${spaceName} with ${organizationName}?`
+        : t`Stop adding new members to ${spaceName}?`,
+      enabled
+        ? t`All current and future organization members except guests will get access to all shared content in this Space, including existing chats and the team computer. Use a dedicated Space. Private chats stay private.`
+        : t`Everyone already in this Space keeps access. Remove people individually to revoke access.`,
+      [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: enabled ? t`Share Space` : t`Stop adding`,
+          onPress: () => sharing.run({ enabled, spaceName }),
+        },
+      ],
+    );
+  }
 
   function confirmRemove(member: SpaceMember, label: string) {
     Alert.alert(t`Remove ${ph({ name: label })}?`, undefined, [
@@ -172,6 +200,14 @@ export default function SpaceMembersScreen() {
         {!members && !error ? <ActivityIndicator /> : null}
         {members ? (
           <SettingsGroup accessibilityLabel={t`Members`}>
+            {members.enrollOrganizationMembers !== undefined ? (
+              <SettingsSwitch
+                label={t`Automatically add organization members`}
+                value={members.enrollOrganizationMembers}
+                onChange={confirmSharing}
+                disabled={pending}
+              />
+            ) : null}
             {members.members.map((member) => {
               const display = accountDisplay(member, member.email);
               const row = (

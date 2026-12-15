@@ -16,6 +16,7 @@ import {
   installAuditEventStore,
   leaveOrganizationSpaces,
   lockOrganizationMembers,
+  MAX_SPACES_PER_MEMBER,
   OrganizationAdminRequiredError,
   OwnedOrganizationHasMembersError,
   publishOrganizationChange,
@@ -984,6 +985,111 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       OwnedOrganizationHasMembersError,
     );
     await expect(assertNoOwnedOrganizationWithMembers(system, member.id)).resolves.toBeUndefined();
+  });
+
+  it("rolls back enrollment when a colleague has no room for the Space", async () => {
+    const owner = await person("owner");
+    const member = await person("member");
+    await join(owner, member);
+    await join(owner, await person("other"));
+    const spaceId = await sharedSpace(owner, "Team");
+    for (let i = 1; i < MAX_SPACES_PER_MEMBER; i++)
+      await sharedSpace({ ...member, organizationId: owner.organizationId }, `Space ${i}`);
+    const result = await call(owner.actor, "spaces/members/setEnrollment", {
+      spaceId,
+      spaceName: "Team",
+      enabled: true,
+    });
+    expect(result.status).toBe(400);
+    expect(await system.spaceMember.count({ where: { spaceId } })).toBe(1);
+    expect(
+      (await call(owner.actor, "spaces/members/list", { spaceId })).json.enrollOrganizationMembers,
+    ).toBe(false);
+  });
+
+  it("enrolls only full members in the chosen Space and respects departures and opt-out", async () => {
+    const owner = await person("owner");
+    const member = await person("member");
+    const guest = await person("guest");
+    const memberActor = await join(owner, member);
+    const spaceId = await sharedSpace(owner, "Team");
+    const other = await sharedSpace(owner, "Other");
+    const actor = { ...owner.actor, spaceId };
+    const link = await call(owner.actor, "spaces/invites/create", { spaceId: other });
+    const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+    expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+
+    const path = "spaces/members/setEnrollment";
+    const input = { spaceId, spaceName: "Team", enabled: true };
+    const roster = () =>
+      system.spaceMember.findMany({
+        where: { spaceId },
+        select: { userId: true, role: true },
+      });
+    expect(
+      (
+        await call(owner.actor, path, {
+          ...input,
+          spaceId: owner.actor.spaceId,
+          spaceName: "Personal",
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await call(memberActor, path, {
+          ...input,
+          spaceId: memberActor.spaceId,
+          spaceName: "Personal",
+        })
+      ).status,
+    ).toBe(403);
+    expect((await call(actor, path, { ...input, spaceName: "Old name" })).status).toBe(409);
+    expect((await call(actor, path, input)).status).toBe(200);
+    expect(publishRosterChange).toHaveBeenCalledWith({ spaceIds: [spaceId], userIds: [member.id] });
+    expect(await roster()).toEqual(
+      expect.arrayContaining([
+        { userId: owner.id, role: "owner" },
+        { userId: member.id, role: "member" },
+      ]),
+    );
+    expect(await roster()).toHaveLength(2);
+    expect(
+      (await call(actor, "spaces/members/list", { spaceId })).json.enrollOrganizationMembers,
+    ).toBe(true);
+    await call(owner.actor, "organizations/members/setRole", {
+      organizationId: owner.organizationId,
+      userId: member.id,
+      role: "admin",
+    });
+    expect(
+      (await call({ ...memberActor, spaceId }, path, { ...input, enabled: false })).status,
+    ).toBe(403);
+
+    expect(
+      (await call(actor, "spaces/members/remove", { spaceId, userId: member.id })).status,
+    ).toBe(200);
+    expect((await call(actor, path, input)).status).toBe(200);
+    await join(owner, guest);
+    const next = await person("next");
+    const personal = await join(owner, next);
+    expect(personal.spaceId).not.toBe(spaceId);
+    expect(await system.spaceMember.count({ where: { userId: next.id, spaceId: other } })).toBe(0);
+    expect(await roster()).toHaveLength(3);
+    expect(await roster()).toContainEqual({ userId: guest.id, role: "member" });
+    expect(await roster()).toContainEqual({ userId: next.id, role: "member" });
+    expect(
+      (
+        await call(owner.actor, "organizations/members/remove", {
+          organizationId: owner.organizationId,
+          userId: next.id,
+        })
+      ).status,
+    ).toBe(200);
+    expect((await call(actor, path, { ...input, enabled: false })).status).toBe(200);
+    await join(owner, await person("late"));
+    expect(await roster()).toHaveLength(2);
+    expect(await roster()).toContainEqual({ userId: guest.id, role: "member" });
   });
 
   it("adds members to a Space from the organization and hands a removed member's Spaces on", async () => {

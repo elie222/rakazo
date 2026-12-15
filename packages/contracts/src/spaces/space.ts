@@ -91,6 +91,8 @@ export const SpaceMembersSchema = z.object({
   addable: z.array(PersonSchema).optional(),
   /** For the owner: the Space's organization, which anyone invited from outside does not join. */
   organizationName: z.string().optional(),
+  /** Only present for organization managers who own a non-default Space. */
+  enrollOrganizationMembers: z.boolean().optional(),
 });
 export type SpaceMembers = z.infer<typeof SpaceMembersSchema>;
 

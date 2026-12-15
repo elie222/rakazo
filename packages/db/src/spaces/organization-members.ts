@@ -12,7 +12,12 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
-import { createOwnSpace, lockOrganizationSpaces, MAX_SPACES_PER_MEMBER } from "./spaces.js";
+import {
+  createOwnSpace,
+  lockOrganizationSpaces,
+  MAX_SPACES_PER_MEMBER,
+  SpaceLimitError,
+} from "./spaces.js";
 
 export const ORGANIZATION_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Pending invitations per organization, so a mistaken or abusive batch of email stays small. */
@@ -661,7 +666,7 @@ export async function previewOrganizationInvitation(
 export async function acceptOrganizationInvitation(
   prisma: PrismaClient,
   input: InviteeInput,
-): Promise<{ organizationId: string; spaceId: string }> {
+): Promise<{ organizationId: string; spaceId: string; enrolledSpaceIds: string[] }> {
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
@@ -734,7 +739,30 @@ export async function acceptOrganizationInvitation(
                 userId: input.userId,
                 name: OWN_SPACE_NAME,
               });
-        return { organizationId, spaceId };
+        // Keep the personal landing Space separate, even when joining several shared Spaces.
+        const managed = await tx.space.findMany({
+          where: {
+            organizationId,
+            isDefault: false,
+            deletingAt: null,
+            enrollOrganizationMembers: true,
+            memberships: { none: { userId: input.userId } },
+          },
+          select: { id: true },
+        });
+        if (managed.length && spaces.length + managed.length >= MAX_SPACES_PER_MEMBER)
+          throw new SpaceLimitError();
+        await tx.spaceMember.createMany({
+          data: managed.map(({ id }) => ({
+            id: randomUUID(),
+            organizationId,
+            spaceId: id,
+            userId: input.userId,
+            role: "member",
+            createdAt: new Date(),
+          })),
+        });
+        return { organizationId, spaceId, enrolledSpaceIds: managed.map(({ id }) => id) };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),

@@ -91,6 +91,8 @@ vi.mock("@expo/ui/community/menu", () => ({
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
     createElement("ul", null, children, footer ? createElement("p", null, footer) : null),
+  SettingsSwitch: ({ label, onChange }: { label: string; onChange: (enabled: boolean) => void }) =>
+    createElement("button", { type: "button", onClick: () => onChange(true) }, label),
   SettingsInputRow: ({
     accessibilityLabel,
     value,
@@ -193,13 +195,15 @@ const pinned = {
 };
 const reads = () => rpc.mock.calls.filter(([procedure]) => procedure === "spaces/members/list");
 
-async function render(canManage: boolean) {
+async function render(canManage: boolean, enrollOrganizationMembers?: boolean) {
   server.members = [owner, member];
   server.openInvites = 0;
   rpc.mockImplementation(async (procedure: string, input?: { userId?: string }) => {
     if (procedure === "spaces/members/list")
       return {
         spaceName: "Home",
+        organizationName: "Example",
+        enrollOrganizationMembers,
         members: server.members,
         openInvites: server.openInvites,
         canManage,
@@ -217,6 +221,25 @@ async function render(canManage: boolean) {
   await act(async () => root.render(createElement(SpaceMembersScreen)));
   await act(flush);
 }
+
+it("waits for confirmation before sharing the displayed Space with the organization", async () => {
+  await render(true, false);
+  await act(async () => buttonNamed("Automatically add organization members")?.click());
+  expect(alert.mock.calls.at(-1)?.[0]).toBe("Share Home with Example?");
+  expect(rpc.mock.calls.every(([path]) => path === "spaces/members/list")).toBe(true);
+  await act(async () => pressAlertButton("Share Space"));
+  await act(flush);
+  expect(rpc).toHaveBeenCalledWith(
+    "spaces/members/setEnrollment",
+    {
+      spaceId: "space-shared",
+      spaceName: "Home",
+      enabled: true,
+    },
+    pinned,
+  );
+  expect(reads()).toHaveLength(2);
+});
 
 it("lets the owner share an invite link and remove a member after confirming", async () => {
   await render(true);
