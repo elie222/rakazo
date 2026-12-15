@@ -696,16 +696,9 @@ it("keeps the computer-use model out of sight while the main model can see", asy
   try {
     expect(section("main").textContent).toContain("DeepSeek Chat");
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
-    // Someone who wants screen work on another model asks for it from the main model's menu.
+    // Someone who wants screen work on another model opens More models.
     await click(
-      section("main").querySelector(
-        '[data-testid="model-role-row-1"] button[aria-label$=" options"]',
-      ),
-    );
-    await click(
-      [...document.querySelectorAll('[role="menuitem"]')].find(
-        (entry) => entry.textContent === "Computer-use model…",
-      ),
+      view.container.querySelector('[data-testid="more-models-section"] button[aria-expanded]'),
     );
     expect(
       section("computer").querySelector('[data-testid="model-role-default"]')?.textContent,
@@ -2155,6 +2148,9 @@ it("shows localized errorText guidance instead of raw error.message when saving 
 
   const view = await renderSettings();
   try {
+    await click(
+      view.container.querySelector('[data-testid="more-models-section"] button[aria-expanded]'),
+    );
     const imageSection = await vi.waitFor(() => {
       const section = view.container.querySelector('[data-testid="model-role-image"]');
       expect(section).not.toBeNull();
