@@ -341,7 +341,7 @@ findings() {
     # Use structured tags only. Unknown formats still require review.
     def advisory:
       if any(test("High|Critical|Action Required|Security"; "i")) then false
-      else any(test("^(Low|Medium|Informational|Remediation Recommended)$"; "i"))
+      else any(sub("^[^[:alnum:]]+"; "") | test("^(Low|Medium|Informational|Remediation Recommended)$"; "i"))
         or (any(contains("Rule violation")) and any(contains("Maintainability")))
       end;
     def qodo_findings:

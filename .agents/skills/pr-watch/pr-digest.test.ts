@@ -354,7 +354,7 @@ describe("pr-digest", () => {
       const rule = ["📘 Rule violation", "⚙ Maintainability"];
       const advice = [
         finding(1, "Move the helper", rule),
-        finding(2, "Low impact", [...bug, "Low"]),
+        finding(2, "Low impact", [...bug, "🟢 Low"]),
         finding(3, "Minor regression", [...bug, "Medium"]),
       ];
       const quiet = runDigest({ conversation: [sticky(advice)] });
@@ -367,7 +367,7 @@ describe("pr-digest", () => {
           sticky([
             ...advice,
             finding(4, "Exposes credentials", [...rule, "Security"]),
-            finding(5, "Drops writes", [...rule, "High"]),
+            finding(5, "Drops writes", [...rule, "🔴 High"]),
             finding(6, "Low severity in title only", ["Unknown"]),
           ]),
         ],
