@@ -1,5 +1,5 @@
 import { readBoundedResponseBytes } from "@rakazo/core";
-import { sanitizeConnectorError } from "../integrations/connector-safety.js";
+import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 export type OAuthRejection = { status: number; code: string; description: string };
 
 const OAUTH_ERROR_BODY_MAX_CHARS = 8_000;
