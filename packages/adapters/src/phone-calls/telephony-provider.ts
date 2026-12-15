@@ -1,7 +1,8 @@
-import type { TelephonyProvider } from "@rakazo/adapter-kit";
+import type { SecretStore, TelephonyProvider } from "@rakazo/adapter-kit";
 import { inboundOrigin } from "../ingress/ingress-factory.js";
 import type { PhoneCallServiceDeps } from "./phone-call-service.js";
 import { PhoneCallService } from "./phone-call-service.js";
+import { checkPhoneVoice } from "./phone-call-voice.js";
 
 /**
  * The deployment's phone call service, or undefined when telephony is not configured. The
@@ -10,8 +11,8 @@ import { PhoneCallService } from "./phone-call-service.js";
 export async function configuredPhoneCalls(
   deps: Omit<
     PhoneCallServiceDeps,
-    "telephony" | "providerId" | "limits" | "spaceIds" | "publicOrigin"
-  > & { publicOrigin?: string },
+    "checkVoice" | "telephony" | "providerId" | "limits" | "spaceIds" | "publicOrigin"
+  > & { publicOrigin?: string; secrets: SecretStore },
   source = process.env,
 ): Promise<PhoneCallService | undefined> {
   const telephony = await configuredTelephony(source);
@@ -23,6 +24,7 @@ export async function configuredPhoneCalls(
   }
   return new PhoneCallService({
     ...deps,
+    checkVoice: (owner, signal) => checkPhoneVoice(deps.prisma, deps.secrets, owner, signal),
     telephony,
     providerId: id,
     publicOrigin,

@@ -28,6 +28,10 @@ export interface VoiceProviderDefinition {
   customEndpoints?: boolean;
   /** Reuse dispatch credential validation before advertising a deployment connection. */
   validateConnection?(connection: VoiceConnectionFields, options: VoiceProviderOptions): void;
+  /** Existing deployments that explicitly opt into using the transcription rate for calls. */
+  realtimeAtTranscriptionRate?: boolean;
+  /** Speech credentials may lack realtime access. Verify before spending on telephony. */
+  checkRealtimeBeforeDial?: boolean;
   /** A fixed synthesis model when the endpoint has no model selector. */
   synthesisModel?: string;
   /** A fixed recognition model when the deployment supports one model. */

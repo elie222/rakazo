@@ -30,6 +30,7 @@ import {
   spokenMemory,
   withBotSpeech,
 } from "@rakazo/core";
+import { toast } from "@rakazo/ui-web";
 import { getGlobalBroadcastChannel } from "better-auth/client";
 import { useSyncExternalStore } from "react";
 import {
@@ -241,7 +242,7 @@ export function startCall(call: {
     heard: "",
     exchanges: [],
   };
-  const subscribeLegacyAudio = () => {
+  const subscribeLegacyAudio = (notice = "") => {
     unsubSpeech = speaker.subscribe((speech) => {
       if (!state || state.phase === "ringing" || liveMode) return;
       if (openingPending && speech.status === "idle") openingPending = false;
@@ -271,7 +272,8 @@ export function startCall(call: {
         return;
       }
       if (heard.status === "listening") {
-        set({ heard: pendingCallSecretAsk(thread) ? "" : heard.transcript });
+        const text = pendingCallSecretAsk(thread) ? "" : heard.transcript;
+        set({ heard: text, caption: text && state.caption === notice ? "" : state.caption });
         watchInterim(heard.transcript);
       } else interim.clear();
       if (heard.error) {
@@ -287,12 +289,12 @@ export function startCall(call: {
   if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
     liveMode = true;
     const active = () => Boolean(state && callId === startedCallId);
-    const fallback = () => {
+    const fallback = (caption = "") => {
       if (!active() || !state) return;
       liveMode = false;
       liveClient = null;
-      subscribeLegacyAudio();
-      set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
+      subscribeLegacyAudio(caption);
+      set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption });
       void listen();
     };
     void import("./live-voice-client.js")
@@ -313,14 +315,15 @@ export function startCall(call: {
             });
           },
           onFallback: fallback,
-          onEnd: () => {
+          onEnd: (failure) => {
             liveMode = false;
             liveClient = null;
             endCall();
+            if (failure) toast.error(failure);
           },
         });
       })
-      .catch(fallback);
+      .catch(() => fallback());
     return;
   }
 

@@ -168,6 +168,7 @@ function xaiRequestError(status: number, what: string, body: unknown): Error {
 }
 
 export const xaiVoice: VoiceProviderDefinition = {
+  realtimeAtTranscriptionRate: true,
   transcriptionUsageUnit: () => "seconds",
   synthesisModel: "tts",
   transcriptionModel: TRANSCRIPTION_MODEL,

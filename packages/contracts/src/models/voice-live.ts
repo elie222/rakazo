@@ -22,4 +22,4 @@ export type LiveVoiceServerMessage =
   /** Live state transition (e.g., while delegating a tool call to the bot). */
   | { type: "phase"; phase: "listening" | "thinking" | "speaking" }
   /** The live session closed; `error` is set on unexpected failure. */
-  | { type: "closed"; error?: string; farewell?: string };
+  | { type: "closed"; accessRefused?: boolean; error?: string; farewell?: string };

@@ -1,6 +1,10 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OpenRouterVoiceProvider, openRouterVoice } from "./openrouter-voice.js";
+import {
+  OpenRouterVoiceProvider,
+  openRouterRealtimeConfig,
+  openRouterVoice,
+} from "./openrouter-voice.js";
 
 const context: AdapterContext = {
   operationId: "test-operation",
@@ -45,6 +49,37 @@ const MODELS = {
 };
 
 describe("OpenRouterVoiceProvider", () => {
+  it("routes live calls independently of the speech voice and keeps the key out of the URL", () => {
+    const request = {
+      apiKey: "test-key",
+      voiceId: "en_paul",
+      instructions: "Answer the caller.",
+      tools: [],
+      onEvent: vi.fn(),
+    };
+    const app = openRouterRealtimeConfig({ ...request, audioFormat: "pcm16_24k" });
+    expect(app.url.href).toBe(
+      "wss://openrouter.ai/api/alpha/realtime?model=openai%2Fgpt-realtime-2.1",
+    );
+    expect(app.sessionUpdate).not.toHaveProperty("model");
+    const format = { type: "audio/pcm", rate: 24000 };
+    expect(app.sessionUpdate.audio).toMatchObject({
+      input: { format },
+      output: { format, voice: "marin" },
+    });
+
+    const phone = openRouterRealtimeConfig({
+      ...request,
+      model: "openai/gpt-realtime",
+      voiceId: "cedar",
+    });
+    expect(phone.url.searchParams.get("model")).toBe("openai/gpt-realtime");
+    expect(phone.sessionUpdate.audio.output).toEqual({
+      format: { type: "audio/pcmu" },
+      voice: "cedar",
+    });
+  });
+
   it("lists speech models by name", async () => {
     const fetch = stubFetch(() => Response.json(MODELS));
     const models = await new OpenRouterVoiceProvider().listModels("key", context);

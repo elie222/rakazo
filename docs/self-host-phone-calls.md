@@ -4,7 +4,7 @@ A bot can phone a business for its user, such as a bank's support line, and hand
 
 The bot opens each call by saying it is an AI assistant calling on behalf of the user and that the call is transcribed. It only shares the facts the user approved with the call.
 
-The spoken conversation uses the user's own voice connection, which must support realtime speech (OpenAI first). Calls to the user's number get a short spoken message and the line hangs up.
+The spoken conversation uses the user's own voice connection, which must support realtime speech. After approval, Rakazo checks OpenRouter realtime access by opening and closing a silent session before buying a number or dialing. Calls to the user's number get a short spoken message and the line hangs up.
 
 ## Configure a deployment
 

@@ -6,10 +6,10 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
-import { LiveVoiceBridge } from "@rakazo/adapters";
+import { LiveVoiceBridge, realtimeUpgradeRefusal } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { PrismaClient, SpeechPrice, ThreadEvents } from "@rakazo/db";
 import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
@@ -28,6 +28,31 @@ import {
 type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
 const MAX_DEPLOYMENT_LIVE_SECONDS = 600;
 
+export async function openDeploymentSession(
+  prisma: PrismaClient,
+  actor: Actor,
+  provider: string,
+  pricing: SpeechPrice,
+  open: () => Promise<RealtimeVoiceSession>,
+) {
+  const speechCostId = await admitSpeech(prisma, actor, provider, "transcribe", pricing);
+  try {
+    return { session: await open(), speechCostId };
+  } catch (error) {
+    if (realtimeUpgradeRefusal(error)) {
+      await bestEffort(
+        "live-voice.settle-refused",
+        settleSpeech(prisma, speechCostId, {
+          model: pricing.model,
+          unit: "seconds",
+          units: 0,
+        }),
+      );
+    }
+    throw error;
+  }
+}
+
 async function openInAppRealtime(
   deps: VoiceDeps,
   actor: Actor,
@@ -36,10 +61,7 @@ async function openInAppRealtime(
   return runAsTenant(actor, async () => {
     const loaded = await loadDefaultVoiceCredential(deps, actor, undefined, request.signal);
     if (!loaded) {
-      throw new ClientError(
-        "BAD_REQUEST",
-        "Connect a realtime voice provider (OpenAI, Google Gemini, or xAI) in Voice settings.",
-      );
+      throw new ClientError("BAD_REQUEST", "Connect a realtime voice provider in Voice settings.");
     }
     const providerId = loaded.cred.provider;
     const deploymentPolicy = loaded.deployment ? deps.env?.deploymentVoice : undefined;
@@ -96,24 +118,21 @@ async function openInAppRealtime(
         "Deployment voice reservation is too small for a live call.",
       );
     }
-    const speechCostId = deploymentPolicy
-      ? await admitSpeech(
-          deps.prisma,
-          actor,
-          providerId,
-          "transcribe",
-          deploymentPolicy.pricing.transcribe,
-        )
-      : undefined;
-    const session = await withVoiceConnection(providerId, loaded.linked, () =>
-      provider.openRealtimeSession!(
-        { ...request, apiKey: loaded.apiKey, voiceId: request.voiceId ?? loaded.cred.voiceId },
-        voiceContext(actor, request.signal),
-      ),
+    const open = () =>
+      withVoiceConnection(providerId, loaded.linked, () =>
+        provider.openRealtimeSession!(
+          { ...request, apiKey: loaded.apiKey, voiceId: request.voiceId ?? loaded.cred.voiceId },
+          voiceContext(actor, request.signal),
+        ),
+      );
+    if (!pricing || !maxDurationSeconds) return { provider: providerId, session: await open() };
+    const { session, speechCostId } = await openDeploymentSession(
+      deps.prisma,
+      actor,
+      providerId,
+      pricing,
+      open,
     );
-    if (!speechCostId || !deploymentPolicy || !pricing || !maxDurationSeconds) {
-      return { provider: providerId, session };
-    }
     const startedAt = Date.now();
     let settled = false;
     const settleDeploymentSession = async () => {
