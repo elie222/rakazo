@@ -34,7 +34,7 @@
     "@rakazo/ui-tokens": "workspace:*",
     "@rakazo/ui-web": "workspace:*",
     "@rolldown/plugin-babel": "0.2.4",
-    "@sentry/react": "11.11.0",
+    "@sentry/react": "11.27.0",
     "@simplewebauthn/browser": "13.3.0",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/react-query": "5.107.1",

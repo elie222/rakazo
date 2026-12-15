@@ -19,7 +19,7 @@
     "release": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --publish never"
   },
   "dependencies": {
-    "@sentry/electron": "8.3.0",
+    "@sentry/electron": "8.5.0",
     "electron-updater": "6.8.12",
     "koffi": "3.3.7"
   },
