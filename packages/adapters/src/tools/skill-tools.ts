@@ -4,6 +4,7 @@ import {
   buildSkillMd,
   ClientError,
   extractForcedSkillName,
+  extractRoutineSkillMentions,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
@@ -291,7 +292,7 @@ export async function loadSharedReferences(
   const shared = skills.filter((skill) => skill.source === "instance");
   if (!shared.length) return skills;
   const forced = extractForcedSkillName(prompt);
-  const mentions = routineSkillMentionSequence(
+  const mentions = extractRoutineSkillMentions(
     prompt,
     skills.map((skill) => skill.name),
   );

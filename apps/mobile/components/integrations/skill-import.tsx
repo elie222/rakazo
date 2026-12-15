@@ -9,6 +9,8 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeActionButton } from "../native/native-action-button";
 import { LoadFailure } from "../ui/load-failure";
 
+const previewOptions = { timeoutMs: 30_000 };
+
 export function SkillImport() {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -17,7 +19,7 @@ export function SkillImport() {
   const stores = useScreenQuery(storesRead);
   const preview = useSave({
     save: async (zip: boolean, send) => {
-      if (!zip) return send("agentSkills/preview", state.source());
+      if (!zip) return send("agentSkills/preview", state.source(), previewOptions);
       const picker = await import("expo-document-picker");
       const { File } = await import("expo-file-system");
       const result = await picker.getDocumentAsync({
@@ -30,6 +32,7 @@ export function SkillImport() {
         return await send(
           "agentSkills/preview",
           await state.archive(file.size, () => file.base64(), t`Choose a ZIP up to 8 MB.`),
+          previewOptions,
         );
       } finally {
         if (file.exists) file.delete();

@@ -737,9 +737,9 @@ describe("skill tools", () => {
 it("loads referenced instance instructions only when a turn needs them", async () => {
   const findMany = vi.fn(async () => [{ id: "one", content: "Full text" }]);
   const prisma = { instanceSkill: { findMany } } as never;
-  const skills = ["one", "two"].map((name) => ({
+  const skills = ["Σ", "two"].map((name) => ({
     source: "instance" as const,
-    id: `instance:${name}`,
+    id: name === "Σ" ? "instance:one" : "instance:two",
     name,
     description: name,
     content: "",
@@ -747,7 +747,7 @@ it("loads referenced instance instructions only when a turn needs them", async (
   }));
   expect(await loadSharedReferences(prisma, "Hello", skills)).toEqual(skills);
   expect(findMany).not.toHaveBeenCalled();
-  for (const prompt of ["/one", "Use @one"]) {
+  for (const prompt of ["/Σ", "Use @Σ", "Use @ς"]) {
     const records = await loadSharedReferences(prisma, prompt, skills);
     expect(records.map((record) => record.content)).toEqual(["Full text", ""]);
     expect(findMany).toHaveBeenLastCalledWith(

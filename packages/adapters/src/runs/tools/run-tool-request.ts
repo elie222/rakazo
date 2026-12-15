@@ -468,7 +468,10 @@ export async function prepareToolRequest(
     }
   }
   if (
-    (SCHEDULE_TOOL_NAMES.has(name) || SKILL_TOOL_NAMES.has(name) || name === "remove_mcp_server") &&
+    (SCHEDULE_TOOL_NAMES.has(name) ||
+      SKILL_TOOL_NAMES.has(name) ||
+      name === "task_catalog" ||
+      name === "remove_mcp_server") &&
     (ctx.source.messagingChannelRun ||
       (await deps.prisma.steeringMessage.findFirst({
         where: {

@@ -229,6 +229,9 @@ describe("dispatchTool audit outcomes", () => {
     await expect(applyTool(ctx as never, "schedule_list", {}, "call-1")).resolves.toEqual({
       error: "This tool is unavailable after a shared-channel message.",
     });
+    await expect(applyTool(ctx as never, "task_catalog", {}, "call-2")).resolves.toEqual({
+      error: "This tool is unavailable after a shared-channel message.",
+    });
     expect(findMany).not.toHaveBeenCalled();
   });
 
