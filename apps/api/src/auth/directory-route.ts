@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AuthEnv, DirectoryAccountChange } from "@rakazo/auth";
 import { CLIENT_IP_HEADER, createDirectory } from "@rakazo/auth";
+import { createSerialQueue } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { enrollOrganizationMember, recordAuditEventInTransaction } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -71,25 +72,26 @@ export function organizationEnrollment(
   enrollmentOrganizationId: string | undefined,
   { prisma, events, billing }: Pick<RouterDeps, "prisma" | "events" | "billing">,
 ): AuthEnv["enrollMember"] {
-  return enrollmentOrganizationId
-    ? async (input) => {
-        const joined = await enrollOrganizationMember(prisma, {
-          ...input,
-          organizationId: enrollmentOrganizationId,
-          recordAudit: recordAuditEventInTransaction,
-        });
-        if (joined) {
-          void events.publishRosterChange?.({
-            spaceIds: joined.enrolledSpaceIds,
-            userIds: [input.userId],
-          });
-          void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
-          void bestEffort(
-            "seat count after enrollment",
-            billing?.syncSeats(enrollmentOrganizationId),
-          );
-        }
-        return Boolean(joined);
-      }
-    : undefined;
+  if (!enrollmentOrganizationId) return undefined;
+  // This hook serves one organization. Wait here before taking a pool connection while
+  // a previous join wraps keys. The transaction lock still coordinates other API processes.
+  const join = createSerialQueue(null);
+  return async (input) => {
+    const joined = await join(() =>
+      enrollOrganizationMember(prisma, {
+        ...input,
+        organizationId: enrollmentOrganizationId,
+        recordAudit: recordAuditEventInTransaction,
+      }),
+    );
+    if (joined) {
+      void events.publishRosterChange?.({
+        spaceIds: joined.enrolledSpaceIds,
+        userIds: [input.userId],
+      });
+      void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
+      void bestEffort("seat count after enrollment", billing?.syncSeats(enrollmentOrganizationId));
+    }
+    return Boolean(joined);
+  };
 }
