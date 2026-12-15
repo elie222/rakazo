@@ -1006,6 +1006,7 @@ model Space {
   organizationId              String
   organization                Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name                        String
+  enrollOrganizationMembers   Boolean                      @default(false)
   isDefault                   Boolean                      @default(false)
   createdByUserId             String?
   createdByUser               User?                        @relation("SpaceCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)

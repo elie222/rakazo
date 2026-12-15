@@ -21,7 +21,7 @@ import {
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { assertBotChatOpen } from "../bots/member-threads.js";
-import type { RosterChange } from "../bots/roster-changes.js";
+import type { RosterChange, RosterSignal } from "../bots/roster-changes.js";
 import {
   followRosterChanges,
   loadRosterScope,
@@ -132,12 +132,12 @@ export interface ThreadEvents {
   publishChatAlert?(userId: string, alert: ChatAlert): Promise<void>;
   followChatAlerts?: ChatAlerts["follow"];
   publishRosterChange?(change: RosterChange): Promise<void>;
-  followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
+  followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<RosterSignal>;
   followSpaceRosterChanges?(
     spaceId: string,
     userId: string,
     signal?: AbortSignal,
-  ): AsyncGenerator<void>;
+  ): AsyncGenerator<RosterSignal>;
   publishSpaceChange?(spaceId: string, kind: SpaceChangeKind): Promise<void>;
   followSpaceChanges?(spaceId: string, signal?: AbortSignal): AsyncGenerator<SpaceChangeKind>;
   publishOrganizationChange?(

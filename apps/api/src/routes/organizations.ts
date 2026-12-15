@@ -295,6 +295,10 @@ export function organizationsRoutes(ctx: RouterContext) {
               "seat count after a join",
               deps.billing?.syncSeats(joined.organizationId),
             );
+            void deps.events?.publishRosterChange?.({
+              spaceIds: joined.enrolledSpaceIds,
+              userIds: [context.actor.userId],
+            });
             void deps.events?.publishOrganizationChange?.(joined.organizationId);
             return { spaceId: joined.spaceId };
           }),

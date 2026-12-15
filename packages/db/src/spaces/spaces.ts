@@ -796,17 +796,21 @@ export async function claimSpacesLeavingWithAccount(
         { deletionClaimId: claimId },
       ],
     },
-    select: { id: true },
+    select: { id: true, organizationId: true },
     orderBy: { createdAt: "asc" },
   });
   const spaceIds: string[] = [];
   const takenOver: SpaceDeletionTakeover[] = [];
   try {
-    for (const { id } of candidates) {
+    for (const { id, organizationId } of candidates) {
       const outcome = await withTransactionRetry(() =>
         prisma.$transaction(
-          (tx) => claimSpaceForDeletion(tx, id, claimId, userId, { resume: true, attemptId }),
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          async (tx) => {
+            // Read membership after any in-flight automatic enrollment commits.
+            await lockOrganizationSpaces(tx, organizationId);
+            return claimSpaceForDeletion(tx, id, claimId, userId, { resume: true, attemptId });
+          },
+          { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
         ),
       );
       if (!outcome.claimed) continue;

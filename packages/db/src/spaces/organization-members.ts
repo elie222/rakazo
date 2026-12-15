@@ -7,13 +7,23 @@ import {
   normalizeAllowedDomain,
 } from "@rakazo/core";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
-import { lockWorkspaceSetup, spaceCreationOptions } from "../account/bootstrap-user.js";
+import {
+  bootstrapUserSpace,
+  lockWorkspaceSetup,
+  spaceCreationOptions,
+} from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
-import { createOwnSpace, lockOrganizationSpaces, MAX_SPACES_PER_MEMBER } from "./spaces.js";
+import {
+  createOwnSpace,
+  lockOrganizationSpaces,
+  MAX_SPACES_PER_MEMBER,
+  SpaceDeletionInProgressError,
+  SpaceLimitError,
+} from "./spaces.js";
 
 export const ORGANIZATION_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Pending invitations per organization, so a mistaken or abusive batch of email stays small. */
@@ -320,28 +330,26 @@ export async function removeOrganizationAllowedDomain(
   );
 }
 
-/**
- * Row locks make a serializable join retry if a policy, address or membership it relied on
- * changed while it waited. Unrestricted joins need only the organization lock.
- */
+/** Serialize invitations for the same person even before a membership row exists. */
 export async function lockJoinChecks(
   tx: Prisma.TransactionClient,
   input: { organizationId: string; userId: string },
 ) {
+  await lockKey(tx, `organization-join:${input.organizationId}:${input.userId}`);
   const [organization] = await tx.$queryRaw<
     Array<{ allowedDomains: string[]; allowGuests: boolean }>
   >`
-    SELECT "allowedDomains", "allowGuests" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
+    SELECT o."allowedDomains", o."allowGuests" FROM "organization" o
+    JOIN "user" u ON u.id = ${input.userId} AND u."deactivatedAt" IS NULL
+    WHERE o.id = ${input.organizationId} FOR SHARE OF o, u
   `;
-  if (!organization) throw new IsolationError();
-  if (organization.allowedDomains.length || !organization.allowGuests) {
-    await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
-    await tx.$queryRaw`
-      SELECT id FROM "member"
-      WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
-      FOR SHARE
-    `;
-  }
+  if (!organization) return null;
+  // Manual additions, Space creation and rollout take this row lock before counting.
+  await tx.$queryRaw`
+    SELECT id FROM "member"
+    WHERE "organizationId" = ${input.organizationId} AND "userId" = ${input.userId}
+    FOR UPDATE
+  `;
   return organization;
 }
 
@@ -650,24 +658,25 @@ export async function lockOrganizationJoin(
   await lockOrganizationMembers(tx, organizationId);
   // A Space created here waits for, or is refused by, a deletion of the organization.
   await lockOrganizationSpaces(tx, organizationId);
-  await lockJoinChecks(tx, { organizationId, userId: input.userId });
+  const policy = await lockJoinChecks(tx, { organizationId, userId: input.userId });
+  if (!policy) return null;
   // Row-locked, after the locks above as deletions take them. An owner's account deletion
   // claims this Space before checking who else belongs, so its claim either waits for this
   // join and then sees it, or this join sees the claim and is refused.
-  const [live] = await tx.$queryRaw<Array<{ allowedDomains: string[] }>>`
-    SELECT o."allowedDomains" FROM "spaces" s JOIN "organization" o ON o.id = s."organizationId"
-    WHERE s."organizationId" = ${organizationId} AND s."isDefault" AND s."deletingAt" IS NULL
-    FOR SHARE OF s
+  const [live] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM spaces
+    WHERE "organizationId" = ${organizationId} AND "isDefault" AND "deletingAt" IS NULL
+    FOR SHARE
   `;
   if (!live) return null;
   await lockWorkspaceSetup(tx, input.userId);
-  return live.allowedDomains;
+  return policy.allowedDomains;
 }
 
 export async function addOrganizationMember(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  input: { userId: string },
+  input: { userId: string; firstSignIn?: boolean },
   role: OrganizationRole,
 ) {
   const existing = await tx.member.findUnique({
@@ -676,7 +685,12 @@ export async function addOrganizationMember(
   });
   if (existing && existing.role !== GUEST_ROLE) throw new AlreadyOrganizationMemberError();
   if (existing) {
-    // A guest in some of its Spaces becomes a full member, keeping those Spaces.
+    // Promotion would keep an already claimed Space alive after its resources were removed.
+    const deleting = await tx.spaceMember.findFirst({
+      where: { organizationId, userId: input.userId, space: { deletingAt: { not: null } } },
+      select: { id: true },
+    });
+    if (deleting) throw new SpaceDeletionInProgressError();
     await tx.member.update({ where: { id: existing.id }, data: { role } });
   } else {
     const memberId = randomUUID();
@@ -695,32 +709,71 @@ export async function addOrganizationMember(
       where: { id: `default-space-member:${memberId}`, userId: input.userId },
     });
   }
-  // A guest already in as many of its Spaces as anyone may be lands in the first of them.
-  const spaces = await tx.spaceMember.findMany({
-    where: { organizationId, userId: input.userId },
-    select: { spaceId: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
+  // The member lock serializes additions. Keep departures from making a counted
+  // Space appear missing in the next read under Read Committed.
+  const memberships = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM space_members
+    WHERE "organizationId" = ${organizationId} AND "userId" = ${input.userId}
+    ORDER BY id FOR KEY SHARE
+  `;
+  const existingCount = memberships.length;
+  // Hold the selected rows through insertion so a pause or deletion cannot overtake the join.
+  const managed = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT s.id FROM spaces s
+    WHERE s."organizationId" = ${organizationId} AND NOT s."isDefault"
+      AND s."deletingAt" IS NULL AND s."pausedAt" IS NULL AND s."enrollOrganizationMembers"
+      AND NOT EXISTS (
+        SELECT 1 FROM space_members m WHERE m."spaceId" = s.id AND m."userId" = ${input.userId}
+      )
+    ORDER BY s.id FOR SHARE OF s
+  `;
+  // An upgraded guest can land in an existing Space if sharing fills the last slot.
+  // A new member always needs room for their own Space.
+  const total = existingCount + managed.length;
+  if (total > MAX_SPACES_PER_MEMBER || (total === MAX_SPACES_PER_MEMBER && !existingCount))
+    throw new SpaceLimitError();
+  let landing: string | undefined;
+  if (total === MAX_SPACES_PER_MEMBER) {
+    const [available] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT s.id FROM space_members m JOIN spaces s ON s.id = m."spaceId"
+      WHERE m."organizationId" = ${organizationId} AND m."userId" = ${input.userId}
+        AND s."pausedAt" IS NULL AND s."deletingAt" IS NULL
+      ORDER BY m."createdAt", m.id LIMIT 1 FOR SHARE OF s, m
+    `;
+    landing = available?.id ?? managed[0]?.id;
+    if (!landing) throw new SpaceLimitError();
+  }
+  // Memory keys commit independently. Check capacity before seeding either workspace.
+  if (input.firstSignIn) await bootstrapUserSpace(tx, { id: input.userId });
   const spaceId =
-    spaces.length >= MAX_SPACES_PER_MEMBER
-      ? spaces[0]!.spaceId
-      : await createOwnSpace(tx, {
-          organizationId,
-          userId: input.userId,
-          name: OWN_SPACE_NAME,
-        });
-  return spaceId;
+    landing ??
+    (await createOwnSpace(tx, {
+      organizationId,
+      userId: input.userId,
+      name: OWN_SPACE_NAME,
+    }));
+  await tx.spaceMember.createMany({
+    data: managed.map(({ id }) => ({
+      id: randomUUID(),
+      organizationId,
+      spaceId: id,
+      userId: input.userId,
+      role: "member",
+      createdAt: new Date(),
+    })),
+  });
+  return { organizationId, spaceId, enrolledSpaceIds: managed.map(({ id }) => id) };
 }
 
 /**
  * Joins the organization an invitation is for. Claiming the invitation and adding the member
- * commit together, so it is used at most once. The new member sees none of anyone else's Spaces:
- * they get one of their own to land in, and others add them to theirs.
+ * commit together, so it is used at most once. New members land in their own Space
+ * and join the Spaces explicitly shared with the organization.
  */
 export async function acceptOrganizationInvitation(
   prisma: PrismaClient,
   input: InviteeInput,
-): Promise<{ organizationId: string; spaceId: string }> {
+): Promise<{ organizationId: string; spaceId: string; enrolledSpaceIds: string[] }> {
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
@@ -729,7 +782,7 @@ export async function acceptOrganizationInvitation(
         if (!(await lockOrganizationJoin(tx, organizationId, input)))
           throw new OrganizationInvitationNotFoundError();
         // Validate the invitation and address under the locks. Read committed also sees
-        // a first checkout that commits while the membership trigger waits for it.
+        // sharing changes and first checkouts that commit while this join waits.
         const invitation = await findInvitation(tx, input);
         const claimed = await tx.invitation.updateMany({
           where: {
@@ -742,8 +795,7 @@ export async function acceptOrganizationInvitation(
         });
         if (claimed.count !== 1) throw new OrganizationInvitationNotFoundError();
         const role = organizationRole(invitation.role ?? "member");
-        const spaceId = await addOrganizationMember(tx, organizationId, input, role);
-        return { organizationId, spaceId };
+        return addOrganizationMember(tx, organizationId, { userId: input.userId }, role);
       },
       {
         ...spaceCreationOptions(prisma),

@@ -97,9 +97,6 @@ import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
-const ROSTER_CHANGED = Symbol("roster changed");
-const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
-
 const SIGNAL_FAILURE_HOLD_MS = 30_000;
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
@@ -521,14 +518,14 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        const userChanges = async function* <T extends symbol>(
+        const userChanges = async function* (
           follow: typeof followRosterChanges,
-          change: T,
+          change: "roster" | "organizations",
           signal: AbortSignal,
-        ): AsyncGenerator<T> {
+        ) {
           if (!follow) return;
           try {
-            for await (const _ of follow(userId, signal)) yield change;
+            for await (const source of follow(userId, signal)) yield source ?? change;
           } catch (error) {
             await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
             throw error;
@@ -594,7 +591,7 @@ export function accountRoutes(ctx: RouterContext) {
         const frames = withHeartbeats(context, (signal) =>
           mergeStreams(
             followChatAlerts(userId, spaceId, signal, desktop.onListening),
-            userChanges(followRosterChanges, ROSTER_CHANGED, signal),
+            userChanges(followRosterChanges, "roster", signal),
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),
             spaceChanges(signal, "nativeCalendar"),
@@ -605,13 +602,13 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal, "preferences"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-            userChanges(followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
+            userChanges(followOrganizationChanges, "organizations", signal),
           ),
         );
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
-          else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
-          else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
+          else if (next === "chat") yield { type: "roster" as const, chatOnly: true as const };
+          else if (typeof next === "string") yield { type: next };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
