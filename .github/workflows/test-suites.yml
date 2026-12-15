@@ -116,6 +116,18 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Fetch default branch policy for other targets
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$TARGET_BRANCH" == "$DEFAULT_BRANCH" ]]; then exit 0; fi
+          git -c credential.helper='!gh auth git-credential' fetch --no-tags --depth=1 origin "refs/heads/$DEFAULT_BRANCH"
+          revision=$(git rev-parse FETCH_HEAD)
+          echo "SIZE_POLICY_SHA=$revision" >> "$GITHUB_ENV"
       - name: Check source sizes against the merge base
         if: github.event_name == 'pull_request'
         shell: bash
@@ -123,9 +135,9 @@ jobs:
           export BASE_SHA
           BASE_SHA=$(git rev-parse HEAD^1)
           policy=$(mktemp -d "$RUNNER_TEMP/size-policy-XXXXXX")
-          revision=$BASE_SHA
+          revision=${SIZE_POLICY_SHA:-$BASE_SHA}
           # Bootstrap only against the exact pre-size checker that this change replaces.
-          checker=$(git rev-parse "$BASE_SHA:scripts/checks/pr-metadata.mjs")
+          checker=$(git rev-parse "$revision:scripts/checks/pr-metadata.mjs")
           if [[ "$checker" == 3f618945d90b97e0dbf438b50872441b5d94b25d ]]; then
             revision=HEAD
           fi
