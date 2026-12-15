@@ -284,7 +284,7 @@ export async function preparePiTurn(
           timestamp: Date.now(),
         });
         unresolved.delete(call);
-        output.recordReplayedCall();
+        output.recordReplayedCall(call, result);
         await piSession?.appendMessage(withoutSavedToolEvidence(agent.state.messages.at(-1)!));
         if (host.pausePending || isTerminatingReplyResult(result)) {
           if (!host.pausePending) {
@@ -372,6 +372,7 @@ export async function preparePiTurn(
         }
       }
     }
+    output.steerResumedSkillNudge(agent);
     output.expectFinalReply();
     await agent.continue();
   }

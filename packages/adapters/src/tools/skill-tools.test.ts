@@ -8,6 +8,7 @@ import {
   skillDeleteFromTool,
   skillReadFromTool,
   skillUpdateFromTool,
+  withSkillTargetName,
 } from "./skill-tools.js";
 
 type Scope = {
@@ -362,13 +363,35 @@ describe("skill tools", () => {
       name: "Should not apply",
       description: "still original name",
     });
-    expect(mistyped).toMatchObject({ ok: true, name: "Original" });
+    // A name that disagrees with the id is refused rather than ignored or applied.
+    expect(mistyped).toEqual({ error: 'skillId names "Original", not "Should not apply".' });
+    // A read goes by the id alone.
+    expect(
+      await skillReadFromTool(prisma as never, owner, { skillId, name: "Should not apply" }),
+    ).toMatchObject({ name: "Original" });
 
     const renamed = await skillUpdateFromTool(prisma as never, owner, {
       skillId,
       newName: "Renamed",
     });
     expect(renamed).toMatchObject({ ok: true, name: "Renamed" });
+  });
+
+  it("names the skill an id-only update targets, so its approval card shows it", async () => {
+    const created = await skillCreateFromTool(prisma as never, owner, {
+      name: "Weekly report",
+      description: "d",
+      body: "body",
+    });
+    const skillId = String(created.id);
+    expect(await withSkillTargetName(prisma as never, owner, { skillId, body: "new" })).toEqual({
+      skillId,
+      body: "new",
+      name: "Weekly report",
+    });
+    expect(await withSkillTargetName(prisma as never, owner, { skillId: "missing" })).toEqual({
+      skillId: "missing",
+    });
   });
 
   it("points routines that mention a renamed skill at its new name", async () => {
@@ -706,6 +729,12 @@ describe("skill tools", () => {
       description: "too big",
       body,
     });
+    expect(created).toMatchObject({ error: expect.stringContaining("at most") });
+  });
+
+  it("rejects a full SKILL.md over the limit as sent, even if comments would be dropped", async () => {
+    const content = `---\nname: Padded\ndescription: short\n# ${"c".repeat(100_000)}\n---\nStep.`;
+    const created = await skillCreateFromTool(prisma as never, owner, { content });
     expect(created).toMatchObject({ error: expect.stringContaining("at most") });
   });
 

@@ -18,7 +18,10 @@ import { withoutSavedToolEvidence } from "../../runs/turn/turn-checkpoint.js";
 import type { RejectedProviderRequest } from "../provider-request-shape.js";
 import { attachRejectedRequests } from "../provider-request-shape.js";
 import { withModelServerCheck } from "./models/pi-model-server-check.js";
-import { shouldRecordFinishedToolCall } from "./pi-runtime-checkpoint.js";
+import {
+  isTurnEndingAfterToolBatch,
+  shouldRecordFinishedToolCall,
+} from "./pi-runtime-checkpoint.js";
 import {
   assistantText,
   messageHasToolCall,
@@ -34,6 +37,8 @@ import {
   MAX_SELF_RECOVERIES_PER_RUN,
 } from "./pi-runtime-fallback.js";
 import { modelTargetKey, sameModelTarget } from "./pi-runtime-models.js";
+import type { SkillNudgeTracker } from "./pi-runtime-skill-nudge.js";
+import { steerSkillNudge, toolCallsRemain } from "./pi-runtime-skill-nudge.js";
 import type { PiSessionHandle } from "./pi-session.js";
 import type { agentToolDefinitions, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
@@ -48,8 +53,14 @@ import {
 // that provider quirk from making a long task look complete after one step.
 const MAX_SILENT_TOOL_CONTINUATIONS = 3;
 
-export function createTurnOutput(host: ToolHost) {
+export function createTurnOutput(
+  host: ToolHost,
+  skills: { nudges: SkillNudgeTracker; skillToolsAvailable: boolean },
+) {
   const { request, queue, signal } = host;
+  const { nudges } = skills;
+  const toolWorkRemains = () =>
+    !request.allowSilentEmpty && toolCallsRemain(host.toolCallBudget, request.wrapUpAfterToolCalls);
   let streamed = "";
   // A tool result that ended the turn carries the reply the user must still see.
   let terminatedReply: string | undefined;
@@ -116,6 +127,9 @@ export function createTurnOutput(host: ToolHost) {
       if (event.type === "tool_execution_end" && isTerminatingReplyResult(event.result)) {
         terminatedReply = terminatingReplyText(event.result) ?? terminatedReply;
       }
+      if (event.type === "tool_execution_end") {
+        nudges.ended(event.toolCallId, event.isError, event.result);
+      }
       if (event.type === "tool_execution_end" && shouldRecordFinishedToolCall(event, turnSignal)) {
         finishedCalls.set(event.toolCallId, {
           role: "toolResult",
@@ -153,6 +167,7 @@ export function createTurnOutput(host: ToolHost) {
         // A call past the limit is refused, not run.
         if (budget.limit > 0 && budget.count >= budget.limit) return;
         toolCalls += 1;
+        nudges.started(event.toolCallId, event.toolName, event.args);
         const step = describeToolActivity(event.toolName, event.args, (name) =>
           toolsByAgentName.get(name),
         );
@@ -164,6 +179,8 @@ export function createTurnOutput(host: ToolHost) {
         queue.push({ type: "progress", text: step, activity: true });
       }
       if (event.type === "message_start" && event.message.role === "assistant") {
+        // The steered reminder reached this request, so it now counts.
+        nudges.consumed();
         host.modelResponses = (host.modelResponses ?? 0) + 1;
         currentMessageStreamed = "";
         // A later assistant turn supersedes a terminating result's carried reply,
@@ -240,6 +257,24 @@ export function createTurnOutput(host: ToolHost) {
               timestamp: Date.now(),
             });
           }
+        }
+        // The reminder lands in the next model request, while the work that produced the
+        // procedure is still in context. A skill write restarts the count.
+        if (
+          hasToolResults &&
+          !turnSignal?.aborted &&
+          !joinCutReply &&
+          toolWorkRemains() &&
+          !providerFailureText(event.message) &&
+          !isTurnEndingAfterToolBatch({
+            pausePending: host.pausePending,
+            terminatedReply,
+            toolCallBudgetExceeded: host.toolCallBudget.exceeded,
+          })
+        ) {
+          // Steering reaches the next request. A follow-up waits until the agent would
+          // stop, which is too late for a run that still has tool work left.
+          steerSkillNudge(agent, nudges, skills.skillToolsAvailable);
         }
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
@@ -459,8 +494,14 @@ export function createTurnOutput(host: ToolHost) {
     get joiningReply() {
       return Boolean(joinCutReply);
     },
-    recordReplayedCall() {
+    recordReplayedCall(call: { name: string; arguments: unknown }, result: { isError?: boolean }) {
       toolCalls += 1;
+      nudges.replayed(call.name, call.arguments, result, result.isError ?? false);
+    },
+    /** A restored call resolves without a live tool-result turn, so its reminder goes before
+     * the continue that lets the model answer. */
+    steerResumedSkillNudge(agent: Agent) {
+      if (toolWorkRemains()) steerSkillNudge(agent, nudges, skills.skillToolsAvailable);
     },
     endAtToolResult(reply: string | undefined) {
       terminatedReply = reply ?? terminatedReply;

@@ -9,7 +9,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
-import { MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
+import { isSkillWriteTool, MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
@@ -42,6 +42,7 @@ import {
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
+import { SkillNudgeTracker } from "./pi-runtime-skill-nudge.js";
 import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 import { preparePiTurn } from "./pi-runtime-turn.js";
 import type { PiSessionRecorder } from "./pi-session.js";
@@ -276,7 +277,12 @@ export class PiAgentRuntime implements AgentRuntime {
           steersBudgetWarning: true,
         };
         resumeHost = host;
-        const output = createTurnOutput(host);
+        // Only a resumed turn inherits counters; a fresh run starts its own interval and cap.
+        const nudges = new SkillNudgeTracker(saved?.skillNudge);
+        const output = createTurnOutput(host, {
+          nudges,
+          skillToolsAvailable: toolDefs.some((tool) => isSkillWriteTool(tool.name)),
+        });
         host.hasNarrated = output.hasNarrated;
         const allTools = toAgentTools(toolDefs, host);
         const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
@@ -676,6 +682,7 @@ export class PiAgentRuntime implements AgentRuntime {
             tools,
             pendingToolCallId,
             toolCallCount: host.toolCallBudget.count,
+            skillNudge: nudges.checkpoint(),
             computerMode,
             backupModel: backup,
             mainModelConfig: mode === "main" ? activeStreamTarget.config : mainTarget.config,
@@ -690,7 +697,14 @@ export class PiAgentRuntime implements AgentRuntime {
           if (!request.onCheckpoint) return;
           const checkpoint = turnCheckpointAt(toolCallId);
           await request.onCheckpoint(
-            () => serializeCapturedTurnCheckpoint(checkpoint, toolCallId, output.finishedCalls),
+            () =>
+              serializeCapturedTurnCheckpoint(
+                // Siblings that finish before the pause can change the counters after the
+                // checkpoint was captured, so read them at serialization time.
+                { ...checkpoint, skillNudge: nudges.checkpoint() },
+                toolCallId,
+                output.finishedCalls,
+              ),
             executionId,
           );
         };

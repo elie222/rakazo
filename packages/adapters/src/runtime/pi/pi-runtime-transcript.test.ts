@@ -1,5 +1,6 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import { SKILL_NUDGE_PROMPT } from "../../runs/assembly/skill-nudge.prompt.js";
 import {
   historyReplaysOutsideContent,
   historyToolResults,
@@ -7,6 +8,7 @@ import {
 } from "../../runs/turn/tool-step-calls.js";
 import { PiAgentRuntime } from "./pi-runtime.js";
 import { toHistory } from "./pi-runtime-history.js";
+import { captureTurnTranscript } from "./pi-runtime-transcript.js";
 
 type Block = { type: string; cache_control?: unknown } & Record<string, unknown>;
 type Body = {
@@ -338,5 +340,28 @@ describe("stored turn safety", () => {
     expect(JSON.stringify(toHistory(bridged, "", undefined, offered, new Set()))).not.toContain(
       "Page text",
     );
+  });
+});
+
+describe("the turn transcript", () => {
+  it("does not save a turn that carried the skill reminder", () => {
+    const prompt = { role: "user", content: "Plan the trip.", timestamp: 0 };
+    const nudge = { role: "user", content: SKILL_NUDGE_PROMPT, timestamp: 1 };
+    const reply = {
+      role: "assistant",
+      content: [{ type: "text", text: "Done." }],
+      stopReason: "stop",
+      api: "anthropic-messages",
+      provider: "anthropic",
+      model: "fixture",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 },
+      timestamp: 2,
+    };
+
+    const transcript = captureTurnTranscript([prompt, nudge] as never, reply as never, [
+      "message-1",
+    ]);
+
+    expect(transcript).toBeUndefined();
   });
 });
