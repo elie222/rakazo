@@ -1,7 +1,7 @@
 import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meeting";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
-import { ClientError, requestDeadline, withAbort } from "@rakazo/core";
+import { ClientError, isAbortError, requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { beginMeetingCapture } from "../../../lib/calls/call-activity";
 import { sessionChangedUnderPage } from "../../../lib/calls/call-session";
@@ -146,11 +146,41 @@ export function browserMeetingDevice(
       });
     },
     async download(recording) {
-      const parts: BlobPart[] = [];
-      for await (const block of recording.audio()) parts.push(new Blob([new Uint8Array(block)]));
+      const suggestedName = `meeting-${recording.record.started}.wav`;
+      const browser = window as Window & {
+        showSaveFilePicker?: (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
+      };
+      if (browser.showSaveFilePicker) {
+        let file: FileSystemFileHandle;
+        try {
+          file = await browser.showSaveFilePicker({ suggestedName });
+        } catch (error) {
+          if (isAbortError(error)) return;
+          throw error;
+        }
+        const destination = await file.createWritable();
+        try {
+          for await (const block of recording.audio())
+            await destination.write(new Uint8Array(block));
+          await destination.close();
+        } catch (error) {
+          await bestEffort("discard partial meeting export", destination.abort());
+          throw error;
+        }
+        return;
+      }
+      // Browsers without a file picker can spool a streamed response to a Blob.
+      const audio = recording.audio();
+      const stream = new ReadableStream({
+        async pull(controller) {
+          const next = await audio.next();
+          if (next.done) controller.close();
+          else controller.enqueue(next.value);
+        },
+      });
       downloadBlob(
-        `meeting-${recording.record.started}.wav`,
-        new Blob(parts, { type: "audio/wav" }),
+        suggestedName,
+        await new Response(stream, { headers: { "Content-Type": "audio/wav" } }).blob(),
       );
     },
   };

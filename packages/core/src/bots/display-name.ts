@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { recordedSpeech } from "../meetings/meeting-transcript.prompt.js";
+import { visibleTranscriptBlock } from "../meetings/meeting-transcript.prompt.js";
 import { identitySource, preserveIdentitySource } from "./identity-source.js";
 
 /** Deliberately narrow: complete tokens only, never substrings of prose or short handles. */
@@ -54,8 +54,7 @@ export function displayMessageBlock(
   const named = (next: MessageBlock) => preserveIdentitySource(source, next);
   switch (block.kind) {
     case "text": {
-      const speech = recordedSpeech(block.text);
-      return speech === undefined ? block : named({ ...block, text: speech });
+      return named(visibleTranscriptBlock(block));
     }
     case "bot_message_sent":
       return named({ ...block, toBotName: displayName(block.toBotName, labels.bot) });

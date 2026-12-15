@@ -461,3 +461,23 @@ it("reports an unreadable block without stopping capture or skipping speech", as
   expect(f.meeting.captionStorageFailed).toBe(false);
   expect(f.meeting.text).toBe("Recovered");
 });
+
+it("cleans up a stop during metadata creation before opening the microphone", async () => {
+  const f = fixture();
+  const creating = deferred();
+  f.storage.create = () => creating.promise;
+  const capture = vi.spyOn(f.device, "capture");
+  await f.mount();
+  let opening: Promise<void>;
+  await act(async () => {
+    opening = f.meeting.open();
+  });
+  await act(async () => f.meeting.stop());
+  await act(async () => {
+    creating.resolve();
+    await opening;
+  });
+  expect(f.storage.remove).toHaveBeenCalledOnce();
+  expect(capture).not.toHaveBeenCalled();
+  expect(f.meeting.phase).toBe("ready");
+});

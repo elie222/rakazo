@@ -3,7 +3,7 @@ import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meetin
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
 import { bytesToBase64, ClientError } from "@rakazo/core";
-import { Directory, File, Paths } from "expo-file-system";
+import { Directory, File, FileMode, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 import { captureApiRequestContext, currentApiBase } from "../api/api";
 import { loadVerifiedScope } from "../api/session";
@@ -159,19 +159,33 @@ export function mobileMeetingDevice(spaceId?: MeetingBot["spaceId"]): MeetingDev
       );
     },
     async download(recording) {
-      const { shareAsync } = await import("expo-sharing");
-      const file = new File(Paths.cache, `meeting-${recording.record.id}.wav`);
-      file.create({ overwrite: true });
+      let folder: Directory;
       try {
-        const handle = file.open();
+        folder = await Directory.pickDirectoryAsync();
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          (error.code === "ERR_PICKER_CANCELLED" || error.code === "ERR_FILE_PICKING_CANCELLED")
+        )
+          return;
+        throw error;
+      }
+      if (!current()) throw new Error("Session changed");
+      const file = folder.createFile(
+        `meeting-${recording.record.started}-${Date.now()}.wav`,
+        "audio/wav",
+      );
+      try {
+        const handle = file.open(FileMode.WriteOnly);
         try {
           for await (const block of recording.audio()) await handle.writeBytes(block);
         } finally {
           handle.close();
         }
-        await shareAsync(file.uri, { mimeType: "audio/wav" });
-      } finally {
+      } catch (error) {
         if (file.exists) file.delete();
+        throw error;
       }
     },
   };

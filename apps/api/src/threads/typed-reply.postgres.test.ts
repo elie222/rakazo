@@ -259,6 +259,13 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(await system.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
       status: "waiting_input",
     });
+    await createThreadMessage(system, {
+      threadId,
+      botId,
+      runId: result.runId,
+      role: "bot",
+      blocks: [{ kind: "text", text: "Transcript received." }],
+    });
     expect((await send(privateTarget(), "Berlin")).runId).toBe(run.id);
   });
 

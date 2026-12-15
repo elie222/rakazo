@@ -81,7 +81,7 @@ export function useInPersonMeeting(
       const pending = session.current?.close();
       const unlock = release.current;
       release.current = undefined;
-      void Promise.all([pending, fileTask.current]).then(() => {
+      void Promise.allSettled([pending, fileTask.current]).then(() => {
         unlock?.();
         opened?.close?.();
       });
@@ -149,8 +149,29 @@ export function useInPersonMeeting(
     if (controller.signal.aborted) return;
     let created = false;
     try {
-      await storage.create(record);
-      created = true;
+      // Keep storage and the recording lock alive until an interrupted start is cleaned up.
+      const creating = storage.create(record).then(async () => {
+        if (controller.signal.aborted) await storage.remove(record.id);
+        else created = true;
+      });
+      fileTask.current = creating;
+      try {
+        await creating;
+      } catch (error) {
+        if (controller.signal.aborted && session.current === current) setProblem("storage");
+        throw error;
+      } finally {
+        if (fileTask.current === creating) fileTask.current = undefined;
+      }
+      if (!created) {
+        if (session.current === current) {
+          release.current?.();
+          release.current = undefined;
+          session.current = undefined;
+          setPhase("ready");
+        }
+        return;
+      }
       if (controller.signal.aborted) return;
       setRecords((old) => [record, ...old]);
       await device.capture(controller.signal, current, interrupt);

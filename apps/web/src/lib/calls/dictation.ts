@@ -552,6 +552,8 @@ export class Dictation {
         if (this.token === mine) this.sampleInput?.();
         for (const track of stream.getTracks()) track.stop();
         if (this.token !== mine) return;
+        this.microphone?.abort();
+        this.microphone = undefined;
         this.stopVad();
         void this.transcribeChunks(mine, spaceId, autoLanguage);
       };

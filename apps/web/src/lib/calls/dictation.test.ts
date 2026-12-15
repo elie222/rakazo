@@ -76,6 +76,10 @@ describe("Dictation recorder fallback", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(dictation.state.status).toBe("transcribing");
     expect(voiceWorkInProgress()).toBe(true);
+    const meeting = new AbortController();
+    beginMeetingCapture(() => meeting.abort(), meeting.signal);
+    expect(meeting.signal.aborted).toBe(false);
+    meeting.abort();
     consent.resolve();
     await vi.waitFor(() => expect(onFinal).toHaveBeenCalledWith("Synthetic transcript"));
     expect(voiceWorkInProgress()).toBe(false);

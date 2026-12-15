@@ -26,7 +26,6 @@ import {
   isConversationalRun,
   isSecretAskBlock,
   messageReaction,
-  recordedSpeech,
   resolveAskChoice,
   standingApprovalSite,
   toolAllowsStandingApproval,
@@ -57,7 +56,12 @@ import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
-import { changeMessageBlocks, isRunStatusEcho, readMessageBlocks } from "./message-blocks.js";
+import {
+  changeMessageBlocks,
+  isRecordingTurn,
+  isRunStatusEcho,
+  readMessageBlocks,
+} from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
@@ -832,7 +836,6 @@ export async function eligibleWaitingTextAnswer(
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Ignore reactions, recordings and questions directed to other members.
     let beforeSeq = input.beforeMessageSeq;
     let canSkipWaitNotice = input.replyToMessageId === undefined;
     while (true) {
@@ -862,10 +865,7 @@ export async function eligibleWaitingTextAnswer(
         continue;
       }
       const passedOver =
-        (latest.role === "user" &&
-          blocks.length === 1 &&
-          blocks[0]?.kind === "text" &&
-          recordedSpeech(blocks[0].text) !== undefined) ||
+        (await isRecordingTurn(tx, latest, blocks, input.runId)) ||
         messageReaction({ ...latest, blocks }) ||
         (input.replyToMessageId === undefined &&
           (await waitsOnAnotherMember(tx, input, latest, blocks)));

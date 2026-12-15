@@ -1,3 +1,4 @@
+import type { MessageBlock } from "@rakazo/contracts";
 import { escapePromptData, unescapePromptData } from "../primitives/prompt-data.js";
 
 const start =
@@ -18,4 +19,10 @@ export function recordedSpeech(text: string) {
   if (!text.startsWith(start) || !text.endsWith(end)) return;
   const speech = unescapePromptData(text.slice(start.length, -end.length));
   if (meetingTranscriptMessage(speech) === text) return speech;
+}
+
+export function visibleTranscriptBlock(block: MessageBlock): MessageBlock {
+  if (block.kind !== "text" || typeof block.text !== "string") return block;
+  const speech = recordedSpeech(block.text);
+  return speech === undefined ? block : { ...block, text: speech };
 }
