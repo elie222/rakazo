@@ -163,7 +163,9 @@ set to English, choose **Português (Brasil)** in **Settings → General → Lan
 On Android, a call keeps going with the screen off.
 
 On Apple Watch, you can speak to a bot from any chat, or assign the **Talk to Bot** shortcut to
-the Action button on Apple Watch Ultra to open a chosen bot and start listening.
+the Action button on Apple Watch Ultra to open a chosen bot and start listening. With a live voice
+provider connected, both start a live call instead, and so does a bot on the watch face. See
+[Apple Watch](./mobile-app.md#apple-watch).
 
 ## Join a meeting
 

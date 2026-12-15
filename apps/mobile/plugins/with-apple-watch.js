@@ -11,7 +11,23 @@ const RELAY = path.join(__dirname, "..", "native", "watch");
 const SHARED = "WatchExchange.swift";
 /** Read by both the watch app and its complications. */
 const SHELF = "WatchShelf.swift";
-const WATCH_FILES = ["RakazoWatch.swift", "WatchShortcuts.swift", "WatchVoice.swift", SHELF];
+/** The playback of live calls, the same on the iPhone and the watch. */
+const PLAYER = "LiveSpeechPlayer.swift";
+const LIVE_AUDIO = path.join(__dirname, "..", "modules", "rakazo-live-audio", "ios");
+const WATCH_FILES = [
+  "RakazoWatch.swift",
+  "WatchConnection.swift",
+  "WatchShortcuts.swift",
+  "WatchVoice.swift",
+  "WatchCall.swift",
+  "WatchCallAudio.swift",
+  "WatchCallLink.swift",
+  "WatchCallScreen.swift",
+  "WatchCallSocket.swift",
+  "WatchCallVault.swift",
+  PLAYER,
+  SHELF,
+];
 
 function withAppleWatch(config) {
   config = withAppDelegate(config, (config) => {
@@ -39,6 +55,7 @@ function addWatchTarget(project, root, name, config) {
   const directory = path.join(root, TARGET);
   const watchBundleIdentifier = `${config.ios.bundleIdentifier}.watchkitapp`;
   fs.cpSync(WATCH, directory, { recursive: true });
+  fs.copyFileSync(path.join(LIVE_AUDIO, PLAYER), path.join(directory, PLAYER));
   fs.copyFileSync(
     path.join(__dirname, "..", "assets", "icon.png"),
     path.join(directory, "WatchAssets.xcassets", "AppIcon.appiconset", "app-icon.png"),
@@ -86,12 +103,12 @@ function addWatchTarget(project, root, name, config) {
       CODE_SIGN_STYLE: "Automatic",
       CURRENT_PROJECT_VERSION: config.ios.buildNumber ?? "1",
       GENERATE_INFOPLIST_FILE: "YES",
-      // Merged into the generated one: registers the link a complication opens.
+      // Merged into the generated one: the link a complication opens, and calls with the wrist down.
       INFOPLIST_FILE: `${TARGET}/Info.plist`,
       // Quoted: a name with a space ("My App") otherwise breaks the project file.
       INFOPLIST_KEY_CFBundleDisplayName: JSON.stringify(config.name),
       INFOPLIST_KEY_NSMicrophoneUsageDescription:
-        '"Rakazo records your voice to send it as a message."',
+        '"Rakazo records your voice to send it as a message or to talk with a bot."',
       INFOPLIST_KEY_WKCompanionAppBundleIdentifier: config.ios.bundleIdentifier,
       MARKETING_VERSION: config.version ?? "1.0",
       PRODUCT_BUNDLE_IDENTIFIER: `"${watchBundleIdentifier}"`,
