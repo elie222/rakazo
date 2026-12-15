@@ -294,6 +294,15 @@ export class PhoneCallBridge {
       if (socket.readyState === socket.OPEN) socket.send(message);
     };
 
+    // Tool events can overlap. Persist hold changes in the same order audio changes.
+    let statusWrite = Promise.resolve();
+    const setStatus = (status: "connected" | "on_hold") => {
+      statusWrite = statusWrite.then(async () => {
+        await bestEffort("update a call's status", service.setStatus(call, status));
+      });
+      return statusWrite;
+    };
+
     const toolCalls: Promise<void>[] = [];
     let session: RealtimeVoiceSession | undefined;
     const onEvent = (event: RealtimeVoiceEvent) => {
@@ -343,12 +352,12 @@ export class PhoneCallBridge {
         case "wait_on_hold":
           onHold = true;
           send(codec.clear(streamId));
-          await bestEffort("mark a call on hold", service.setStatus(call, "on_hold"));
+          await setStatus("on_hold");
           reply(CALL_AGENT_TOOL_REPLIES.onHold, false);
           return;
         case "person_answered":
           onHold = false;
-          await bestEffort("mark a call connected", service.setStatus(call, "connected"));
+          await setStatus("connected");
           reply(CALL_AGENT_TOOL_REPLIES.personAnswered, true);
           return;
         case "ask_user": {

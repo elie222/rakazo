@@ -4,6 +4,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -168,6 +169,29 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]?.text).not.toMatch(/[0-9#]/);
     await bridge.drain();
+  });
+
+  it("keeps a rapid resume behind a slow hold write", async () => {
+    const { run, bridge, calls, callId, socket, started } = await connect();
+    const session = await started();
+    const release = deferred();
+    const setStatus = calls.setStatus.bind(calls);
+    const writes = vi.spyOn(calls, "setStatus").mockImplementationOnce(async (call, status) => {
+      await release.promise;
+      await setStatus(call, status);
+    });
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent).toEqual([twilioMediaCodec.clear(STREAM)]);
+    session.emit({ type: "tool_call", callId: "resume", name: "person_answered", arguments: "{}" });
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent.at(-1)).toBe(twilioMediaCodec.audio(STREAM, GREETING));
+    await vi.waitFor(() => expect(writes).toHaveBeenCalledOnce());
+    release.resolve();
+    await bridge.drain();
+    expect(session.toolResults.map((result) => result.callId)).toEqual(["hold", "resume"]);
+    expect((await db.row(callId)).status).toBe("connected");
+    expect((await db.card(run, callId))?.status).toBe("connected");
   });
 
   it("hangs up with the call agent's outcome", async () => {
