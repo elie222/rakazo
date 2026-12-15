@@ -1,3 +1,4 @@
+import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import type { McpServer } from "@rakazo/db";
 import { MAX_GROUP_LENGTH } from "../tools/lazy-tool-catalog.tool-definition.js";
@@ -60,6 +61,37 @@ export function unavailableTool(
       resourceRevision: server.revision,
       toolName: UNAVAILABLE_TOOL,
       catalogGroup,
+    },
+  };
+}
+
+/** Argument through which the model attaches a file from its computer to a string argument. */
+export const FILE_ARGUMENTS = "rakazo_file_arguments";
+
+/** Whether a tool carries the file argument: it has a string argument and no argument of that name. */
+export function offersFileArguments(schema: Tool["inputSchema"]): boolean {
+  const properties = schema.properties as Record<string, { type?: unknown }> | undefined;
+  return (
+    !!properties &&
+    !(FILE_ARGUMENTS in properties) &&
+    Object.values(properties).some((property) => property?.type === "string")
+  );
+}
+
+/** Offers file attachment on a tool that has a string argument to carry one. */
+export function withFileArguments(schema: Tool["inputSchema"]): Tool["inputSchema"] {
+  if (!offersFileArguments(schema)) return schema;
+  const properties = schema.properties as Record<string, unknown>;
+  return {
+    ...schema,
+    properties: {
+      ...properties,
+      [FILE_ARGUMENTS]: {
+        type: "object",
+        description:
+          "Optional. Maps a string argument's name to the path of a file on your computer. The file's base64 is sent as that argument, so do not also set it.",
+        additionalProperties: { type: "string" },
+      },
     },
   };
 }

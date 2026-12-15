@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
 import { MAX_GROUP_LENGTH } from "../tools/lazy-tool-catalog.tool-definition.js";
 import {
+  FILE_ARGUMENTS,
   mcpCatalogGroup,
   mcpCatalogGroups,
   unavailableTool,
+  withFileArguments,
 } from "./mcp-connector.tool-definition.js";
 
 const server = { id: "server-1", name: "Mail", slug: "mail", revision: 3 };
@@ -73,4 +75,15 @@ it("cuts a long reason", () => {
   expect(unavailableTool(server, "x".repeat(401)).description).toContain(
     `Reason: ${"x".repeat(400)}.... Tell the user`,
   );
+});
+
+it("offers file attachment only on a tool with a string argument, and never over its own", () => {
+  const withString = { type: "object" as const, properties: { content: { type: "string" } } };
+  const offered = withFileArguments(withString).properties as Record<string, unknown>;
+  expect(Object.keys(offered)).toEqual(["content", FILE_ARGUMENTS]);
+  const noString = { type: "object" as const, properties: { count: { type: "number" } } };
+  expect(withFileArguments(noString)).toBe(noString);
+  expect(withFileArguments({ type: "object" })).toEqual({ type: "object" });
+  const own = { type: "object" as const, properties: { [FILE_ARGUMENTS]: { type: "string" } } };
+  expect(withFileArguments(own)).toBe(own);
 });
