@@ -68,6 +68,30 @@ describe("Cua host screen", () => {
     expect(calls.at(-1)?.[0]).toBe("list_apps");
     await screen.close();
   });
+  it("rechecks the selected process before acting even when its display name stays the same", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    let appId = textEdit.bundle_id;
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => ({ appId, name: "TextEdit" }),
+    };
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    expect(calls.map(([name]) => name)).toEqual(["list_windows", "get_window_state"]);
+    appId = "other.TextEdit";
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [
+      { kind: "click", element: 1 },
+    ]);
+    expect(result.completed).toBe(0);
+    expect(calls).toHaveLength(2);
+    await expect(
+      screen.observe({ ...live, pid: 42, application: async () => undefined }, textEdit.bundle_id),
+    ).rejects.toThrow(HostScreenError);
+    expect(calls.at(-1)?.[0]).toBe("list_apps");
+    await screen.close();
+  });
+
   it("blocks private titles on a returned snapshot and during a live stream", async () => {
     let title = "Untitled";
     let snapshotTitle = "Incognito";

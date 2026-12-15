@@ -138,6 +138,11 @@ export type HostScreenScope = {
   live?: boolean;
   liveGrant?: string;
   pid?: number;
+  /** Re-read the granted process identity locally, including after an action. */
+  application?: (
+    pid: number,
+    signal: AbortSignal,
+  ) => Promise<{ appId: string; name: string } | undefined>;
   snapshot?: string;
 };
 

@@ -429,6 +429,14 @@ while let line = readLine(strippingNewline: true) {
   else { continue }
   let number = { (key: String) in (request[key] as? NSNumber)?.doubleValue ?? .nan }
   switch op {
+  case "application":
+    guard let value = request["pid"] as? Int, let pid = pid_t(exactly: value), pid > 0,
+      let app = NSRunningApplication(processIdentifier: pid),
+      NSWorkspace.shared.runningApplications.contains(app),
+      app.activationPolicy == .regular, !app.isTerminated,
+      let bundle = app.bundleIdentifier, !bundle.isEmpty, let name = app.localizedName
+    else { emit(["id": id, "status": "none"]); continue }
+    emit(["id": id, "status": "ok", "pid": Int(app.processIdentifier), "appId": bundle, "app": name])
   case "highlight":
     highlight(id, (request["pid"] as? NSNumber)?.int32Value ?? 0, request["label"] as? String ?? "", CGWindowID(request["window"] as? String ?? "") ?? 0)
   case "hit":
