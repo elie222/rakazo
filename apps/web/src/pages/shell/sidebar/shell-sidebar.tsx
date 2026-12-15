@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   Group,
@@ -8,9 +8,7 @@ import type {
 } from "@rakazo/contracts";
 import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
-import { formatBillingDate } from "@rakazo/i18n/billing";
 import {
-  Button,
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
@@ -439,16 +437,10 @@ function ShellSidebarFooter({
   openTemplates: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const { organizations, activeOrganizationId } = useOrganizations();
-  const { status: billing, showPlans } = useBilling();
-  const freeUntil =
-    billing?.funding === "byok" &&
-    billing.byokFreeUntil &&
-    new Date(billing.byokFreeUntil) > new Date()
-      ? billing.byokFreeUntil
-      : null;
+  const { status: billing } = useBilling();
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
@@ -486,21 +478,8 @@ function ShellSidebarFooter({
     setLogOutError(message);
   });
   const { label: userName, initial: initials } = accountDisplay(user ?? {}, t`You`);
-  const day = freeUntil ? formatBillingDate(freeUntil, i18n.locale || "en") : "";
   return (
     <>
-      {freeUntil && !mini ? (
-        <div className="mx-2.5 flex items-center justify-between gap-2 ps-2.5 text-body text-muted-foreground">
-          <span className="min-w-0 truncate">
-            <Trans>Free plan ends {day}</Trans>
-          </span>
-          {billing?.canManage ? (
-            <Button variant="outline" size="sm" onClick={showPlans}>
-              <Trans>Upgrade</Trans>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
       <SidebarFooter
         mini={mini}
         logos={logos}

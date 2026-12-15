@@ -467,7 +467,11 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
         },
       } as unknown as Parameters<typeof createRunExecutor>[0]);
 
-      await executor.wakeRoutine(routine.id, dueAt.toISOString());
+      // A page action can hold a foreign-key reference while it waits for the routine.
+      await system.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${identity.threadId} FOR KEY SHARE`;
+        await executor.wakeRoutine(routine.id, dueAt.toISOString());
+      });
 
       if (sibling) {
         expect(await system.run.count({ where: { routineId: routine.id } })).toBe(2);

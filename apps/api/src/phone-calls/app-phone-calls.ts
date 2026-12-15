@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { JobPublisher, NotificationProvider, RealtimeFanout } from "@rakazo/adapter-kit";
+import type { UserDeviceGateway } from "@rakazo/adapters";
 import { configuredPhoneCalls, PhoneCallBridge } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { ThreadEvents } from "@rakazo/db";
@@ -55,6 +56,7 @@ export async function apiPhoneCalls(
       app: Hono,
       devices: { handleUpgrade: UpgradeListener } | undefined,
       authenticate?: (request: Request) => Promise<Actor | null>,
+      userDevices?: UserDeviceGateway,
     ): { handleUpgrade?: UpgradeListener; handleInboundUpgrade?: UpgradeListener } {
       const liveVoice = authenticate
         ? apiLiveVoice(
@@ -62,6 +64,7 @@ export async function apiPhoneCalls(
             {
               ...deps,
               authenticate,
+              userDevices,
               trustedOrigin: (origin) => isTrustedOrigin(origin, deps.env),
             },
             devices,

@@ -31,6 +31,7 @@ interface GeminiLiveServerMessage {
       }[];
     };
   };
+  toolCallCancellation?: { ids?: string[] };
   toolCall?: {
     functionCalls?: {
       id?: string;
@@ -73,15 +74,22 @@ export function openGoogleRealtimeSession(
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
   const voiceName = request.voiceId?.trim() || DEFAULT_VOICE;
-  const toolNameByCallId = new Map<string, string>();
+  const calls = new Map<string, { name: string; controller?: AbortController }>();
   let partyTranscript = "";
+  let interrupted = false;
+  let awaitingCorrection = false;
   let agentTranscript = "";
 
+  const screen = request.tools.some((tool) => tool.name === "screen");
   const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
   const flushTranscript = (speaker: "party" | "agent") => {
     const text = (speaker === "party" ? partyTranscript : agentTranscript).trim();
-    if (speaker === "party") partyTranscript = "";
-    else agentTranscript = "";
+    if (speaker === "party") {
+      partyTranscript = "";
+      interrupted = false;
+    } else agentTranscript = "";
+    // Input transcription has no turn ID and may arrive independently of model output.
+    // Flushing for display cannot authorize a click on the current screen.
     if (text) emit({ type: "transcript", speaker, text });
   };
 
@@ -147,13 +155,20 @@ export function openGoogleRealtimeSession(
           return;
         }
 
-        if (msg.toolCall?.functionCalls) {
+        for (const id of msg.toolCallCancellation?.ids ?? []) {
+          calls.get(id)?.controller?.abort();
+          calls.delete(id);
+        }
+        if (!awaitingCorrection && msg.toolCall?.functionCalls) {
           flushTranscript("party");
           for (const call of msg.toolCall.functionCalls) {
             if (!call.id || !call.name) continue;
-            toolNameByCallId.set(call.id, call.name);
+            const controller = screen && call.name === "screen" ? new AbortController() : undefined;
+            calls.set(call.id, { name: call.name, controller });
             emit({
               type: "tool_call",
+              ...(screen ? { currentResponse: true } : {}),
+              ...(controller ? { signal: controller.signal } : {}),
               callId: call.id,
               name: call.name,
               arguments: JSON.stringify(call.args ?? {}),
@@ -166,11 +181,18 @@ export function openGoogleRealtimeSession(
 
         if (content.interrupted) {
           flushTranscript("agent");
+          interrupted = true;
           emit({ type: "speech_started" });
         }
         if (content.inputTranscription?.text) {
+          if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
+          if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
           partyTranscript += content.inputTranscription.text;
         }
+        // A typed correction fetches its window before sending the replacement turn.
+        // Keep accepting microphone input, but discard playback from the superseded reply.
+        if (awaitingCorrection && !content.inputTranscription?.text) return;
+        awaitingCorrection = false;
         if (content.outputTranscription?.text) {
           flushTranscript("party");
           agentTranscript += content.outputTranscription.text;
@@ -212,6 +234,21 @@ export function openGoogleRealtimeSession(
           { dropIfBackedUp: true },
         );
       },
+      appendImage: (data) =>
+        handle.send(
+          { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
+          { dropIfBackedUp: true },
+        ),
+      interrupt: () => {
+        awaitingCorrection = true;
+        agentTranscript = "";
+      },
+      appendText: (text, respond) => {
+        if (respond) awaitingCorrection = false;
+        return handle.send({
+          clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
+        });
+      },
       instruct: (text) => {
         handle.send({
           clientContent: {
@@ -221,8 +258,10 @@ export function openGoogleRealtimeSession(
         });
       },
       toolResult: (callId, output, respond) => {
-        const name = toolNameByCallId.get(callId) ?? "";
-        toolNameByCallId.delete(callId);
+        const call = calls.get(callId);
+        if (!call) return;
+        const { name } = call;
+        calls.delete(callId);
         handle.send({
           toolResponse: {
             functionResponses: [

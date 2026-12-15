@@ -41,7 +41,9 @@ export async function expireStuckRun(
   tx: Prisma.TransactionClient,
   input: ExpireStuckRunInput,
 ): Promise<ExpireStuckRunResult | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+  // Serialize thread writers without blocking a page action referencing this thread
+  // while it waits for the routine claimed by the expiring tick.
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
   const current = await tx.run.findUnique({
     where: { id: input.runId },
     select: { status: true, updatedAt: true, spaceId: true, botId: true },
