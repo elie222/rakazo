@@ -5,6 +5,7 @@ export const UK_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Відкликати доступ до локального комп'ютера",
   "Change Rakazo Server…": "Змінити сервер Rakazo…",
   "Switch Server": "Перемкнути сервер",
+  "Open Server in New Window": "Відкрити сервер у новому вікні",
   "Add Server…": "Додати сервер…",
   "Hide {name}": "Сховати {name}",
   "Hide Others": "Сховати інші",
@@ -187,6 +188,8 @@ export const UK_MESSAGES: Record<string, string> = {
     "Служби Rakazo не запустилися. Перегляньте вивід нижче й повторіть.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Стек запустився, але вебзастосунок не відповів. Повторіть і перегляньте вивід нижче.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Перевірте, чи можна прочитати файл .env локального стека настільної програми та чи не перевищує його розмір 4 МіБ. Потім повторіть спробу.",
   "Could not prepare the local stack. Retry.": "Не вдалося підготувати локальний стек. Повторіть.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "Не вдалося зупинити локальний стек. Перевірте, що Docker працює, і спробуйте ще раз.",
@@ -257,4 +260,22 @@ export const UK_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Дозволити {name} показувати сповіщення?",
   "{name} was removed.": "{name} видалено.",
   "Move to Trash": "Перемістити в кошик",
+  "Can't read this part of the screen.": "Не вдається прочитати цю частину екрана.",
+  "Can't tell which window is on top here.": "Не вдається визначити, яке вікно тут зверху.",
+  "Password fields can't be picked.": "Поля паролів вибрати не можна.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Вибір недоступний на цьому робочому столі. Натисніть Enter, щоб запитати без вибору.",
+  "Point and Ask": "Вказати й запитати",
+  "Region of {app}": "Область {app}",
+  Screen: "Екран",
+  "Screen region": "Область екрана",
+  "This looks like a password or key, so it can't be picked.":
+    "Схоже на пароль або ключ, тому це не можна вибрати.",
+  "This window is private, so it can't be picked.":
+    "Це вікно приватне, тому його не можна вибрати.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Щоб вибрати область, дозвольте Rakazo в Системні параметри > Приватність і безпека > Запис екрана.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Щоб вибирати, дозвольте Rakazo в Системні параметри > Приватність і безпека > Доступність.",
+  "Turn on accessibility support to pick.": "Увімкніть підтримку доступності, щоб вибирати.",
 };

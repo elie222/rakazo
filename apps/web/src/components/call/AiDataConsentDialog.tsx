@@ -4,7 +4,13 @@ import { pageRevisionDataDisclosure } from "@rakazo/i18n/page-review";
 import type { VoiceConsentRequest } from "../../lib/calls/voice-consent";
 import { ConfirmDialog } from "../ConfirmDialog";
 
-export function AiDataConsentDialog({ request }: { request: VoiceConsentRequest }) {
+export function AiDataConsentDialog({
+  request,
+  onClose,
+}: {
+  request: VoiceConsentRequest;
+  onClose: () => void;
+}) {
   const { t } = useLingui();
   const name = request.recipient.name;
   return (
@@ -32,7 +38,7 @@ export function AiDataConsentDialog({ request }: { request: VoiceConsentRequest 
       confirmLabel={t`Allow`}
       variant="default"
       onConfirm={() => request.finish(true)}
-      onCancel={() => request.finish(false)}
+      onCancel={onClose}
     >
       <a
         className="text-body text-muted-foreground underline underline-offset-4"

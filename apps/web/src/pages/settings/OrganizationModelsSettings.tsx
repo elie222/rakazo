@@ -27,6 +27,7 @@ import { SettingsPageHeader } from "../../components/settings/SettingsPageHeader
 import { SettingsCard, SettingsGroup } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
+import { ModelApiKeyAdvice } from "../model-settings/ModelApiKeyAdvice";
 
 type Change =
   | { kind: "remove"; id: string }
@@ -167,10 +168,12 @@ export function OrganizationModelsSettings({ onBack }: { onBack: () => void }) {
                 <Input
                   id={`${field}-key`}
                   name="apiKey"
+                  aria-describedby={`${field}-key-advice`}
                   type="password"
                   minLength={ORGANIZATION_MODEL_API_KEY_MIN_LENGTH}
                   required
                 />
+                <ModelApiKeyAdvice id={`${field}-key-advice`} />
               </Field>
               <FormActions>
                 <Button

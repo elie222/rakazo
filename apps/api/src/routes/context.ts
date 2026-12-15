@@ -193,13 +193,20 @@ export function createRouterContext(deps: RouterDeps) {
   });
   // The scripted fixture only exists to drive the scripted runtime; a real runtime
   // cannot execute it, so it stays out of the user-facing catalog otherwise.
-  const chatCatalog = async (actor: Actor, role: ModelRole = "main", reads?: CatalogReads) => {
-    const catalog = await catalogForSpace(actor, role, reads);
+  type CatalogMode = "display" | "runnable";
+  const chatCatalog = async (
+    actor: Actor,
+    mode: CatalogMode,
+    role: ModelRole = "main",
+    reads?: CatalogReads,
+  ) => {
+    const catalog = await catalogForSpace(actor, mode, role, reads);
     return deps.env.agentRuntime === "scripted" ? [...catalog, scriptedCatalogEntry] : catalog;
   };
   const catalogForSpace = async (
     actor: Actor,
-    role: ModelRole = "main",
+    mode: CatalogMode,
+    role: ModelRole,
     reads: CatalogReads = new Map(),
   ) => {
     const auth = await modelCredentialAuthKindsForSpace(
@@ -207,6 +214,7 @@ export function createRouterContext(deps: RouterDeps) {
       deps.secrets,
       actor,
       deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
+      mode,
     );
     const configured = deps.billing?.modelCreditsEnabled
       ? (modelCreditOfferings()?.offerings ?? [])
@@ -476,7 +484,9 @@ export function createRouterContext(deps: RouterDeps) {
             )
           : null,
         // Only an account-listed model needs the live catalog; the rest are known offline.
-        canonicalPiProviderId(choice.provider) === CHATGPT_OAUTH_PROVIDER ? chatCatalog(actor) : [],
+        canonicalPiProviderId(choice.provider) === CHATGPT_OAUTH_PROVIDER
+          ? chatCatalog(actor, "display", role, reads)
+          : [],
       ]);
       const entry = catalog.find(
         (entry) =>
@@ -498,12 +508,14 @@ export function createRouterContext(deps: RouterDeps) {
   const modelRoleCatalog = async (
     actor: Actor,
     role: ModelRole,
+    mode: CatalogMode,
     reads?: CatalogReads,
   ): Promise<ModelCatalogEntry[]> => {
-    const catalog = await chatCatalog(actor, role, reads);
+    const catalog = await chatCatalog(actor, mode, role, reads);
     return withServingConnections(
       actor,
       catalog.filter((entry) => modelSupportsRole(entry, role)),
+      mode,
     );
   };
   /**
@@ -514,13 +526,14 @@ export function createRouterContext(deps: RouterDeps) {
   const withServingConnections = async (
     actor: Actor,
     catalog: ModelCatalogEntry[],
+    mode: CatalogMode,
   ): Promise<ModelCatalogEntry[]> => {
     const connections = await deps.prisma.userModelCredential.findMany({
       where: { userId: actor.userId },
       select: { id: true, provider: true, secretId: true },
     });
     // Every entry checks the same connections, so their rows are read once for the whole list.
-    const requestServingDeps = { ...servingDeps, reads: new Map() };
+    const requestServingDeps = { ...servingDeps, mode, reads: new Map() };
     const byProvider = new Map<string, typeof connections>();
     for (const connection of connections) {
       const provider = canonicalPiProviderId(connection.provider);
@@ -564,7 +577,7 @@ export function createRouterContext(deps: RouterDeps) {
     options: { allowCli?: boolean } = {},
   ): Promise<void> => {
     if (choices.length === 0) return;
-    const catalog = await modelRoleCatalog(actor, role, reads);
+    const catalog = await modelRoleCatalog(actor, role, "runnable", reads);
     for (const choice of choices) {
       assertModelProviderAllowed(choice.provider);
       const isPersonalCli = connectablePersonalCli(choice.provider) !== undefined;

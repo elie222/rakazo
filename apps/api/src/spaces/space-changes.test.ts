@@ -35,7 +35,7 @@ describe("notifications.subscribe space change signals", () => {
       { context: { actor, signal: controller.signal } },
     );
     try {
-      const iterator = (await client.notifications.subscribe())[Symbol.asyncIterator]();
+      const iterator = (await client.notifications.subscribe({}))[Symbol.asyncIterator]();
       expect((await iterator.next()).value).toEqual({ type: "computerUpdates" });
       expect((await iterator.next()).value).toEqual({ type: "runs" });
       expect((await iterator.next()).value).toEqual({ type: "routines" });
@@ -129,7 +129,11 @@ describe("computer.dismissUpdate", () => {
     const publishSpaceChange = vi.fn(async () => {});
     const client = createRouterClient(
       createRouter({
-        prisma: { computerUpdate: { updateMany }, space: unpausedSpace },
+        prisma: {
+          computerUpdate: { updateMany },
+          space: unpausedSpace,
+          spaceMember: { findUnique: vi.fn(async () => ({ role: "member" })) },
+        },
         events: { publishSpaceChange },
       } as unknown as RouterDeps),
       { context: { actor } },
@@ -150,7 +154,7 @@ describe("space change procedures", () => {
         prisma: {
           space: unpausedSpace,
           routine: {
-            findFirst: vi.fn(async () => ({ id: "routine-1" })),
+            findFirst: vi.fn(async () => ({ id: "routine-1", userId: actor.userId })),
             delete: vi.fn(async () => ({})),
           },
         },

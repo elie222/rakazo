@@ -11,6 +11,7 @@ import {
   messageAuthorName,
   newClientId,
   newestPageCards,
+  resolvePersonaColorDef,
   displayName as safeDisplayName,
   shownBotThreadId,
   workingRoutineName,
@@ -534,6 +535,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     titleName,
     groupMembers,
     currentBotStatus,
+    canManageAccess: currentBot?.canManageAccess,
     composingBots,
     onShowPins: pins.show,
     onCleared: history.clear,
@@ -586,13 +588,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     dismissChoice: transcript.dismissChoice,
     openPeerChat: (peer) => {
       if (!botId) return;
+      const other = mentionBots.find((bot) => bot.id === peer.peerBotId);
       router.push({
         pathname: "/peer-chat",
         params: {
           botId,
           botName: displayName,
-          botColor: currentBot?.color,
-          peerBotColor: mentionBots.find((bot) => bot.id === peer.peerBotId)?.color,
+          botColor: currentBot && resolvePersonaColorDef(botId, currentBot.color).hex,
+          peerBotColor: other && resolvePersonaColorDef(other.id, other.color).hex,
           ...peer,
         },
       });

@@ -10,6 +10,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
   isConversationalRun,
+  isRunTerminalEvent,
   messageBypassesTakeoverWait,
   messageSteersRun,
   messagingChannelId,
@@ -58,6 +59,7 @@ import {
 } from "../spaces/organization-changes.js";
 import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.js";
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
+import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
 import {
   followIncomingCallSignals,
@@ -128,11 +130,7 @@ export interface ThreadEvents {
   notifyIncomingCalls?(userId: string): Promise<void>;
   followIncomingCalls?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
   publishChatAlert?(userId: string, alert: ChatAlert): Promise<void>;
-  followChatAlerts?(
-    userId: string,
-    spaceId: string,
-    signal?: AbortSignal,
-  ): AsyncGenerator<ChatAlert>;
+  followChatAlerts?: ChatAlerts["follow"];
   publishRosterChange?(change: RosterChange): Promise<void>;
   followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
   followSpaceRosterChanges?(
@@ -1045,21 +1043,31 @@ export async function appendEventInTransaction(
     });
   // run.cancelled is appended after the run row already reads cancelled, so it
   // asserts the terminal status where every other event needs a writable run.
-  let firstResponseAt: Date | null | undefined;
-  if (input.type === "run.cancelled") {
-    await assertRunIsCancelled(tx, input.runId);
-  } else {
-    const run = await assertRunCanWriteHistory(tx, input.runId, {
-      allowCancelled: input.allowCancelledRun,
-      lease: input.lease,
-    });
-    if (activity && (run?.status !== "running" || run.leaseOwner !== input.lease?.owner)) {
-      throw new RunHistoryWriteError();
-    }
-    firstResponseAt = run?.firstResponseAt;
+  const run =
+    input.type === "run.cancelled"
+      ? await assertRunIsCancelled(tx, input.runId)
+      : await assertRunCanWriteHistory(tx, input.runId, {
+          allowCancelled: input.allowCancelledRun,
+          lease: input.lease,
+        });
+  if (activity && (run?.status !== "running" || run.leaseOwner !== input.lease?.owner)) {
+    throw new RunHistoryWriteError();
   }
-  // Unpaired UTF-16 surrogates (e.g. a split emoji high half) are invalid JSON for Postgres.
-  const payload = sanitizeJsonValue(input.payload);
+  const firstResponseAt = run?.firstResponseAt;
+  // A queued run can end before clients see it start. Sweeps can also append out of end order.
+  const terminal = isRunTerminalEvent(input);
+  const waiting =
+    input.type === "run.waiting_input" || input.type === "computer.takeover.requested";
+  const payload = sanitizeJsonValue(
+    run && (terminal || waiting) && run.createdAt
+      ? {
+          ...input.payload,
+          trigger: run.trigger,
+          runCreatedAt: run.createdAt.toISOString(),
+          ...(terminal ? { completedAt: run.completedAt?.toISOString() ?? null } : {}),
+        }
+      : input.payload,
+  );
   const event = await tx.event.create({
     data: {
       spaceId: input.spaceId,

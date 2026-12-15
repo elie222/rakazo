@@ -64,6 +64,8 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
+import { submitFeedback } from "../account/feedback.js";
 import {
   createAccessGrant,
   listAccessGrants,
@@ -83,12 +85,11 @@ import {
   toVoiceStatus,
   updateVoiceSpeechModel,
   voiceContext,
-  voiceCredentialServer,
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
-import { accountVoiceCatalog, voiceCredentialLink } from "../calls/voice-model-connection.js";
+import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
@@ -157,6 +158,17 @@ export function accountRoutes(ctx: RouterContext) {
     },
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
     me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
+    feedback: {
+      submit: authed.feedback.submit.handler(({ context, input }) => {
+        if (!deps.billing) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "In-app feedback is only available on hosted deployments.",
+          );
+        }
+        return submitFeedback(deps.prisma, context.actor, input);
+      }),
+    },
     cloudComputers: {
       size: {
         get: authed.cloudComputers.size.get.handler(
@@ -491,7 +503,7 @@ export function accountRoutes(ctx: RouterContext) {
       }),
     },
     notifications: {
-      subscribe: authed.notifications.subscribe.handler(async function* ({ context }) {
+      subscribe: authed.notifications.subscribe.handler(async function* ({ context, input }) {
         const {
           followChatAlerts,
           followOrganizationChanges,
@@ -500,14 +512,14 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        const rosterChanges = async function* (
+        const userChanges = async function* <T extends symbol>(
+          follow: typeof followRosterChanges,
+          change: T,
           signal: AbortSignal,
-        ): AsyncGenerator<typeof ROSTER_CHANGED> {
-          if (!followRosterChanges) return;
-          // The app re-reads the roster only on these signals, so a failure ends the stream the
-          // same way Space changes do below.
+        ): AsyncGenerator<T> {
+          if (!follow) return;
           try {
-            for await (const _ of followRosterChanges(userId, signal)) yield ROSTER_CHANGED;
+            for await (const _ of follow(userId, signal)) yield change;
           } catch (error) {
             await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
             throw error;
@@ -569,22 +581,11 @@ export function accountRoutes(ctx: RouterContext) {
             throw error;
           }
         };
-        const organizationChanges = async function* (
-          signal: AbortSignal,
-        ): AsyncGenerator<typeof ORGANIZATIONS_CHANGED> {
-          if (!followOrganizationChanges) return;
-          try {
-            for await (const _ of followOrganizationChanges(userId, signal))
-              yield ORGANIZATIONS_CHANGED;
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
-          }
-        };
+        const desktop = desktopPresence(deps, context, input?.desktopAlerts);
         const frames = withHeartbeats(context, (signal) =>
           mergeStreams(
-            followChatAlerts(userId, spaceId, signal),
-            rosterChanges(signal),
+            followChatAlerts(userId, spaceId, signal, desktop.onListening),
+            userChanges(followRosterChanges, ROSTER_CHANGED, signal),
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),
             spaceChanges(signal, "nativeCalendar"),
@@ -595,10 +596,10 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal, "preferences"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-            organizationChanges(signal),
+            userChanges(followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
           ),
         );
-        for await (const next of frames) {
+        for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
           else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
           else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
@@ -679,6 +680,9 @@ export function accountRoutes(ctx: RouterContext) {
         }
         return { ok: true as const };
       }),
+      registerDesktopPush: authed.notifications.registerDesktopPush.handler(({ context, input }) =>
+        registerDesktopPush(deps, context, input.token),
+      ),
       unregisterPush: authed.notifications.unregisterPush.handler(async ({ context }) => {
         if (context.sessionId) {
           // Only the calling session's registration: another device of this account,
@@ -734,19 +738,18 @@ export function accountRoutes(ctx: RouterContext) {
           }),
           listVoicePreferences(deps.prisma, target),
         ]);
-        return Promise.all(
-          rows.map(async (row) => {
-            const preference = preferences.find((saved) => saved.credentialId === row.id);
-            return toVoiceCredential({
-              ...row,
-              isDefault: preference?.isDefault ?? false,
-              voiceId: preference?.voiceId ?? "",
-              speechModel: preference?.speechModel ?? "",
-              server: await voiceCredentialServer(deps, context.actor, row),
-              ...(await voiceCredentialLink(deps, context.actor, row)),
-            });
-          }),
-        );
+        const byCredential = new Map(preferences.map((saved) => [saved.credentialId, saved]));
+        const details = await voiceCredentialDetails(deps, context.actor, rows);
+        return rows.map((row, index) => {
+          const preference = byCredential.get(row.id);
+          return toVoiceCredential({
+            ...row,
+            isDefault: preference?.isDefault ?? false,
+            voiceId: preference?.voiceId ?? "",
+            speechModel: preference?.speechModel ?? "",
+            ...details[index],
+          });
+        });
       }),
       connect: authed.voice.connect.handler(async ({ context, input }) => {
         const credential = await persistVoiceCredential(deps, context.actor, {

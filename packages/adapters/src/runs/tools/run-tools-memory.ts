@@ -76,14 +76,14 @@ export function withoutBlankFields(args: Record<string, unknown>): Record<string
 async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   const { deps, run } = ctx;
   const { name, args } = call;
-  const crossChat =
-    name === "search_history"
-      ? args.scope === "my_chats"
-      : typeof args.threadId === "string" &&
-        args.threadId !== (ctx.source.conversationThreadId ?? run.threadId);
+  // A search in this chat uses the grant too, to offer continuing in the user's other chats.
+  const usesGrant =
+    name === "search_history" ||
+    (typeof args.threadId === "string" &&
+      args.threadId !== (ctx.source.conversationThreadId ?? run.threadId));
   // Channel or webhook text claimed mid-turn revokes the grant for the rest of the run.
   const allowMyChats =
-    crossChat && ctx.source.myChatsAllowed && !(await ctx.trust.receivedOutsideMessage());
+    usesGrant && ctx.source.myChatsAllowed && !(await ctx.trust.receivedOutsideMessage());
   const scope = {
     spaceId: run.spaceId,
     threadId: ctx.source.conversationThreadId ?? run.threadId,
@@ -91,8 +91,8 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,
-    // Only a private chat reaches its member's other private chats; a shared chat would show them.
-    requesterUserId: ctx.privateMemberUserId ?? undefined,
+    requesterUserId: run.userId,
+    privateMemberUserId: ctx.privateMemberUserId ?? undefined,
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
   };

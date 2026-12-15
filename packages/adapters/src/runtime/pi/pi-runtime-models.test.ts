@@ -280,6 +280,18 @@ describe("reasoning efforts an endpoint refuses", () => {
     });
   });
 
+  it("reads supported levels from a chat template error without a param field", () => {
+    const levels = acceptedReasoningEfforts(
+      model({ off: "none", xhigh: "xhigh", max: "max" }),
+      '400: {"code":400,"message":"reasoning_effort \\"medium\\" is not supported by the chat template, supported levels: low, high, xhigh","type":"invalid_request_error"}',
+    );
+    const narrowed = model(levels);
+    expect(getSupportedThinkingLevels(narrowed)).toEqual(["off", "low", "high", "xhigh"]);
+    expect(levels?.off).toBeUndefined();
+    expect(clampThinkingLevel(narrowed, "medium")).toBe("high");
+    expect(clampThinkingLevel(narrowed, "minimal")).toBe("low");
+  });
+
   it("sends no effort for off when a gateway refuses an effort without listing any", () => {
     const levels = acceptedReasoningEfforts(
       model({ off: "none", xhigh: "xhigh", max: "max" }),
