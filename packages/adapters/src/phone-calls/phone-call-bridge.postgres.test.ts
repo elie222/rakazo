@@ -681,6 +681,30 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(authenticated).not.toHaveBeenCalled();
   });
 
+  it("keeps receiving the caller after a remote hangup silences the agent", async () => {
+    const { bridge, calls, externalId, socket, started, run, callId } = await connect();
+    const session = await started();
+    session.finishInput = async () => {
+      if (session.audio.length === 2)
+        session.emit({ type: "transcript", speaker: "party", text: "Goodbye" });
+    };
+    try {
+      await calls.observe({ externalId, status: "completed" });
+      // The notification is asynchronous. Wait until speech no longer clears playback.
+      await vi.waitFor(() => {
+        const sent = socket.sent.length;
+        session.emit({ type: "speech_started" });
+        expect(socket.sent).toHaveLength(sent);
+      });
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      socket.receive({ event: "stop" });
+    } finally {
+      await bridge.drain();
+    }
+    expect((await calls.transcript(run, callId)).lines).toMatchObject([{ text: "Goodbye" }]);
+    expect((await db.row(callId)).wakePending).toBe(false);
+  });
+
   it("stops the agent as soon as a user hangup is pending", async () => {
     const { bridge, calls, socket, run, callId, telephony, started } = await connect();
     const session = await started();
@@ -793,10 +817,18 @@ postgres("phone call bridge (PostgreSQL)", () => {
         socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
         await authenticated.promise;
         expect(sessions).toHaveLength(1);
+        // Twelve seconds of replacement audio while the old lease is still held.
+        const frames = state === "live" ? 600 : 1;
+        for (let i = 1; i < frames; i++)
+          socket.receive({
+            event: "media",
+            media: { payload: Buffer.alloc(160).toString("base64"), track: "inbound" },
+          });
         if (state === "pending") await calls.requestHangup(callId, { actor: run });
         release.resolve();
         await draining;
-        await vi.waitFor(() => expect(sessions[1]?.audio).toEqual([GREETING]), { timeout: 3000 });
+        await vi.waitFor(() => expect(sessions[1]?.audio).toHaveLength(frames), { timeout: 3000 });
+        expect(sessions[1]?.audio[0]).toBe(GREETING);
         expect(sessions[1]?.request.instructions).toContain("Last before transfer");
         if (state === "ended")
           await vi.waitFor(async () => expect((await db.row(callId)).wakePending).toBe(false));

@@ -24,9 +24,9 @@ export const ENDED_BY: Record<
 export const PHONE_CALL_LEASE_MS = 30_000;
 // Terminal callbacks and redirects can precede the last frames on the media socket.
 export const PHONE_MEDIA_TAIL_MS = 500;
-const RECOVER_MARGIN_MS = 15_000;
+export const PHONE_CALL_RECOVERY_MS = PHONE_CALL_LEASE_MS + 15_000;
 export function phoneCallRecoverAt(now = Date.now()): Date {
-  return new Date(now + PHONE_CALL_LEASE_MS + RECOVER_MARGIN_MS);
+  return new Date(now + PHONE_CALL_RECOVERY_MS);
 }
 
 export function phoneCallLeaseKey(callId: string): string {
