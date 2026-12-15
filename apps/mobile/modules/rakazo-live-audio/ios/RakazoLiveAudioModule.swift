@@ -4,12 +4,14 @@ import ExpoModulesCore
 /// Full-duplex 24 kHz mono PCM16 capture and playback with hardware voice processing (AEC/AGC/NS).
 public class RakazoLiveAudioModule: Module {
   private let queue = DispatchQueue(label: "com.rakazo.liveaudio")
+  private let muteLock = NSLock()
   private var engine: AVAudioEngine?
   private var playerNode: AVAudioPlayerNode?
   private var playbackFormat: AVAudioFormat?
   private var captureFormat: AVAudioFormat?
   private var converter: AVAudioConverter?
   private var muted = false
+  private var muteGeneration: UInt64 = 0
   private var running = false
   private var scheduledBuffers = 0
   private var generation = 0
@@ -35,9 +37,10 @@ public class RakazoLiveAudioModule: Module {
     }
 
     Function("setMuted") { (muted: Bool) in
-      self.queue.async {
-        self.muted = muted
-      }
+      self.muteLock.lock()
+      self.muted = muted
+      self.muteGeneration &+= 1
+      self.muteLock.unlock()
     }
 
     AsyncFunction("stop") {
@@ -123,7 +126,18 @@ public class RakazoLiveAudioModule: Module {
 
         audioEngine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) {
           [weak self] buffer, _ in
-          self?.handleCapturedBuffer(buffer, inputRate: inputFormat.sampleRate, targetRate: sampleRate)
+          guard let self = self else { return }
+          self.muteLock.lock()
+          let isMutedNow = self.muted
+          let capturedMuteGen = self.muteGeneration
+          self.muteLock.unlock()
+          if isMutedNow { return }
+          self.handleCapturedBuffer(
+            buffer,
+            inputRate: inputFormat.sampleRate,
+            targetRate: sampleRate,
+            capturedMuteGen: capturedMuteGen
+          )
         }
 
         audioEngine.prepare()
@@ -139,13 +153,16 @@ public class RakazoLiveAudioModule: Module {
   private func handleCapturedBuffer(
     _ buffer: AVAudioPCMBuffer,
     inputRate: Double,
-    targetRate: Double
+    targetRate: Double,
+    capturedMuteGen: UInt64
   ) {
     queue.async { [weak self] in
+      guard let self = self, self.running else { return }
+      self.muteLock.lock()
+      let stillUnmuted = !self.muted && self.muteGeneration == capturedMuteGen
+      self.muteLock.unlock()
       guard
-        let self = self,
-        self.running,
-        !self.muted,
+        stillUnmuted,
         let converter = self.converter,
         let targetFormat = self.captureFormat
       else { return }

@@ -25,6 +25,7 @@ class RakazoLiveAudioModule : Module() {
   private val playbackLock = Any()
   private val running = AtomicBoolean(false)
   private val muted = AtomicBoolean(false)
+  private val muteGeneration = AtomicInteger(0)
   private val sessionCounter = AtomicInteger(0)
   private val playbackGeneration = AtomicInteger(0)
   private val writtenFrames = AtomicLong(0)
@@ -64,6 +65,7 @@ class RakazoLiveAudioModule : Module() {
 
     Function("setMuted") { isMuted: Boolean ->
       muted.set(isMuted)
+      muteGeneration.incrementAndGet()
     }
 
     AsyncFunction("stop") {
@@ -152,12 +154,21 @@ class RakazoLiveAudioModule : Module() {
         captureThread = thread(start = true, name = "RakazoLiveCapture") {
           val buf = ByteArray(chunkBytes)
           while (running.get() && sessionCounter.get() == mySession) {
+            val muteGenBefore = muteGeneration.get()
+            val mutedBefore = muted.get()
             val read = try {
               recorder.read(buf, 0, buf.size)
             } catch (_: IllegalStateException) {
               break
             }
-            if (read > 0 && running.get() && sessionCounter.get() == mySession && !muted.get()) {
+            if (
+              read > 0 &&
+              running.get() &&
+              sessionCounter.get() == mySession &&
+              !mutedBefore &&
+              !muted.get() &&
+              muteGeneration.get() == muteGenBefore
+            ) {
               val encoded = Base64.encodeToString(buf, 0, read, Base64.NO_WRAP)
               sendEvent("onAudio", mapOf("base64" to encoded))
             }
