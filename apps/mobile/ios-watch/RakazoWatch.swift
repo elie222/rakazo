@@ -220,7 +220,9 @@ private struct WatchChats: View {
   }
 
   /// Any bot on the bounded shelf can have a complication. Fetch only missing pictures, newest first.
-  private func loadFacePictures(_ bots: [WatchBot], scope: UUID, batch: UUID) async {
+  private func loadFacePictures(
+    _ bots: [WatchBot], scope: UUID, batch: UUID, refreshAccess: Bool
+  ) async {
     guard batch == pictureBatch, self.scope == scope else { return }
     let pictured = bots.filter { $0.picture != nil }
     var changed = false
@@ -230,10 +232,21 @@ private struct WatchChats: View {
     for bot in pictured {
       guard batch == pictureBatch, self.scope == scope else { return }
       let id = bot.id
-      guard let key = bot.picture, WatchShelf.facePicture(id, key: key) == nil,
-        let reply = try? await connection.request(WatchRequest(action: .picture, scope: scope, bot: id, pictureKey: key)),
-        let picture = reply.picture
-      else { continue }
+      guard let key = bot.picture, WatchShelf.facePicture(id, key: key) == nil else { continue }
+      let picture: Data
+      do {
+        let reply = try await connection.request(
+          WatchRequest(action: .picture, scope: scope, bot: id, pictureKey: key))
+        guard let data = reply.picture else { continue }
+        picture = data
+      } catch WatchFailure.reload, WatchFailure.signIn {
+        // A picture check can be the first sign that a saved bot is no longer accessible.
+        guard batch == pictureBatch, self.scope == scope, phase == .active else { return }
+        if refreshAccess { await load(refreshPictureAccess: false) }
+        return
+      } catch {
+        continue
+      }
       guard batch == pictureBatch, self.scope == scope else { return }
       changed = WatchShelf.saveFacePicture(picture, id: id, key: key) || changed
     }
@@ -248,7 +261,7 @@ private struct WatchChats: View {
     failure = nil
   }
 
-  private func load() async {
+  private func load(refreshPictureAccess: Bool = true) async {
     guard !loading else { return }
     let identity = connection.identityRevision
     let requested = voiceTarget
@@ -280,7 +293,11 @@ private struct WatchChats: View {
       openVoiceTarget()
       let batch = UUID()
       pictureBatch = batch
-      if saved, let scope { Task { await loadFacePictures(reply.bots ?? [], scope: scope, batch: batch) } }
+      if saved, let scope {
+        Task {
+          await loadFacePictures(reply.bots ?? [], scope: scope, batch: batch, refreshAccess: refreshPictureAccess)
+        }
+      }
       // A tap during a load that asked for another bot or none asks again. A bot that is gone
       // opens nothing, and a later load must not start listening by itself.
       if voiceTarget != nil && voiceTarget != requested { Task { await load() } }
