@@ -558,6 +558,7 @@ export function botsRoutes(ctx: RouterContext) {
         await assertCanChangeBot(deps.prisma, context.actor, bot, { manageAccess: true });
         await archiveBot(
           {
+            meetingCalendar: deps.meetingCalendar,
             prisma: deps.prisma,
             sandbox: deps.sandbox,
             home: deps.home,

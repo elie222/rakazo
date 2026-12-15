@@ -318,7 +318,6 @@ export function createRunRuntime(
     /** Whether a connected workspace still has its bot installed. */
     isMessagingInstallationActive?: (installationId: string) => Promise<boolean>;
     /** Answers the lifecycle-mail job where account mail is configured. */
-    meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
     meetingWork?: (job: BackgroundJobPayloads["meeting.work"]) => Promise<unknown>;
     lifecycleEmail?: (job: BackgroundJobPayloads["email.lifecycle"]) => Promise<void>;
   },
@@ -328,10 +327,10 @@ export function createRunRuntime(
     isMessagingInstallationActive,
     lifecycleEmail,
     meetingWork,
-    meetingCalendarSync,
     pageRevisionRuntime,
     ...executorDeps
   } = deps;
+  const { meetingCalendar } = deps;
   const runtime = cliModelRuntime(env, deps.runtime, deps);
   const messagingDelivery = messaging
     ? new MessagingDelivery({
@@ -467,7 +466,8 @@ export function createRunRuntime(
     maxUploadSizeBytes: env.maxUploadSizeBytes,
     lifecycleEmail,
     meetingWork,
-    meetingCalendarSync,
+    meetingCalendarSync:
+      meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
     taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
   return { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };

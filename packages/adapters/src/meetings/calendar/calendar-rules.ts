@@ -91,10 +91,10 @@ export async function saveCalendarSelection(
         ],
       },
     });
-    // Removing a series must not silently fall back to recording every occurrence.
+    // Exclude this bot's own default only. Another bot's calendar choice still applies.
     if (
       await tx.meetingCalendarRule.findFirst({
-        where: { connectionId, scope: "calendar" },
+        where: { connectionId, scope: "calendar", botId },
       })
     ) {
       await tx.meetingCalendarRule.createMany({
@@ -125,5 +125,48 @@ export async function saveCalendarSelection(
         where: { connectionId, scope: "event", targetId: event.id },
       });
     }
+  }
+}
+
+// Older servers can still archive or delete a bot during a rolling deployment.
+export async function activeCalendarOwner(
+  db: Pick<Prisma.TransactionClient, "bot">,
+  spaceId: string,
+  botId?: string | null,
+) {
+  if (!botId) return null;
+  const bot = await db.bot.findFirst({
+    where: { id: botId, spaceId, archivedAt: null },
+    select: { id: true },
+  });
+  return bot?.id ?? null;
+}
+
+export async function saveAutoJoin(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+  connectionId: string,
+  botId: string,
+  enabled: boolean,
+) {
+  const key = { connectionId, scope: "calendar", targetId: "*" };
+  const where = { connectionId_scope_targetId: key };
+  if (enabled) {
+    // Serialize with archive and deletion, even if the route checked access before either committed.
+    const [active] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId}
+        AND "archivedAt" IS NULL FOR SHARE
+    `;
+    if (!active) throw new ClientError("NOT_FOUND", "This bot is no longer available.");
+    const current = await tx.meetingCalendarRule.findUnique({ where });
+    if (current?.botId !== botId && (await activeCalendarOwner(tx, spaceId, current?.botId)))
+      throw new ClientError("CONFLICT", "Another bot already joins this calendar.");
+    await tx.meetingCalendarRule.upsert({
+      where,
+      create: { ...key, botId, shareTranscript: true },
+      update: { botId, shareTranscript: true },
+    });
+  } else {
+    await tx.meetingCalendarRule.deleteMany({ where: { ...key, botId } });
   }
 }

@@ -3,6 +3,7 @@ import type { JobPublisher, MeetingJoinRequest } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { createDb, leaveSpace, runAsSystem, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { releaseCalendarAutoJoin } from "../../bots/bot-lifecycle.js";
 import { RecallCalendarEmulator } from "../../providers/meeting/recall/calendar-emulator.js";
 import { countSpaceMeetingsForDay, countSpaceMeetingsInPastDay } from "../meeting-service.js";
 import { MeetingCalendarService } from "./calendar-service.js";
@@ -106,6 +107,44 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await expect(
         runAsTenant(second, () => service.updateSelection(second, botId, firstReview.id, "once")),
       ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+      const otherBot = randomUUID();
+      await runAsSystem("seed another calendar bot", () =>
+        prisma.bot.create({
+          data: { id: otherBot, spaceId, userId: first.userId, name: "Notes", color: "ink" },
+        }),
+      );
+      await runAsTenant(first, () => service.setAutoJoin(first, otherBot, true));
+      expect((await listing(first)).autoJoin).toBe("another_bot");
+      await expect(
+        runAsTenant(first, () => service.setAutoJoin(first, botId, true)),
+      ).rejects.toMatchObject({ kind: "CONFLICT" });
+      await runAsTenant(first, () =>
+        service.updateSelection(first, botId, firstReview.id, "series"),
+      );
+      await runAsTenant(first, () =>
+        service.updateSelection(first, botId, firstReview.id, "removeSeries"),
+      );
+      expect((await listing(first)).events[0]?.selection).toBe("another_bot");
+      const sync = await runAsTenant(second, () =>
+        prisma.$transaction(async (tx) => {
+          await tx.bot.update({ where: { id: otherBot }, data: { archivedAt: now } });
+          return releaseCalendarAutoJoin(tx, otherBot, { jobs, meetingCalendar: service });
+        }),
+      );
+      await sync?.();
+      expect(emulator.scheduled(firstReview.id)).toBeUndefined();
+      await expect(
+        runAsTenant(first, () => service.setAutoJoin(first, otherBot, true)),
+      ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+      await runAsTenant(first, () =>
+        prisma.bot.update({ where: { id: otherBot }, data: { archivedAt: null } }),
+      );
+      expect((await listing(first)).autoJoin).toBe("off");
+      // A previous release could delete the bot without clearing the calendar default.
+      await runAsTenant(first, () => service.setAutoJoin(first, otherBot, true));
+      await runAsSystem("delete the calendar owner bot", () =>
+        prisma.bot.delete({ where: { id: otherBot } }),
+      );
       expect((await listing(first)).autoJoin).toBe("off");
       await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
       expect((await listing(first)).autoJoin).toBe("this_bot");

@@ -21,8 +21,10 @@ import {
 } from "../meeting-service.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import {
+  activeCalendarOwner,
   matchCalendarRule,
   meetingBookingKey,
+  saveAutoJoin,
   saveCalendarSelection,
   selectedCalendarRule,
   syncScheduledTranscriptSharing,
@@ -97,12 +99,18 @@ export class MeetingCalendarService {
       return { ...calendar, events: [] };
 
     const events: MeetingCalendarUpcoming["events"] = [];
-    const [rules, bookings] = await Promise.all([
+    const [storedRules, bookings] = await Promise.all([
       prisma.meetingCalendarRule.findMany({ where: { connectionId: connection.id } }),
       prisma.meetingCalendarBooking.findMany({
         where: { connectionId: connection.id, linked: true },
       }),
     ]);
+    const automatic = await activeCalendarOwner(
+      prisma,
+      actor.spaceId,
+      storedRules.find((rule) => rule.scope === "calendar")?.botId,
+    );
+    const rules = automatic ? storedRules : storedRules.filter((rule) => rule.scope !== "calendar");
     const scheduled = new Set(bookings.map((booking) => booking.eventId));
     for await (const event of provider.listEvents(
       connection.externalCalendarId,
@@ -153,7 +161,6 @@ export class MeetingCalendarService {
         );
       });
     }
-    const automatic = rules.find((rule) => rule.scope === "calendar")?.botId;
     return {
       ...calendar,
       autoJoin: !automatic ? "off" : automatic === botId ? "this_bot" : "another_bot",
@@ -173,20 +180,7 @@ export class MeetingCalendarService {
     await this.options.prisma.$transaction(async (tx) => {
       if (!(await this.lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
-      const key = { connectionId: connection.id, scope: "calendar", targetId: "*" };
-      const where = { connectionId_scope_targetId: key };
-      if (enabled) {
-        const current = await tx.meetingCalendarRule.findUnique({ where });
-        if (current?.botId && current.botId !== botId)
-          throw new ClientError("CONFLICT", "Another bot already joins this calendar.");
-        await tx.meetingCalendarRule.upsert({
-          where,
-          create: { ...key, botId, shareTranscript: true },
-          update: { botId, shareTranscript: true },
-        });
-      } else {
-        await tx.meetingCalendarRule.deleteMany({ where: { ...key, botId } });
-      }
+      await saveAutoJoin(tx, actor.spaceId, connection.id, botId, enabled);
       await this.options.jobs.enqueueIn(tx, backup);
     });
     await bestEffort("reconcile meeting calendar", this.runNow(backup));
@@ -400,12 +394,18 @@ export class MeetingCalendarService {
                   where: { id: previous.sessionId },
                   select: { activeKey: true, closedAt: true, status: true },
                 });
-                if (!prior || prior.closedAt || prior.status === "leaving") {
+                // Deleting a bot cascades its session. Unlink that booking without turning
+                // a new calendar owner's selection into a permanent occurrence skip.
+                if (
+                  (!prior && rule.scope !== "calendar") ||
+                  prior?.closedAt ||
+                  prior?.status === "leaving"
+                ) {
                   await this.cancelBooking(connectionId, previous, event, bot.id, lease);
                   continue;
                 }
                 if (
-                  prior.activeKey === key &&
+                  prior?.activeKey === key &&
                   previous.linked &&
                   previous.configDigest === configDigest
                 ) {
@@ -420,7 +420,7 @@ export class MeetingCalendarService {
                     );
                   continue;
                 }
-                if (prior.activeKey !== key)
+                if (prior?.activeKey !== key)
                   await this.removeBooking(connectionId, previous, lease);
               }
 
@@ -949,6 +949,13 @@ export class MeetingCalendarService {
       replaceKey: `meeting-calendar:${randomUUID()}`,
       availableAt: new Date(this.now().getTime() + workMs + CLEANUP_MARGIN_MS),
     };
+  }
+
+  async prepareCalendarCleanup(tx: Prisma.TransactionClient, ids: string[]) {
+    const backups = ids.map((id) => this.backup(id));
+    await this.options.jobs.enqueueManyIn(tx, backups);
+    return () =>
+      Promise.all(backups.map((job) => bestEffort("reconcile meeting calendar", this.runNow(job))));
   }
 
   private async runNow(
