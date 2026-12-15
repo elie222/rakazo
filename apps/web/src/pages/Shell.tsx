@@ -585,7 +585,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openSettings,
   });
   const { renameSpace, removeSpace, leftSpace } = useSpaceActions({
-    rpc,
     alive,
     setSpaces,
     refreshBots,
@@ -950,7 +949,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           setPeerConversation={setPeerConversation}
           active={active}
           peerBot={view.resolveBot}
-          openNewSpace={() => dialogs.setNewSpaceOpen(true)}
+          openNewSpace={(spaceId) => dialogs.setNewSpaceOpen({ spaceId })}
           onOpenBot={openAndRefreshBot}
         />
       </Suspense>

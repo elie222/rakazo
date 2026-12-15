@@ -651,6 +651,11 @@ async function memberSpaceNavigation(
   // Only an account with nothing in sight is worth the wider look at its own Spaces.
   const firstBotDue = spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
 
+  const membershipCounts = new Map<string, number>();
+  for (const { organizationId } of memberships) {
+    membershipCounts.set(organizationId, (membershipCounts.get(organizationId) ?? 0) + 1);
+  }
+
   const navigation: SpaceNavigation = {
     firstBotDue,
     current: {
@@ -681,7 +686,7 @@ async function memberSpaceNavigation(
         canDelete:
           owner &&
           !membership.space.isDefault &&
-          memberships.length > 1 &&
+          (membershipCounts.get(membership.organizationId) ?? 0) > 1 &&
           (membership.space.deletingAt === null || membership.space.deletingAt < staleClaimBefore),
         bots: spaceBots.map((bot) => ({
           id: bot.id,

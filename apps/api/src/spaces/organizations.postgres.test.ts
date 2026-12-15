@@ -225,6 +225,7 @@ describePostgres("organizations (PostgreSQL)", () => {
 
     const inbox = await client(ada).spaces.list({ inbox: true });
     expect(inbox.spaces.map((space) => space.id)).toEqual([ada.spaceId, work.id, side.id]);
+    expect(inbox.spaces[2]?.canDelete).toBe(true);
     expect(inbox.spaces[2]?.inboxOrganization).toEqual({ id: work.id, name: "Work" });
     const saved = await client(ada).preferences.update({
       chatPreferences: { unifiedInbox: false },
@@ -335,6 +336,27 @@ describePostgres("organizations (PostgreSQL)", () => {
     await system.space.update({ where: { id: stuck.id }, data: { deletingAt: new Date() } });
     await expect(client(ada).organizations.create({ name: "Eleventh" })).resolves.toMatchObject({
       name: "Eleventh",
+    });
+  });
+
+  it("does not offer deletion of a member's only Space in another organization", async () => {
+    const owner = await signup();
+    const member = await signup();
+    const team = await client(owner).organizations.create({ name: "Team" });
+    const side = await client(asUser(owner, team.id)).spaces.create({ name: "Side" });
+    const membership = { organizationId: team.id, userId: member.userId, createdAt: new Date() };
+    await system.member.create({ data: { ...membership, id: randomUUID(), role: "member" } });
+    await system.spaceMember.create({
+      data: { ...membership, id: randomUUID(), spaceId: side.id, role: "owner" },
+    });
+    // Joining creates a default membership. Leave it so Side is the member's only team Space.
+    await system.spaceMember.delete({
+      where: { spaceId_userId: { spaceId: team.defaultSpaceId, userId: member.userId } },
+    });
+    const inbox = await client(member).spaces.list({ inbox: true });
+    expect(inbox.spaces.find((space) => space.id === side.id)).toMatchObject({
+      canRename: true,
+      canDelete: false,
     });
   });
 

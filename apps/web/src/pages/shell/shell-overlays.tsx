@@ -176,7 +176,7 @@ export function SettingsOverlays({
   setPeerConversation: (peer: null) => void;
   active: Bot | undefined;
   peerBot: (botId: string) => { color: string; avatarSet?: BotAvatarSet } | undefined;
-  openNewSpace: () => void;
+  openNewSpace: (spaceId: string) => void;
   onOpenBot: (bot: Bot) => void;
 }) {
   const { activeOrganizationId } = useOrganizations();
@@ -202,10 +202,14 @@ export function SettingsOverlays({
             void leftSpace(spaceId, activeSpaceId);
           }}
           onOpenSpace={(spaceId) => setOverlay({ ...overlay, section: "space", spaceId })}
-          onNewSpace={() => {
-            setOverlay(null);
-            openNewSpace();
-          }}
+          onNewSpace={
+            settingsSpace
+              ? () => {
+                  setOverlay(null);
+                  openNewSpace(settingsSpace.id);
+                }
+              : undefined
+          }
           name={user?.name ?? ""}
           onNameSaved={async () => {
             await refetchSession();

@@ -7,7 +7,7 @@ import {
   logoAvatarNeedsAttention,
   unifiedInboxGroups,
 } from "@rakazo/core";
-import { rpc, selectedSpaceId } from "../api/api";
+import { captureApiRequestContext, rpc, selectedSpaceId } from "../api/api";
 import { adoptDeletedSpaceFallback, selectSpace } from "../api/api-server";
 import type { MobileBot, MobileGroup, MobileSpace } from "../api/mobile-types";
 import { mobileLogoAvatarActivity } from "../bots/logo-avatar-activity";
@@ -141,9 +141,29 @@ export function buildInboxListData(
       now,
     );
   }
+  const pinned: PinnedChat[] = [];
+  const listed = spaces.map((space) => {
+    if (labels.size && !space.hasGuests) return space;
+    const origin = labels.get(space.id);
+    const bots = space.bots.filter((bot) => {
+      if (!bot.pinned || chatSnoozed(bot, now)) return true;
+      pinned.push({ kind: "bot", bot, origin });
+      return false;
+    });
+    const groups = space.groups.filter((group) => {
+      if (!group.pinned || chatSnoozed(group, now)) return true;
+      pinned.push({ kind: "group", group, origin });
+      return false;
+    });
+    return { ...space, bots, groups };
+  });
   if (labels.size) {
-    const { pinned, recent, separate } = unifiedInboxGroups(
-      spaces,
+    const {
+      pinned: tiles,
+      recent,
+      separate,
+    } = unifiedInboxGroups(
+      listed,
       (space) => ({
         hasGuests: space.hasGuests,
         keepEmpty: !space.hasContent,
@@ -160,32 +180,15 @@ export function buildInboxListData(
       ...tail,
       ...spaceInboxItems(separate, collapsed, editableSpaceId, now, labels),
     ];
-    if (pinned.length)
-      items.unshift({
-        type: "pinned",
-        chats: pinned.map(
-          (row): PinnedChat =>
-            row.type === "bot"
-              ? { kind: "bot", bot: row.bot, origin: row.origin }
-              : { kind: "group", group: row.group, origin: row.origin },
-        ),
-      });
-    return items;
+    for (const row of tiles) {
+      pinned.push(
+        row.type === "bot"
+          ? { kind: "bot", bot: row.bot, origin: row.origin }
+          : { kind: "group", group: row.group, origin: row.origin },
+      );
+    }
+    return pinned.length ? [{ type: "pinned", chats: pinned }, ...items] : items;
   }
-  const pinned: PinnedChat[] = [];
-  const listed = spaces.map((space) => {
-    const bots = space.bots.filter((bot) => {
-      if (!bot.pinned || chatSnoozed(bot, now)) return true;
-      pinned.push({ kind: "bot", bot });
-      return false;
-    });
-    const groups = space.groups.filter((group) => {
-      if (!group.pinned || chatSnoozed(group, now)) return true;
-      pinned.push({ kind: "group", group });
-      return false;
-    });
-    return { ...space, bots, groups };
-  });
   const items = spaceInboxItems(listed, collapsed, editableSpaceId, now);
   return pinned.length ? [{ type: "pinned", chats: pinned }, ...items] : items;
 }
@@ -316,7 +319,11 @@ export async function removeInboxSpace(
   spaceId: string,
   refresh: () => Promise<void>,
 ): Promise<string | null> {
-  const response = await rpc("spaces/remove", { spaceId });
+  const response = await rpc(
+    "spaces/remove",
+    { spaceId },
+    { requestContext: await captureApiRequestContext(spaceId) },
+  );
   if (selectedSpaceId() === spaceId) {
     if (await selectSpace(response.activeSpaceId).catch(() => false)) {
       await refresh();

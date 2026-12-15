@@ -29,6 +29,9 @@ vi.mock("../api/api-server", () => ({
 }));
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
+  captureApiRequestContext: async (spaceId: string) => ({
+    headers: { "x-rakazo-space-id": spaceId },
+  }),
   selectedSpaceId: vi.fn(),
 }));
 
@@ -86,6 +89,24 @@ describe("spaceInboxItems", () => {
       { type: "heading", title: "Work / New", space: { id: "empty" } },
     ]);
   });
+  it("keeps guest pins above a folded Space while snoozed pins stay inside it", () => {
+    const guest = space({
+      id: "shared",
+      hasGuests: true,
+      bots: [
+        { ...bot, pinned: true },
+        { ...bot, id: "later", pinned: true, snoozedUntil: "2026-01-04T00:00:00Z" },
+      ],
+    });
+    const inbox = { spaces: [guest], labels: new Map([[guest.id, "Work / Shared"]]) };
+    expect(
+      buildInboxListData(inbox, new Set([spaceHeadingKey(guest.id)]), undefined, 0, false),
+    ).toMatchObject([
+      { type: "pinned", chats: [{ origin: "Work / Shared", bot: { id: bot.id } }] },
+      { type: "heading", collapsed: true, count: 1, space: { hasGuests: true } },
+    ]);
+  });
+
   it("interleaves chats across organizations by activity while keeping snoozed chats folded", () => {
     const now = Date.parse("2026-01-03T00:00:00Z");
     const spaces = [
@@ -524,7 +545,11 @@ describe("removeInboxSpace", () => {
     expect(refresh).not.toHaveBeenCalled();
     finishSelection.resolve(true);
     await expect(removing).resolves.toBeNull();
-    expect(rpc).toHaveBeenCalledWith("spaces/remove", { spaceId: "space-work" });
+    expect(rpc).toHaveBeenCalledWith(
+      "spaces/remove",
+      { spaceId: "space-work" },
+      { requestContext: { headers: { "x-rakazo-space-id": "space-work" } } },
+    );
     expect(refresh).toHaveBeenCalledOnce();
   });
 

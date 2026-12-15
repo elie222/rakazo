@@ -629,13 +629,17 @@ function Home({
     [router],
   );
 
+  const filteredTarget =
+    inbox.selected && !inbox.spaces.some((space) => space.id === me?.spaceId)
+      ? (inbox.spaces.find((space) => space.isDefault) ?? inbox.spaces[0])?.id
+      : undefined;
   const newBot = useCallback(
-    (spaceId?: string) =>
+    (spaceId: string | undefined = filteredTarget) =>
       openCreate({
         pathname: "/new-bot",
         params: { avatarSet: me?.botAvatarSet, ...(spaceId ? { spaceId } : {}) },
       }),
-    [me?.botAvatarSet, openCreate],
+    [filteredTarget, me?.botAvatarSet, openCreate],
   );
 
   const runCreateAction = useCallback(
