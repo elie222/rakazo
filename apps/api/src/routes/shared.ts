@@ -50,6 +50,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         notificationSounds: true,
         unifiedInbox: true,
         labs: true,
+        createdAt: true,
+        dismissedChangelogIds: true,
         signupSurvey: { select: { userId: true } },
         signupSurface: true,
         billingTrialUsedAt: true,
@@ -126,6 +128,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     paymentWalletProvider: deps.paymentWallet
       ? { id: deps.paymentWallet.describe().id, name: deps.paymentWallet.displayName }
       : null,
+    accountCreatedAt: user.createdAt ? user.createdAt.toISOString() : undefined,
+    dismissedChangelogIds: user.dismissedChangelogIds ?? [],
   };
 }
 
