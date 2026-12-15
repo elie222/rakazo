@@ -197,6 +197,8 @@ const RoutineWatchStateBase = z.object({
 // The cursor and event ids are internal protocol state and are omitted from routine views.
 export const RoutineWatchStateSchema = RoutineWatchStateBase;
 export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
+  // A display name can be reassigned when policy hides an installation.
+  installId: z.string().optional(),
   mcp: z
     .object({
       revision: z.number().int(),

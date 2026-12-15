@@ -16,7 +16,7 @@ import {
   T3CodeConnections,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { SPACE_ALLOWED_TOOLS_MAX } from "@rakazo/contracts";
+import { RoutineWatchStateSchema, SPACE_ALLOWED_TOOLS_MAX } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   allowedCapabilityInstallWhere,
@@ -592,6 +592,20 @@ describePostgres("Space policies (PostgreSQL)", () => {
       });
     await allow(false);
     await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    const discover = vi.spyOn(connector, "discoverTools").mockResolvedValueOnce([
+      {
+        name: tool,
+        description: "Read",
+        inputSchema: { type: "object" },
+        readOnly: true,
+        route: { connectorId: "installed", resourceId: "different", toolName: tool },
+      },
+    ]);
+    const execute = vi.spyOn(connector, "execute");
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).not.toHaveBeenCalled();
+    discover.mockRestore();
+    execute.mockRestore();
     expect(fetch).not.toHaveBeenCalled();
     await allow(true);
     await expect(check()).resolves.toMatchObject({ changed: false });
@@ -599,6 +613,72 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await allow(false);
     await system.capabilityInstall.delete({ where: { id: install.id } });
     await expect(check()).rejects.toBeInstanceOf(RoutineWatchToolFailure);
+  });
+
+  it("defers a bare preset watch without switching installations or blocking unrelated tools", async () => {
+    const { owner, spaceId, organizationId } = await team();
+    const { userId } = owner;
+    const install = await system.capabilityInstall.create({
+      data: { spaceId, userId, kind: "mcp", name: "Notes", source: "https://notes.example.test" },
+    });
+    const execute = vi.fn(async function* () {
+      yield { type: "result" as const, data: [] };
+    });
+    const check = (watchState: unknown, resourceId?: string, name = "list_notes") =>
+      runAsTenant(owner, () =>
+        checkRoutineWatch(
+          {
+            prisma,
+            jobs: deps.jobs,
+            events: deps.events,
+            sandbox: deps.sandbox,
+            home: deps.home,
+            connector: {
+              describe: vi.fn(),
+              discoverTools: async () =>
+                resourceId
+                  ? [
+                      {
+                        name,
+                        description: "Read",
+                        inputSchema: { type: "object" },
+                        readOnly: true,
+                        route: { connectorId: "installed", resourceId, toolName: name },
+                      },
+                    ]
+                  : [],
+              execute,
+            },
+          },
+          {
+            id: "watch",
+            botId: "bot",
+            spaceId,
+            userId,
+            watch: { kind: "tool", tool: name },
+            watchState,
+          },
+        ),
+      );
+    const allow = (allowPersonalMcp: boolean) =>
+      system.organization.update({
+        where: { id: organizationId },
+        data: { allowPersonalMcp },
+      });
+    const baseline = await check(null, install.id);
+    expect(RoutineWatchStateSchema.parse(baseline.state)).not.toHaveProperty("installId");
+    await expect(check(baseline.state, "different")).rejects.toBeInstanceOf(
+      RoutineWatchToolFailure,
+    );
+    await allow(false);
+    await expect(check(null)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check(baseline.state, "different")).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(execute).toHaveBeenCalledOnce();
+    await expect(check(null, "unrelated", "list_contacts")).resolves.toMatchObject({
+      changed: false,
+    });
+    await allow(true);
+    await expect(check(baseline.state, install.id)).resolves.toMatchObject({ changed: false });
   });
 
   it("never sends a personal MCP watch to a shared server with the same slug", async () => {

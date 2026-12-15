@@ -118,6 +118,7 @@ function fixture({
   trigger = "user",
   secrets = [] as string[],
   prompt = "Read the item",
+  routinePromptRaw = false,
   bot = {
     name: "Assistant",
     description: "Test assistant",
@@ -216,6 +217,7 @@ function fixture({
   trigger?: string;
   secrets?: string[];
   prompt?: string;
+  routinePromptRaw?: boolean;
   bot?: { name: string; description: string };
   shutdownSignal?: AbortSignal;
 } = {}) {
@@ -506,8 +508,12 @@ function fixture({
       })),
     },
     task: {
-      findUniqueOrThrow: vi.fn(async () => ({ id: run.taskId, prompt: taskPrompt })),
-      findUnique: vi.fn(async () => ({ id: run.taskId, prompt: taskPrompt })),
+      findUniqueOrThrow: vi.fn(async () => ({
+        id: run.taskId,
+        prompt: taskPrompt,
+        routinePromptRaw,
+      })),
+      findUnique: vi.fn(async () => ({ id: run.taskId, prompt: taskPrompt, routinePromptRaw })),
     },
     connection: {
       findMany: vi.fn(async () =>
@@ -5403,6 +5409,27 @@ describe("user_computer_shell", () => {
       ])
         expect(off.tools).toContain(tool);
       expect(off.sawPlanted).toBe(true);
+    });
+
+    it("keeps the original skill request when a newer routine edit lands before execution", async () => {
+      const f = fixture({
+        ...ownRoutine,
+        prompt: "Use skill: audit\n\nReport the status of the morning backup.",
+        routinePromptRaw: true,
+        routineRow: { prompt: "Different instructions", computerPromptHash: null },
+      });
+      f.prisma.agentSkill.findMany.mockResolvedValue([
+        {
+          id: "audit",
+          name: "audit",
+          description: "Audit",
+          content: "Verify checksums.",
+          source: "user",
+        },
+      ] as never);
+      await f.run();
+      expect(f.modelInput()).toContain("Verify checksums.");
+      expect(f.modelInput()).toContain("Report the status of the morning backup.");
     });
 
     it("rejects a legacy queued expansion unless permitted skills reproduce it", async () => {

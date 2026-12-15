@@ -70,6 +70,7 @@ import {
   loadRunLoginRedactions,
 } from "../../secrets/bot-secrets.js";
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
+import { mayContainSkillBody } from "../lifecycle/routine-skills.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { PausedTurnModelUnlistedError } from "../lifecycle/run-lifecycle.js";
 import {
@@ -333,8 +334,8 @@ export async function loadRunRecords(
   // compat-shim(after v0.30.0): older schedulers queued the entire skill body.
   // Validate it against skills available to the caller, who may not own the routine.
   if (
-    routineInstructions?.startsWith("Use skill: ") &&
-    routineInstructions.includes("\n\n") &&
+    routineInstructions !== undefined &&
+    mayContainSkillBody(routineInstructions, task.routinePromptRaw) &&
     !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
   ) {
     const saved =
