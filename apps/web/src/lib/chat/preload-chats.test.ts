@@ -104,12 +104,16 @@ describe("preload-chats", () => {
     expect(fetched).toHaveLength(PRELOADED_CHATS);
   });
 
-  it.each([1, 2])(
-    "keeps a disk warning dismissed during prefetch at response cursor %i",
-    async (cursor) => {
+  it.each([
+    [1, 95, undefined],
+    [2, 95, undefined],
+    [1, 99, 99],
+  ] as const)(
+    "after dismissing 95 percent, cursor %i and reading %i yield warning %s",
+    async (cursor, reading, expectedWarning) => {
       const pending = deferred<ThreadSnapshot>();
       const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
-      const queries = fakeQueries(`space-disk-${cursor}`);
+      const queries = fakeQueries(`space-disk-${cursor}-${reading}`);
       const target = { botId: "bot-1" };
       const key = queries.threads.get.queryKey({ input: target });
       const initial = {
@@ -124,8 +128,16 @@ describe("preload-chats", () => {
       };
       queryClient.setQueryData(key, dismissed);
       const joined = takeInflightThread(key);
-      pending.resolve({ ...initial, cursor });
-      const expected = { ...dismissed, cursor };
+      pending.resolve({
+        ...initial,
+        cursor,
+        computer: { ...initial.computer!, diskFullPercent: reading },
+      });
+      const expected = {
+        ...initial,
+        cursor,
+        computer: { ...initial.computer!, diskFullPercent: expectedWarning },
+      };
       await expect(joined).resolves.toEqual(expected);
       await expect(prefetched).resolves.toEqual(expected);
       expect(queryClient.getQueryData(key)).toEqual(expected);

@@ -16,6 +16,15 @@ function mergeComputerUpdates(
   const merged = { ...fetched };
   const keys = Object.keys({ ...initial, ...current }) as (keyof ComputerStatus)[];
   const changed = new Set(keys.filter((key) => current[key] !== initial[key]));
+  // A dismissal only covers readings up to the dismissed percentage.
+  if (
+    current.diskFullPercent === undefined &&
+    initial.diskFullPercent !== undefined &&
+    fetched.diskFullPercent !== undefined &&
+    fetched.diskFullPercent > initial.diskFullPercent
+  ) {
+    changed.delete("diskFullPercent");
+  }
   // A later thread event can answer the takeover and resume the run.
   if (newerTranscript) {
     changed.delete("takeoverRequested");
