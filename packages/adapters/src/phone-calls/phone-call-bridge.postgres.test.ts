@@ -136,6 +136,31 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(socket.listenerCount("message")).toBe(0);
   });
 
+  it("does not open a voice session if the call ended during setup", async () => {
+    const { bridge, calls, socket, sessions, start, externalId } = await connect();
+    vi.spyOn(calls, "answered").mockImplementationOnce(async () => {
+      await calls.observe({ externalId, status: "completed" });
+    });
+    start();
+    await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
+    await bridge.drain();
+    expect(sessions).toHaveLength(0);
+  });
+
+  it("uses the provider's connection time when it answers during setup", async () => {
+    const { bridge, calls, socket, run, callId, started } = await connect();
+    const answered = calls.answered.bind(calls);
+    vi.spyOn(calls, "answered").mockImplementationOnce(async (call) => {
+      await answered(call, new Date(Date.now() - 30_000));
+      await answered(call);
+    });
+    const session = await started();
+    session.emit({ type: "transcript", speaker: "party", text: "Hello" });
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+    expect((await calls.transcript(run, callId)).lines[0]?.atMs).toBeGreaterThanOrEqual(30_000);
+  });
+
   it("carries audio both ways until the stream stops", async () => {
     const { bridge, socket, started, callId } = await connect();
     const session = await started();
@@ -352,7 +377,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
   });
 
   it("hands a call to another process on drain under a new token", async () => {
-    const { bridge, telephony, callId, externalId, socket, started } = await connect();
+    const { bridge, calls, telephony, callId, externalId, socket, started } = await connect();
+    vi.spyOn(calls, "wakeAfterMedia").mockRejectedValue(new Error("thread lock timeout"));
     const session = await started();
     const before = await db.row(callId);
 

@@ -12,7 +12,12 @@ import { phoneCallRecoverJob } from "@rakazo/adapter-kit";
 import type { PhoneCallLine } from "@rakazo/contracts";
 import { retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
+import {
+  LeaseHeldError,
+  runAsSystem,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
@@ -183,12 +188,12 @@ export class PhoneCallBridge {
       await this.deps.service.started(call.id, call.externalId);
     }
     if (call.status === "dialing") {
-      call.connectedAt = new Date();
-      await this.deps.service.answered(call, call.connectedAt);
+      await this.deps.service.answered(call);
     }
     const mediaEnded = AbortSignal.any([socketClosed.signal, stopped]);
     // A call deleted with its Space, user or thread gets no signal, so each renewal checks.
     let removed = false;
+    let media: Promise<boolean> | undefined;
     // The process handing the call over may still be letting go of it.
     try {
       if (mediaEnded.aborted) return;
@@ -208,14 +213,16 @@ export class PhoneCallBridge {
                 return true;
               },
             },
-            (lease) =>
-              this.carry(
+            (lease) => {
+              media = this.carry(
                 socket,
                 start.streamId,
                 call,
                 listen,
                 AbortSignal.any([lease.signal, mediaEnded]),
-              ),
+              );
+              return media;
+            },
           ),
         {
           attempts: TAKE_LEASE_ATTEMPTS,
@@ -224,13 +231,15 @@ export class PhoneCallBridge {
           signal: mediaEnded,
         },
       );
-      await this.deps.service.wakeAfterMedia(call.id, call.threadId);
       // The lease is released by now, so the process the call moves to can take it.
-      if (handOver && !mediaEnded.aborted) await this.handOver(call.id);
+      if (handOver && !mediaEnded.aborted && (await this.handOver(call.id))) return;
+      await this.deps.service.wakeAfterMedia(call.id, call.threadId);
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
       if (!mediaEnded.aborted) throw error;
     } finally {
+      // Lease loss rejects withLease immediately. Drain must still join the session and its writes.
+      if (media) await Promise.allSettled([media]);
       if (stopped.aborted && socket.readyState === socket.OPEN) socket.close(1000, "done");
       if (removed && call.externalId) {
         await bestEffort(
@@ -241,10 +250,10 @@ export class PhoneCallBridge {
     }
   }
 
-  private async load(callId: string): Promise<LoadedCall | null> {
+  private async load(callId: string, lockThreadId?: string): Promise<LoadedCall | null> {
     if (!/^[0-9a-f-]{36}$/.test(callId)) return null;
-    return runAsSystem("load a phone call for its media", () =>
-      this.deps.prisma.phoneCall.findUnique({
+    const read = (db: Pick<PrismaClient, "phoneCall">) =>
+      db.phoneCall.findUnique({
         where: { id: callId },
         select: {
           id: true,
@@ -264,8 +273,15 @@ export class PhoneCallBridge {
           connectedAt: true,
           createdAt: true,
         },
-      }),
-    );
+      });
+    return runAsSystem("load a phone call for its media", () => {
+      if (!lockThreadId) return read(this.deps.prisma);
+      // Join any finish transaction that checked for a lease before this stream acquired it.
+      return this.deps.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${lockThreadId} FOR SHARE`;
+        return read(tx);
+      }, THREAD_LOCK_TRANSACTION_OPTIONS);
+    });
   }
 
   /**
@@ -275,10 +291,15 @@ export class PhoneCallBridge {
   private async carry(
     socket: WebSocket,
     streamId: string,
-    call: LoadedCall,
+    initial: LoadedCall,
     listen: ListenMedia,
     signal: AbortSignal,
   ): Promise<boolean> {
+    const call = await this.load(initial.id, initial.threadId);
+    if (!call || call.status === "ended" || call.streamTokenHash !== initial.streamTokenHash) {
+      socket.close(1000, "ended");
+      return false;
+    }
     // A stream that arrives while this process stops moves on before it costs a voice session.
     if (this.draining) return !signal.aborted && socket.readyState === socket.OPEN;
     const { service } = this.deps;
@@ -563,10 +584,11 @@ export class PhoneCallBridge {
     return lifecycle.phase === "handover";
   }
 
-  private async handOver(callId: string): Promise<void> {
+  private async handOver(callId: string): Promise<boolean> {
     const call = await this.load(callId);
-    if (!call?.externalId || call.status === "ended") return;
+    if (!call?.externalId || call.status === "ended") return false;
     await bestEffort("hand over a phone call", this.deps.service.redirect(callId, call.externalId));
+    return true;
   }
 
   /** Before this process stops: send every call it carries to another process. */
