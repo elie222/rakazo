@@ -22,7 +22,8 @@ export interface NativeLiveAudioModule {
     event: "onAudio",
     listener: (payload: { base64: string }) => void,
   ): LiveAudioSubscription;
-  addListener(event: "onPlaybackDrained", listener: () => void): LiveAudioSubscription;
+  /** `onFailed`: the system took the sound away and it did not come back. */
+  addListener(event: "onPlaybackDrained" | "onFailed", listener: () => void): LiveAudioSubscription;
 }
 
 export interface LiveVoiceClient {
@@ -110,8 +111,7 @@ export function startMobileLiveVoiceSession(
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
   let ws: LiveVoiceSocket | null = null;
-  let audioSub: LiveAudioSubscription | null = null;
-  let drainedSub: LiveAudioSubscription | null = null;
+  let audioSubs: LiveAudioSubscription[] = [];
   let audioStarted = false;
 
   const send = (msg: LiveVoiceClientMessage) => {
@@ -130,10 +130,8 @@ export function startMobileLiveVoiceSession(
       clearTimeout(drainTimer);
       drainTimer = null;
     }
-    audioSub?.remove();
-    audioSub = null;
-    drainedSub?.remove();
-    drainedSub = null;
+    for (const sub of audioSubs) sub.remove();
+    audioSubs = [];
     if (audioStarted && audio) {
       audioStarted = false;
       void bestEffort("live-voice.stop-native-audio", audio.stop());
@@ -166,19 +164,24 @@ export function startMobileLiveVoiceSession(
       return false;
     }
     try {
-      audioSub = audio.addListener("onAudio", ({ base64 }) => {
-        if (closed || !ready || userMuted || host.isMuted() || !base64) return;
-        send({ type: "audio", payload: base64 });
-      });
-      drainedSub = audio.addListener("onPlaybackDrained", () => {
-        playing = false;
-        if (closed || !host.isActive()) return;
-        if (drainingReason) {
-          teardown(drainingReason);
-        } else {
-          host.onUpdate({ phase: "listening" });
-        }
-      });
+      audioSubs = [
+        audio.addListener("onAudio", ({ base64 }) => {
+          if (closed || !ready || userMuted || host.isMuted() || !base64) return;
+          send({ type: "audio", payload: base64 });
+        }),
+        audio.addListener("onPlaybackDrained", () => {
+          playing = false;
+          if (closed || !host.isActive()) return;
+          if (drainingReason) {
+            teardown(drainingReason);
+          } else {
+            host.onUpdate({ phase: "listening" });
+          }
+        }),
+        audio.addListener("onFailed", () => {
+          teardown({ error: t`The call ended because its sound was interrupted.` });
+        }),
+      ];
       await audio.start(VOICE_LIVE_SAMPLE_RATE);
       if (closed) {
         void bestEffort("live-voice.stop-late-audio", audio.stop());

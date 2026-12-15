@@ -6,6 +6,7 @@ import { liveVoiceWsUrl, startMobileLiveVoiceSession } from "./live-voice-client
 function createFakeNative() {
   let onAudio: ((payload: { base64: string }) => void) | null = null;
   let onDrained: (() => void) | null = null;
+  let onFailed: (() => void) | null = null;
   const native: NativeLiveAudioModule = {
     start: vi.fn(async () => undefined),
     play: vi.fn(),
@@ -15,10 +16,12 @@ function createFakeNative() {
     addListener: ((event: string, listener: (...args: unknown[]) => void) => {
       if (event === "onAudio") onAudio = listener as (payload: { base64: string }) => void;
       if (event === "onPlaybackDrained") onDrained = listener as () => void;
+      if (event === "onFailed") onFailed = listener as () => void;
       return {
         remove: () => {
           if (event === "onAudio") onAudio = null;
           if (event === "onPlaybackDrained") onDrained = null;
+          if (event === "onFailed") onFailed = null;
         },
       };
     }) as NativeLiveAudioModule["addListener"],
@@ -27,6 +30,7 @@ function createFakeNative() {
     native,
     emitAudio: (base64: string) => onAudio?.({ base64 }),
     emitDrained: () => onDrained?.(),
+    emitFailed: () => onFailed?.(),
   };
 }
 
@@ -141,6 +145,45 @@ describe("mobile live voice client", () => {
     expect(fakeAudio.native.stop).toHaveBeenCalledTimes(1);
     expect(onFallback).not.toHaveBeenCalled();
     expect(onEnd).not.toHaveBeenCalled();
+  });
+
+  it("says why the call is over when its sound does not come back", async () => {
+    const fakeAudio = createFakeNative();
+    const fakeWs = createFakeSocket();
+    const onFallback = vi.fn();
+    const onEnd = vi.fn();
+
+    startMobileLiveVoiceSession(
+      {
+        botId: "bot-1",
+        callId: "call-1",
+        requestContext: { apiBase: "https://app.rakazo.com", headers: {} },
+        isActive: () => true,
+        isMuted: () => false,
+        onUpdate: vi.fn(),
+        onConsentBlocked: vi.fn(),
+        onFallback,
+        onEnd,
+      },
+      {
+        loadNative: async () => fakeAudio.native,
+        ensureConsent: async () => undefined,
+        requestMicPermission: async () => ({ granted: true }),
+        createWebSocket: () => fakeWs.socket,
+      },
+    );
+    await vi.waitFor(() => expect(fakeWs.socket.onmessage).toBeTypeOf("function"));
+    fakeWs.socket.onmessage?.({
+      data: JSON.stringify({ type: "ready", callId: "call-1", provider: "openai" }),
+    });
+    await vi.waitFor(() => expect(fakeAudio.native.setMuted).toHaveBeenCalled());
+
+    fakeAudio.emitFailed();
+
+    expect(onEnd).toHaveBeenCalledWith("The call ended because its sound was interrupted.");
+    expect(onFallback).not.toHaveBeenCalled();
+    expect(fakeWs.sent).toContain(JSON.stringify({ type: "end" }));
+    expect(fakeAudio.native.stop).toHaveBeenCalledTimes(1);
   });
 
   it("falls back when the socket closes before ready and surfaces consent refusal", async () => {
