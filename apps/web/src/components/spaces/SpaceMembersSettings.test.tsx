@@ -26,7 +26,7 @@ const { rpc, toast } = vi.hoisted(() => ({
   toast: Object.assign(vi.fn(), { error: vi.fn() }),
 }));
 
-vi.mock("@rakazo/ui-web", () => {
+vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   const PlainButton = ({
     variant: _variant,
@@ -36,32 +36,7 @@ vi.mock("@rakazo/ui-web", () => {
     <button type="button" {...props} />
   );
   return {
-    Label: Plain,
-    Switch: ({
-      onCheckedChange,
-      checked,
-      disabled,
-    }: {
-      onCheckedChange: (value: boolean) => void;
-      checked: boolean;
-      disabled: boolean;
-    }) => (
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        disabled={disabled}
-        onClick={() => onCheckedChange(!checked)}
-      />
-    ),
-    AlertDialogDescription: Plain,
-    AlertDialog: Plain,
-    AlertDialogAction: PlainButton,
-    AlertDialogCancel: PlainButton,
-    AlertDialogContent: Plain,
-    AlertDialogFooter: Plain,
-    AlertDialogHeader: Plain,
-    AlertDialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
+    ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
     Badge: Plain,
     Button: PlainButton,
     SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
@@ -140,7 +115,7 @@ afterEach(async () => {
 });
 
 function buttonNamed(label: string) {
-  return [...host.querySelectorAll("button")].find((button) => button.textContent === label);
+  return [...document.querySelectorAll("button")].find((button) => button.textContent === label);
 }
 
 /** Types into the email field as a person would, so React sees the change. */
@@ -201,17 +176,19 @@ it("requires a fresh confirmation after another owner renames a Space", async ()
     enrollOrganizationMembers: false,
   };
   await renderWith(members);
-  const open = () => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+  const open = () => host.querySelector<HTMLElement>('[role="switch"]')!.click();
   await act(async () => open());
   rpc.spaces.members.list.mockResolvedValue({ ...members, spaceName: "Renamed" });
   rpc.spaces.members.setEnrollment.mockRejectedValueOnce(new Error("Space changed"));
   await act(async () => buttonNamed("Share Space")!.click());
   await vi.waitFor(() => {
     expect(buttonNamed("Share Space")).toBeUndefined();
-    expect(host.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(false);
+    const toggle = host.querySelector<HTMLElement>('[role="switch"]');
+    expect(toggle?.getAttribute("aria-checked")).toBe("false");
+    expect(toggle?.hasAttribute("data-disabled")).toBe(false);
   });
   await act(async () => open());
-  expect(host.querySelector("h2")?.textContent).toContain("Renamed");
+  expect(document.querySelector("[role=alertdialog] h2")?.textContent).toContain("Renamed");
 });
 
 it("lets the owner invite and remove members but not leave", async () => {
@@ -239,7 +216,7 @@ it("a member cannot invite or remove, and leaves after confirming", async () => 
 
   rpc.spaces.members.leave.mockResolvedValue({ ok: true, activeSpaceId: "space-own" });
   await act(async () => buttonNamed("Leave space")?.click());
-  expect(host.querySelector("h2")?.textContent).toBe("Leave Home?");
+  expect(document.querySelector("[role=alertdialog] h2")?.textContent).toBe("Leave Home?");
   expect(rpc.spaces.members.leave).not.toHaveBeenCalled();
   await act(async () => buttonNamed("Leave")?.click());
   expect(rpc.spaces.members.leave).toHaveBeenCalledWith({ spaceId: space.id });
@@ -451,10 +428,10 @@ it("removes a member only after confirming", async () => {
   });
 
   await act(async () => buttonNamed("Remove")?.click());
-  expect(host.querySelector("h2")?.textContent).toBe("Remove Bob Stone?");
+  expect(document.querySelector("[role=alertdialog] h2")?.textContent).toBe("Remove Bob Stone?");
   expect(rpc.spaces.members.remove).not.toHaveBeenCalled();
 
-  const confirm = [...host.querySelectorAll("button")].filter(
+  const confirm = [...document.querySelectorAll("button")].filter(
     (button) => button.textContent === "Remove",
   );
   await act(async () => confirm.at(-1)?.click());
@@ -465,7 +442,7 @@ it("removes a member only after confirming", async () => {
   await vi.waitFor(() =>
     expect(host.querySelectorAll('ul[aria-label="Members"] > li')).toHaveLength(1),
   );
-  await vi.waitFor(() => expect(host.querySelector("h2")).toBeNull());
+  await vi.waitFor(() => expect(document.querySelector("[role=alertdialog] h2")).toBeNull());
 });
 
 it("re-reads the people who can be added after removing a member", async () => {
@@ -480,7 +457,7 @@ it("re-reads the people who can be added after removing a member", async () => {
   });
 
   await act(async () => buttonNamed("Remove")?.click());
-  const confirm = [...host.querySelectorAll("button")].filter(
+  const confirm = [...document.querySelectorAll("button")].filter(
     (button) => button.textContent === "Remove",
   );
   await act(async () => confirm.at(-1)?.click());
@@ -616,7 +593,7 @@ it("tags guests, and says before inviting someone by email that they are outside
 it("drops a confirmation asked in one Space once another Space is open", async () => {
   await renderWith({ spaceName: "Home", members: [owner, member], canManage: true });
   await act(async () => buttonNamed("Remove")?.click());
-  expect(host.querySelector("h2")?.textContent).toBe("Remove Bob Stone?");
+  expect(document.querySelector("[role=alertdialog] h2")?.textContent).toBe("Remove Bob Stone?");
 
   await act(async () =>
     root.render(
@@ -625,7 +602,7 @@ it("drops a confirmation asked in one Space once another Space is open", async (
       </QueryClientProvider>,
     ),
   );
-  expect(host.querySelector("h2")).toBeNull();
+  expect(document.querySelector("[role=alertdialog] h2")).toBeNull();
   expect(rpc.spaces.members.remove).not.toHaveBeenCalled();
 });
 

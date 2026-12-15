@@ -50,6 +50,7 @@ vi.mock("expo-router", () => ({
   Stack: { Screen: () => null },
 }));
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ fontScale: 1 }),
   Appearance: { getColorScheme: () => "dark", addChangeListener: () => ({ remove() {} }) },
   Alert: { alert },
   Share: { share },
@@ -88,11 +89,23 @@ vi.mock("@expo/ui/community/menu", () => ({
       ),
     ),
 }));
-vi.mock("../../components/settings/settings-group", () => ({
+vi.mock("../../components/native/native-switch", () => ({
+  NativeSwitch: ({
+    accessibilityLabel,
+    value,
+    disabled,
+    onValueChange,
+  }: import("../native/native-controls").NativeSwitchProps) =>
+    createElement(
+      "button",
+      { type: "button", disabled, onClick: () => onValueChange(!value) },
+      accessibilityLabel,
+    ),
+}));
+vi.mock("../../components/settings/settings-group", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../components/settings/settings-group")>()),
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
     createElement("ul", null, children, footer ? createElement("p", null, footer) : null),
-  SettingsSwitch: ({ label, onChange }: { label: string; onChange: (enabled: boolean) => void }) =>
-    createElement("button", { type: "button", onClick: () => onChange(true) }, label),
   SettingsInputRow: ({
     accessibilityLabel,
     value,
