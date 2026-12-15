@@ -45,6 +45,8 @@ export type OrganizationInvitationPreview = z.infer<typeof OrganizationInvitatio
 
 export const OrganizationPolicySchema = z.object({
   allowGuests: z.boolean(),
+  allowNeverAsk: z.boolean(),
+  allowPermanentApprovals: z.boolean(),
 });
 export type OrganizationPolicy = z.infer<typeof OrganizationPolicySchema>;
 export const OrganizationPolicyKeySchema = OrganizationPolicySchema.keyof();
