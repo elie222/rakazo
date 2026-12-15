@@ -399,6 +399,8 @@ export function useThreadSync({
       epoch === historyEpoch.current &&
       activeBotId.current === targetBotId &&
       activeGroupId.current === targetGroupId;
+    // Keep the page boundary stable across an overlapping refresh from the first request.
+    expandedHistoryThread.current = snapshot.threadId;
     setLoadingOlder(true);
     try {
       const page = await rpc.threads.messages({
@@ -407,7 +409,6 @@ export function useThreadSync({
       });
       // A refresh can replace a search window while this page is in flight.
       if (!stillCurrent() || snapshotRef.current?.olderCursor !== before) return;
-      expandedHistoryThread.current = page.threadId;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
       window.requestAnimationFrame(() => {
         const element = messageScroll.current;
@@ -467,7 +468,14 @@ export function useThreadSync({
             "check bot thread head",
             rpc.threads.head({ botId: active.id }, { signal: abort.signal }),
           );
+          // Another tab can dismiss a warning without advancing the chat cursor.
+          const local = computerRef.current;
+          const verifyWarning =
+            local?.botId === active.id &&
+            local.diskFullPercent !== undefined &&
+            local.diskFullPercent !== paintedCached.computer?.diskFullPercent;
           if (
+            !verifyWarning &&
             head &&
             head.threadId === paintedCached.threadId &&
             head.cursor === paintedCached.cursor
