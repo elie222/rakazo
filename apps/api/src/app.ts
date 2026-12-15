@@ -105,7 +105,7 @@ import {
   emptyAuthBodyAsJson,
   withAuthLibraryFailures,
 } from "./auth/auth-library-failures.js";
-import { scimDirectory } from "./auth/directory-route.js";
+import { organizationEnrollment, scimDirectory } from "./auth/directory-route.js";
 import { preventSessionResponseCaching, requestSessions } from "./auth/request-session.js";
 import { createAuthResponseAudit } from "./auth/security-audit.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
@@ -472,6 +472,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const directory = await scimDirectory(prisma, env);
   const mcpAuth = await prepareMcpAuthorization(env, prisma);
   const auth = createAuth(prisma, {
+    enrollMember: organizationEnrollment(env.enrollmentOrganizationId, { prisma, events, billing }),
     mcpOAuthPlugins: mcpAuth?.plugins,
     directoryProvisioning: Boolean(directory),
     apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,
