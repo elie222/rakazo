@@ -1,4 +1,3 @@
-import { createHmac, randomBytes } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +12,7 @@ import {
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { closeMcpResource } from "./mcp-close.js";
 import {
@@ -43,17 +42,30 @@ import { McpSession, mcpStdioRefusal } from "./mcp-transport.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { isMcpSessionGoneError } from "./remote-mcp.js";
 
-// The session cache is local to this process. Never persist a reusable digest of its credentials.
-const sessionKeyMaterial = randomBytes(32);
-function sessionFingerprint(value: string) {
-  return createHmac("sha256", sessionKeyMaterial).update(value).digest("hex");
+// Authenticate the exact bytes loaded from the store, independently of the mutable
+// OAuth material. The verification key never leaves this process.
+let verificationKey: Promise<CryptoKey> | undefined;
+function sessionVerificationKey() {
+  verificationKey ??= crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+    "verify",
+  ]);
+  return verificationKey;
+}
+
+function signCredential(value: string) {
+  // Persistence callbacks are synchronous. A failed signature prevents reuse.
+  return bestEffort(
+    "authenticate a cached MCP session",
+    sessionVerificationKey().then((key) => crypto.subtle.sign("HMAC", key, Buffer.from(value))),
+  );
 }
 
 export type SessionEntry = {
   session: McpSession;
   revision: number;
   material: OAuthMaterial;
-  digest?: string;
+  signature?: ReturnType<typeof signCredential>;
   ref?: string;
   recordId?: string;
   /** For a process holding a renewable access token: when to replace it. */
@@ -406,7 +418,17 @@ export class McpSessions {
             recordId: existing.recordId ?? server.secretId,
             signal: context.signal,
           });
-          if (sessionFingerprint(plaintext) !== existing.digest) await this.evict(sessionKey);
+          const signature = await existing.signature;
+          if (
+            !signature ||
+            !(await crypto.subtle.verify(
+              "HMAC",
+              await sessionVerificationKey(),
+              signature,
+              Buffer.from(plaintext),
+            ))
+          )
+            await this.evict(sessionKey);
         } catch (error) {
           context.signal.throwIfAborted();
           if (!(error instanceof SecretStoreUnavailableError)) {
@@ -436,7 +458,7 @@ export class McpSessions {
     const promise = this.connectSession(
       server,
       context,
-      (ref, recordId, digest) => {
+      (ref, recordId, signature) => {
         const entry = this.connecting.get(sessionKey);
         if (entry?.promise === promise) {
           // Adopting a newer secret supersedes an invalidation of the ref it replaced;
@@ -451,7 +473,7 @@ export class McpSessions {
         if (live && live === connected) {
           live.ref = ref;
           live.recordId = recordId;
-          live.digest = digest;
+          live.signature = signature;
         }
       },
       options,
@@ -460,7 +482,7 @@ export class McpSessions {
         session,
         material,
         ref,
-        digest,
+        signature,
         recordId,
         accessTokenExpiresAt,
         credentialDir,
@@ -486,7 +508,7 @@ export class McpSessions {
           revision: server.revision,
           material,
           ref,
-          digest,
+          signature,
           recordId,
           accessTokenExpiresAt,
           credentialDir,
@@ -516,13 +538,17 @@ export class McpSessions {
   async connectSession(
     server: McpServer,
     context: AdapterContext,
-    onRef: (ref: string | undefined, recordId: string | undefined, digest?: string) => void,
+    onRef: (
+      ref: string | undefined,
+      recordId: string | undefined,
+      signature?: ReturnType<typeof signCredential>,
+    ) => void,
     options?: { recordHealth?: boolean },
   ): Promise<{
     session: McpSession;
     material: OAuthMaterial;
     ref?: string;
-    digest?: string;
+    signature?: ReturnType<typeof signCredential>;
     recordId?: string;
     accessTokenExpiresAt?: number;
     credentialDir?: string;
@@ -563,7 +589,7 @@ export class McpSessions {
             signal: context.signal,
           })
         : undefined;
-      let digest = plaintext === undefined ? undefined : sessionFingerprint(plaintext);
+      let signature = plaintext === undefined ? undefined : signCredential(plaintext);
       material = plaintext === undefined ? {} : (JSON.parse(plaintext) as OAuthMaterial);
       const loaded = { material, ...(secret ? { secretId: secret.id } : {}) };
       // Rows saved before arguments moved into the secret still hold them in plaintext.
@@ -573,8 +599,8 @@ export class McpSessions {
       const onPersisted = (record?: { id: string; ref: string; material: OAuthMaterial }) => {
         ref = record?.ref;
         recordId = record?.id;
-        digest = record ? sessionFingerprint(JSON.stringify(record.material)) : undefined;
-        onRef(ref, recordId, digest);
+        signature = record ? signCredential(JSON.stringify(record.material)) : undefined;
+        onRef(ref, recordId, signature);
       };
       let accessTokenExpiresAtMs: number | undefined;
       if (server.transport === "stdio") {
@@ -758,7 +784,7 @@ export class McpSessions {
         session,
         material,
         ref,
-        digest,
+        signature,
         recordId,
         accessTokenExpiresAt: accessTokenExpiresAtMs,
         credentialDir,
