@@ -182,6 +182,21 @@ postgres("phone calls (PostgreSQL)", () => {
     await expect(ended).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it("hands a pending user hangup to the first provider ID publisher", async () => {
+    const { calls, telephony } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const { externalId } = await row(callId);
+    await fixture(() =>
+      db.prisma.phoneCall.update({ where: { id: callId }, data: { externalId: null } }),
+    );
+    await calls.end(run, callId);
+    expect((await row(callId)).status).not.toBe("ended");
+    await calls.started(callId, externalId!);
+    expect(telephony.calls.get(externalId!)?.status).toBe("completed");
+    expect(await row(callId)).toMatchObject({ status: "ended", endReason: "ended_by_user" });
+  });
+
   it("retries a user hangup without reporting completion before confirmation", async () => {
     const { calls, telephony, jobs } = service();
     const run = await seed();
@@ -190,6 +205,7 @@ postgres("phone calls (PostgreSQL)", () => {
     await calls.observe({ externalId: externalId!, status: "answered" });
     vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("unavailable"));
     await expect(calls.end(run, callId)).rejects.toThrow("unavailable");
+    await expect(calls.say(run, callId, "Too late")).rejects.toMatchObject({ code: "CONFLICT" });
     const retry = jobs.enqueue.mock.calls.at(-1)?.[0];
     await createPhoneCallWakeReconciler(db.prisma, jobs)();
     expect(jobs.enqueue).toHaveBeenCalledWith(

@@ -240,6 +240,15 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(socket.closedWith).toBe(1000);
   });
 
+  it("redirects on drain if saving the hangup rolls back", async () => {
+    const { bridge, calls, telephony, externalId, started } = await connect();
+    const session = await started();
+    vi.spyOn(calls, "requestHangup").mockRejectedValueOnce(new Error("unavailable"));
+    session.emit({ type: "tool_call", callId: "finish", name: "end_call", arguments: "{}" });
+    await bridge.drain();
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+  });
+
   it("keeps the agent live when the hangup request cannot be saved", async () => {
     const { bridge, calls, telephony, externalId, started } = await connect();
     const session = await started();
@@ -408,6 +417,11 @@ postgres("phone call bridge (PostgreSQL)", () => {
       .mockRejectedValueOnce(new Error("transaction rolled back"))
       .mockImplementationOnce(async (...args) => {
         await append(...args);
+        // A previous-release writer stores only public line fields.
+        const { lines } = await calls.transcript(run, callId);
+        await db.fixture(() =>
+          db.prisma.phoneCall.update({ where: { id: callId }, data: { transcript: lines } }),
+        );
         throw new Error("lost acknowledgement");
       });
     session.emit({ type: "transcript", speaker: "party", text: "Confirmed" });

@@ -298,8 +298,10 @@ export class PhoneCallBridge {
   ): Promise<boolean> {
     const signal = AbortSignal.any([lease.signal, mediaEnded]);
     const call = await this.load(initial.id, initial.threadId);
+    const externalId = call?.externalId;
     if (
       !call ||
+      !externalId ||
       call.status === "ended" ||
       call.endReason ||
       call.streamTokenHash !== initial.streamTokenHash
@@ -321,12 +323,22 @@ export class PhoneCallBridge {
     const startedAt = (call.connectedAt ?? call.createdAt).getTime();
     const atMs = () => Math.max(0, Date.now() - startedAt);
     let onHold = call.status === "on_hold";
-    const lifecycle: { phase: "live" | "ending" | "handover" | "stopped" } = { phase: "live" };
+    const lifecycle: { phase: "live" | "requesting" | "ending" | "handover" | "stopped" } = {
+      phase: "live",
+    };
     let deliveredUserLines = earlier.filter((line) => line.speaker === "user").length;
     const done = new AbortController();
     const stop = () => {
       if (done.signal.aborted) return;
       lifecycle.phase = "stopped";
+      done.abort();
+    };
+    const handOver = () => {
+      // Wait for durable intent. A rollback during drain still needs a redirect.
+      if (lifecycle.phase === "requesting") return;
+      // Drain interrupts a goodbye, but only a live call can move to another process.
+      if (lifecycle.phase !== "live") return stop();
+      lifecycle.phase = "handover";
       done.abort();
     };
     if (signal.aborted || socket.readyState !== socket.OPEN) return false;
@@ -441,17 +453,22 @@ export class PhoneCallBridge {
         }
         case "end_call": {
           const outcome = typeof args.outcome === "string" ? args.outcome : undefined;
-          lifecycle.phase = "ending";
+          lifecycle.phase = "requesting";
           try {
             if (!(await service.requestHangup(call.id, { outcome, lease }))) return stop();
           } catch (error) {
             if (!done.signal.aborted) {
               lifecycle.phase = "live";
-              reply(CALL_AGENT_TOOL_REPLIES.hangupFailed, true);
+              if (this.draining) handOver();
+              else reply(CALL_AGENT_TOOL_REPLIES.hangupFailed, true);
             }
             throw error;
           }
-          reply(CALL_AGENT_TOOL_REPLIES.hangingUp, false);
+          if (!done.signal.aborted) {
+            lifecycle.phase = "ending";
+            if (this.draining) stop();
+            else reply(CALL_AGENT_TOOL_REPLIES.hangingUp, false);
+          }
           await new Promise<void>((resolve) => {
             if (done.signal.aborted) return resolve();
             const timer = setTimeout(resolve, GOODBYE_MS);
@@ -466,7 +483,7 @@ export class PhoneCallBridge {
           });
           stop();
           const [finished] = await Promise.allSettled([
-            service.completeHangup(call.id, call.externalId, "completed"),
+            service.completeHangup(call.id, externalId, "completed"),
             closeSession(),
           ]);
           if (finished.status === "rejected") throw finished.reason;
@@ -504,12 +521,10 @@ export class PhoneCallBridge {
       if (done.signal.aborted) return false;
       // Nobody would speak on the line: end the call rather than leave it silent.
       getLogger().warn("phone_call.voice_unavailable", { callId: call.id, error });
-      if (call.externalId) {
-        await bestEffort(
-          "hang up a call without a voice",
-          service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
-        );
-      }
+      await bestEffort(
+        "hang up a call without a voice",
+        service.telephony.hangUp(externalId, AbortSignal.timeout(15_000)),
+      );
       await service.finish(call.id, {
         reason: "failed",
         outcome: "The call could not start because the voice connection was unavailable.",
@@ -562,12 +577,6 @@ export class PhoneCallBridge {
     const warning =
       warnAt > 0 ? setTimeout(() => session?.instruct(CALL_AGENT_TIME_WARNING), warnAt) : undefined;
 
-    const handOver = () => {
-      // Drain interrupts a goodbye, but only a live call can move to another process.
-      if (lifecycle.phase !== "live") return stop();
-      lifecycle.phase = "handover";
-      done.abort();
-    };
     this.live.set(call.id, handOver);
     listen((event) => {
       if (done.signal.aborted) return;

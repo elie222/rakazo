@@ -437,16 +437,26 @@ export class PhoneCallService {
    */
   async started(callId: string, externalId: string): Promise<void> {
     const call = await runAsSystem("record the provider's call id", async () => {
-      await this.deps.prisma.phoneCall.updateMany({
+      const [published] = await this.deps.prisma.phoneCall.updateManyAndReturn({
         where: { id: callId, externalId: null },
         data: { externalId },
+        select: { status: true, endReason: true },
       });
+      if (published) return published;
       return this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
         select: { status: true },
       });
     });
-    // The user ended it before the provider answered the request, so nothing hung it up.
+    // A hangup can commit without the provider ID before the card is marked ended.
+    if (
+      call &&
+      call.status !== "ended" &&
+      "endReason" in call &&
+      call.endReason === "ended_by_user"
+    ) {
+      return this.completeHangup(callId, externalId, call.endReason);
+    }
     if (!call || call.status === "ended") {
       await bestEffort(
         "hang up an ended call",
@@ -735,7 +745,8 @@ export class PhoneCallService {
   /** The user hangs up a call from its card. */
   async end(actor: PhoneCallActor, callId: string): Promise<void> {
     const call = await this.requestHangup(callId, { actor });
-    if (call) await this.completeHangup(callId, call.externalId, "ended_by_user");
+    // When placement is still in flight, started() takes over and the backup remains armed.
+    if (call?.externalId) await this.completeHangup(callId, call.externalId, "ended_by_user");
   }
 
   /** Persist intent and backup together before acknowledging an agent or contacting the provider. */
@@ -771,7 +782,8 @@ export class PhoneCallService {
           await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
           await this.deps.jobs.enqueueIn(
             tx,
-            phoneCallHangupJob(callId, new Date(Date.now() + 25_000)),
+            // Placement can take 30 seconds before the 15-second hangup attempt starts.
+            phoneCallHangupJob(callId, new Date(Date.now() + (call.externalId ? 25_000 : 50_000))),
           );
         }
         return call;
@@ -779,14 +791,10 @@ export class PhoneCallService {
     );
   }
 
-  async completeHangup(
-    callId: string,
-    externalId: string | null,
-    reason: "ended_by_user" | "completed",
-  ) {
+  async completeHangup(callId: string, externalId: string, reason: "ended_by_user" | "completed") {
     const endedAt = new Date();
     try {
-      if (externalId) await this.deps.telephony.hangUp(externalId, AbortSignal.timeout(15_000));
+      await this.deps.telephony.hangUp(externalId, AbortSignal.timeout(15_000));
       await this.finish(callId, { reason, endedAt });
     } catch (error) {
       await bestEffort(

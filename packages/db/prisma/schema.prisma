@@ -4099,6 +4099,8 @@ model PhoneCall {
   status          String
   /// The media holder still owes the bot its final transcript before waking it.
   wakePending     Boolean   @default(false)
+  /// The media lease serializes batches. Older guidance writers replace the transcript JSON.
+  lastBatchId     String?   @db.Uuid
   endReason       String?
   outcome         String?   @db.Text
   /// `PhoneCallLine` entries.

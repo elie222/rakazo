@@ -10,7 +10,7 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { readStoredPhoneCallLines } from "./phone-call-readers.js";
+import { readPhoneCallLines } from "./phone-call-readers.js";
 
 export type PhoneCallBlock = Extract<MessageBlock, { kind: "phone_call" }>;
 
@@ -99,18 +99,17 @@ export async function appendPhoneCallLines(
   await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
   const call = await tx.phoneCall.findUnique({
     where: { id: callId },
-    select: { id: true, status: true, transcript: true },
+    select: { id: true, status: true, endReason: true, transcript: true, lastBatchId: true },
   });
   if (!call) return { length: 0, added: 0 };
-  if (source === "user" && call.status === "ended") {
-    return { length: readStoredPhoneCallLines(call).length, added: 0 };
+  if (source === "user" && (call.status === "ended" || call.endReason)) {
+    return { length: readPhoneCallLines(call).length, added: 0 };
   }
   // Check after taking the row lock. A queued batch may have outlived its media owner.
   if (source !== "user") await assertLeaseHeld(tx, source);
-  const current = readStoredPhoneCallLines(call);
+  const current = readPhoneCallLines(call);
   // A lost commit acknowledgement or a failed card update can replay a whole batch.
-  if (batchId && current.some((line) => line.batchId === batchId))
-    return { length: current.length, added: 0 };
+  if (batchId && call.lastBatchId === batchId) return { length: current.length, added: 0 };
   const next = [...current];
   for (const line of lines) {
     const room = PHONE_CALL_MAX_LINES - (line.speaker === "user" ? 0 : USER_RESERVED_LINES);
@@ -122,9 +121,13 @@ export async function appendPhoneCallLines(
       while (index && next[index - 1]!.speaker === "user" && next[index - 1]!.atMs > line.atMs)
         index--;
     }
-    next.splice(index, 0, batchId && next.length === current.length ? { ...line, batchId } : line);
+    next.splice(index, 0, line);
   }
   const added = next.length - current.length;
-  if (added) await tx.phoneCall.update({ where: { id: callId }, data: { transcript: next } });
+  if (added)
+    await tx.phoneCall.update({
+      where: { id: callId },
+      data: { transcript: next, ...(batchId && { lastBatchId: batchId }) },
+    });
   return { length: next.length, added };
 }
