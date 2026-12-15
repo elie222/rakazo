@@ -179,8 +179,8 @@ function changeAudioMode(change: () => Promise<void>): Promise<void> {
   return next;
 }
 
-/** iOS on-device speech shares this session too, so both read-aloud paths set it before playing. */
-function enterReadAloudAudio(): Promise<void> {
+/** Shared by read-aloud (including iOS on-device speech) and attachment playback. */
+export function enterReadAloudAudio(): Promise<void> {
   return changeAudioMode(async () => {
     await activateAudio();
     if (!onCall && !dictating) await setAudioModeAsync(READ_ALOUD_AUDIO);

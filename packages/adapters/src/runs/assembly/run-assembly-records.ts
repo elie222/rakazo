@@ -530,6 +530,7 @@ export async function connectRun(
     runId,
     payload: {
       trigger: run.trigger,
+      runCreatedAt: run.createdAt?.toISOString(),
       // Whose cards a viewer may answer while the run runs, before the next snapshot.
       userId: run.userId,
       routineId: run.routineId,

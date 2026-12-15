@@ -34,6 +34,7 @@ import type {
   ComputerRef,
   ConfigureBrowserEgress,
   ControlLeaseRef,
+  DevSandboxProviderMethods,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -128,7 +129,7 @@ import type {
   WebSearchRequest,
 } from "./web.js";
 
-export interface SandboxProvider {
+export interface SandboxProvider extends DevSandboxProviderMethods {
   /** Providers tied to one external desktop reject references belonging to another connection. */
   ownsReference?(computer: Pick<ComputerRef, "kind" | "providerRef">): boolean;
   /** True when every running minute is billed, so the active-lifetime cap applies. */
@@ -309,9 +310,7 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: SandboxDestroyOptions,
   ): Promise<void>;
-  /**
-   * Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent.
-   */
+  /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
 }
 
@@ -636,10 +635,10 @@ export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
-  get(key: string): AsyncIterable<Uint8Array>;
-  list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
+  get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
-  delete(keys: readonly string[]): Promise<void>;
+  delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
@@ -704,6 +703,7 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
 

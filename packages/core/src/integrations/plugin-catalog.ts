@@ -54,6 +54,7 @@ const NAMED_CATEGORIES: Record<PluginCategory, readonly string[]> = {
     "onedrive",
     "sharepoint",
     "todoist",
+    "taskaid",
     "calendly",
     "calcom",
     "smartsheet",

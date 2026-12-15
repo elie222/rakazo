@@ -365,7 +365,10 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     if (computer.kind !== "kubernetes") return false;
     // Checked even with no claim configured: a pod started with one still mounts the home
     // until it stops, and exporting over that directory would delete its live files.
-    const pod = await this.readPod(this.podId(computer), context.signal);
+    const pod = await this.readPod(
+      computer.providerRef || podNameForBot(computer.botId),
+      context.signal,
+    );
     return !!pod && podMountsHome(pod, computer.botId, this.homeClaim);
   }
 

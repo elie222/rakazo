@@ -1,5 +1,7 @@
 import type { RakazoDesktop, RakazoSetup } from "@rakazo/contracts";
 import type { PageAppShell } from "../page-apps/app/page-app-shell.js";
+import type { PointOverlayBridge } from "../point-ask/point-overlays.js";
+import type { OfflineRecoveryBridge } from "../windows/offline-recovery.js";
 
 /**
  * The window whose own page may call a channel. Its main frame only, and for an app window
@@ -8,7 +10,17 @@ import type { PageAppShell } from "../page-apps/app/page-app-shell.js";
  * takes the window a server switch is replacing: only for a channel whose handler acts on
  * the window that sent the call and on nothing else.
  */
-export type IpcWindow = "app" | "appOrBackground" | "appOrReplaced" | "setup" | "pageApp";
+export type IpcWindow =
+  | "app"
+  | "appOrBackground"
+  | "appOrReplaced"
+  | "setup"
+  | "pageApp"
+  | "pointAsk"
+  | "appOrPoint"
+  | "backgroundOrPoint"
+  | "pointOverlay"
+  | "offline";
 
 type BridgeMethod = (...args: never[]) => unknown;
 
@@ -73,6 +85,21 @@ const setupPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcCh
 const pageAppShell = <Method extends BridgeMethod>(
   refused: Refused<Method>,
 ): IpcChannel<Method> => ({ from: "pageApp", refused });
+const pointPage = <Method extends BridgeMethod>(refused: Refused<Method>): IpcChannel<Method> => ({
+  from: "pointAsk",
+  refused,
+});
+const orPointPage = <Method extends BridgeMethod>(
+  from: "appOrPoint" | "backgroundOrPoint",
+  refused: Refused<Method>,
+): IpcChannel<Method> => ({ from, refused });
+const overlayPage = <Method extends BridgeMethod>(): IpcChannel<Method> => ({
+  from: "pointOverlay",
+  refused: undefined,
+});
+const offlinePage = <Method extends BridgeMethod>(
+  refused: Refused<Method>,
+): IpcChannel<Method> => ({ from: "offline", refused });
 /** `sendSync` cannot reject, so a refused caller reads null and the preload supplies English. */
 const setupPageSync = <Method extends BridgeMethod>(): IpcChannel<Method> & { sync: true } => ({
   from: "setup",
@@ -83,6 +110,7 @@ const setupPageSync = <Method extends BridgeMethod>(): IpcChannel<Method> & { sy
 const SETUP_NOT_ACTIVE = { ok: false, error: "Setup is not active." };
 
 type Desktop = { [Key in keyof RakazoDesktop]-?: NonNullable<RakazoDesktop[Key]> };
+type PointAsk = Desktop["pointAsk"];
 
 /**
  * Every channel a page can call, and who may call it. Types come from the bridge contracts the
@@ -118,6 +146,8 @@ export const ipcChannels = {
   "desktop.passkeys.rpIds": appPage<Desktop["passkeys"]["rpIds"]>([]),
   "desktop.phoneAccess.state": appPage<Desktop["phoneAccess"]["state"]>(null),
   "desktop.phoneAccess.update": appPage<Desktop["phoneAccess"]["update"]>(null),
+  "desktop.push.takeOpened": appPage<Desktop["push"]["takeOpened"]>(null),
+  "desktop.push.token": backgroundPage<Desktop["push"]["token"]>(null),
   "desktop.server.change": appPage<Desktop["server"]["change"]>(undefined),
   "desktop.server.saved": appPage<NonNullable<Desktop["server"]["saved"]>>([]),
   "desktop.server.openWindow": appPage<NonNullable<Desktop["server"]["openWindow"]>>(undefined),
@@ -125,9 +155,9 @@ export const ipcChannels = {
   "desktop.sso.cancel": backgroundPage<Desktop["sso"]["cancel"]>(undefined),
   "desktop.sso.open": backgroundPage<Desktop["sso"]["open"]>(REJECTS),
   "desktop.sso.prepare": appPage<Desktop["sso"]["prepare"]>(REJECTS),
-  "desktop.speech.abort": backgroundPage<Desktop["speech"]["abort"]>(undefined),
-  "desktop.speech.start": appPage<Desktop["speech"]["start"]>(false),
-  "desktop.speech.stop": backgroundPage<Desktop["speech"]["stop"]>(undefined),
+  "desktop.speech.abort": orPointPage<Desktop["speech"]["abort"]>("backgroundOrPoint", undefined),
+  "desktop.speech.start": orPointPage<Desktop["speech"]["start"]>("appOrPoint", false),
+  "desktop.speech.stop": orPointPage<Desktop["speech"]["stop"]>("backgroundOrPoint", undefined),
   "desktop.tray.setRecentBots": backgroundPage<Desktop["tray"]["setRecentBots"]>(undefined),
   "desktop.update.check": appPageLive<Desktop["update"]["check"]>(),
   "desktop.update.download": appPageLive<Desktop["update"]["download"]>(),
@@ -141,8 +171,24 @@ export const ipcChannels = {
     fullScreen: false,
   }),
   "desktop.window.toggleMaximize": ownWindow<Desktop["window"]["toggleMaximize"]>(undefined),
+  "desktop.pointAskSettings.get": appPageLive<Desktop["pointAskSettings"]["get"]>(),
+  "desktop.pointAskSettings.set": appPage<Desktop["pointAskSettings"]["set"]>(null),
+  "desktop.pointAsk.close": pointPage<PointAsk["close"]>(undefined),
+  "desktop.pointAsk.shareWindow": pointPage<NonNullable<PointAsk["shareWindow"]>>(undefined),
+  "desktop.pointAsk.highlight": pointPage<NonNullable<PointAsk["highlight"]>>(undefined),
+  "desktop.pointAsk.layout": pointPage<PointAsk["layout"]>(undefined),
+  "desktop.pointAsk.openInApp": pointPage<PointAsk["openInApp"]>(undefined),
+  "desktop.pointAsk.sent": pointPage<PointAsk["sent"]>(undefined),
+  "desktop.pointAsk.setBots": pointPage<PointAsk["setBots"]>(undefined),
+  "desktop.pointAsk.state": pointPage<PointAsk["state"]>(null),
+  "desktop.pointOverlay.key": overlayPage<PointOverlayBridge["key"]>(),
+  "desktop.pointOverlay.pointer": overlayPage<PointOverlayBridge["pointer"]>(),
+  "desktop.pointOverlay.region": overlayPage<PointOverlayBridge["region"]>(),
   "desktop.pageApp.message": pageAppShell<PageAppShell["message"]>(null),
   "desktop.pageApp.ready": pageAppShell<PageAppShell["ready"]>(null),
+  "desktop.offline.state": offlinePage<OfflineRecoveryBridge["state"]>(null),
+  "desktop.offline.retry": offlinePage<OfflineRecoveryBridge["retry"]>(undefined),
+  "desktop.offline.changeServer": offlinePage<OfflineRecoveryBridge["changeServer"]>(undefined),
   "desktop.setup.locale": setupPageSync<() => RakazoSetup["locale"]>(),
   "desktop.setup.openLink": setupPage<RakazoSetup["openLink"]>(undefined),
   "desktop.setup.quit": setupPage<RakazoSetup["quit"]>(undefined),

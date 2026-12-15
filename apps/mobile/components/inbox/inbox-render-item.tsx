@@ -306,6 +306,7 @@ export function useInboxRenderItem({
   organizeBot,
   organizeFromMenu,
   organizeGroup,
+  onReorderBots,
   sharing,
   snoozeChat,
   spaces,
@@ -335,6 +336,8 @@ export function useInboxRenderItem({
   openGroup: (group: MobileGroup | SpaceGroup) => void;
   organizeBot: (bot: MobileBot | SpaceBot) => void;
   organizeGroup: (group: MobileGroup | SpaceGroup) => void;
+  /** Enters reorder mode for bots in the inbox. */
+  onReorderBots?: () => void;
   /** Picking a chat for an incoming share: rows only open, without menus or swipe actions. */
   sharing: boolean;
   /** The listed spaces, whose sections each chat's row menu can move it between. */
@@ -368,6 +371,7 @@ export function useInboxRenderItem({
             onOrganize={organizeFromMenu}
             onEditSection={editSectionFromMenu}
             onSnooze={snoozeChat}
+            onReorder={onReorderBots}
           />
         </AvatarRow>
       ) : item.type === "heading" ? (
@@ -465,6 +469,7 @@ export function useInboxRenderItem({
           onOrganize={organizeFromMenu}
           onEditSection={editSectionFromMenu}
           onSnooze={snoozeChat}
+          onReorder={!sharing ? onReorderBots : undefined}
         />
       ) : (
         <BotRow
@@ -478,6 +483,7 @@ export function useInboxRenderItem({
           onOrganize={organizeFromMenu}
           onEditSection={editSectionFromMenu}
           onSnooze={snoozeChat}
+          onReorder={!sharing ? onReorderBots : undefined}
         />
       );
     },
@@ -499,6 +505,7 @@ export function useInboxRenderItem({
       organizeBot,
       organizeFromMenu,
       organizeGroup,
+      onReorderBots,
       router,
       sectionsOf,
       sharing,

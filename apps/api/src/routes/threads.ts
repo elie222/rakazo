@@ -266,7 +266,7 @@ export function threadsRoutes(ctx: RouterContext) {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,
         });
-        return exportChat(deps.prisma, context.actor.spaceId, target);
+        return exportChat(deps.prisma, context.actor.spaceId, target, context.signal);
       }),
       sideQuestion: authed.threads.sideQuestion.handler(async ({ context, input }) => {
         if (!deps.sideQuestions) {

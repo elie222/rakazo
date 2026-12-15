@@ -95,7 +95,7 @@ export async function stopOwnerWork(
     const stop = await cancelThreadRuns(identity, target, { botId: identity.botId })(tx);
     if (stop.runIds.length) {
       await tx.messagingOutbound.update({
-        where: { idempotencyKey: key },
+        where: { id: receipt[0]! },
         data: { body: STOPPED_BY_MESSAGE_NOTE },
       });
     }

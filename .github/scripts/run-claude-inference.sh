@@ -21,4 +21,9 @@ if ! result=$(jq -cse 'select(length == 1) | .[0]
   echo "::error::Claude inference did not return a structured result" >&2
   exit 1
 fi
-printf 'result=%s\n' "$result" >> "$GITHUB_OUTPUT"
+# Parallel callers and results too large for a step output name a file instead.
+if [[ -n ${CLAUDE_RESULT_FILE:-} ]]; then
+  printf '%s\n' "$result" > "$CLAUDE_RESULT_FILE"
+else
+  printf 'result=%s\n' "$result" >> "$GITHUB_OUTPUT"
+fi

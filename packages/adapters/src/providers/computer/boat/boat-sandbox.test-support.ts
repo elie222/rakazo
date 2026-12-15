@@ -13,6 +13,7 @@ import type {
   CreateSandboxRequest,
   CreateSandboxResponse,
   CreateUploadUrlRequest,
+  DeleteSavedSnapshotRequest,
   FileUrlResponse,
   FileWriteResponse,
   GetLatestSandboxSnapshotRequest,
@@ -395,6 +396,19 @@ export class FakeBoatApi implements BoatSandboxSdk {
       type: "snapshot.saved.saving",
       status: "saving",
       snapshot: { ...snapshot },
+    };
+  }
+
+  async deleteSavedSnapshot({ name }: DeleteSavedSnapshotRequest) {
+    this.check();
+    if (!this.savedSnapshots.delete(name)) {
+      throw boatError(404, "snapshot_not_found", "Snapshot not found");
+    }
+    return {
+      ok: true,
+      type: "snapshot.saved.deleted" as const,
+      status: "deleted" as const,
+      name,
     };
   }
 

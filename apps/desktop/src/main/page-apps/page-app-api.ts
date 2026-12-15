@@ -135,7 +135,13 @@ export function createPageAppApi(
           clearTimeout(timer);
           timer = setTimeout(() => silent.abort(), CHANGES_SILENCE_MS);
           if (!line.startsWith("data:")) continue;
-          const tick = PageSourceTickSchema.safeParse(JSON.parse(line.slice(5)));
+          let raw: unknown;
+          try {
+            raw = JSON.parse(line.slice(5));
+          } catch {
+            continue;
+          }
+          const tick = PageSourceTickSchema.safeParse(raw);
           if (tick.success) yield tick.data;
         }
       } finally {
