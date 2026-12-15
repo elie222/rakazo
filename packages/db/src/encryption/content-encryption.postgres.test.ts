@@ -10,6 +10,7 @@ import { exportContent } from "../history/content-export.js";
 import { readHistory, searchHistory } from "../history/history-retrieval.js";
 import { appendEventInTransaction } from "../threads/events.js";
 import { createThreadMessage, createThreadMessageInTransaction } from "../threads/messages.js";
+import { claimSteering } from "../threads/thread-steering.js";
 import { ContentDecryptionError } from "./content-crypto.js";
 import { contentEncryptionOf } from "./content-encryption.js";
 import { LocalKeyProvider, masterKeysFromEnv } from "./content-keys.js";
@@ -147,6 +148,112 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await db.pool.end();
     }
   });
+
+  it("claims steering from sealed message blocks without a second copy of the text", () =>
+    runAsSystem("test fixture", async () => {
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "work", status: "running" },
+      });
+      const lease = { leaseOwner: "worker", leaseFence: 1 };
+      const run = await prisma.run.create({
+        data: { ...scope, ...lease, taskId: task.id, trigger: "message", status: "running" },
+      });
+      const text = "Steer toward KESTREL-225";
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text }],
+      });
+      const steering = await prisma.steeringMessage.create({
+        data: { messageId: message.id, botId, userId, runId: run.id },
+      });
+      expect(await rawBlocks(message.id)).not.toContain(text);
+      expect(
+        await claimSteering(prisma, { ...lease, threadId, botId, runId: run.id, seenIds: [] }),
+      ).toMatchObject([{ id: steering.id, text }]);
+      await prisma.run.update({ where: { id: run.id }, data: { status: "completed" } });
+    }));
+
+  it("migrates outbound bodies without changing retry age and authenticates the destination", () =>
+    runAsSystem("test fixture", async () => {
+      const off = client([masterA], { encryptContent: false }).prisma;
+      const data = {
+        idempotencyKey: `dm-${suffix}`,
+        kind: "dm",
+        identityId: "unlinked",
+        body: "private note",
+      };
+      const { id, updatedAt } = await off.messagingOutbound.create({ data });
+      const stored = async () =>
+        (await raw.query("SELECT body FROM messaging_outbound WHERE id = $1", [id])).rows[0]
+          .body as string;
+      const pending = async () =>
+        (await contentEncryptionStatus(prisma)).tables.find(
+          (t) => t.table === "messaging_outbound",
+        )!.plaintext;
+      expect(await pending()).toBeGreaterThan(0);
+      await migrateContent(prisma, { mode: "encrypt", dryRun: true });
+      expect(await stored()).toBe(data.body);
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored()).toMatch(/^rkz1:/);
+      expect(await pending()).toBe(0);
+      expect(
+        await off.messagingOutbound.findUnique({
+          where: { id },
+          select: { body: true, updatedAt: true },
+        }),
+      ).toEqual({ body: data.body, updatedAt });
+      await raw.query('UPDATE messaging_outbound SET "identityId" = $1 WHERE id = $2', [
+        "different",
+        id,
+      ]);
+      await expect(prisma.messagingOutbound.findUnique({ where: { id } })).rejects.toThrow(
+        ContentDecryptionError,
+      );
+      await expect(migrateContent(prisma, { mode: "encrypt", dryRun: true })).rejects.toThrow(
+        ContentDecryptionError,
+      );
+      await raw.query('UPDATE messaging_outbound SET "identityId" = $1 WHERE id = $2', [
+        data.identityId,
+        id,
+      ]);
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(await stored()).toBe(data.body);
+      await prisma.messagingOutbound.delete({ where: { id } });
+    }));
+
+  it("seals batched receipts, same-transaction edits and broadcast inserts", () =>
+    runAsSystem("test fixture", async () => {
+      await migrateContent(prisma, { mode: "encrypt" });
+      const idempotencyKey = `broadcast-${suffix}`;
+      const dm = await prisma.$transaction(async (tx) => {
+        const [row] = await tx.messagingOutbound.createManyAndReturn({
+          data: [
+            { idempotencyKey: `stop-${suffix}`, kind: "dm", identityId: "sender", body: "waiting" },
+          ],
+          select: { id: true },
+        });
+        return tx.messagingOutbound.update({ where: { id: row!.id }, data: { body: "stopped" } });
+      });
+      expect(dm.body).toBe("stopped");
+      const broadcast = (body: string) =>
+        prisma.messagingOutbound.upsert({
+          where: { idempotencyKey },
+          create: { idempotencyKey, kind: "team", threadId: "provider:channel", body },
+          update: { status: "sent" },
+        });
+      const team = await broadcast("announcement");
+      expect((await broadcast("duplicate")).body).toBe("announcement");
+      const ids = [dm.id, team.id];
+      const stored = await raw.query("SELECT body FROM messaging_outbound WHERE id = ANY($1)", [
+        ids,
+      ]);
+      expect(stored.rows).toEqual([
+        { body: expect.stringMatching(/^rkz1:/) },
+        { body: expect.stringMatching(/^rkz1:/) },
+      ]);
+      await prisma.messagingOutbound.deleteMany({ where: { id: { in: ids } } });
+    }));
 
   it("round-trips message blocks and keeps structural filters working", () =>
     runAsSystem("test fixture", async () => {
