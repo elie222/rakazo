@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import { deadlineSignal, sliceWellFormed } from "@rakazo/core";
+import { deadlineSignal, isPrivateSurface, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { app, screen } from "electron";
 import type { LinuxDesktop, LinuxWindow } from "./linux.js";
@@ -22,7 +22,6 @@ import { fromLayoutRect, toLayout } from "./linux-placer.js";
 import type { Point, PointDisplay, Rect } from "./point-geometry.js";
 import { clipTo, displayAt, surfaceOrigin } from "./point-geometry.js";
 import type { RawElement, RawHit } from "./point-target.js";
-import { isPrivateSurface } from "./point-target.js";
 
 export type CoveredWindow = {
   pid: number;

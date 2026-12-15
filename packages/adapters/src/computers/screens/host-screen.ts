@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { isPrivateSurface } from "@rakazo/core";
 import { z } from "zod";
 
 const HOST_SCREEN_MAX_ACTIONS = 24;
@@ -159,6 +160,10 @@ export class HostScreenError extends Error {
     super(message.length > 500 ? `${message.slice(0, 500)}…` : message);
     this.name = "HostScreenError";
   }
+}
+
+export function checkLiveWindow(appId: string, title?: string) {
+  if (isPrivateSurface({ appId, title })) throw new HostScreenError("Private window.");
 }
 
 export function screenSnapshot(windowId: string | number, snapshot?: string) {

@@ -58,6 +58,16 @@ function cli(handlers: Record<string, Handler> = {}) {
 }
 
 describe("agent-desktop host screen", () => {
+  it("refuses a private title returned after the live window was selected", async () => {
+    const { screen } = cli({
+      snapshot: () =>
+        ok({ ...snapshot, window: { ...snapshot.window, title: "Firefox — Navigation privée" } }),
+    });
+    await expect(screen.observe({ ...scope, live: true, pid: 41 }, "Notepad")).rejects.toThrow(
+      "Private window",
+    );
+  });
+
   it("never launches a namesake after the selected process closes", async () => {
     const { screen, calls } = cli();
     await expect(screen.observe({ ...scope, live: true, pid: 42 }, "Notepad")).rejects.toThrow(

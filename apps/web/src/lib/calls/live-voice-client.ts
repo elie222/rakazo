@@ -414,7 +414,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   };
   ws.onclose = () => {
     if (!closed && !drainingReason) {
-      teardown({ error: ready ? undefined : "Could not connect to live voice." });
+      if (ready && options.screen) teardown({ error: "Live voice connection lost." });
+      else teardown({ error: ready ? undefined : "Could not connect to live voice." });
     }
   };
 

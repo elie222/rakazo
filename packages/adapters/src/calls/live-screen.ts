@@ -14,6 +14,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { listApprovalRules, runAsTenant } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import {
   hasScreenControl,
   USER_COMPUTER_SCREEN_TOOLS,
@@ -234,6 +235,25 @@ export function liveScreenSession(input: {
     signal.throwIfAborted();
   }
 
+  async function requestWindow<T>(request: HostComputerRequest, signal: AbortSignal) {
+    // An action includes a follow-up read. Never replay it if the desktop fails to respond.
+    const deadline = requestDeadline(
+      request.method === "screenAct" ? 3000 : 1500,
+      "Live window request timed out.",
+      signal,
+    );
+    try {
+      const result = await withAbort(
+        lastDeviceValue(devices.request<T>(actor.userId, request, deadline.signal, deviceId)),
+        deadline.signal,
+      );
+      deadline.signal.throwIfAborted();
+      return result;
+    } finally {
+      deadline.dispose();
+    }
+  }
+
   async function execute(action: z.infer<typeof command> | "refresh", signal: AbortSignal) {
     if (action === "refresh") {
       const cached = view;
@@ -247,26 +267,13 @@ export function liveScreenSession(input: {
     await requireAccess(signal);
     const request = { botId, app, liveGrant: input.target.liveGrant };
     if (action.kind === "observe") {
-      const read = requestDeadline(1500, "Live window read timed out.", signal);
-      try {
-        const observation = await withAbort(
-          lastDeviceValue(
-            devices.request<HostScreenObservation>(
-              actor.userId,
-              { ...request, method: "screenObserve" },
-              read.signal,
-              deviceId,
-            ),
-          ),
-          read.signal,
-        );
-        read.signal.throwIfAborted();
-        if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
-        await requireAccess(signal);
-        return JSON.stringify(describe(observation, signal));
-      } finally {
-        read.dispose();
-      }
+      const observation = await requestWindow<HostScreenObservation>(
+        { ...request, method: "screenObserve" },
+        signal,
+      );
+      if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
+      await requireAccess(signal);
+      return JSON.stringify(describe(observation, signal));
     } else if (snapshot) {
       const first = !acted;
       if (first) {
@@ -275,15 +282,10 @@ export function liveScreenSession(input: {
           elapsedMs: Math.round(performance.now() - started),
         });
       }
-      const result = await lastDeviceValue(
-        devices.request<HostScreenActResult>(
-          actor.userId,
-          { ...request, method: "screenAct", snapshot, actions: [action] },
-          signal,
-          deviceId,
-        ),
+      const result = await requestWindow<HostScreenActResult>(
+        { ...request, method: "screenAct", snapshot, actions: [action] },
+        signal,
       );
-      signal.throwIfAborted();
       if (first && result.completed > 0)
         getLogger().info("live_screen.first_result", {
           elapsedMs: Math.round(performance.now() - started),

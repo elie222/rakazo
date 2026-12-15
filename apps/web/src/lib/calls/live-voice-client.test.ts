@@ -16,6 +16,7 @@ it("accepts typed control while microphone permission is pending and releases a 
     },
   );
   const send = vi.fn();
+  let disconnect!: () => void;
   let receive!: (data: unknown) => void;
   vi.stubGlobal(
     "WebSocket",
@@ -23,13 +24,16 @@ it("accepts typed control while microphone permission is pending and releases a 
       static OPEN = 1;
       readyState = 1;
       send = send;
+      onclose?: () => void;
       onmessage?: (event: { data: string }) => void;
       constructor() {
+        disconnect = () => this.onclose?.();
         receive = (data) => this.onmessage?.({ data: JSON.stringify(data) });
       }
       close() {}
     },
   );
+  const onEnd = vi.fn();
   const onUpdate = vi.fn();
   const onTextAccepted = vi.fn();
   const client = startLiveVoiceSession({
@@ -41,7 +45,7 @@ it("accepts typed control while microphone permission is pending and releases a 
     onUpdate,
     onTextAccepted,
     onFallback: vi.fn(),
-    onEnd: vi.fn(),
+    onEnd,
   });
   receive({ type: "select_screen" });
   expect(getUserMedia).not.toHaveBeenCalled();
@@ -58,7 +62,8 @@ it("accepts typed control while microphone permission is pending and releases a 
   expect(onTextAccepted).not.toHaveBeenCalled();
   receive({ type: "text_accepted", text: "Show me the toolbar" });
   expect(onTextAccepted).toHaveBeenCalledExactlyOnceWith("Show me the toolbar");
-  client.close();
+  disconnect();
+  expect(onEnd).toHaveBeenCalledWith(expect.any(String));
   const stop = vi.fn();
   grant.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);
   await flush();

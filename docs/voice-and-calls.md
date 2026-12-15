@@ -54,7 +54,8 @@ then review or send the text.
 
 On Mac and Windows, connect a realtime voice provider and enable
 [access to your computer](./computer.md#use-your-own-computer). First ask your own bot to use
-the app in a private chat and allow it in that space.
+the app in a private chat and allow it in that space. Prior use under **Never ask** also counts.
+Starting live control always requires separate confirmation on the desktop.
 
 Open **Point and Ask**, pick one control, then choose **Live** and **Start live control**.
 The voice provider receives your audio, the selection label and readable text from the app’s

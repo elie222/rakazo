@@ -421,3 +421,25 @@ it("releases typed input if a desktop ignores cancellation and discards its late
     vi.useRealTimers();
   }
 });
+
+it("bounds a stalled action refresh and never repeats the uncertain action", async () => {
+  vi.useFakeTimers();
+  const { session, context, dispatch, finish, requests } = fixture();
+  try {
+    session.begin();
+    await context.promise;
+    session.transcript("Click Green");
+    const action = session.tool(click);
+    const signal = await dispatch.promise;
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(signal.aborted).toBe(true);
+    expect(await action).toMatch(/do not retry/i);
+    finish.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await session.tool(click)).toBeUndefined();
+    expect(requests.map((r) => r.method)).toEqual(["screenObserve", "screenAct"]);
+  } finally {
+    finish.resolve();
+    vi.useRealTimers();
+  }
+});

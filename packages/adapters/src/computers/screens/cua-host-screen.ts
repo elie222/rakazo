@@ -9,6 +9,7 @@ import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host
 import {
   actThenObserve,
   boundedHostScreenTree,
+  checkLiveWindow,
   checkScreenSnapshot,
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
@@ -231,6 +232,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       throw new HostScreenError(
         `${app.name} is open but shows no window. Ask the user to open one, then try again.`,
       );
+    if (selectedPid) checkLiveWindow(app.bundle_id || app.name, window.title);
     return { name: app.name, pid, windowId: window.window_id, title: window.title };
   }
 
@@ -263,6 +265,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       typeof structured.window_title === "string" && structured.window_title
         ? structured.window_title
         : found.title;
+    if (live) checkLiveWindow(found.name, title);
     const image = result.content?.find((block) => block.type === "image" && block.data);
     const size = imageSize(structured);
     return {
@@ -379,7 +382,16 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         )
           continue;
         scope.signal.throwIfAborted();
-        yield* options.watch(entry.pid, windowId, scope.signal);
+        for await (const frame of options.watch(entry.pid, windowId, scope.signal)) {
+          const current = await frontWindow(entry.pid, scope.signal);
+          if (
+            current?.window_id !== windowId ||
+            screenSnapshot(windowId, snapshots.get(windowId)) !== scope.snapshot
+          )
+            return;
+          checkLiveWindow(app, current.title);
+          yield frame;
+        }
         return;
       }
     },

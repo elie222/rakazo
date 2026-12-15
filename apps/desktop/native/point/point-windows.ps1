@@ -225,7 +225,8 @@ public static class RakazoPoint {
       if ((int)pid != target) { above.Add(window.Value); continue; }
       var actual = new StringBuilder(514);
       GetWindowText(window.Key, actual, actual.Capacity);
-      if (actual.ToString() != title || String.IsNullOrEmpty(title)) return;
+      if (String.IsNullOrEmpty(title)) return;
+      if (actual.ToString() != title) { above.Add(window.Value); continue; }
       foreach (var other in Windows(ownPid)) {
         if (other.Key == window.Key) continue;
         uint owner;

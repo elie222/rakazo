@@ -6,6 +6,7 @@ import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host
 import {
   actThenObserve,
   boundedHostScreenTree,
+  checkLiveWindow,
   checkScreenSnapshot,
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
@@ -244,6 +245,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
           ? `${name} is minimized. Ask the user to restore its window, then try again.`
           : `${name} is open but shows no window. Ask the user to open one, then try again.`,
       );
+    if (selectedPid) checkLiveWindow(name, window.title);
     return { name, windowId: window.id, ...(window.title ? { title: window.title } : {}) };
   }
 
@@ -362,6 +364,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
             if (!(error instanceof HostScreenError)) throw error;
           }),
     ]);
+    if (live) checkLiveWindow(found.name, title);
     return {
       app: found.name,
       ...(title ? { title } : {}),

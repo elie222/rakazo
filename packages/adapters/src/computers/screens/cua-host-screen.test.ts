@@ -65,6 +65,39 @@ describe("Cua host screen", () => {
     expect(calls.at(-1)?.[0]).toBe("list_apps");
     await screen.close();
   });
+  it("blocks private titles on a returned snapshot and during a live stream", async () => {
+    let title = "Untitled";
+    let snapshotTitle = "Incognito";
+    const { screen, calls } = driver(
+      {
+        ...runningTextEdit,
+        list_windows: () => ({
+          structuredContent: { windows: [{ window_id: 8, pid: 41, title }] },
+        }),
+        get_window_state: () => ({
+          structuredContent: { ...windowState.structuredContent, window_title: snapshotTitle },
+        }),
+      },
+      async function* () {
+        title = "Private Browsing";
+        yield "private";
+      },
+    );
+    const live = { ...scope, live: true, pid: 41 };
+    await expect(screen.observe(live, "TextEdit")).rejects.toThrow("Private window");
+    snapshotTitle = title;
+    const { snapshot } = await screen.observe(live, "TextEdit");
+    const frames = screen.watch!({ ...live, snapshot }, "TextEdit");
+    await expect(frames[Symbol.asyncIterator]().next()).rejects.toThrow("Private window");
+    await expect(screen.observe(live, "TextEdit")).rejects.toThrow("Private window");
+    const result = await screen.act({ ...live, snapshot }, "TextEdit", [
+      { kind: "click", element: 1 },
+    ]);
+    expect(result.completed).toBe(0);
+    expect(calls.some(([name]) => name === "click")).toBe(false);
+    await screen.close();
+  });
+
   it("binds window images to the observed app and snapshot", async () => {
     const { screen } = driver(runningTextEdit, async function* (pid, id) {
       yield `${pid}/${id}`;
