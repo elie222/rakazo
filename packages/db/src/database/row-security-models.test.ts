@@ -95,7 +95,7 @@ const INTENTIONALLY_UNSCOPED: Record<string, true> = {
 function schemaModelNames(): string[] {
   const schemaPath = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "prisma", "schema.prisma");
   const schema = readFileSync(schemaPath, "utf8");
-  return [...schema.matchAll(/^model\s+(\w+)\s*\{/gm)].map((match) => match[1]!);
+  return [...schema.matchAll(/^\s*model\s+(\w+)\s*\{/gm)].map((match) => match[1]!);
 }
 
 
