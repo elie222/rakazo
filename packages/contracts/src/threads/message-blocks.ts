@@ -230,6 +230,9 @@ export const MessageBlock = z.discriminatedUnion("kind", [
         description, and an Authorize button that flips to connected. */
     kind: z.literal("app_connect"),
     organizationConnectionId: z.string().optional(),
+    requestedByUserId: z.string().optional(),
+    accountParentId: z.string().optional(),
+    accountServerId: z.string().optional(),
     /** Absent on cards stored before connector ids; the server reads those as its default. */
     connectorId: z.string().optional(),
     provider: z.string(),
@@ -326,6 +329,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     text: z.string(),
     /** Provider-generated tool status rather than assistant-authored narration. */
     activity: z.literal(true).optional(),
+    modelRetry: z.literal(true).optional(),
     /** The person sees this text as the reply while it is written, so a call can say it then. */
     shown: z.literal(true).optional(),
     pendingToolNames: z.array(z.string()).optional(),

@@ -41,16 +41,13 @@ import {
   commitBotUpdate,
   deploymentModelChangesScope,
   findAutoReviewPreference,
-  findDefaultVoiceCredential,
   findModelCredential,
   findModelCredentialById,
   isRecordNotFound,
   listApprovalRules,
   listAuditEvents,
   listVoicePreferences,
-  lockSpaceSettings,
   newestVoiceCredentialOrder,
-  Prisma,
   pageChangesScope,
   readEffectiveApprovalRules,
   removeApprovalRule,
@@ -58,10 +55,8 @@ import {
   runAsTenant,
   saveApprovalRule,
   saveAutoReviewPreference,
-  selectVoicePreference,
   vaultChangesScope,
   voicePreferenceTarget,
-  withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
@@ -75,6 +70,7 @@ import {
 } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
+import { selectVoice } from "../calls/select-voice.js";
 import {
   disconnectVoiceCredential,
   effectiveVoiceStatus,
@@ -83,7 +79,6 @@ import {
   persistVoiceCredential,
   prepareVoice,
   toVoiceCredential,
-  toVoiceStatus,
   updateVoiceSpeechModel,
   voiceContext,
   voiceProviderFor,
@@ -351,6 +346,9 @@ export function accountRoutes(ctx: RouterContext) {
           await deps.prisma.user.update({ where: { id: userId }, data: baseData });
         }
         await preferencesChanged(userId);
+        if (input.chatPreferences?.unifiedInbox !== undefined) {
+          await deps.events.publishRosterChange?.({ userIds: [userId] });
+        }
         if (botAvatarSet !== undefined) {
           // Every bot of this user not pinned to another set follows the new default, in every
           // space they own bots in, announced like any edit so other devices redraw it.
@@ -784,29 +782,9 @@ export function accountRoutes(ctx: RouterContext) {
         return result;
       }),
       setVoice: authed.voice.setVoice.handler(async ({ context, input }) => {
-        const cred = await withTransactionRetry(() =>
-          deps.prisma.$transaction(
-            async (tx) => {
-              await lockSpaceSettings(tx, context.actor);
-              const target = await voicePreferenceTarget(tx, context.actor, input.scope);
-              const found = input.provider
-                ? await tx.userVoiceCredential.findFirst({
-                    where: { userId: context.actor.userId, provider: input.provider },
-                    orderBy: newestVoiceCredentialOrder,
-                  })
-                : await findDefaultVoiceCredential(tx, context.actor, target.scope);
-              if (!found) {
-                throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
-              }
-              // Picking a voice also makes its provider the one speak/transcribe use.
-              await selectVoicePreference(tx, target, found.id, input.voiceId);
-              return { ...found, voiceId: input.voiceId, isDefault: true };
-            },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-          ),
-        );
+        const status = await selectVoice(deps, context.actor, input);
         await preferencesChanged(context.actor.userId);
-        return toVoiceStatus(cred);
+        return status;
       }),
       setSpeechModel: authed.voice.setSpeechModel.handler(async ({ context, input }) => {
         const credential = await updateVoiceSpeechModel(deps, context.actor, {

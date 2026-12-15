@@ -32,6 +32,8 @@ export function inboxHeaderHeight(insetsTop: number, embedded: boolean) {
  */
 export function InboxHeader({
   initials,
+  reordering = false,
+  onDoneReordering,
   activityMode,
   toggleActivityMode,
   runCreateAction,
@@ -40,6 +42,8 @@ export function InboxHeader({
   workspaceApps = [],
 }: {
   initials: string;
+  reordering?: boolean;
+  onDoneReordering?: () => void;
   activityMode: boolean;
   toggleActivityMode: () => void;
   runCreateAction: (action: CreateAction) => void;
@@ -54,6 +58,35 @@ export function InboxHeader({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { foldActive } = useSplitView();
+  if (reordering) {
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.header,
+          {
+            paddingTop: inboxHeaderPaddingTop(insets.top, embedded, Platform.OS === "ios"),
+            paddingLeft: 16 + columnInsets.left,
+            paddingRight: 16 + columnInsets.right,
+          },
+        ]}
+      >
+        <View />
+        <GlassSurface style={styles.headerDonePill} fallbackStyle={styles.headerFill}>
+          <Pressable
+            testID="home-reorder-done-button"
+            accessibilityRole="button"
+            accessibilityLabel={t`Done`}
+            onPress={onDoneReordering}
+            hitSlop={4}
+            style={({ pressed }) => [styles.headerDoneButton, pressed && styles.headerButtonActive]}
+          >
+            <Text style={styles.headerDoneLabel}>{t`Done`}</Text>
+          </Pressable>
+        </GlassSurface>
+      </View>
+    );
+  }
   return (
     <View
       pointerEvents="box-none"

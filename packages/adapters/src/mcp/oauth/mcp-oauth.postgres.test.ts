@@ -4,11 +4,11 @@ import { SecretNotFoundError } from "@rakazo/adapter-kit";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
 import type { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { PostgresRealtimeFanout } from "../notifications/realtime.js";
-import { fakeCleanupJobs } from "../secrets/secret-cleanup.test-support.js";
-import { withSecretPersistence } from "../secrets/secret-persistence.js";
-import { ComposedSecretStore } from "../secrets/secret-store-factory.js";
-import { EncryptedSecretStore } from "../secrets/secrets.js";
+import { PostgresRealtimeFanout } from "../../notifications/realtime.js";
+import { fakeCleanupJobs } from "../../secrets/secret-cleanup.test-support.js";
+import { withSecretPersistence } from "../../secrets/secret-persistence.js";
+import { ComposedSecretStore } from "../../secrets/secret-store-factory.js";
+import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { McpOAuthBroker } from "./mcp-oauth.js";
 

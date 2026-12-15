@@ -18,7 +18,6 @@ import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import { currentSessionGeneration } from "../api/session";
 import { deviceLanguage, getActiveUiLocale } from "../i18n/i18n";
 import * as dictation from "../voice/dictation";
-import type { SpeechOwner } from "../voice/voice";
 import {
   createSpeechOwner,
   ensureVoiceConsent,
@@ -60,6 +59,7 @@ export type CallDepsContext = {
   /** The session the call started in: a late request fails instead of going out with a newer one. */
   generation: number;
   requestContext?: ApiRequestContext;
+  deviceOnly?: boolean;
   /** The server rejected the call's session; `own` tells whether these deps still serve the call. */
   onUnauthorized: (own: CallDeps) => void;
   /** The live feed cannot go on: the call hangs up from the caller's side. */
@@ -72,6 +72,7 @@ export function productionDeps({
   callId: sessionCallId,
   autoLanguage,
   generation,
+  deviceOnly,
   requestContext,
   onUnauthorized,
   onFeedLost,
@@ -143,7 +144,11 @@ export function productionDeps({
       ),
     endCall: async (botId, id) => closeCall(botId, id, await callContext()),
     speak: (botId, text, queue) =>
-      speakReply(botId, text, speechOwner, sessionCallId, requestContext, queue),
+      speakReply(
+        text,
+        { botId, owner: speechOwner, callId: sessionCallId, requestContext, deviceOnly },
+        queue,
+      ),
     stopSpeaking: () => stopSpeaking(speechOwner),
     audio: setCallAudio,
     cue: playCallCue,
@@ -195,15 +200,12 @@ async function closeCall(
 }
 
 async function speakReply(
-  botId: string,
   text: string,
-  owner: SpeechOwner,
-  callId: string,
-  requestContext?: ApiRequestContext,
+  options: Parameters<typeof speakText>[1],
   queue = false,
 ): Promise<void> {
   const say = queue ? queueSpeech : speakText;
-  if (!(await say(text, { botId, owner, callId, requestContext }))) {
+  if (!(await say(text, options))) {
     throw new Error(t`Add a voice provider in Voice settings.`);
   }
 }

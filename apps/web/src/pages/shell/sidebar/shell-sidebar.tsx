@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   Group,
@@ -9,9 +9,7 @@ import type {
 } from "@rakazo/contracts";
 import { MAX_SIGNED_IN_ACCOUNTS } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
-import { formatBillingDate } from "@rakazo/i18n/billing";
 import {
-  Button,
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
@@ -21,11 +19,17 @@ import {
 } from "@rakazo/ui-web";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
 import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
-import { ProductChangelogCard } from "../../../components/account/ProductChangelogCard";
+
+const ProductChangelogCard = lazy(() =>
+  import("../../../components/account/ProductChangelogCard").then((m) => ({
+    default: m.ProductChangelogCard,
+  })),
+);
+
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
@@ -395,38 +399,40 @@ export function ShellSidebar({
             />
             <PasskeyOffer />
             {changelog && !onboardingVisible ? (
-              <ProductChangelogCard
-                me={changelog.me}
-                rpc={changelog.rpc}
-                onMeUpdated={changelog.onMeUpdated}
-                onOpenSettings={(section) => {
-                  setMobileOpen(false);
-                  openSettings(section);
-                }}
-                onOpenIntegrations={() => {
-                  setMobileOpen(false);
-                  openIntegrations();
-                }}
-                onOpenSkills={() => {
-                  setMobileOpen(false);
-                  openSkills();
-                }}
-                onOpenTemplates={() => {
-                  setMobileOpen(false);
-                  openTemplates();
-                }}
-                onCreateBot={() => {
-                  setMobileOpen(false);
-                  setCreateBotOpen(true);
-                }}
-                onOpenRoutines={() => {
-                  setMobileOpen(false);
-                  if (window.location.pathname.includes("/groups/") && bots[0]) {
-                    navigate(`/app/${bots[0].id}`);
-                  }
-                  setPanel("routines");
-                }}
-              />
+              <Suspense fallback={null}>
+                <ProductChangelogCard
+                  me={changelog.me}
+                  rpc={changelog.rpc}
+                  onMeUpdated={changelog.onMeUpdated}
+                  onOpenSettings={(section) => {
+                    setMobileOpen(false);
+                    openSettings(section);
+                  }}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenSkills={() => {
+                    setMobileOpen(false);
+                    openSkills();
+                  }}
+                  onOpenTemplates={() => {
+                    setMobileOpen(false);
+                    openTemplates();
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                />
+              </Suspense>
             ) : null}
           </div>
           <ShellSidebarFooter
@@ -479,16 +485,10 @@ function ShellSidebarFooter({
   openTemplates: () => void;
   openSpaceChat: (spaceId: string, path: string) => void;
 }) {
-  const { t, i18n } = useLingui();
+  const { t } = useLingui();
   const userId = useQueryUserId();
   const { organizations, activeOrganizationId } = useOrganizations();
-  const { status: billing, showPlans } = useBilling();
-  const freeUntil =
-    billing?.funding === "byok" &&
-    billing.byokFreeUntil &&
-    new Date(billing.byokFreeUntil) > new Date()
-      ? billing.byokFreeUntil
-      : null;
+  const { status: billing } = useBilling();
   const usage = useUsageHint();
   const [menuOpen, setMenuOpen] = useState(false);
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
@@ -526,21 +526,8 @@ function ShellSidebarFooter({
     setLogOutError(message);
   });
   const { label: userName, initial: initials } = accountDisplay(user ?? {}, t`You`);
-  const day = freeUntil ? formatBillingDate(freeUntil, i18n.locale || "en") : "";
   return (
     <>
-      {freeUntil && !mini ? (
-        <div className="mx-2.5 flex items-center justify-between gap-2 ps-2.5 text-body text-muted-foreground">
-          <span className="min-w-0 truncate">
-            <Trans>Free plan ends {day}</Trans>
-          </span>
-          {billing?.canManage ? (
-            <Button variant="outline" size="sm" onClick={showPlans}>
-              <Trans>Upgrade</Trans>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
       <SidebarFooter
         mini={mini}
         logos={logos}

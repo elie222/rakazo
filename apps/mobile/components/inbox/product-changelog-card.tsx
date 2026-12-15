@@ -36,6 +36,7 @@ import { accountRpcQuery, queryClient, useSave } from "../../lib/query/query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { BotAvatar } from "../bots/bot-avatar";
 import { NativeSymbol } from "../native/native-symbol";
+import { OnboardingChecklist } from "./onboarding-checklist";
 
 const AVATAR_PREVIEW_SETS: readonly BotAvatarSet[] = ["organic", "graphic", "matte", "birds"];
 
@@ -269,6 +270,47 @@ function ChangelogPreview({
     );
   }
   return null;
+}
+
+/** Renders either onboarding or product changelog so promo cards never stack in the inbox. */
+export function InboxPromoCard({
+  enabled,
+  checklist,
+  me,
+  onWriteMessage,
+  onNavigate,
+  onCreateBot,
+  onOpenRoutines,
+}: {
+  enabled: boolean;
+  checklist: Parameters<typeof OnboardingChecklist>[0]["checklist"];
+  me: Partial<Pick<MobileMe, "accountCreatedAt" | "dismissedChangelogIds">> | null | undefined;
+  onWriteMessage: () => void;
+  onNavigate: (href: Href) => void;
+  onCreateBot: () => void;
+  onOpenRoutines: () => void;
+}) {
+  if (!enabled) return null;
+  if (checklist.visible) {
+    return (
+      <OnboardingChecklist
+        checklist={checklist}
+        onWriteMessage={onWriteMessage}
+        onOpenIntegrations={() => onNavigate("/integrations")}
+        onOpenRoutines={onOpenRoutines}
+        onCreateBot={onCreateBot}
+      />
+    );
+  }
+  if (!me) return null;
+  return (
+    <ProductChangelogCard
+      me={me}
+      onNavigate={onNavigate}
+      onCreateBot={onCreateBot}
+      onOpenRoutines={onOpenRoutines}
+    />
+  );
 }
 
 /** Non-blocking inbox card announcing curated product updates on mobile. */
