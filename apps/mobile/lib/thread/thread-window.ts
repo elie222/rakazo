@@ -5,6 +5,8 @@ import {
   leaveThreadWindow,
   openThreadWindow,
   peerExchangeLines,
+  spaceAvailabilityGeneration,
+  waitForSpaceChange,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { rpc } from "../api/api";
@@ -75,11 +77,13 @@ export function showLatestThread(thread: ThreadWindow) {
 export async function applyThreadMessageJump(
   jump: ThreadJump,
   target: { botId?: string; groupId?: string; messageId: string },
+  signal: AbortSignal,
 ) {
   const threadTarget = target.groupId ? { groupId: target.groupId } : { botId: target.botId! };
   jump.jumpGeneration.current += 1;
   const jumpId = jump.jumpGeneration.current;
   const isCurrent = () =>
+    !signal.aborted &&
     jumpId === jump.jumpGeneration.current &&
     (!target.groupId || jump.activeGroupId.current === target.groupId) &&
     (!target.botId || jump.activeBotId.current === target.botId);
@@ -96,13 +100,32 @@ export async function applyThreadMessageJump(
     jump.jumpAnchor.current.release();
     return;
   }
-  const [snapResult, pageResult] = await Promise.allSettled([
-    rpc("threads/get", threadTarget),
-    rpc("threads/messages", {
-      ...threadTarget,
-      around: { messageId: target.messageId },
-    }),
-  ]);
+  // Reload the head and the requested window together after a pause so
+  // a notification or search hit can still open at the original message.
+  const load = () =>
+    Promise.allSettled([
+      rpc("threads/get", threadTarget, { signal }),
+      rpc(
+        "threads/messages",
+        {
+          ...threadTarget,
+          around: { messageId: target.messageId },
+        },
+        { signal },
+      ),
+    ]);
+  let seen = spaceAvailabilityGeneration();
+  let [snapResult, pageResult] = await load();
+  while (isCurrent() && isVerifiedScopeCurrent(scope)) {
+    const failure = pageResult.status === "rejected" ? pageResult : snapResult;
+    if (failure.status !== "rejected") break;
+    const resume = waitForSpaceChange(failure.reason, seen, signal);
+    if (!resume) break;
+    await resume;
+    if (!isCurrent() || !isVerifiedScopeCurrent(scope)) return;
+    seen = spaceAvailabilityGeneration();
+    [snapResult, pageResult] = await load();
+  }
   // The generation check drops a jump superseded by a newer tap, a thread-only open, a clear,
   // or a chat switch — including failures, so stale errors never overwrite a newer jump.
   if (!isCurrent() || !isVerifiedScopeCurrent(scope)) return;

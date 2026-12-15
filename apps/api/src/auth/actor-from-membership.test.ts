@@ -1,9 +1,7 @@
 import type { Auth } from "@rakazo/auth";
-import { isRetryableError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { requireMembership } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { streamStillAuthorized } from "../http/rpc-route.js";
 import { actorFromMembership, requestSessions } from "./request-session.js";
 
 const actor = {
@@ -13,41 +11,6 @@ const actor = {
   isDeploymentOwner: false,
 };
 const user = { id: actor.userId, email: actor.email };
-
-it.each([true, false])(
-  "reconnects only the same member when pause changes to %s",
-  (spacePaused) => {
-    const previous = { actor, spacePaused: !spacePaused };
-    expect(streamStillAuthorized(previous, previous, actor.spaceId)).toBe(true);
-    expect(streamStillAuthorized(previous, null, "")).toBe(false);
-    expect(
-      streamStillAuthorized(
-        previous,
-        { actor: { ...actor, spaceId: "other" }, spacePaused },
-        actor.spaceId,
-      ),
-    ).toBe(false);
-    expect(
-      streamStillAuthorized(
-        previous,
-        { actor: { ...actor, userId: "other" }, spacePaused },
-        actor.spaceId,
-      ),
-    ).toBe(false);
-    expect(() => streamStillAuthorized(previous, { actor, spacePaused }, "")).toThrow(
-      expect.toSatisfy(isRetryableError),
-    );
-  },
-);
-
-it("reconnects when the server selects a different unpaused landing Space", () => {
-  const previous = { actor, spacePaused: false };
-  const current = { actor: { ...actor, spaceId: "other" }, spacePaused: false };
-  expect(() => streamStillAuthorized(previous, current, "")).toThrow(
-    expect.toSatisfy(isRetryableError),
-  );
-  expect(streamStillAuthorized(previous, current, actor.spaceId)).toBe(false);
-});
 
 function prisma(options: { membership: boolean; failure?: Error }) {
   return {

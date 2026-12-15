@@ -221,8 +221,13 @@ export function useThreadSync({
     showSavedFallback: showSavedFromScope,
   };
 
+  const pendingJump = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingJump.current?.abort(), [botId, groupId, sessionEpoch]);
+
   function applyMessageJump(target: { botId?: string; groupId?: string; messageId: string }) {
-    return applyThreadMessageJump(threadJump, target);
+    pendingJump.current?.abort();
+    pendingJump.current = new AbortController();
+    return applyThreadMessageJump(threadJump, target, pendingJump.current.signal);
   }
 
   function startMessageJump(targetMessageId: string) {
@@ -237,6 +242,7 @@ export function useThreadSync({
   }
 
   function showLatest() {
+    pendingJump.current?.abort();
     showLatestThread(threadJump);
   }
 
@@ -283,6 +289,7 @@ export function useThreadSync({
       return;
     }
     handledNotificationJump.current = null;
+    pendingJump.current?.abort();
     jumpGeneration.current += 1;
     jumpAnchor.current.release();
     if (!jumpScrollTarget.current && !expandedHistoryThread.current) {

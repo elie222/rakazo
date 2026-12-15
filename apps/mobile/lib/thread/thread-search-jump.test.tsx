@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 
 import type { ThreadScrollState } from "@rakazo/core";
-import { openThreadWindow, withLiveStreamingProgress } from "@rakazo/core";
+import {
+  openThreadWindow,
+  signalSpaceAvailabilityChange,
+  withLiveStreamingProgress,
+} from "@rakazo/core";
 import { act, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -85,7 +89,7 @@ function mountJumpProbe(
         setShowingSaved(true);
       },
     };
-    probe.jump = (target) => applyThreadMessageJump(jump, target);
+    probe.jump = (target) => applyThreadMessageJump(jump, target, new AbortController().signal);
     probe.snapshot = snap;
     probe.showingSaved = showingSaved;
     probe.pinned = pinnedAroundRef.current;
@@ -176,6 +180,34 @@ describe("mobile search jump", () => {
       }
     },
   );
+
+  it("reopens the requested message when the Space resumes during the page refusal", async () => {
+    const latest: MobileSnapshot = {
+      threadId: "thread-1",
+      cursor: 1,
+      olderCursor: null,
+      run: null,
+      messages: [{ id: "hit", seq: 1, role: "user", blocks: [{ kind: "text", text: "Hi" }] }],
+    };
+    let paused = true;
+    const { probe, unmount } = mountJumpProbe(null, null, "botId", {
+      rpcImpl: async (method) => {
+        if (method === "threads/get") return latest;
+        if (paused) {
+          paused = false;
+          signalSpaceAvailabilityChange();
+          throw Object.assign(new Error("paused"), { code: "SPACE_PAUSED", status: 403 });
+        }
+        return latest;
+      },
+    });
+    try {
+      await act(() => probe.jump({ botId: "target-1", messageId: "hit" }));
+      expect(probe.pinned?.messageId).toBe("hit");
+    } finally {
+      unmount();
+    }
+  });
 
   it("commits the live snapshot when threads/get succeeds but threads/messages fails", async () => {
     const latest: MobileSnapshot = {
