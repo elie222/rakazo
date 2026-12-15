@@ -3,6 +3,7 @@ import {
   cancelPausedSpaceRuns,
   createThreadEvents,
   pausedSpaceWorkersStopBy,
+  publishRosterChange,
   queueSteeringAfterResume,
   setSpacePaused,
   tryRecordAuditEvent,
@@ -49,7 +50,12 @@ async function pauseSpace(context: AdminContext, spaceId: string): Promise<Admin
   const space = await findSpace(context, spaceId);
   const changed = await setSpacePaused(context.prisma, space.id, true);
   const events = createThreadEvents(context.prisma, context.realtime);
-  if (changed) await events.publishRosterChange?.({ spaceIds: [space.id] });
+  if (changed)
+    await publishRosterChange(
+      context.realtime,
+      { spaceIds: [space.id] },
+      { waitForDelivery: true },
+    );
   const audited = !changed || (await record("space.paused", space));
   const stopped = await cancelPausedSpaceRuns(context.prisma, events, space.id);
   await events.publishSpaceChange?.(space.id, "runs");
@@ -78,7 +84,12 @@ async function resumeSpace(context: AdminContext, spaceId: string): Promise<Admi
   const space = await findSpace(context, spaceId);
   const changed = await setSpacePaused(context.prisma, space.id, false);
   const events = createThreadEvents(context.prisma, context.realtime);
-  if (changed) await events.publishRosterChange?.({ spaceIds: [space.id] });
+  if (changed)
+    await publishRosterChange(
+      context.realtime,
+      { spaceIds: [space.id] },
+      { waitForDelivery: true },
+    );
   const audited = !changed || (await record("space.resumed", space));
   await queueSteeringAfterResume(context.prisma, space.id);
   await events.publishSpaceChange?.(space.id, "runs");

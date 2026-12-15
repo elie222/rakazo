@@ -148,8 +148,9 @@ private struct WatchChats: View {
       }
     }
     .task(id: connection.reachable && phase == .active) {
-      guard path.isEmpty else { return }
-      if connection.reachable && phase == .active { await load() }
+      if connection.reachable && phase == .active {
+        if loading { needsReload = true } else { await load() }
+      }
       else if phase == .active && chats.isEmpty { failure = .unavailable }
     }
     .onChange(of: path) { if path.isEmpty { listenFor = nil } }
@@ -251,7 +252,7 @@ private struct WatchChats: View {
     } catch {
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
       failure = error as? WatchFailure ?? .unavailable
-      if !path.isEmpty && failure == .unavailable { return }
+      if !path.isEmpty && (failure == .unavailable || failure == .reload) { return }
       path = []
       chats = []
       scope = nil
@@ -331,7 +332,7 @@ private struct WatchConversation: View {
   @State private var sendNonce = UUID()
   @State private var sendingText: String?
   @State private var needsRefresh = false
-  @State private var needsVoiceCheck = false
+  @State private var needsFullRefresh = false
   @State private var recording = false
   @State private var sendAfterWork = false
   @FocusState private var typing: Bool
@@ -399,9 +400,9 @@ private struct WatchConversation: View {
     .onChange(of: needsRefresh && !working) { _, ready in
       guard ready, phase == .active else { return }
       needsRefresh = false
-      let checkVoice = needsVoiceCheck
-      needsVoiceCheck = false
-      Task { await refresh(checkVoice: checkVoice) }
+      let fullRefresh = needsFullRefresh
+      needsFullRefresh = false
+      Task { await refresh(fullRefresh: fullRefresh) }
     }
     .onChange(of: working) {
       guard !working, sendAfterWork else { return }
@@ -431,13 +432,13 @@ private struct WatchConversation: View {
     .navigationTitle(chat.name)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
-        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh(checkVoice: true) } }
+        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh(fullRefresh: true) } }
           .labelStyle(.iconOnly)
           .disabled(working)
       }
     }
     .task(id: connection.reachable && phase == .active) {
-      if connection.reachable && phase == .active { await refresh(checkVoice: true) }
+      if connection.reachable && phase == .active { await refresh(fullRefresh: true) }
       else if phase == .active {
         if listenFor == chat.id { listenFor = nil }
         failure = .unavailable
@@ -468,27 +469,29 @@ private struct WatchConversation: View {
 
   private static let composer = "composer"
 
-  private func refresh(checkVoice: Bool = false) async {
+  private func refresh(fullRefresh: Bool = false) async {
     guard !working else {
-      needsVoiceCheck = needsVoiceCheck || checkVoice
+      needsFullRefresh = needsFullRefresh || fullRefresh
       needsRefresh = true
       return
     }
     working = true
     defer { working = false }
-    await read(checkVoice: checkVoice)
+    await read(fullRefresh: fullRefresh)
   }
 
-  private func read(checkVoice: Bool = false) async {
+  private func read(fullRefresh: Bool = false) async {
     let identity = connection.identityRevision
     do {
       let reply = try await connection.request(WatchRequest(
-        action: .thread, scope: scope, chat: chat, includeVoiceStatus: checkVoice || canTranscribe == nil)
+        action: .thread, scope: scope, chat: chat, includeVoiceStatus: fullRefresh || canTranscribe == nil)
       )
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
       canTranscribe = reply.transcribe ?? canTranscribe ?? fallbackVoice ?? true
       messages = reply.messages ?? []
       botWorking = reply.botWorking == true
+      // A refresh lets the sender check delivery. Keep the draft and nonce for a safe retry.
+      if fullRefresh && sendFailure == .sendUnconfirmed { sendFailure = nil }
       failure = nil
       waits += 1
     } catch {
