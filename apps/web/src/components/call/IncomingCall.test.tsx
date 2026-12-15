@@ -8,8 +8,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { voiceWorkInProgress } from "../../lib/calls/call-activity";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
-import type { CallState } from "../../lib/calls/call-session";
 import { getSnapshot, isLeavingSession, startCall } from "../../lib/calls/call-session";
+import type { CallState } from "../../lib/calls/call-state";
 import { rpc } from "../../lib/query/rpc";
 import { IncomingCall } from "./IncomingCall";
 

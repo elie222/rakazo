@@ -60,8 +60,10 @@ export interface MobileLiveVoiceHost {
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   onConsentBlocked: (error: AiConsentBlocked) => void;
-  onFallback: () => void;
-  onEnd: () => void;
+  /** Live voice did not start, and why. */
+  onFallback: (reason?: string) => void;
+  /** The call is over; `error` says why when it broke off. */
+  onEnd: (error?: string) => void;
 }
 
 interface MobileLiveVoiceDeps {
@@ -152,11 +154,10 @@ export function startMobileLiveVoiceSession(
     }
     if (!reason || !host.isActive()) return;
     if (!ready && reason.allowFallback !== false) {
-      host.onFallback();
+      host.onFallback(reason.error);
       return;
     }
-    if (reason.error) host.onUpdate({ caption: reason.error });
-    host.onEnd();
+    host.onEnd(reason.error);
   };
 
   const startNativeAudio = async (): Promise<boolean> => {

@@ -58,6 +58,7 @@ import {
   subscribe,
   toggleMute,
 } from "./call-session";
+import type { MobileLiveVoiceHost } from "./live-voice-client";
 
 const device = vi.hoisted(() => ({ languageTag: "en-US", os: "ios" }));
 
@@ -222,6 +223,7 @@ function fakes(opts: { onDevice?: boolean; loadThread?: boolean } = {}) {
     answer,
     followUp,
     endCall: closeCall,
+    showError: vi.fn(),
     speak: (_botId, text, queue) => {
       spoken.push(text);
       queued.push(Boolean(queue));
@@ -289,6 +291,42 @@ describe("mobile call session", () => {
     await flush();
     expect(hapticSuccess).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { realtimeOnly: true, goesOn: false },
+    { realtimeOnly: undefined, goesOn: true },
+  ])(
+    "goes on turn by turn after a refused live call only when its provider may be billed ($goesOn)",
+    async ({ realtimeOnly, goesOn }) => {
+      const fake = fakes();
+      let live: MobileLiveVoiceHost | undefined;
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          realtime: true,
+          realtimeOnly,
+          requestContext: { apiBase: "https://app.rakazo.com", headers: {} },
+        },
+        {
+          ...fake.deps,
+          startLive: (host) => {
+            live = host;
+            return { setMuted: vi.fn(), close: vi.fn() };
+          },
+        },
+      );
+
+      live?.onFallback("No voice time left.");
+      await flush();
+
+      expect(Boolean(getSnapshot())).toBe(goesOn);
+      expect(fake.recordings).toHaveLength(goesOn ? 1 : 0);
+      expect(vi.mocked(fake.deps.showError).mock.calls).toEqual(
+        goesOn ? [] : [["No voice time left."]],
+      );
+    },
+  );
 
   it("does not confirm a connection when the remote farewell starts during its opening cue", async () => {
     const fake = fakes();

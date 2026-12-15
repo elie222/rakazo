@@ -46,6 +46,7 @@ interface LiveVoiceSessionHost {
   }) => void;
   /** Live voice did not start; `reason` is the server's explanation, when it gave one. */
   onFallback: (reason?: string) => void;
+  /** The call is over; `error` says why when it broke off. */
   onEnd: (error?: string) => void;
 }
 
