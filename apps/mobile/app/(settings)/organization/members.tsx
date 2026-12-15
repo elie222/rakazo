@@ -2,7 +2,9 @@ import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { OrganizationInvitation, OrganizationMember } from "@rakazo/contracts";
+import { parseCreditBudget } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
+import { memberUsageSummary } from "@rakazo/i18n/member-usage";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Platform, ScrollView, Share, StyleSheet } from "react-native";
@@ -91,6 +93,18 @@ export default function OrganizationMembersScreen() {
               : t`Could not change role`,
         errorText(err, t`Try again.`),
       ),
+  });
+
+  const [editing, setEditing] = useState<string | null>(null);
+  const [amount, setAmount] = useState("");
+  const budgetCents = parseCreditBudget(amount);
+  const budget = useSave({
+    target: ACCOUNT_SETTINGS,
+    save: (input: { userId: string; budgetCents: number | null }, send) =>
+      send("organizations/members/setBudget", { organizationId, ...input }),
+    stale: [read.queryKey],
+    onFailed: (error) => Alert.alert(t`Could not save budget`, errorText(error, t`Try again.`)),
+    onSaved: () => setEditing(null),
   });
 
   const [domain, setDomain] = useState("");
@@ -278,6 +292,66 @@ export default function OrganizationMembersScreen() {
               />
             </MenuView>
           ))}
+        </SettingsGroup>
+      ) : null}
+      {canManage && members?.members.some((member) => member.monthlyUsage) ? (
+        <SettingsGroup label={t`Usage this month (UTC)`}>
+          {members.members.map((member) => {
+            const usage = member.monthlyUsage;
+            if (!usage) return null;
+            const { userId } = member;
+            const name = accountDisplay(member, member.email).label;
+            const edit = () => {
+              setAmount(usage.budgetCents === null ? "" : String(usage.budgetCents / 100));
+              setEditing(userId);
+            };
+            const save = () => {
+              if (budgetCents !== undefined) budget.run({ userId, budgetCents });
+            };
+            return [
+              <SettingsRow
+                key={userId}
+                title={name}
+                detail={memberUsageSummary(usage)}
+                value={usage.editable && editing !== userId ? t`Edit budget` : undefined}
+                disabled={budget.pending}
+                onPress={usage.editable && editing !== userId ? edit : undefined}
+              />,
+              editing === userId && usage.editable ? (
+                <SettingsInputRow
+                  key={`amount-${userId}`}
+                  accessibilityLabel={t`Monthly credit budget (USD)`}
+                  placeholder={t`USD (blank for no limit)`}
+                  keyboardType="decimal-pad"
+                  value={amount}
+                  onChangeText={setAmount}
+                  editable={!budget.pending}
+                />
+              ) : null,
+              editing === userId && usage.editable ? (
+                <SettingsRow
+                  key={`save-${userId}`}
+                  title={amount.trim() ? t`Save budget` : t`Remove budget`}
+                  detail={
+                    budgetCents === undefined
+                      ? t`Enter a USD amount with up to two decimal places.`
+                      : undefined
+                  }
+                  tinted
+                  disabled={budget.pending || budgetCents === undefined}
+                  onPress={save}
+                />
+              ) : null,
+              editing === userId && usage.editable ? (
+                <SettingsRow
+                  key={`cancel-${userId}`}
+                  title={t`Cancel`}
+                  disabled={budget.pending}
+                  onPress={() => setEditing(null)}
+                />
+              ) : null,
+            ];
+          })}
         </SettingsGroup>
       ) : null}
       {allowedDomains && (canManage || allowedDomains.length > 0) ? (

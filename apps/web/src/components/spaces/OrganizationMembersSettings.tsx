@@ -4,7 +4,9 @@ import type {
   OrganizationMember,
   OrganizationMembers,
 } from "@rakazo/contracts";
+import { parseCreditBudget } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
+import { memberUsageSummary } from "@rakazo/i18n/member-usage";
 import {
   Badge,
   Button,
@@ -14,6 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  FieldError,
   Input,
   SectionHeading,
   toast,
@@ -83,6 +86,17 @@ export function OrganizationMembersSettings({
     },
     stale,
     onSaved: () => setRemoving(null),
+  });
+
+  const [editing, setEditing] = useState<string | null>(null);
+  const [amount, setAmount] = useState("");
+  const budgetCents = parseCreditBudget(amount);
+  const budget = useSave({
+    save: (input: { userId: string; budgetCents: number | null }, rpc) =>
+      rpc.organizations.members.setBudget({ organizationId, ...input }),
+    stale,
+    failed: t`Could not save budget`,
+    onSaved: () => setEditing(null),
   });
 
   const [domain, setDomain] = useState("");
@@ -226,6 +240,73 @@ export function OrganizationMembersSettings({
         <p role="alert" className="text-body-sm text-destructive">
           {errorText(change.error)}
         </p>
+      ) : null}
+      {canManage && members?.members.some((member) => member.monthlyUsage) ? (
+        <SettingsGroup title={t`Usage this month (UTC)`}>
+          {members.members.map((member) => {
+            const usage = member.monthlyUsage;
+            if (!usage) return null;
+            const { userId } = member;
+            const name = accountDisplay(member, member.email).label;
+            const edit = () => {
+              setAmount(usage.budgetCents === null ? "" : String(usage.budgetCents / 100));
+              setEditing(userId);
+            };
+            const save = () => {
+              if (budgetCents !== undefined) budget.run({ userId, budgetCents });
+            };
+            return (
+              <div key={userId} className="space-y-2 px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate font-medium">{name}</span>
+                  {usage.editable && editing !== userId ? (
+                    <Button variant="secondary" size="sm" disabled={budget.pending} onClick={edit}>
+                      <Trans>Edit budget</Trans>
+                    </Button>
+                  ) : null}
+                </div>
+                <p className="whitespace-pre-line text-body-sm text-muted-foreground">
+                  {memberUsageSummary(usage)}
+                </p>
+                {editing === userId && usage.editable ? (
+                  <form
+                    className="flex flex-wrap items-center gap-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      save();
+                    }}
+                  >
+                    <Input
+                      className="min-w-40 flex-1"
+                      aria-label={t`Monthly credit budget (USD)`}
+                      placeholder={t`USD (blank for no limit)`}
+                      inputMode="decimal"
+                      value={amount}
+                      disabled={budget.pending}
+                      onChange={(event) => setAmount(event.target.value)}
+                    />
+                    <Button type="submit" disabled={budget.pending || budgetCents === undefined}>
+                      {amount.trim() ? t`Save budget` : t`Remove budget`}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={budget.pending}
+                      onClick={() => setEditing(null)}
+                    >
+                      <Trans>Cancel</Trans>
+                    </Button>
+                    {budgetCents === undefined ? (
+                      <FieldError>
+                        <Trans>Enter a USD amount with up to two decimal places.</Trans>
+                      </FieldError>
+                    ) : null}
+                  </form>
+                ) : null}
+              </div>
+            );
+          })}
+        </SettingsGroup>
       ) : null}
       {allowedDomains && (canManage || allowedDomains.length > 0) ? (
         <section className="space-y-2.5" aria-labelledby={domainsHeading}>

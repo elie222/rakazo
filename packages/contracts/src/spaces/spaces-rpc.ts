@@ -6,6 +6,7 @@ import { groupId } from "../rpc/inputs.js";
 import { SpaceSettingSchema } from "../settings-scope.js";
 import { CreateGroupInput, GroupDetailSchema, GroupSchema, UpdateGroupInput } from "./groups.js";
 import {
+  MonthlyCreditBudgetSchema,
   OrganizationInvitationPreviewSchema,
   OrganizationListSchema,
   OrganizationMembersSchema,
@@ -82,6 +83,9 @@ export const spacesRpc = {
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
     members: {
       list: oc.input(z.object({ organizationId: Id })).output(OrganizationMembersSchema),
+      setBudget: oc
+        .input(z.object({ organizationId: Id, userId: Id, budgetCents: MonthlyCreditBudgetSchema }))
+        .output(z.object({ ok: z.literal(true) })),
       /** Owner and admins. The owner's role never changes. */
       setRole: oc
         .input(

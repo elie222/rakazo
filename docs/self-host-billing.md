@@ -148,3 +148,27 @@ from `stripe listen` and test API credentials; keep them in an ignored environme
 ## Support chat
 
 `CRISP_WEBSITE_ID` on the API shows a [Crisp](https://crisp.chat) support chat on the paywall.
+
+## Member usage and budgets
+
+In organization settings, open **Members** on web, desktop or mobile. Owners and admins see
+the current UTC calendar month for each current member. The report counts customer-funded
+usage records in the organization's existing Spaces. It separates provider-reported and fixed
+tariff costs from estimates, flags calls without prices and shows only known token totals.
+Personal connections can contribute to these costs. Operator expenses are excluded.
+
+**Credits** shows settled charges to this organization's wallet. **Held** shows outstanding
+reservations. These can overlap with reported model costs, so don't add the figures together.
+A guest's calls paid from their own wallet do not use the host's credits.
+
+Choose **Edit budget** to set a recurring USD limit. Zero blocks new credit reservations.
+Clear the field and choose **Remove budget** to restore unlimited access. Owners can edit all
+budgets. Admins can edit anyone except themselves and the owner. The limit belongs to the
+membership and is removed if the membership is deleted.
+
+The server checks each attributed hosted model or paid service reservation against settled
+charges and holds from the same UTC month, including activity before the limit was set.
+Settlement replaces the hold in the original reservation month. A final cost above the hold
+can put a member over budget. Lowering a limit leaves existing work in place. Personal keys,
+subscriptions, computer time, separate media charges and purchases outside the credit wallet
+are outside this limit. Reopen Members to refresh usage.

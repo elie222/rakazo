@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { OrganizationRole } from "@rakazo/contracts";
+import type { OrganizationMember, OrganizationRole } from "@rakazo/contracts";
 import {
   ClientError,
   emailMatchesAllowedDomains,
@@ -8,6 +8,7 @@ import {
 } from "@rakazo/core";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
+import { monthlyMemberUsage } from "../billing/member-budget.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
@@ -179,6 +180,45 @@ async function requireManager(
   return role;
 }
 
+class MemberBudgetPermissionError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Only the owner can change this budget");
+  }
+}
+
+export async function setMemberBudget(
+  prisma: PrismaClient,
+  input: {
+    organizationId: string;
+    userId: string;
+    memberUserId: string;
+    budgetCents: number | null;
+    recordAudit: (tx: AuditEventTx, event: AuditEventInput) => Promise<unknown>;
+  },
+) {
+  const { organizationId, userId, memberUserId, budgetCents } = input;
+  await prisma.$transaction(async (tx) => {
+    await lockOrganizationMembers(tx, organizationId);
+    const actor = await requireManager(tx, organizationId, userId);
+    const role = await memberRole(tx, organizationId, memberUserId);
+    if (!role) throw new OrganizationMemberNotFoundError();
+    if (actor !== "owner" && (role === "owner" || userId === memberUserId))
+      throw new MemberBudgetPermissionError();
+    await tx.$queryRaw`SELECT "organizationId" FROM model_credit_accounts WHERE "organizationId"=${organizationId} FOR UPDATE`;
+    await tx.member.update({
+      where: { organizationId_userId: { organizationId, userId: memberUserId } },
+      data: { monthlyCreditBudgetCents: budgetCents },
+    });
+    await input.recordAudit(tx, {
+      action: "organization.member.budget_changed",
+      actor: { type: "user", id: userId },
+      organizationId,
+      target: { type: "user", id: memberUserId },
+      metadata: { budgetCents },
+    });
+  });
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
@@ -187,15 +227,7 @@ export async function listOrganizationMembers(
   prisma: PrismaClient,
   input: { organizationId: string; userId: string },
 ): Promise<{
-  members: Array<{
-    userId: string;
-    name: string;
-    email: string;
-    image: string | null;
-    role: OrganizationRole;
-    manageable: boolean;
-    roleChangeable: boolean;
-  }>;
+  members: OrganizationMember[];
   invitations: Array<{ id: string; email: string; expiresAt: Date }>;
   canManage: boolean;
   allowedDomains: string[];
@@ -203,7 +235,7 @@ export async function listOrganizationMembers(
   const role = await memberRole(prisma, input.organizationId, input.userId);
   if (!role) throw new IsolationError();
   const canManage = role !== "member";
-  const [rows, invitations, organization] = await Promise.all([
+  const [rows, invitations, organization, report] = await Promise.all([
     prisma.member.findMany({
       where: {
         organizationId: input.organizationId,
@@ -215,6 +247,7 @@ export async function listOrganizationMembers(
         ],
       },
       select: {
+        monthlyCreditBudgetCents: true,
         userId: true,
         role: true,
         user: { select: { name: true, email: true, image: true } },
@@ -236,6 +269,7 @@ export async function listOrganizationMembers(
       where: { id: input.organizationId },
       select: { allowedDomains: true },
     }),
+    canManage ? monthlyMemberUsage(prisma, input.organizationId) : undefined,
   ]);
   const rank = { owner: 0, admin: 1, member: 2 } as const;
   const members = rows
@@ -245,6 +279,14 @@ export async function listOrganizationMembers(
       return {
         userId: row.userId,
         ...row.user,
+        ...(report && row.role !== GUEST_ROLE
+          ? {
+              monthlyUsage: {
+                ...report(row.userId, row.monthlyCreditBudgetCents),
+                editable: role === "owner" || manageable,
+              },
+            }
+          : {}),
         role: memberRole,
         manageable,
         // A guest listed here is a removal that stopped part way: removing again finishes it.
