@@ -30,7 +30,7 @@
     "@rakazo/core": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
-    "electron": "45.2.3",
+    "electron": "45.7.0",
     "electron-builder": "26.18.1",
     "esbuild": "0.28.2",
     "typescript": "7.0.2",
