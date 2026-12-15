@@ -351,20 +351,45 @@ install_persistence() {
       fi
     done
   fi
-  # A unit becomes a root service at boot, so only install the committed file when the
-  # operator (or root) owns it and nobody else can write it; otherwise generate our own.
+  # A unit becomes a root service at boot, so only install the committed file when it is
+  # beyond unprivileged tampering; otherwise generate our own from the fixed heredoc below.
+  # Owner: root, the account that invoked sudo (SUDO_USER), or us as they are after
+  # require_root. Mode: no group or world write bit in any of the last three octal digits.
+  # The bytes are then copied through a descriptor opened before the checks, so swapping
+  # the pathname afterwards cannot substitute different content.
   if [[ -n "${committed_unit}" ]]; then
-    local unit_owner unit_mode
+    local unit_owner unit_mode operator_user
+    operator_user="${SUDO_USER:-$(id -un)}"
     unit_owner="$(stat -c %U "${committed_unit}")"
     unit_mode="$(stat -c %a "${committed_unit}")"
-    if [[ "${unit_owner}" != "root" && "${unit_owner}" != "$(id -un)" ]]; then
+    if [[ "${unit_owner}" != "root" && "${unit_owner}" != "${operator_user}" ]]; then
       committed_unit=""
     fi
-    # Refuse group/world-writable units (mode ends in 2, 3, 6, or 7 from the last two digits).
-    case "${unit_mode}" in *[2367]) committed_unit="" ;; esac
+    # unit_mode is 3 digits (or 4 with setuid/sticky). Group digit is second-last, world
+    # digit is last; either holding write (2/3/6/7) refuses the file.
+    case "${unit_mode}" in
+      *[2367]) committed_unit="" ;;
+      *[2367][0-9]) committed_unit="" ;;
+      *[!0-9]*) committed_unit="" ;;
+    esac
+    if [[ -n "${committed_unit}" ]]; then
+      local unit_dir unit_base
+      unit_dir="$(dirname "${committed_unit}")"
+      unit_base="$(basename "${committed_unit}")"
+      # The containing directory must not be world-writable either, or the name itself
+      # can be rebound between the check and the copy.
+      local dir_mode
+      dir_mode="$(stat -c %a "${unit_dir}")"
+      case "${dir_mode}" in *[2367]) committed_unit="" ;; esac
+    fi
   fi
   if [[ -n "${committed_unit}" ]]; then
-    install -m 0644 "${committed_unit}" "$UNIT_PATH"
+    # Copy through the opened descriptor so the bytes installed are the bytes checked.
+    exec 9<"${committed_unit}"
+    cat <&9 >"${UNIT_PATH}.tmp"
+    exec 9<&-
+    chmod 0644 "${UNIT_PATH}.tmp"
+    mv "${UNIT_PATH}.tmp" "$UNIT_PATH"
   else
     cat >"$UNIT_PATH" <<EOF
 [Unit]
