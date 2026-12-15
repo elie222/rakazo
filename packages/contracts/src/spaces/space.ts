@@ -52,6 +52,9 @@ export const SpaceSchema = z.object({
   paused: z.boolean().optional(),
   id: Id,
   name: z.string(),
+  /** Member organization for an inbox Space, even without display labels. Omitted for guests. */
+  inboxOrganizationId: Id.optional(),
+  inboxOrganization: z.object({ id: Id, name: z.string() }).optional(),
   isDefault: z.boolean(),
   /** True when the space has any bot or group, including archived. */
   hasContent: z.boolean(),

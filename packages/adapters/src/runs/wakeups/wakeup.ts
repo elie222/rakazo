@@ -114,6 +114,27 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
    * writes. Run continuations start in the process that commits them, never from here.
    */
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
+    if (job.name === "routine.wakeup" && job.keepExisting) {
+      // The reconciler holds the routine lock. Preserve a live attempt or backoff only
+      // when the queued payload still names the occurrence being repaired. A pause holds
+      // a wake without spending an attempt. Restore its due time after the Space resumes.
+      await tx.$executeRawUnsafe(
+        `select graphile_worker.add_job('routine.wakeup', $1::json, run_at => $2::timestamptz, job_key => $3::text)
+         where not exists (
+           select 1 from graphile_worker._private_jobs where key = $3
+             and coalesce(payload->>'scheduledFor', payload->'payload'->>'scheduledFor') = $4
+             and ((locked_at is null and attempts < max_attempts
+                   and (attempts > 0 or run_at <= $2::timestamptz))
+               or (locked_at is not null and ($5::timestamptz is null or locked_at > $5::timestamptz)))
+         )`,
+        JSON.stringify(wrapJobPayload(job.payload)),
+        job.availableAt?.toISOString() ?? null,
+        job.replaceKey ?? null,
+        job.payload.scheduledFor,
+        job.replaceLockedBefore?.toISOString() ?? null,
+      );
+      return;
+    }
     await enqueueGraphileJob(tx, job);
   }
 

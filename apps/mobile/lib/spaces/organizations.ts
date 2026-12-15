@@ -7,6 +7,7 @@ import {
   organizationLandingSpaceId,
   organizationOfSpace,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { tokens } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
@@ -17,6 +18,7 @@ import {
   rememberOrganizationSpace,
   selectSpace,
 } from "../api/api-server";
+import { currentSessionAccountGeneration } from "../api/session";
 import { navigatorMounted } from "../navigation/navigator-mounted";
 import { queryClient, removeSpaceQueries, rpcQuery } from "../query/query";
 
@@ -143,9 +145,15 @@ async function enterSpace(
   leaving: Organization | undefined,
   select = selectSpace,
 ): Promise<boolean> {
+  const account = currentSessionAccountGeneration();
   const current = selectedSpaceId();
   if (leaving && current) await rememberOrganizationSpace(leaving.id, current);
-  if (!(await select(spaceId).catch(() => false))) return false;
+  if (
+    account !== currentSessionAccountGeneration() ||
+    !(await select(spaceId).catch(() => false)) ||
+    account !== currentSessionAccountGeneration()
+  )
+    return false;
   if (leaving) removeSpaceQueries(leaving.spaceIds);
   void refreshOrganizations();
   noteOrganizationSwitch();
@@ -153,6 +161,31 @@ async function enterSpace(
 }
 
 let switching: Promise<boolean> | null = null;
+
+// A manual organization pick supersedes an inbox tap as soon as it is queued.
+let latestOpen = 0;
+
+export async function openInboxChat(
+  spaceId: string | undefined,
+  open: () => void,
+  onFailure: () => void,
+) {
+  const request = ++latestOpen;
+  const account = currentSessionAccountGeneration();
+  const current = () => request === latestOpen && account === currentSessionAccountGeneration();
+  const selected =
+    !spaceId ||
+    (await bestEffort(
+      "select chat Space",
+      selectSpaceAcrossOrganizations(
+        spaceId,
+        async (id) => current() && (selectedSpaceId() === id || selectSpace(id, current)),
+      ),
+    ));
+  if (!current()) return;
+  if (selected) open();
+  else onFailure();
+}
 
 /**
  * Opens `target` where this device last left it, and returns to its inbox. A pick made while a
@@ -162,14 +195,16 @@ export function switchOrganization(
   target: Organization,
   organizations: readonly Organization[],
 ): Promise<boolean> {
+  latestOpen++;
   return afterPendingSwitch(() => switchNow(target, organizations));
 }
 
 async function afterPendingSwitch(run: () => Promise<boolean>): Promise<boolean> {
+  const account = currentSessionAccountGeneration();
   const previous = switching;
   const next = (async () => {
     await previous?.catch(() => false);
-    return run();
+    return account === currentSessionAccountGeneration() && run();
   })();
   switching = next;
   try {
@@ -185,8 +220,10 @@ async function switchNow(
 ): Promise<boolean> {
   const leaving = organizationOfSpace(organizations, selectedSpaceId());
   if (leaving?.id === target.id) return true;
+  const account = currentSessionAccountGeneration();
   const landing = organizationLandingSpaceId(target, await loadOrganizationSpaces());
-  if (!(await enterSpace(landing, leaving))) return false;
+  if (account !== currentSessionAccountGeneration() || !(await enterSpace(landing, leaving)))
+    return false;
   returnHome();
   return true;
 }
@@ -198,22 +235,27 @@ async function switchNow(
  */
 export async function selectSpaceAcrossOrganizations(
   spaceId: string,
-  select = selectSpace,
+  select?: typeof selectSpace,
 ): Promise<boolean> {
-  const query = organizationsQuery();
-  const list = await queryClient.fetchQuery({ ...query, retry: false }).catch((error: unknown) => {
-    const cached = queryClient.getQueryData(query.queryKey);
-    const status = errorStatus(error);
-    // On a cold link the space being left may be paused or inaccessible.
-    if (cached || (status !== 403 && status !== 401) || spaceId === selectedSpaceId())
-      return cached;
-    return queryClient
-      .fetchQuery({ ...rpcQuery("organizations/list", {}, spaceId), retry: false })
-      .catch(() => undefined);
-  });
   return afterPendingSwitch(async () => {
+    if (selectedSpaceId() === spaceId) return select ? select(spaceId) : true;
+    const account = currentSessionAccountGeneration();
+    const query = organizationsQuery();
+    const list = await queryClient
+      .fetchQuery({ ...query, retry: false })
+      .catch((error: unknown) => {
+        const cached = queryClient.getQueryData(query.queryKey);
+        const status = errorStatus(error);
+        // On a cold link the space being left may be paused or inaccessible.
+        if (cached || (status !== 403 && status !== 401) || spaceId === selectedSpaceId())
+          return cached;
+        return queryClient
+          .fetchQuery({ ...rpcQuery("organizations/list", {}, spaceId), retry: false })
+          .catch(() => undefined);
+      });
+    if (account !== currentSessionAccountGeneration()) return false;
     const leaving = organizationOfSpace(list?.organizations ?? [], selectedSpaceId());
-    if (!leaving || leaving.spaceIds.includes(spaceId)) return select(spaceId);
+    if (!leaving || leaving.spaceIds.includes(spaceId)) return (select ?? selectSpace)(spaceId);
     return enterSpace(spaceId, leaving, select);
   });
 }

@@ -113,7 +113,10 @@ export function useInbox(
     setError(null);
     setInboxLoading(true);
     try {
-      const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
+      const [navigation, nextMe] = await Promise.all([
+        rpc("spaces/list", { inbox: true }),
+        rpc("me"),
+      ]);
       if (!isCurrent()) return;
       if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) {
         // Selecting the same space changes its generation without reconnecting the roster stream.

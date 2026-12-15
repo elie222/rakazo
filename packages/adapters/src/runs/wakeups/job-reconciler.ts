@@ -1,8 +1,9 @@
 import { setImmediate } from "node:timers/promises";
 import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { routineWakeupJob, runContinueJob } from "@rakazo/adapter-kit";
+import { runContinueJob } from "@rakazo/adapter-kit";
 import {
   BACKGROUND_HELPER_TRIGGER,
+  mapConcurrent,
   settleWithTimeout,
   stuckWorkStatusMessages,
 } from "@rakazo/core";
@@ -19,6 +20,7 @@ import { findRunRecoveryBlockers } from "../lifecycle/run-recovery.js";
 import { reconcileStuckWork } from "../lifecycle/stuck-work.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { isLoopGuardStopText } from "../turn/tool-loop.js";
+import { enqueueCurrentRoutineWake } from "./routine-wakeup.js";
 
 const DEFAULT_INTERVAL_MS = 30_000;
 /** The longest a pass waits while the database is unavailable. */
@@ -500,12 +502,22 @@ export function createJobReconciler(
                 },
               }),
         ]);
+        let repairFailure: { reason: unknown } | undefined;
         await publishAll([
-          ...routines.flatMap((routine) =>
-            routine.nextRunAt
-              ? [deps.jobs.enqueue(routineWakeupJob(routine.id, routine.nextRunAt))]
-              : [],
-          ),
+          // Leave pool connections available for workers during a full page of repairs.
+          mapConcurrent(routines, 4, async ({ id, nextRunAt }) => {
+            if (!nextRunAt) return;
+            await deps.prisma
+              .$transaction((tx) =>
+                enqueueCurrentRoutineWake(tx, deps.jobs, id, nextRunAt, {
+                  replaceLockedBefore: abandonedQueuedLockAt,
+                }),
+              )
+              .catch((reason: unknown) => {
+                // Drain the page before releasing leadership or retrying any of its jobs.
+                repairFailure ??= { reason };
+              });
+          }),
           ...controls.flatMap((computer) =>
             computer.controlLeaseId
               ? [
@@ -520,6 +532,7 @@ export function createJobReconciler(
           ),
         ]);
 
+        if (repairFailure) throw repairFailure.reason;
         const lastRoutine = routines.at(-1);
         routineCursor =
           routines.length === batchSize && lastRoutine?.nextRunAt
