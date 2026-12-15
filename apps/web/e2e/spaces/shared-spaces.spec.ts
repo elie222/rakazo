@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { deferred } from "@rakazo/core/test-async";
-import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openUserSettings,
+  rpc,
+  signup,
+} from "../helpers/helpers";
 
 async function openBotInSpace(page: Page, spaceId: string, botId: string, name: string) {
   await page.evaluate((id) => localStorage.setItem("rakazo:space-id", id), spaceId);
@@ -172,6 +178,12 @@ test("an owner invites someone by link and both see the space's members", async 
     inviteePage.getByRole("heading", { name: "This invite link is no longer valid." }),
   ).toBeVisible();
   await captureScreenshot(inviteePage, testInfo, "space-invite-invalid");
+
+  const organization = await openUserSettings(ownerPage, "organization");
+  await organization.getByRole("button", { name: /^Members/ }).click();
+  const guest = organization.getByRole("listitem").filter({ hasText: "Bob Invitee" });
+  await expect(guest.getByText("Guest", { exact: true })).toBeVisible();
+  await captureScreenshot(ownerPage, testInfo, "org-guest-list");
 
   await owner.close();
   await invitee.close();

@@ -194,6 +194,7 @@ describePostgres("organizations (PostgreSQL)", () => {
           role: "owner",
           memberCount: 1,
           hasUnread: false,
+          policy: expect.objectContaining({ allowGuests: true }),
         },
         {
           id: work.id,
@@ -204,6 +205,7 @@ describePostgres("organizations (PostgreSQL)", () => {
           role: "owner",
           memberCount: 1,
           hasUnread: false,
+          policy: expect.objectContaining({ allowGuests: true }),
         },
       ],
     });

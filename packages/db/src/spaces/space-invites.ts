@@ -5,7 +5,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import {
-  enforceSpaceInviteDomain,
+  enforceSpaceInvitePolicy,
   invitationEmailAllowance,
   lockJoinChecks,
   lockOrganizationMembers,
@@ -143,7 +143,7 @@ type InviteRow = {
     organizationId: string;
     isDefault: boolean;
     deletingAt: Date | null;
-    organization: { allowedDomains: string[] };
+    organization: { allowedDomains: string[]; allowGuests: boolean };
   };
 };
 
@@ -167,7 +167,7 @@ async function findInvite(
           organizationId: true,
           isDefault: true,
           deletingAt: true,
-          organization: { select: { allowedDomains: true } },
+          organization: { select: { allowedDomains: true, allowGuests: true } },
         },
       },
     },
@@ -198,9 +198,9 @@ export async function previewSpaceInvite(
 ): Promise<{ spaceId: string; spaceName: string; inviterName: string; alreadyMember: boolean }> {
   const { invite, alreadyMember } = await findInvite(prisma, input.token, input.userId);
   if (!alreadyMember)
-    await enforceSpaceInviteDomain(prisma, {
+    await enforceSpaceInvitePolicy(prisma, {
       organizationId: invite.space.organizationId,
-      allowedDomains: invite.space.organization.allowedDomains,
+      ...invite.space.organization,
       userId: input.userId,
       requireVerifiedEmail: input.requireVerifiedEmail,
     });
@@ -229,10 +229,13 @@ export async function acceptSpaceInvite(
         if (alreadyMember) return { ...result, joined: false };
         // Avoid blocking unrelated joins in open organizations. The locked domain
         // read below checks the current policy even if it changed during the wait.
-        if (invite.space.organization.allowedDomains.length)
+        if (
+          !invite.space.organization.allowGuests ||
+          invite.space.organization.allowedDomains.length
+        )
           await lockOrganizationMembers(tx, invite.space.organizationId);
         await lockSpaceDeletion(tx, invite.spaceId);
-        const allowedDomains = await lockJoinChecks(tx, {
+        const policy = await lockJoinChecks(tx, {
           organizationId: invite.space.organizationId,
           userId: input.userId,
         });
@@ -240,9 +243,9 @@ export async function acceptSpaceInvite(
         // Recheck the link too, before reporting an idempotent join.
         if ((await findInvite(tx, input.token, input.userId)).alreadyMember)
           return { ...result, joined: false };
-        await enforceSpaceInviteDomain(tx, {
+        await enforceSpaceInvitePolicy(tx, {
           organizationId: invite.space.organizationId,
-          allowedDomains,
+          ...policy,
           userId: input.userId,
           requireVerifiedEmail: input.requireVerifiedEmail,
         });

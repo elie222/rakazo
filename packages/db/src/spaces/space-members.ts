@@ -67,6 +67,7 @@ type DepartureDeps = { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueMa
  * screens, then expires their leases, as after archiving a group.
  */
 export type SpaceDeparture = {
+  guestOrganizationId?: string;
   cancelledRunIds: string[];
   /** Runs queued for other members' follow-ups that waited behind a cancelled run. */
   continuationRunIds: string[];
@@ -714,6 +715,9 @@ async function departSpace(
             },
           });
           return {
+            ...(departing.member.role === GUEST_ROLE
+              ? { guestOrganizationId: departing.organizationId }
+              : {}),
             cancelledRunIds,
             continuationRunIds,
             computers: targets,
