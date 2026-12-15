@@ -333,6 +333,28 @@ it("allows local capture without claiming a stale thread is private", async () =
   expect(f.send).not.toHaveBeenCalled();
 });
 
+it("can retry captions after storage refuses to delete the recording", async () => {
+  const f = fixture();
+  f.storage.remove = async () => {
+    throw new Error("Read only");
+  };
+  f.transcribe.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce("Recovered");
+  await f.mount();
+  await act(() => f.meeting.open());
+  await f.speak(second);
+  await act(async () => {
+    f.meeting.stop();
+    await flush();
+  });
+  await act(() => f.meeting.back(true));
+  expect(f.meeting.problem).toBe("storage");
+  expect(f.meeting.needsRetry).toBe(true);
+  await act(async () => {
+    await f.meeting.retry();
+  });
+  expect(f.meeting.text).toBe("Recovered");
+});
+
 it("keeps a pending deletion from releasing the next recording", async () => {
   const f = fixture();
   const pending = deferred();

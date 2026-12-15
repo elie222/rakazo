@@ -31,7 +31,10 @@ const mocks = vi.hoisted(() => ({
   actions: new Map<string, () => void>(),
 }));
 
-vi.mock("./recording-device", () => ({ mobileMeetingDevice: vi.fn() }));
+vi.mock("./recording-device", () => ({
+  mobileMeetingDevice: vi.fn(),
+  useRecordingAccount: () => 0,
+}));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("../calls/call-session", () => ({ useCallActive: () => false }));
 vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));

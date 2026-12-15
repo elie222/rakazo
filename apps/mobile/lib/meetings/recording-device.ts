@@ -4,9 +4,15 @@ import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
 import { bytesToBase64, ClientError } from "@rakazo/core";
 import { Directory, File, FileMode, Paths } from "expo-file-system";
+import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { captureApiRequestContext, currentApiBase } from "../api/api";
-import { loadVerifiedScope } from "../api/session";
+import {
+  currentReadySessionGeneration,
+  currentSessionAccountGeneration,
+  loadVerifiedScope,
+  subscribeSessionGeneration,
+} from "../api/session";
 import { captureSessionScope, verifiedScope } from "../api/verified-scope";
 import { startCallBackground, stopCallBackground } from "../calls/call-background";
 import { getSnapshot } from "../calls/call-session";
@@ -26,6 +32,16 @@ type MeetingAudio = {
     listener: (error: { uri: string }) => void,
   ): { remove(): void };
 };
+
+function recordingAccount() {
+  const account = currentSessionAccountGeneration();
+  return currentReadySessionGeneration() < account ? null : account;
+}
+
+// Clear the library and cached bot immediately on account changes, including split-view server switches.
+export function useRecordingAccount() {
+  return useSyncExternalStore(subscribeSessionGeneration, recordingAccount, recordingAccount);
+}
 
 const claimed = new Set<string>();
 

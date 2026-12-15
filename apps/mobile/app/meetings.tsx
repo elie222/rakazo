@@ -20,12 +20,19 @@ import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { useRecordingAccount } from "../lib/meetings/recording-device";
 import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 export default function MeetingsScreen() {
+  const account = useRecordingAccount();
+  if (account === null) return null;
+  return <AccountMeetings key={account} />;
+}
+
+function AccountMeetings() {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
   const router = useRouter();

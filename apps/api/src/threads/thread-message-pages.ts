@@ -394,7 +394,7 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
   const replyPreview =
     parent && parsed?.success
       ? messageReplyPreview(
-          parsed.data.map(visibleTranscriptBlock),
+          parsed.data,
           parent.role as ThreadMessage["role"],
           parent.botId ?? undefined,
           parent.authorUserId ? authors.get(parent.authorUserId) : undefined,

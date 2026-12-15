@@ -57,3 +57,31 @@ final class MeetingWriter {
     index += 1
   }
 }
+
+/// Bound retained tap buffers while disk writes stall. Once a gap occurs, finish
+/// the contiguous prefix and signal interruption instead of splicing audio.
+final class MeetingBacklog {
+  enum Admission { case accepted, overflow, stopped }
+
+  private let lock = NSLock()
+  private var pending = 0
+  private var stopped = false
+
+  func admit() -> Admission {
+    lock.lock()
+    defer { lock.unlock() }
+    if stopped { return .stopped }
+    if pending >= 64 {
+      stopped = true
+      return .overflow
+    }
+    pending += 1
+    return .accepted
+  }
+
+  func release() {
+    lock.lock()
+    pending -= 1
+    lock.unlock()
+  }
+}

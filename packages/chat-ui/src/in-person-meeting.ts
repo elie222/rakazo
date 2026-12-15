@@ -251,13 +251,26 @@ export function useInPersonMeeting(
     const task = (async () => {
       if (action === "export") return device.download(current);
       await current.close();
-      if (action === "delete") await storage.remove(current.record.id);
+      let failed = false;
+      if (action === "delete") {
+        try {
+          await storage.remove(current.record.id);
+        } catch {
+          failed = true;
+        }
+      }
       if (session.current !== current) return;
-      if (action === "delete")
+      if (action === "delete" && !failed)
         setRecords((old) => old.filter((record) => record.id !== current.record.id));
       release.current?.();
       release.current = undefined;
       session.current = undefined;
+      if (failed) {
+        // Closing aborted the caption request. Recover only committed blocks, as after a restart.
+        await open(current.record);
+        if (store.current === storage) setProblem("storage");
+        return;
+      }
       setProblem(undefined);
       setState(emptyRecording);
       setPhase("ready");

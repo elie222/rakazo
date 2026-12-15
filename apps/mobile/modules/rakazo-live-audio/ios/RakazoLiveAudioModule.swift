@@ -154,6 +154,7 @@ public class RakazoLiveAudioModule: Module {
         self.generation &+= 1
         self.running = true
 
+        let backlog = writer.map { _ in MeetingBacklog() }
         audioEngine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) {
           [weak self] buffer, _ in
           guard let self = self else { return }
@@ -162,10 +163,23 @@ public class RakazoLiveAudioModule: Module {
           let capturedMuteGen = self.muteGeneration
           self.muteLock.unlock()
           if isMutedNow { return }
+          if let backlog, let writer {
+            switch backlog.admit() {
+            case .accepted: break
+            case .stopped: return
+            case .overflow:
+              self.queue.async { [weak self] in
+                guard let self, self.meeting === writer else { return }
+                self.stopEngineLocked()
+              }
+              return
+            }
+          }
           self.handleCapturedBuffer(
             buffer,
             inputRate: inputFormat.sampleRate,
             targetRate: sampleRate,
+            backlog: backlog,
             capturedMuteGen: capturedMuteGen
           )
         }
@@ -198,9 +212,11 @@ public class RakazoLiveAudioModule: Module {
     _ buffer: AVAudioPCMBuffer,
     inputRate: Double,
     targetRate: Double,
+    backlog: MeetingBacklog?,
     capturedMuteGen: UInt64
   ) {
     queue.async { [weak self] in
+      defer { backlog?.release() }
       guard let self = self, self.running else { return }
       self.muteLock.lock()
       let stillUnmuted = !self.muted && self.muteGeneration == capturedMuteGen
