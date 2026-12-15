@@ -122,6 +122,57 @@ export function spaceHeadingKey(spaceId: string) {
   return `space:${spaceId}`;
 }
 
+/** Builds the top-level inbox rows: pinned tiles above the list, then each space's sections. */
+export function buildInboxListData({
+  inboxSpaces,
+  shownSpaces,
+  visible,
+  visibleGroups,
+  currentSpaceId,
+  collapsed,
+  snoozeNow,
+  sharing,
+}: {
+  inboxSpaces: InboxSpace[];
+  shownSpaces: readonly InboxSpace[];
+  visible: readonly (MobileBot | SpaceBot)[];
+  visibleGroups: readonly (MobileGroup | SpaceGroup)[];
+  currentSpaceId: string | undefined;
+  collapsed: ReadonlySet<string>;
+  snoozeNow: number;
+  sharing: boolean;
+}): InboxItem[] {
+  // Only bot threads support importing shares; use the same rows for every target.
+  if (sharing) {
+    return spaceInboxItems(
+      inboxSpaces
+        .filter((space) => space.bots.length > 0)
+        .map((space) => ({ ...space, groups: [] })),
+      collapsed,
+      undefined,
+      snoozeNow,
+    );
+  }
+  // Pins sit above the list as tiles, as on desktop.
+  const otherSpaces = shownSpaces.filter((space) => space.id !== currentSpaceId);
+  const pinned: PinnedChat[] = [
+    ...[...visible, ...otherSpaces.flatMap((space) => space.bots)]
+      .filter((bot) => bot.pinned && !chatSnoozed(bot, snoozeNow))
+      .map((bot) => ({ kind: "bot" as const, bot })),
+    ...[...visibleGroups, ...otherSpaces.flatMap((space) => space.groups)]
+      .filter((group) => group.pinned && !chatSnoozed(group, snoozeNow))
+      .map((group) => ({ kind: "group" as const, group })),
+  ];
+  // A snoozed pin waits under Snoozed rather than in the tiles.
+  const sidebarSpaces = inboxSpaces.map((space) => ({
+    ...space,
+    bots: space.bots.filter((bot) => !bot.pinned || chatSnoozed(bot, snoozeNow)),
+    groups: space.groups.filter((group) => !group.pinned || chatSnoozed(group, snoozeNow)),
+  }));
+  const items: InboxItem[] = spaceInboxItems(sidebarSpaces, collapsed, currentSpaceId, snoozeNow);
+  return pinned.length > 0 ? [{ type: "pinned", chats: pinned }, ...items] : items;
+}
+
 /**
  * `collapsed` holds Space and section heading keys; for the snoozed heading, which starts folded,
  * it holds it open. Snoozed chats leave their sections for that heading, at the end of their space.
