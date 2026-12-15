@@ -1,6 +1,7 @@
 import { emailMatchesAllowedDomains } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
+import { spaceCreationOptions } from "../account/bootstrap-user.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
@@ -77,7 +78,10 @@ export async function enrollOrganizationMember(
         // so failed enrollment can retry without re-enrolling people after removal.
         return addOrganizationMember(tx, organizationId, { userId, firstSignIn: true }, "member");
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+      {
+        ...spaceCreationOptions(prisma, 2),
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
+      },
     ),
   );
   if (typeof result !== "object" || !("skipped" in result)) return result;

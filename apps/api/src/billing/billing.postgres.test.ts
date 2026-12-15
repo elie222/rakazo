@@ -120,7 +120,7 @@ describePostgres("billing service (PostgreSQL)", () => {
     // The joining API may exit before its immediate reconciliation.
     const remove = await addTemporaryMember();
     try {
-      expect(await seatBackup()).toEqual({ due: false });
+      expect(await seatBackup()).toEqual({ due: false, timely: true });
     } finally {
       await remove();
     }
@@ -187,8 +187,9 @@ describePostgres("billing service (PostgreSQL)", () => {
   });
 
   async function seatBackup() {
-    const [job] = await prisma.$queryRaw<{ due: boolean }[]>`
-      SELECT run_at <= now() AS due FROM graphile_worker.jobs
+    const [job] = await prisma.$queryRaw<{ due: boolean; timely: boolean }[]>`
+      SELECT run_at <= now() AS due, run_at <= now() + interval '1 minute' AS timely
+      FROM graphile_worker.jobs
       WHERE key = ${`billing.sync-seats:${organizationId}`}
     `;
     return job;
@@ -209,12 +210,12 @@ describePostgres("billing service (PostgreSQL)", () => {
     const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
     const subscription = () => emulator.subscriptions.find((s) => s.customerId === customerId)!;
     const remove = await addTemporaryMember();
-    expect(await seatBackup()).toEqual({ due: false });
+    expect(await seatBackup()).toEqual({ due: false, timely: true });
     const failure = new Error("provider snapshot unavailable");
     const lookup = vi.spyOn(emulator, "getCustomerSubscription").mockRejectedValueOnce(failure);
     try {
       await expect(billing.syncSeats(organizationId)).rejects.toBe(failure);
-      expect(await seatBackup()).toEqual({ due: true });
+      expect(await seatBackup()).toEqual({ due: true, timely: true });
       expect(subscription().seats).toBe(3);
       expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
     } finally {
@@ -261,7 +262,7 @@ describePostgres("billing service (PostgreSQL)", () => {
         await shutdown;
         await Promise.all([join, removal]);
         // A join finishing late cannot cancel the removal’s newer retry.
-        expect(await seatBackup()).toEqual(secondWriter ? undefined : { due: false });
+        expect(await seatBackup()).toEqual(secondWriter ? undefined : { due: false, timely: true });
         expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(2);
         expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
       } finally {

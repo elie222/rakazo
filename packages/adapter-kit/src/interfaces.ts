@@ -652,12 +652,10 @@ export interface WrappedDataKey {
   wrappedKey: string;
 }
 
-/**
- * Wraps per-space data keys under master keys it never reveals. The local
- * implementation reads master keys from the environment; a KMS or secret
- * manager adapter implements the same contract.
- */
+/** Wraps Space data keys without exposing the provider's master keys. */
 export interface KeyProvider {
+  /** Total deadline including retries when wrapping a new Space key remotely. */
+  readonly wrapTimeoutMs?: number;
   describe(): AdapterDescriptor<{ rotate: boolean }>;
   /** Master key that new wraps use. Older ids stay valid for unwrap. */
   activeKeyId(): string;
