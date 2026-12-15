@@ -24,7 +24,8 @@ jobs:
           git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
           test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
           BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
-          test "$BASE_SHA" = "$(git rev-parse HEAD)"
+          # The base can advance while this job queues. Only the checker must still match.
+          git diff --quiet HEAD "$BASE_SHA" -- scripts/checks/pr-metadata.mjs .github/workflows/pr-metadata.yml
           export BASE_SHA
           node scripts/checks/pr-metadata.mjs FETCH_HEAD
         env:

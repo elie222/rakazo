@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   bodyProblems,
+  fileSizeBaselinePath,
   fileSizeProblems,
   privacyProblems,
   pullRequestProblems,
@@ -88,6 +89,9 @@ test("a renamed file keeps only its own allowance", () => {
   const files = [{ status: "A", path: "moved.ts", previousPath: "large.ts" }];
   assert.deepEqual(fileSizeProblems(before, { "moved.ts": 12 }, files), []);
   assert.equal(fileSizeProblems(before, { "moved.ts": 13 }, files).length, 1);
+  const duplicate = fileSizeProblems(before, { ...before, "moved.ts": 12 }, files);
+  assert.equal(duplicate.length, 1);
+  assert.match(duplicate[0], /large.ts/);
 });
 
 test("a split cannot spread excess lines to new files", () => {
@@ -108,4 +112,14 @@ test("invalid baselines cannot hide raised allowances", () => {
     assert.equal(fileSizeProblems(invalid, {}).length, 1);
   }
   assert.equal(fileSizeProblems({}, { constructor: 1 }).length, 1);
+});
+
+test("the file size rule and its regular baseline can move together but cannot change names", () => {
+  const rule = "100644 topic folder/max-file-lines.mjs";
+  const path = "topic folder/max-file-lines.baseline.json";
+  assert.equal(fileSizeBaselinePath([rule, `100644 ${path}`]), path);
+  assert.equal(fileSizeBaselinePath([rule]), undefined);
+  assert.throws(() => fileSizeBaselinePath(["100644 other.mjs", "100644 other.baseline.json"]));
+  assert.throws(() => fileSizeBaselinePath([rule, `120000 ${path}`]));
+  assert.throws(() => fileSizeBaselinePath([rule, `100644 elsewhere/${path}`]));
 });

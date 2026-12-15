@@ -101,8 +101,6 @@ export function pullRequestProblems({ title, body, files }) {
   ];
 }
 
-const sizeBaseline = /^scripts\/checks\/ratchets\/(?:[^/]+\/)*max-file-lines\.baseline\.json$/;
-
 export function fileSizeProblems(before, after, files = []) {
   for (const baseline of [before, after]) {
     if (
@@ -117,25 +115,46 @@ export function fileSizeProblems(before, after, files = []) {
   const moves = new Map(
     files.filter((file) => file.previousPath).map((file) => [file.path, file.previousPath]),
   );
+  const movedSources = new Set(moves.values());
   return Object.entries(after)
     .filter(([path, excess]) => {
+      if (movedSources.has(path)) return true;
       const source = moves.get(path) ?? path;
       return !Object.hasOwn(before, source) || excess > before[source];
     })
     .map(([path]) => `Split ${JSON.stringify(path)} instead of raising its 1,000-line exception.`);
 }
 
-function baselineAt(ref, paths) {
-  if (paths.length > 1) throw new Error("Keep a single max-file-lines baseline.");
-  if (!paths.length) return {};
-  const { path } = paths[0];
-  const entry = execFileSync("git", ["--literal-pathspecs", "ls-tree", ref, "--", path], {
-    encoding: "utf8",
-  });
-  if (!entry.startsWith("100644 blob ") && !entry.startsWith("100755 blob ")) {
-    throw new Error("The max-file-lines baseline must be a regular file.");
+// The ratchet loader names a rule after its module and reads the baseline beside it.
+// Keep that name stable even when the files move to a different topic folder.
+export function fileSizeBaselinePath(entries) {
+  const regularPath = (name) => {
+    const matches = entries.filter((entry) => entry.endsWith(`/${name}`));
+    if (!matches.length) return;
+    if (matches.length !== 1 || !/^100(?:644|755) /.test(matches[0])) {
+      throw new Error(`Keep a single regular ${name} file.`);
+    }
+    return matches[0].slice(matches[0].indexOf(" ") + 1);
+  };
+  const rule = regularPath("max-file-lines.mjs");
+  if (!rule) throw new Error("Keep the max-file-lines.mjs rule name.");
+  const baseline = regularPath("max-file-lines.baseline.json");
+  if (baseline && baseline !== rule.replace(/\.mjs$/, ".baseline.json")) {
+    throw new Error("Keep the max-file-lines baseline beside the rule.");
   }
-  return JSON.parse(execFileSync("git", ["show", `${ref}:${path}`], { encoding: "utf8" }));
+  return baseline;
+}
+
+function baselineAt(ref) {
+  const entries = execFileSync(
+    "git",
+    ["ls-tree", "-rz", "--format=%(objectmode) %(path)", ref, "--", "scripts/checks/ratchets"],
+    { encoding: "utf8" },
+  ).split("\0");
+  const path = fileSizeBaselinePath(entries);
+  return path
+    ? JSON.parse(execFileSync("git", ["show", `${ref}:${path}`], { encoding: "utf8" }))
+    : {};
 }
 
 function changedFiles(base, head) {
@@ -173,18 +192,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           body: PR_BODY,
           files,
         });
-  const changed = files.filter((file) => sizeBaseline.test(file.path));
-  if (changed.length) {
-    const before = baselineAt(
-      BASE_SHA,
-      changed.filter((file) => file.status !== "A"),
-    );
-    const after = baselineAt(
-      head,
-      changed.filter((file) => file.status !== "D"),
-    );
-    problems.push(...fileSizeProblems(before, after, files));
-  }
+  problems.push(...fileSizeProblems(baselineAt(BASE_SHA), baselineAt(head), files));
   for (const problem of problems) console.error(`::error::${problem}`);
   process.exitCode = problems.length > 0 ? 1 : 0;
 }
