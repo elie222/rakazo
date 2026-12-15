@@ -349,7 +349,6 @@ describe("deployment speech default", () => {
 
   it("skips the catalog during preparation and cancels a pending lookup before reserving funds", async () => {
     const d = deps();
-    d.env!.deploymentVoice!.connection.plaintext = "separate-test-key";
     Object.assign(d.prisma, { bot: { findFirst: async () => ({ voiceId: "personal-only" }) } });
     const provider = adapters.createVoiceProvider("scripted");
     const create = vi.spyOn(adapters, "createVoiceProvider").mockReturnValue(provider);

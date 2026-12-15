@@ -777,15 +777,17 @@ export async function synthesizeVoice(
   }
   const provider = await voiceProviderFor(deps, target.cred.provider);
   let voiceId = target.voiceId;
-  if (target.deployment && !input.voiceId && voiceId !== target.cred.voiceId) {
+  const deployment = target.deployment && deps.env?.deploymentVoice;
+  if (deployment && !input.voiceId && voiceId !== target.cred.voiceId) {
     const { speechModel } = target.cred;
     voiceId =
       (await supportedBotVoice(
         voiceId,
-        [target.cred.provider, target.apiKey, speechModel],
+        deployment,
         () =>
           provider.listVoices(target.apiKey, voiceContext(actor, AbortSignal.timeout(2_000)), {
             model: speechModel,
+            confirmedOnly: true,
           }),
         input.signal,
       )) ?? target.cred.voiceId;

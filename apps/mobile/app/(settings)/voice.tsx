@@ -235,7 +235,6 @@ export default function VoiceSettings() {
   useFocusEffect(
     useCallback(() => {
       open();
-      setPhoneSaveFailed(false);
       setSetupProvider(null);
       if (!deviceSettings) return;
       const revision = ++deviceVoiceRevision.current;
@@ -315,12 +314,12 @@ export default function VoiceSettings() {
   }
 
   async function saveDeviceVoice(next: boolean): Promise<boolean> {
-    setPhoneSaveFailed(false);
     deviceVoiceSaveInFlight.current = true;
     deviceVoiceRevision.current++;
     try {
       await saveDeviceVoiceEnabled(next);
       setDeviceVoice(next);
+      setPhoneSaveFailed(false);
       return true;
     } catch (err) {
       setSetupProvider(null);
@@ -333,8 +332,7 @@ export default function VoiceSettings() {
   }
 
   async function applyAccountVoice() {
-    const saved = await saveDeviceVoice(false);
-    setPhoneSaveFailed(!saved);
+    if (!(await saveDeviceVoice(false))) setPhoneSaveFailed(true);
   }
 
   async function chooseDeviceVoice(on: boolean) {
@@ -343,8 +341,12 @@ export default function VoiceSettings() {
     setError(null);
     if (status) setLoadError(null);
     try {
-      if (!on) await applyAccountVoice();
-      else if (await saveDeviceVoice(true)) setSetupProvider(null);
+      if (on) {
+        if (await saveDeviceVoice(true)) setSetupProvider(null);
+      } else if (await saveDeviceVoice(false)) {
+        setSetupProvider(null);
+        if (setupProvider) open();
+      }
     } finally {
       setPending(null);
     }
@@ -355,7 +357,6 @@ export default function VoiceSettings() {
   async function chooseProvider(nextProvider: string) {
     if (nextProvider === INCLUDED_VOICE && transcriptionOnly) return;
     if (pending !== null || !deviceVoiceReady) return;
-    setPhoneSaveFailed(false);
     loadRevision.current++;
     setPending("voice");
     setError(null);

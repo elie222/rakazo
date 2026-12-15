@@ -411,6 +411,7 @@ it("keeps the device selected if saving its preference fails", async () => {
   unselected("Other provider");
   expect(container.querySelector("input")).toBeNull();
   expect(container.textContent).toContain("This phone still uses its own voice");
+  await click("New provider");
   await click("Retry");
   selected("Other provider");
   expect(state.rpc.mock.calls.filter(([proc]) => proc === "voice/setVoice")).toHaveLength(1);

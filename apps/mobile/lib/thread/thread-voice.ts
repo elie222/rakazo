@@ -261,6 +261,16 @@ export function useThreadVoiceCall({
             );
           });
           if (choice === null || !stillHere()) return;
+          if (!choice) {
+            // Another client may have changed the account default while the alert was open.
+            statusRead = rpc("voice/status");
+            const current = await statusRead;
+            if (!stillHere()) return;
+            if (current.included !== "active" || !current.realtime) {
+              Alert.alert(t`Could not start the call`, t`Voice settings changed. Try again.`);
+              return;
+            }
+          }
           await saveDeviceVoiceEnabled(choice);
           forceDevice = choice;
         }
