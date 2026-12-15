@@ -372,6 +372,24 @@ describe("SkillsDialog installed packs", () => {
     expect(browse()?.textContent).not.toContain("Added");
   });
 
+  it("names the skill count once for a pack outside the catalog", async () => {
+    const skills = ["one", "two", "three"].map((name) => ({ name, description: name }));
+    api.catalog.mockResolvedValue(catalog);
+    api.installs.mockResolvedValue([
+      {
+        ...install,
+        source: "https://github.com/example/other",
+        config: { ...install.config, skills },
+      },
+    ]);
+    await render();
+    const row = await vi.waitUntil(() =>
+      container.querySelector('[data-testid="plugin-skill-set"]'),
+    );
+
+    expect(row.textContent?.match(/3 skills/g)).toHaveLength(1);
+  });
+
   it("leaves cached installed pack rows visible after a later refresh failure", async () => {
     api.catalog.mockResolvedValue(catalog);
     api.installs.mockResolvedValueOnce([install]).mockRejectedValue(new Error("offline"));

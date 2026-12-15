@@ -6,6 +6,7 @@
   "infra/sandboxes/supervisor/src/focus-or-launch.test.ts",
   "infra/sandboxes/supervisor/src/index.test.ts",
   "infra/sandboxes/supervisor/src/page-browser-helper.test.ts",
+  "infra/sandboxes/supervisor/src/team-desktops.docker.test.ts",
   "infra/updater/src/model-catalog-workflow.test.ts",
   "packages/adapters/src/browser/page-browser-install.test.ts",
   "packages/adapters/src/cli-models/personal-cli-connections.test.ts",

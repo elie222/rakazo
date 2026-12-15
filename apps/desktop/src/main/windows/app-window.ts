@@ -43,6 +43,7 @@ import {
   registerDesktopAppearance,
   systemUsesDarkColors,
 } from "../system/appearance.js";
+import { DESKTOP_PUSH_BUILD } from "../system/desktop-push.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import type { LocalSignup } from "../this-computer/local-signup.js";
 import { LAUNCH_CHECK_DELAY_MS } from "../updates/auto-update.js";
@@ -501,6 +502,7 @@ export function createWindow(
   options?: { waitForMount?: boolean; alongside?: boolean; signup?: LocalSignup },
 ) {
   markOnce("rk:main:window-create-start");
+  const hidden = desktop.launchHidden && desktop.mainWindow === null;
   const icon = windowIcon();
   // A window being replaced may have moved within the save delay; record it so this one opens there.
   if (desktop.mainWindow && !desktop.mainWindow.isDestroyed()) saveWindowBounds(desktop.mainWindow);
@@ -517,6 +519,7 @@ export function createWindow(
   preparePendingAppearance(url, nativeTheme);
   // What the preload offers depends on where the app runs, so main says so when it starts the window.
   const additionalArguments = [
+    ...(DESKTOP_PUSH_BUILD ? ["--rakazo-desktop-push"] : []),
     ...(pageAppsSupported() ? [PAGE_APPS_ARGUMENT] : []),
     ...(ssoBrowserSupported() ? [SSO_BROWSER_ARGUMENT] : []),
   ];
@@ -537,6 +540,7 @@ export function createWindow(
           ...(saved.fullScreen ? { fullscreen: true } : {}),
         }),
     ...(icon ? { icon } : {}),
+    ...(hidden ? { show: false } : {}),
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
       nodeIntegration: false,
@@ -549,7 +553,9 @@ export function createWindow(
       ...(additionalArguments.length > 0 ? { additionalArguments } : {}),
     },
   });
-  if (saved?.maximized === true && !saved.fullScreen) win.maximize();
+  if (saved?.maximized === true && !saved.fullScreen)
+    if (hidden) win.once("show", () => win.maximize());
+    else win.maximize();
   const contents = win.webContents;
   const removeHeaders = installServerHeaders(
     contents.session,

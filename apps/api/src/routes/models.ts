@@ -292,7 +292,7 @@ export function modelsRoutes(ctx: RouterContext) {
             requireActiveOverride: input.requireActiveOverride,
           },
           role,
-          { credentialId, modelId },
+          credentialId && modelId ? { credentialId, modelId } : null,
         );
         await deps.events?.publishSpaceChange?.(
           accountPreferencesChangesScope(actor.userId),

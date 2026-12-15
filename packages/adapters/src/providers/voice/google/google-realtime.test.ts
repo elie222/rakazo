@@ -40,7 +40,8 @@ describe("Google Gemini realtime session", () => {
           const event = JSON.parse(data.toString()) as Record<string, unknown>;
           received.push(event);
           if ("setup" in event) {
-            ws.send(JSON.stringify({ setupComplete: {} }));
+            // Gemini Live delivers UTF-8 JSON payloads in binary WebSocket frames.
+            ws.send(Buffer.from(JSON.stringify({ setupComplete: {} })));
           }
         });
       });
@@ -114,16 +115,20 @@ describe("Google Gemini realtime session", () => {
     expect(Buffer.from(audioMsg.realtimeInput.mediaChunks[0]!.data, "base64").byteLength).toBe(8);
 
     sockets[0]!.send(
-      JSON.stringify({
-        serverContent: { inputTranscription: { text: "Check my calendar" } },
-      }),
+      Buffer.from(
+        JSON.stringify({
+          serverContent: { inputTranscription: { text: "Check my calendar" } },
+        }),
+      ),
     );
     sockets[0]!.send(
-      JSON.stringify({
-        toolCall: {
-          functionCalls: [{ id: "tc-1", name: "ask_bot", args: { request: "calendar" } }],
-        },
-      }),
+      Buffer.from(
+        JSON.stringify({
+          toolCall: {
+            functionCalls: [{ id: "tc-1", name: "ask_bot", args: { request: "calendar" } }],
+          },
+        }),
+      ),
     );
     while (events.length < 2) await new Promise((resolve) => setImmediate(resolve));
     expect(events).toEqual([
@@ -144,17 +149,19 @@ describe("Google Gemini realtime session", () => {
     });
 
     sockets[0]!.send(
-      JSON.stringify({
-        serverContent: {
-          modelTurn: {
-            parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "CCCC" } }],
+      Buffer.from(
+        JSON.stringify({
+          serverContent: {
+            modelTurn: {
+              parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "CCCC" } }],
+            },
+            outputTranscription: { text: "You are free at 3pm." },
+            turnComplete: true,
           },
-          outputTranscription: { text: "You are free at 3pm." },
-          turnComplete: true,
-        },
-      }),
+        }),
+      ),
     );
-    sockets[0]!.send(JSON.stringify({ serverContent: { interrupted: true } }));
+    sockets[0]!.send(Buffer.from(JSON.stringify({ serverContent: { interrupted: true } })));
     while (events.length < 5) await new Promise((resolve) => setImmediate(resolve));
     expect(events.slice(2)).toEqual([
       { type: "audio", payload: "CCCC" },

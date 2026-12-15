@@ -9,7 +9,7 @@ import {
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@rakazo/core";
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
-import { avatarLabel } from "@rakazo/i18n/avatar-label";
+import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import {
   BOT_COLORS,
   BotAvatar,
@@ -19,6 +19,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Disclosure,
   defaultBotAvatarValue,
   Tabs,
   TabsContent,
@@ -60,6 +61,8 @@ export function BotLookPicker({
     color: currentColor,
     defaultLook: isDefaultLook,
   } = botLookState(value);
+  const wardrobe = wardrobeChoices(avatarSet, value, identity ?? "");
+  const wardrobeSummary = wardrobeSummaryLabel(avatarSet);
 
   return (
     <div className="space-y-4">
@@ -156,31 +159,42 @@ export function BotLookPicker({
           })}
         </div>
       </div>
-      {wardrobeChoices(avatarSet, value, identity ?? "").map(({ key, items }) => (
-        <div key={key}>
-          <div className="mb-1 text-caption text-muted-foreground">{avatarLabel(key)}</div>
-          <div className="grid grid-cols-7 gap-1">
-            {items.map((option) => (
-              <button
-                key={option.item}
-                type="button"
-                title={avatarLabel(option.item, key)}
-                aria-label={avatarLabel(option.item, key)}
-                aria-pressed={option.selected}
-                className="grid aspect-square place-items-center rounded-lg bg-secondary/50 hover:bg-accent aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground"
-                onClick={option.selected ? undefined : () => onChange(option.value)}
-              >
-                <img
-                  width={33}
-                  height={33}
-                  alt=""
-                  src={`data:image/svg+xml,${encodeURIComponent(option.art)}`}
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-      ))}
+      {wardrobe.length > 0 ? (
+        <Disclosure
+          defaultOpen={!organicIdentities}
+          summary={wardrobeSummary}
+          summaryClassName="text-caption text-muted-foreground"
+          contentClassName="mt-3 space-y-4"
+        >
+          {wardrobe.map(({ key, items }) => (
+            <div key={key}>
+              {wardrobe.length > 1 ? (
+                <div className="mb-1 text-caption text-muted-foreground">{avatarLabel(key)}</div>
+              ) : null}
+              <div className="grid grid-cols-7 gap-1">
+                {items.map((option) => (
+                  <button
+                    key={option.item}
+                    type="button"
+                    title={avatarLabel(option.item, key)}
+                    aria-label={avatarLabel(option.item, key)}
+                    aria-pressed={option.selected}
+                    className="grid aspect-square place-items-center rounded-lg bg-secondary/50 hover:bg-accent aria-pressed:bg-secondary aria-pressed:ring-1 aria-pressed:ring-foreground"
+                    onClick={option.selected ? undefined : () => onChange(option.value)}
+                  >
+                    <img
+                      width={33}
+                      height={33}
+                      alt=""
+                      src={`data:image/svg+xml,${encodeURIComponent(option.art)}`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </Disclosure>
+      ) : null}
     </div>
   );
 }

@@ -66,7 +66,10 @@ export function keptModelSettings(secret: StoredModelSecret | undefined): KeptMo
   };
 }
 
-function modelLimits(value: Record<string, unknown>): StoredModelLimits {
+function modelLimits(value: {
+  cacheCapabilities?: unknown;
+  contextWindow?: unknown;
+}): StoredModelLimits {
   const cache = ModelContextLimitsSchema.shape.cacheCapabilities.safeParse(value.cacheCapabilities);
   const window = ModelContextLimitsSchema.shape.contextWindow.safeParse(value.contextWindow);
   return {
@@ -372,14 +375,14 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
       ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
       ...(secret.enabledModelIds !== undefined ? { enabledModelIds: secret.enabledModelIds } : {}),
       ...(modelThinkingLevels ? { modelThinkingLevels } : {}),
-      ...modelLimits(secret as unknown as Record<string, unknown>),
+      ...modelLimits(secret),
       ...serializedModelSettings(secret),
     });
   }
   if (secret.kind === "openai_compatible") {
     return JSON.stringify({
       kind: "openai_compatible",
-      ...modelLimits(secret as unknown as Record<string, unknown>),
+      ...modelLimits(secret),
       baseUrl: secret.baseUrl,
       ...(secret.apiProtocol !== undefined
         ? { apiProtocol: ModelApiProtocolSchema.parse(secret.apiProtocol) }
@@ -422,7 +425,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     ...(secret.projectId ? { projectId: secret.projectId } : {}),
     ...(secret.region ? { region: secret.region } : {}),
     ...(secret.zeroDataRetention === true ? { zeroDataRetention: true } : {}),
-    ...modelLimits(secret as unknown as Record<string, unknown>),
+    ...modelLimits(secret),
     ...models,
   });
 }

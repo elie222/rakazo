@@ -83,6 +83,10 @@ interface OwnerAgent {
   start: <T>(open: () => T) => Promise<T>;
 }
 
+type SessionOwner = "chat" | "routine" | "helper" | "parallel";
+type SessionRetention = "temporary" | "cached" | "dropped";
+type TurnProgress = "preparing" | "sent" | "acknowledged" | "completed";
+
 interface AcpAgentRuntimeOptions {
   accessCheck?: PersonalCliAccessCheck;
   ownerAgent?: (request: AgentRunRequest, controller: AbortController) => Promise<OwnerAgent>;
@@ -228,8 +232,7 @@ async function runAcpTurn(
   // A routine beside the chat reads only its recent messages, so it neither needs nor grows the
   // chat's session. It keeps one of its own for its run only while it waits for approval.
   const besideChat = request.recentRoutineHistory === true || request.isolateSession === true;
-  let routineSession: AgentSession | undefined;
-  let waitsForApproval = () => false;
+  let routine: { session: AgentSession; host: ToolHost } | undefined;
   const key = besideChat
     ? sessionKey(accountScope, request.botId, `${request.threadId}:${request.runId}`)
     : chatKey;
@@ -245,20 +248,14 @@ async function runAcpTurn(
   let closeToolServer: (() => Promise<void>) | undefined;
   let sessionId: string | undefined;
   let cancelled = false;
-  /** The prompt the CLI is still answering, if the turn ends before it does. */
-  let inFlight: Promise<Update> | undefined;
-  let sentPrompt = false;
-  let replied = false;
+  const turnState: { progress: TurnProgress; inFlight?: Promise<Update> } = {
+    progress: "preparing",
+  };
   let replyText = "";
-  /** A session this turn started, and whether the chat kept it; one it did not keep is removed. */
-  let createdSession = false;
-  let cachedSession = false;
-  /** The chat's session this turn stopped using, which is removed like a helper's. */
-  let droppedSession = false;
+  let historyAdvanced = false;
+  let retention: SessionRetention = "temporary";
   /** The final reply a tool that ends the turn carries. */
   let terminatedReply: string | undefined;
-  /** The CLI reported something about the new message, so it has it. */
-  let promptHeard = false;
   let violation: Error | undefined;
   /** How the CLI removes a session, where it can. */
   let endSession: string | undefined;
@@ -269,17 +266,22 @@ async function runAcpTurn(
   };
   // Two turns of one chat at once (a group chat can run several) must not share a session: the
   // second gets one of its own from the chat history, removed afterwards like a helper's.
-  const ownsChatSession = !oneShot && claimSession(key);
+  const sessionOwner: SessionOwner = oneShot
+    ? "helper"
+    : !claimSession(key)
+      ? "parallel"
+      : besideChat
+        ? "routine"
+        : "chat";
+  const claimed = sessionOwner === "chat" || sessionOwner === "routine";
   // Taken as the turn starts: only replies written before then can be in its history.
-  const includeOwnReplies = ownsChatSession && takeReplyElsewhere(key);
-  const disposable = !ownsChatSession;
-  const known = ownsChatSession ? findSession(key) : undefined;
+  const includeOwnReplies = claimed && takeReplyElsewhere(key);
+  const known = claimed ? findSession(key) : undefined;
   // The model the CLI runs must see images too: a separate computer-use model, which a run may also
   // have, is not one this runtime switches to.
   const seesImages = agentCliModelSeesImages(descriptor, request.model.id);
   try {
     const host = toolHost(request, context, signal, push, cancelTurn, toolBudget);
-    waitsForApproval = () => host.pausePending;
     const agentTools = toAgentTools(
       request.tools.filter(
         (tool) => !(seesImages ? MODE_SWITCH_TOOLS : SCREEN_TOOLS).has(tool.name),
@@ -427,7 +429,7 @@ async function runAcpTurn(
       {
         onNotification(method, params) {
           if (method === "session/update" && params.sessionId === sessionId) {
-            if (inFlight) promptHeard = true;
+            if (turnState.inFlight) turnState.progress = "acknowledged";
             const update = params.update;
             if (update && typeof update === "object") onUpdate(update as Update);
           }
@@ -437,7 +439,7 @@ async function runAcpTurn(
             if (
               !sessionId ||
               params.sessionId !== sessionId ||
-              !inFlight ||
+              !turnState.inFlight ||
               cancelled ||
               signal.aborted ||
               violation
@@ -492,7 +494,10 @@ async function runAcpTurn(
     const dispatch = (method: string, params: Update) =>
       dispatchAcpRequest(owner, () => {
         signal.throwIfAborted();
-        if (method === "session/prompt") sentPrompt = true;
+        // Follow-up prompts do not reset acknowledgement of the message.
+        if (method === "session/prompt" && turnState.progress === "preparing") {
+          turnState.progress = "sent";
+        }
         return agent.request<Update>(method, params);
       });
 
@@ -539,6 +544,7 @@ async function runAcpTurn(
           opened = await step(dispatch("session/load", resume));
         }
         sessionId = session.id;
+        retention = "cached";
       } catch (error) {
         // The CLI no longer has the session; anything else ends the turn.
         if (!isMissingSession(error, descriptor)) throw error;
@@ -558,7 +564,6 @@ async function runAcpTurn(
         throw new Error(`${descriptor.label} did not start a session.`);
       }
       sessionId = opened.sessionId;
-      createdSession = true;
     }
     const activeSessionId = sessionId!;
     const configOptions = await selectModel(
@@ -590,6 +595,7 @@ async function runAcpTurn(
     };
     const takesImages = Boolean((capabilities.promptCapabilities as Update | undefined)?.image);
     // A routine resumed after approval has not seen what the bot replied in the chat meanwhile.
+    historyAdvanced = true;
     const turn = turnText(
       request,
       current,
@@ -604,10 +610,10 @@ async function runAcpTurn(
       });
     }
     current.usedAt = Date.now();
-    if (besideChat) routineSession = current;
-    else if (ownsChatSession) {
+    if (besideChat) routine = { session: current, host };
+    else if (sessionOwner === "chat") {
       keepSession(key, current);
-      cachedSession = true;
+      retention = "cached";
     }
 
     const send = async (prompt: Update[]) => {
@@ -615,14 +621,14 @@ async function runAcpTurn(
         sessionId: activeSessionId,
         prompt,
       });
-      inFlight = prompting;
+      turnState.inFlight = prompting;
       try {
         return await step(prompting);
       } catch (error) {
         if (violation) throw violation;
         throw error;
       } finally {
-        if (inFlight === prompting) inFlight = undefined;
+        if (turnState.inFlight === prompting) turnState.inFlight = undefined;
       }
     };
     let response = await send(turn.blocks);
@@ -682,7 +688,7 @@ async function runAcpTurn(
       push({ type: "text", text });
       replyText += text;
     }
-    replied = true;
+    turnState.progress = "completed";
     // So the chat's session can tell its own replies from those written elsewhere.
     if (replyText.trim()) {
       current.replies.add(contentHash(replyText.trim()));
@@ -700,9 +706,13 @@ async function runAcpTurn(
       !profileFailure && (error instanceof TurnAborted || (signal.aborted && !violation));
     // Only a clean stop after the agent heard the prompt can keep the chat's session.
     // turnText advances cached history before authorization can fail, even without a write.
-    if (cachedSession && (!stopped || !promptHeard)) {
+    if (
+      claimed &&
+      (turnState.progress !== "preparing" || historyAdvanced) &&
+      (!stopped || turnState.progress === "preparing" || turnState.progress === "sent")
+    ) {
       forgetSession(key);
-      droppedSession = true;
+      retention = "dropped";
     }
     if (profileFailure) throw reason;
     if (stopped) return;
@@ -722,29 +732,32 @@ async function runAcpTurn(
     throw error;
   } finally {
     if (besideChat) {
-      if (routineSession && waitsForApproval()) {
-        keepSession(key, routineSession);
-        cachedSession = true;
+      if (routine?.host.pausePending) {
+        keepSession(key, routine.session);
+        if (claimed && retention !== "dropped") retention = "cached";
       } else {
         forgetSession(key);
-        droppedSession = true;
+        retention = "dropped";
       }
     }
     releaseToolCallBudget(request.runId, false);
     // A turn that ended before sending its message leaves the note for the next one.
-    if (includeOwnReplies && !sentPrompt) noteReplyElsewhere(key);
+    if (includeOwnReplies && turnState.progress === "preparing") noteReplyElsewhere(key);
     // A turn beside the chat's own wrote a reply its session never saw; the next turn sends it.
     // A routine may have written to the chat, an approval card say, even when it never replied.
-    if ((besideChat && sentPrompt) || (replied && !ownsChatSession && !oneShot)) {
+    if (
+      (besideChat && turnState.progress !== "preparing") ||
+      (sessionOwner === "parallel" && turnState.progress === "completed")
+    ) {
       noteReplyElsewhere(chatKey);
     }
     if (connection) {
       // Give a cancelled turn a moment to settle so the CLI saves the session cleanly.
-      if (inFlight && sessionId) {
+      if (turnState.inFlight && sessionId) {
         if (!cancelled) connection.notify("session/cancel", { sessionId });
         const grace = new AbortController();
         const settled = await Promise.race([
-          bestEffort("Settle the agent CLI's cancelled prompt", inFlight),
+          bestEffort("Settle the agent CLI's cancelled prompt", turnState.inFlight),
           abortableDelay(CANCEL_GRACE_MS, grace.signal),
         ]);
         grace.abort();
@@ -755,11 +768,7 @@ async function runAcpTurn(
         );
       }
       // A helper's or a parallel turn's session, or one never kept, is removed however the turn ended.
-      if (
-        (disposable || droppedSession || (createdSession && !cachedSession)) &&
-        sessionId &&
-        endSession
-      ) {
+      if (retention !== "cached" && sessionId && endSession) {
         const ending = bestEffort(
           "Remove the agent CLI's helper session",
           connection.request(endSession, { sessionId }),
@@ -772,7 +781,7 @@ async function runAcpTurn(
     }
     await closeToolServer?.();
     // Only once the CLI is gone may the chat's next turn continue its session.
-    if (ownsChatSession) releaseSession(key);
+    if (claimed) releaseSession(key);
     await bestEffort(
       "Remove the agent CLI's turn files",
       rm(files, { recursive: true, force: true }),

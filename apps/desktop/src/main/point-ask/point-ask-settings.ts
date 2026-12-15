@@ -1,0 +1,82 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import type { RakazoDesktopPointAskPrefs } from "@rakazo/contracts";
+import { isPointAccelerator } from "@rakazo/contracts";
+import { readPrivateFile, writePrivateFile } from "../setup/setup-store.js";
+import type { Point } from "./point-geometry.js";
+
+const FILE_NAME = "point-ask.json";
+
+export type PointAskPrefs = RakazoDesktopPointAskPrefs & { panel?: Point };
+
+export function defaultPointPrefs(platform: NodeJS.Platform): PointAskPrefs {
+  return {
+    shortcut: false,
+    accelerator: platform === "darwin" ? "Alt+Space" : "Control+Alt+Space",
+    tray: true,
+  };
+}
+
+function isPoint(value: unknown): value is Point {
+  if (!value || typeof value !== "object") return false;
+  const { x, y } = value as Record<string, unknown>;
+  return Number.isFinite(x) && Number.isFinite(y);
+}
+
+export function parsePointPrefs(raw: string | null, fallback: PointAskPrefs): PointAskPrefs {
+  let value: unknown;
+  try {
+    value = raw ? JSON.parse(raw) : null;
+  } catch {
+    return fallback;
+  }
+  if (!value || typeof value !== "object") return fallback;
+  const { shortcut, accelerator, tray, panel } = value as Record<string, unknown>;
+  return {
+    shortcut: typeof shortcut === "boolean" ? shortcut : fallback.shortcut,
+    accelerator: isPointAccelerator(accelerator) ? accelerator : fallback.accelerator,
+    tray: typeof tray === "boolean" ? tray : fallback.tray,
+    ...(isPoint(panel) ? { panel: { x: panel.x, y: panel.y } } : {}),
+  };
+}
+
+export async function loadPointPrefs(dir: string, fallback: PointAskPrefs) {
+  return parsePointPrefs(await readPrivateFile(path.join(dir, FILE_NAME), 4096), fallback);
+}
+
+export async function savePointPrefs(dir: string, prefs: PointAskPrefs) {
+  await mkdir(dir, { recursive: true });
+  await writePrivateFile(path.join(dir, FILE_NAME), `${JSON.stringify(prefs)}\n`);
+}
+
+export function pointShortcut(
+  keys: {
+    register(accelerator: string, run: () => void): boolean;
+    unregister(accelerator: string): void;
+    isRegistered(accelerator: string): boolean;
+  },
+  activate: () => void,
+  compositor: () => boolean,
+) {
+  let held: string | null = null;
+  let active = false;
+  return {
+    get active() {
+      return active;
+    },
+    bind({ shortcut, accelerator }: PointAskPrefs): boolean {
+      if (held) keys.unregister(held);
+      const taken =
+        shortcut && !keys.isRegistered(accelerator) && keys.register(accelerator, activate);
+      held = taken ? accelerator : null;
+      active = shortcut && (taken || compositor());
+      return active || !shortcut;
+    },
+  };
+}
+
+export function launchCommand(env: NodeJS.ProcessEnv, execPath: string): string {
+  const file = env.APPIMAGE || execPath;
+  const quoted = /^[\w@%+=:,./-]+$/.test(file) ? file : `'${file.replaceAll("'", `'\\''`)}'`;
+  return `${quoted} --point-ask`;
+}

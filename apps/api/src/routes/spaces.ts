@@ -1,7 +1,12 @@
 import { ORPCError } from "@orpc/server";
-import { assertInheritedInboundModel, assertUnlockedInboundModels } from "@rakazo/adapters";
+import {
+  assertInheritedInboundModel,
+  assertUnlockedInboundModels,
+  sandboxKindCapabilities,
+} from "@rakazo/adapters";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
+import { ClientError, linuxComputerBrowsers } from "@rakazo/core";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
 import {
   acceptSpaceInvite,
@@ -9,6 +14,7 @@ import {
   addSpaceMember,
   assertSpaceNotPaused,
   cancelSpaceInvites,
+  computerScopeKey,
   createExternalConversationRepos,
   createSpaceForMember,
   createSpaceInvite,
@@ -17,12 +23,14 @@ import {
   homeOrganizationId,
   IsolationError,
   isOwnerRole,
+  isSpaceOwner,
   leaveSpace,
   listSpaceMembers,
   previewSpaceInvite,
   recordAuditEvent,
   removeSpaceMember,
   renameSpaceForMember,
+  requireSpaceOwner,
   runAsSystem,
   runAsTenant,
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
@@ -30,6 +38,7 @@ import {
   saveSpacePolicy,
   setSpaceSettingOverride,
   spaceSettingOverrides,
+  teamComputerUserId,
 } from "@rakazo/db";
 import { hasChatHistory } from "../account/first-bot.js";
 import { rosterAvatarFile } from "../bots/bot-avatar-file.js";
@@ -68,10 +77,69 @@ async function asMemberOf<T>(
   return runAsTenant({ spaceId, userId: actor.userId }, fn);
 }
 
+class ComputerBrowserUnavailableError extends ClientError {
+  constructor() {
+    super(
+      "BAD_REQUEST",
+      "Browser unavailable on this computer provider",
+      "COMPUTER_BROWSER_UNAVAILABLE",
+    );
+  }
+}
+
 export function spacesRoutes(ctx: RouterContext) {
   const { deps, repos, groupRepos, authed } = ctx;
+  async function browserChoices(actor: Actor) {
+    // Private computers always use the deployment provider. Only the Team Computer can override it.
+    const choicesFor = async (homeKey?: string) => {
+      const kind = (await deps.sandbox.provisionKind?.(homeKey)) ?? deps.sandbox.describe().id;
+      return sandboxKindCapabilities(kind).browsers ?? [];
+    };
+    const primary = await choicesFor();
+    if (primary === linuxComputerBrowsers) return primary;
+    const userId = await teamComputerUserId(deps.prisma, actor);
+    const computer = await deps.prisma.computer.findUnique({
+      where: { scopeKey: computerScopeKey({ mode: "team", spaceId: actor.spaceId, userId }) },
+      select: { homeKey: true },
+    });
+    if (!computer) return primary;
+    const team = await choicesFor(computer.homeKey);
+    return [...primary, ...team.filter(({ id }) => !primary.some((choice) => choice.id === id))];
+  }
   return {
     spaceSettings: {
+      browser: authed.spaceSettings.browser.handler(async ({ context: { actor } }) => {
+        if (!(await isSpaceOwner(deps.prisma, actor))) return null;
+        const choices = await browserChoices(actor);
+        const space = await deps.prisma.space.findUniqueOrThrow({
+          where: { id: actor.spaceId },
+          select: { computerBrowser: true },
+        });
+        // Private computers can still use a selection after the Team Computer changes provider.
+        const current = linuxComputerBrowsers.find((choice) => choice.id === space.computerBrowser);
+        if (!choices.length && !current) return null;
+        return {
+          choices:
+            current && !choices.some(({ id }) => id === current.id)
+              ? [...choices, current]
+              : [...choices],
+          current: current?.id ?? null,
+        };
+      }),
+      setBrowser: authed.spaceSettings.setBrowser.handler(async ({ context: { actor }, input }) => {
+        await requireSpaceOwner(deps.prisma, actor);
+        if (
+          input.browser &&
+          !(await browserChoices(actor)).some((choice) => choice.id === input.browser)
+        )
+          throw new ComputerBrowserUnavailableError();
+        await deps.prisma.space.update({
+          where: { id: actor.spaceId },
+          data: { computerBrowser: input.browser },
+        });
+        await deps.events.publishSpaceChange?.(actor.spaceId, "browserRouting");
+        return { ok: true as const };
+      }),
       overrides: authed.spaceSettings.overrides.handler(({ context }) =>
         spaceSettingOverrides(deps.prisma, context.actor),
       ),

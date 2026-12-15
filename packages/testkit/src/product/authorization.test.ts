@@ -15,6 +15,7 @@ import {
   claimSpaceDeletionForMember,
   deleteClaimedSpaceForMember,
   listClaimedSpaceComputers,
+  planComputerStart,
   pushSessionExpiresAt,
   releaseSpaceDeletionClaim,
   renewSpaceDeletionClaim,
@@ -82,6 +83,37 @@ describeWithDatabase("API authorization and resource isolation", () => {
       await handles?.stop();
     } finally {
       if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it("only offers supported browsers and applies the Space choice to existing computers", async () => {
+    const cookie = await signup(app, `browser-choice-${stamp}@rakazo.test`, "Owner");
+    const owner = await rpc<Actor>(app, cookie, "me");
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Browser"), owner.spaceId);
+    const { computerId } = await db.bot.findUniqueOrThrow({ where: { id: bot.id } });
+    const read = () => rpc(app, cookie, "spaceSettings/browser", {}, owner.spaceId);
+    const choose = (browser: string | null) =>
+      rpc(app, cookie, "spaceSettings/setBrowser", { browser }, owner.spaceId);
+    expect(await read()).toBeNull();
+    await expect(choose("camouwolf")).rejects.toThrow("400");
+    const original = handles.sandbox.provisionKind;
+    try {
+      handles.sandbox.provisionKind = async (key) => (key ? "wuying" : "docker");
+      expect(await read()).toMatchObject({ current: null });
+      await choose("camouwolf");
+      await choose(null);
+      const { homeKey } = await db.computer.findUniqueOrThrow({ where: { id: computerId! } });
+      handles.sandbox.provisionKind = async (key) => (key === homeKey ? "boat" : "fake");
+      await choose("camouwolf");
+      expect(await read()).toMatchObject({ current: "camouwolf" });
+      expect((await planComputerStart(db, computerId!)).browser).toBe("camouwolf");
+      handles.sandbox.provisionKind = async () => "fake";
+      expect(await read()).toMatchObject({ current: "camouwolf", choices: [{ id: "camouwolf" }] });
+      await choose(null);
+      expect(await read()).toBeNull();
+      expect((await planComputerStart(db, computerId!)).browser).toBeUndefined();
+    } finally {
+      handles.sandbox.provisionKind = original;
     }
   });
 
@@ -828,6 +860,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["notifications/registerPush", { token: "ExponentPushToken[not-real]" }],
       ["notifications/unregisterPush"],
       ["notifications/followWorkActivity", { token: "ab".repeat(32) }],
+      ["notifications/registerDesktopPush", { token: "0".repeat(64) }],
       ["notifications/registerWorkActivityStarts", { token: "ab".repeat(32) }],
       ["search/query", { q: "anything" }],
       ["voice/catalog"],
@@ -940,6 +973,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["trustedLinkSites/remove"],
       ["autoReview/get"],
       ["autoReview/set"],
+      ["spaceSettings/browser"],
+      ["spaceSettings/setBrowser"],
       ["spaceSettings/overrides"],
       ["spaceSettings/setOverride"],
       ["spacePolicy/get"],

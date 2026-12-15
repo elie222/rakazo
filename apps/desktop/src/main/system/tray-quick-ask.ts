@@ -52,7 +52,20 @@ export function focusDesktopComposer(win: BrowserWindow | null): void {
 
 export function registerDesktopTrayQuickAsk(
   reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
-  { platform = process.platform, systemRelease = release() } = {},
+  {
+    platform = process.platform,
+    systemRelease = release(),
+    pointAsk,
+  }: {
+    platform?: NodeJS.Platform;
+    systemRelease?: string;
+    pointAsk?: {
+      activate: () => void;
+      accelerator: () => string | undefined;
+      inTray: () => boolean;
+      onChange: (refresh: () => void) => void;
+    };
+  } = {},
 ) {
   const isMac = platform === "darwin";
   // NSMenuItem badges began with macOS 14 (Darwin 23).
@@ -129,6 +142,16 @@ export function registerDesktopTrayQuickAsk(
     if (!tray) return;
     const menu: MenuItemConstructorOptions[] = [
       { label: t("Quick Ask"), click: () => reveal(true) },
+      ...(pointAsk?.inTray()
+        ? [
+            {
+              label: t("Point and Ask"),
+              accelerator: pointAsk.accelerator(),
+              registerAccelerator: false,
+              click: () => pointAsk.activate(),
+            },
+          ]
+        : []),
       { label: t("Open Rakazo"), click: () => reveal(false) },
       ...(isMac
         ? [
@@ -189,6 +212,8 @@ export function registerDesktopTrayQuickAsk(
     }
     tray.setContextMenu(contextMenu);
   }
+
+  pointAsk?.onChange(refreshMenu);
 
   handleIpc(
     "desktop.badge.set",
@@ -254,28 +279,34 @@ export function registerDesktopTrayQuickAsk(
   return { startTray, refreshMenu };
 }
 
+export function desktopBot(value: unknown) {
+  if (!value || typeof value !== "object") return;
+  const { id, name } = value as Record<string, unknown>;
+  if (
+    typeof id !== "string" ||
+    !isBotChatRouteId(id) ||
+    isReservedAppSegment(id.toLowerCase()) ||
+    typeof name !== "string"
+  )
+    return;
+  const clean = Array.from(
+    name
+      .slice(0, 160)
+      .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
+      .trim(),
+  )
+    .slice(0, 80)
+    .join("");
+  if (clean) return { id, name: clean };
+}
+
 function parseRecentBots(value: unknown): DesktopRecentBot[] | undefined {
   if (!Array.isArray(value) || value.length > DESKTOP_RECENT_BOTS_LIMIT) return;
   const bots: DesktopRecentBot[] = [];
   for (const bot of value) {
-    if (
-      !bot ||
-      typeof bot.id !== "string" ||
-      !isBotChatRouteId(bot.id) ||
-      isReservedAppSegment(bot.id.toLowerCase()) ||
-      typeof bot.name !== "string" ||
-      typeof bot.unread !== "boolean"
-    )
-      continue;
-    const name = Array.from(
-      bot.name
-        .slice(0, 160)
-        .replace(/[\p{Cc}\p{Bidi_Control}]/gu, " ")
-        .trim(),
-    )
-      .slice(0, 80)
-      .join("");
-    if (name) bots.push({ id: bot.id, name, unread: bot.unread, icon: validMenuPng(bot.icon) });
+    const identity = desktopBot(bot);
+    if (identity && typeof bot.unread === "boolean")
+      bots.push({ ...identity, unread: bot.unread, icon: validMenuPng(bot.icon) });
   }
   return bots;
 }
