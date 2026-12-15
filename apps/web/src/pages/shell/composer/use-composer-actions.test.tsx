@@ -14,6 +14,7 @@ import {
 import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
+import { spaceQueries } from "../../../lib/query/query";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { loadPointAskUi } from "../point-ask/point-ask-lazy";
@@ -78,6 +79,8 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
     ...extras,
     pointAsk: usePointAsk({ bots: botsRef.current, activeBotId: activeChat, navigate, me }),
     rpc: rpc as unknown as ReturnType<typeof createSpaceRpc>,
+    queries: spaceQueries(me?.userId ?? null, me?.spaceId ?? null),
+    spaceId: me?.spaceId ?? null,
     pageSession,
     activeId: activeChat,
     inGroup: false,
@@ -880,7 +883,8 @@ describe("in the Point and Ask window", () => {
 
     expect(await latest.sendMessage("Which is closer?", [], "nonce-1")).toBe(true);
 
-    const [target, file, meta] = vi.mocked(uploadArtifactFile).mock.calls[0]!;
+    const [target, file, meta, spaceId] = vi.mocked(uploadArtifactFile).mock.calls[0]!;
+    expect(spaceId).toBe("space-1");
     expect(target).toEqual({ botId: "bot-1" });
     expect((file as Blob).type).toBe("image/png");
     expect(meta).toMatchObject({

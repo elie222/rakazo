@@ -100,7 +100,7 @@ export function ShellPage() {
 function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement> }) {
   const { botId, groupId } = useParams();
   const [shellSpaceId] = useState(selectedSpaceId);
-  const [rpc] = useState(() => createSpaceRpc(shellSpaceId));
+  const [landingRpc] = useState(() => createSpaceRpc(shellSpaceId));
   const session = authClient.useSession();
   const userId = session.data?.user.id;
   // Held from the first render, so Cmd/Ctrl+N works before the sidebar has data.
@@ -118,8 +118,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     overlay,
     setOverlay,
   } = useShellNavigation();
-  const queries = spaceQueries(userId ?? null, shellSpaceId);
-  const roster = useSpaceRoster({ rpc, seed, navigate, redirectKeepingOverlay });
+  const roster = useSpaceRoster({ rpc: landingRpc, seed, navigate, redirectKeepingOverlay });
   const {
     groups,
     setGroups,
@@ -139,6 +138,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     setBootstrapMe,
     refreshBots,
   } = roster;
+  // Resuming a paused default must not redirect actions away from the visible chat.
+  const openSpaceId = shellSpaceId ?? bootstrapMe?.spaceId ?? null;
+  const rpc = openSpaceId ? rpcForSpace(openSpaceId) : landingRpc;
+  const queries = spaceQueries(userId ?? null, openSpaceId);
   const snoozeNow = useSnoozeClock([
     ...bots,
     ...groups,
@@ -233,7 +236,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     bots,
     botsRef,
     {
-      rpc,
+      rpc: landingRpc,
       activeBotId,
       activeGroupId,
       notificationSounds: me?.chatPreferences?.notificationSounds,
@@ -269,7 +272,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     loadingOlder,
     terminalRunReceipts,
   } = useThreadSync({
-    rpc: !shellSpaceId && bootstrapMe?.spaceId ? rpcForSpace(bootstrapMe.spaceId) : rpc,
+    rpc,
     queries,
     thread,
     computerState,
@@ -476,6 +479,8 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   const { computerBot, openComputer } = computerControls;
   const composer = useComposerActions({
     rpc,
+    queries,
+    spaceId: openSpaceId,
     pageSession: pages.session,
     activeId: active?.id,
     inGroup,
@@ -626,6 +631,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     openChatSettings,
     navigate,
   });
+  if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
   const shell = (
     <BotsSidebarLayout
       userId={userId}
@@ -985,14 +991,10 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
   );
 
   return (
-    <SpaceRpcProvider spaceId={shellSpaceId}>
-      {initialBotsLoaded || initialLoadFailed ? (
-        <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
-          <PagesProvider value={pages}>{shell}</PagesProvider>
-        </InboundOriginProvider>
-      ) : (
-        <PageLoading />
-      )}
+    <SpaceRpcProvider spaceId={openSpaceId}>
+      <InboundOriginProvider value={bootstrapMe?.inboundOrigin}>
+        <PagesProvider value={pages}>{shell}</PagesProvider>
+      </InboundOriginProvider>
     </SpaceRpcProvider>
   );
 }

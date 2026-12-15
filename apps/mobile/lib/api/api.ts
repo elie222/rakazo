@@ -176,6 +176,7 @@ export async function authHeaders(
   };
 }
 export type ApiRequestContext = {
+  selectionGeneration?: number;
   sessionGeneration?: number;
   apiBase: string;
   headers: Record<string, string>;
@@ -206,6 +207,7 @@ export async function captureApiRequestContext(
   spaceId: string | null = selectedSpaceId(),
 ): Promise<ApiRequestContext> {
   const generation = currentSessionGeneration();
+  const selectionGeneration = spaceSelectionGeneration;
   const apiBase = currentApiBase();
   const headers = await authHeaders(spaceId);
   if (apiBase !== currentApiBase()) {
@@ -213,7 +215,7 @@ export async function captureApiRequestContext(
   }
   if (generation !== currentSessionGeneration())
     throw new Error(t`Something went wrong. Try again.`);
-  return { apiBase, headers, sessionGeneration: generation };
+  return { apiBase, headers, sessionGeneration: generation, selectionGeneration };
 }
 /** Revoking other sessions also refuses this one until the replacement is saved. */
 let passwordChangesInFlight = 0;
@@ -798,6 +800,14 @@ async function request(
         | undefined;
       const message = errorText(typeof error?.message === "string" ? error.message : "");
       const unauthorized = res.status === 401;
+      // A pinned chat can recover the current selection, never a later one or another Space.
+      const canRecover =
+        !options.requestContext ||
+        ((proc === "threads/get" || proc === "threads/head") &&
+          requestApiBase === currentApiBase() &&
+          options.requestContext.sessionGeneration === currentSessionGeneration() &&
+          options.requestContext.selectionGeneration === spaceSelectionGeneration &&
+          (requestSpaceId ?? null) === selectedSpaceId());
       // Without a Space header a 401 means the server no longer accepts the
       // session itself; Space recovery below probes the same way. Clearing it
       // bumps the session generation, so only the first rejection of a session
@@ -807,7 +817,7 @@ async function request(
         unauthorized &&
         !requestSpaceId &&
         requestHeaders.authorization &&
-        !options.requestContext &&
+        canRecover &&
         !passwordChangesInFlight &&
         requestSessionGeneration === currentSessionGeneration()
       ) {
@@ -845,7 +855,7 @@ async function request(
         requestSpaceId &&
         selectedSpaceId() === requestSpaceId &&
         spaceSelectionGeneration === requestSpaceGeneration &&
-        !options.requestContext &&
+        canRecover &&
         !options.skipSpaceAuthRecovery
       ) {
         cachedSpaceId = "";
@@ -855,6 +865,7 @@ async function request(
         // of starting a second full timeout behind the first request.
         const recoveryOptions: RpcOptions = {
           ...options,
+          requestContext: undefined,
           timeoutMs: null,
           signal: controller.signal,
           skipSpaceAuthRecovery: true,
