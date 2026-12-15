@@ -655,7 +655,7 @@ export function mcpRoutes(ctx: RouterContext) {
             where: scopeFor(await managedOrganizationId(deps.prisma, actor)),
           });
           if (!server) throw new IsolationError();
-          await assertMcpServerAllowed(deps.prisma, actor, server.id);
+          await assertMcpConnectionAllowed(deps.prisma, actor, server);
           const oauth = await mcpOAuth.summaryFor(server, actor);
           let healthUpdate: McpServerHealthUpdate;
           if (!deps.mcp) {
@@ -714,7 +714,7 @@ export function mcpRoutes(ctx: RouterContext) {
             },
           });
           if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
-          await assertMcpServerAllowed(deps.prisma, actor, server.id);
+          await assertMcpConnectionAllowed(deps.prisma, actor, server);
           if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
             throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
           }
