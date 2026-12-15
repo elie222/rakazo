@@ -5,6 +5,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 /** Only full, committed seconds cross the bridge. Stop also commits the remaining samples. */
@@ -19,7 +20,7 @@ internal class MeetingCapture(
   private val worker: Thread
   private val recorder: AudioRecord
   @Volatile private var running = true
-  private var failure: Exception? = null
+  private val failure = AtomicReference<Exception?>()
 
   init {
     require(folder.startsWith(File(documents, "meetings").canonicalFile))
@@ -40,11 +41,19 @@ internal class MeetingCapture(
     }
   }
 
+  private fun fail(error: Exception) {
+    if (!failure.compareAndSet(null, error)) return
+    running = false
+    failed()
+  }
+
   private fun capture() {
-    val block = ByteArray(sampleRate * 2)
-    var index = 0
+    val blockSize = sampleRate * 2
+    var block = ByteArray(blockSize)
     var used = 0
+    var writer: MeetingWriter? = null
     try {
+      writer = MeetingWriter(blockSize, ::write, committed, ::fail)
       while (running) {
         val count = try {
           recorder.read(block, used, minOf(block.size - used, 1920))
@@ -52,32 +61,37 @@ internal class MeetingCapture(
           AudioRecord.ERROR_INVALID_OPERATION
         }
         if (count <= 0) {
-          if (used > 0) write(index, block, used)
           if (running) failed()
-          return
+          break
         }
         used += count
-        if (used == block.size) {
-          write(index, block, used)
+        if (used == blockSize) {
           used = 0
-          committed(index++)
+          // End at the last contiguous block instead of silently skipping samples.
+          if (!writer.append(block)) {
+            failed()
+            break
+          }
+          block = ByteArray(blockSize)
         }
       }
-      if (used > 0) write(index, block, used)
     } catch (error: Exception) {
-      failure = error
-      failed()
+      fail(error)
     } finally {
-      recorder.release()
+      try {
+        recorder.release()
+      } finally {
+        writer?.finish(block, used)
+      }
     }
   }
 
-  private fun write(index: Int, block: ByteArray, length: Int) {
+  private fun write(index: Int, block: ByteArray) {
     val target = File(folder, "$index.pcm")
     check(!target.exists())
     val temporary = File(folder, "$index.pcm.partial")
     temporary.outputStream().use {
-      it.write(block, 0, length)
+      it.write(block)
       it.fd.sync()
     }
     check(temporary.renameTo(target))
@@ -88,6 +102,6 @@ internal class MeetingCapture(
     // Unblock read even on a route change. The capture thread owns release.
     runCatching { recorder.stop() }
     worker.join()
-    failure?.let { throw it }
+    failure.get()?.let { throw it }
   }
 }
