@@ -388,9 +388,10 @@ export class McpConnector implements ConnectorProvider {
             );
           // Cleanup must not turn one server's failure into losing every server's tools.
           await this.sessions.evictOnFailure(key, error);
-          // A credential rotation can supersede this discovery before it even lists tools.
-          // Its caller still gets the failure, but the replacement owns the server state.
-          const superseded = error instanceof McpSecretChangedError && !error.missing;
+          // A rotation can also exhaust the retry without leaving a usable replacement.
+          const superseded =
+            error instanceof McpSecretChangedError &&
+            this.sessions.get(key)?.revision === server.revision;
           if (!superseded) this.unavailable.set(key, reason);
           // A cancelled run says nothing about the server, and an install that outlived the
           // deadline is still on its way.

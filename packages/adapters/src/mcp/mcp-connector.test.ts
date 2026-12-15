@@ -415,6 +415,10 @@ describe("MCP connector session cache", () => {
         expect(state.calls).toEqual([]);
         if (repeated || lostSessions > 1) {
           expect(tools).toEqual(unavailableOnly());
+          await flush();
+          expect(updateMany).toHaveBeenCalledWith(
+            expect.objectContaining({ data: expect.objectContaining({ healthStatus: "error" }) }),
+          );
           expect(close).toHaveBeenCalledTimes(state.initializations);
         } else {
           expect(close).toHaveBeenCalledTimes(state.initializations - 1);
