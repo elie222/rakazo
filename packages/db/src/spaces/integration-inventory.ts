@@ -59,8 +59,10 @@ export async function getOrganizationIntegrations(
       WHERE c."organizationId" IS NULL AND c.status = 'connected'
       UNION ALL
       SELECT NULL, m."userId" FROM mcp_servers m
-      JOIN owners o ON o."spaceId" = m."spaceId" AND o."userId" = m."userId"
       WHERE m."organizationId" IS NULL AND m.enabled AND m."inventoryOrganizationId" = ${organizationId}
+        -- Plugin connectors keep the plugin's home even when enabled in a different team.
+        AND EXISTS (SELECT 1 FROM owners o WHERE o."userId" = m."userId"
+          AND (m."installId" IS NOT NULL OR o."spaceId" = m."spaceId"))
       UNION ALL
       SELECT NULL, i."userId" FROM capability_installs i
       JOIN owners o ON o."spaceId" = i."spaceId" AND o."userId" = i."userId"

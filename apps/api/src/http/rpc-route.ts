@@ -58,7 +58,7 @@ export function mountRpcRoute(
     const requestedSpaceHeader = c.req.header("x-rakazo-space-id") ?? "";
     const recheckKey =
       actor && session?.sessionId
-        ? `${session.sessionId}:${requestedSpaceHeader}:${actor.spaceId}`
+        ? `${session.sessionId}:${requestedSpaceHeader}:${actor.spaceId}:${session.spacePaused}`
         : undefined;
     const { matched, response } = await rpc.handle(c.req.raw, {
       prefix: "/rpc",
@@ -83,8 +83,13 @@ export function mountRpcRoute(
             if (inFlight) return inFlight;
           }
           const check = (async () => {
-            const current = (await requestSession(c.req.raw, true))?.actor;
-            return Boolean(current?.userId === actor.userId && current.spaceId === actor.spaceId);
+            const current = await requestSession(c.req.raw, true);
+            // Reconnect across pause transitions so the subscription follows the right topics.
+            return (
+              current?.actor.userId === actor.userId &&
+              current.actor.spaceId === actor.spaceId &&
+              current.spacePaused === session?.spacePaused
+            );
           })();
           if (recheckKey) {
             authRecheckInFlight.set(recheckKey, check);

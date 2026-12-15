@@ -50,6 +50,38 @@ describe("notifications.subscribe space change signals", () => {
     }
   });
 
+  it("follows only account inventory and organization signals from a paused Space", async () => {
+    const controller = new AbortController();
+    const chat = vi.fn(followChatAlerts);
+    const followSpaceChanges = vi.fn(async function* () {
+      yield "pages" as const;
+      yield "integrationInventory" as const;
+    });
+    const followOrganizationChanges = vi.fn(async function* () {
+      yield;
+    });
+    const client = createRouterClient(
+      createRouter({
+        prisma: { space: { findUnique: async () => ({ pausedAt: new Date() }) } },
+        events: { followChatAlerts: chat, followSpaceChanges, followOrganizationChanges },
+      } as unknown as RouterDeps),
+      { context: { actor, signal: controller.signal } },
+    );
+    try {
+      const stream = (await client.notifications.subscribe())[Symbol.asyncIterator]();
+      expect([(await stream.next()).value, (await stream.next()).value]).toEqual(
+        expect.arrayContaining([{ type: "integrationInventory" }, { type: "organizations" }]),
+      );
+      expect(chat).not.toHaveBeenCalled();
+      expect(followSpaceChanges).toHaveBeenCalledExactlyOnceWith(
+        integrationInventoryScope(actor.userId),
+        expect.any(AbortSignal),
+      );
+    } finally {
+      controller.abort();
+    }
+  });
+
   it.each([
     ["pages", pageChangesScope],
     ["preferences", accountPreferencesChangesScope],

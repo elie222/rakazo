@@ -23,9 +23,11 @@ DECLARE
   after_active boolean;
   origin text;
   renamed boolean := false;
+  plugin boolean := false;
 BEGIN
   IF TG_TABLE_NAME IN ('mcp_servers', 'capability_installs') THEN
     IF TG_TABLE_NAME = 'mcp_servers' THEN
+      plugin := coalesce(OLD."installId", NEW."installId") IS NOT NULL;
       before_active := OLD.enabled;
       after_active := NEW.enabled;
     ELSE
@@ -60,8 +62,8 @@ BEGIN
     JOIN spaces s ON s.id = sm."spaceId"
     WHERE s."deletingAt" IS NULL AND m.role <> 'guest'
       AND (origin IS NULL OR sm."organizationId" = origin)
-      AND ((before_active AND sm."spaceId" = OLD."spaceId" AND sm."userId" = OLD."userId")
-        OR (after_active AND sm."spaceId" = NEW."spaceId" AND sm."userId" = NEW."userId"))
+      AND ((before_active AND (plugin OR sm."spaceId" = OLD."spaceId") AND sm."userId" = OLD."userId")
+        OR (after_active AND (plugin OR sm."spaceId" = NEW."spaceId") AND sm."userId" = NEW."userId"))
   ) affected;
   RETURN NULL;
 END;
@@ -84,13 +86,11 @@ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   PERFORM signal_integration_inventory(team)
   FROM (SELECT DISTINCT "organizationId" AS team FROM changed_members) affected;
-  -- A removed member may have another Space open and still be using this landing Space.
-  IF TG_OP = 'DELETE' THEN
-    PERFORM pg_notify('rakazo_events', json_build_object(
-      'topic', 'organization-changes:' || "userId", 'payload', ''
-    )::text)
-    FROM (SELECT DISTINCT "userId" FROM changed_members) removed;
-  END IF;
+  -- A membership change can supply or remove the only usable landing Space.
+  PERFORM pg_notify('rakazo_events', json_build_object(
+    'topic', 'organization-changes:' || "userId", 'payload', ''
+  )::text)
+  FROM (SELECT DISTINCT "userId" FROM changed_members) affected;
   RETURN NULL;
 END;
 $$;

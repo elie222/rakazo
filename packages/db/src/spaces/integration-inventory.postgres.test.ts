@@ -140,12 +140,46 @@ it.skipIf(!url)(
       await expectSignals();
       await system.capabilityInstall.delete({ where: installedWhere });
       await expectSignals([]);
+      // An account-wide plugin can live in another team. Only the enabling team hears it.
+      const plugin = await system.capabilityInstall.create({
+        data: {
+          spaceId: other,
+          userId,
+          kind: "plugin",
+          name: "Plugin",
+          source: "local",
+          allSpaces: true,
+        },
+      });
+      const connector = await runAsTenant({ spaceId, userId }, () =>
+        db.prisma.mcpServer.create({
+          data: {
+            spaceId: other,
+            userId,
+            installId: plugin.id,
+            allSpaces: true,
+            inventoryOrganizationId: organizationId,
+            slug: "plugin",
+            name: "Connector",
+            transport: "streamable_http",
+          },
+        }),
+      );
+      await expectSignals();
+      await system.mcpServer.delete({ where: { id: connector.id } });
+      await expectSignals();
       const shared = await system.mcpServer.create({
         data: { organizationId, slug: "shared", name: "Shared", transport: "streamable_http" },
       });
       await expectSignals();
       await system.mcpServer.delete({ where: { id: shared.id } });
       await expectSignals();
+      await system.spaceMember.deleteMany({ where: { spaceId, userId } });
+      await expectSignals([...topics.slice(0, 2), `organization-changes:${userId}`]);
+      await system.spaceMember.create({
+        data: { id: randomUUID(), spaceId, organizationId, userId, createdAt },
+      });
+      await expectSignals([...topics.slice(0, 2), `organization-changes:${userId}`]);
       await system.spaceMember.deleteMany({ where: { spaceId, userId } });
       await expectSignals([...topics.slice(0, 2), `organization-changes:${userId}`]);
       const actor = { spaceId, userId: admin };

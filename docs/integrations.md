@@ -140,5 +140,7 @@ revocation appears when the saved connection is updated.
 Each person counts once per row. **Other apps** groups unrecognized providers without
 showing private names. **MCP servers** includes enabled personal servers and installed MCP
 sources only when their current Space belongs to the organization where they were created.
-Older servers and sources with no recorded origin are omitted. Moving a server to another
-organization does not expose it there. Shared servers are counted separately.
+Plugin connectors count for the organization where a current member enabled them, even if
+the account-wide plugin lives in another organization. Older servers and sources with no recorded
+origin are omitted. Moving a server to another organization does not expose it there. Shared
+servers are counted separately.

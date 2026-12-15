@@ -853,6 +853,14 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
         prisma.mcpServer.findFirstOrThrow({ where: { installId: install.id } }),
       );
       expect(row).toMatchObject({ spaceId: actor.spaceId, inventoryOrganizationId: other.id });
+      await runAsTenant(elsewhere, async () => {
+        expect(await client(elsewhere).organizations.integrations()).toContainEqual({
+          kind: "mcp",
+          name: null,
+          connectedMembers: 1,
+          shared: 0,
+        });
+      });
     } finally {
       await runAsTenant(actor, () => client().capabilities.remove({ id: install.id }));
       await runAsSystem("remove the second plugin organization", () =>

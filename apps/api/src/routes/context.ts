@@ -64,13 +64,13 @@ import {
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
-  assertSpaceNotPaused,
   createGroupRepos,
   createRepos,
   personalModelIn,
   recordSecurityEvent,
   runAsTenant,
   SpacePausedError,
+  spacePaused,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
@@ -709,12 +709,12 @@ export function createRouterContext(deps: RouterDeps) {
   const signedIn = os.middleware(async ({ context, next, path }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
-    // Keep both switcher lists available so members can leave a paused Space.
-    if (!["spaces.list", "organizations.list"].includes(path.join("."))) {
-      if (context.spacePaused === true) throw new SpacePausedError();
-      if (context.spacePaused === undefined) await assertSpaceNotPaused(deps.prisma, actor.spaceId);
-    }
-    return asTenant(actor, () => next({ context: { ...context, actor } }));
+    const route = path.join(".");
+    if (route === "spaces.list" || route === "organizations.list")
+      return asTenant(actor, () => next({ context: { ...context, actor } }));
+    const paused = context.spacePaused ?? (await spacePaused(deps.prisma, actor.spaceId));
+    if (paused && route !== "notifications.subscribe") throw new SpacePausedError();
+    return asTenant(actor, () => next({ context: { ...context, actor, spacePaused: paused } }));
   });
 
   const authed = os.use(signedIn).use(async ({ context, next, path }, input) => {

@@ -100,12 +100,18 @@ import {
 import type { RouterDeps } from "../router.js";
 import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
-import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
+import {
+  HEARTBEAT,
+  meDto,
+  mergeStreams,
+  SIGNAL_FAILURE_HOLD_MS,
+  userChanges,
+  withHeartbeats,
+} from "./shared.js";
 
 const ROSTER_CHANGED = Symbol("roster changed");
 const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
 
-const SIGNAL_FAILURE_HOLD_MS = 30_000;
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 export function accountRoutes(ctx: RouterContext) {
@@ -514,19 +520,6 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        const userChanges = async function* <T extends symbol>(
-          follow: typeof followRosterChanges,
-          change: T,
-          signal: AbortSignal,
-        ): AsyncGenerator<T> {
-          if (!follow) return;
-          try {
-            for await (const _ of follow(userId, signal)) yield change;
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
-          }
-        };
         const spaceChanges = async function* (
           signal: AbortSignal,
           special?:
@@ -587,24 +580,32 @@ export function accountRoutes(ctx: RouterContext) {
             throw error;
           }
         };
-        const desktop = desktopPresence(deps, context, input?.desktopAlerts);
+        const alerts = !context.spacePaused && input?.desktopAlerts;
+        const desktop = desktopPresence(deps, context, alerts);
         const frames = withHeartbeats(context, (signal) =>
-          mergeStreams(
-            followChatAlerts(userId, spaceId, signal, desktop.onListening),
-            userChanges(followRosterChanges, ROSTER_CHANGED, signal),
-            spaceChanges(signal),
-            spaceChanges(signal, "meetingCalendar"),
-            spaceChanges(signal, "nativeCalendar"),
-            // Only a paired phone acts on it; it reads its work with its own credential.
-            ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
-            spaceChanges(signal, "pages"),
-            spaceChanges(signal, "deploymentModel"),
-            spaceChanges(signal, "preferences"),
-            spaceChanges(signal, "integrationInventory"),
-            // Only provider logins change the vault behind the person's back.
-            ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-            userChanges(followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
-          ),
+          context.spacePaused
+            ? mergeStreams(
+                spaceChanges(signal, "integrationInventory"),
+                userChanges(userId, followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
+              )
+            : mergeStreams(
+                followChatAlerts(userId, spaceId, signal, desktop.onListening),
+                userChanges(userId, followRosterChanges, ROSTER_CHANGED, signal),
+                spaceChanges(signal),
+                spaceChanges(signal, "meetingCalendar"),
+                spaceChanges(signal, "nativeCalendar"),
+                // Only a paired phone acts on it; it reads its work with its own credential.
+                ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
+                spaceChanges(signal, "pages"),
+                spaceChanges(signal, "deploymentModel"),
+                spaceChanges(signal, "preferences"),
+                spaceChanges(signal, "integrationInventory"),
+                // Only provider logins change the vault behind the person's back.
+                ...(credentialProviderOriginsFor(userId).length
+                  ? [spaceChanges(signal, "vault")]
+                  : []),
+                userChanges(userId, followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
+              ),
         );
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
