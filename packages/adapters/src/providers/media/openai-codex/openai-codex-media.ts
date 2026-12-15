@@ -18,16 +18,18 @@ import {
   mediaHttpError,
 } from "../../../media/images-api.js";
 import { mediaPromptSchema } from "../../../media/media-generation-provider.js";
+import { codexComputeResidency } from "../../../runtime/pi/models/model-auth-resolution.js";
 import { readBodyCapped } from "../../../web/web-ssrf.js";
+import { CODEX_IMAGE_GENERATION_INSTRUCTIONS } from "./openai-codex-media.prompt.js";
 
 const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api";
+const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency";
 const IMAGE_DEADLINE_MS = 180_000;
 /**
- * Room for the final base64 image plus SSE framing and any reasoning/text events around it.
+ * Room for two copies of an attachment-sized base64 image (output_item.done plus response.completed)
+ * plus SSE framing and any reasoning/text events around them.
  */
-const MAX_SSE_BYTES = Math.ceil(ATTACHMENT_MAX_BASE64_LENGTH * (1 + 4 / 64)) + 512 * 1024;
-const IMAGE_GENERATION_INSTRUCTIONS =
-  "Generate the requested image using the image_generation tool.";
+const MAX_SSE_BYTES = 2 * Math.ceil(ATTACHMENT_MAX_BASE64_LENGTH * (1 + 4 / 64)) + 512 * 1024;
 
 /** The image-capable models a ChatGPT subscription offers, newest first. */
 export const OPENAI_CODEX_IMAGE_MODELS = [{ id: "gpt-6.3-astra", label: "GPT-6.3 Astra" }] as const;
@@ -130,6 +132,7 @@ export class OpenAICodexMediaGenerationProvider implements MediaGenerationProvid
     if (!parsed.success) throw new MediaGenerationError("invalid_input");
     context.signal.throwIfAborted();
     const signal = deadlineSignal(IMAGE_DEADLINE_MS, context.signal);
+    const residency = codexComputeResidency(this.options.accessToken);
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.options.accessToken}`,
       "OpenAI-Beta": "responses=experimental",
@@ -137,6 +140,7 @@ export class OpenAICodexMediaGenerationProvider implements MediaGenerationProvid
       Accept: "text/event-stream",
       "Content-Type": "application/json",
       ...(this.options.accountId ? { "chatgpt-account-id": this.options.accountId } : {}),
+      ...(residency ? { [CODEX_RESIDENCY_HEADER]: residency } : {}),
     };
     const userContent: Array<Record<string, unknown>> = [
       { type: "input_text", text: parsed.data.prompt },
@@ -157,7 +161,7 @@ export class OpenAICodexMediaGenerationProvider implements MediaGenerationProvid
           input: [
             {
               role: "developer",
-              content: [{ type: "input_text", text: IMAGE_GENERATION_INSTRUCTIONS }],
+              content: [{ type: "input_text", text: CODEX_IMAGE_GENERATION_INSTRUCTIONS }],
             },
             {
               role: "user",
@@ -203,10 +207,8 @@ export class OpenAICodexMediaGenerationProvider implements MediaGenerationProvid
       },
     });
     parser.feed(rawSse);
-    if (!imageBase64) {
-      if (streamError) throw streamError;
-      throw new MediaGenerationError("provider_failure");
-    }
+    if (streamError) throw streamError;
+    if (!imageBase64) throw new MediaGenerationError("provider_failure");
     return decodeGeneratedImage(imageBase64, 0);
   }
 

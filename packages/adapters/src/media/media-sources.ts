@@ -14,6 +14,10 @@ import { aiRecipient } from "../models/ai-consent.js";
 import { declinedAiRecipientKeys } from "../models/model-ai-recipient.js";
 import { readModelCredential } from "../models/model-credential-read.js";
 import {
+  resolveStoredModelAuth,
+  withModelCredentialLock,
+} from "../models/model-credential-refresh.js";
+import {
   modelProviderAllowed,
   modelProviderAllowlist,
 } from "../models/model-provider-allowlist.js";
@@ -21,6 +25,7 @@ import type { ModelProviderDefinition } from "../models/model-provider-registry.
 import { modelProviderDefinition, modelProviders } from "../models/model-provider-registry.js";
 import { parseModelSecret } from "../models/model-secret.js";
 import {
+  MIN_OAUTH_VALIDITY_MS,
   oauthCredentialAccountId,
   resolveModelAuth,
 } from "../runtime/pi/models/model-auth-resolution.js";
@@ -81,10 +86,32 @@ export interface MediaSourceDeps {
     | "spaceSettingOverride"
     | "userModelRoleChoice"
     | "spaceModelRoleChoice"
-  >;
-  secretStore: Pick<SecretStore, "load"> & Partial<Pick<SecretStore, "put">>;
+  > &
+    Partial<Pick<PrismaClient, "spaceMember" | "$transaction">>;
+  secretStore: Pick<SecretStore, "load"> &
+    Partial<Pick<SecretStore, "put" | "delete" | "isRemote">>;
   /** The deployment-wide provider, used when the owner has no connection that makes the media. */
   mediaGeneration?: MediaGenerationProvider;
+}
+
+/** Whether the member's Space is using an organization model instead of their personal main model. */
+export async function hasOrganizationMainModel(
+  prisma: Partial<Pick<PrismaClient, "spaceMember">>,
+  scope: { userId: string; spaceId: string },
+): Promise<boolean> {
+  const membership = await prisma.spaceMember?.findUnique({
+    where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
+    select: {
+      organizationModelConnectionId: true,
+      organizationModelProvider: true,
+      organizationModelId: true,
+    },
+  });
+  return Boolean(
+    membership?.organizationModelConnectionId &&
+      membership.organizationModelProvider &&
+      membership.organizationModelId,
+  );
 }
 
 /** Stored in a media role row when the member explicitly removed a dedicated media model. */
@@ -163,18 +190,18 @@ export function mediaChoice(
 /** Builds the connection's media provider from its stored key or OAuth token; undefined once it is gone. */
 async function connectionProvider(
   deps: MediaSourceDeps,
-  userId: string,
+  scope: { userId: string; spaceId: string },
   connectionId: string,
   models: { imageModel?: string; videoModel?: string },
 ): Promise<MediaGenerationProvider | undefined> {
   const connection = await deps.prisma.userModelCredential.findFirst({
-    where: { id: connectionId, userId },
+    where: { id: connectionId, userId: scope.userId },
     select: { provider: true, secretId: true },
   });
   const media = connection && connectionMedia(connection.provider);
   if (!media) return undefined;
   const row = await deps.prisma.secret.findFirst({
-    where: { id: connection.secretId, userId, spaceId: null },
+    where: { id: connection.secretId, userId: scope.userId, spaceId: null },
   });
   if (!row) return undefined;
   const plaintext = await readModelCredential(deps.secretStore, row.ciphertext, row.id, "media");
@@ -195,25 +222,28 @@ async function connectionProvider(
   }
   if (secret.kind === "oauth" && !secret.reconnectRequired) {
     try {
-      const resolved = await resolveModelAuth(plaintext, connection.provider, {
-        persist: deps.secretStore.put
-          ? async (next) => {
-              const saved = await deps.secretStore.put!(next, {
-                operationId: `media-oauth-refresh:${connectionId}`,
-                traceId: `media-oauth-refresh:${connectionId}`,
-                spaceId: "",
-                userId,
-                signal: new AbortController().signal,
-              });
-              await (deps.prisma.secret as Pick<PrismaClient["secret"], "updateMany">).updateMany?.(
-                {
-                  where: { id: row.id, userId, spaceId: null },
-                  data: { ciphertext: saved.ref },
-                },
-              );
-            }
-          : undefined,
-      });
+      const canLockedRefresh = Boolean(
+        deps.secretStore.put &&
+          deps.secretStore.delete &&
+          deps.secretStore.isRemote &&
+          deps.prisma.$transaction,
+      );
+      // Never spend a rotating refresh token without the shared credential lock and writer.
+      if (!canLockedRefresh && secret.credential.expires - Date.now() < MIN_OAUTH_VALIDITY_MS) {
+        return undefined;
+      }
+      const resolved = canLockedRefresh
+        ? await withModelCredentialLock(connection.secretId, () =>
+            resolveStoredModelAuth(
+              deps.prisma as PrismaClient,
+              deps.secretStore as Pick<SecretStore, "load" | "put" | "delete" | "isRemote">,
+              scope,
+              { id: connectionId, secretId: connection.secretId },
+              plaintext,
+              connection.provider,
+            ),
+          )
+        : await resolveModelAuth(plaintext, connection.provider);
       if (resolved.secret.kind !== "oauth") return undefined;
       return media.create({
         apiKey: resolved.apiKey,
@@ -239,45 +269,48 @@ export function mediaVideoProviderForSource(
 ): Promise<MediaGenerationProvider | undefined> {
   return source.kind === "hosted"
     ? Promise.resolve(deps.mediaGeneration)
-    : connectionProvider(deps, userId, source.connectionId, { videoModel: source.model });
+    : connectionProvider(deps, { userId, spaceId: "" }, source.connectionId, {
+        videoModel: source.model,
+      });
 }
 
 /**
  * Where a run's images and videos come from: the model the owner chose for each, else the
- * newest connection that makes it, else the deployment's provider.
+ * main model when it makes that media, else the newest connection that makes it, else the
+ * deployment's provider. An explicit removal never falls back to the deployment's provider.
  */
 export async function resolveRunMediaSources(
   deps: MediaSourceDeps,
   scope: { userId: string; spaceId: string },
 ): Promise<RunMediaSources> {
-  const connections = await mediaConnections(deps.prisma, scope.userId);
-  // A choice can only name a connection, so without one there is nothing to read.
-  const [main, image, video] = connections.length
-    ? await Promise.all([
-        appliedModelRole(deps.prisma, scope, "main"),
-        appliedModelRole(deps.prisma, scope, "image"),
-        appliedModelRole(deps.prisma, scope, "video"),
-      ])
-    : [null, null, null];
+  const [connections, image, video, orgMain] = await Promise.all([
+    mediaConnections(deps.prisma, scope.userId),
+    appliedModelRole(deps.prisma, scope, "image"),
+    appliedModelRole(deps.prisma, scope, "video"),
+    hasOrganizationMainModel(deps.prisma, scope),
+  ]);
+  const main =
+    connections.length && !orgMain ? await appliedModelRole(deps.prisma, scope, "main") : null;
   const hosted = deps.mediaGeneration;
   const source = (
     role: MediaModelRole,
     chosen: ModelRoleSettings | null,
   ): MediaSource | undefined => {
     const kind = ROLE_KIND[role];
-    const fallback = hosted?.capabilities[kind] ? { record: HOSTED, provider: hosted } : undefined;
+    const explicitlyRemoved = isDisabledMediaChoice(chosen?.primary);
+    const fallback =
+      !explicitlyRemoved && hosted?.capabilities[kind]
+        ? { record: HOSTED, provider: hosted }
+        : undefined;
     const choice = mediaChoice(role, connections, chosen?.primary ?? null, main?.primary ?? null);
-    if (!choice) {
-      if (isDisabledMediaChoice(chosen?.primary)) return undefined;
-      return fallback && (() => Promise.resolve(fallback));
-    }
+    if (!choice) return fallback && (() => Promise.resolve(fallback));
     const { connection, model } = choice;
     let own: Promise<MediaGenerationProvider | undefined> | undefined;
     return async () => {
       // A failed key lookup is not kept, so a later call in the same turn tries it again.
       own ??= connectionProvider(
         deps,
-        scope.userId,
+        scope,
         connection.id,
         role === "image" ? { imageModel: model } : { videoModel: model },
       ).catch((error: unknown) => {
@@ -285,7 +318,8 @@ export async function resolveRunMediaSources(
         throw error;
       });
       const provider = await own;
-      // A connection removed or left unreadable since leaves the media to the deployment.
+      // A connection removed or left unreadable since leaves the media to the deployment unless
+      // the member explicitly removed the media model.
       return provider
         ? { record: { kind: "connection", connectionId: connection.id, model }, provider }
         : fallback;
@@ -301,12 +335,17 @@ export async function imageConnectionProvider(
 ): Promise<string | undefined> {
   const connections = await mediaConnections(prisma, scope.userId);
   if (!connections.length) return undefined;
-  const [main, chosen] = await Promise.all([
+  const [orgMain, main, chosen] = await Promise.all([
+    hasOrganizationMainModel(prisma, scope),
     appliedModelRole(prisma, scope, "main"),
     appliedModelRole(prisma, scope, "image"),
   ]);
-  return mediaChoice("image", connections, chosen?.primary ?? null, main?.primary ?? null)
-    ?.connection.provider;
+  return mediaChoice(
+    "image",
+    connections,
+    chosen?.primary ?? null,
+    orgMain ? null : (main?.primary ?? null),
+  )?.connection.provider;
 }
 
 /** Whether this member declined the service a saved media source sends their pictures to. */

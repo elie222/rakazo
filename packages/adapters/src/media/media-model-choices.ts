@@ -12,6 +12,7 @@ import { isMediaModelId } from "./images-api.js";
 import type { MediaModelOption } from "./media-models.js";
 import type { MediaConnection } from "./media-sources.js";
 import {
+  hasOrganizationMainModel,
   isDisabledMediaChoice,
   MEDIA_MODEL_DISABLED_PROVIDER,
   mainModelMediaChoice,
@@ -23,7 +24,8 @@ import {
 type ChoiceClient = Pick<
   PrismaClient,
   "userModelCredential" | "userModelRoleChoice" | "spaceModelRoleChoice"
->;
+> &
+  Partial<Pick<PrismaClient, "spaceMember">>;
 
 /** A media model that is not one the connection offers for that media. */
 export class MediaModelUnavailableError extends ClientError {
@@ -107,15 +109,17 @@ export async function mediaModelsView(
   prisma: ChoiceClient,
   target: ModelRoleTarget,
 ): Promise<MediaModelsView> {
-  const [connections, main, image, video] = await Promise.all([
+  const [connections, orgMain, main, image, video] = await Promise.all([
     mediaConnections(prisma, target.userId),
+    hasOrganizationMainModel(prisma, target),
     getModelRole(prisma, target, "main"),
     getModelRole(prisma, target, "image"),
     getModelRole(prisma, target, "video"),
   ]);
+  const effectiveMain = orgMain ? null : main.primary;
   const [imageView, videoView] = await Promise.all([
-    roleView("image", connections, image.primary, main.primary),
-    roleView("video", connections, video.primary, main.primary),
+    roleView("image", connections, image.primary, effectiveMain),
+    roleView("video", connections, video.primary, effectiveMain),
   ]);
   return { image: imageView, video: videoView };
 }

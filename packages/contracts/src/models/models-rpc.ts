@@ -105,14 +105,18 @@ export const modelsRpc = {
       .output(MediaModelsViewSchema),
     setMedia: oc
       .input(
-        z.object({
-          role: MediaModelRoleSchema,
-          credentialId: Id.nullable(),
-          modelId: z.string().min(1).max(200).nullable(),
-          expectedUserId: Id.optional(),
-          scope: SettingsScopeSchema.optional(),
-          requireActiveOverride: z.literal(true).optional(),
-        }),
+        z
+          .object({
+            role: MediaModelRoleSchema,
+            credentialId: Id.nullable(),
+            modelId: z.string().min(1).max(200).nullable(),
+            expectedUserId: Id.optional(),
+            scope: SettingsScopeSchema.optional(),
+            requireActiveOverride: z.literal(true).optional(),
+          })
+          .refine((input) => (input.credentialId === null) === (input.modelId === null), {
+            message: "Provide both credentialId and modelId, or null for both.",
+          }),
       )
       .output(MediaModelsViewSchema),
     list: oc.output(z.array(ModelCatalogEntrySchema)),

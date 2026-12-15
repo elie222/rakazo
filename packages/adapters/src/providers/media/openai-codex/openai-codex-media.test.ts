@@ -113,4 +113,44 @@ describe("OpenAICodexMediaGenerationProvider", () => {
       code: "provider_failure",
     });
   });
+
+  it("forwards compute residency and surfaces terminal stream errors even after an image item", async () => {
+    const payload = Buffer.from(
+      JSON.stringify({ "https://api.openai.com/auth": { chatgpt_compute_residency: "eu" } }),
+    ).toString("base64url");
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      sseResponse([
+        {
+          type: "response.output_item.done",
+          item: {
+            type: "image_generation_call",
+            status: "completed",
+            result: Buffer.from(FAKE_PNG).toString("base64"),
+          },
+        },
+        {
+          type: "response.failed",
+          response: { error: { code: "rate_limit_exceeded", message: "Limit reached" } },
+        },
+      ]),
+    );
+    const provider = new OpenAICodexMediaGenerationProvider({
+      accessToken: `hdr.${payload}.sig`,
+      imageModel: "gpt-6.3-astra",
+      fetch: fetchMock,
+    });
+
+    await expect(provider.generateImage({ prompt: "a cat" }, context())).rejects.toMatchObject({
+      name: MediaGenerationError.name,
+      code: "rate_limit",
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://chatgpt.com/backend-api/codex/responses",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "x-openai-internal-codex-residency": "eu",
+        }),
+      }),
+    );
+  });
 });

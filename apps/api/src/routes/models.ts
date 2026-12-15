@@ -282,9 +282,6 @@ export function modelsRoutes(ctx: RouterContext) {
           throw new ORPCError("FORBIDDEN");
         const { actor } = context;
         const { role, credentialId, modelId, scope } = input;
-        if ((credentialId === null) !== (modelId === null)) {
-          throw new ORPCError("BAD_REQUEST", { message: "Invalid media model choice." });
-        }
         await setMediaModel(
           deps.prisma,
           {

@@ -96,13 +96,50 @@ describe("media model choices", () => {
     }
   });
 
-  it("clears a media model by saving the disabled marker", async () => {
-    const db = prisma([{ id: "key", label: "Work" }]);
-    await setMediaModel(db, target, "image", null);
-    expect(updateModelRole).toHaveBeenCalledWith(db, target, "image", {
-      primary: { provider: "none", modelId: "none" },
-      backups: [],
+  it("clears a media model so mediaModelsView shows no selected override", async () => {
+    const stored = new Map<
+      string,
+      Array<{
+        role: string;
+        position: number;
+        provider: string;
+        modelId: string;
+        credentialId: string | null;
+        thinkingLevel: null;
+      }>
+    >();
+    vi.mocked(updateModelRole).mockImplementationOnce(async (_db, _target, role, patch) => {
+      stored.set(
+        role,
+        patch.primary
+          ? [
+              {
+                role,
+                position: 0,
+                provider: patch.primary.provider,
+                modelId: patch.primary.modelId,
+                credentialId: patch.primary.credentialId ?? null,
+                thinkingLevel: null,
+              },
+            ]
+          : [],
+      );
+      return { primary: patch.primary ?? null, backups: [] };
     });
+    const db = {
+      userModelCredential: {
+        findMany: vi.fn().mockResolvedValue([{ id: "key", label: "Work", provider: "openai" }]),
+      },
+      userModelRoleChoice: {
+        findMany: vi.fn(
+          async ({ where }: { where: { role: string } }) => stored.get(where.role) ?? [],
+        ),
+      },
+    } as unknown as PrismaClient;
+    await setMediaModel(db, target, "image", null);
+    const view = await mediaModelsView(db, target);
+    expect(view.image.selected).toBeNull();
+    expect(view.image.usesMainModel).toBeUndefined();
   });
 
   it("defaults image model to main model when the main model is on ChatGPT subscription", async () => {
