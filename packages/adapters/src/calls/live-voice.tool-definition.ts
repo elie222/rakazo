@@ -35,7 +35,7 @@ export const LIVE_VOICE_TOOLS: RealtimeVoiceTool[] = [
 export const LIVE_SCREEN_TOOL: RealtimeVoiceTool = {
   name: "screen",
   description:
-    "Observe the selected app or act on one numbered element in the latest view. Always include its revision. For a truncated view, observe with a short query to find omitted controls. Actions also need an element. To show where to click, use highlight with revision and exact label, then explain aloud. Set replaces a field's entire value. Scroll requires direction. Omit unrelated fields.",
+    "Observe the selected app or act on one numbered element in the latest view. Always include its revision. Click and set require treeComplete=true and a unique, nonempty label. If the target is ambiguous, ask which one. Search incomplete views with a short observe query for guidance only. Observe without a query to restore the full view. Actions also need an element. To show where to click, use highlight with revision and exact label, then explain aloud. Set replaces a field's entire value. Scroll requires direction. Omit unrelated fields.",
   parameters: {
     type: "object",
     properties: {
