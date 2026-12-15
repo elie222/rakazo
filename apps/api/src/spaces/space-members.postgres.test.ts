@@ -409,6 +409,12 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         prompt: "List groceries",
         computerPromptHash: "invitee-approved",
         crons: ["0 9 * * 1"],
+        watch: {
+          kind: "tool",
+          tool: "list_items",
+          installId: "invitee-install",
+          args: { list: "groceries" },
+        },
         watchState: { fingerprint: "invitee-account" },
         accountFailures: 3,
       },
@@ -495,9 +501,8 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await expect(
       system.chatGroup.findUniqueOrThrow({ where: { id: group.id } }),
     ).resolves.toMatchObject({ userId: owner.id, sectionId: movedSection.id });
-    await expect(
-      system.routine.findUniqueOrThrow({ where: { id: routine.id } }),
-    ).resolves.toMatchObject({
+    const transferred = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
+    expect(transferred).toMatchObject({
       userId: owner.id,
       // The member approved it for their own computer, not the owner's.
       computerPromptHash: null,
@@ -505,6 +510,11 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       nextRunAt: null,
       watchState: null,
       accountFailures: 0,
+    });
+    expect(transferred.watch).toEqual({
+      kind: "tool",
+      tool: "list_items",
+      args: { list: "groceries" },
     });
     await expect(
       system.botSection.findUnique({ where: { id: mergedSection.id } }),

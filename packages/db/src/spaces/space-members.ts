@@ -623,19 +623,14 @@ async function departSpace(
             data: { active: false, nextRunAt: null, resumeOnRestore: false },
           });
           // Paused: the owner's accounts must not start running someone else's prompt unasked.
-          await tx.routine.updateMany({
-            where: { spaceId, userId, memberUserId: null },
-            // A watch restarts from the owner's accounts, not the departed person's results.
-            // Backoff earned on their accounts does not hold the owner back either.
-            data: {
-              userId: ownerId,
-              active: false,
-              nextRunAt: null,
-              watchState: Prisma.DbNull,
-              accountFailures: 0,
-              resumeOnRestore: false,
-            },
-          });
+          // Drop the departed member's routing pins along with their last reading and backoff.
+          await tx.$executeRaw`
+            UPDATE routines
+            SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL,
+                watch = CASE WHEN watch->>'kind' = 'tool' THEN watch - 'installId' - 'routeKey' ELSE watch END,
+                "watchState" = NULL, "accountFailures" = 0, "resumeOnRestore" = false, "updatedAt" = now()
+            WHERE "spaceId" = ${spaceId} AND "userId" = ${userId} AND "memberUserId" IS NULL
+          `;
 
           const own = { spaceId, userId };
           await tx.botSecret.deleteMany({ where: own });
