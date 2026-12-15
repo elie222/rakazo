@@ -12,6 +12,7 @@ import {
 import * as installer from "./mcp-package-installer.js";
 import { mcpPackageDir } from "./mcp-package-installer.js";
 import { McpSession } from "./mcp-transport.js";
+import { McpSessions } from "./sessions/mcp-sessions.js";
 
 // No server is shared with every agent, so only assignments reach a bot.
 const NO_SHARED_SERVERS = { findMany: async () => [], findFirst: async () => null };
@@ -399,6 +400,16 @@ describe("MCP connector managed stdio launch", () => {
       const server: typeof SERVER & { healthStatus?: string; healthCheckedAt?: Date } = {
         ...SERVER,
       };
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const failure = Date.now();
+      const evict = McpSessions.prototype.evictOnFailure;
+      vi.spyOn(McpSessions.prototype, "evictOnFailure").mockImplementationOnce(async function (
+        this: McpSessions,
+        ...args
+      ) {
+        await evict.apply(this, args);
+        vi.setSystemTime(failure + 2_000);
+      });
       const launches = vi.spyOn(McpSession.prototype, "connectStdio");
       const connector = connectorFor({ server, discoveryTimeoutMs: 5_000 });
       try {
@@ -415,9 +426,9 @@ describe("MCP connector managed stdio launch", () => {
         ]);
         expect(launches).toHaveBeenCalledTimes(1);
 
-        // Test connection in the API passed after it: the next run tries the server again.
+        // The API recovered between failure and cleanup. The next run must retry.
         env = {};
-        server.healthCheckedAt = new Date(Date.now() + 1_000);
+        server.healthCheckedAt = new Date(failure + 1_000);
         expect((await connector.discoverTools(contextFor())).map((tool) => tool.name)).toEqual([
           "mcp__mail__hello",
         ]);

@@ -49,11 +49,11 @@ export async function writeMcpServerHealth(
   where: Prisma.McpServerWhereInput & { id: string },
   update: McpServerHealthUpdate,
   observedAt = update.observedAt,
-): Promise<void> {
+): Promise<boolean> {
   // updateMany so a server deleted mid-probe is a silent no-op. Only health columns are
   // written: `revision` stays put (a bump evicts live sessions). `updatedAt` is touched by
   // Prisma's @updatedAt, but nothing orders or version-checks on it (it is display-only).
-  await prisma.mcpServer.updateMany({
+  const result = await prisma.mcpServer.updateMany({
     where: observedAt
       ? {
           AND: [
@@ -72,6 +72,7 @@ export async function writeMcpServerHealth(
       healthCheckedAt: observedAt ?? new Date(),
     },
   });
+  return result.count > 0;
 }
 
 /**
@@ -85,12 +86,13 @@ export async function recordMcpServerHealth(
   /** Only record it while the server still has this revision, so a result about old
    * settings never replaces one about the current settings. */
   revision?: number,
-): Promise<void> {
+): Promise<boolean> {
   try {
     const where = { id: serverId, ...(revision === undefined ? {} : { revision }) };
-    await writeMcpServerHealth(prisma, where, update);
+    return await writeMcpServerHealth(prisma, where, update);
   } catch (error) {
     getLogger().error("mcp server health write failed", error, { "mcp.server.id": serverId });
+    return false;
   }
 }
 

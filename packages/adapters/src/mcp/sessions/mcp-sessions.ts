@@ -158,7 +158,7 @@ export class McpSessions {
       at: number;
       status: McpServerHealthUpdate["status"];
       revision?: number;
-      pending?: Promise<void>;
+      pending?: Promise<boolean>;
     }
   >();
   private readonly installCleanups = new Set<() => Promise<void>>();
@@ -271,11 +271,14 @@ export class McpSessions {
     const observedAt = update.observedAt ?? new Date();
     const now = observedAt.getTime();
     if (last && last.revision === options.revision && last.at > now) return;
-    if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
+    const duplicate = !options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS;
+    if (duplicate && !last.pending) return;
     // Keep a slow installing write ahead of its result without delaying stdio startup.
     const persist = () =>
       recordMcpServerHealth(this.prisma, serverId, { ...update, observedAt }, options.revision);
-    const pending = last?.pending ? last.pending.then(persist) : persist();
+    const pending = last?.pending
+      ? last.pending.then((written) => (duplicate && written) || persist())
+      : persist();
     this.healthWrites.set(serverId, {
       value,
       at: now,
@@ -283,9 +286,12 @@ export class McpSessions {
       revision: options.revision,
       pending,
     });
-    await pending;
+    const written = await pending;
     const current = this.healthWrites.get(serverId);
-    if (current?.pending === pending) delete current.pending;
+    if (current?.pending !== pending) return;
+    // A newer check on another worker can reject this observation. Let a fresh listing retry.
+    if (written) delete current.pending;
+    else this.healthWrites.delete(serverId);
   }
 
   async close(probes: Iterable<Promise<unknown>> = []): Promise<void> {

@@ -1525,6 +1525,33 @@ describe("MCP connector session cache", () => {
       },
     );
 
+    it("retries an identical fresh result if a newer manual check rejected the first write", async () => {
+      const release = deferred();
+      const updateMany = vi
+        .fn()
+        .mockResolvedValue({ count: 1 })
+        .mockImplementationOnce(async () => {
+          await release.promise;
+          return { count: 0 };
+        });
+      const sessions = new McpSessions({ mcpServer: { updateMany } } as never, {} as never);
+      const report = (at: number) =>
+        sessions.recordHealth(
+          SERVER.id,
+          { status: "ok", toolCount: 2, observedAt: new Date(at) },
+          { revision: 1 },
+        );
+      const first = report(100);
+      const next = report(200);
+      release.resolve();
+      await Promise.all([first, next]);
+      await report(300);
+      expect(updateMany.mock.calls.map(([query]) => query.data.healthCheckedAt.getTime())).toEqual([
+        100, 200,
+      ]);
+      await sessions.close();
+    });
+
     it("writes an identical observation again once the revision changes", async () => {
       vi.stubGlobal("fetch", mcpFetch({ failNext: false, initializations: 0 }, SERVER.endpoint));
       const server = { ...SERVER };

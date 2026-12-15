@@ -413,10 +413,11 @@ export class McpConnector implements ConnectorProvider {
             );
             this.discoveryBackoff.set(key, {
               revision: server.revision,
-              since: Date.now(),
+              since: observedAt.getTime(),
               // Reconnecting or editing the server bumps its revision, and Test connection
               // records a recovery, so either ends this wait early.
-              until: Date.now() + (expected === "reconnect" ? RECONNECT_BACKOFF_MS : delayMs),
+              until:
+                observedAt.getTime() + (expected === "reconnect" ? RECONNECT_BACKOFF_MS : delayMs),
               delayMs,
               reason,
             });
