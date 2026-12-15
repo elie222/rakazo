@@ -3,6 +3,7 @@ import type {
   RpcOutput,
   UsageBreakdown,
   UsageBreakdownBot,
+  UsageFigure,
 } from "@rakazo/contracts";
 import { canonicalPiProviderId } from "@rakazo/contracts/model-provider";
 
@@ -51,10 +52,24 @@ export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["ov
       ? { month: "short", year: "numeric", timeZone: "UTC" }
       : { month: "short", day: "numeric", timeZone: "UTC" },
   );
+  const count = (value: number | null | undefined) => (value == null ? "—" : counts.format(value));
   return {
-    count: (value: number | null | undefined) => (value == null ? "—" : counts.format(value)),
-    cost: (value: number | null | undefined) =>
-      value == null ? "—" : value > 0 && value < 0.01 ? `<${usd.format(0.01)}` : usd.format(value),
+    count,
+    /** One figure of a usage row, with a `+` when some of its calls did not report it. */
+    figure: (
+      row: ({ partial?: UsageFigure[] } & Partial<Record<UsageFigure, number | null>>) | undefined,
+      key: UsageFigure,
+    ) => {
+      const value = row?.[key];
+      const partial = row?.partial?.includes(key) ?? false;
+      const text =
+        key !== "costUsd" || value == null
+          ? count(value)
+          : value > 0 && value < 0.01 && !partial
+            ? `<${usd.format(0.01)}`
+            : usd.format(value);
+      return partial ? `${text}+` : text;
+    },
     date: (value: string) => dates.format(new Date(`${value}T00:00:00Z`)),
   };
 }

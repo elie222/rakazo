@@ -96,7 +96,8 @@ describePostgres("read_usage (PostgreSQL)", () => {
         calls: 4,
         input_tokens: 400,
         output_tokens: 80,
-        cost_usd: null,
+        cost_usd: expect.closeTo(0.52),
+        cost_partial: true,
         unpriced_calls: 1,
       });
       expect(result.top_models_by_calls[0]).toMatchObject({ model: "small", calls: 2 });
