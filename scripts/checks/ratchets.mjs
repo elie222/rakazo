@@ -113,7 +113,7 @@ export function report(rule, offenders) {
   const lines = [`${rule.name}: ${rule.message}`];
   for (const { file, hits, allowed } of offenders) {
     if (allowed > 0) lines.push(`  ${file}: ${hits.length} found, ${allowed} allowed`);
-    for (const hit of hits) lines.push(`  ${file}:${hit.line}  ${hit.text}`);
+    for (const hit of new Set(hits)) lines.push(`  ${file}:${hit.line}  ${hit.text}`);
   }
   return lines.join("\n");
 }
