@@ -35,7 +35,7 @@ import {
   spaceAvailability,
   ToolNotAllowedError,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { isAdmin } from "../auth/admins.js";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
@@ -412,12 +412,27 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       message: string | null,
     ): Promise<McpServerRow> => {
       const observedAt = new Date();
-      await recordMcpServerHealth(
+      const written = await recordMcpServerHealth(
         deps.prisma,
         row.id,
         { status, message, observedAt },
         row.revision,
       );
+      if (!written) {
+        const current = await bestEffort(
+          "read current MCP health after a missed update",
+          deps.prisma.mcpServer.findFirst({
+            where: { id: row.id, revision: row.revision },
+            select: {
+              healthStatus: true,
+              healthMessage: true,
+              healthToolCount: true,
+              healthCheckedAt: true,
+            },
+          }),
+        );
+        return current ? { ...row, ...current } : row;
+      }
       return {
         ...row,
         healthStatus: status,

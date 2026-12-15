@@ -515,7 +515,7 @@ export class McpSessions {
       else if (existing.ref && server.secretId) {
         // A concurrent refresh can replace either the session or its credentials.
         const checked = existing.signature;
-        let valid = true;
+        let valid: boolean;
         try {
           const plaintext = await this.secrets.load(existing.ref, {
             recordId: existing.recordId ?? server.secretId,
@@ -525,14 +525,11 @@ export class McpSessions {
           valid = signature !== undefined && (await matchesMcpSession(signature, plaintext));
         } catch (error) {
           context.signal.throwIfAborted();
-          if (!(error instanceof SecretStoreUnavailableError)) {
-            if (existing.signature !== checked) throw new McpSecretChangedError();
-            if (this.sessions.get(sessionKey) === existing) await this.evict(sessionKey);
-            throw error;
-          }
-          // Keep live sessions usable during a store outage. Never log the error:
-          // provider errors can contain credential values or private response data.
-          getLogger().warn("MCP secret revalidation failed; retaining the live session");
+          if (existing.signature !== checked) throw new McpSecretChangedError();
+          if (this.sessions.get(sessionKey) === existing) await this.evict(sessionKey);
+          // Never reuse an unverified grant or expose the secret provider's response.
+          if (error instanceof SecretStoreUnavailableError) throw new SecretStoreUnavailableError();
+          throw error;
         }
         context.signal.throwIfAborted();
         // A refresh can replace credentials in place. Retry from the current database pointer.

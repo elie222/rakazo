@@ -759,7 +759,6 @@ export class McpConnector implements ConnectorProvider {
       // Discovery can reconnect while the failed session is still closing.
       const observedAt = new Date();
       if (shared) await this.sessions.evictOnFailure(key, error, context.signal);
-      if (this.sessions.isClosed) return { status: "unknown" };
       return { status: "error", message: sanitizeConnectorError(error, secrets), observedAt };
     } finally {
       if (standalone) await closeEntry(standalone);

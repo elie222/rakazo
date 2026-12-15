@@ -783,7 +783,7 @@ describe("MCP connector session cache", () => {
     }
   });
 
-  it("keeps a live session working during a secret-store outage after TTL", async () => {
+  it("blocks expired credentials during a secret-store outage and recovers after rotation", async () => {
     vi.useFakeTimers();
     const sink = createTestSink();
     const previousLogger = getLogger();
@@ -821,32 +821,28 @@ describe("MCP connector session cache", () => {
     vi.stubGlobal("fetch", mcpFetch(state));
     const connector = new McpConnector(prisma as never, store, { network: TEST_NETWORK });
     try {
-      await connector.discoverTools(context);
+      const tools = await connector.discoverTools(context);
       expect(state.initializations).toBe(1);
       const reads = fake.fetcher.mock.calls.length;
       fake.offline = true;
       await vi.advanceTimersByTimeAsync(100);
-      const tools = await connector.discoverTools(context);
-      expect(tools).toHaveLength(1);
-      expect(fake.fetcher.mock.calls.length).toBeGreaterThan(reads);
-      expect(state.initializations).toBe(1);
-      expect(state.headers.at(-1)?.authorization).toBe("Bearer initial");
       const events = [];
       for (const tool of tools) {
         const call = { tool: tool.name, args: {}, executionId: "test", route: tool.route };
         for await (const event of connector.execute(call, context)) events.push(event);
       }
-      expect(events).toMatchObject([{ type: "result" }]);
+      expect(events).toMatchObject([{ type: "error" }]);
+      expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
+      expect(fake.fetcher.mock.calls.length).toBeGreaterThan(reads);
       expect(state.initializations).toBe(1);
-      expect(sink.events.filter((event) => event.level !== "info")).toHaveLength(2);
-      const log = JSON.stringify(sink.events);
-      expect(log).toContain("MCP secret revalidation failed");
+      const log = JSON.stringify([sink.events, events]);
       expect(log).not.toContain("private response value");
       expect(log).not.toContain(record.ref);
       expect(log).not.toContain(record.id);
       expect(log).not.toContain("Bearer initial");
       // Recovery still revalidates and observes a rotation without a manual read.
       fake.offline = false;
+      await vi.advanceTimersByTimeAsync(31_000);
       fake.values.set(
         record.ref.split(":").at(-1)!,
         JSON.stringify({ headers: { Authorization: "Bearer rotated" } }),
@@ -4206,6 +4202,25 @@ describe("MCP connector tool list cache", () => {
       expect(health).toEqual(["ok"]);
     },
   );
+
+  it("persists a probe failure observed before shutdown begins", async () => {
+    const { connector, server, state, health } = credentialedConnector();
+    await connector.discoverTools(context);
+    state.failNext = true;
+    const close = McpSession.prototype.close;
+    let closing: Promise<void> | undefined;
+    vi.spyOn(McpSession.prototype, "close").mockImplementationOnce(async function (
+      this: McpSession,
+    ) {
+      closing = connector.close();
+      await close.call(this);
+    });
+    const result = await connector.probe(server as never, context);
+    await closing;
+    expect(closing).toBeDefined();
+    expect(result.status).toBe("error");
+    expect(health).toEqual(["ok", "error"]);
+  });
 
   it("refreshes health after a shared probe times out while checking credentials", async () => {
     const { connector, state, server, load, health } = credentialedConnector();

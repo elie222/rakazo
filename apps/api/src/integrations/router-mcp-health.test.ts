@@ -579,6 +579,20 @@ describe("MCP server health", () => {
       expect(row()?.healthStatus).toBe("ok");
     });
 
+    it("returns a newer health observation when the installing write loses", async () => {
+      const { client, updateMany, row } = harness({ row: null });
+      updateMany.mockImplementationOnce(async () => {
+        Object.assign(row()!, {
+          healthStatus: "ok",
+          healthToolCount: 7,
+          healthCheckedAt: new Date(),
+        });
+        return { count: 0 };
+      });
+      const created = await client.mcp.servers.create(stdioInput);
+      expect(created.health).toMatchObject({ status: "ok", toolCount: 7 });
+    });
+
     it("probes a new remote server without claiming it is installing", async () => {
       const { client, probe } = harness({ row: null });
 
