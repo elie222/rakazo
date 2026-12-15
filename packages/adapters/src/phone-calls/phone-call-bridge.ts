@@ -49,6 +49,7 @@ export interface PhoneCallBridgeDeps {
   jobs: JobPublisher;
   realtime?: Pick<RealtimeFanout, "subscribe">;
   service: PhoneCallService;
+  onAuthenticated?: (socket: Duplex) => void;
   /** Opens a realtime session on the owner's voice connection. */
   openRealtime(
     owner: PhoneCallOwner,
@@ -110,12 +111,14 @@ export class PhoneCallBridge {
     if (new URL(request.url ?? "/", "http://media").pathname !== PHONE_CALL_ROUTES.media) {
       return false;
     }
-    this.wss.handleUpgrade(request, socket, head, (ws) => this.accept(ws));
+    this.wss.handleUpgrade(request, socket, head, (ws) =>
+      this.accept(ws, () => this.deps.onAuthenticated?.(socket)),
+    );
     return true;
   };
 
   /** Takes over a provider media socket for its call, until the call or the socket ends. */
-  accept(socket: WebSocket): void {
+  accept(socket: WebSocket, authenticated?: () => void): void {
     const parse = this.deps.service.telephony.media.parse.bind(this.deps.service.telephony.media);
     // Stop media immediately, but keep the socket and lease until final writes drain.
     const stopped = new AbortController();
@@ -140,10 +143,12 @@ export class PhoneCallBridge {
       if (event.type !== "start") return;
       started = true;
       clearTimeout(timer);
-      const finished = this.run(socket, event, listen, stopped.signal).catch((error: unknown) => {
-        getLogger().error("phone_call.bridge_failed", { error });
-        socket.close(1011, "error");
-      });
+      const finished = this.run(socket, event, listen, stopped.signal, authenticated).catch(
+        (error: unknown) => {
+          getLogger().error("phone_call.bridge_failed", { error });
+          socket.close(1011, "error");
+        },
+      );
       this.running.add(finished);
       void finished.finally(() => {
         this.running.delete(finished);
@@ -164,6 +169,7 @@ export class PhoneCallBridge {
     start: Extract<PhoneMediaEvent, { type: "start" }>,
     listen: ListenMedia,
     stopped: AbortSignal,
+    authenticated?: () => void,
   ) {
     // Registered before any wait, so a socket that drops during setup is noticed.
     const socketClosed = new AbortController();
@@ -184,6 +190,7 @@ export class PhoneCallBridge {
       socket.close(1000, "ended");
       return;
     }
+    authenticated?.();
     // Media flows once the far end answers, which may be before the placing process has saved
     // the provider's id or heard the answered status.
     if (!call.externalId) {
@@ -231,7 +238,14 @@ export class PhoneCallBridge {
         },
       );
       // The lease is released by now, so the process the call moves to can take it.
-      if (handOver && !stopped.aborted && (await this.handOver(call.id))) return;
+      if (handOver && !stopped.aborted) {
+        const redirected = await bestEffort(
+          "hand over a phone call",
+          this.deps.service.redirect(call.id, call.externalId),
+        );
+        if (redirected) return;
+        if (socket.readyState === socket.OPEN) socket.close(1000, "done");
+      }
       await this.deps.service.wakeAfterMedia(call.id, call.threadId);
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
@@ -402,7 +416,10 @@ export class PhoneCallBridge {
           void record({ speaker: event.speaker, text: event.text, atMs: atMs() });
           return;
         case "tool_call":
-          if (lifecycle.phase !== "live") return;
+          if (lifecycle.phase !== "live") {
+            session?.toolResult(event.callId, CALL_AGENT_TOOL_REPLIES.hangupPending, false);
+            return;
+          }
           toolCalls.push(
             handleTool(event.callId, event.name, event.arguments).catch((error: unknown) =>
               getLogger().error("phone_call.tool_failed", { callId: call.id, error }),
@@ -604,13 +621,6 @@ export class PhoneCallBridge {
         socket.close(1000, "done");
     }
     return lifecycle.phase === "handover";
-  }
-
-  private async handOver(callId: string): Promise<boolean> {
-    const call = await this.load(callId);
-    if (!call?.externalId || call.status === "ended" || call.endReason) return false;
-    await bestEffort("hand over a phone call", this.deps.service.redirect(callId, call.externalId));
-    return true;
   }
 
   /** Before this process stops: send every call it carries to another process. */

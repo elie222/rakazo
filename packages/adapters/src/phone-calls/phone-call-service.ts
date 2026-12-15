@@ -939,7 +939,7 @@ export class PhoneCallService {
   }
 
   /** Points the call's audio back at this deployment under a fresh token. */
-  async redirect(callId: string, externalId: string): Promise<void> {
+  async redirect(callId: string, externalId: string): Promise<boolean> {
     const token = randomBytes(32).toString("base64url");
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -952,11 +952,12 @@ export class PhoneCallService {
         return result.count;
       }),
     );
-    if (!rotated) return;
+    if (!rotated) return false;
     await this.deps.telephony.redirectCall(
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },
       AbortSignal.timeout(15_000),
     );
+    return true;
   }
 }

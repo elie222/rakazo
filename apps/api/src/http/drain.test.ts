@@ -6,7 +6,7 @@ import { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { PHONE_CALL_ROUTES } from "@rakazo/adapters";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RUN_DRAIN_SIGNAL, trackConnections } from "./drain.js";
+import { allowPhoneHandover, RUN_DRAIN_SIGNAL, trackConnections } from "./drain.js";
 
 const servers: ReturnType<typeof createServer>[] = [];
 afterEach(() => {
@@ -64,7 +64,7 @@ describe("trackConnections", () => {
     await drained;
   });
 
-  it("leaves media sockets to the phone bridge while closing other upgrades", async () => {
+  it("leaves authenticated media sockets to the phone bridge while closing other upgrades", async () => {
     const server = createServer();
     const drain = trackConnections(server);
     function upgrade(path: string) {
@@ -76,8 +76,11 @@ describe("trackConnections", () => {
       return socket;
     }
     const call = upgrade(PHONE_CALL_ROUTES.media);
+    allowPhoneHandover(call);
+    const unauthenticated = upgrade(PHONE_CALL_ROUTES.media);
     const other = upgrade("/other");
     const closed = drain(5_000);
+    expect(unauthenticated.destroyed).toBe(true);
     expect(other.destroyed).toBe(true);
     expect(call.destroyed).toBe(false);
     call.destroy();

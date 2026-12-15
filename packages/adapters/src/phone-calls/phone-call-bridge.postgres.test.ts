@@ -97,7 +97,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
       },
     });
     const socket = new FakeSocket();
-    bridge.accept(socket as unknown as WebSocket);
+    const authenticated = vi.fn();
+    bridge.accept(socket as unknown as WebSocket, authenticated);
     const start = (token = dialed.stream.parameters.token) =>
       socket.receive({
         event: "start",
@@ -124,15 +125,17 @@ postgres("phone call bridge (PostgreSQL)", () => {
       sessions,
       start,
       started,
+      authenticated,
     };
   }
 
   it("refuses a stream with the wrong token", async () => {
-    const { bridge, socket, sessions, start } = await connect();
+    const { bridge, socket, sessions, start, authenticated } = await connect();
     start("not-the-token");
     await vi.waitFor(() => expect(socket.closedWith).toBe(1008));
     await bridge.drain();
     expect(sessions).toHaveLength(0);
+    expect(authenticated).not.toHaveBeenCalled();
     expect(socket.listenerCount("message")).toBe(0);
   });
 
@@ -254,8 +257,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const session = await started();
     vi.spyOn(calls, "requestHangup").mockRejectedValueOnce(new Error("unavailable"));
     session.emit({ type: "tool_call", callId: "first", name: "end_call", arguments: "{}" });
+    session.emit({ type: "tool_call", callId: "overlap", name: "wait_on_hold", arguments: "{}" });
     await vi.waitFor(() =>
-      expect(session.toolResults).toMatchObject([{ callId: "first", respond: true }]),
+      expect(session.toolResults).toMatchObject([
+        { callId: "overlap", respond: false },
+        { callId: "first", respond: true },
+      ]),
     );
     expect(telephony.calls.get(externalId)?.status).toBe("answered");
     session.emit({ type: "tool_call", callId: "retry", name: "end_call", arguments: "{}" });
@@ -484,6 +491,19 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(writes).toHaveBeenCalledTimes(2);
     expect(atRedirect).toEqual(["Hello", "A table for two?", "At seven?", "By a window"]);
     expect((await db.card(run, callId))?.lines).toBe(4);
+  });
+
+  it.each(["skipped", "failed"])("closes the old socket after a %s handover", async (reason) => {
+    const { bridge, calls, telephony, callId, socket, started, run, authenticated } =
+      await connect();
+    await started();
+    expect(authenticated).toHaveBeenCalledOnce();
+    if (reason === "skipped") await calls.requestHangup(callId, { actor: run });
+    else vi.spyOn(telephony, "redirectCall").mockRejectedValueOnce(new Error("offline"));
+    const wake = vi.spyOn(calls, "wakeAfterMedia");
+    await bridge.drain();
+    expect(socket.closedWith).toBe(1000);
+    expect(wake).toHaveBeenCalledWith(callId, run.threadId);
   });
 
   it("hands a call to another process on drain under a new token", async () => {
