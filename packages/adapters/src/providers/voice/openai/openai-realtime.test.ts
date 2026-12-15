@@ -164,10 +164,10 @@ describe("OpenAI realtime session", () => {
       );
     await until(() => events.length >= 4);
     expect(events).toEqual([
-      { type: "speech_started" },
+      { type: "speech_started", itemId: "new" },
       { type: "speech_partial", delta: "new" },
-      { type: "transcript", speaker: "party", text: "old" },
-      { type: "transcript", speaker: "party", text: "new", currentFinal: true },
+      { type: "transcript", speaker: "party", text: "old", itemId: "old" },
+      { type: "transcript", speaker: "party", text: "new", itemId: "new", currentFinal: true },
     ]);
     await session.close();
   });
@@ -357,9 +357,13 @@ describe("OpenAI realtime session", () => {
     });
 
     for (const event of [
-      { type: "input_audio_buffer.speech_started" },
+      { type: "input_audio_buffer.speech_started", item_id: "caller", audio_start_ms: 120 },
       { type: "conversation.item.input_audio_transcription.completed", transcript: " " },
-      { type: "conversation.item.input_audio_transcription.completed", transcript: "Hello?" },
+      {
+        type: "conversation.item.input_audio_transcription.completed",
+        item_id: "caller",
+        transcript: "Hello?",
+      },
       { type: "response.created" },
       {
         type: "response.done",
@@ -384,8 +388,8 @@ describe("OpenAI realtime session", () => {
     }
     await until(() => events.some((event) => event.type === "tool_call"));
     expect(events).toEqual([
-      { type: "speech_started" },
-      { type: "transcript", speaker: "party", text: "Hello?" },
+      { type: "speech_started", itemId: "caller", audioStartMs: 120 },
+      { type: "transcript", speaker: "party", itemId: "caller", text: "Hello?" },
       { type: "audio", payload: "/w==" },
       { type: "transcript", speaker: "agent", text: "Hi, I'm an AI." },
       { type: "tool_call", callId: "call-1", name: "end_call", arguments: "{}" },
@@ -402,7 +406,17 @@ describe("OpenAI realtime session", () => {
     ]);
     expect(received.some((event) => event.type === "response.cancel")).toBe(false);
 
+    const finishing = session.finishInput?.();
+    await nextMessage("input_audio_buffer.commit");
+    server.send(
+      JSON.stringify({
+        type: "conversation.item.input_audio_transcription.completed",
+        transcript: "Bye",
+      }),
+    );
     server.close(1011);
+    await finishing;
+    expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Bye" });
     await until(() => events.some((event) => event.type === "closed"));
     await session.close();
     expect(events.filter((event) => event.type === "closed")).toEqual([

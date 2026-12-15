@@ -551,6 +551,7 @@ async function memberSpaceNavigation(
     },
     select: {
       spaceId: true,
+      organizationId: true,
       role: true,
       space: {
         select: {
@@ -656,12 +657,13 @@ async function memberSpaceNavigation(
       return {
         id: membership.spaceId,
         name: membership.space.name,
-        ...(membership.space.pausedAt && { paused: true }),
         // Another person's default Space is not this member's default.
         isDefault: membership.space.isDefault && owner,
         hasContent: spacesWithContent.has(membership.spaceId),
         shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),
+        inHomeOrganization: membership.organizationId === organizationId,
+        paused: Boolean(membership.space.pausedAt),
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,
         canDelete:

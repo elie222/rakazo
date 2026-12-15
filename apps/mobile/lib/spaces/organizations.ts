@@ -3,6 +3,7 @@ import { t } from "@lingui/core/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
+  errorStatus,
   organizationLandingSpaceId,
   organizationOfSpace,
 } from "@rakazo/core";
@@ -137,10 +138,14 @@ function returnHome(): void {
   router.replace("/");
 }
 
-async function enterSpace(spaceId: string, leaving: Organization | undefined): Promise<boolean> {
+async function enterSpace(
+  spaceId: string,
+  leaving: Organization | undefined,
+  select = selectSpace,
+): Promise<boolean> {
   const current = selectedSpaceId();
   if (leaving && current) await rememberOrganizationSpace(leaving.id, current);
-  if (!(await selectSpace(spaceId).catch(() => false))) return false;
+  if (!(await select(spaceId).catch(() => false))) return false;
   if (leaving) removeSpaceQueries(leaving.spaceIds);
   void refreshOrganizations();
   noteOrganizationSwitch();
@@ -191,15 +196,25 @@ async function switchNow(
  * remembering where this one was left; the opened chat stays on top. A failed list read falls
  * back to the last one this session had, so the Space being left is still remembered.
  */
-export async function selectSpaceAcrossOrganizations(spaceId: string): Promise<boolean> {
+export async function selectSpaceAcrossOrganizations(
+  spaceId: string,
+  select = selectSpace,
+): Promise<boolean> {
   const query = organizationsQuery();
-  const list =
-    (await queryClient.fetchQuery({ ...query, retry: false }).catch(() => undefined)) ??
-    queryClient.getQueryData(query.queryKey);
+  const list = await queryClient.fetchQuery({ ...query, retry: false }).catch((error: unknown) => {
+    const cached = queryClient.getQueryData(query.queryKey);
+    const status = errorStatus(error);
+    // On a cold link the space being left may be paused or inaccessible.
+    if (cached || (status !== 403 && status !== 401) || spaceId === selectedSpaceId())
+      return cached;
+    return queryClient
+      .fetchQuery({ ...rpcQuery("organizations/list", {}, spaceId), retry: false })
+      .catch(() => undefined);
+  });
   return afterPendingSwitch(async () => {
     const leaving = organizationOfSpace(list?.organizations ?? [], selectedSpaceId());
-    if (!leaving || leaving.spaceIds.includes(spaceId)) return selectSpace(spaceId);
-    return enterSpace(spaceId, leaving);
+    if (!leaving || leaving.spaceIds.includes(spaceId)) return select(spaceId);
+    return enterSpace(spaceId, leaving, select);
   });
 }
 

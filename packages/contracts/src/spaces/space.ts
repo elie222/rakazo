@@ -63,6 +63,8 @@ export const SpaceSchema = z.object({
   shared: z.boolean().optional(),
   /** True when someone from outside the Space's organization belongs to it. */
   hasGuests: z.boolean().optional(),
+  /** A guest Space can appear in this inbox but switch to another inbox when selected. */
+  inHomeOrganization: z.boolean().optional(),
   /** Every bot deleting the space removes, archived and other members' included. */
   botCount: z.number().int().nonnegative().optional(),
   bots: z.array(SpaceBotSchema),

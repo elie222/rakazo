@@ -54,12 +54,18 @@ export type RealtimeAudioFormat = "pcmu_8k" | "pcm16_24k";
 
 export type RealtimeVoiceEvent =
   /** Base64 audio in the session's `audioFormat` to play. */
-  | { type: "audio"; payload: string }
+  | { type: "audio"; payload: string; itemId?: string }
   /** The far end started talking: stop playing what is queued. */
-  | { type: "speech_started" }
+  | { type: "speech_started"; audioStartMs?: number; itemId?: string }
   | { type: "speech_partial"; delta: string }
   /** A finished line of speech: the model's own (`agent`) or the far end's (`party`). */
-  | { type: "transcript"; speaker: "agent" | "party"; text: string; currentFinal?: boolean }
+  | {
+      type: "transcript";
+      speaker: "agent" | "party";
+      text: string;
+      itemId?: string;
+      currentFinal?: boolean;
+    }
   | {
       type: "tool_call";
       currentResponse?: boolean;
@@ -90,8 +96,10 @@ export interface RealtimeVoiceSessionRequest {
 
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
-  /** Base64 audio in the session's `audioFormat` from the caller. */
-  appendAudio(payload: string): void;
+  /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
+  appendAudio(payload: string, boundedReplay?: boolean): boolean;
+  /** Signal the end of caller audio and allow final transcription events before closing. */
+  finishInput?(): Promise<void>;
   /** Stop the current reply before preparing a typed request. */
   interrupt?(): void;
   /** Add user input or untrusted context without elevating it to system instructions. */
