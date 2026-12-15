@@ -1,5 +1,10 @@
 import type { VoiceVerifyResult } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
+import {
+  isCloudMetadataHost,
+  isLoopbackHost,
+  isPrivateNetworkHost,
+} from "@rakazo/contracts";
 import type { VoiceAccountErrorCode } from "@rakazo/contracts";
 import {
   ClientError,
@@ -246,9 +251,28 @@ export async function verifyVoiceHttpGet(options: {
   signal: AbortSignal;
   provider: string;
 }): Promise<VoiceVerifyResult> {
+  // The verify call carries the person's provider key, so its destination is part of the
+  // contract: HTTPS to a public host, no embedded credentials, no redirects. Loopback HTTP
+  // stays for local provider doubles in tests and development.
+  let target: URL;
+  try {
+    target = new URL(options.url);
+  } catch {
+    return { ok: false, message: voiceUnreachable(options.provider) };
+  }
+  const loopback = isLoopbackHost(target.hostname);
+  if (
+    (target.protocol !== "https:" && !(target.protocol === "http:" && loopback)) ||
+    target.username ||
+    target.password ||
+    (!loopback && (isCloudMetadataHost(target.hostname) || isPrivateNetworkHost(target.hostname)))
+  ) {
+    return { ok: false, message: voiceUnreachable(options.provider) };
+  }
   try {
     const res = await fetch(options.url, {
       headers: options.headers,
+      redirect: "error",
       signal: deadlineSignal(20_000, options.signal),
     });
     if (res.ok) {

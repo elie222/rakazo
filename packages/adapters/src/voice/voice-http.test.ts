@@ -155,6 +155,43 @@ describe("verifyVoiceHttpGet", () => {
   });
 });
 
+describe("verifyVoiceHttpGet destination guard", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    "http://api.example/voices",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.5/voices",
+    "https://user:pass@api.example/voices",
+    "not a url",
+  ])("refuses %s without fetching", async (url) => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    const result = await verifyVoiceHttpGet({
+      url,
+      headers: {},
+      signal: new AbortController().signal,
+      provider: "Example",
+    });
+    expect(result.ok).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses redirects instead of following them", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+    await verifyVoiceHttpGet({
+      url: "https://api.example/voices",
+      headers: {},
+      signal: new AbortController().signal,
+      provider: "Example",
+    });
+    expect(fetch.mock.calls[0]?.[1]?.redirect).toBe("error");
+  });
+});
+
 describe("readVoiceJson", () => {
   it("rejects an oversized provider response without waiting for cancellation", async () => {
     const cancel = vi.fn(() => new Promise<void>(() => undefined));
