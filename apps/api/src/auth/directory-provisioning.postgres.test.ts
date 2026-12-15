@@ -346,6 +346,42 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     },
   );
 
+  it("lets a directory deactivation finish before enrollment locks the account", async () => {
+    const email = "directory-race@example.test";
+    expect((await scim("POST", "/Users", userResource(email, "directory-race"))).status).toBe(201);
+    const { id: userId } = await accountOf(email);
+    await system.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    const locked = deferred<number>();
+    const release = deferred<void>();
+    const deactivate = system.$transaction(async (tx) => {
+      await tx.scimUser.updateMany({ where: { userId }, data: { active: false } });
+      const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+      locked.resolve(row!.pid);
+      await release.promise;
+      await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE NOWAIT`;
+      await tx.user.update({ where: { id: userId }, data: { deactivatedAt: new Date() } });
+    });
+    const pid = await locked.promise;
+    const join = enrollOrganizationMember(system, {
+      organizationId: enrollmentOrganizationId,
+      userId,
+      email,
+      source: "scim",
+      recordAudit: async () => {},
+    });
+    try {
+      await vi.waitFor(async () => {
+        const rows = await system.$queryRaw<Array<{ pid: number }>>`
+          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+        expect(rows).not.toHaveLength(0);
+      });
+    } finally {
+      release.resolve();
+    }
+    await deactivate;
+    await expect(join).resolves.toBe(false);
+  });
+
   it("can retry the first sign-in after enrollment rolls back", async () => {
     const email = "retry-enrollment@example.test";
     const userId = randomUUID();

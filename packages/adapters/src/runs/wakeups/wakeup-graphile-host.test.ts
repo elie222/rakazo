@@ -769,18 +769,21 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
   });
 
   it("reports an initial database outage until the embedded queue connects", async () => {
+    const outage = new DatabaseOutage();
     const ready = deferred<void>();
     const next = mockRunner();
     run.mockRejectedValueOnce(tooMany).mockResolvedValueOnce(next.runner);
     const host = new GraphileJobWorkerHost({} as Pool, {
       retryInitialOutage: true,
       sleep: () => ready.promise,
-      outage: new DatabaseOutage(),
+      outage,
     });
     await host.start(handlers());
     expect(host.jobsDownSince()).toBeDefined();
+    expect(outage.unavailable).toBe(true);
     ready.resolve();
     await vi.waitFor(() => expect(host.jobsDownSince()).toBeUndefined());
+    expect(outage.unavailable).toBe(false);
     await host.stop();
     expect(next.runner.stop).toHaveBeenCalledOnce();
   });

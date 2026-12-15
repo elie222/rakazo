@@ -617,6 +617,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
           if (this.stopping) return;
           await this.launchRunner();
           if (this.stopping || !this.runner) return;
+          this.outage.succeeded();
           attempt = 0;
         }
         await this.runner.promise;
