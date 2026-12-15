@@ -1706,6 +1706,8 @@ model Task {
   prompt    String
   /// No plugin body was added to these instructions when queued.
   routinePromptPluginFree Boolean @default(false) @map("routinePromptRaw")
+  /// Manual runs already resolved skill references before queueing.
+  routinePromptSnapshot Boolean @default(false)
   status    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

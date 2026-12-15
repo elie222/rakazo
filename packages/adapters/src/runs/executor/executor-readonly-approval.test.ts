@@ -119,6 +119,7 @@ function fixture({
   secrets = [] as string[],
   prompt = "Read the item",
   routinePromptPluginFree = false,
+  routinePromptSnapshot = false,
   bot = {
     name: "Assistant",
     description: "Test assistant",
@@ -218,6 +219,7 @@ function fixture({
   secrets?: string[];
   prompt?: string;
   routinePromptPluginFree?: boolean;
+  routinePromptSnapshot?: boolean;
   bot?: { name: string; description: string };
   shutdownSignal?: AbortSignal;
 } = {}) {
@@ -512,11 +514,13 @@ function fixture({
         id: run.taskId,
         prompt: taskPrompt,
         routinePromptPluginFree,
+        routinePromptSnapshot,
       })),
       findUnique: vi.fn(async () => ({
         id: run.taskId,
         prompt: taskPrompt,
         routinePromptPluginFree,
+        routinePromptSnapshot,
       })),
     },
     connection: {
@@ -5415,26 +5419,31 @@ describe("user_computer_shell", () => {
       expect(off.sawPlanted).toBe(true);
     });
 
-    it("keeps the original skill request when a newer routine edit lands before execution", async () => {
-      const f = fixture({
-        ...ownRoutine,
-        prompt: "Use skill: audit\n\nReport the status of the morning backup.",
-        routinePromptPluginFree: true,
-        routineRow: { prompt: "Different instructions", computerPromptHash: null },
-      });
-      f.prisma.agentSkill.findMany.mockResolvedValue([
-        {
-          id: "audit",
-          name: "audit",
-          description: "Audit",
-          content: "Verify checksums.",
-          source: "user",
-        },
-      ] as never);
-      await f.run();
-      expect(f.modelInput()).toContain("Verify checksums.");
-      expect(f.modelInput()).toContain("Report the status of the morning backup.");
-    });
+    it.each([true, false])(
+      "only expands scheduled skill requests after a skill edit (snapshot %s)",
+      async (routinePromptSnapshot) => {
+        const freshBody = "Verify checksums.";
+        const f = fixture({
+          ...ownRoutine,
+          routinePromptSnapshot,
+          prompt: "Use skill: audit\n\nReport the status of the morning backup.",
+          routinePromptPluginFree: true,
+          routineRow: { prompt: "Different instructions", computerPromptHash: null },
+        });
+        f.prisma.agentSkill.findMany.mockResolvedValue([
+          {
+            id: "audit",
+            name: "audit",
+            description: "Audit",
+            content: freshBody,
+            source: "user",
+          },
+        ] as never);
+        await f.run();
+        expect(f.modelInput().includes(freshBody)).toBe(!routinePromptSnapshot);
+        expect(f.modelInput()).toContain("Report the status of the morning backup.");
+      },
+    );
 
     it("rejects a legacy queued expansion unless permitted skills reproduce it", async () => {
       const skill = {

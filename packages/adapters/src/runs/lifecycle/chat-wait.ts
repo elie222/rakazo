@@ -124,7 +124,13 @@ export async function holdRunForChat(deps: ExecutorDeps, run: ChatWaitingRun): P
   if (run.trigger === "routine" && now >= waitEnds) {
     const task = await deps.prisma.task.findUnique({
       where: { id: run.taskId },
-      select: { prompt: true, spaceId: true, userId: true, routinePromptPluginFree: true },
+      select: {
+        prompt: true,
+        spaceId: true,
+        userId: true,
+        routinePromptPluginFree: true,
+        routinePromptSnapshot: true,
+      },
     });
     const prompt = task && (await routineHandoverInstructions(deps.prisma, task));
     const handed = prompt

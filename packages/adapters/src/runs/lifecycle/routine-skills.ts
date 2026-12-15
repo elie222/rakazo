@@ -9,7 +9,13 @@ export function mayContainSkillBody(prompt: string, pluginFree: boolean) {
 
 export async function routineHandoverInstructions(
   prisma: PrismaClient,
-  task: { spaceId: string; userId: string; prompt: string; routinePromptPluginFree: boolean },
+  task: {
+    spaceId: string;
+    userId: string;
+    prompt: string;
+    routinePromptPluginFree: boolean;
+    routinePromptSnapshot: boolean;
+  },
 ) {
   const { prompt, spaceId, userId } = task;
   // Quoted watch results and pre-expanded tasks need their own turn's validation.
@@ -18,6 +24,7 @@ export async function routineHandoverInstructions(
     mayContainSkillBody(prompt, task.routinePromptPluginFree)
   )
     return null;
+  if (task.routinePromptSnapshot) return task.routinePromptPluginFree ? prompt : null;
   if (!prompt.includes("@") && !extractForcedSkillName(prompt)) return prompt;
   const skills = await listAgentSkillRecords(prisma, { spaceId, userId });
   // Unread steering can become a later turn. Keep revocable plugin content out of it.

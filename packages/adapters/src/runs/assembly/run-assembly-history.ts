@@ -196,8 +196,9 @@ export async function loadTurnContext(
   // with its owner's computer never reads.
   const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
   // Expand only the saved instructions. A watch's event data cannot select skills.
-  const routinePrompt =
-    routineInstructions !== undefined && !savedContextHidden
+  const routinePrompt = task.routinePromptSnapshot
+    ? task.prompt
+    : routineInstructions !== undefined && !savedContextHidden
       ? expandSkillReferencesInPrompt(routineInstructions, parts.records.agentSkills) +
         task.prompt.slice(routineInstructions.length)
       : undefined;

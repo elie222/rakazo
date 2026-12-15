@@ -438,6 +438,7 @@ export async function createRoutineTestRun(
       threadId,
       userId: actor.userId,
       ...instructions,
+      routinePromptSnapshot: true,
       status: "queued",
     },
   });

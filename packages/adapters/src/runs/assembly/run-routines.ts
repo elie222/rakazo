@@ -472,7 +472,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   }
   const task = await deps.prisma.task.findUnique({
     where: { id: failed.taskId },
-    select: { prompt: true, routinePromptPluginFree: true },
+    select: { prompt: true, routinePromptPluginFree: true, routinePromptSnapshot: true },
   });
   if (!task) {
     await notifyAbandonedRetry();
@@ -525,6 +525,7 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           userId: failed.userId,
           prompt: task.prompt,
           routinePromptPluginFree: task.routinePromptPluginFree,
+          routinePromptSnapshot: task.routinePromptSnapshot,
           status: "queued",
         },
       });
