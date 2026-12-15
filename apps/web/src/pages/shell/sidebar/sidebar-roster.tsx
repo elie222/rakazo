@@ -2,7 +2,7 @@ import { i18n } from "@lingui/core";
 import { plural, t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, BotSection, Group, Me, Space, ThreadSnapshot } from "@rakazo/contracts";
-import { formatShortHistoryDate } from "@rakazo/core";
+import { formatShortHistoryDate, inboxFilterPicker } from "@rakazo/core";
 import type { RosterDropAction, RosterDropTarget } from "@rakazo/core/bot-sections";
 import {
   BotAvatar,
@@ -110,6 +110,7 @@ export function SidebarRoster({
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
+  const picker = inboxFilterPicker(inbox, t`All organizations`);
   const userId = useQueryUserId();
   const queries = useSpaceQueries();
   const rpc = useSpaceRpc();
@@ -140,9 +141,9 @@ export function SidebarRoster({
           size="sm"
           aria-label={t`Filter by organization`}
           className="w-full"
-          options={[{ value: "", label: t`All organizations` }, ...inbox.options]}
-          value={inbox.selected?.value ?? ""}
-          onValueChange={(value) => setFilter(value || null)}
+          options={picker.options}
+          value={picker.current.value}
+          onValueChange={(value) => setFilter(picker.organizationId(value))}
         />
       ) : null}
       {sidebarGroups.map((group, groupIndex) => {

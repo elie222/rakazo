@@ -8,6 +8,7 @@ import {
   organizationMembersQuery,
   organizationsChanged,
   organizationsQuery,
+  spaceSettingsScope,
 } from "./organizations";
 
 vi.mock("../auth/auth", () => ({ authClient: { $store: { notify: vi.fn() } } }));
@@ -144,4 +145,20 @@ describe("an organization signal", () => {
     expect(queryClient.getQueryState(billing)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(other)?.isInvalidated).toBe(false);
   });
+});
+
+it("creates from the organization shown when returning from guest Space settings", () => {
+  const home = { id: "home", inboxOrganizationId: personal.id };
+  const team = { id: "work-home", inboxOrganizationId: work.id };
+  const guest = { id: "shared" };
+  const spaces = [home, guest, team];
+  expect(spaceSettingsScope(spaces, guest, work.id, team.id)).toEqual({
+    spaces: [guest, team],
+    creationSpaceId: team.id,
+  });
+  expect(spaceSettingsScope(spaces, home, work.id, team.id)).toEqual({
+    spaces: [home, guest],
+    creationSpaceId: home.id,
+  });
+  expect(spaceSettingsScope([guest], guest, work.id, guest.id).creationSpaceId).toBeUndefined();
 });

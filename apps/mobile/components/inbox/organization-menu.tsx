@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import type { inboxView } from "@rakazo/core";
+import { inboxFilterPicker } from "@rakazo/core";
 import type { ReactNode } from "react";
 import { Alert, Text, View } from "react-native";
 import { useThemedStyles } from "../../lib/native/native";
@@ -79,28 +80,26 @@ export function InboxOrganizationFilter({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createInboxStyles);
-  const current = inbox.selected?.label ?? t`All organizations`;
+  const picker = inboxFilterPicker(inbox, t`All organizations`);
   return (
     <RowMenu
-      actions={[{ value: "", label: t`All organizations` }, ...inbox.options].map(
-        ({ value, label }) => ({
-          id: value || "all",
-          title: label,
-          state: (inbox.selected?.value ?? "") === value ? "on" : "off",
-        }),
-      )}
-      onAction={(id) => setFilter(id === "all" ? null : id)}
+      actions={picker.options.map(({ value, label }) => ({
+        id: value,
+        title: label,
+        state: picker.current.value === value ? "on" : "off",
+      }))}
+      onAction={(id) => setFilter(picker.organizationId(id))}
     >
       <View
         accessible
         accessibilityRole="button"
         accessibilityLabel={t`Filter by organization`}
-        accessibilityValue={{ text: current }}
+        accessibilityValue={{ text: picker.current.label }}
         style={styles.recoveryAction}
       >
         <View style={styles.spaceTitleRow}>
           <Text numberOfLines={1} style={styles.spaceTitle}>
-            {current}
+            {picker.current.label}
           </Text>
           <Chevron expanded />
         </View>

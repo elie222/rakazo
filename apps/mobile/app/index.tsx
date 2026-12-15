@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
-import { accountDisplay, chatSnoozed, inboxView } from "@rakazo/core";
+import { accountDisplay, chatSnoozed } from "@rakazo/core";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -93,6 +93,7 @@ import { useInbox, useInboxPrompts } from "../lib/inbox/use-inbox";
 import { useInboxChatActions } from "../lib/inbox/use-inbox-chat-actions";
 import { useInboxDay } from "../lib/inbox/use-inbox-day";
 import { useInboxHeader } from "../lib/inbox/use-inbox-header";
+import { useInboxView } from "../lib/inbox/use-inbox-view";
 import { useSnoozeClock } from "../lib/inbox/use-snooze-clock";
 import { useSpaceActivity } from "../lib/inbox/use-space-activity";
 import { readableGutters } from "../lib/layout/adaptive-layout";
@@ -105,7 +106,6 @@ import { iosAtLeast } from "../lib/native/native-controls";
 import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notifications/app-badge";
 import { registerPushToken } from "../lib/notifications/push";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
-import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
 import {
   organizationSwitchEpoch,
   selectSpaceAcrossOrganizations,
@@ -364,7 +364,7 @@ function Home({
           : [],
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
-  const inbox = useMemo(() => inboxView<InboxSpace>(inboxSpaces, filter), [inboxSpaces, filter]);
+  const inbox = useInboxView(inboxSpaces, me !== null, filter);
   useEffect(() => {
     if (filter && !inboxLoading && inboxLoaded.current && !inbox.selected) setFilter(null);
   }, [filter, inbox.selected, inboxLoaded, inboxLoading, setFilter]);
@@ -374,7 +374,6 @@ function Home({
     inbox.spaces,
     inbox.selected?.value,
   );
-  usePublishSearchInbox(inbox.spaces, me !== null);
   const snoozeNow = useSnoozeClock(
     inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
   );

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { inboxView, unifiedInboxGroups } from "./inbox.js";
+import { inboxFilterPicker, inboxView, unifiedInboxGroups } from "./inbox.js";
 
 it("distinguishes identically named organizations and filters all their Spaces by membership", () => {
   const home = { id: "home", name: "Studio" };
@@ -43,4 +43,17 @@ it("keeps guest pins separate and orders ordinary chats across Spaces", () => {
     (row) => row,
   );
   expect(groups).toEqual({ pinned: [pin], recent: [newer, older], separate: [guest] });
+});
+
+it("distinguishes the reset action from an organization whose ID is all", () => {
+  const spaces = ["all", "other"].map((id) => ({
+    id,
+    name: id,
+    inboxOrganization: { id, name: id },
+  }));
+  const selected = inboxFilterPicker(inboxView(spaces, "all"), "Everything");
+  const reset = inboxFilterPicker(inboxView(spaces, null), "Everything");
+  expect(selected.organizationId(selected.current.value)).toBe("all");
+  expect(selected.organizationId(reset.current.value)).toBeNull();
+  expect(reset.current.label).toBe("Everything");
 });

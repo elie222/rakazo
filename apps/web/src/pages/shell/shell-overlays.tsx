@@ -11,7 +11,7 @@ import { appendComposerDraftText } from "../../lib/composer/composer-draft";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
-import { useOrganizations } from "../../lib/spaces/organizations";
+import { spaceSettingsScope, useOrganizations } from "../../lib/spaces/organizations";
 import { FALLBACK_BOT_COLOR } from "./chat/chat-shared";
 import type { ShellOverlay } from "./shell-overlay-url";
 
@@ -180,7 +180,12 @@ export function SettingsOverlays({
   onOpenBot: (bot: Bot) => void;
 }) {
   const { activeOrganizationId } = useOrganizations();
-  const settingsOrganizationId = settingsSpace?.inboxOrganization?.id ?? activeOrganizationId;
+  const { spaces: settingsSpaces, creationSpaceId } = spaceSettingsScope(
+    spaces,
+    settingsSpace,
+    activeOrganizationId,
+    bootstrapMe?.spaceId,
+  );
   const voiceStatusKey = queries.voice.status.queryKey();
   return (
     <>
@@ -188,10 +193,7 @@ export function SettingsOverlays({
         <SettingsOverlay
           shellRpc={rpc}
           space={settingsSpace}
-          spaces={spaces.filter(
-            (space) =>
-              !space.inboxOrganization || space.inboxOrganization.id === settingsOrganizationId,
-          )}
+          spaces={settingsSpaces}
           onRenameSpace={renameSpace}
           onDeleteSpace={async (spaceId) => {
             await removeSpace(spaceId);
@@ -203,10 +205,10 @@ export function SettingsOverlays({
           }}
           onOpenSpace={(spaceId) => setOverlay({ ...overlay, section: "space", spaceId })}
           onNewSpace={
-            settingsSpace
+            creationSpaceId
               ? () => {
                   setOverlay(null);
-                  openNewSpace(settingsSpace.id);
+                  openNewSpace(creationSpaceId);
                 }
               : undefined
           }

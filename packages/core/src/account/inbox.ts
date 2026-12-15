@@ -42,6 +42,25 @@ export function inboxView<T extends InboxSpace>(spaces: T[], filter: string | nu
   };
 }
 
+/** Native menus require a nonempty action ID. Keep it distinct from every organization ID. */
+export function inboxFilterPicker(inbox: ReturnType<typeof inboxView>, allLabel: string) {
+  const all = { value: "all", label: allLabel, organizationId: null };
+  const options = [
+    all,
+    ...inbox.options.map(({ value, label }) => ({
+      value: `organization:${value}`,
+      label,
+      organizationId: value,
+    })),
+  ];
+  return {
+    options,
+    current: options.find((option) => option.organizationId === inbox.selected?.value) ?? all,
+    organizationId: (value: string) =>
+      options.find((option) => option.value === value)?.organizationId ?? null,
+  };
+}
+
 /** Guest warnings and empty Space actions stay with their own section. */
 export function unifiedInboxGroups<Section, Row>(
   sections: readonly Section[],

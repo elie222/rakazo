@@ -1,4 +1,4 @@
-import type { OrganizationList } from "@rakazo/contracts";
+import type { OrganizationList, Space } from "@rakazo/contracts";
 import { organizationLandingSpaceId, organizationOfSpace } from "@rakazo/core";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { queryClient, spaceQueries, useQueryUserId } from "../query/query";
@@ -29,6 +29,31 @@ export function useOrganizations() {
   const activeOrganizationId =
     organizationOfSpace(organizations, spaceId)?.id ?? data?.activeOrganizationId ?? null;
   return { organizations, activeOrganizationId };
+}
+
+type SettingsSpace = Pick<Space, "id" | "inboxOrganizationId" | "inboxOrganization">;
+
+function memberOrganization(space: SettingsSpace) {
+  return space.inboxOrganizationId ?? space.inboxOrganization?.id;
+}
+
+/** Guest Spaces appear alongside the active organization but cannot anchor a new private Space. */
+export function spaceSettingsScope<T extends SettingsSpace>(
+  spaces: T[],
+  edited: T | null,
+  activeOrganizationId: string | null,
+  currentSpaceId?: string,
+) {
+  const editedOrganization = edited && memberOrganization(edited);
+  const organizationId = editedOrganization ?? activeOrganizationId;
+  const visible = spaces.filter(
+    (space) => !memberOrganization(space) || memberOrganization(space) === organizationId,
+  );
+  const members = visible.filter((space) => memberOrganization(space) === organizationId);
+  const target = editedOrganization
+    ? edited
+    : (members.find((space) => space.id === currentSpaceId) ?? members[0]);
+  return { spaces: visible, creationSpaceId: target?.id };
 }
 
 function lastSpaces(): Record<string, string> {
