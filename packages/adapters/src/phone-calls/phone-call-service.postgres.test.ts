@@ -99,18 +99,20 @@ postgres("phone calls (PostgreSQL)", () => {
     const { calls } = service();
     const id = await placed(calls, run);
     const call = { id, threadId: run.threadId };
-    await calls.answered(call);
+    const connectedAt = new Date("2026-01-01T00:00:00Z");
+    await calls.answered(call, connectedAt);
     await calls.setStatus(call, "on_hold");
     await calls.answered(call);
     expect((await row(id)).status).toBe("on_hold");
     expect((await card(run, id))?.status).toBe("on_hold");
 
     await Promise.all([
-      calls.finish(id, { reason: "completed" }),
+      calls.finish(id, { reason: "completed", endedAt: new Date(connectedAt.getTime() + 12_000) }),
       calls.setStatus(call, "connected"),
     ]);
     expect((await row(id)).status).toBe("ended");
-    expect((await card(run, id))?.status).toBe("ended");
+    expect(await card(run, id)).toMatchObject({ status: "ended", durationSeconds: 12 });
+    expect(await calls.readForBot(run, id)).toMatchObject({ durationSeconds: 12 });
   });
 
   it("passes the user's lines to a live call and keeps calls to their owner", async () => {

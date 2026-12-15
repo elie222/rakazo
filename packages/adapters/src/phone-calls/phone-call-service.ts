@@ -579,6 +579,7 @@ export class PhoneCallService {
       reason: PhoneCallEndReason;
       outcome?: string;
       durationSeconds?: number;
+      endedAt?: Date;
       /** False when the bot already learns the result some other way. */
       wake?: boolean;
     },
@@ -613,10 +614,11 @@ export class PhoneCallService {
         if (!call || call.status === "ended") return null;
         const given = input.outcome && sliceWellFormed(input.outcome, 2000);
         const outcome = given || call.outcome || undefined;
+        const endedAt = input.endedAt ?? new Date();
         const durationSeconds =
           input.durationSeconds ??
           (call.connectedAt
-            ? Math.round((Date.now() - call.connectedAt.getTime()) / 1000)
+            ? Math.max(0, Math.round((endedAt.getTime() - call.connectedAt.getTime()) / 1000))
             : undefined);
         // The provider reports a call it cut at the limit as completed.
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
@@ -628,7 +630,7 @@ export class PhoneCallService {
             status: "ended",
             endReason: reason,
             outcome: outcome ?? null,
-            endedAt: new Date(),
+            endedAt,
           },
         });
         await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));

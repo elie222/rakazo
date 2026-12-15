@@ -186,11 +186,12 @@ export class PhoneCallBridge {
       call.connectedAt = new Date();
       await this.deps.service.answered(call, call.connectedAt);
     }
-    if (socketClosed.signal.aborted) return;
+    const mediaEnded = AbortSignal.any([socketClosed.signal, stopped]);
     // A call deleted with its Space, user or thread gets no signal, so each renewal checks.
     let removed = false;
     // The process handing the call over may still be letting go of it.
     try {
+      if (mediaEnded.aborted) return;
       const handOver = await retry(
         () =>
           withLease(
@@ -221,15 +222,14 @@ export class PhoneCallBridge {
           attempts: TAKE_LEASE_ATTEMPTS,
           delayMs: 500,
           retryable: (error) => error instanceof LeaseHeldError,
-          signal: socketClosed.signal,
+          signal: mediaEnded,
         },
       );
       // The lease is released by now, so the process the call moves to can take it.
-      if (handOver && !stopped.aborted && !socketClosed.signal.aborted)
-        await this.handOver(call.id);
+      if (handOver && !mediaEnded.aborted) await this.handOver(call.id);
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
-      if (!socketClosed.signal.aborted) throw error;
+      if (!mediaEnded.aborted) throw error;
     } finally {
       if (stopped.aborted && socket.readyState === socket.OPEN) socket.close(1000, "done");
       if (removed && call.externalId) {
@@ -425,7 +425,7 @@ export class PhoneCallBridge {
               { once: true },
             );
           });
-          const durationSeconds = Math.round(atMs() / 1000);
+          const endedAt = new Date();
           stop();
           // Closing can deliver a final transcript. Persist it before hangUp can trigger the provider callback.
           await closeSession();
@@ -436,7 +436,7 @@ export class PhoneCallBridge {
               service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
             );
           }
-          await service.finish(call.id, { reason: "completed", outcome, durationSeconds });
+          await service.finish(call.id, { reason: "completed", outcome, endedAt });
           return;
         }
         default:
