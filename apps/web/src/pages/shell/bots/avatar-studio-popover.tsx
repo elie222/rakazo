@@ -9,7 +9,7 @@ import {
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@rakazo/core";
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
-import { avatarLabel } from "@rakazo/i18n/avatar-label";
+import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import {
   BOT_COLORS,
   BotAvatar,
@@ -62,7 +62,7 @@ export function BotLookPicker({
     defaultLook: isDefaultLook,
   } = botLookState(value);
   const wardrobe = wardrobeChoices(avatarSet, value, identity ?? "");
-  const wardrobeSummary = avatarSet === "birds" ? avatarLabel("outfit") : t`Accessories`;
+  const wardrobeSummary = wardrobeSummaryLabel(avatarSet);
 
   return (
     <div className="space-y-4">

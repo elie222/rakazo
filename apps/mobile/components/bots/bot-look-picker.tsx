@@ -9,7 +9,7 @@ import {
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@rakazo/core";
 import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
-import { avatarLabel } from "@rakazo/i18n/avatar-label";
+import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -46,7 +46,7 @@ export function BotLookPicker({
   const labeled = !organicIdentities;
   const [wardrobeOpen, setWardrobeOpen] = useState(!organicIdentities);
   const wardrobe = wardrobeChoices(avatarSet, value, identity ?? "");
-  const wardrobeSummary = avatarSet === "birds" ? avatarLabel("outfit") : t`Accessories`;
+  const wardrobeSummary = wardrobeSummaryLabel(avatarSet);
 
   return (
     <View style={{ gap: 20 }}>
@@ -138,8 +138,8 @@ export function BotLookPicker({
               flexDirection: "row",
               alignItems: "center",
               gap: 6,
-              alignSelf: "flex-start",
-              paddingVertical: 4,
+              minHeight: 44,
+              paddingVertical: 10,
             }}
           >
             <Text style={{ color: tokens.mutedForeground, ...typeScale.footnote }}>
