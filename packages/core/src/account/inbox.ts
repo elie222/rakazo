@@ -41,6 +41,27 @@ export function inboxView<T extends InboxSpace>(spaces: T[], filter: string | nu
   };
 }
 
-export function recentChatFirst(a: { updatedAt: string }, b: { updatedAt: string }) {
-  return Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+/** Guest warnings and empty Space actions stay with their own section. */
+export function unifiedInboxGroups<Section, Row>(
+  sections: readonly Section[],
+  describe: (section: Section) => {
+    hasGuests?: boolean;
+    keepEmpty: boolean;
+    rows: readonly Row[];
+  },
+  chat: (row: Row) => { pinned: boolean; updatedAt: string },
+) {
+  const pinned: Row[] = [];
+  const recent: Row[] = [];
+  const separate: Section[] = [];
+  for (const section of sections) {
+    const { hasGuests, keepEmpty, rows } = describe(section);
+    if (hasGuests || (!rows.length && keepEmpty)) {
+      separate.push(section);
+      continue;
+    }
+    for (const row of rows) (chat(row).pinned ? pinned : recent).push(row);
+  }
+  recent.sort((a, b) => Date.parse(chat(b).updatedAt) - Date.parse(chat(a).updatedAt));
+  return { pinned, recent, separate };
 }

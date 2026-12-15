@@ -18,7 +18,7 @@ import { useBotProfileActions } from "../../../components/bots/bot-profile-menu"
 import { InboxListFooter } from "../../../components/inbox/inbox-render-item";
 import { ArchivedChatsRow, CompactRowsContext } from "../../../components/inbox/inbox-rows";
 import { createInboxStyles } from "../../../components/inbox/inbox-styles";
-import type { loadAllArchivedChats } from "./archived-chats";
+import type { loadArchivedChatsBySpace } from "./archived-chats";
 import { notifyArchivedChatsChanged, onArchivedChatsChanged } from "./archived-chats";
 import { useArchivedCount } from "./use-archived-count";
 
@@ -127,7 +127,7 @@ vi.mock("../../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../thread/scroll/thread-edges", () => ({ threadEdgeOptions: () => ({}) }));
 vi.mock("./archived-chats", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
-  loadAllArchivedChats: mocks.loadArchived,
+  loadArchivedChatsBySpace: mocks.loadArchived,
 }));
 vi.mock("../../bots/avatar-life", () => ({ AvatarRow: () => null }));
 vi.mock("../../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
@@ -265,6 +265,12 @@ describe("archived chats row", () => {
     expect(onNewBot).toHaveBeenCalledOnce();
     act(() => archived!.click());
     expect(mocks.router.push).toHaveBeenCalledWith("/archived-bots");
+    act(() => root.render(<InboxListFooter organizationId="work" archivedCount={2} />));
+    act(() => container.querySelector("button")!.click());
+    expect(mocks.router.push).toHaveBeenLastCalledWith({
+      pathname: "/archived-bots",
+      params: { organizationId: "work" },
+    });
   });
 
   it("stretches New bot to a minimum height instead of leaving it to its content", () => {
@@ -287,7 +293,7 @@ describe("archived chats row", () => {
 });
 
 describe("archived count", () => {
-  const load = mocks.loadArchived as ReturnType<typeof vi.fn<typeof loadAllArchivedChats>>;
+  const load = mocks.loadArchived as ReturnType<typeof vi.fn<typeof loadArchivedChatsBySpace>>;
 
   function Counter({ spaceId, spaces }: { spaceId: string | null; spaces?: { id: string }[] }) {
     return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null, spaces)}</span>;
@@ -295,13 +301,29 @@ describe("archived count", () => {
   const show = (spaceId: string | null) =>
     act(async () => root.render(<Counter spaceId={spaceId} />));
 
-  const lists = (bots: number, groups: number) => ({
+  const list = (bots: number, groups: number, spaceId = "space-a") => ({
+    spaceId,
     bots: Array.from({ length: bots }, () => ({}) as never),
     groups: Array.from({ length: groups }, () => ({}) as never),
     error: undefined,
   });
 
+  const lists = (bots: number, groups: number) => ({
+    spaces: [list(bots, groups)],
+    error: undefined,
+  });
   beforeEach(() => load.mockReset());
+
+  it("retains only the failed Space's previous bots when other archived lists change", async () => {
+    load.mockResolvedValueOnce({ spaces: [list(2, 1), list(1, 0, "space-b")], error: undefined });
+    await show("space-a");
+    load.mockResolvedValueOnce({
+      spaces: [{ ...list(0, 0), bots: null }, list(3, 1, "space-b")],
+      error: new Error("offline"),
+    });
+    await act(async () => notifyArchivedChatsChanged());
+    expect(container.textContent).toBe("6");
+  });
 
   it("counts archived bots and groups when the inbox is shown, and waits for a session", async () => {
     load.mockResolvedValue(lists(2, 1));
@@ -342,10 +364,16 @@ describe("archived count", () => {
   it("keeps a list's last count when it fails, but not across spaces", async () => {
     load.mockResolvedValueOnce(lists(2, 1));
     await show("space-a");
-    load.mockResolvedValueOnce({ ...lists(0, 0), bots: null, error: new Error("offline") });
+    load.mockResolvedValueOnce({
+      spaces: [{ ...list(0, 0, "space-a"), bots: null }],
+      error: new Error("offline"),
+    });
     await act(async () => notifyArchivedChatsChanged());
     expect(container.textContent).toBe("2");
-    load.mockResolvedValueOnce({ ...lists(0, 0), bots: null, error: new Error("offline") });
+    load.mockResolvedValueOnce({
+      spaces: [{ ...list(0, 0, "space-b"), bots: null }],
+      error: new Error("offline"),
+    });
     await show("space-b");
     expect(container.textContent).toBe("0");
   });

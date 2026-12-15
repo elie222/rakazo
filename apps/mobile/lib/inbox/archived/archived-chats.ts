@@ -48,8 +48,8 @@ export function onArchivedChatsChanged(listener: () => void): () => void {
   return () => changeListeners.delete(listener);
 }
 
-/** The inbox spans every space, so its archive must do the same. */
-export async function loadArchivedChatsBySpace(signal?: AbortSignal) {
+/** Scope both the footer count and the archive to the selected organization. */
+export async function loadArchivedChatsBySpace(signal?: AbortSignal, organizationId?: string) {
   try {
     const context = await captureApiRequestContext();
     const navigation = await rpc(
@@ -58,34 +58,25 @@ export async function loadArchivedChatsBySpace(signal?: AbortSignal) {
       { signal, requestContext: context },
     );
     const loaded = await Promise.all(
-      navigation.spaces.map(async (space) => {
-        const loaded = await loadArchivedChats(signal, {
-          ...context,
-          headers: { ...context.headers, "x-rakazo-space-id": space.id },
-        });
-        return {
-          spaceId: space.id,
-          bots: loaded.bots?.map((bot) => ({ ...bot, spaceId: space.id })) ?? null,
-          groups: loaded.groups?.map((group) => ({ ...group, spaceId: space.id })) ?? null,
-          error: loaded.error,
-        };
-      }),
+      navigation.spaces
+        .filter((space) => !organizationId || space.inboxOrganization?.id === organizationId)
+        .map(async (space) => {
+          const loaded = await loadArchivedChats(signal, {
+            ...context,
+            headers: { ...context.headers, "x-rakazo-space-id": space.id },
+          });
+          return {
+            spaceId: space.id,
+            bots: loaded.bots?.map((bot) => ({ ...bot, spaceId: space.id })) ?? null,
+            groups: loaded.groups?.map((group) => ({ ...group, spaceId: space.id })) ?? null,
+            error: loaded.error,
+          };
+        }),
     );
     return { spaces: loaded, error: loaded.find((list) => list.error)?.error };
   } catch (error) {
     return { spaces: null, error };
   }
-}
-
-export async function loadAllArchivedChats(signal?: AbortSignal) {
-  const { spaces, error } = await loadArchivedChatsBySpace(signal);
-  const bots = spaces?.flatMap((list) => list.bots ?? []) ?? [];
-  const groups = spaces?.flatMap((list) => list.groups ?? []) ?? [];
-  return {
-    bots: bots.length || spaces?.every((list) => list.bots !== null) ? bots : null,
-    groups: groups.length || spaces?.every((list) => list.groups !== null) ? groups : null,
-    error,
-  };
 }
 
 /** Refreshes the successful Spaces and keeps the last rows for a failed Space. */

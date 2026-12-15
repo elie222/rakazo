@@ -3,7 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed, inboxView } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -45,11 +44,12 @@ import { InboxOrganizationFilter } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
-import { currentApiBase, selectedSpaceId } from "../lib/api/api";
+import { currentApiBase } from "../lib/api/api";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
 import { useRosterSignals, useSpaceChanges } from "../lib/api/roster-signals";
 import {
   currentReadySessionGeneration,
+  currentSessionAccountGeneration,
   currentSessionGeneration,
   settledSessionToken,
   subscribeSessionGeneration,
@@ -81,6 +81,7 @@ import {
   selectInboxSpace,
 } from "../lib/inbox/inbox-spaces";
 import { applyUnreadOverrides, withoutArchiving } from "../lib/inbox/inbox-swipe";
+import { openInboxChat } from "../lib/inbox/open-mobile-space";
 import { inboxChats, preloadChats } from "../lib/inbox/preload-chats";
 import { loadSavedInbox } from "../lib/inbox/saved-chats";
 import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
@@ -116,16 +117,8 @@ const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
 // A list narrower than this, beside an open chat, uses tighter rows.
 const COMPACT_LIST_WIDTH = 360;
 
-async function openMobileSpace(spaceId: string | undefined, open: () => void) {
-  if (
-    spaceId &&
-    spaceId !== selectedSpaceId() &&
-    !(await bestEffort("select chat Space", selectSpaceAcrossOrganizations(spaceId)))
-  ) {
-    Alert.alert(t`Could not switch spaces`, t`Try again.`);
-    return;
-  }
-  open();
+function openMobileSpace(spaceId: string | undefined, open: () => void) {
+  return openInboxChat(spaceId, open, () => Alert.alert(t`Could not switch spaces`, t`Try again.`));
 }
 
 export default function HomeRoute() {
@@ -144,12 +137,14 @@ export function InboxPane(props: InboxPaneProps) {
   return <HomeSession embedded {...props} />;
 }
 
-export function HomeSession({
-  embedded = false,
-  visible = true,
-  onSelectSpace,
-  onShareSelect,
-}: InboxPaneProps & { embedded?: boolean }) {
+type HomeProps = InboxPaneProps & { embedded?: boolean };
+
+export function HomeSession(props: HomeProps) {
+  const account = useSyncExternalStore(subscribeSessionGeneration, currentSessionAccountGeneration);
+  return <AccountInbox key={account} {...props} />;
+}
+
+function AccountInbox({ embedded = false, visible = true, ...props }: HomeProps) {
   const generation = useSyncExternalStore(subscribeSessionGeneration, currentSessionGeneration);
   const ready = useSyncExternalStore(subscribeSessionGeneration, currentReadySessionGeneration);
   const inboxFilter = useState<string | null>(null);
@@ -159,12 +154,11 @@ export function HomeSession({
   );
   return (
     <Home
-      inboxFilter={inboxFilter}
-      key={`${generation}:${ready}:${organizationEpoch}`}
       embedded={embedded}
       visible={visible}
-      onSelectSpace={onSelectSpace}
-      onShareSelect={onShareSelect}
+      inboxFilter={inboxFilter}
+      key={`${generation}:${ready}:${organizationEpoch}`}
+      {...props}
     />
   );
 }
@@ -295,7 +289,6 @@ function Home({
     [paneVisible, refreshBots],
   );
 
-  const archivedCount = useArchivedCount(me?.spaceId, hasSession, spaces);
   const hasPinnedPages = usePinnedPages(hasSession && !onShareSelect).length > 0;
   const {
     unreadOverrides,
@@ -371,6 +364,12 @@ function Home({
     [shownSpaces, me, visible, visibleGroups, botSections, t, locale],
   );
   const inbox = useMemo(() => inboxView<InboxSpace>(inboxSpaces, filter), [inboxSpaces, filter]);
+  const archivedCount = useArchivedCount(
+    me?.spaceId,
+    hasSession,
+    inbox.spaces,
+    inbox.selected?.value,
+  );
   usePublishSearchInbox(inbox.spaces, me !== null);
   const snoozeNow = useSnoozeClock(
     inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
@@ -666,21 +665,21 @@ function Home({
   const openBot = useCallback(
     (bot: MobileBot | SpaceBot) => {
       if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-      void openMobileSpace(bot.spaceId, () => {
+      void openMobileSpace(bot.spaceId ?? me?.spaceId, () => {
         if (onShareSelect) onShareSelect(bot);
         else openChat({ pathname: "/thread", params: { botId: bot.id, name: bot.name } });
       });
     },
-    [openChat, onShareSelect],
+    [openChat, onShareSelect, me?.spaceId],
   );
   const openGroup = useCallback(
     (group: MobileGroup | SpaceGroup) => {
       if (spaceActionRef.current.busy || spaceActionRef.current.recoveryId) return;
-      void openMobileSpace(group.spaceId, () =>
+      void openMobileSpace(group.spaceId ?? me?.spaceId, () =>
         openChat({ pathname: "/group-thread", params: { groupId: group.id, name: group.name } }),
       );
     },
-    [openChat],
+    [openChat, me?.spaceId],
   );
   const organize = useCallback(
     async (kind: "bot" | "group", chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup) => {
@@ -806,7 +805,7 @@ function Home({
           onOpenRoutines={() => {
             const first = visible[0];
             if (!first) return newBot();
-            void openMobileSpace(first.spaceId, () =>
+            void openMobileSpace(first.spaceId ?? me?.spaceId, () =>
               router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
             );
           }}
@@ -857,6 +856,7 @@ function Home({
           ? () => newBot()
           : undefined
       }
+      organizationId={inbox.selected?.value}
       archivedCount={onShareSelect ? 0 : archivedCount}
     />
   );

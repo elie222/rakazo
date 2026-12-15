@@ -102,7 +102,7 @@ describe("spaceInboxItems", () => {
       ["one", "Home"],
       ["two", "Work"],
     ]);
-    expect(spaceInboxItems(spaces, new Set(), undefined, now, labels)).toMatchObject([
+    expect(buildInboxListData({ spaces, labels }, new Set(), undefined, now, false)).toMatchObject([
       { type: "group", origin: "Work", group: { id: "group" } },
       { type: "bot", origin: "Home", bot: { id: bot.id } },
       { type: "heading", collapsed: true, count: 1 },

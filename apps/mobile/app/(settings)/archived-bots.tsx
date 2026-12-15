@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, ScrollView, Text, View } from "react-native";
 import { ArchivedBotList } from "../../components/inbox/archived-bot-list";
@@ -32,6 +32,7 @@ export default function ArchivedBots() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
+  const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();
   const beginDelete = useConfirmationGuard();
   const tokens = useMobileTokens();
   const headerInset = useFloatingHeaderInset();
@@ -52,7 +53,7 @@ export default function ArchivedBots() {
     listRequest.current?.abort();
     const request = new AbortController();
     listRequest.current = request;
-    const { spaces, error } = await loadArchivedChatsBySpace(request.signal);
+    const { spaces, error } = await loadArchivedChatsBySpace(request.signal, organizationId);
     if (request.signal.aborted) return;
     listRequest.current = null;
     const complete = new Set(
@@ -79,7 +80,7 @@ export default function ArchivedBots() {
           ) ?? [],
       );
     }
-  }, [t]);
+  }, [t, organizationId]);
   useEffect(
     () =>
       onArchivedChatsChanged(() => {

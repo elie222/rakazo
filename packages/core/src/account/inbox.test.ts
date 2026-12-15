@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { inboxView } from "./inbox.js";
+import { inboxView, unifiedInboxGroups } from "./inbox.js";
 
 it("distinguishes identically named organizations and filters all their Spaces by membership", () => {
   const home = { id: "home", name: "Studio" };
@@ -26,4 +26,17 @@ it("distinguishes identically named organizations and filters all their Spaces b
   expect(filtered.spaces.map((space) => space.id)).toEqual(["two", "three"]);
   expect(filtered.labels.size).toBe(0);
   expect(inboxView([spaces[0]!], work.id).spaces).toEqual([spaces[0]]);
+});
+
+it("keeps guest pins separate and orders ordinary chats across Spaces", () => {
+  const older = { pinned: false, updatedAt: "2026-01-01" };
+  const newer = { pinned: false, updatedAt: "2026-01-02" };
+  const pin = { ...older, pinned: true };
+  const guest = { hasGuests: true, rows: [pin, newer], keepEmpty: false };
+  const groups = unifiedInboxGroups(
+    [{ rows: [older, pin], keepEmpty: false }, guest, { rows: [newer], keepEmpty: false }],
+    (section) => section,
+    (row) => row,
+  );
+  expect(groups).toEqual({ pinned: [pin], recent: [newer, older], separate: [guest] });
 });

@@ -61,6 +61,7 @@ vi.mock("../../api/api-server", () => ({
 }));
 vi.mock("expo-router", () => ({
   useRouter: () => ({ push }),
+  useLocalSearchParams: () => ({}),
   useNavigation: () => navigation,
   useFocusEffect: (effect: () => (() => void) | undefined) => {
     focus.current = effect;

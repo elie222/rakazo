@@ -1,6 +1,7 @@
 import type { OrganizationList } from "@rakazo/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptDeletedSpaceFallback } from "../api/api-server";
+import { openInboxChat } from "../inbox/open-mobile-space";
 import { markNavigatorMounted } from "../navigation/navigator-mounted";
 import { queryClient } from "../query/query";
 import type { Organization } from "./organizations";
@@ -37,7 +38,10 @@ vi.mock("../api/api", () => ({
   rpc: state.rpc,
   selectedSpaceId: () => state.selected,
 }));
-vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
+vi.mock("../api/session", () => ({
+  currentSessionGeneration: () => 1,
+  currentSessionAccountGeneration: () => 1,
+}));
 
 const work: Organization = {
   id: "org-work",
@@ -185,6 +189,24 @@ describe("switchOrganization", () => {
 
 describe("selectSpaceAcrossOrganizations", () => {
   const list: OrganizationList = { activeOrganizationId: work.id, organizations: [work, home] };
+
+  it("returns to the current Space when it is tapped during an earlier switch", async () => {
+    state.rpc.mockResolvedValue(list);
+    const opened: string[] = [];
+    const first = openInboxChat(
+      "space-b2",
+      () => opened.push("first"),
+      () => opened.push("failed"),
+    );
+    const last = openInboxChat(
+      "space-a1",
+      () => opened.push("last"),
+      () => opened.push("failed"),
+    );
+    await Promise.all([first, last]);
+    expect(state.selected).toBe("space-a1");
+    expect(opened).toEqual(["last"]);
+  });
 
   it("switches organizations for a Space in another one", async () => {
     state.rpc.mockResolvedValue(list);

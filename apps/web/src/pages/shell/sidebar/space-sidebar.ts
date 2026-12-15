@@ -1,4 +1,4 @@
-import { chatSnoozed, chatWoke, groupBotsForSidebar, recentChatFirst } from "@rakazo/core";
+import { chatSnoozed, chatWoke, groupBotsForSidebar, unifiedInboxGroups } from "@rakazo/core";
 
 type SidebarChat = {
   id: string;
@@ -187,14 +187,22 @@ export function unifiedSidebarGroups<
   spaces: readonly SidebarSpace<TBot, TGroup>[],
 ) {
   const guests = new Set(spaces.filter((space) => space.hasGuests).map((space) => space.id));
-  const ordinary = sections.filter((section) => !guests.has(section.spaceId));
+  const { pinned, recent, separate } = unifiedInboxGroups(
+    sections,
+    (section) => ({
+      hasGuests: guests.has(section.spaceId),
+      keepEmpty: Boolean(section.emptySpaceId),
+      rows: section.bots,
+    }),
+    (row) => row.chat,
+  );
   const result: typeof sections = [];
-  for (const tiles of [true, false]) {
-    const matching = ordinary.filter((section) => section.tiles === tiles);
-    const first = matching[0];
-    const bots = matching.flatMap((section) => section.bots);
-    if (!first || !bots.length) continue;
-    if (!tiles) bots.sort((a, b) => recentChatFirst(a.chat, b.chat));
+  for (const bots of [pinned, recent]) {
+    const tiles = bots === pinned;
+    const firstChat = bots[0];
+    if (!firstChat) continue;
+    const first = sections.find((section) => section.bots.includes(firstChat));
+    if (!first) continue;
     result.push({
       ...first,
       key: tiles ? "pinned" : "recent",
@@ -206,8 +214,5 @@ export function unifiedSidebarGroups<
       bots,
     });
   }
-  return [
-    ...result,
-    ...sections.filter((section) => guests.has(section.spaceId) || section.emptySpaceId),
-  ];
+  return [...result, ...separate];
 }

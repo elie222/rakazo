@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { archivedChatCounts, loadAllArchivedChats, loadArchivedChats } from "./archived-chats";
+import { archivedChatCounts, loadArchivedChats, loadArchivedChatsBySpace } from "./archived-chats";
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("../../api/api", () => ({
@@ -59,9 +59,9 @@ it("loads the archive across spaces using each space's request context", async (
       return spaceId === "a" ? [{ id: "group-a" }] : [];
     },
   );
-  const loaded = await loadAllArchivedChats();
-  expect(loaded.bots).toEqual([{ id: "bot-b", spaceId: "b" }]);
-  expect(loaded.groups).toEqual([{ id: "group-a", spaceId: "a" }]);
+  const loaded = await loadArchivedChatsBySpace();
+  expect(loaded.spaces?.[1]?.bots).toEqual([{ id: "bot-b", spaceId: "b" }]);
+  expect(loaded.spaces?.[0]?.groups).toEqual([{ id: "group-a", spaceId: "a" }]);
   expect(loaded.error).toBeUndefined();
 });
 
@@ -71,28 +71,23 @@ it("keeps accessible archived chats when another Space is paused", async () => {
     if (options.requestContext.headers["x-rakazo-space-id"] === "b") throw new Error("paused");
     return [{ id: "available" }];
   });
-  const loaded = await loadAllArchivedChats();
-  expect(loaded.bots).toEqual([{ id: "available", spaceId: "a" }]);
-  expect(loaded.groups).toEqual([{ id: "available", spaceId: "a" }]);
+  const loaded = await loadArchivedChatsBySpace();
+  expect(loaded.spaces?.[0]?.bots).toEqual([{ id: "available", spaceId: "a" }]);
+  expect(loaded.spaces?.[0]?.groups).toEqual([{ id: "available", spaceId: "a" }]);
 });
 
-it("preserves the previous total for a failed list while refreshing the other across spaces", async () => {
-  rpc.mockImplementation(
-    async (
-      procedure: string,
-      _body: unknown,
-      options: { requestContext: { headers: Record<string, string> } },
-    ) => {
-      if (procedure === "spaces/list") return { spaces: [{ id: "a" }, { id: "b" }] };
-      if (
-        procedure === "bots/listArchived" &&
-        options.requestContext.headers["x-rakazo-space-id"] === "b"
-      )
-        throw new Error("offline");
-      return procedure === "groups/listArchived" ? [{ id: "group" }] : [];
-    },
-  );
-  const loaded = await loadAllArchivedChats();
-  expect(archivedChatCounts({ bots: 3, groups: 0 }, loaded)).toEqual({ bots: 3, groups: 2 });
-  expect(loaded.error).toBeInstanceOf(Error);
+it("only requests archives belonging to the filtered organization", async () => {
+  rpc.mockImplementation(async (procedure, _body, options) => {
+    if (procedure === "spaces/list")
+      return {
+        spaces: [
+          { id: "a", inboxOrganization: { id: "home" } },
+          { id: "b", inboxOrganization: { id: "work" } },
+        ],
+      };
+    return [{ id: options.requestContext.headers["x-rakazo-space-id"] }];
+  });
+  const loaded = await loadArchivedChatsBySpace(undefined, "work");
+  expect(loaded.spaces).toMatchObject([{ spaceId: "b", bots: [{ id: "b" }] }]);
+  expect((await loadArchivedChatsBySpace(undefined, "removed")).spaces).toEqual([]);
 });

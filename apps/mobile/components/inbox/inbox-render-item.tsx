@@ -65,15 +65,26 @@ export function InboxNewBot({ onPress }: { onPress: () => void }) {
 export function InboxListFooter({
   onNewBot,
   archivedCount,
+  organizationId,
 }: {
   onNewBot?: () => void;
   archivedCount: number;
+  organizationId?: string;
 }) {
   const router = useRouter();
   return (
     <>
       {onNewBot ? <InboxNewBot onPress={onNewBot} /> : null}
-      <ArchivedChatsRow count={archivedCount} onPress={() => router.push("/archived-bots")} />
+      <ArchivedChatsRow
+        count={archivedCount}
+        onPress={() =>
+          router.push(
+            organizationId
+              ? { pathname: "/archived-bots", params: { organizationId } }
+              : "/archived-bots",
+          )
+        }
+      />
     </>
   );
 }

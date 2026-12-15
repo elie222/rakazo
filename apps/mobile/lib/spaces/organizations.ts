@@ -192,11 +192,12 @@ async function switchNow(
  * back to the last one this session had, so the Space being left is still remembered.
  */
 export async function selectSpaceAcrossOrganizations(spaceId: string): Promise<boolean> {
-  const query = organizationsQuery();
-  const list =
-    (await queryClient.fetchQuery({ ...query, retry: false }).catch(() => undefined)) ??
-    queryClient.getQueryData(query.queryKey);
   return afterPendingSwitch(async () => {
+    if (selectedSpaceId() === spaceId) return true;
+    const query = organizationsQuery();
+    const list =
+      (await queryClient.fetchQuery({ ...query, retry: false }).catch(() => undefined)) ??
+      queryClient.getQueryData(query.queryKey);
     const leaving = organizationOfSpace(list?.organizations ?? [], selectedSpaceId());
     if (!leaving || leaving.spaceIds.includes(spaceId)) return selectSpace(spaceId);
     return enterSpace(spaceId, leaving);
