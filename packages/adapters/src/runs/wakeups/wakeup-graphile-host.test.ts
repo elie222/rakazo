@@ -302,6 +302,15 @@ describe("GraphileJobPublisher.enqueue", () => {
 describe("reserved Graphile workloads", () => {
   afterEach(() => run.mockReset());
 
+  it("subscribes the billing API only to seat retries", async () => {
+    const { runner } = mockRunner();
+    run.mockResolvedValueOnce(runner);
+    const host = new GraphileJobWorkerHost({} as Pool);
+    await host.start({ "billing.sync-seats": async () => undefined });
+    expect(Object.keys(run.mock.calls[0]![0].taskList)).toEqual(["billing.sync-seats"]);
+    await host.stop();
+  });
+
   it("reserves disjoint task lists and stops every runner", async () => {
     const runners = [mockRunner(), mockRunner(), mockRunner()];
     for (const { runner } of runners) run.mockResolvedValueOnce(runner);

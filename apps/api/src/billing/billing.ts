@@ -168,6 +168,7 @@ export interface BillingService extends ComputerSizes {
 export function createBillingService(deps: {
   prisma: PrismaClient;
   provider: BillingProvider;
+  seatBackups?: boolean;
   /** Prices computer time for the monthly allowance; without it none is shown. */
   sandbox?: SandboxProvider;
   /** The deployment's hosted media provider; without one no media balance is shown. */
@@ -235,7 +236,12 @@ export function createBillingService(deps: {
     await bestEffort("seat count after a billing change", reconcileSeats({ customerId }));
   }
 
-  const { reconcileSeats, drainSeatUpdates } = createSeatReconciliation(prisma, provider, pull);
+  const { reconcileSeats, drainSeatUpdates } = createSeatReconciliation(
+    prisma,
+    provider,
+    pull,
+    deps.seatBackups,
+  );
 
   // A member refreshing the provider snapshot need not be the owner who made the purchase.
   function pull(customerId: string): Promise<void> {

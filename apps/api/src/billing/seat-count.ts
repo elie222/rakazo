@@ -1,7 +1,8 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
-import { holdsBillingSubscription } from "@rakazo/adapters";
-import type { BillingAccount, PrismaClient } from "@rakazo/db";
+import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
+import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
 import { organizationSeatCount } from "@rakazo/db";
+import type { BillingService } from "./billing.js";
 import { withSeatLease } from "./checkout-lease.js";
 
 function seatPlan(account: BillingAccount | null): account is BillingAccount {
@@ -18,6 +19,7 @@ export function createSeatReconciliation(
   prisma: PrismaClient,
   provider: BillingProvider,
   pull: (customerId: string) => Promise<void>,
+  seatBackups = false,
 ) {
   type Target = { customerId: string } | { organizationId: string };
   const pending = new Set<Promise<void>>();
@@ -47,9 +49,32 @@ export function createSeatReconciliation(
     });
   }
 
+  async function withBackup(where: Target) {
+    if (!seatBackups || !("organizationId" in where)) return updateSeats(where);
+    // A concurrent join replaces the same key. Only settle the revision this attempt covers.
+    const [job] = await prisma.$queryRaw<{ id: bigint; revision: number }[]>`
+      SELECT id, revision FROM graphile_worker.jobs
+      WHERE key = ${`billing.sync-seats:${where.organizationId}`} AND locked_at IS NULL
+    `;
+    if (!job) return updateSeats(where);
+    try {
+      await updateSeats(where);
+    } catch (error) {
+      await prisma.$executeRaw`
+        UPDATE graphile_worker._private_jobs SET run_at = now()
+        WHERE id = ${job.id} AND revision = ${job.revision} AND locked_at IS NULL
+      `;
+      throw error;
+    }
+    await prisma.$executeRaw`
+      DELETE FROM graphile_worker._private_jobs
+      WHERE id = ${job.id} AND revision = ${job.revision} AND locked_at IS NULL
+    `;
+  }
+
   return {
     async reconcileSeats(where: Target) {
-      const update = updateSeats(where);
+      const update = withBackup(where);
       pending.add(update);
       try {
         await update;
@@ -61,4 +86,22 @@ export function createSeatReconciliation(
       await Promise.allSettled(pending);
     },
   };
+}
+
+// The general worker has no billing credentials. Only a configured API claims this task.
+export async function startSeatWorker(
+  pool: Pool | undefined,
+  billing: BillingService | undefined,
+  drainTimeoutMs: number,
+) {
+  if (!pool || !billing) return;
+  const host = new GraphileJobWorkerHost(pool, {
+    concurrency: 1,
+    pollInterval: 30_000,
+    drainTimeoutMs,
+  });
+  await host.start({
+    "billing.sync-seats": ({ organizationId }) => billing.syncSeats(organizationId),
+  });
+  return () => host.stop();
 }

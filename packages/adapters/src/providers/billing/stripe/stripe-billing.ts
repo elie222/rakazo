@@ -12,6 +12,7 @@ import type {
   BillingSubscriptionStatus,
 } from "@rakazo/adapter-kit";
 import {
+  BILLING_REQUEST_TIMEOUT_MS,
   BillingCheckoutCompletedError,
   BillingCustomerNotFoundError,
   BillingNoMonthlyCreditsError,
@@ -788,12 +789,10 @@ export class StripeBillingProvider implements BillingProvider {
     for (;;) {
       const chosen = pickStripeSubscription(await this.listLiveSubscriptions(customerId));
       if (!chosen || !holdsBillingSubscription(chosen.status)) return;
-      if (
-        creditAmount(chosen.subscription.metadata?.rakazo_credit_cents) ||
-        isByokPlan(chosen.subscription)
-      )
+      const { subscription } = chosen;
+      if (creditAmount(subscription.metadata?.rakazo_credit_cents) || isByokPlan(subscription))
         return;
-      const item = chosen.subscription.items.data[0];
+      const item = subscription.items.data[0];
       if (!item || item.quantity === seats) return;
       try {
         const path = `/v1/subscription_items/${encodeURIComponent(item.id)}`;
@@ -801,7 +800,7 @@ export class StripeBillingProvider implements BillingProvider {
         await this.request("POST", path, params, { beforeWrite });
         return;
       } catch (error) {
-        await this.rethrowUnlessEnded(error, customerId, chosen.subscription.id);
+        await this.rethrowUnlessEnded(error, customerId, subscription.id);
       }
     }
   }
@@ -948,11 +947,12 @@ export class StripeBillingProvider implements BillingProvider {
     const idempotencyKey =
       method === "POST" ? (options?.idempotencyKey ?? randomUUID()) : undefined;
     for (let attempt = 0; ; attempt++) {
+      // A retry delay can consume the lease time reserved for the previous attempt.
       if (options?.beforeWrite) await options.beforeWrite();
       const response = await this.fetchImpl(`${this.apiBase}${path}`, {
         method,
         redirect: "error",
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(BILLING_REQUEST_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${this.config.secretKey}`,
           "Stripe-Version": STRIPE_API_VERSION,

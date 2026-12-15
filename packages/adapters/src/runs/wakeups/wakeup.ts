@@ -322,7 +322,7 @@ const IDLE_JOB_STOP_TIMEOUT_MS = 10_000;
 
 export class GraphileJobWorkerHost implements JobWorkerHost {
   private runner: Runner | undefined;
-  private handlers: BackgroundJobHandlers | undefined;
+  private handlers: Partial<BackgroundJobHandlers> | undefined;
   private stopping = false;
   private superviseTask: Promise<void> | undefined;
   private downSince: number | undefined;
@@ -362,7 +362,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     return this.downSince;
   }
 
-  async start(handlers: BackgroundJobHandlers): Promise<void> {
+  async start(handlers: Partial<BackgroundJobHandlers>): Promise<void> {
     if (this.runner || this.superviseTask) return;
     this.stopping = false;
     this.executions.start();
@@ -524,7 +524,8 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
           },
         ]),
     );
-    if (!this.options.workload) taskList[INTERACTIVE_RUN_TASK] = taskList["run.continue"]!;
+    if (!this.options.workload && taskList["run.continue"])
+      taskList[INTERACTIVE_RUN_TASK] = taskList["run.continue"];
     const runner = await run({
       pgPool: this.pgPool,
       concurrency: this.options.concurrency ?? 4,

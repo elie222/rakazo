@@ -32,6 +32,14 @@ switching skips those checks and allows both directions, including yearly back t
 own proration, so enable it only if that is acceptable; the yearly price exists after the first yearly checkout or switch. Runs check
 access on the server, so a lapsed organization's bots and routines stop until it subscribes.
 
+## Existing seat subscriptions
+
+Joining or removing a full member starts a seat update immediately. Guests do not count.
+With Graphile Worker configured, each membership change also saves a backup in the same
+database transaction. If the API restarts before the update finishes, a billing-enabled API
+instance picks up the backup and recounts current members. Keep billing credentials on the API.
+General workers do not need them. The in-memory job driver cannot recover across restarts.
+
 ## Model credits
 
 Configure the managed default model through the existing [model connection settings](./self-host-models.md#deployment-model).
