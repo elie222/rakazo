@@ -1,6 +1,6 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed, followStream, retry } from "@rakazo/core";
+import { chatSnoozed, followStream, retry, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -211,6 +211,7 @@ export function useBrowserNotifications(
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
+          signalSpaceAvailabilityChange();
           void organizationsChanged();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");

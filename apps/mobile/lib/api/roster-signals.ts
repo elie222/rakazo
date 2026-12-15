@@ -1,6 +1,12 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
 import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
-import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
+import {
+  abortableDelay,
+  isRetryableError,
+  reconnectDelayMs,
+  retryDelayMs,
+  signalSpaceAvailabilityChange,
+} from "@rakazo/core";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
@@ -118,6 +124,7 @@ async function follow(signal: AbortSignal) {
         },
         () => {
           if (connection.signal.aborted) return;
+          signalSpaceAvailabilityChange();
           void refreshOrganizationReads();
           refreshCapabilities();
         },

@@ -13,6 +13,7 @@ import {
   isUnreachableStatus,
   MAX_RPC_RESPONSE_BYTES,
   newClientId,
+  readBoundedJsonResponse,
 } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import {
@@ -217,8 +218,19 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
   if (current()) noteServerReachable(!isUnreachableStatus(res.status));
   if (!res.ok || !res.body) {
     onClose();
-    cancelResponseBody(res);
-    throw httpError(`rpc ${procedure} failed (${res.status})`, res);
+    const refusal = (code?: string) =>
+      httpError(`rpc ${procedure} failed (${res.status})`, res, code);
+    if (res.status === 403 && res.body) {
+      const body = await readBoundedJsonResponse<{ json?: { code?: unknown } }>(
+        res,
+        MAX_RPC_RESPONSE_BYTES,
+        signal,
+      ).catch(() => {
+        throw refusal();
+      });
+      if (body?.json?.code === "SPACE_PAUSED") throw refusal(body.json.code);
+    } else cancelResponseBody(res);
+    throw refusal();
   }
   const reader = res.body.getReader();
   let finished = false;

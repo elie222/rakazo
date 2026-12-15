@@ -142,12 +142,16 @@ describe("locked-device declines", () => {
             userId: actor.userId,
             groupId: null,
             externalConversationId: null,
+            space: {
+              pausedAt: null,
+              deletingAt: null,
+              memberships: { some: { userId: actor.userId } },
+            },
             OR: [
               { bot: { userId: actor.userId, archivedAt: null, conversationMode: "shared" } },
               {
                 memberUserId: actor.userId,
                 memberBot: { archivedAt: null, conversationMode: "private" },
-                space: { memberships: { some: { userId: actor.userId } } },
               },
             ],
           },
@@ -191,7 +195,7 @@ describe("locked-device declines", () => {
 
 describe("incoming-call account stream", () => {
   it.each([false, true])(
-    "keeps authorization rechecks live and suppresses paused calls (paused: %s)",
+    "follows account calls even when the landing Space is paused (paused: %s)",
     async (spacePaused) => {
       vi.useFakeTimers();
       const controller = new AbortController();
@@ -218,15 +222,13 @@ describe("incoming-call account stream", () => {
           type: "incoming.calls",
           payload: { calls: [] },
         });
-        if (spacePaused) expect(followIncomingCalls).not.toHaveBeenCalled();
-        else
-          expect(followIncomingCalls).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));
+        expect(followIncomingCalls).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));
         const next = iterator.next();
         // The first liveness frame also reaches the existing session recheck boundary.
         const rejected = expect(next).rejects.toMatchObject({ code: "UNAUTHORIZED" });
         await vi.advanceTimersByTimeAsync(30_000);
         await rejected;
-        expect(findMany).toHaveBeenCalledTimes(spacePaused ? 0 : 1);
+        expect(findMany).toHaveBeenCalledOnce();
         expect(stillAuthorized).toHaveBeenCalledOnce();
       } finally {
         controller.abort();

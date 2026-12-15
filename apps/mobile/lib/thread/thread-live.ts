@@ -11,6 +11,8 @@ import {
   rememberTerminalRun,
   requestDeadline,
   retryDelayMs,
+  spaceAvailabilityGeneration,
+  waitForSpaceChange,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
@@ -250,6 +252,7 @@ export function useThreadLiveSubscription({
       liveCursor.current = cursor;
       let retryMs = 250;
       while (!abort.signal.aborted && sessionGeneration === currentSessionGeneration()) {
+        const seen = spaceAvailabilityGeneration();
         let failure: unknown;
         try {
           liveSubscribed.current = true;
@@ -344,6 +347,11 @@ export function useThreadLiveSubscription({
           }
         }
         // A 4xx other than 408/429 is the server's answer; reconnecting only polls it.
+        const paused = waitForSpaceChange(failure, seen, abort.signal);
+        if (paused) {
+          await paused;
+          continue;
+        }
         if (abort.signal.aborted || !isRetryableError(failure)) break;
         // Ended without the server's answer: most likely closed under it, as a deploy closes
         // every client's stream at once.
@@ -357,6 +365,11 @@ export function useThreadLiveSubscription({
             () => undefined,
             (error: unknown) => error,
           );
+          const refreshPaused = waitForSpaceChange(refreshFailure, seen, abort.signal);
+          if (refreshPaused) {
+            await refreshPaused;
+            continue;
+          }
           if (!isRetryableError(refreshFailure)) break;
         }
         // Wait as long as either request was asked to (a 429's Retry-After).

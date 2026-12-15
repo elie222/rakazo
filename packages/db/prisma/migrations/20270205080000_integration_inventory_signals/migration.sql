@@ -1,3 +1,6 @@
+BEGIN;
+-- Concurrent index builds in this deploy disable the connection-wide lock timeout.
+SET LOCAL lock_timeout = '5s';
 -- Invalidate inventory reads even when the manager has another Space open.
 -- NOTIFY delivers only after commit and coalesces identical envelopes in a transaction.
 CREATE FUNCTION signal_integration_inventory(team text) RETURNS void
@@ -143,3 +146,4 @@ CREATE TRIGGER landing_space_change AFTER UPDATE OF "pausedAt", "deletingAt" ON 
 FOR EACH ROW WHEN ((OLD."pausedAt" IS NULL) <> (NEW."pausedAt" IS NULL)
                 OR (OLD."deletingAt" IS NULL) <> (NEW."deletingAt" IS NULL))
 EXECUTE FUNCTION signal_landing_space_change();
+COMMIT;

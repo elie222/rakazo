@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deferred } from "./async.test-support.js";
-import { followStream } from "./follow-stream.js";
+import { followStream, signalSpaceAvailabilityChange } from "./follow-stream.js";
 
 // Retry waits are jittered; pin them to their unjittered values.
 beforeEach(() => {
@@ -130,4 +130,25 @@ it("retries a server error instead of giving up", async () => {
   stop();
   expect(open.mock.calls.length).toBeGreaterThan(1);
   expect(onRefused).not.toHaveBeenCalled();
+});
+
+it("waits for an organization change after a pause and stops on a real refusal", async () => {
+  vi.useFakeTimers();
+  const refused = vi.fn();
+  const open = vi
+    .fn()
+    .mockRejectedValueOnce({ status: 403, code: "SPACE_PAUSED" })
+    .mockRejectedValue({ status: 403, code: "FORBIDDEN" });
+  const stop = followStream(open, () => {}, refused);
+  try {
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(open).toHaveBeenCalledOnce();
+    expect(refused).not.toHaveBeenCalled();
+    signalSpaceAvailabilityChange();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(refused).toHaveBeenCalledOnce();
+  } finally {
+    stop();
+  }
 });
