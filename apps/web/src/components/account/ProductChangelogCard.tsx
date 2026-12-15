@@ -359,9 +359,15 @@ export function ProductChangelogCard({
     });
     void bestEffort(
       "dismiss product changelog entry",
-      rpc.preferences.update({ dismissChangelogIds: [...ids] }).then((next) => {
-        onMeUpdated?.(next);
-      }),
+      rpc.preferences
+        .update({ dismissChangelogIds: [...ids] })
+        .then((next) => {
+          onMeUpdated?.(next);
+        })
+        .catch((error: unknown) => {
+          setOptimisticDismissed((prev) => prev.filter((id) => !ids.includes(id)));
+          throw error;
+        }),
     );
   }
 

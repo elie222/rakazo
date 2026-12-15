@@ -403,7 +403,17 @@ export function ShellSidebar({
                 <ProductChangelogCard
                   me={changelog.me}
                   rpc={changelog.rpc}
-                  onMeUpdated={changelog.onMeUpdated}
+                  onMeUpdated={(next) =>
+                    changelog.onMeUpdated({
+                      ...(changelog.me ?? next),
+                      dismissedChangelogIds: [
+                        ...new Set([
+                          ...(changelog.me?.dismissedChangelogIds ?? []),
+                          ...(next.dismissedChangelogIds ?? []),
+                        ]),
+                      ],
+                    })
+                  }
                   onOpenSettings={(section) => {
                     setMobileOpen(false);
                     openSettings(section);

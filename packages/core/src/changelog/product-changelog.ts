@@ -215,18 +215,17 @@ export function visibleProductChangelogEntries({
   platform: ProductChangelogPlatform;
   maxCount?: number;
 }): ProductChangelogEntry[] {
-  const dismissed = new Set(dismissedIds);
   const createdMs = accountCreatedAt ? new Date(accountCreatedAt).getTime() : Number.NaN;
-  const hasCreatedAt = Number.isFinite(createdMs);
+  // Require accountCreatedAt so cached startup state and older servers never flash stale updates.
+  if (!Number.isFinite(createdMs)) return [];
+  const dismissed = new Set(dismissedIds);
 
   return entries
     .filter((entry) => {
       if (dismissed.has(entry.id)) return false;
       if (entry.platforms && !entry.platforms.includes(platform)) return false;
-      if (hasCreatedAt) {
-        const publishedMs = new Date(entry.publishedAt).getTime();
-        if (Number.isFinite(publishedMs) && publishedMs < createdMs) return false;
-      }
+      const publishedMs = new Date(entry.publishedAt).getTime();
+      if (Number.isFinite(publishedMs) && publishedMs < createdMs) return false;
       return true;
     })
     .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
