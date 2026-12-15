@@ -187,6 +187,16 @@ describe("web provider conformance", () => {
     expect(await searchapiHits(body)).toEqual([]);
   });
 
+  it("drops SearchApi's opaque Google redirect links", async () => {
+    const hits = await searchapiHits({
+      organic_results: [
+        { title: "Redirect", link: "https://www.google.com/goto?url=CAES1" },
+        { title: "Page", link: "https://example.com/page" },
+      ],
+    });
+    expect(hits.map((hit) => hit.url)).toEqual(["https://example.com/page"]);
+  });
+
   it.each([
     { answer: "another error", body: { ...succeeded, error: "Search failed." } },
     { answer: "an empty object", body: {} },

@@ -35,5 +35,14 @@ export const searchapiSearch: JsonWebSearch = async (query, _maxResults, request
   );
   if (!result.success) throw new Error("Invalid SearchApi search response");
   const hits = ("organic_results" in result.data && result.data.organic_results) || [];
-  return hits.map(({ link, ...hit }) => ({ ...hit, url: link }));
+  // Google sometimes returns an opaque `google.com/goto` redirect instead of the page. Its host is
+  // google.com, so site approval would trust the wrong site, and the token cannot be decoded: drop it.
+  return hits
+    .filter(({ link }) => !isGoogleRedirect(link))
+    .map(({ link, ...hit }) => ({ ...hit, url: link }));
+};
+
+const isGoogleRedirect = (link: string) => {
+  const url = URL.parse(link);
+  return url?.hostname === "www.google.com" && url.pathname === "/goto";
 };
