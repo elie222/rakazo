@@ -7989,7 +7989,7 @@ msgstr "Ami, X, recherche…"
 msgid "From"
 msgstr "Du"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "Du {0}"
@@ -16159,7 +16159,7 @@ msgstr "Titre"
 msgid "To"
 msgstr "Au"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "Au {0}"
