@@ -109,6 +109,8 @@ export class PhoneCallBridge {
   /** Takes over a provider media socket for its call, until the call or the socket ends. */
   accept(socket: WebSocket): void {
     const parse = this.deps.service.telephony.media.parse.bind(this.deps.service.telephony.media);
+    // Stop media immediately, but keep the socket and lease until final writes drain.
+    const stopped = new AbortController();
     let started = false;
     const timer = setTimeout(() => socket.close(1008, "no start"), START_TIMEOUT_MS);
     // The far end's first words arrive while the call agent connects, so they wait for it.
@@ -122,15 +124,15 @@ export class PhoneCallBridge {
       const event = parse(String(data));
       if (!event) return;
       if (started) {
-        if (listener) listener(event);
-        else if (event.type === "stop") socket.close(1000, "done");
+        if (event.type === "stop") stopped.abort();
+        else if (listener) listener(event);
         else if (early.length < EARLY_EVENTS) early.push(event);
         return;
       }
       if (event.type !== "start") return;
       started = true;
       clearTimeout(timer);
-      const finished = this.run(socket, event, listen).catch((error: unknown) => {
+      const finished = this.run(socket, event, listen, stopped.signal).catch((error: unknown) => {
         getLogger().error("phone_call.bridge_failed", { error });
         socket.close(1011, "error");
       });
@@ -153,6 +155,7 @@ export class PhoneCallBridge {
     socket: WebSocket,
     start: Extract<PhoneMediaEvent, { type: "start" }>,
     listen: ListenMedia,
+    stopped: AbortSignal,
   ) {
     // Registered before any wait, so a socket that drops during setup is noticed.
     const socketClosed = new AbortController();
@@ -205,7 +208,14 @@ export class PhoneCallBridge {
                 return true;
               },
             },
-            (lease) => this.carry(socket, start.streamId, call, listen, lease.signal),
+            (lease) =>
+              this.carry(
+                socket,
+                start.streamId,
+                call,
+                listen,
+                AbortSignal.any([lease.signal, stopped]),
+              ),
           ),
         {
           attempts: TAKE_LEASE_ATTEMPTS,
@@ -215,11 +225,13 @@ export class PhoneCallBridge {
         },
       );
       // The lease is released by now, so the process the call moves to can take it.
-      if (handOver) await this.handOver(call.id);
+      if (handOver && !stopped.aborted && !socketClosed.signal.aborted)
+        await this.handOver(call.id);
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
       if (!socketClosed.signal.aborted) throw error;
     } finally {
+      if (stopped.aborted && socket.readyState === socket.OPEN) socket.close(1000, "done");
       if (removed && call.externalId) {
         await bestEffort(
           "hang up a removed call",
@@ -325,7 +337,10 @@ export class PhoneCallBridge {
     const toolCalls: Promise<void>[] = [];
     let session: RealtimeVoiceSession | undefined;
     let closing: Promise<unknown> | undefined;
-    const closeSession = () => (closing ??= bestEffort("close the call agent", session?.close()));
+    const closeSession = () => {
+      if (session) closing ??= bestEffort("close the call agent", session.close());
+      return closing;
+    };
     const onEvent = (event: RealtimeVoiceEvent) => {
       if (done.signal.aborted && event.type !== "transcript") return;
       switch (event.type) {
@@ -410,17 +425,17 @@ export class PhoneCallBridge {
               { once: true },
             );
           });
+          const durationSeconds = Math.round(atMs() / 1000);
+          stop();
+          // Closing can deliver a final transcript. Persist it before hangUp can trigger the provider callback.
+          await closeSession();
+          await writing;
           if (call.externalId) {
             await bestEffort(
               "hang up a finished call",
               service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
             );
           }
-          const durationSeconds = Math.round(atMs() / 1000);
-          stop();
-          // Closing can deliver a final transcript. Persist it before waking the bot.
-          await closeSession();
-          await writing;
           await service.finish(call.id, { reason: "completed", outcome, durationSeconds });
           return;
         }
@@ -524,7 +539,6 @@ export class PhoneCallBridge {
     listen((event) => {
       if (done.signal.aborted) return;
       if (event.type === "audio") session?.appendAudio(event.payload);
-      else if (event.type === "stop") stop();
     });
     // A drain that began while this call was being set up did not see it.
     if (this.draining) handOver();

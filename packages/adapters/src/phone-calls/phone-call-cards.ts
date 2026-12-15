@@ -107,7 +107,15 @@ export async function appendPhoneCallLines(
   const next = [...current];
   for (const line of lines) {
     const room = PHONE_CALL_MAX_LINES - (line.speaker === "user" ? 0 : USER_RESERVED_LINES);
-    if (next.length < room) next.push(line);
+    if (next.length >= room) continue;
+    // A user message can commit while the bridge buffers earlier speech. Preserve
+    // user delivery order because the bridge consumes those messages by count.
+    let index = next.length;
+    if (line.speaker !== "user") {
+      while (index && next[index - 1]!.speaker === "user" && next[index - 1]!.atMs > line.atMs)
+        index--;
+    }
+    next.splice(index, 0, line);
   }
   const added = next.length - current.length;
   if (added) await tx.phoneCall.update({ where: { id: callId }, data: { transcript: next } });

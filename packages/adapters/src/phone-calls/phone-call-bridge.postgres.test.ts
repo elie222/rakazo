@@ -196,7 +196,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
 
   it("hangs up with the call agent's outcome", async () => {
     const { run, bridge, telephony, callId, externalId, started, socket } = await connect();
-    const hangUp = vi.spyOn(telephony, "hangUp");
+    const hang = telephony.hangUp.bind(telephony);
+    let linesAtHangUp: number | undefined;
+    const hangUp = vi.spyOn(telephony, "hangUp").mockImplementation(async (...args) => {
+      linesAtHangUp = (await db.card(run, callId))?.lines;
+      return hang(...args);
+    });
     const session = await started();
     const close = session.close.bind(session);
     vi.spyOn(session, "close").mockImplementation(async () => {
@@ -214,6 +219,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
 
     expect((await db.card(run, callId))?.lines).toBe(1);
     expect(hangUp).toHaveBeenCalledOnce();
+    expect(linesAtHangUp).toBe(1);
     expect(socket.closedWith).toBe(1000);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
@@ -298,11 +304,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
     session.emit({ type: "transcript", speaker: "party", text: "At seven?" });
     const draining = bridge.drain();
     await vi.waitFor(() => expect(session.closed).toBe(true));
+    await append(writes.mock.calls[0]![0], [{ speaker: "user", atMs: 60000, text: "By a window" }]);
     release.resolve();
     await draining;
     expect(writes).toHaveBeenCalledTimes(2);
-    expect(atRedirect).toEqual(["Hello", "A table for two?", "At seven?"]);
-    expect((await db.card(run, callId))?.lines).toBe(3);
+    expect(atRedirect).toEqual(["Hello", "A table for two?", "At seven?", "By a window"]);
+    expect((await db.card(run, callId))?.lines).toBe(4);
   });
 
   it("hands a call to another process on drain under a new token", async () => {
