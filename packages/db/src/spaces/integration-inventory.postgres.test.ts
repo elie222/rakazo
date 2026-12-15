@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { createDb } from "../database/client.js";
-import { asSystem, runAsTenant } from "../database/row-security.js";
+import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
+import { getOrganizationIntegrations } from "./integration-inventory.js";
 
 const url = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 
 it.skipIf(!url)(
-  "signals only inventory managers across Spaces after a count can change",
+  "limits inventory reads and change signals to current managers across Spaces",
   async () => {
     const db = createDb(url!);
     const system = asSystem(db.prisma);
@@ -83,6 +84,11 @@ it.skipIf(!url)(
         },
       });
       await expectSignals();
+      const member = { organizationId_userId: { organizationId, userId } };
+      await system.member.update({ where: member, data: { role: "guest" } });
+      await expectSignals();
+      await system.member.update({ where: member, data: { role: "member" } });
+      await expectSignals();
       await system.connection.update({ where: { id: app.id }, data: { status: "revoked" } });
       await expectSignals();
       const server = await runAsTenant({ spaceId, userId }, () =>
@@ -113,6 +119,46 @@ it.skipIf(!url)(
       await expectSignals();
       await system.space.update({ where: { id: spaceId }, data: { deletingAt: new Date() } });
       await expectSignals();
+
+      await system.space.create({
+        data: {
+          id: organizationId,
+          organizationId,
+          name: "Default",
+          isDefault: true,
+          createdByUserId: owner,
+        },
+      });
+      const actor = { spaceId: organizationId, userId: admin };
+      // Commit the demotion and a new connection between the role check and the counts.
+      const racing = db.prisma.$extends({
+        query: {
+          member: {
+            async findFirst({ args, query }) {
+              const result = await query(args);
+              await system.member.update({
+                where: { organizationId_userId: { organizationId, userId: admin } },
+                data: { role: "member" },
+              });
+              await system.mcpServer.create({
+                data: {
+                  organizationId,
+                  slug: "later",
+                  name: "Later",
+                  transport: "streamable_http",
+                },
+              });
+              return result;
+            },
+          },
+        },
+      });
+      await runAsSystem("read the inventory across a demotion", async () => {
+        expect(await getOrganizationIntegrations(racing as typeof db.prisma, actor)).toEqual([]);
+        await expect(getOrganizationIntegrations(db.prisma, actor)).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
+      });
     } finally {
       listener.release(true);
       await system.organization.deleteMany({ where: { id: { in: [organizationId, other] } } });

@@ -79,7 +79,7 @@ REFERENCING NEW TABLE AS changed_members FOR EACH STATEMENT EXECUTE FUNCTION sig
 CREATE TRIGGER inventory_member_removed AFTER DELETE ON space_members
 REFERENCING OLD TABLE AS changed_members FOR EACH STATEMENT EXECUTE FUNCTION signal_inventory_membership();
 
-CREATE FUNCTION signal_inventory_space() RETURNS trigger
+CREATE FUNCTION signal_inventory_organization() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   PERFORM signal_integration_inventory(NEW."organizationId");
@@ -89,4 +89,9 @@ $$;
 
 CREATE TRIGGER inventory_space_deletion AFTER UPDATE OF "deletingAt" ON spaces FOR EACH ROW
 WHEN ((OLD."deletingAt" IS NULL) <> (NEW."deletingAt" IS NULL))
-EXECUTE FUNCTION signal_inventory_space();
+EXECUTE FUNCTION signal_inventory_organization();
+
+-- A guest may retain all their Space memberships during an upgrade or removal.
+CREATE TRIGGER inventory_guest_change AFTER UPDATE OF role ON "member" FOR EACH ROW
+WHEN ((OLD.role = 'guest') <> (NEW.role = 'guest'))
+EXECUTE FUNCTION signal_inventory_organization();

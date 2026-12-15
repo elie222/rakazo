@@ -21,15 +21,23 @@ export async function getOrganizationIntegrations(
   db: PrismaClient,
   actor: { spaceId: string; userId: string },
 ) {
-  const organizationId = await managedOrganizationId(db, actor);
-  if (!organizationId) throw new OrganizationAdminRequiredError();
+  // Never combine an earlier admin role with connections added after demotion.
+  return db.$transaction(
+    async (tx) => {
+      const organizationId = await managedOrganizationId(tx, actor);
+      if (!organizationId) throw new OrganizationAdminRequiredError();
 
-  // This inventory reflects saved status. Opening it must not contact members’ providers.
-  // Personal integrations count only where they were created. Account-wide availability
-  // and cross-Space grants must never import items from another organization.
-  return db.$queryRaw<
-    Array<{ kind: "mcp" | "app"; name: string | null; connectedMembers: number; shared: number }>
-  >`
+      // This inventory reflects saved status. Opening it must not contact members’ providers.
+      // Personal integrations count only where they were created. Account-wide availability
+      // and cross-Space grants must never import items from another organization.
+      return tx.$queryRaw<
+        Array<{
+          kind: "mcp" | "app";
+          name: string | null;
+          connectedMembers: number;
+          shared: number;
+        }>
+      >`
     WITH owners AS (
       SELECT sm."spaceId", sm."userId" FROM space_members sm
       JOIN spaces s ON s.id = sm."spaceId" AND s."organizationId" = sm."organizationId"
@@ -60,4 +68,7 @@ export async function getOrganizationIntegrations(
     GROUP BY kind, name
     ORDER BY "connectedMembers" DESC, shared DESC, coalesce(name, kind)
   `;
+    },
+    { isolationLevel: "RepeatableRead" },
+  );
 }
