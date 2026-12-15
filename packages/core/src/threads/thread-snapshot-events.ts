@@ -196,7 +196,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     // event is how an open thread learns they need ask/takeover UI.
     const needsInsert = Boolean(runId) && !knownInRun && !knownInActive;
     const changes = (candidate: LiveThreadRun) =>
-      candidate.status !== status || Boolean(userId && candidate.userId !== userId);
+      isActive(candidate.status as RunStatus) &&
+      (candidate.status !== status || Boolean(userId && candidate.userId !== userId));
     const runChanged = Boolean(knownInRun && prev.run && changes(prev.run));
     const activeRunChanged = Boolean(
       knownInActive &&
