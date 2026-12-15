@@ -149,11 +149,19 @@ async function failure(response: Response): Promise<ApiError> {
  * bodies are trusted everywhere downstream, so a non-JSON 200 must fail here with a message
  * the person can act on instead of a raw `SyntaxError` from `response.json()`.
  */
+function unreadableResponse(response: Response): ApiError {
+  return new ApiError(
+    "The server answered with something this app cannot read. Try again.",
+    response.status,
+    "UNREADABLE_RESPONSE",
+  );
+}
+
 export async function readJsonBody(response: Response): Promise<unknown> {
   try {
     return (await response.json()) as unknown;
   } catch {
-    throw new ApiError("The server answered with something this app cannot read. Try again.", response.status, "UNREADABLE_RESPONSE");
+    throw unreadableResponse(response);
   }
 }
 
@@ -161,7 +169,7 @@ export async function readJsonBody(response: Response): Promise<unknown> {
 export async function readRpcEnvelope(response: Response): Promise<unknown> {
   const body = await readJsonBody(response);
   if (body === null || typeof body !== "object" || !("json" in body)) {
-    throw new ApiError("The server answered with something this app cannot read. Try again.", response.status, "UNREADABLE_RESPONSE");
+    throw unreadableResponse(response);
   }
   return body.json;
 }
