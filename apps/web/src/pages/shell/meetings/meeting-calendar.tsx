@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { MeetingCalendarAccountSchema } from "@rakazo/contracts";
 import { showCalendarStatusRetry } from "@rakazo/core";
 import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
 import {
@@ -287,11 +288,12 @@ function CalendarAccountForm({
   const [serverUrl, setServerUrl] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const ready = MeetingCalendarAccountSchema.safeParse({ serverUrl, username, password }).success;
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (pending || !serverUrl.trim() || !username.trim() || !password) return;
+        if (pending || !ready) return;
         onConnect({ serverUrl, username, password });
         setPassword("");
       }}
@@ -343,11 +345,7 @@ function CalendarAccountForm({
           />
         </Field>
         <Field orientation="horizontal">
-          <Button
-            type="submit"
-            size="sm"
-            disabled={pending || !serverUrl.trim() || !username.trim() || !password}
-          >
+          <Button type="submit" size="sm" disabled={pending || !ready}>
             <Trans>Connect calendar</Trans>
           </Button>
         </Field>

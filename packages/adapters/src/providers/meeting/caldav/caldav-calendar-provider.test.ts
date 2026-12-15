@@ -199,8 +199,69 @@ describe("CalDavCalendarProvider", () => {
       serverUrl: `${origin}/`,
       username: "me@example.test",
       password: "app-password",
-      homeUrl: home,
+      homeUrls: [home],
     });
+  });
+
+  it("discovers a service path without credentials and checks every calendar home", async () => {
+    const { provider, fetch } = setup();
+    fetch
+      .mockResolvedValueOnce(new Response(null, { status: 405 }))
+      .mockResolvedValueOnce(new Response(null, { status: 301, headers: { location: "/dav/" } }))
+      .mockResolvedValueOnce(
+        new Response(
+          multistatus(
+            response(
+              "/dav/",
+              "<d:current-user-principal><d:href>user/</d:href></d:current-user-principal>",
+            ),
+          ),
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          multistatus(
+            response(
+              "/dav/user/",
+              "<c:calendar-home-set><d:href>/empty/</d:href><d:href>/123/calendars/</d:href></c:calendar-home-set>",
+            ),
+          ),
+        ),
+      )
+      .mockResolvedValueOnce(new Response(multistatus()));
+    const sealed = await provider.verifyAccount(
+      { serverUrl: origin, username: "me@example.test", password: "app-password" },
+      signal,
+    );
+    expect(JSON.parse(sealed).homeUrls).toEqual([origin + "/empty/", home]);
+    expect(fetch.mock.calls[1]?.[0].pathname).toBe("/.well-known/caldav");
+    expect(fetch.mock.calls[1]?.[1].headers).toBeUndefined();
+    expect(fetch.mock.calls[3]?.[0].pathname).toBe("/dav/user/");
+  });
+
+  it("returns healthy calendars and reports that missing events are uncertain", async () => {
+    const { provider, calendarId, fetch } = await connected();
+    const serve = fetch.getMockImplementation()!;
+    fetch.mockImplementation(async (url, init) =>
+      url.href === personal ? new Response(null, { status: 403 }) : serve(url, init),
+    );
+    const missing: ((id: string) => boolean)[] = [];
+    const events = [];
+    for await (const event of provider.listEvents(
+      calendarId,
+      {
+        onIncomplete: (affected) => missing.push(affected),
+      },
+      signal,
+    ))
+      events.push(event);
+    expect(events.some((event) => event.title === "Review")).toBe(true);
+    expect(missing).toHaveLength(1);
+    expect(missing[0]!(events[0]!.id)).toBe(false);
+    const encoded = Buffer.from(JSON.stringify([personal + "away.ics", null])).toString(
+      "base64url",
+    );
+    expect(missing[0]!(`${calendarId}.o.${encoded}`)).toBe(true);
   });
 
   it("keeps credentials on the configured origin during discovery", async () => {

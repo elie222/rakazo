@@ -95,9 +95,17 @@ export interface MeetingCalendarProvider {
   disconnect(calendarId: string, signal: AbortSignal): Promise<void>;
   listEvents(
     calendarId: string,
-    filter: { since?: Date; upcoming?: Date; startsThrough?: Date },
+    filter: {
+      since?: Date;
+      upcoming?: Date;
+      startsThrough?: Date;
+      /** Missing events cannot be treated as cancellations after an incomplete read. */
+      onIncomplete?: (affected: (eventId: string) => boolean) => void;
+    },
     signal: AbortSignal,
   ): AsyncIterable<MeetingCalendarEvent>;
+  /** Whether absence from getEvent confirms deletion outside the upcoming window. */
+  canConfirmAbsence?(eventId: string): boolean;
   getEvent(eventId: string, signal: AbortSignal): Promise<MeetingCalendarEvent | null>;
   /** The calendar an event ID belongs to, when the ID carries it, checked before any lookup. */
   eventCalendarId?(eventId: string): string | null;

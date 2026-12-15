@@ -168,6 +168,20 @@ describe("expandCalendarObject", () => {
     ]);
   });
 
+  it("keeps the phase of an hourly series older than the scan limit", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:old",
+      "DTSTART:20101118T011500Z",
+      "DTEND:20101118T014500Z",
+      "RRULE:FREQ=HOURLY;INTERVAL=2",
+      "END:VEVENT",
+    );
+    const events = expandCalendarObject(text, window, isMeeting);
+    expect(events[0]?.startsAt).toEqual(new Date("2026-11-18T01:15:00Z"));
+    expect(events).toHaveLength(168);
+  });
+
   it("skips malformed calendar data", () => {
     expect(expandCalendarObject("BEGIN:VCALENDAR\r\nnot ical", window, isMeeting)).toEqual([]);
   });

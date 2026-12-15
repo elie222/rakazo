@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import type {
   MeetingCalendarAccount,
   MeetingCalendarAccountStore,
@@ -13,6 +14,7 @@ import {
   MeetingCalendarConnectUnavailable,
 } from "@rakazo/adapter-kit";
 import { ClientError, sliceWellFormed } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { ConnectorRedirectError } from "../../../mcp/remote-mcp.js";
 import { parseMeetingUrl } from "../../../meetings/meeting-link.js";
@@ -45,7 +47,7 @@ const sealedAccount = z.object({
   serverUrl: z.url(),
   username: z.string().min(1),
   password: z.string().min(1),
-  homeUrl: z.url(),
+  homeUrls: z.array(z.url()).min(1),
 });
 const encodedEvent = z.tuple([z.string().min(1), z.string().nullable()]);
 
@@ -105,12 +107,12 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     };
     try {
       const client = this.client(account);
-      const homeUrl = await client.discoverHome(signal);
-      const calendars = await this.client({ ...account, homeUrl }).calendars(signal);
+      const homeUrls = await client.discoverHomes(signal);
+      const calendars = await this.client({ ...account, homeUrls }).calendars(signal);
       if (!calendars.length) {
         throw new MeetingCalendarConnectRejected("This account has no event calendars.");
       }
-      return JSON.stringify({ ...account, homeUrl } satisfies z.infer<typeof sealedAccount>);
+      return JSON.stringify({ ...account, homeUrls } satisfies z.infer<typeof sealedAccount>);
     } catch (error) {
       if (error instanceof MeetingCalendarConnectRejected) throw error;
       if (error instanceof CalDavAuthError) {
@@ -156,7 +158,7 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
 
   async *listEvents(
     calendarId: string,
-    filter: { since?: Date; upcoming?: Date; startsThrough?: Date },
+    filter: Parameters<MeetingCalendarProvider["listEvents"]>[1],
     signal: AbortSignal,
   ): AsyncIterable<MeetingCalendarEvent> {
     const account = await this.account(calendarId, signal);
@@ -167,12 +169,38 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
       through: filter.startsThrough ?? new Date(from.getTime() + DEFAULT_LOOKAHEAD_MS),
     };
     const client = this.client(account);
+    let failed = false;
+    let read = false;
     for (const calendar of await client.calendars(signal)) {
-      for (const object of await client.events(calendar.url, window, signal)) {
+      let objects: Awaited<ReturnType<CalDavClient["events"]>>;
+      let incomplete = false;
+      const onIncomplete = () => {
+        if (incomplete) return;
+        incomplete = true;
+        const prefix = calendar.url.endsWith("/") ? calendar.url : `${calendar.url}/`;
+        filter.onIncomplete?.((id) => {
+          const decoded = this.decodeEventId(id);
+          return decoded?.kind !== "object" || decoded.objectUrl.startsWith(prefix);
+        });
+      };
+      try {
+        objects = await client.events(calendar.url, window, signal);
+        read = true;
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof CalDavAuthError) throw error;
+        failed = true;
+        onIncomplete();
+        getLogger().warn("meeting.calendar_report_failed");
+        continue;
+      }
+      for (const object of objects) {
+        // Let other work and the deadline run between CPU-bound calendar objects.
+        await setImmediate();
         signal.throwIfAborted();
         for (const occurrence of expandCalendarObject(
           object.data,
-          { ...window, timeZone: calendar.timeZone },
+          { ...window, timeZone: calendar.timeZone, onIncomplete },
           isMeetingLink,
           attendeeEmails(account),
         )) {
@@ -180,6 +208,11 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
         }
       }
     }
+    if (failed && !read) throw new CalDavProtocolError("Could not read any event calendars.");
+  }
+
+  canConfirmAbsence(eventId: string) {
+    return this.decodeEventId(eventId)?.kind === "object";
   }
 
   async getEvent(eventId: string, signal: AbortSignal): Promise<MeetingCalendarEvent | null> {

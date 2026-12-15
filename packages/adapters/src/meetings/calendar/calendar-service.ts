@@ -24,6 +24,7 @@ import {
   eligibleCalendarLink,
   matchCalendarRule,
   meetingBookingKey,
+  pruneOccurrenceRules,
   selectedCalendarRule,
   syncScheduledTranscriptSharing,
 } from "./calendar-rules.js";
@@ -34,7 +35,6 @@ const SYNC_MS = 60_000;
 const CLEANUP_MARGIN_MS = 5_000;
 const ADMISSION_RECHECK_MS = 2 * 60_000;
 const CALENDAR_LOOKAHEAD_MS = 14 * 24 * 60 * 60_000;
-const OCCURRENCE_RULE_RETENTION_MS = 7 * 24 * 60 * 60_000;
 const CALENDAR_REFRESH_MS = 6 * 60 * 60_000;
 
 type Owner = Pick<Actor, "spaceId" | "userId">;
@@ -386,7 +386,15 @@ export class MeetingCalendarService {
           const window = this.upcomingWindow();
           const events = [];
           let retryCancellation: unknown;
-          for await (const event of provider.listEvents(calendarId, window, lease.signal))
+          const incomplete: ((eventId: string) => boolean)[] = [];
+          for await (const event of provider.listEvents(
+            calendarId,
+            {
+              ...window,
+              onIncomplete: (affected) => incomplete.push(affected),
+            },
+            lease.signal,
+          ))
             events.push(event);
 
           const bookings = new Map(
@@ -556,9 +564,10 @@ export class MeetingCalendarService {
           }
           const past: string[] = [];
           for (const booking of bookings.values()) {
-            if (booking.startsAt > this.now())
-              await this.removeBooking(connectionId, booking, lease);
-            else past.push(booking.sessionId);
+            if (booking.startsAt > this.now()) {
+              if (!incomplete.some((affected) => affected(booking.eventId)))
+                await this.removeBooking(connectionId, booking, lease);
+            } else past.push(booking.sessionId);
           }
           if (past.length) {
             await prisma.$transaction(async (tx) => {
@@ -576,52 +585,18 @@ export class MeetingCalendarService {
             });
           }
           await this.publishChanges(connection, events, lease);
-          await this.pruneOccurrenceRules(connectionId, calendarId, connection.rules, lease);
+          await pruneOccurrenceRules(
+            this.options,
+            this.now(),
+            connectionId,
+            calendarId,
+            connection.rules,
+            lease,
+          );
           if (retryCancellation) throw retryCancellation;
         },
       ),
     );
-  }
-
-  private async pruneOccurrenceRules(
-    connectionId: string,
-    calendarId: string,
-    rules: { scope: string; targetId: string; eventStartsAt: Date | null }[],
-    lease: HeldLease,
-  ) {
-    const { prisma, provider } = this.options;
-    const cutoff = new Date(this.now().getTime() - OCCURRENCE_RULE_RETENTION_MS);
-    const stale = rules
-      .filter(
-        ({ scope, eventStartsAt }) =>
-          scope === "event" && (!eventStartsAt || eventStartsAt < cutoff),
-      )
-      .slice(0, 10);
-    for (const { scope, targetId, eventStartsAt } of stale) {
-      lease.signal.throwIfAborted();
-      const event = await bestEffort(
-        "check an old meeting calendar occurrence",
-        provider.getEvent(targetId, deadlineSignal(5_000, lease.signal)),
-      );
-      if (event === undefined) continue;
-      const where = { connectionId, scope, targetId, eventStartsAt };
-      await prisma.$transaction(async (tx) => {
-        await assertLeaseHeld(tx, lease);
-        if (
-          event &&
-          event.calendarId === calendarId &&
-          !event.cancelled &&
-          event.startsAt >= cutoff
-        ) {
-          await tx.meetingCalendarRule.updateMany({
-            where,
-            data: { eventStartsAt: event.startsAt },
-          });
-        } else {
-          await tx.meetingCalendarRule.deleteMany({ where });
-        }
-      });
-    }
   }
 
   private async scheduleCalendarRefresh(connectionId: string) {

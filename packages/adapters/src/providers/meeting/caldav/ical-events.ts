@@ -1,3 +1,4 @@
+import { getLogger } from "@rakazo/logging";
 import ICAL from "ical.js";
 
 /** One occurrence of a calendar object, before it is given a provider event ID. */
@@ -18,6 +19,7 @@ interface ICalWindow {
   from: Date;
   through: Date;
   timeZone?: string;
+  onIncomplete?: () => void;
 }
 
 /** Recognizes a supported meeting link in free text. Returns the link as written. */
@@ -143,6 +145,27 @@ function occurrence(
   };
 }
 
+// For an unbounded, fixed hourly cadence, jump whole intervals without changing its phase.
+// Counted or filtered rules must still start at DTSTART.
+function hourlyStart(event: ICAL.Event, earliest: number) {
+  const rules = event.component.getAllProperties("rrule");
+  const rule = rules[0]?.getFirstValue();
+  if (
+    rules.length !== 1 ||
+    !(rule instanceof ICAL.Recur) ||
+    rule.freq !== "HOURLY" ||
+    rule.count ||
+    rule.until ||
+    Object.keys(rule.parts).length ||
+    event.startDate.zone.tzid !== "UTC"
+  )
+    return undefined;
+  const start = event.startDate.toJSDate().getTime();
+  const step = rule.interval * 3600000;
+  if (!(step > 0) || earliest <= start) return undefined;
+  return ICAL.Time.fromJSDate(new Date(start + Math.floor((earliest - start) / step) * step), true);
+}
+
 /**
  * Expands the events in one calendar object into the occurrences that start in a window.
  * Overridden occurrences (RECURRENCE-ID) replace the series' generated ones, and EXDATE
@@ -154,11 +177,19 @@ export function expandCalendarObject(
   matches: MeetingLinkMatcher,
   attendeeEmails: readonly string[] = [],
 ): ICalOccurrence[] {
-  if (text.length > MAX_CALENDAR_OBJECT_CHARS) return [];
+  function incomplete() {
+    window.onIncomplete?.();
+    getLogger().warn("meeting.calendar_series_incomplete");
+  }
+  if (text.length > MAX_CALENDAR_OBJECT_CHARS) {
+    incomplete();
+    return [];
+  }
   let root: ICAL.Component;
   try {
     root = new ICAL.Component(ICAL.parse(text) as unknown[]);
   } catch {
+    incomplete();
     return [];
   }
   const emails = new Set(attendeeEmails.map((email) => email.trim().toLowerCase()));
@@ -177,6 +208,7 @@ export function expandCalendarObject(
   const inWindow = (value: ICalOccurrence | null): value is ICalOccurrence =>
     value !== null && value.startsAt >= window.from && value.startsAt <= window.through;
 
+  let scanned = 0;
   for (const { master, exceptions } of byUid.values()) {
     try {
       if (!master) {
@@ -212,13 +244,15 @@ export function expandCalendarObject(
         if (inWindow(found)) results.push(found);
         continue;
       }
-      const iterator = event.iterator();
+
       const stopAfter = window.through.getTime() + MOVED_OCCURRENCE_MARGIN_MS;
       const earliest = window.from.getTime() - MOVED_OCCURRENCE_MARGIN_MS;
+      const iterator = event.iterator(hourlyStart(event, earliest));
       // A moved occurrence is kept by where it now starts, so overrides whose original slot the
       // scan below skips are read on their own.
       const scannedSlots = new Set<number>();
-      for (let scanned = 0; scanned < MAX_OCCURRENCES_SCANNED; scanned++) {
+      while (scanned < MAX_OCCURRENCES_SCANNED) {
+        scanned++;
         const next = iterator.next();
         if (!next) break;
         const original = toUtc(next, window.timeZone).getTime();
@@ -237,6 +271,10 @@ export function expandCalendarObject(
           window.timeZone,
         );
         if (inWindow(found)) results.push(found);
+      }
+      if (scanned === MAX_OCCURRENCES_SCANNED) {
+        incomplete();
+        break;
       }
       for (const exception of exceptions) {
         const moved = new ICAL.Event(exception);
@@ -258,7 +296,7 @@ export function expandCalendarObject(
         if (inWindow(found)) results.push(found);
       }
     } catch {
-      // One unreadable event should not hide the rest of the calendar.
+      incomplete();
     }
   }
   return results;

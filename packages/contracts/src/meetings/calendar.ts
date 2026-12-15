@@ -14,6 +14,12 @@ export const EXACT_MEETING_CALENDAR_CALLBACK_URL = "rakazo-exact://meeting-calen
 export const MeetingCalendarOAuthErrorSchema = z.enum(["denied", "unavailable", "failed"]);
 export type MeetingCalendarOAuthError = z.infer<typeof MeetingCalendarOAuthErrorSchema>;
 
+export const MeetingCalendarAccountSchema = z.object({
+  serverUrl: z.string().trim().min(1).max(2048),
+  username: z.string().trim().min(1).max(320),
+  password: z.string().min(1).max(1024),
+});
+
 const bot = z.object({ botId: z.string().min(1).max(128) });
 const event = bot.extend({ eventId: z.string().min(1).max(256) });
 const MeetingCalendarOccurrenceSchema = z.object({
@@ -70,15 +76,7 @@ export const meetingCalendarRpc = {
         }),
       )
       .output(z.void()),
-    connectAccount: oc
-      .input(
-        bot.extend({
-          serverUrl: z.string().trim().min(1).max(2048),
-          username: z.string().trim().min(1).max(320),
-          password: z.string().min(1).max(1024),
-        }),
-      )
-      .output(z.void()),
+    connectAccount: oc.input(bot.extend(MeetingCalendarAccountSchema.shape)).output(z.void()),
     select: oc
       .input(
         event.extend({

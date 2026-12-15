@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RpcOutput } from "@rakazo/contracts";
 import {
+  MeetingCalendarAccountSchema,
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
@@ -239,7 +240,7 @@ function CalendarAccountForm({
   const [serverUrl, setServerUrl] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const ready = Boolean(serverUrl.trim() && username.trim() && password);
+  const ready = MeetingCalendarAccountSchema.safeParse({ serverUrl, username, password }).success;
   return (
     <>
       <SettingsGroup

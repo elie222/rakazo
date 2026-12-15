@@ -12,8 +12,8 @@ export interface CalDavAccount {
   serverUrl: string;
   username: string;
   password: string;
-  /** The calendar home found at sign-in, so syncs skip principal discovery. */
-  homeUrl?: string;
+  /** The calendar homes found at sign-in, so syncs skip principal discovery. */
+  homeUrls?: string[];
 }
 
 interface CalDavCalendar {
@@ -72,10 +72,6 @@ function text(value: unknown): string | undefined {
   return typeof inner === "string" ? inner : undefined;
 }
 
-function hrefIn(value: unknown): string | undefined {
-  return asArray(asNode(value)?.href).map(text).find(Boolean);
-}
-
 /** The successful properties of each response in a multistatus document. */
 function multistatus(body: string): { href: string; props: Node }[] {
   let document: unknown;
@@ -124,23 +120,36 @@ export class CalDavClient {
     private readonly fetch: (input: URL, init: RequestInit) => Promise<Response>,
   ) {}
 
-  /** Finds the calendar home from the supplied service endpoint through the principal. */
-  async discoverHome(signal: AbortSignal): Promise<string> {
-    const server = new URL(this.account.serverUrl);
-    const principal = await this.propfind(
+  private async principal(server: URL, signal: AbortSignal) {
+    const rows = await this.propfind(
       server,
       0,
       "<d:current-user-principal/>",
       signal,
       MAX_DISCOVERY_BYTES,
     );
-    const principalHref = principal
-      .map(({ props }) => hrefIn(props["current-user-principal"]))
-      .find(Boolean);
-    if (!principalHref) {
-      throw new CalDavProtocolError("The server did not name a CalDAV principal.");
+    for (const { props } of rows) {
+      const href = asArray(asNode(props["current-user-principal"])?.href).map(text).find(Boolean);
+      if (href) return new URL(href, server);
     }
-    const principalUrl = new URL(principalHref, server);
+    throw new CalDavProtocolError("The server did not name a CalDAV principal.");
+  }
+
+  async discoverHomes(signal: AbortSignal): Promise<string[]> {
+    const server = new URL(this.account.serverUrl);
+    let principalUrl: URL;
+    try {
+      principalUrl = await this.principal(server, signal);
+    } catch (error) {
+      if (server.pathname !== "/" || !(error instanceof CalDavProtocolError)) throw error;
+      // Discover a service path without forwarding credentials through a redirect.
+      const discovery = new URL("/.well-known/caldav", server);
+      const response = await this.fetch(discovery, { method: "GET", redirect: "manual", signal });
+      cancelResponseBody(response);
+      const location = response.headers.get("location");
+      if (!location || response.status < 300 || response.status >= 400) throw error;
+      principalUrl = await this.principal(new URL(location, discovery), signal);
+    }
     const home = await this.propfind(
       principalUrl,
       0,
@@ -148,41 +157,49 @@ export class CalDavClient {
       signal,
       MAX_DISCOVERY_BYTES,
     );
-    const homeHref = home.map(({ props }) => hrefIn(props["calendar-home-set"])).find(Boolean);
-    if (!homeHref) throw new CalDavProtocolError("The server did not name a calendar home.");
-    return new URL(homeHref, principalUrl).href;
+    const homes = new Set<string>();
+    for (const { props } of home) {
+      for (const href of asArray(asNode(props["calendar-home-set"])?.href).map(text)) {
+        if (href) homes.add(new URL(href, principalUrl).href);
+      }
+    }
+    if (!homes.size) throw new CalDavProtocolError("The server did not name a calendar home.");
+    if (homes.size > MAX_CALENDARS) throw new CalDavProtocolError("Too many calendar homes.");
+    return [...homes];
   }
 
-  /** The event calendars in the account's calendar home. */
   async calendars(signal: AbortSignal): Promise<CalDavCalendar[]> {
-    const home = new URL(this.account.homeUrl ?? (await this.discoverHome(signal)));
-    const rows = await this.propfind(
-      home,
-      1,
-      "<d:resourcetype/><d:displayname/><c:calendar-timezone-id/><c:calendar-timezone/><c:supported-calendar-component-set/>",
-      signal,
-      MAX_DISCOVERY_BYTES,
-    );
-    const calendars: CalDavCalendar[] = [];
-    for (const { href, props } of rows) {
-      const types = asNode(props.resourcetype);
-      if (!types || !("calendar" in types)) continue;
-      const components = asArray(asNode(props["supported-calendar-component-set"])?.comp);
-      // Without the property, a calendar accepts every component type.
-      const names = components.map((component) =>
-        String(asNode(component)?.["@_name"] ?? "").toUpperCase(),
+    const calendars = new Map<string, CalDavCalendar>();
+    for (const address of this.account.homeUrls ?? (await this.discoverHomes(signal))) {
+      const home = new URL(address);
+      const rows = await this.propfind(
+        home,
+        1,
+        "<d:resourcetype/><d:displayname/><c:calendar-timezone-id/><c:calendar-timezone/><c:supported-calendar-component-set/>",
+        signal,
+        MAX_DISCOVERY_BYTES,
       );
-      if (components.length && !names.includes("VEVENT")) continue;
-      // Each request goes through the same address checks, wherever the server points.
-      const url = new URL(href, home);
-      const timeZone =
-        text(props["calendar-timezone-id"]) ??
-        text(props["calendar-timezone"])?.match(/^TZID:([^\r\n]+)/mu)?.[1];
-      calendars.push({ url: url.href, name: text(props.displayname) ?? "", timeZone });
-      if (calendars.length > MAX_CALENDARS)
-        throw new CalDavProtocolError("Too many calendars to read safely.");
+
+      for (const { href, props } of rows) {
+        const types = asNode(props.resourcetype);
+        if (!types || !("calendar" in types)) continue;
+        const components = asArray(asNode(props["supported-calendar-component-set"])?.comp);
+        // Without the property, a calendar accepts every component type.
+        const names = components.map((component) =>
+          String(asNode(component)?.["@_name"] ?? "").toUpperCase(),
+        );
+        if (components.length && !names.includes("VEVENT")) continue;
+        // Each request goes through the same address checks, wherever the server points.
+        const url = new URL(href, home);
+        const timeZone =
+          text(props["calendar-timezone-id"]) ??
+          text(props["calendar-timezone"])?.match(/^TZID:([^\r\n]+)/mu)?.[1];
+        calendars.set(url.href, { url: url.href, name: text(props.displayname) ?? "", timeZone });
+        if (calendars.size > MAX_CALENDARS)
+          throw new CalDavProtocolError("Too many calendars to read safely.");
+      }
     }
-    return calendars;
+    return [...calendars.values()];
   }
 
   /** Calendar objects with an instance in the window; recurring ones come back whole. */
@@ -289,7 +306,7 @@ export class CalDavClient {
     }
     if (!response.ok) {
       cancelResponseBody(response);
-      if ([404, 405, 501].includes(response.status))
+      if ([301, 302, 307, 308, 404, 405, 501].includes(response.status))
         throw new CalDavProtocolError("Invalid calendar endpoint.");
       throw new Error(`Calendar server returned HTTP ${response.status}.`);
     }
