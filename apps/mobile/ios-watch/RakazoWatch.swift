@@ -323,6 +323,7 @@ private struct WatchConversation: View {
   @State private var sendNonce = UUID()
   @State private var sendingText: String?
   @State private var needsRefresh = false
+  @State private var needsVoiceCheck = false
   @State private var recording = false
   @State private var sendAfterWork = false
   @FocusState private var typing: Bool
@@ -384,7 +385,9 @@ private struct WatchConversation: View {
     .onChange(of: needsRefresh && !working) { _, ready in
       guard ready, phase == .active else { return }
       needsRefresh = false
-      Task { await refresh() }
+      let checkVoice = needsVoiceCheck
+      needsVoiceCheck = false
+      Task { await refresh(checkVoice: checkVoice) }
     }
     .onChange(of: working) {
       guard !working, sendAfterWork else { return }
@@ -426,9 +429,9 @@ private struct WatchConversation: View {
         failure = .unavailable
       }
     }
-    // A suspended iPhone app cannot publish a revision, so ask it to wait for the reply.
-    .task(id: botWorking && connection.reachable && phase == .active ? waits : nil) {
-      guard botWorking, connection.reachable, phase == .active else { return }
+    // The phone's active Space may differ, so follow the visible chat even while idle.
+    .task(id: waits > 0 && failure == nil && connection.reachable && phase == .active ? waits : nil) {
+      guard waits > 0, failure == nil, connection.reachable, phase == .active else { return }
       do {
         let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
         guard !Task.isCancelled else { return }
@@ -444,6 +447,7 @@ private struct WatchConversation: View {
 
   private func refresh(checkVoice: Bool = false) async {
     guard !working else {
+      needsVoiceCheck = needsVoiceCheck || checkVoice
       needsRefresh = true
       return
     }
