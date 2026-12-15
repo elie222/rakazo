@@ -1,9 +1,11 @@
 import type { PrismaClient } from "@rakazo/db";
 import { runAsTenant } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { agentCli } from "../../../cli-models/agent-clis.js";
 import { logModelSignIn } from "./model-sign-in-log.js";
 import type { PiOAuthEnd, PiOAuthPending } from "./pi-oauth-ended.js";
 import { PENDING_SIGN_IN_COLUMNS, pendingSignInOfRow } from "./pi-oauth-ended.js";
+import type { SignInActor } from "./pi-oauth-session.js";
 
 type SignInRows = Pick<PrismaClient, "modelOAuthSession">;
 export type RowRef = { id: string; userId: string; spaceId: string };
@@ -15,6 +17,12 @@ export const PASTED_CODE_TTL_SECONDS = 15 * 60;
 
 export function rowOf(ref: RowRef) {
   return { id: ref.id, userId: ref.userId, spaceId: ref.spaceId };
+}
+
+export function activeRow(ref: RowRef & { provider: string }) {
+  return agentCli(ref.provider)?.signInOwner
+    ? { ...rowOf(ref), leaseExpiresAt: { gt: new Date() } }
+    : rowOf(ref);
 }
 
 export function unclaimedRow(ref: RowRef) {
@@ -100,4 +108,41 @@ export function endAfterLeaving(end: PiOAuthEnd): PiOAuthEnd {
   return end.reason === "provider_refused" || end.reason === "save_failed"
     ? end
     : { reason: "left" };
+}
+
+export const SIGN_IN_INTERRUPTED = "Sign-in was interrupted. Start sign-in again.";
+
+export async function readSignInRow(prisma: SignInRows, loginId: string, actor: SignInActor) {
+  const where = rowOf({ id: loginId, ...actor });
+  return runAsTenant(actor, async () => {
+    const read = () =>
+      prisma.modelOAuthSession.findFirst({
+        where,
+        select: {
+          provider: true,
+          status: true,
+          error: true,
+          result: true,
+          leaseExpiresAt: true,
+          createdAt: true,
+        },
+      });
+    const row = await read();
+    const now = new Date();
+    if (!row?.leaseExpiresAt || row.leaseExpiresAt > now || !agentCli(row.provider)?.signInOwner)
+      return row;
+
+    // Serialize interruption with an in-flight profile commit or renewal.
+    const failed = {
+      status: "failed",
+      error: SIGN_IN_INTERRUPTED,
+      ciphertext: null,
+      leaseExpiresAt: null,
+    };
+    const interrupted = await prisma.modelOAuthSession.updateMany({
+      where: { ...where, status: { in: ["pending", "saving"] }, leaseExpiresAt: { lte: now } },
+      data: failed,
+    });
+    return interrupted.count ? { ...row, ...failed } : read();
+  });
 }

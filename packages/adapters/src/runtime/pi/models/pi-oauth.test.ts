@@ -2367,6 +2367,7 @@ describe("PiOAuthLogins across API processes", () => {
       gt?: Date;
       gte?: Date;
       lt?: Date;
+      lte?: Date;
     };
     if ("not" in filter && value === filter.not) return false;
     if (filter.in && !filter.in.includes(value)) return false;
@@ -2374,6 +2375,7 @@ describe("PiOAuthLogins across API processes", () => {
     if (filter.gt && !(value instanceof Date && value > filter.gt)) return false;
     if (filter.gte && !(value instanceof Date && value >= filter.gte)) return false;
     if (filter.lt && !(value instanceof Date && value < filter.lt)) return false;
+    if (filter.lte && !(value instanceof Date && value <= filter.lte)) return false;
     return true;
   }
 
@@ -2431,7 +2433,7 @@ describe("PiOAuthLogins across API processes", () => {
         Buffer.from(ciphertext.slice("sealed:".length), "base64").toString(),
       ),
     };
-    return { rows, store: { prisma, secrets } as unknown as HandoffStore, secrets };
+    return { rows, prisma, store: { prisma, secrets } as unknown as HandoffStore, secrets };
   }
 
   /** One API process with a pasted-code provider: its own memory, the shared store. */
@@ -2562,6 +2564,77 @@ describe("PiOAuthLogins across API processes", () => {
     } finally {
       await logins.abortAll();
       await realtime.close();
+    }
+  });
+
+  it("reads a CLI profile committed while a replica was checking expiry", async () => {
+    const { rows, prisma, store } = handoffStore();
+    const replica = apiProcess(store).logins;
+    const row: Row = {
+      ...member,
+      id: "fixture-login",
+      provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+      scope: "fixture",
+      status: "connected",
+      result: "owner-profile",
+      ciphertext: null,
+      error: null,
+      createdAt: new Date(),
+      leaseExpiresAt: null,
+    };
+    rows.set(row.id, row);
+    prisma.modelOAuthSession.findFirst.mockResolvedValueOnce({
+      ...row,
+      status: "saving",
+      result: null,
+      leaseExpiresAt: new Date(Date.now() - 1),
+    });
+    expect(await replica.finish(row.id, member)).toMatchObject({ value: "owner-profile" });
+  });
+
+  it.each(["renewal", "claim", "commit"])("respects CLI lease expiry during %s", async (stage) => {
+    vi.useFakeTimers();
+    const { rows, store } = handoffStore();
+    const owner = apiProcess(store).logins;
+    const replica = apiProcess(store).logins;
+    const resume = deferred<void>();
+    const saved = vi.fn();
+    try {
+      const { loginId } = await owner.begin({
+        ...member,
+        provider: ANTIGRAVITY_CLI_PROVIDER_ID,
+        persist: vi.fn(),
+        cliLogin: async (authorize) => {
+          await authorize("https://example.test/sign-in");
+          if (stage === "claim") await resume.promise;
+          return async (connected) => {
+            await resume.promise;
+            await connected(store!.prisma, "owner-profile");
+            saved();
+            return "owner-profile";
+          };
+        },
+      });
+      await owner.submit(loginId, member, "fixture-code", vi.fn());
+      await vi.advanceTimersByTimeAsync(0);
+      const row = rows.get(loginId)!;
+      expect(row.status).toBe(stage === "claim" ? "pending" : "saving");
+      row.leaseExpiresAt = new Date(Date.now() - 1);
+      if (stage === "renewal") {
+        await vi.advanceTimersByTimeAsync(SIGN_IN_LEASE_RENEW_MS);
+        expect(row.leaseExpiresAt.getTime()).toBeLessThan(Date.now());
+      }
+      resume.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(saved).not.toHaveBeenCalled();
+      expect(await replica.finish(loginId, member)).toMatchObject({
+        status: "error",
+        error: "Sign-in was interrupted. Start sign-in again.",
+      });
+    } finally {
+      resume.resolve();
+      await owner.abortAll();
+      await replica.abortAll();
     }
   });
 

@@ -24,6 +24,7 @@ import {
 } from "./pi-oauth-ended.js";
 import type { RowRef } from "./pi-oauth-rows.js";
 import {
+  activeRow,
   endAfterLeaving,
   leaseEnd,
   markLeft,
@@ -32,7 +33,9 @@ import {
   oauthScopeKey,
   PASTED_CODE_TTL_SECONDS,
   pastedCodeCutoff,
+  readSignInRow,
   rowOf,
+  SIGN_IN_INTERRUPTED,
   unclaimedRow,
   withLeftElsewhere,
 } from "./pi-oauth-rows.js";
@@ -72,7 +75,6 @@ export const SIGN_IN_LEASE_RENEW_MS = 10_000;
 const SAVE_WAIT_POLL_MS = 250;
 const OUTCOME_WRITE_ATTEMPTS = 3;
 const SIGN_IN_NOT_FOUND = "Sign-in session not found. Start sign-in again.";
-const SIGN_IN_INTERRUPTED = "Sign-in was interrupted. Start sign-in again.";
 const SIGN_IN_SAVE_FAILED = "Could not save the sign-in. Try again.";
 
 export type { ResolveModelOpts, RetireModelCredential } from "./model-auth-resolution.js";
@@ -581,7 +583,7 @@ export class PiOAuthLogins<T = unknown> {
     try {
       const renewed = await runAsTenant({ userId: session.userId, spaceId: session.spaceId }, () =>
         handoff.prisma.modelOAuthSession.updateMany({
-          where: { ...rowOf(session), status: { in: ["pending", "saving"] } },
+          where: { ...activeRow(session), status: { in: ["pending", "saving"] } },
           data: { leaseExpiresAt: leaseEnd() },
         }),
       );
@@ -628,7 +630,7 @@ export class PiOAuthLogins<T = unknown> {
               // should see an interrupted login after that transaction commits.
               if (!session.stored) return;
               const written = await tx.modelOAuthSession.updateMany({
-                where: { ...rowOf(session), provider: session.provider, status: "saving" },
+                where: { ...activeRow(session), provider: session.provider, status: "saving" },
                 data: {
                   status: "connected",
                   result: result as Prisma.InputJsonValue,
@@ -828,7 +830,7 @@ export class PiOAuthLogins<T = unknown> {
     if (!handoff) return true;
     const marked = await runAsTenant({ userId: session.userId, spaceId: session.spaceId }, () =>
       handoff.prisma.modelOAuthSession.updateMany({
-        where: { ...rowOf(session), status: "pending" },
+        where: { ...activeRow(session), status: "pending" },
         data: {
           status: "saving",
           ...(agentCli(session.provider)?.signInOwner ? { ciphertext: null } : {}),
@@ -924,19 +926,7 @@ export class PiOAuthLogins<T = unknown> {
       }
       return { status: "pending" };
     }
-    const row = await runAsTenant({ userId: actor.userId, spaceId: actor.spaceId }, () =>
-      handoff.prisma.modelOAuthSession.findFirst({
-        where: rowOf({ id: loginId, ...actor }),
-        select: {
-          provider: true,
-          status: true,
-          error: true,
-          result: true,
-          leaseExpiresAt: true,
-          createdAt: true,
-        },
-      }),
-    );
+    const row = await readSignInRow(handoff.prisma, loginId, actor);
     if (!row) return undefined;
     const { provider } = row;
     if (row.status === "connected") {
@@ -950,7 +940,7 @@ export class PiOAuthLogins<T = unknown> {
       };
     }
     if (row.leaseExpiresAt) {
-      return row.leaseExpiresAt.getTime() < Date.now()
+      return !agentCli(provider)?.signInOwner && row.leaseExpiresAt.getTime() < Date.now()
         ? { status: "failed", provider, error: SIGN_IN_INTERRUPTED }
         : {
             status: "pending",
