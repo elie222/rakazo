@@ -191,23 +191,31 @@ postgres("live voice bridge (PostgreSQL)", () => {
       );
     return {
       session: session!,
+      newestSession: () => session!,
       client,
       toClient,
       /** Takes the call back on a new connection, sending what was recorded meanwhile. */
       comeBack: async (
-        options: { as?: Actor; token?: string; recorded?: string[]; firstSeq?: number } = {},
+        options: {
+          as?: Actor;
+          token?: string;
+          recorded?: string[];
+          firstSeq?: number;
+          received?: number;
+        } = {},
       ) => {
+        const { received = 0 } = options;
         caller = options.as ?? ({ userId, spaceId } as Actor);
         const started = toClient.find((message) => message.type === "ready");
         const back = open("&resume=return");
         closers.unshift(async () => back.client.terminate());
         await once(back.client, "open");
         const say = (message: object) => back.client.send(JSON.stringify(message));
-        say({ type: "return", token: options.token ?? started?.resume?.token, received: 0 });
+        say({ type: "return", token: options.token ?? started?.resume?.token, received });
         options.recorded?.forEach((payload, index) => {
           say({ type: "audio", seq: (options.firstSeq ?? 1) + index, payload });
         });
-        const alive = () => say({ type: "alive", received: 0 });
+        const alive = () => say({ type: "alive", received });
         alive();
         const beat = setInterval(alive, 500);
         back.client.once("close", () => clearInterval(beat));
@@ -382,6 +390,80 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect(session.instructions).toHaveLength(1);
     expect(session.instructions[0]).toContain("Motion on the terrace");
     expect(session.request.instructions).not.toContain("terrace");
+  });
+
+  const audioIn = (messages: LiveVoiceServerMessage[]) =>
+    messages.flatMap((message) => (message.type === "audio" ? [message.payload] : []));
+  const sound = (ms: number, sample: number) =>
+    Buffer.alloc(ms * 48, Buffer.from(Int16Array.of(sample).buffer)).toString("base64");
+
+  it("says its first words whole and once when the connection breaks right after pickup", async () => {
+    const { session, client, comeBack } = await connect({
+      delegates: true,
+      resume: true,
+      called: terrace,
+    });
+    session.emit({ type: "audio", payload: "AAAA" });
+    client.terminate();
+    await vi.waitFor(() => expect(client.readyState).toBe(client.CLOSED));
+    session.emit({ type: "audio", payload: "BBBB" });
+    const first = await comeBack({ recorded: [sound(80, 0)] });
+    await vi.waitFor(() => expect(audioIn(first.toClient)).toEqual(["AAAA", "BBBB"]));
+    const received = Math.max(
+      ...first.toClient.map((message) => ("seq" in message ? Number(message.seq) : 0)),
+    );
+    first.client.terminate();
+    await vi.waitFor(() => expect(first.client.readyState).toBe(client.CLOSED));
+    session.emit({ type: "audio", payload: "CCCC" });
+    session.say("Cześć, ktoś jest na tarasie.");
+    const second = await comeBack({ received });
+    await vi.waitFor(() => expect(second.toClient.map(({ type }) => type)).toContain("transcript"));
+    expect(audioIn(second.toClient)).toEqual(["CCCC"]);
+    expect(session.instructions).toHaveLength(1);
+  });
+
+  const speech = Buffer.from(
+    Int16Array.from({ length: 24_000 }, (_, i) => 8_000 * Math.sin(i / 5)).buffer,
+  ).toString("base64");
+
+  it("says its first words again when the caller spoke instead of hearing them", async () => {
+    const { session, client, comeBack } = await connect({
+      delegates: true,
+      resume: true,
+      called: terrace,
+    });
+    client.terminate();
+    await vi.waitFor(() => expect(client.readyState).toBe(client.CLOSED));
+    session.emit({ type: "audio", payload: sound(900, 8_000) });
+    session.say("Cześć, ktoś jest na tarasie.");
+    const back = await comeBack({ recorded: [speech] });
+    session.emit({ type: "party_speaking" });
+    session.hear("Halo?");
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(2), LULL);
+    expect(session.instructions[1]).toContain("did not hear");
+    expect(audioIn(back.toClient)).toEqual([]);
+  });
+
+  it("still knows why the bot called after the voice service breaks off", async () => {
+    const { session, client, toClient, newestSession } = await connect({
+      delegates: true,
+      called: terrace,
+    });
+    client.send(JSON.stringify({ type: "audio", payload: sound(80, 0) }));
+    session.say("Cześć, ktoś jest na tarasie.");
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now + 60_000);
+    try {
+      session.emit({ type: "closed", error: "lost", renewable: true });
+      await vi.waitFor(() => expect(newestSession()).not.toBe(session));
+    } finally {
+      clock.mockRestore();
+    }
+    const context = newestSession().request.delegation?.context;
+    expect(context).toContain("Motion on the terrace");
+    expect(context).toContain("You: Cześć, ktoś jest na tarasie.");
+    expect(newestSession().instructions).toEqual([]);
+    expect(toClient.map(({ type }) => type)).not.toContain("closed");
   });
 
   it("does not greet again when the call comes back", async () => {
@@ -639,9 +721,6 @@ postgres("live voice bridge (PostgreSQL)", () => {
 
   it("tells what a noisy connection loss swallowed, unless the caller said something", async () => {
     const { session, client, comeBack } = await connect({ delegates: true, resume: true });
-    const speech = Buffer.from(
-      Int16Array.from({ length: 24_000 }, (_, i) => 8_000 * Math.sin(i / 5)).buffer,
-    ).toString("base64");
     const miss = async (from: WebSocket, text: string, firstSeq: number) => {
       from.terminate();
       await once(from, "close");
