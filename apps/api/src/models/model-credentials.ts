@@ -770,11 +770,13 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
         resolvedModelId = requested ?? probed?.defaultModelId ?? offeredIds[0];
         resolvedLabel = input.label ?? cliInfo.connection.displayName;
-        const cliModelThinkingLevels = Object.fromEntries(
-          probed.models
-            .filter((model) => model.thinkingLevels !== undefined)
-            .map((model) => [model.id, model.thinkingLevels!]),
-        );
+        const cliModelThinkingLevels = probed
+          ? Object.fromEntries(
+              probed.models
+                .filter((model) => model.thinkingLevels !== undefined)
+                .map((model) => [model.id, model.thinkingLevels!]),
+            )
+          : undefined;
         plaintext = buildModelConnectPlaintext(
           {
             ...input,

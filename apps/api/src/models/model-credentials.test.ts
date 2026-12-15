@@ -336,3 +336,51 @@ it.each([{ maxTokens: 4096 }, { contextWindow: 65536 }])(
     });
   },
 );
+
+it("keeps the saved CLI profile and its thinking levels without probing the host", async () => {
+  const saved = {
+    id: "fixture",
+    userId: "member",
+    provider: "antigravity-cli",
+    secretId: "secret",
+  };
+  const profile = {
+    kind: "cli",
+    profileId: "profile",
+    enabledModelIds: ["one", "two"],
+    modelThinkingLevels: { two: ["low", "high"] },
+  };
+  const probe = vi.fn();
+  const noPins = { findMany: async () => [] };
+  const deps = {
+    env: {},
+    prisma: {
+      userModelCredential: { findFirst: async () => saved },
+      secret: { findFirst: async () => ({ ciphertext: "fixture" }) },
+      bot: noPins,
+      routine: noPins,
+      userModelRoleChoice: noPins,
+      spaceModelRoleChoice: noPins,
+    },
+    personalCli: { hostEligible: () => true, probe },
+    secrets: { load: async () => JSON.stringify(profile) },
+  } as unknown as RouterDeps;
+  const connector = createModelConnector(deps, {} as CodexLiveCatalog);
+  const result = await connector.verifyModelConnection(
+    { userId: saved.userId, spaceId: "space" } as Actor,
+    ModelConnectInputSchema.parse({
+      provider: saved.provider,
+      credentialId: saved.id,
+      modelId: "two",
+      scope: "account",
+      cli: true,
+    }),
+    undefined,
+  );
+  expect(result.modelId).toBe("two");
+  expect(JSON.parse(result.plaintext)).toMatchObject({
+    ...profile,
+    enabledModelIds: ["two", "one"],
+  });
+  expect(probe).not.toHaveBeenCalled();
+});
