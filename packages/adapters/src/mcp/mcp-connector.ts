@@ -386,7 +386,7 @@ export class McpConnector implements ConnectorProvider {
               },
             );
           // Cleanup must not turn one server's failure into losing every server's tools.
-          await this.sessions.evict(key);
+          await this.sessions.evictOnFailure(key, error);
           this.unavailable.set(key, reason);
           // A cancelled run says nothing about the server, and an install that outlived the
           // deadline is still on its way.
@@ -615,7 +615,7 @@ export class McpConnector implements ConnectorProvider {
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;
       if (!replaced && !keepsMcpSession(used, error, context.signal))
-        await this.sessions.evict(key);
+        await this.sessions.evictOnFailure(key, error);
       return { error: sanitizeConnectorError(error, secrets()) };
     }
   }
@@ -719,7 +719,7 @@ export class McpConnector implements ConnectorProvider {
       };
     } catch (error) {
       // Like discovery: a shared session that cannot list its tools is dropped.
-      if (shared) await this.sessions.evict(key);
+      if (shared) await this.sessions.evictOnFailure(key, error);
       update = { status: "error", message: sanitizeConnectorError(error, secrets) };
     }
     return update;

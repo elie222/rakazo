@@ -280,7 +280,7 @@ export class McpSessions {
    * Stop reusing a session. A session other calls are still using is closed by the last of
    * them (see withSession), so one failure never cuts off another bot's running call.
    */
-  async evict(sessionKey: string): Promise<void> {
+  private async evict(sessionKey: string): Promise<void> {
     const entry = this.sessions.get(sessionKey);
     if (!entry) return;
     this.sessions.delete(sessionKey);
@@ -289,6 +289,11 @@ export class McpSessions {
       return;
     }
     await closeEntry(entry);
+  }
+
+  // A rotation can leave a healthy replacement in the cache before the caller handles the error.
+  async evictOnFailure(sessionKey: string, error: unknown): Promise<void> {
+    if (!(error instanceof McpSecretChangedError)) await this.evict(sessionKey);
   }
 
   private readCurrentSecretPointer(server: McpServer, context: AdapterContext) {
@@ -318,17 +323,20 @@ export class McpSessions {
     let retriedRotation = false;
     let retriedSessionLoss = false;
     for (;;) {
-      let session: McpSession;
+      let entry: SessionEntry;
       try {
-        session = await this.sessionFor(server, context, options);
+        const selected = await this.sessionFor(server, context, options);
+        const cached = this.sessions.get(sessionKey);
+        if (cached?.session !== selected) throw new McpSecretChangedError();
+        entry = cached;
         if (retriedRotation) {
           // A further rotation may have happened before this connection registered its ref.
           // Verify the adopted record once; a mismatch exhausts the existing retry budget.
+          const checked = entry.signature;
           const current = await this.readCurrentSecretPointer(server, context);
-          if (
-            !current ||
-            (current.secretId ?? undefined) !== this.sessions.get(sessionKey)?.recordId
-          ) {
+          if (this.sessions.get(sessionKey) !== entry || entry.signature !== checked)
+            throw new McpSecretChangedError();
+          if (!current || (current.secretId ?? undefined) !== entry.recordId) {
             await this.evict(sessionKey);
             throw new McpSecretChangedError();
           }
@@ -348,10 +356,8 @@ export class McpSessions {
         server.secretId = current.secretId;
         continue;
       }
+      const { session } = entry;
       this.inFlight.set(session, (this.inFlight.get(session) ?? 0) + 1);
-      // A session in use is never reaped as idle.
-      const entry = this.sessions.get(sessionKey);
-      const tracked = entry?.session === session ? entry : undefined;
       try {
         return await use(session);
       } catch (error) {
@@ -364,13 +370,10 @@ export class McpSessions {
         if (this.sessions.get(sessionKey)?.session === session) this.sessions.delete(sessionKey);
         this.expired.add(session);
       } finally {
-        if (tracked) {
-          tracked.lastUsedAt = Date.now();
-        }
+        entry.lastUsedAt = Date.now();
         const remaining = (this.inFlight.get(session) ?? 1) - 1;
         this.inFlight.set(session, remaining);
-        if (remaining === 0 && this.expired.has(session))
-          await closeEntry({ session, credentialDir: entry?.credentialDir });
+        if (remaining === 0 && this.expired.has(session)) await closeEntry(entry);
       }
     }
   }

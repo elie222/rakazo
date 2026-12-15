@@ -318,6 +318,7 @@ describe("MCP connector session cache", () => {
   });
 
   it.each([
+    { repeated: false, rejectSetup: false, lostSessions: 0, replaceDuringRead: true },
     { repeated: false, rejectSetup: false, lostSessions: 0 },
     { repeated: true, rejectSetup: false, lostSessions: 0 },
     { repeated: false, rejectSetup: true, lostSessions: 0 },
@@ -326,8 +327,8 @@ describe("MCP connector session cache", () => {
     { repeated: false, rejectSetup: true, lostSessions: 1 },
     { repeated: false, rejectSetup: false, lostSessions: 2 },
   ])(
-    "retries a credential change during connection (repeated: $repeated, rejected: $rejectSetup, lost sessions: $lostSessions)",
-    async ({ repeated, rejectSetup, lostSessions }) => {
+    "retries a credential change during connection (repeated: $repeated, rejected: $rejectSetup, lost sessions: $lostSessions, replacement: $replaceDuringRead)",
+    async ({ repeated, rejectSetup, lostSessions, replaceDuringRead }) => {
       const state = {
         failNext: false,
         initializations: 0,
@@ -348,9 +349,10 @@ describe("MCP connector session cache", () => {
         return result;
       });
       const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-1" } };
+      const pointer = vi.fn(async () => ({ secretId: "secret-1" }));
       const connector = new McpConnector(
         {
-          mcpServer: { ...NO_SHARED_SERVERS, findFirst: async () => ({ secretId: "secret-1" }) },
+          mcpServer: { ...NO_SHARED_SERVERS, findFirst: pointer },
           spacePolicy: { findUnique: async () => null },
           botMcpServer: { findMany: async () => [assignment], findFirst: async () => assignment },
           secret: { findFirst: async () => ({ id: "secret-1", ciphertext: "secret-ref" }) },
@@ -375,6 +377,28 @@ describe("MCP connector session cache", () => {
       const close = vi.spyOn(McpSession.prototype, "close");
       const error = vi.spyOn(getLogger(), "error");
       try {
+        if (replaceDuringRead) {
+          // While the first discovery checks its retry, another caller replaces that session.
+          pointer
+            .mockResolvedValueOnce({ secretId: "secret-1" })
+            .mockImplementationOnce(async () => {
+              changed("secret-ref");
+              await connector.discoverTools(context);
+              return { secretId: "secret-1" };
+            });
+          const list = vi.spyOn(McpSession.prototype, "listTools");
+          try {
+            expect(await connector.discoverTools(context)).toEqual(unavailableOnly());
+            expect(list).toHaveBeenCalledTimes(1);
+            expect(await connector.discoverTools(context)).toMatchObject([
+              { name: "mcp__demo__echo" },
+            ]);
+            expect(state.initializations).toBe(3);
+          } finally {
+            list.mockRestore();
+          }
+          return;
+        }
         const tools = await connector.discoverTools(context);
         expect(error).not.toHaveBeenCalledWith(
           "mcp.discovery.failed",
