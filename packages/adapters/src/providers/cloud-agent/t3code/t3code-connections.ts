@@ -8,7 +8,10 @@ import type {
   CloudAgentConnection,
   UserCloudAgents,
 } from "../../../cloud-agents/cloud-agent-factory.js";
-import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../../cloud-agents/cloud-agent-factory.js";
+import {
+  CloudAgentPermissionDenied,
+  USER_CLOUD_AGENT_KEY_PREFIX,
+} from "../../../cloud-agents/cloud-agent-factory.js";
 import type { McpOAuthBroker } from "../../../mcp/mcp-oauth.js";
 import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/mcp-oauth.js";
 import { botToolAllowed, organizationToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
@@ -183,7 +186,7 @@ export class T3CodeConnections implements UserCloudAgents {
                 tool === "t3_queue"
               )
                 throw new CloudAgentRetryLater("unavailable");
-              throw new CloudAgentRequestRejected("invalid");
+              throw new CloudAgentPermissionDenied();
             }
           }
         : undefined,
@@ -196,7 +199,7 @@ export class T3CodeConnections implements UserCloudAgents {
         !context.botId ||
         !(await this.authorized(server.id, actor, [context.botId], operation))
       )
-        throw new CloudAgentRequestRejected("expired");
+        throw new CloudAgentPermissionDenied();
     };
     return {
       key: `${USER_CLOUD_AGENT_KEY_PREFIX}${server.id}`,

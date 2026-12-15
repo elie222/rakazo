@@ -1,11 +1,10 @@
 import { createHash } from "node:crypto";
 import type { SkillRecord } from "@rakazo/core";
-import { expandSkillReferencesInPrompt, extractForcedSkillName } from "@rakazo/core";
+import { expandSkillReferencesInPrompt } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { advisoryLock } from "../locks/advisory-lock.js";
-import { listAgentSkillRecords } from "../tools/skill-tools.js";
 
 function promptFingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex");
@@ -127,7 +126,6 @@ export async function routineRunUsesOwnerComputer(
     userId: string;
     botId: string;
     taskId: string;
-    spaceId: string;
     threadId: string;
   },
 ): Promise<boolean> {
@@ -149,10 +147,6 @@ export async function routineRunUsesOwnerComputer(
     botsWithEventRoutines(prisma, [run.botId]),
     prisma.thread.findUnique({ where: { id: run.threadId }, select: { groupId: true } }),
   ]);
-  const skills =
-    task && (task.prompt.includes("@") || extractForcedSkillName(task.prompt))
-      ? await listAgentSkillRecords(prisma, { spaceId: run.spaceId, userId: run.userId })
-      : [];
   const refused =
     routine.botId !== run.botId
       ? "other_bot"
@@ -165,7 +159,8 @@ export async function routineRunUsesOwnerComputer(
           groupThread: !thread || thread.groupId !== null,
           botEventRoutines: eventRoutines.size > 0,
           approved: routine.computerPromptHash,
-          current: task ? routineComputerFingerprint(task.prompt, skills) : null,
+          // With computer access the assembler uses this exact text and skips skill expansion.
+          current: task ? promptFingerprint(task.prompt) : null,
         });
   if (refused) {
     // The switch is on but this run won't get the computer, so say why.

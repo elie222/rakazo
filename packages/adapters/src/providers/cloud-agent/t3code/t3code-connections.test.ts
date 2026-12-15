@@ -3,6 +3,7 @@ import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { CloudAgentConnection } from "../../../cloud-agents/cloud-agent-factory.js";
+import { CloudAgentPermissionDenied } from "../../../cloud-agents/cloud-agent-factory.js";
 import {
   cloudAgentForActor,
   executeCloudAgentTool,
@@ -414,7 +415,7 @@ describe("T3 Code environments connected as MCP servers", () => {
         },
         ctx,
       ),
-    ).rejects.toBeInstanceOf(CloudAgentRequestRejected);
+    ).rejects.toBeInstanceOf(CloudAgentPermissionDenied);
     expect(m.calls.some((call) => call.tool === "t3_project_list")).toBe(false);
     expect(await connections.forKey(connection.key, bot)).toBeNull();
     row.organizationTools = ["t3_thread_read", "t3_thread_send"];

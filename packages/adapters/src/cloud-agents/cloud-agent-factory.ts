@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
 import type { CloudAgentProvider } from "@rakazo/adapter-kit";
+import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
 import { CursorCloudAgentProvider } from "../providers/cloud-agent/cursor/cursor-cloud-agent.js";
 import { EmulatorCloudAgentProvider } from "./cloud-agent-emulator.js";
 import { resolveCloudAgentProvider } from "./cloud-agent-provider-env.js";
+
+/** A local permission check refused dispatch, without asking the remote provider. */
+export class CloudAgentPermissionDenied extends CloudAgentRequestRejected {
+  constructor() {
+    super("expired");
+  }
+}
 
 /** The composition root binds a credential to exactly one authorized Space. */
 export interface CloudAgentConnection {

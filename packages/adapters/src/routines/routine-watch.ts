@@ -47,6 +47,7 @@ import {
   teamBotWorkspaceDirectory,
 } from "../computers/screens/computer-support.js";
 import { connectedContextFor } from "../integrations/connection-context.js";
+import { isBlockedApiTool } from "../integrations/installed-api-tools.js";
 import { isEgressRefused } from "../network/network-address.js";
 import { loadPurchaseRedactions } from "../payments/purchase-service.js";
 import {
@@ -587,6 +588,7 @@ async function readTool(
   }
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
+    if (await isBlockedApiTool(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
   const approval = connectorToolApprovalIdentity(
@@ -712,9 +714,10 @@ export async function tickRoutineWatch(
       const remoteCheck =
         watch?.kind === "http" || watch?.kind === "mcp" || watch?.kind === "restock";
       const recorded = watch && (remoteCheck || oneMoreCheck);
-      const retryAt = recorded
-        ? nextRoutineWatchAt(watch, now)
-        : new Date(now.getTime() + RETRY_AFTER_MS);
+      const retryAt =
+        recorded || watch?.kind === "tool"
+          ? nextRoutineWatchAt(watch, now)
+          : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
         where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
         data: {
