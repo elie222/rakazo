@@ -439,6 +439,7 @@ export function liveScreenSession(input: {
   ) {
     const { signal } = input;
     let validUntil = 0;
+    let renewAt = 0;
     let generation = 0;
     let checking = false;
     let listening = false;
@@ -451,6 +452,7 @@ export function liveScreenSession(input: {
       try {
         do {
           const version = generation;
+          const requestedAt = performance.now();
           const deadline = deadlineSignal(LIVE_SCREEN_READ_MS, signal);
           await withAbort(
             Promise.all([runAsTenant(actor, () => requireAccess(deadline)), checkGrant()]),
@@ -458,7 +460,11 @@ export function liveScreenSession(input: {
           );
           if (signal.aborted) return;
           if (version !== generation) continue;
-          validUntil = performance.now() + 1000;
+          const now = performance.now();
+          validUntil = now + 1000;
+          // Start one round trip plus a little frame jitter early, only on active audio.
+          // Cap the lead so a slow device cannot cause continuous authorization checks.
+          renewAt = validUntil - Math.min(200, now - requestedAt + 40);
           for (const payload of held) send(payload);
           held.length = 0;
           return;
@@ -469,6 +475,9 @@ export function liveScreenSession(input: {
     }
     function recheck() {
       void refresh().catch((error: unknown) => {
+        validUntil = 0;
+        held.length = 0;
+        listening = false;
         if (!signal.aborted)
           input.refused(
             refusal(error) ??
@@ -492,11 +501,12 @@ export function liveScreenSession(input: {
     listening = true;
     await refresh();
     return (payload: string) => {
-      if (signal.aborted) return;
-      if (performance.now() < validUntil) return send(payload);
+      if (signal.aborted || !listening) return;
+      const now = performance.now();
+      if (!checking && now >= renewAt) recheck();
+      if (now < validUntil) return send(payload);
       // The bridge also limits inbound bytes. Never accumulate an unbounded number of frames.
       if (held.length < 80) held.push(payload);
-      recheck();
     };
   }
 
