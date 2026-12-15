@@ -47,6 +47,8 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          # Reruns retain the original event SHA. Refresh trusted code, never the PR checkout.
+          ref: refs/heads/${{ github.event.repository.default_branch }}
           # Private repositories need the read-only checkout token for the merge ref fetch.
           persist-credentials: ${{ github.event.repository.private }}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

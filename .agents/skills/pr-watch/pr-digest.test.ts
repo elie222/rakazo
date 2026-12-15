@@ -647,6 +647,22 @@ describe("pr-digest", () => {
       expect(result.stdout).toContain("VERDICT failures");
     });
 
+    it("ignores sibling metadata on the same commit and links the watched failure", () => {
+      const sibling = { context: "PR metadata #12", state: "failure" };
+      const run = "https://github.com/example/project/actions/runs/123";
+      const own = { context: "PR metadata #1", state: "failure", target_url: run };
+      const passed = runDigest({ statuses: [[sibling, { ...own, state: "success" }]] });
+      expect(passed.stdout).toContain("VERDICT green");
+      const failed = runDigest(
+        { statuses: [[], [sibling], [sibling, own]], check: running },
+        "--watch",
+        "1",
+      );
+      expect(failed.stdout).toContain("VERDICT failures");
+      expect(failed.stdout).toContain(`STATUS PR metadata #1 failure ${run}`);
+      expect(failed.stdout).not.toContain(sibling.context);
+    });
+
     const deployAuth = {
       context: "Vercel",
       state: "failure",

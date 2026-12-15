@@ -155,7 +155,9 @@ failed_workflows() {
 # "Authorization required to deploy.", so it never gates a PR here.
 commit_statuses() {
   get_list "repos/$1/commits/$2/status" .statuses |
-    jq '[.[] | select(.context | startswith("Vercel") | not) | {context, state}]'
+    jq --arg pr "$3" '[.[] | select(.context | startswith("Vercel") | not)
+      | select((.context | test("^PR metadata #[0-9]+$") | not) or .context == ("PR metadata #" + $pr))
+      | {context, state, target_url}]'
 }
 
 # The checks the base branch requires, as a JSON array, or empty when none are
@@ -479,7 +481,7 @@ digest() {
 
   local runs statuses workflows wf_failed pending failed
   runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-  statuses=$(commit_statuses "$repo" "$head") || die "could not read commit statuses"
+  statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
   workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
   wf_failed=$(failed_workflows "$runs" "$workflows")
 
@@ -494,7 +496,7 @@ digest() {
     else ([.[].conclusion // "pending"] | group_by(.) | map("\(length) \(.[0])") | join(" · ")) end)
     + ([$wf[] | select(.status != "completed") | .status]
        | group_by(.) | map(" · \(length) workflow \(.[0])") | join(""))' <<<"$runs"
-  jq -r '.[] | select(.state != "success") | "STATUS \(.context) \(.state)"' <<<"$statuses"
+  jq -r '.[] | select(.state != "success") | "STATUS \(.context) \(.state)" + (if .target_url then " " + .target_url else "" end)' <<<"$statuses"
   jq -r '.[] | "FAIL workflow \(.name) [\(.conclusion)]\n     \(.html_url)"' <<<"$wf_failed"
 
   # Report the failed step and skipped successors without inferring whether
@@ -625,7 +627,7 @@ main() {
       # Re-read each poll (free while unchanged) in case the PR was retargeted.
       required_checks "$repo" "$(jq -r .base.ref <<<"$pull")"
       runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-      statuses=$(commit_statuses "$repo" "$head") || die "could not read commit statuses"
+      statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
       workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
       # Wake as soon as there is something to act on, rather than when the slowest
       # check settles: a check that newly failed, or a finding not yet shown.
