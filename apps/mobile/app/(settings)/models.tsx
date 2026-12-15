@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ModelRoleView } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
   compatibleEndpointPresets,
@@ -93,6 +94,7 @@ export default function Models() {
     useQuery({ ...organizationModelsRead, enabled: false }, queryClient).data ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [moreModelsOpen, setMoreModelsOpen] = useState(false);
+  const [mainRole, setMainRole] = useState<ModelRoleView | null>(null);
   const openedRef = useRef(false);
   const pickerRequestRef = useRef<string | null>(null);
   const connectionRequestRef = useRef<string | null>(null);
@@ -358,13 +360,19 @@ export default function Models() {
   const failure = error ?? loadError;
   const shownError = error ?? (me ? loadError : null);
   const firstConnection = isFirstModelConnection(target.scope, me?.needsModel, credentials.length);
+  const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
+  // The server answers as runs do. A model it could not check may not see, so computer-use shows up front.
+  const mainSeesImages = !mainChoice || mainRole?.seesImages === true;
+  const hasImageModels = Boolean(media?.image.options.length);
+  const hasVideoModels = Boolean(media?.video.options.length);
   const moreModelSummary = [
-    t`Computer-use`,
-    media?.image.options.length ? t`Image` : null,
-    media?.video.options.length ? t`Video` : null,
+    mainSeesImages ? t`Computer-use` : null,
+    hasImageModels ? t`Image` : null,
+    hasVideoModels ? t`Video` : null,
   ]
     .filter(Boolean)
     .join(", ");
+  const hasMoreModels = mainSeesImages || hasImageModels || hasVideoModels;
   const hasOrganizationModels = (organizationModels?.connections.length ?? 0) > 0;
   const shared = {
     credentials,
@@ -378,6 +386,16 @@ export default function Models() {
     spaceId: target.scope === "space" ? target.spaceId : (me?.spaceId ?? ""),
     scope: target.scope,
   };
+  const computerModelSection = (
+    <ModelRoleSettings
+      {...shared}
+      modelRole="computer"
+      title={t`Computer-use model`}
+      defaultLabel={
+        mainSeesImages ? t`Same as main model` : t`Choose a model that can see the screen`
+      }
+    />
+  );
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
       <ScrollView
@@ -448,6 +466,7 @@ export default function Models() {
                 hideHeading={firstConnection}
                 defaultLabel={firstConnection ? t`Connect a model` : t`Choose a model`}
                 onChanged={() => void load()}
+                onSettingsChange={setMainRole}
               />
             )}
             {me.needsModel ? null : (
@@ -461,6 +480,7 @@ export default function Models() {
                 defaultLabel={t`Choose a model`}
               />
             )}
+            {!firstConnection && !mainSeesImages ? computerModelSection : null}
             {/* Connections are the account's in every Space, so a Space's override lists only its models. */}
             {target.scope === "account" && !firstConnection ? (
               <ModelProviders
@@ -486,7 +506,7 @@ export default function Models() {
                 }
               />
             ) : null}
-            {firstConnection ? null : (
+            {!firstConnection && hasMoreModels ? (
               <>
                 <SettingsGroup accessibilityLabel={t`More models`}>
                   <SettingsRow
@@ -497,27 +517,19 @@ export default function Models() {
                     onPress={() => setMoreModelsOpen((open) => !open)}
                   />
                 </SettingsGroup>
-                {moreModelsOpen ? (
-                  <>
-                    <ModelRoleSettings
-                      {...shared}
-                      modelRole="computer"
-                      title={t`Computer-use model`}
-                      defaultLabel={t`Same as main model`}
-                    />
-                    {media ? (
-                      <MediaModelSettings
-                        view={media}
-                        target={target}
-                        scope={target.scope}
-                        readKey={mediaRead.queryKey}
-                        openPicker={pushModelPicker}
-                      />
-                    ) : null}
-                  </>
+                {moreModelsOpen && mainSeesImages ? computerModelSection : null}
+                {media ? (
+                  <MediaModelSettings
+                    view={media}
+                    target={target}
+                    scope={target.scope}
+                    readKey={mediaRead.queryKey}
+                    openPicker={pushModelPicker}
+                    visible={moreModelsOpen}
+                  />
                 ) : null}
               </>
-            )}
+            ) : null}
           </>
         ) : null}
       </ScrollView>

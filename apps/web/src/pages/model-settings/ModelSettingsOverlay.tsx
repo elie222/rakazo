@@ -158,6 +158,11 @@ export function ModelSettingsOverlay({
     queries.autoReview.get.queryOptions({ input: scope === "account" ? { scope } : {} }),
   ).data?.mode;
   const [moreModelsOpen, setMoreModelsOpen] = useState(false);
+  const [moreModelsMounted, setMoreModelsMounted] = useState(false);
+  const handleMoreModelsOpenChange = (open: boolean) => {
+    setMoreModelsOpen(open);
+    if (open) setMoreModelsMounted(true);
+  };
   const mainRole = useModelRole(me, scope, "main");
   const firstConnection = isFirstModelConnection(scope, me?.needsModel, credentials.length);
   const mainChoice = mainRole?.primary ?? mainRole?.deploymentPrimary ?? null;
@@ -417,6 +422,26 @@ export function ModelSettingsOverlay({
     </>
   );
 
+  const computerModelSection = me ? (
+    <ModelRoleSettings
+      userId={me.userId}
+      spaceId={me.spaceId}
+      scope={scope}
+      credentials={credentials}
+      modelRole="computer"
+      title={t`Computer-use model`}
+      defaultLabel={
+        mainSeesImages ? t`Same as main model` : t`Choose a model that can see the screen`
+      }
+      providers={providers}
+      providerLabel={providerLabel}
+      onConnect={(next, intent) => openConnection(next, intent, null, "computer")}
+      onManage={(_id, credentialId) => openProvider(credentialId)}
+      onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
+      panel={connectionAt === "computer" ? panelFor(true) : null}
+    />
+  ) : null;
+
   const content = (
     <>
       {error && !connectionAt ? (
@@ -472,23 +497,7 @@ export function ModelSettingsOverlay({
               panel={connectionAt === "approval" ? panelFor(true) : null}
             />
           ) : null}
-          {!firstConnection && !mainSeesImages ? (
-            <ModelRoleSettings
-              userId={me.userId}
-              spaceId={me.spaceId}
-              scope={scope}
-              credentials={credentials}
-              modelRole="computer"
-              title={t`Computer-use model`}
-              defaultLabel={t`Choose a model that can see the screen`}
-              providers={providers}
-              providerLabel={providerLabel}
-              onConnect={(next, intent) => openConnection(next, intent, null, "computer")}
-              onManage={(_id, credentialId) => openProvider(credentialId)}
-              onManageModel={(choice) => openModel(choice.credentialId, choice.modelId, null)}
-              panel={connectionAt === "computer" ? panelFor(true) : null}
-            />
-          ) : null}
+          {!firstConnection && !mainSeesImages ? computerModelSection : null}
           {scope === "space" || firstConnection ? null : (
             <ProvidersSection
               credentials={credentials}
@@ -503,7 +512,7 @@ export function ModelSettingsOverlay({
           {!firstConnection && hasMoreModels ? (
             <Disclosure
               open={moreModelsOpen}
-              onOpenChange={setMoreModelsOpen}
+              onOpenChange={handleMoreModelsOpenChange}
               className="mb-4"
               contentClassName="pt-4"
               data-testid="more-models-section"
@@ -516,27 +525,9 @@ export function ModelSettingsOverlay({
                 </span>
               }
             >
-              {moreModelsOpen ? (
+              {moreModelsMounted ? (
                 <>
-                  {mainSeesImages ? (
-                    <ModelRoleSettings
-                      userId={me.userId}
-                      spaceId={me.spaceId}
-                      scope={scope}
-                      credentials={credentials}
-                      modelRole="computer"
-                      title={t`Computer-use model`}
-                      defaultLabel={t`Same as main model`}
-                      providers={providers}
-                      providerLabel={providerLabel}
-                      onConnect={(next, intent) => openConnection(next, intent, null, "computer")}
-                      onManage={(_id, credentialId) => openProvider(credentialId)}
-                      onManageModel={(choice) =>
-                        openModel(choice.credentialId, choice.modelId, null)
-                      }
-                      panel={connectionAt === "computer" ? panelFor(true) : null}
-                    />
-                  ) : null}
+                  {mainSeesImages ? computerModelSection : null}
                   <MediaModelSettings
                     userId={me.userId}
                     spaceId={me.spaceId}
