@@ -21,6 +21,7 @@ import {
   revokeOrganizationMember,
   runAsSystem,
   setOrganizationMemberRole,
+  setOrganizationPolicy,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { deleteOrganization } from "../account/account-deletion.js";
@@ -59,6 +60,16 @@ export function organizationsRoutes(ctx: RouterContext) {
   return {
     organizations: {
       vault: organizationVaultRoutes(ctx),
+      setPolicy: authed.organizations.setPolicy.handler(({ context, input }) =>
+        runAsSystem("change an organization's policy", async () => {
+          const changed = await setOrganizationPolicy(deps.prisma, {
+            ...input,
+            userId: context.actor.userId,
+          });
+          if (changed) void deps.events?.publishOrganizationChange?.(input.organizationId);
+          return { ok: true as const };
+        }),
+      ),
       list: authed.organizations.list.handler(({ context }) =>
         runAsSystem("list the organizations a user belongs to", () =>
           listMemberOrganizations(deps.prisma, context.actor),
