@@ -585,6 +585,7 @@ export function accountRoutes(ctx: RouterContext) {
         const frames = withHeartbeats(context, (signal) =>
           context.spacePaused
             ? mergeStreams(
+                userChanges(userId, followRosterChanges, ROSTER_CHANGED, signal),
                 spaceChanges(signal, "integrationInventory"),
                 userChanges(userId, followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
               )

@@ -685,9 +685,9 @@ describe("thread foreground subscription", () => {
     }
   });
 
-  it.each([503, 403])(
-    "bounds a slow feedback lookup and handles HTTP %s without holding up chat",
-    async (status) => {
+  it.each([{ status: 503 }, { status: 403 }, { status: 403, code: "SPACE_PAUSED" }])(
+    "bounds a slow feedback lookup and handles $status $code without holding up chat",
+    async (failure) => {
       vi.useFakeTimers();
       const actual = await vi.importActual<typeof CoreModule>("@rakazo/core");
       vi.mocked(reduceThreadSnapshot).mockImplementation(actual.reduceThreadSnapshot);
@@ -762,17 +762,18 @@ describe("thread foreground subscription", () => {
         deliver(complete(11, "failed-window"));
         expect(snapRef.current?.cursor).toBe(11);
         expect(hapticSuccess).not.toHaveBeenCalled();
-        await act(async () => first.reject(Object.assign(new Error("Unavailable"), { status })));
-        if (status === 403) {
+        await act(async () => first.reject(Object.assign(new Error("Unavailable"), failure)));
+        if (failure.status === 403 && !failure.code) {
           await act(async () => vi.advanceTimersByTimeAsync(10_000));
           expect(rpc).toHaveBeenCalledTimes(1);
           deliver(complete(12, "after-refusal"));
           expect(hapticSuccess).not.toHaveBeenCalled();
           return;
         }
-        await act(async () => vi.advanceTimersByTimeAsync(249));
+        await act(async () => vi.advanceTimersByTimeAsync(failure.code ? 10_000 : 249));
         expect(rpc).toHaveBeenCalledTimes(1);
-        await act(async () => vi.advanceTimersByTimeAsync(1));
+        if (failure.code) await act(async () => signalSpaceAvailabilityChange());
+        else await act(async () => vi.advanceTimersByTimeAsync(1));
         expect(rpc).toHaveBeenCalledTimes(2);
         deliver(complete(12, "retry-catch-up"));
         await act(async () => retry.resolve({ cursor: 12, threadId: "thread-1" }));

@@ -153,6 +153,7 @@ export function useThreadLiveSubscription({
       let backoff = 250;
       let firstAttempt = true;
       while (current() && getHapticsEnabled()) {
+        const seen = spaceAvailabilityGeneration();
         let failure: unknown;
         // The feedback budget is a local cancellation, independent of server reachability.
         const deadline = firstAttempt
@@ -178,7 +179,13 @@ export function useThreadLiveSubscription({
           if (firstAttempt) settleFirst(boundary.cursor);
           firstAttempt = false;
         }
-        if (!current() || !isRetryableError(failure)) break;
+        if (!current()) break;
+        const resume = waitForSpaceChange(failure, seen, abort.signal);
+        if (resume) {
+          await resume;
+          continue;
+        }
+        if (!isRetryableError(failure)) break;
         await abortableDelay(retryDelayMs(failure, backoff), abort.signal);
         backoff = Math.min(backoff * 2, 5_000);
       }
