@@ -5,7 +5,7 @@ import WidgetKit
 struct HomeBots: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "HomeBots", intent: HomeBotsIntent.self, provider: HomeBotsProvider()) {
-      HomeBotsView(bots: $0.bots, previews: $0.previews)
+      HomeBotsView(bots: $0.bots, unread: $0.unread)
         .containerBackground(.background, for: .widget)
     }
     .configurationDisplayName("Bots")
@@ -18,10 +18,8 @@ struct HomeBotsIntent: WidgetConfigurationIntent {
   static let title: LocalizedStringResource = "Bots"
 
   @Parameter(title: "Bots") var bots: [HomeBotChoice]?
-  @Parameter(title: "Show message previews", default: false) var previews: Bool
 }
 
-// Keep message text out of the configuration saved by iOS.
 struct HomeBotChoice: AppEntity {
   static let typeDisplayRepresentation: TypeDisplayRepresentation = "Bot"
   static let defaultQuery = HomeBotQuery()
@@ -48,7 +46,7 @@ struct HomeBot: Decodable, Identifiable {
   let unread: Bool
   let working: Bool
   let waiting: Bool
-  let preview: String
+  var snoozed = false
 
   var link: URL? { chatLink(spaceId: spaceId, botId: id) }
 
@@ -64,29 +62,34 @@ struct HomeBot: Decodable, Identifiable {
 
   static let examples = [
     HomeBot(id: "1", spaceId: "", name: "Planner", color: "#E99350", unread: true,
-            working: false, waiting: true, preview: "Move lunch to Thursday?"),
+            working: false, waiting: true),
     HomeBot(id: "2", spaceId: "", name: "Research", color: "#57BDA4", unread: false,
-            working: true, waiting: false, preview: "Comparing the two routes"),
+            working: true, waiting: false),
     HomeBot(id: "3", spaceId: "", name: "Inbox", color: "#729BEE", unread: true,
-            working: false, waiting: false, preview: "The weekly brief is ready"),
+            working: false, waiting: false),
     HomeBot(id: "4", spaceId: "", name: "Trip planner", color: "#CB86EC", unread: false,
-            working: false, waiting: false, preview: "Hotel confirmed"),
+            working: false, waiting: false),
     HomeBot(id: "5", spaceId: "", name: "Book club", color: "#EAC35A", unread: true,
-            working: false, waiting: false, preview: "Three new suggestions"),
+            working: false, waiting: false),
     HomeBot(id: "6", spaceId: "", name: "Recipes", color: "#E48686", unread: false,
-            working: false, waiting: false, preview: "Shopping list updated"),
+            working: false, waiting: false),
   ]
 }
 
 struct HomeBotsEntry: TimelineEntry {
   let date = Date()
   let bots: [HomeBot]
-  let previews: Bool
+  let unread: Int
+
+  init(bots: [HomeBot]) {
+    self.bots = Array(bots.prefix(6))
+    unread = bots.filter { $0.unread && !$0.snoozed }.count
+  }
 }
 
 struct HomeBotsProvider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> HomeBotsEntry {
-    HomeBotsEntry(bots: HomeBot.examples, previews: true)
+    HomeBotsEntry(bots: HomeBot.examples)
   }
 
   func snapshot(for configuration: HomeBotsIntent, in context: Context) async -> HomeBotsEntry {
@@ -99,14 +102,15 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
 
   private func entry(_ configuration: HomeBotsIntent) -> HomeBotsEntry {
     let ids = configuration.bots?.map(\.id) ?? []
-    return HomeBotsEntry(bots: HomeBot.load(ids: ids.isEmpty ? nil : ids), previews: configuration.previews)
+    let bots = ids.isEmpty ? HomeBot.load().filter { !$0.snoozed } : HomeBot.load(ids: ids)
+    return HomeBotsEntry(bots: bots)
   }
 }
 
 struct HomeBotsView: View {
   @Environment(\.widgetFamily) private var family
   let bots: [HomeBot]
-  let previews: Bool
+  let unread: Int
 
   var body: some View {
     if let first = bots.first {
@@ -126,7 +130,7 @@ struct HomeBotsView: View {
             HStack {
               Text("Bots").font(.headline)
               Spacer()
-              Text("\(bots.filter(\.unread).count) unread").foregroundStyle(.secondary)
+              Text("\(unread) unread").foregroundStyle(.secondary)
             }
           }
           row(bots.prefix(3))
@@ -170,7 +174,7 @@ struct HomeBotsView: View {
 
   private func detail(_ bot: HomeBot) -> some View {
     Group {
-      if previews && !bot.preview.isEmpty { Text(bot.preview) }
+      if bot.snoozed { Text("Snoozed") }
       else if bot.waiting { Text("Needs attention") }
       else if bot.working { Text("Working…") }
       else if bot.unread { Text("Unread") }
@@ -204,7 +208,7 @@ struct HomeBotsView: View {
       .clipShape(Circle())
       .accessibilityHidden(true)
       .overlay(alignment: .bottomTrailing) {
-        if bot.waiting || bot.unread || bot.working {
+        if !bot.snoozed && (bot.waiting || bot.unread || bot.working) {
           Image(systemName: bot.waiting ? "exclamationmark.circle.fill" : bot.working ? "ellipsis.circle.fill" : "circle.fill")
             .font(.system(size: bot.waiting || bot.working ? 14 : 9))
             .foregroundStyle(bot.waiting ? Color.orange : Color.blue)

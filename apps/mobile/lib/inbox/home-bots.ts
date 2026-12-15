@@ -1,24 +1,16 @@
-import {
-  chatSnoozed,
-  isRunWaitingOnUser,
-  isRunWorking,
-  logoAvatarTraits,
-  previewSnippet,
-} from "@rakazo/core";
+import { chatSnoozed, isRunWaitingOnUser, isRunWorking, logoAvatarTraits } from "@rakazo/core";
 import type { MobileSpaceNavigation } from "../api/mobile-types";
 import { mobileBotAvatarPresentation } from "../bots/bot-avatar";
 
 export function homeBots({ current, spaces }: MobileSpaceNavigation, now: number) {
   return [current, ...spaces.filter((space) => space.id !== current.id)]
     .flatMap((space) => space.bots.map((bot) => ({ bot, spaceId: space.id })))
-    .filter(({ bot }) => !chatSnoozed(bot, now))
     .sort(
       ({ bot: a }, { bot: b }) =>
         Number(b.pinned) - Number(a.pinned) ||
         Number(b.unread) - Number(a.unread) ||
         b.updatedAt.localeCompare(a.updatedAt),
     )
-    .slice(0, 200)
     .map(({ bot, spaceId }) => {
       const avatar = mobileBotAvatarPresentation(bot.color);
       return {
@@ -34,7 +26,7 @@ export function homeBots({ current, spaces }: MobileSpaceNavigation, now: number
         unread: bot.unread,
         working: isRunWorking(bot.status),
         waiting: isRunWaitingOnUser(bot.status),
-        preview: previewSnippet(bot.preview).slice(0, 120),
+        snoozed: chatSnoozed(bot, now),
       };
     });
 }

@@ -64,6 +64,7 @@ import {
   loadSessionToken,
   registerSessionDiskCache,
   sessionOnlyInMemory,
+  snapshotSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
@@ -499,10 +500,17 @@ function LayoutContent() {
         // The native poller stores the locale its notification copy uses, so the
         // restart waits for the language to load rather than saving the default.
         // Notification restoration must not keep the native splash visible.
-        void loadSessionToken()
-          .then((token) =>
-            resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? ""),
-          )
+        const generation = currentSessionGeneration();
+        void snapshotSessionToken()
+          .then((session) => {
+            if (!session.ok || generation !== currentSessionGeneration()) return;
+            if (!session.value || sessionOnlyInMemory()) publishHomeBots(null);
+            return resumeLiveNotifications(
+              currentApiBase(),
+              session.value,
+              selectedSpaceId() ?? "",
+            );
+          })
           .catch(() => undefined);
       })
       .finally(() => setReady(true));

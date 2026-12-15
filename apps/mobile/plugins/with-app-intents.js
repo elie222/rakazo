@@ -118,6 +118,7 @@ function setWidgetBuildSettings(config, project) {
       APPLICATION_EXTENSION_API_ONLY: "YES",
       CODE_SIGN_STYLE: "Automatic",
       CODE_SIGN_ENTITLEMENTS: `${WIDGET_TARGET}/RakazoWidgets.entitlements`,
+      PRODUCT_BUNDLE_IDENTIFIER: `"${config.ios.bundleIdentifier}.widgets"`,
       RAKAZO_APP_ID: config.ios.bundleIdentifier,
       CURRENT_PROJECT_VERSION: config.ios?.buildNumber ?? "1",
       GENERATE_INFOPLIST_FILE: "NO",

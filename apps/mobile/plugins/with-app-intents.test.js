@@ -100,6 +100,7 @@ describe("withAppIntents prebuild", () => {
       },
     });
     module.exports(config);
+    config.ios.bundleIdentifier = "com.example.rebuilt";
     module.exports(config);
     expect(plist.modResults.RakazoDefaultApiBase).toBe("https://api.example.test");
     expect(plist.modResults.UIBackgroundModes).toEqual(["audio"]);
@@ -122,7 +123,8 @@ describe("withAppIntents prebuild", () => {
     expect(added.slice(3).every((input) => input.groupName === "RakazoWidgets")).toBe(true);
     expect(widgetSettings).toMatchObject({
       CODE_SIGN_ENTITLEMENTS: "RakazoWidgets/RakazoWidgets.entitlements",
-      RAKAZO_APP_ID: "com.example.app",
+      RAKAZO_APP_ID: "com.example.rebuilt",
+      PRODUCT_BUNDLE_IDENTIFIER: '"com.example.rebuilt.widgets"',
       CURRENT_PROJECT_VERSION: "7",
       MARKETING_VERSION: "2.0.0",
     });

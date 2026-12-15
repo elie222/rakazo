@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { MobileSpaceNavigation } from "../api/mobile-types";
 import { homeBots } from "./home-bots";
 
-it("shows pins across spaces first, skipping snoozed bots and the duplicate current space", () => {
+it("ranks pins across spaces while retaining snoozed choices without message text", () => {
   const bot = {
     id: "recent",
     name: "Planner",
@@ -11,7 +11,7 @@ it("shows pins across spaces first, skipping snoozed bots and the duplicate curr
     updatedAt: "2026-01-02",
     pinned: false,
     unread: false,
-    preview: "**Plan** ready",
+    preview: `${"x".repeat(119)}😀`,
   };
   const current = {
     id: "work",
@@ -28,6 +28,30 @@ it("shows pins across spaces first, skipping snoozed bots and the duplicate curr
     },
   ];
   const result = homeBots({ current, spaces } as MobileSpaceNavigation, Date.parse("2026-01-03"));
-  expect(result.map((bot) => bot.id)).toEqual(["pin", "unread", "recent"]);
-  expect(result[0]).toMatchObject({ spaceId: "personal", waiting: true, preview: "Plan ready" });
+  expect(result.filter((bot) => !bot.snoozed).map((bot) => bot.id)).toEqual([
+    "pin",
+    "unread",
+    "recent",
+  ]);
+  expect(result.find((bot) => bot.id === "quiet")).toMatchObject({ snoozed: true });
+  expect(result.find((bot) => bot.id === "pin")).toMatchObject({
+    spaceId: "personal",
+    waiting: true,
+  });
+  expect(JSON.stringify(result)).not.toContain("preview");
+});
+
+it("keeps an explicitly selectable chat beyond the first 200 recommendations", () => {
+  const bots = Array.from({ length: 201 }, (_, index) => ({
+    id: String(index),
+    name: "Helper",
+    color: "#afcbde",
+    updatedAt: "2026-01-02",
+    pinned: false,
+    unread: index < 200,
+    status: "idle",
+  }));
+  const current = { id: "work", bots };
+  const navigation = { current, spaces: [current] } as MobileSpaceNavigation;
+  expect(homeBots(navigation, 0).at(-1)?.id).toBe("200");
 });
