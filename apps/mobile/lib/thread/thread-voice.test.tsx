@@ -171,7 +171,7 @@ describe("useThreadVoiceCall hand-over", () => {
       }
       const local = choice === "This device";
       expect(await needsDeviceVoiceConfirmation()).toBe(false);
-      expect(await SecureStore.getItemAsync(DEVICE_VOICE_KEY)).toBe(local ? "device" : "cloud");
+      expect(await SecureStore.getItemAsync(DEVICE_VOICE_KEY)).toBe(local ? "1" : "cloud");
       expect(startCall).toHaveBeenCalledWith(
         expect.objectContaining({ realtime: !local, deviceOnly: local }),
       );

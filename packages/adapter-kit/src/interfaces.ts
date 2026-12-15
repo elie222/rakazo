@@ -816,7 +816,7 @@ export interface VoiceProvider {
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string; model?: string; confirmedOnly?: boolean },
+    options?: { language?: string; model?: string; confirmedOnly?: boolean; realtime?: boolean },
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;

@@ -102,6 +102,19 @@ describe("device voice preference", () => {
     expect(await loadDeviceVoiceEnabled()).toBe(true);
   });
 
+  it("keeps rollback playback local and permits retry if confirmation cleanup fails", async () => {
+    const { DEVICE_VOICE_KEY, needsDeviceVoiceConfirmation, saveDeviceVoiceEnabled } = await import(
+      "./device-voice"
+    );
+    store.set("rakazo.device-voice", "1");
+    vi.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error("locked"));
+    await expect(saveDeviceVoiceEnabled(true)).rejects.toThrow("locked");
+    expect(store.get(DEVICE_VOICE_KEY)).toBe("1");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
+    await saveDeviceVoiceEnabled(true);
+    expect(await needsDeviceVoiceConfirmation()).toBe(false);
+  });
+
   it("persists on and off", async () => {
     const { loadDeviceVoiceEnabled, saveDeviceVoiceEnabled } = await import("./device-voice");
     await saveDeviceVoiceEnabled(true);
@@ -128,7 +141,7 @@ describe("device voice preference", () => {
     await saving;
     expect(await loading).toBe(true);
     expect(await confirming).toBe(false);
-    expect(store.get(DEVICE_VOICE_KEY)).toBe("device");
+    expect(store.get(DEVICE_VOICE_KEY)).toBe("1");
   });
 
   it("tells listeners at once and keeps a save that a listener fails in", async () => {

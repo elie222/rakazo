@@ -60,7 +60,7 @@ import {
 } from "../voice/http-audio-input.js";
 import { voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
-import { loadBotVoiceId, supportedBotVoice } from "./bot-voice.js";
+import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
@@ -776,22 +776,18 @@ export async function synthesizeVoice(
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
   }
   const provider = await voiceProviderFor(deps, target.cred.provider);
-  let voiceId = target.voiceId;
   const deployment = target.deployment && deps.env?.deploymentVoice;
-  if (deployment && !input.voiceId && voiceId !== target.cred.voiceId) {
-    const { speechModel } = target.cred;
-    voiceId =
-      (await supportedBotVoice(
-        voiceId,
-        deployment,
-        () =>
-          provider.listVoices(target.apiKey, voiceContext(actor, AbortSignal.timeout(2_000)), {
-            model: speechModel,
-            confirmedOnly: true,
-          }),
-        input.signal,
-      )) ?? target.cred.voiceId;
-  }
+  const voiceId =
+    deployment && !input.voiceId
+      ? await includedBotVoice(
+          target.voiceId,
+          deployment,
+          provider,
+          target.apiKey,
+          voiceContext(actor, input.signal),
+          "speech",
+        )
+      : target.voiceId;
   const speech = { operation: "synthesize" as const, text, signal: input.signal };
   return withSpeechCost(deps, { ...actor, callId: input.callId }, target, speech, () =>
     withVoiceConnection(target.cred.provider, target.linked, () =>

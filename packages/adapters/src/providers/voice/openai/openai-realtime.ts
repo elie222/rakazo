@@ -14,7 +14,7 @@ const REALTIME_URL = "wss://api.openai.com/v1/realtime";
 const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
 const DEFAULT_VOICE = "marin";
 /** Voices the realtime models speak; the speech endpoint has a few more. */
-const REALTIME_VOICES = new Set([
+export const REALTIME_VOICES = new Set([
   "alloy",
   "ash",
   "ballad",

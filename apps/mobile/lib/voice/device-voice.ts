@@ -11,9 +11,12 @@ let lastWrite: Promise<unknown> = Promise.resolve();
 let choiceSaving: Promise<unknown> | undefined;
 const choiceListeners = new Set<() => void>();
 
-// Numeric values can come from automatic migration. Named values are explicit choices.
-function write(value: "1" | "0" | "device" | "cloud"): Promise<void> {
-  const next = lastWrite.then(() => SecureStore.setItemAsync(DEVICE_VOICE_KEY, value));
+function write(value: "1" | "0" | "cloud", confirmDevice = false): Promise<void> {
+  const next = lastWrite.then(async () => {
+    // Previous bundles only recognize "1". Keep the local choice safe even if cleanup fails.
+    await SecureStore.setItemAsync(DEVICE_VOICE_KEY, value);
+    if (confirmDevice) await SecureStore.deleteItemAsync(LEGACY_DEVICE_VOICE_KEY);
+  });
   lastWrite = next.catch(() => undefined);
   return next;
 }
@@ -28,7 +31,7 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   if (choiceSaving) await choiceSaving;
   const seen = choices;
   const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
-  if (stored) return stored === "1" || stored === "device";
+  if (stored) return stored === "1";
   if ((await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) !== "1") return false;
   let ready: boolean;
   try {
@@ -45,13 +48,13 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
 export async function needsDeviceVoiceConfirmation(): Promise<boolean> {
   if (choiceSaving) await choiceSaving;
   const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
-  if (stored === "device" || stored === "cloud") return false;
+  if (stored === "cloud") return false;
   return (await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) === "1";
 }
 
 export function saveDeviceVoiceEnabled(on: boolean): Promise<void> {
   choices += 1;
-  const saved = write(on ? "device" : "cloud");
+  const saved = on ? write("1", true) : write("cloud");
   const settled = lastWrite;
   choiceSaving = settled;
   void settled.then(() => {

@@ -6,6 +6,7 @@ import type * as Database from "@rakazo/db";
 import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { includedBotVoice } from "../calls/bot-voice.js";
 import { selectVoice } from "../calls/select-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import {
@@ -16,6 +17,7 @@ import {
   synthesizeVoice,
   transcribeInboundVoice,
   transcribeVoice,
+  voiceContext,
 } from "../calls/voice.js";
 import { deploymentVoiceFromEnv } from "./deployment-config.js";
 
@@ -346,6 +348,43 @@ describe("deployment speech default", () => {
       }
     },
   );
+
+  it("keeps speech and live overrides separate and falls back to the configured live voice", async () => {
+    const provider = adapters.createVoiceProvider("openai");
+    const deployment = { ...deps().env!.deploymentVoice!, provider: "openai", voiceId: "cedar" };
+    const select = (id: string, mode: "speech" | "realtime") =>
+      includedBotVoice(id, deployment, provider, "test-key", voiceContext(actor), mode);
+    expect(await select("nova", "speech")).toBe("nova");
+    expect(await select("nova", "realtime")).toBe("cedar");
+    expect(await select("alloy", "realtime")).toBe("alloy");
+  });
+
+  it("keeps provider response details out of logs when the voice list fails", async () => {
+    const provider = adapters.createVoiceProvider("scripted");
+    const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => {});
+    const deployment = deps().env!.deploymentVoice!;
+    vi.spyOn(provider, "listVoices").mockRejectedValue(
+      new Error("private response", { cause: "private detail" }),
+    );
+    try {
+      expect(
+        await includedBotVoice(
+          "other",
+          deployment,
+          provider,
+          "test-key",
+          voiceContext(actor),
+          "realtime",
+        ),
+      ).toBe(config.voiceId);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+        provider: "scripted",
+        mode: "realtime",
+      });
+    } finally {
+      warn.mockRestore();
+    }
+  });
 
   it("skips the catalog during preparation and cancels a pending lookup before reserving funds", async () => {
     const d = deps();
