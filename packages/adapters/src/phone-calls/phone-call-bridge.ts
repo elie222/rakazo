@@ -426,8 +426,10 @@ export class PhoneCallBridge {
           lifecycle.phase = "ending";
           // Saved first: the other side may hang up during the goodbye, and whichever end
           // settles the call keeps it.
-          if (outcome)
-            await bestEffort("save a call's outcome", service.saveOutcome(call.id, outcome));
+          await bestEffort(
+            "record a call agent's hangup",
+            service.requestAgentHangup(call.id, outcome),
+          );
           reply(CALL_AGENT_TOOL_REPLIES.hangingUp, false);
           await new Promise<void>((resolve) => {
             if (done.signal.aborted) return resolve();
@@ -443,17 +445,14 @@ export class PhoneCallBridge {
           });
           const endedAt = new Date();
           stop();
-          // The lease defers the bot wake until cleanup flushes the final transcript.
-          // Neither the caller nor the card needs to wait for voice shutdown.
-          const [finished] = await Promise.allSettled([
-            service.finish(call.id, { reason: "completed", outcome, endedAt }),
-            call.externalId &&
-              bestEffort(
-                "hang up a finished call",
-                service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
-              ),
-            closeSession(),
-          ]);
+          // Keep recovery armed until the provider confirms. Voice shutdown can run in parallel.
+          const hangUp = async () => {
+            if (call.externalId) {
+              await service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000));
+            }
+            await service.finish(call.id, { reason: "completed", outcome, endedAt });
+          };
+          const [finished] = await Promise.allSettled([hangUp(), closeSession()]);
           if (finished.status === "rejected") throw finished.reason;
           return;
         }

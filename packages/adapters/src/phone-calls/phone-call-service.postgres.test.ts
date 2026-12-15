@@ -182,6 +182,39 @@ postgres("phone calls (PostgreSQL)", () => {
     await expect(ended).rejects.toMatchObject({ kind: "CONFLICT" });
   });
 
+  it("retries a user hangup without reporting completion before confirmation", async () => {
+    const { calls, telephony } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const { externalId } = await row(callId);
+    await calls.observe({ externalId: externalId!, status: "answered" });
+    vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("unavailable"));
+    await expect(calls.end(run, callId)).rejects.toThrow("unavailable");
+    expect(await calls.readForBot(run, callId)).toMatchObject({
+      status: "connected",
+      endReason: undefined,
+    });
+    await calls.recover(callId);
+    expect(await row(callId)).toMatchObject({ status: "ended", endReason: "ended_by_user" });
+    expect(telephony.calls.get(externalId!)?.status).toBe("completed");
+  });
+
+  it("recovers later calls on the page after a failed enqueue", async () => {
+    const { calls, jobs } = service();
+    const ids = [await placed(calls, await seed()), await placed(calls, await seed())].sort();
+    await fixture(() =>
+      db.prisma.phoneCall.updateMany({ where: { id: { in: ids } }, data: { wakePending: true } }),
+    );
+    jobs.enqueue.mockRejectedValueOnce(new Error("unavailable"));
+    await createPhoneCallWakeReconciler(db.prisma, jobs)();
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replaceKey: phoneCallWakeJobKey(ids[1]!),
+        replaceLockedBefore: expect.any(Date),
+      }),
+    );
+  });
+
   it("recovers a pending wake once when the media holder exits after a remote hangup", async () => {
     const run = await seed();
     const { calls, jobs } = service();

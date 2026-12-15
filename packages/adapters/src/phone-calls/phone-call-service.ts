@@ -631,7 +631,7 @@ export class PhoneCallService {
         // The provider reports a call it cut at the limit as completed.
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
         const reason =
-          (call.endReason as PhoneCallEndReason | null) ?? (cut ? "time_limit" : input.reason);
+          call.endReason === "ended_by_user" ? "ended_by_user" : cut ? "time_limit" : input.reason;
         // A remote hangup can arrive before the speech provider emits its last words.
         const wakePending =
           input.wake !== false && (await leaseLive(tx, phoneCallLeaseKey(callId)));
@@ -746,21 +746,9 @@ export class PhoneCallService {
         select: { externalId: true },
       }),
     );
-    // A failed hang-up throws with the call still live, so the user can end it again; until
-    // then it is not marked as theirs.
+    // Keep the intent on failure so recovery can retry even if the user leaves.
     if (row?.externalId) {
-      const externalId = row.externalId;
-      await this.deps.telephony
-        .hangUp(externalId, AbortSignal.timeout(15_000))
-        .catch(async (error: unknown) => {
-          await runAsSystem("undo a failed end", () =>
-            this.deps.prisma.phoneCall.updateMany({
-              where: { id: callId, status: { not: "ended" }, endReason: "ended_by_user" },
-              data: { endReason: null },
-            }),
-          );
-          throw error;
-        });
+      await this.deps.telephony.hangUp(row.externalId, AbortSignal.timeout(15_000));
     }
     // The provider's completed status settles it too; this covers a call that never dialed.
     await this.finish(callId, { reason: "ended_by_user" });
@@ -812,7 +800,7 @@ export class PhoneCallService {
       to: `${call.toLabel} (${call.toNumber})`,
       goal: call.goal,
       status: call.status,
-      endReason: call.endReason ?? undefined,
+      endReason: call.status === "ended" ? (call.endReason ?? undefined) : undefined,
       outcome: call.outcome ?? undefined,
       durationSeconds:
         call.connectedAt && call.endedAt
@@ -822,12 +810,15 @@ export class PhoneCallService {
     };
   }
 
-  /** Keeps the call agent's summary before the line drops, whichever end settles the call. */
-  async saveOutcome(callId: string, outcome: string): Promise<void> {
-    await runAsSystem("save a call's outcome", () =>
+  /** Recovery must retry the agent's hangup instead of reconnecting after a crash. */
+  async requestAgentHangup(callId: string, outcome?: string): Promise<void> {
+    await runAsSystem("record a call agent's hangup", () =>
       this.deps.prisma.phoneCall.updateMany({
-        where: { id: callId, status: { not: "ended" } },
-        data: { outcome: sliceWellFormed(outcome, 2000) },
+        where: { id: callId, status: { not: "ended" }, endReason: null },
+        data: {
+          endReason: "completed",
+          outcome: outcome ? sliceWellFormed(outcome, 2000) : undefined,
+        },
       }),
     );
   }
@@ -863,12 +854,12 @@ export class PhoneCallService {
     );
     if (!call) return;
     if (call.status === "ended") return this.wakeAfterMedia(callId, call.threadId);
-    // The user ended it, but the process hanging up stopped first: finish the hang-up.
-    if (call.endReason === "ended_by_user") {
+    // Either the user or the call agent requested a hangup that never finished.
+    if (call.endReason === "ended_by_user" || call.endReason === "completed") {
       if (call.externalId) {
         await this.deps.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000));
       }
-      await this.finish(callId, { reason: "ended_by_user" });
+      await this.finish(callId, { reason: call.endReason });
       return;
     }
     // A holder still renewing pushed this job forward; one that ran anyway leaves it alone.

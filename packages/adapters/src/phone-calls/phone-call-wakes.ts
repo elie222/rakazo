@@ -2,6 +2,7 @@ import type { JobPublisher } from "@rakazo/adapter-kit";
 import { phoneCallWakeJob } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import { phoneCallCardNonce } from "./phone-call-cards.js";
 
@@ -52,7 +53,7 @@ export async function createCallWake(
   return wake.id;
 }
 
-/** Replace only missing or exhausted backups. Page past persistent failures. */
+/** Replace missing, exhausted or abandoned backups. Page past persistent failures. */
 export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPublisher) {
   let cursor: string | undefined;
   const batch = 100;
@@ -66,11 +67,17 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
       }),
     );
     cursor = pending.length === batch ? pending.at(-1)?.id : undefined;
+    const now = new Date();
+    const replaceLockedBefore = new Date(now.getTime() - 5 * 60_000);
     for (const call of pending) {
-      await jobs.enqueue({
-        ...phoneCallWakeJob(call.id, call.threadId, new Date()),
-        keepExisting: true,
-      });
+      await bestEffort(
+        "recover a pending phone call follow-up",
+        jobs.enqueue({
+          ...phoneCallWakeJob(call.id, call.threadId, now),
+          keepExisting: true,
+          replaceLockedBefore,
+        }),
+      );
     }
   };
 }
