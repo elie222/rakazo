@@ -57,7 +57,9 @@ export function ComputerRestartButton({
         variant="outline"
         size="sm"
         disabled={pending}
-        onClick={() => {
+        onClick={(event) => {
+          // The settings preview renders this inside a full-card Open button; don't open it.
+          event.stopPropagation();
           setTarget({
             botId,
             ...(computer.computerId ? { expectedComputerId: computer.computerId } : {}),
@@ -82,6 +84,7 @@ export function ComputerRestartButton({
           </Trans>
         }
         error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
+        busy={pending}
         confirmDisabled={pending}
         onConfirm={() => restart.run()}
         confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}

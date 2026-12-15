@@ -6,7 +6,7 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
-import { ClientError, stoppedComputer } from "@rakazo/core";
+import { ClientError, deadlineSignal, stoppedComputer, withAbort } from "@rakazo/core";
 import {
   computerServesBot,
   expireComputerExecutionLeases,
@@ -82,7 +82,8 @@ export async function restartComputer(
   if (otherRun) {
     await deps.prisma.computer.updateMany({
       where: { id: bot.computer.id, state: "suspending" },
-      data: { state: bot.computer.state },
+      // Restore the claim stamp too, or the rollback re-arms the stale-claim wait it just used.
+      data: { state: bot.computer.state, updatedAt: bot.computer.updatedAt },
     });
     throw new ClientError("CONFLICT", "Other Team bots are still using this computer");
   }
@@ -97,10 +98,17 @@ export async function restartComputer(
     });
     if (bot.computer.providerRef) {
       try {
-        const outcome = await deps.sandbox.stop(
-          toComputerRef(bot.computer),
-          computerContext(actor, bot.id, "stop"),
-          { discardUnsaved: true },
+        const ctx = computerContext(actor, bot.id, "stop");
+        const stopSignal = deadlineSignal(60_000, ctx.signal);
+        const outcome = await withAbort(
+          deps.sandbox.stop(
+            toComputerRef(bot.computer),
+            { ...ctx, signal: stopSignal },
+            {
+              discardUnsaved: true,
+            },
+          ),
+          stopSignal,
         );
         paused = outcome === "paused";
       } catch (error) {
@@ -118,7 +126,7 @@ export async function restartComputer(
         controlLeaseId,
       },
       // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
-      // (paused, or archived like Boat), and the boot below resumes it with its latest disk
+      // (paused, or archived by the provider), and the boot below resumes it with its latest disk
       // instead of restoring the older saved home over files the stop just archived.
       data:
         gone || !bot.computer.providerRef
@@ -132,7 +140,7 @@ export async function restartComputer(
       "restore computer state after a refused restart stop",
       deps.prisma.computer.updateMany({
         where: { id: bot.computer.id, state: "suspending" },
-        data: { state: bot.computer.state },
+        data: { state: bot.computer.state, updatedAt: bot.computer.updatedAt },
       }),
     );
     throw error;

@@ -186,6 +186,18 @@ it("recovers a computer wedged in booting with a stale provider reference", asyn
   expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
 });
 
+it("refuses to steal a fresh boot claim that may still be provisioning", async () => {
+  const { sandbox, row, deps } = await harness({
+    state: "booting",
+    providerRef: "vm-live",
+  });
+  const stop = vi.spyOn(sandbox, "stop");
+  const response = await restart(deps);
+  expect(response.status).toBe(409);
+  expect(stop).not.toHaveBeenCalled();
+  expect(row.state).toBe("booting");
+});
+
 it("refuses while another bot's run is using a shared computer", async () => {
   const { sandbox, provisioned, row, deps } = await harness(
     { state: "running", providerRef: null, scope: "team" },
