@@ -244,7 +244,7 @@ export function useThreadVoiceCall({
     try {
       const confirmation = await bestEffort("read voice choice", needsDeviceVoiceConfirmation());
       // An unreadable preference cannot authorize hosted reply playback, even if storage recovers mid-call.
-      const deviceOnly = confirmation === undefined;
+      let forceDevice = confirmation === undefined;
       if (confirmation) {
         const status = await bestEffort("check for included live voice", loadVoiceStatus());
         if (!stillHere()) return;
@@ -262,6 +262,7 @@ export function useThreadVoiceCall({
           });
           if (choice === null || !stillHere()) return;
           await saveDeviceVoiceEnabled(choice);
+          forceDevice = choice;
         }
       }
       const {
@@ -272,7 +273,7 @@ export function useThreadVoiceCall({
         Promise.all([
           resolveVoiceCallPlan({
             autoLanguage,
-            loadDeviceVoiceEnabled: deviceOnly ? async () => true : loadDeviceVoiceEnabled,
+            loadDeviceVoiceEnabled: forceDevice ? async () => true : loadDeviceVoiceEnabled,
             dictationAvailable,
             loadVoiceStatus,
           }),
@@ -333,7 +334,7 @@ export function useThreadVoiceCall({
         botName,
         botColor: mentionBots.find((bot) => bot.id === targetBotId)?.color,
         botAvatarSet: mentionBots.find((bot) => bot.id === targetBotId)?.avatarSet,
-        deviceOnly,
+        deviceOnly: plan.kind === "device",
         transcribe: plan.transcribe,
         realtime: plan.kind === "provider" && plan.realtime === true,
         autoLanguage,
@@ -351,7 +352,7 @@ export function useThreadVoiceCall({
         },
       });
       if (!startedCallId) return;
-      if (plan.kind === "device" && !autoLanguage) {
+      if (plan.kind === "device" && !plan.transcribe) {
         // Once playback is fixed to the device, a recovered status can enable transcription only.
         void probeProviderTranscribe(() => rpc("voice/status"))
           .then((enabled) => {

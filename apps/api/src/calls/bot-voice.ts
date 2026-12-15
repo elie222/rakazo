@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { withAbort } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -22,10 +23,13 @@ export async function supportedBotVoice(
   id: string,
   connection: readonly string[],
   list: () => Promise<{ id: string }[]>,
+  signal?: AbortSignal,
 ) {
-  const voices = await bestEffort(
-    "list included bot voices",
-    deploymentVoices.get(connection, list),
+  signal?.throwIfAborted();
+  // Cancel only this caller's wait. Other requests may share the catalog read.
+  const voices = await withAbort(
+    bestEffort("list included bot voices", deploymentVoices.get(connection, list)),
+    signal,
   );
   return voices?.some((voice) => voice.id === id) ? id : null;
 }

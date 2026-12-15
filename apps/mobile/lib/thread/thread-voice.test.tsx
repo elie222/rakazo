@@ -140,7 +140,7 @@ describe("useThreadVoiceCall hand-over", () => {
     expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ botId: "max", session }));
   });
 
-  it.each(["Cancel", "Cloud default"])(
+  it.each(["Cancel", "Cloud default", "This device"])(
     "waits for a legacy device choice before starting a call: %s",
     async (choice) => {
       vi.mocked(loadDeviceVoiceEnabled).mockClear();
@@ -169,8 +169,11 @@ describe("useThreadVoiceCall hand-over", () => {
         expect(startCall).not.toHaveBeenCalled();
         return;
       }
-      expect(saveDeviceVoiceEnabled).toHaveBeenCalledWith(false);
-      expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ realtime: true }));
+      const local = choice === "This device";
+      expect(saveDeviceVoiceEnabled).toHaveBeenCalledWith(local);
+      expect(startCall).toHaveBeenCalledWith(
+        expect.objectContaining({ realtime: !local, deviceOnly: local }),
+      );
     },
   );
 

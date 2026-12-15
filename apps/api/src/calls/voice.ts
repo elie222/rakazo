@@ -104,17 +104,13 @@ export function voiceContext(
   };
 }
 
-export function catalogEntry(provider: string) {
-  return voiceCatalogEntry(provider);
-}
-
 export function toVoiceStatus(
   cred: { provider: string; voiceId: string } | null,
   included?: Awaited<ReturnType<typeof includedVoice>>,
 ): VoiceStatus {
   const active =
     cred ?? (included?.synthesize || included?.transcribe ? included.deployment : null);
-  const entry = active ? catalogEntry(active.provider) : undefined;
+  const entry = active ? voiceCatalogEntry(active.provider) : undefined;
   const status: VoiceStatus = {
     configured: Boolean(active),
     ready: Boolean(active?.voiceId),
@@ -139,7 +135,7 @@ export function toVoiceCredential(row: {
   hasKey?: boolean;
   modelCredentialId?: string;
 }): VoiceCredential {
-  const entry = catalogEntry(row.provider);
+  const entry = voiceCatalogEntry(row.provider);
   return {
     id: row.id,
     provider: row.provider,
@@ -273,7 +269,7 @@ export async function includedVoice(
     deployment,
     synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
     transcribe:
-      Boolean(catalogEntry(deployment.provider)?.transcribe) &&
+      Boolean(voiceCatalogEntry(deployment.provider)?.transcribe) &&
       affords(deployment.pricing.transcribe.maxRequestMicros),
   };
 }
@@ -404,22 +400,9 @@ export async function resolveVoiceTarget(
   actor: Actor,
   input: { botId?: string; voiceId?: string; scope?: SettingsScope; signal?: AbortSignal },
 ) {
-  let botVoiceId = input.botId ? await loadBotVoiceId(deps.prisma, actor, input.botId) : null;
+  const botVoiceId = input.botId ? await loadBotVoiceId(deps.prisma, actor, input.botId) : null;
   const loaded = await loadDefaultVoiceCredential(deps, actor, input.scope, input.signal);
   if (!loaded) throw new NoVoiceConfigured("key");
-  if (loaded.deployment && !input.voiceId && botVoiceId && botVoiceId !== loaded.cred.voiceId) {
-    const { provider, speechModel } = loaded.cred;
-    botVoiceId = await supportedBotVoice(
-      botVoiceId,
-      [provider, loaded.apiKey, speechModel],
-      async () =>
-        (await voiceProviderFor(deps, provider)).listVoices(
-          loaded.apiKey,
-          voiceContext(actor, AbortSignal.timeout(20_000)),
-          { model: speechModel },
-        ),
-    );
-  }
   const voiceId = input.voiceId || botVoiceId || loaded.cred.voiceId;
   if (!voiceId) throw new NoVoiceConfigured("voice");
   return { ...loaded, voiceId };
@@ -793,13 +776,27 @@ export async function synthesizeVoice(
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
   }
   const provider = await voiceProviderFor(deps, target.cred.provider);
-  const speech = { operation: "synthesize" as const, text };
+  let voiceId = target.voiceId;
+  if (target.deployment && !input.voiceId && voiceId !== target.cred.voiceId) {
+    const { speechModel } = target.cred;
+    voiceId =
+      (await supportedBotVoice(
+        voiceId,
+        [target.cred.provider, target.apiKey, speechModel],
+        () =>
+          provider.listVoices(target.apiKey, voiceContext(actor, AbortSignal.timeout(2_000)), {
+            model: speechModel,
+          }),
+        input.signal,
+      )) ?? target.cred.voiceId;
+  }
+  const speech = { operation: "synthesize" as const, text, signal: input.signal };
   return withSpeechCost(deps, { ...actor, callId: input.callId }, target, speech, () =>
     withVoiceConnection(target.cred.provider, target.linked, () =>
       provider.synthesize(
         {
           text,
-          voiceId: target.voiceId,
+          voiceId,
           apiKey: target.apiKey,
           model: target.cred.speechModel || undefined,
           signal: input.signal,

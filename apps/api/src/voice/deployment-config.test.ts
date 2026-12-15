@@ -1,6 +1,7 @@
 import * as adapters from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type * as Database from "@rakazo/db";
 import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -11,7 +12,7 @@ import {
   effectiveVoiceStatus,
   loadDefaultVoiceCredential,
   loadVoiceCredential,
-  resolveVoiceTarget,
+  prepareVoice,
   synthesizeVoice,
   transcribeInboundVoice,
   transcribeVoice,
@@ -334,9 +335,46 @@ describe("deployment speech default", () => {
     async (voiceId, expected) => {
       const d = deps();
       Object.assign(d.prisma, { bot: { findFirst: async () => ({ voiceId }) } });
-      expect((await resolveVoiceTarget(d, actor, { botId: "bot" })).voiceId).toBe(expected);
+      const provider = adapters.createVoiceProvider("scripted");
+      const synthesize = vi.spyOn(provider, "synthesize");
+      const create = vi.spyOn(adapters, "createVoiceProvider").mockReturnValue(provider);
+      try {
+        await synthesizeVoice(d, actor, { botId: "bot", text: "Hello" });
+        expect(synthesize.mock.calls[0]?.[0].voiceId).toBe(expected);
+      } finally {
+        create.mockRestore();
+      }
     },
   );
+
+  it("skips the catalog during preparation and cancels a pending lookup before reserving funds", async () => {
+    const d = deps();
+    d.env!.deploymentVoice!.connection.plaintext = "separate-test-key";
+    Object.assign(d.prisma, { bot: { findFirst: async () => ({ voiceId: "personal-only" }) } });
+    const provider = adapters.createVoiceProvider("scripted");
+    const create = vi.spyOn(adapters, "createVoiceProvider").mockReturnValue(provider);
+    const controller = new AbortController();
+    const catalog = deferred<[]>();
+    const started = deferred();
+    const list = vi.spyOn(provider, "listVoices").mockImplementation(() => {
+      started.resolve();
+      return catalog.promise;
+    });
+    vi.mocked(admitSpeech).mockClear();
+    try {
+      const input = { botId: "bot", text: "Hello", signal: controller.signal };
+      await prepareVoice(d, actor, input);
+      expect(list).not.toHaveBeenCalled();
+      const speech = synthesizeVoice(d, actor, input);
+      await started.promise;
+      controller.abort();
+      await expect(speech).rejects.toMatchObject({ name: "AbortError" });
+      expect(admitSpeech).not.toHaveBeenCalled();
+    } finally {
+      catalog.resolve([]);
+      create.mockRestore();
+    }
+  });
 
   it("returns the validated cloud voice without reading allowance again after the switch", async () => {
     const d = deps();
