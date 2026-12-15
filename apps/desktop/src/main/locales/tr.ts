@@ -70,6 +70,11 @@ export const TR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Güncelleme tamamlanamadı. Daha sonra yeniden deneyin.",
   "Could not reach the update server.": "Güncelleme sunucusuna ulaşılamadı.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Siz konuşurken ses hizmeti sağlayıcınızın {app} uygulamasının içeriğini okumasına ve uygulamayı kontrol etmesine izin verilsin mi?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Sağlayıcı sesinizi ve penceredeki metni alır. Ayrıca uygulama penceresinin tamamının görüntülerini görebilir.",
+  "Start live control": "Canlı kontrolü başlat",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",
   "Let a bot browse through this computer?":

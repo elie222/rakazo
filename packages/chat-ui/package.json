@@ -61,7 +61,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "mdast-util-from-markdown": "2.0.3",
-    "micromark-util-types": "2.0.2",
+    "micromark-util-types": "2.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-native": "0.88.2",

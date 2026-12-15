@@ -69,6 +69,11 @@ export const HI_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "अपडेट पूरा नहीं हो सका। बाद में फिर से कोशिश करें।",
   "Could not reach the update server.": "अपडेट सर्वर तक नहीं पहुँच सके।",
+  "Let your voice provider read and control {app} while you talk?":
+    "क्या बोलते समय अपनी वॉइस सेवा के प्रदाता को {app} का कॉन्टेंट पढ़ने और ऐप को नियंत्रित करने की अनुमति दें?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "प्रदाता को आपका ऑडियो और विंडो का टेक्स्ट मिलेगा। वह ऐप की पूरी विंडो की तस्वीरें भी देख सकता है।",
+  "Start live control": "लाइव नियंत्रण शुरू करें",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
   "Let a bot browse through this computer?": "क्या बॉट को इस कंप्यूटर के ज़रिए वेब ब्राउज़ करने दें?",

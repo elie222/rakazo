@@ -57,9 +57,18 @@ export type RealtimeVoiceEvent =
   | { type: "audio"; payload: string }
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started" }
+  | { type: "speech_partial"; delta: string }
   /** A finished line of speech: the model's own (`agent`) or the far end's (`party`). */
-  | { type: "transcript"; speaker: "agent" | "party"; text: string }
-  | { type: "tool_call"; callId: string; name: string; arguments: string }
+  | { type: "transcript"; speaker: "agent" | "party"; text: string; currentFinal?: boolean }
+  | {
+      type: "tool_call";
+      currentResponse?: boolean;
+      /** Aborts if the provider withdraws this pending call. */
+      signal?: AbortSignal;
+      callId: string;
+      name: string;
+      arguments: string;
+    }
   /** The session ended; `error` says why when it was not closed on purpose. */
   | { type: "closed"; error?: string };
 
@@ -83,6 +92,12 @@ export interface RealtimeVoiceSessionRequest {
 export interface RealtimeVoiceSession {
   /** Base64 audio in the session's `audioFormat` from the caller. */
   appendAudio(payload: string): void;
+  /** Stop the current reply before preparing a typed request. */
+  interrupt?(): void;
+  /** Add user input or untrusted context without elevating it to system instructions. */
+  appendImage?(jpeg: string): void;
+  /** True once the transport has queued the text and any requested reply. */
+  appendText?(text: string, respond: boolean): boolean;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
   instruct(text: string): void;
   /** Answers a `tool_call`; `respond` lets the model speak after reading it. */
