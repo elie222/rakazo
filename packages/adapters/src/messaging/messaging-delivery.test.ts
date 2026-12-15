@@ -25,6 +25,7 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { SpaceDeletionInProgressError } from "@rakazo/db";
 import type { Adapter } from "chat";
+import { markdownToPlainText } from "chat";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SlackInstallProvider } from "../providers/messaging/slack/slack-install-provider.js";
 import { slackOutbound } from "../providers/messaging/slack/slack-messaging.js";
@@ -300,7 +301,10 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
     const replyTo = world.messages.find((candidate) => candidate.id === message.replyToMessageId);
     return {
       ...message,
-      thread: { userId: world.threads.find((thread) => thread.id === message.threadId)!.userId },
+      thread: {
+        userId: world.threads.find((thread) => thread.id === message.threadId)!.userId,
+        spaceId: "ws-1",
+      },
       replyTo: replyTo ? { id: replyTo.id, runId: replyTo.runId, blocks: replyTo.blocks } : null,
     };
   };
@@ -632,8 +636,28 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   {
     provider: "slack",
     outbound: slackOutbound,
-    capabilities: { direct: true, groups: true, receipt: "reaction" },
+    capabilities: { direct: true, groups: true, receipt: "reaction", files: true, buttons: true },
   },
+];
+
+/** A pending approval; its Always allow stays in the app. */
+const approvalAsk = (text: string) => ({
+  kind: "ask",
+  text,
+  detail: "rm -rf ~/projects/old",
+  detailFormat: "code",
+  approvalEffectId: "effect-1",
+  status: "pending",
+  actions: [
+    { id: "allow", label: "Allow once" },
+    { id: "always", label: "Always allow this tool" },
+    { id: "deny", label: "Deny" },
+  ],
+});
+
+const approvalButtons = (messageId: string) => [
+  { id: "allow", label: "Allow once", value: messageId, style: "primary" },
+  { id: "deny", label: "Deny", value: messageId, style: "danger" },
 ];
 
 function createSurface() {
@@ -1272,6 +1296,73 @@ describe("deliverRun to a 1:1 chat", () => {
     const [body] = bodies(t);
     expect(body).toBe("Run this command?\nAnswer in the app: https://app.example.test/app/bot-1");
     expect(body).not.toContain("rm -rf");
+  });
+
+  it("posts a pending approval with its buttons to a chat app that has them, and a draft as text", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    Object.assign(t.world.identities[0]!, { provider: "slack", dmThreadId: "slack:D1:" });
+    addRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        { id: "ask-1", blocks: [{ kind: "text", text: "One step left." }, approvalAsk("Run it?")] },
+        {
+          id: "ask-2",
+          blocks: [
+            {
+              ...approvalAsk("Send the email to Sam?"),
+              outgoingDraft: { values: { kind: "post", body: "Hi" } },
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    const link = "https://app.example.test/app/bot-1";
+    expect(
+      requests(t).map(({ body, idempotencyKey, buttons }) => ({ body, idempotencyKey, buttons })),
+    ).toEqual([
+      { body: "One step left.", idempotencyKey: "msg:ask-1", buttons: undefined },
+      {
+        body: `Run it?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
+        idempotencyKey: "msg:ask-1:buttons",
+        buttons: approvalButtons("ask-1"),
+      },
+      {
+        body: `Send the email to Sam?\nAnswer in the app: ${link}`,
+        idempotencyKey: "msg:ask-2",
+        buttons: undefined,
+      },
+    ]);
+  });
+
+  it("posts a question with a few options as buttons in a chat app that has them", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    Object.assign(t.world.identities[0]!, { provider: "slack", dmThreadId: "slack:D1:" });
+    const question = {
+      kind: "ask",
+      text: "Which day?",
+      status: "pending",
+      actions: [
+        { id: "mon", label: "Monday" },
+        { id: "tue", label: "Tuesday" },
+      ],
+    };
+    addRun(t.world, { status: "waiting_input", replies: [{ id: "ask-1", blocks: [question] }] });
+    await t.delivery.deliverRun("run-1");
+
+    expect(
+      requests(t).map(({ body, idempotencyKey, buttons }) => ({ body, idempotencyKey, buttons })),
+    ).toEqual([
+      {
+        body: "Which day?",
+        idempotencyKey: "msg:ask-1:buttons",
+        buttons: [
+          { id: "mon", label: "Monday", value: "ask-1" },
+          { id: "tue", label: "Tuesday", value: "ask-1" },
+        ],
+      },
+    ]);
   });
 
   it("keeps an approval's detail in the app and skips a question its ended run cannot use", async () => {
@@ -2269,6 +2360,133 @@ describe("deliverRun for team chat", () => {
     expect(t.world.externalMessages[0]!.status).toBe("running");
   });
 
+  it("posts a waiting approval with its buttons where the platform has them, apart from other asks", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            approvalAsk("Run this command?"),
+            { kind: "ask", text: "Which folder?", status: "pending" },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    const link = "https://app.example.test/app/c/conv-1?space=ws-1";
+    expect(requests(t)).toEqual([
+      {
+        threadId: teamThread,
+        body: `Which folder?\nAnswer in the app: ${link}`,
+        idempotencyKey: "external-message:em-1:ask:ask-1",
+      },
+      {
+        threadId: teamThread,
+        body: `Run this command?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
+        idempotencyKey: "external-message:em-1:ask:ask-1:buttons",
+        buttons: approvalButtons("ask-1"),
+      },
+    ]);
+  });
+
+  it("posts the files a waiting approval is about in the message with its buttons, and not again with the reply", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    t.world.artifacts.push(
+      {
+        id: "art-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "take.mp4",
+        mimeType: "video/mp4",
+        storageKey: "key-1",
+      },
+      {
+        id: "art-2",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "plan.pdf",
+        mimeType: "application/pdf",
+        storageKey: "key-2",
+      },
+    );
+    const file = (artifactId: string, name: string, mimeType: string) => ({
+      kind: "file",
+      artifactId,
+      name,
+      mimeType,
+      size: 3,
+    });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        { id: "m-1", blocks: [file("art-1", "take.mp4", "video/mp4")] },
+        {
+          id: "ask-1",
+          blocks: [file("art-2", "plan.pdf", "application/pdf"), approvalAsk("Spend 77 credits?")],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    const link = "https://app.example.test/app/c/conv-1?space=ws-1";
+    expect(requests(t)).toEqual([
+      {
+        threadId: teamThread,
+        body: `Spend 77 credits?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
+        idempotencyKey: "external-message:em-1:ask:ask-1:files:art-1,art-2:buttons",
+        files: [
+          { name: "take.mp4", mimeType: "video/mp4", data: bytes("key-1") },
+          { name: "plan.pdf", mimeType: "application/pdf", data: bytes("key-2") },
+        ],
+        buttons: approvalButtons("ask-1"),
+      },
+    ]);
+
+    t.world.runs[0]!.status = "completed";
+    addReply(t.world, "run-1", text("m-2", "Done."));
+    await t.delivery.deliverRun("run-1");
+    expect(requests(t).slice(1)).toEqual([
+      { threadId: teamThread, body: "Done.", idempotencyKey: "external-message:em-1" },
+    ]);
+  });
+
+  it("posts a waiting question's files after it, each as its own message, where buttons cannot answer it", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            { kind: "image", artifactId: "art-1", name: "chart.png", mimeType: "image/png" },
+            { kind: "ask", text: "Which folder?", status: "pending" },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(
+      requests(t).map((request) => [request.idempotencyKey, request.attachment?.name]),
+    ).toEqual([
+      ["external-message:em-1:ask:ask-1", undefined],
+      ["external-message:em-1:file:art-1", "chart.png"],
+    ]);
+  });
+
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {
     const t = setup();
     teamChatRun(t.world, { replies: [text("m-1", "Here is the summary.")] });
@@ -2379,6 +2597,106 @@ describe("deliverRun for team chat", () => {
     expect(bodies(t)).toEqual([
       "Done.\n[Final plan](https://app.example.test/page/cm1?space=ws-1)",
     ]);
+  });
+
+  it("sends the files the run attached after the reply, once", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound.map((row) => [row.idempotencyKey, row.sourceMessageId])).toEqual([
+      ["external-message:em-1", "m-2"],
+      ["external-message:em-1:file:art-1", "m-1"],
+    ]);
+    expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
+    expect(requests(t)[1]!.threadId).toBe(teamThread);
+  });
+
+  it.each(["direct", "ambient"])(
+    "sends a %s reply that is only a file as the file alone",
+    async (kind) => {
+      const t = setup();
+      t.world.artifacts.push({
+        id: "art-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "chart.png",
+        mimeType: "image/png",
+        storageKey: "key-1",
+      });
+      teamChatRun(t.world, {
+        kind,
+        replies: [
+          { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        ],
+      });
+      await t.delivery.deliverRun("run-1");
+
+      expect(t.world.outbound.map((row) => row.idempotencyKey)).toEqual([
+        "external-message:em-1:file:art-1",
+      ]);
+      expect(bodies(t)).toEqual(["file:chart.png"]);
+      expect(t.world.externalMessages[0]!.status).toBe("delivered");
+    },
+  );
+
+  it("sends the files for a provider this process has not loaded yet", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    t.messaging.platforms = () => PLATFORMS.filter((platform) => platform.provider !== "slack");
+    t.messaging.resolvePlatforms = async () => PLATFORMS;
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Here is the chart.", "file:chart.png"]);
+  });
+
+  it("keeps a file from another Space out of the thread", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-other",
+      userId: "user-1",
+      name: "chart.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    teamChatRun(t.world, {
+      replies: [
+        { id: "m-1", blocks: [{ kind: "file", artifactId: "art-1", name: "chart.png" }] },
+        text("m-2", "Here is the chart."),
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Here is the chart."]);
+    expect(t.artifacts.get).not.toHaveBeenCalled();
   });
 
   it("sends a page an ambient reply only shows as a card", async () => {
@@ -2627,6 +2945,36 @@ describe("delegated team-chat replies", () => {
       ["msg:c-ask", "dm"],
     ]);
     expect(t.world.outbound[0]!.body).toContain("Book the cheapest?");
+  });
+
+  it("relays the files the delegated run attached after its answer", async () => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "flights.csv",
+      mimeType: "text/csv",
+      storageKey: "key-1",
+    });
+    delegationChain(t.world, {
+      replies: [
+        { id: "c-file", blocks: [{ kind: "file", artifactId: "art-1", name: "flights.csv" }] },
+        text("c-msg", "Helper found three flights."),
+      ],
+    });
+    t.world.externalMessages[0]!.externalConversation.provider = "slack";
+    await t.delivery.deliverRun("run-c");
+    await t.delivery.deliverRun("run-c");
+
+    expect(
+      requests(t)
+        .filter((request) => request.threadId === "slack:C1:1700.1")
+        .map((request) => [request.idempotencyKey, request.attachment?.name ?? request.body]),
+    ).toEqual([
+      ["team-chat-run:run-c", "Helper found three flights."],
+      ["team-chat-run:run-c:file:art-1", "flights.csv"],
+    ]);
   });
 
   it("relays earlier product cards before the answer, once", async () => {
@@ -3756,22 +4104,39 @@ describe("files", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
-  it("sends the notice at once when the provider rejects a file for good", async () => {
-    const t = withFiles();
-    addRun(t.world, {
-      replies: [{ id: "m-1", blocks: [{ kind: "text", text: "Here you go" }, image] }],
-    });
-    t.sendToThread.mockResolvedValueOnce({ handle: "text-1" }).mockRejectedValueOnce(
-      new MessagingSendError(new Error("file too large"), {
-        permanent: true,
-        retryAfterMs: null,
-      }),
-    );
-    await t.delivery.deliverRun("run-1");
+  it.each([true, false])(
+    "sends the notice at once for a permanent file failure (Markdown: %s)",
+    async (markdown) => {
+      const name = "*chart_v2* [link](https://example.com) <!channel> <@U123> &amp; `code`.png";
+      const t = withFiles([{ ...chart, name }]);
+      t.messaging.platforms = () =>
+        PLATFORMS.map((platform) =>
+          platform.provider === TELEGRAM.provider
+            ? { ...platform, outbound: { ...telegramOutbound, markdown } }
+            : platform,
+        );
+      addRun(t.world, {
+        replies: [{ id: "m-1", blocks: [{ kind: "text", text: "Here you go" }, image] }],
+      });
+      t.sendToThread.mockResolvedValueOnce({ handle: "text" }).mockRejectedValueOnce(
+        new MessagingSendError(new Error("file too large"), {
+          permanent: true,
+          retryAfterMs: null,
+        }),
+      );
+      await t.delivery.deliverRun("run-1");
 
-    expect(bodies(t)).toEqual(["Here you go", "file:chart.png", 'Could not send "chart.png".']);
-    expect(statuses(t)).toEqual(["sent", "failed", "sent"]);
-  });
+      const literalNotice = `Could not send "${name}".`;
+      const notice = markdown
+        ? 'Could not send "\\*chart\\_v2\\* \\[link\\]\\(https\\://example.com\\) \\<\\!channel\\> \\<&#64;U123\\> \\&amp; \\`code\\`.png".'
+        : literalNotice;
+      expect(bodies(t)).toEqual(["Here you go", `file:${name}`, notice]);
+      if (markdown) {
+        expect(markdownToPlainText(notice)).toBe(literalNotice);
+      }
+      expect(statuses(t)).toEqual(["sent", "failed", "sent"]);
+    },
+  );
 
   it("fails a file whose artifact is gone or belongs to another Space, without a notice", async () => {
     const t = withFiles([{ ...chart, spaceId: "ws-2" }]);

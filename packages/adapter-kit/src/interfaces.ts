@@ -80,6 +80,7 @@ import type {
   SemanticMemorySaveRequest,
 } from "./memory.js";
 import type {
+  MessagingAnswerAction,
   MessagingInboundEvent,
   MessagingInboundMessage,
   MessagingPlatformDescriptor,
@@ -898,6 +899,7 @@ export interface MessagingSurface {
   ): Promise<string | null>;
   /** Delete message `handle` this bot posted; false when the platform cannot delete. */
   deleteMessage?(threadId: string, handle: string, context: AdapterContext): Promise<boolean>;
+  answerAction?: MessagingAnswerAction;
   /**
    * Start eagerly. Adapters that pull updates themselves (Telegram polling when no public
    * webhook URL is reachable) otherwise never start until a webhook or send touches them.
