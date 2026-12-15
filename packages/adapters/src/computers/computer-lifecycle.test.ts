@@ -2413,6 +2413,16 @@ describe("Team Computer wake", () => {
     },
   );
 
+  it("resets the browser when a paused computer resumes under its existing reference", async () => {
+    const harness = wakeHarness("running", undefined, {}, { hasOptionalBrowser: true });
+    harness.sandbox.isRunning = async () => false;
+    await boot(harness);
+    expect(
+      harness.execute.mock.calls.filter(([, request]) => request.outsideWorkspace),
+    ).toHaveLength(1);
+    expect(activation(harness)?.hasOptionalBrowser).toBe(false);
+  });
+
   it("retries browser setup after a provider resumed a supposedly running computer", async () => {
     const harness = wakeHarness(
       "running",

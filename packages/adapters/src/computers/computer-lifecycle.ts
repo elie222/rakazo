@@ -205,6 +205,7 @@ export async function provisionComputer(
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
   const { size, trial, browser } = await planComputerStart(deps.prisma, computerId);
 
+  let observedStopped = false;
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
   // A provider-confirmed live reference needs setup, not a new lifecycle claim.
   if (
@@ -218,6 +219,7 @@ export async function provisionComputer(
     const checking = performance.now();
     const running = await confirmedRunning(deps.sandbox, ref, context);
     providerReadyMs += performance.now() - checking;
+    observedStopped = running === false;
     if (running) {
       context.signal.throwIfAborted();
       const runningSince = existing.runningSince ?? new Date();
@@ -572,7 +574,10 @@ export async function provisionComputer(
     // Bots deleted while this computer was not running could not remove their folders then.
     // Skip only plain reconnects; a provider may start or replace the computer during one.
     const startedComputer = !reconnecting || replacement || ref.started === true;
-    if (startedComputer && (browser || existing.hasOptionalBrowser)) {
+    // Some providers resume in connect() without reporting started on the returned reference.
+    const applyBrowser =
+      (startedComputer || observedStopped) && (browser || existing.hasOptionalBrowser);
+    if (applyBrowser) {
       browserSetupPending = true;
       // Reserve time for cleanup and activation before another caller can reclaim this boot.
       const remaining = BOOT_CLAIM_STALE_MS - Math.ceil(performance.now() - started) - 30_000;
@@ -611,9 +616,7 @@ export async function provisionComputer(
         },
         data: {
           state: "running",
-          ...(startedComputer && !browser && existing.hasOptionalBrowser
-            ? { hasOptionalBrowser: false }
-            : {}),
+          ...(applyBrowser && !browser ? { hasOptionalBrowser: false } : {}),
           providerRef: ref.providerRef,
           kind: ref.kind,
           ownConnection: ref.ownConnection === true,
@@ -750,10 +753,10 @@ async function confirmedRunning(
   sandbox: SandboxProvider,
   ref: ComputerRef,
   context: AdapterContext,
-): Promise<boolean> {
+): Promise<boolean | undefined> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const running = (await sandbox.isRunning?.(ref, context)) === true;
+      const running = await sandbox.isRunning?.(ref, context);
       // Some status reads ignore the signal and answer after the run was cancelled.
       context.signal.throwIfAborted();
       return running;
@@ -762,7 +765,7 @@ async function confirmedRunning(
       const wait = RUNNING_CHECK_RETRY_MS[attempt];
       if (wait === undefined || !isRetryableError(error)) {
         getLogger().warn("computer.running_check", { provider: ref.kind, error });
-        return false;
+        return undefined;
       }
       await abortableDelay(wait, context.signal);
     }

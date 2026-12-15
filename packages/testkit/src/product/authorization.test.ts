@@ -105,7 +105,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       await choose("camouwolf");
       expect(await read()).toMatchObject({ current: "camouwolf" });
       expect((await planComputerStart(db, computerId!)).browser).toBe("camouwolf");
+      handles.sandbox.provisionKind = async () => "fake";
+      expect(await read()).toMatchObject({ current: "camouwolf", choices: [{ id: "camouwolf" }] });
       await choose(null);
+      expect(await read()).toBeNull();
       expect((await planComputerStart(db, computerId!)).browser).toBeUndefined();
     } finally {
       handles.sandbox.provisionKind = original;

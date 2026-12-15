@@ -6,11 +6,12 @@ export function browserExecLines(profile: string, debugPort: number | string) {
     "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
     `optional="${optionalBrowserCache}"`,
     'if [[ -O "$optional" && ! -L "$optional" && -x "$optional/active/chromium" ]]; then',
-    // Older wrappers find Chromium by name. Preserve their profile, proxy and display flags.
+    // Self-hosters can pin image wrappers that resolve Chromium by name across releases.
     '  export PATH="$optional/active:$PATH"',
     '  [[ "$browser" == */rakazo-browser ]] || browser="$optional/active/chromium"',
-    `elif [[ -d ${profile}/Camouwolf ]]; then`,
-    '  set -- --profile-directory=Default "$@"',
+    `elif [[ -f ${profile}/.rakazo-return-profile ]] && IFS= read -r previous < ${profile}/.rakazo-return-profile; then`,
+    '  set -- "--profile-directory=$previous" "$@"',
+    `  rm -f ${profile}/.rakazo-return-profile`,
     "fi",
     // rakazo-browser owns the full Chromium flag set (and derives the debugger port from DISPLAY);
     // passing those flags here too duplicates every flag in Chromium's argv.

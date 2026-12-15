@@ -1,5 +1,6 @@
 """Expose Camouwolf as a Chromium executable on Rakazo's existing display."""
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -19,6 +20,32 @@ def browser_options(locale):
         enable_cache=True,
     )
 
+
+def remember_profile(directory):
+    # Chromium changes Local State when it opens the optional profile. Save the
+    # previous directory once, until the bundled browser consumes it on return.
+    directory.mkdir(parents=True, exist_ok=True)
+    marker = directory / ".rakazo-return-profile"
+    if marker.exists():
+        return
+    try:
+        state = json.loads((directory / "Local State").read_text())
+        name = state["profile"]["last_used"]
+    except (OSError, ValueError, KeyError, TypeError):
+        name = "Default"
+    if not isinstance(name, str) or not name or name in ("Camouwolf", ".", "..") or any(c in name for c in "/\r\n"):
+        name = "Default"
+    try:
+        with marker.open("x") as output:
+            print(name, file=output)
+    except FileExistsError:
+        pass
+
+
+for arg in sys.argv[1:]:
+    if arg.startswith("--user-data-dir="):
+        remember_profile(Path(arg.split("=", 1)[1]))
+        break
 
 language = os.environ.get("LANGUAGE") or "en-US"
 try:

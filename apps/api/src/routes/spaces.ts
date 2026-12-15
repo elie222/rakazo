@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { sandboxKindCapabilities } from "@rakazo/adapters";
 import { spaceInvitationEmail } from "@rakazo/auth";
 import type { Actor, SpaceNavigation } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, linuxComputerBrowsers } from "@rakazo/core";
 import type { createGroupRepos, createRepos, PrismaClient } from "@rakazo/db";
 import {
   acceptSpaceInvite,
@@ -90,14 +90,19 @@ export function spacesRoutes(ctx: RouterContext) {
       browser: authed.spaceSettings.browser.handler(async ({ context: { actor } }) => {
         if (!(await isSpaceOwner(deps.prisma, actor))) return null;
         const choices = await browserChoices(actor);
-        if (!choices.length) return null;
         const space = await deps.prisma.space.findUniqueOrThrow({
           where: { id: actor.spaceId },
           select: { computerBrowser: true },
         });
+        // Private computers can still use a selection after the Team Computer changes provider.
+        const current = linuxComputerBrowsers.find((choice) => choice.id === space.computerBrowser);
+        if (!choices.length && !current) return null;
         return {
-          choices: [...choices],
-          current: choices.find((choice) => choice.id === space.computerBrowser)?.id ?? null,
+          choices:
+            current && !choices.some(({ id }) => id === current.id)
+              ? [...choices, current]
+              : [...choices],
+          current: current?.id ?? null,
         };
       }),
       setBrowser: authed.spaceSettings.setBrowser.handler(async ({ context: { actor }, input }) => {
