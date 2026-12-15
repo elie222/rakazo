@@ -56,6 +56,7 @@ import {
   needsLivePluginSync,
   personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
+import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
@@ -329,13 +330,22 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  // Timer ticks and manual snapshots never append watch data, even when they quote its marker.
   const routineInstructions =
-    run.trigger === "routine" ? routineTaskInstructions(task.prompt) : undefined;
+    run.trigger !== "routine"
+      ? undefined
+      : task.routinePromptLength != null
+        ? task.prompt.slice(0, task.routinePromptLength)
+        : task.routinePromptSnapshot ||
+            (run.routineId && routineTimerScheduledFor(run.routineId, run.clientNonce))
+          ? task.prompt
+          : routineTaskInstructions(task.prompt);
   // compat-shim(after v0.30.0): older schedulers queued the entire skill body.
   // Validate it against skills available to the caller, who may not own the routine.
   if (
     routineInstructions !== undefined &&
-    mayContainSkillBody(routineInstructions, task.routinePromptRaw) &&
+    !task.routinePromptPluginFree &&
+    (task.routinePromptSnapshot || mayContainSkillBody(routineInstructions)) &&
     !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
   ) {
     const saved =

@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
+import { meetingTranscriptMessage } from "../meetings/meeting-transcript.prompt.js";
+import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "./thread.js";
 import { threadSendInput, threadSendWithRoutinesInput } from "./thread-send.js";
 
 describe("threads.send input bounds", () => {
+  it("counts the transcript wrapper and escaped speech against the message limit", () => {
+    const fits = (meetingTranscript: string) =>
+      threadSendInput.safeParse({ botId: "bot-1", expectedThreadId: "chat-1", meetingTranscript })
+        .success;
+    const limit = THREAD_MESSAGE_TEXT_MAX_LENGTH - meetingTranscriptMessage("").length;
+    expect(fits("a".repeat(limit))).toBe(true);
+    expect(fits("a".repeat(limit + 1))).toBe(false);
+    expect(fits(`${"a".repeat(limit - 5)}&`)).toBe(true);
+    expect(fits(`${"a".repeat(limit - 4)}&`)).toBe(false);
+  });
+
   it("requires nonblank text or an attachment", () => {
     expect(threadSendInput.safeParse({ botId: "bot-1" }).success).toBe(false);
     expect(threadSendInput.safeParse({ botId: "bot-1", text: "  ", artifactIds: [] }).success).toBe(

@@ -69,6 +69,11 @@ export const HI_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "अपडेट पूरा नहीं हो सका। बाद में फिर से कोशिश करें।",
   "Could not reach the update server.": "अपडेट सर्वर तक नहीं पहुँच सके।",
+  "Let your voice provider read and control {app} while you talk?":
+    "क्या बोलते समय अपनी वॉइस सेवा के प्रदाता को {app} का कॉन्टेंट पढ़ने और ऐप को नियंत्रित करने की अनुमति दें?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "प्रदाता को आपका ऑडियो और विंडो का टेक्स्ट मिलेगा। वह ऐप की पूरी विंडो की तस्वीरें भी देख सकता है।",
+  "Start live control": "लाइव नियंत्रण शुरू करें",
   "Allow local computer access?": "लोकल कंप्यूटर एक्सेस की अनुमति दें?",
   "Allow bots to use this computer?": "बॉट को इस कंप्यूटर का इस्तेमाल करने दें?",
   "Let a bot browse through this computer?": "क्या बॉट को इस कंप्यूटर के ज़रिए वेब ब्राउज़ करने दें?",
@@ -140,8 +145,6 @@ export const HI_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "उस पते तक नहीं पहुँच सके।",
   "A connection attempt is already running.": "कनेक्शन की एक कोशिश पहले से चल रही है।",
   "Could not open that server. {detail}": "वह सर्वर नहीं खुल सका। {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "सेव किए गए सर्वर से फिर से कनेक्ट नहीं हो सका। {detail}",
   "The server page did not become ready.": "सर्वर पेज तैयार नहीं हुआ।",
   "Page failed to load.": "पेज लोड नहीं हो सका।",
   "Renderer stopped ({reason}).": "रेंडरर रुक गया ({reason})।",
@@ -272,4 +275,8 @@ export const HI_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "चुनने के लिए, सिस्टम सेटिंग्ज़ > गोपनीयता और सुरक्षा > ऐक्सेसिबिलिटी में Rakazo को अनुमति दें।",
   "Turn on accessibility support to pick.": "चुनने के लिए ऐक्सेसिबिलिटी सहायता चालू करें।",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud से कनेक्ट नहीं हो पा रहा",
+  "Can’t reach {host}": "{host} से कनेक्ट नहीं हो पा रहा",
+  "Reconnecting…": "फिर से कनेक्ट हो रहा है…",
+  "Switch server": "सर्वर बदलें",
 };

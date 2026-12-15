@@ -2278,6 +2278,28 @@ describe("the record of a machine a start created", () => {
     expect(writes).toEqual(["in transaction: running", `in transaction: cancel ${key}`]);
   });
 
+  it("parks a new guest with a partial browser download and transfers cleanup to its record", async () => {
+    const { row, writes, sandbox, run } = start();
+    vi.mocked(planComputerStart).mockResolvedValueOnce({
+      size: "standard",
+      trial: false,
+      browser: "camouwolf",
+    });
+    sandbox.stop = vi.fn().mockResolvedValue(undefined);
+    sandbox.execute = async function* () {
+      yield { type: "exit", code: 124 };
+    };
+    await expect(run()).rejects.toThrow("Could not set up the computer browser");
+    expect(sandbox.stop).toHaveBeenCalledOnce();
+    expect(sandbox.destroy).not.toHaveBeenCalled();
+    expect(row).toMatchObject({
+      state: "error",
+      providerRef: ref.providerRef,
+      restorePending: true,
+    });
+    expect(writes).toEqual(["in transaction: error", `in transaction: cancel ${key}`]);
+  });
+
   it("stays when the start fails and deletes the machine itself", async () => {
     const { row, jobs, sandbox, run } = start({
       prepare: () => Promise.reject(new Error("setup failed")),
@@ -2386,6 +2408,80 @@ describe("Team Computer wake", () => {
     const calls = vi.mocked(harness.prisma.computer.updateMany).mock.calls;
     return calls.map(([args]) => args).find((args) => args.data.state === "running")?.data;
   }
+
+  it.each(["boat", "docker"] as const)(
+    "only configures an optional browser after opt-in or reset on %s",
+    async (kind) => {
+      const start = async (hasOptionalBrowser = false) => {
+        const harness = wakeHarness("stopped", undefined, { kind }, { kind, hasOptionalBrowser });
+        await boot(harness);
+        const commands = harness.execute.mock.calls.filter(
+          ([, request]) => request.outsideWorkspace,
+        );
+        return { commands, activated: activation(harness) };
+      };
+      expect((await start()).commands).toHaveLength(0);
+      vi.mocked(planComputerStart).mockResolvedValueOnce({
+        size: "standard",
+        trial: false,
+        browser: "camouwolf",
+      });
+      const selected = await start();
+      expect(selected.commands).toHaveLength(1);
+      const reset = await start(true);
+      expect(reset.commands).toHaveLength(1);
+      expect(reset.commands[0]?.[1].argv).not.toEqual(selected.commands[0]?.[1].argv);
+      expect(reset.activated?.hasOptionalBrowser).toBe(false);
+    },
+  );
+
+  it.each([true, false])(
+    "resets the browser when a paused computer resumes under its existing reference (probe failed: %s)",
+    async (failed) => {
+      const harness = wakeHarness("running", undefined, {}, { hasOptionalBrowser: true });
+      harness.sandbox.isRunning = async () => {
+        if (failed) throw new Error("unavailable");
+        return false;
+      };
+      harness.sandbox.isStopped = async () => true;
+      await boot(harness);
+      expect(
+        harness.execute.mock.calls.filter(([, request]) => request.outsideWorkspace),
+      ).toHaveLength(1);
+      expect(activation(harness)?.hasOptionalBrowser).toBe(false);
+    },
+  );
+
+  it("keeps an existing session when neither browser wake probe can confirm a stop", async () => {
+    const harness = wakeHarness("running", undefined, {}, { hasOptionalBrowser: true });
+    harness.sandbox.isRunning = harness.sandbox.isStopped = async () => {
+      throw new Error("unavailable");
+    };
+    await boot(harness);
+    expect(activation(harness)).toBeDefined();
+    expect(harness.execute.mock.calls.some(([, request]) => request.outsideWorkspace)).toBe(false);
+  });
+
+  it("retries browser setup after a provider resumed a supposedly running computer", async () => {
+    const harness = wakeHarness(
+      "running",
+      undefined,
+      { kind: "boat", started: true },
+      { kind: "boat", hasOptionalBrowser: true },
+    );
+    const stop = vi.fn();
+    Object.assign(harness.sandbox, { stop });
+    harness.execute.mockImplementation(async function* (_computer, request) {
+      yield { type: "exit" as const, code: request.outsideWorkspace ? 124 : 0 };
+    });
+    await expect(boot(harness)).rejects.toMatchObject({
+      cause: expect.objectContaining({ message: expect.stringContaining("timeout") }),
+    });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(vi.mocked(harness.prisma.computer.updateMany).mock.calls.at(-1)?.[0].data.state).toBe(
+      "error",
+    );
+  });
 
   it.each([true, false])(
     "only parks a spent lease after a confirmed rollback (stopped: %s)",

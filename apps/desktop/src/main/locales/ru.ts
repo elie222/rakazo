@@ -71,6 +71,11 @@ export const RU_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Не удалось завершить обновление. Повторите попытку позже.",
   "Could not reach the update server.": "Не удалось связаться с сервером обновлений.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Разрешить поставщику голосовых услуг читать содержимое приложения {app} и управлять им во время разговора?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Поставщик получит аудио и текст из окна и может увидеть снимки всего окна приложения.",
+  "Start live control": "Начать управление в реальном времени",
   "Allow local computer access?": "Разрешить доступ к локальному компьютеру?",
   "Allow bots to use this computer?": "Разрешить ботам использовать этот компьютер?",
   "Let a bot browse through this computer?":
@@ -147,8 +152,6 @@ export const RU_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Не удалось связаться с этим адресом.",
   "A connection attempt is already running.": "Попытка подключения уже выполняется.",
   "Could not open that server. {detail}": "Не удалось открыть этот сервер. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Не удалось снова подключиться к сохранённому серверу. {detail}",
   "The server page did not become ready.": "Страница сервера так и не стала готова.",
   "Page failed to load.": "Не удалось загрузить страницу.",
   "Renderer stopped ({reason}).": "Процесс отрисовки остановился ({reason}).",
@@ -283,4 +286,8 @@ export const RU_MESSAGES: Record<string, string> = {
     "Чтобы выбирать, разрешите Rakazo в Системные настройки > Конфиденциальность и безопасность > Универсальный доступ.",
   "Turn on accessibility support to pick.":
     "Включите поддержку специальных возможностей, чтобы выбирать.",
+  "Can’t reach Rakazo Cloud": "Не удаётся подключиться к Rakazo Cloud",
+  "Can’t reach {host}": "Не удаётся подключиться к {host}",
+  "Reconnecting…": "Повторное подключение…",
+  "Switch server": "Сменить сервер",
 };

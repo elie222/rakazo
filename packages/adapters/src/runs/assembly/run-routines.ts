@@ -18,6 +18,7 @@ import {
   accountDeactivated,
   assertBotChatOpen,
   canViewBot,
+  expireStuckRun,
   isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
@@ -42,6 +43,7 @@ import {
 } from "../../routines/routine-watch.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
+import { enqueueCurrentRoutineWake } from "../wakeups/routine-wakeup.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 
 /** A routine run stopped by a transient model error gets one more try this much later. */
@@ -284,6 +286,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     });
     if (!current) return null;
     const routinePrompt = current.prompt + (watchTick?.run ? watchTick.note : "");
+    let superseded: Awaited<ReturnType<typeof expireStuckRun>> = null;
     if (timerNonce) {
       const pending = await findPendingRoutineTick(tx, {
         routineId: routine.id,
@@ -296,8 +299,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       });
       if (pending) return { ...pending, coalesced: true };
       // Check after coalescing: a queued tick can be claimed while the lookup tries to reuse it.
-      // It still owns this timer's work until it finishes or its question is answered and resumed.
-      const activeTick = await tx.run.findFirst({
+      // It still owns this timer's work until it finishes. A question nobody answered by the next
+      // occurrence would otherwise hold the timer forever, so that occurrence ends it and runs.
+      const [activeTick, sibling] = await tx.run.findMany({
+        take: 2,
         where: {
           routineId: routine.id,
           userId: routine.userId,
@@ -307,15 +312,27 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
           status: { in: [...ACTIVE_RUN_STATUSES] },
           clientNonce: { startsWith: routineTimerNonce(routine.id, "") },
         },
-        select: { id: true },
+        select: { id: true, status: true, updatedAt: true },
       });
-      if (activeTick) return "skipped" as const;
+      // Only a lone wait can be replaced. Another attempted tick still owns the timer.
+      if (sibling) return "skipped" as const;
       // An edit racing an earlier tick can rewind the schedule onto an occurrence that already ran.
       const fired = await tx.run.findUnique({
         where: { spaceId_clientNonce: { spaceId: routine.spaceId, clientNonce: timerNonce } },
         select: { id: true },
       });
       if (fired) return "skipped" as const;
+      // A question asked after this occurrence was due (a late wake) is not yet unanswered.
+      if (activeTick?.status === "waiting_input" && activeTick.updatedAt <= scheduledAt) {
+        superseded = await expireStuckRun(tx, {
+          runId: activeTick.id,
+          threadId: thread.id,
+          status: "waiting_input",
+          updatedAt: activeTick.updatedAt,
+          now: new Date(),
+        });
+        if (!superseded) return "skipped" as const;
+      } else if (activeTick) return "skipped" as const;
     }
     const task = await tx.task.create({
       data: {
@@ -324,7 +341,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         threadId: thread.id,
         userId: routine.userId,
         prompt: routinePrompt,
-        routinePromptRaw: true,
+        routinePromptPluginFree: true,
+        routinePromptLength: current.prompt.length,
         status: "queued",
       },
     });
@@ -344,7 +362,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         ...routineRunModelPin(current),
       },
     });
-    return { ...run, coalesced: false };
+    return { ...run, coalesced: false, superseded };
   };
   const claimed = await deps.prisma.$transaction(
     claim,
@@ -369,6 +387,19 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   }
   // Enqueue continuation first so a thread-signal failure cannot strand the run.
   await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
+  if ("superseded" in claimed && claimed.superseded) {
+    if (claimed.superseded.continuationRunId) {
+      await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
+    }
+    // The in-memory publisher runs immediately, so publish only after the claim commits.
+    if (nextRunAt) {
+      await deps.prisma.$transaction((tx) =>
+        enqueueCurrentRoutineWake(tx, deps.jobs, routine.id, nextRunAt),
+      );
+    }
+    await deps.events.notify(thread.id, claimed.superseded.seq);
+    await deps.events.publishSpaceChange?.(routine.spaceId, "runs");
+  }
   if (claimed.coalesced) {
     getLogger().info("routine.coalesced", {
       "routine.id": routine.id,
@@ -387,6 +418,9 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       });
   } catch {
     // Best effort: the run is already queued.
+  }
+  if ("superseded" in claimed && claimed.superseded) {
+    return;
   }
   if (nextRunAt) {
     await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
@@ -472,7 +506,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   }
   const task = await deps.prisma.task.findUnique({
     where: { id: failed.taskId },
-    select: { prompt: true, routinePromptRaw: true },
+    select: {
+      prompt: true,
+      routinePromptLength: true,
+      routinePromptPluginFree: true,
+      routinePromptSnapshot: true,
+    },
   });
   if (!task) {
     await notifyAbandonedRetry();
@@ -524,7 +563,9 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           threadId: failed.threadId,
           userId: failed.userId,
           prompt: task.prompt,
-          routinePromptRaw: task.routinePromptRaw,
+          routinePromptLength: task.routinePromptLength,
+          routinePromptPluginFree: task.routinePromptPluginFree,
+          routinePromptSnapshot: task.routinePromptSnapshot,
           status: "queued",
         },
       });

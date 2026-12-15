@@ -18,6 +18,7 @@ import {
   describeEntryChanges,
   FILES_SCRIPT,
   parseRoutineWatch,
+  RoutineWatchToolFailure,
   readItems,
   resolveWatchPath,
   stableStringify,
@@ -801,6 +802,29 @@ describe("tickRoutineWatch", () => {
     expect(tick.note).toContain("What changed since the last check");
     expect(tick.note).toContain("Facts/new.md");
     expect(tick.nextRunAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+  });
+
+  it("pins an unbound watch before a failed first call and refuses a replacement on retry", async () => {
+    const { deps, routine, updateMany } = setup({ error: "temporary failure" });
+    const tool = (resourceId: string) => ({
+      name: "brain_changed",
+      description: "Read",
+      inputSchema: {},
+      readOnly: true,
+      route: { connectorId: "installed", resourceId, toolName: "brain_changed" },
+    });
+    const connector = deps.connector!;
+    vi.mocked(connector.discoverTools)
+      .mockResolvedValueOnce([tool("first")])
+      .mockResolvedValue([tool("second")]);
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(updateMany).toHaveBeenCalledBefore(vi.mocked(connector.execute));
+    const [{ data }] = updateMany.mock.calls[0] as unknown as [
+      { data: { watch: typeof routine.watch } },
+    ];
+    expect(data.watch).toMatchObject({ installId: "first" });
+    await tickRoutineWatch(deps, { ...routine, watch: data.watch }, target, scheduledAt);
+    expect(connector.execute).toHaveBeenCalledOnce();
   });
 
   it("checks a failed tool once more, then pauses the routine and has the bot say why", async () => {
@@ -2100,7 +2124,12 @@ describe("watch tool guard", () => {
         userActionApprovalRule: { findMany: vi.fn(async () => rules) },
       },
       connector: {
-        discoverTools: vi.fn(async () => [{ ...tool, route: { connectorId: "installed" } }]),
+        discoverTools: vi.fn(async () => [
+          {
+            ...tool,
+            route: { connectorId: "installed", resourceId: "original", toolName: tool.name },
+          },
+        ]),
         execute,
       },
     } as unknown as RoutineWatchTickDeps;
@@ -2114,6 +2143,59 @@ describe("watch tool guard", () => {
     };
     return { deps, routine, execute };
   }
+
+  it("does not resolve a transferred watch against the new owner's same-named tool", async () => {
+    const { deps, routine, execute } = setupTool(
+      { name: "list_items", readOnly: true },
+      { list: "old" },
+    );
+    await expect(
+      checkRoutineWatch(deps, { ...routine, watch: { ...routine.watch, routeKey: "transferred" } }),
+    ).rejects.toThrow(/new owner/);
+    expect(deps.connector!.discoverTools).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pinned installation when the registry drops its collision prefix", async () => {
+    const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
+    const watch = { ...routine.watch, tool: "installed.list_items" };
+    const discover = vi.mocked(deps.connector!.discoverTools);
+    discover.mockResolvedValueOnce([
+      {
+        name: watch.tool,
+        providerName: "list_items",
+        description: "Read",
+        inputSchema: {},
+        readOnly: true,
+        route: { connectorId: "installed", resourceId: "original", toolName: "list_items" },
+      },
+    ]);
+    const binding = await validateRoutineWatch(deps, RoutineWatchSchema.parse(watch), routine);
+    await checkRoutineWatch(deps, { ...routine, watch: { ...watch, ...binding } });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("never sends the first watch check to a replacement installation", async () => {
+    const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
+    const binding = await validateRoutineWatch(
+      deps,
+      RoutineWatchSchema.parse(routine.watch),
+      routine,
+    );
+    vi.mocked(deps.connector!.discoverTools).mockResolvedValue([
+      {
+        name: "list_items",
+        readOnly: true,
+        description: "Read",
+        inputSchema: {},
+        route: { connectorId: "installed", resourceId: "other", toolName: "list_items" },
+      },
+    ]);
+    await expect(
+      checkRoutineWatch(deps, { ...routine, watch: { ...routine.watch, ...binding } }),
+    ).rejects.toBeInstanceOf(RoutineWatchToolFailure);
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it("refuses a tool that changes things, without calling it", async () => {
     const { deps, routine, execute } = setupTool({ name: "send_email" }, {});

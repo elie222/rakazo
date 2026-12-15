@@ -1,5 +1,11 @@
-import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
-import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
+import type {
+  LiveScreenTarget,
+  LiveVoiceClientMessage,
+  LiveVoiceServerMessage,
+  ScreenApproval,
+} from "@rakazo/contracts/voice-live";
+import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
+import { bytesToBase64 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { speechRate } from "./speech-rate-preference.js";
 
@@ -8,11 +14,17 @@ const MAX_UPLOAD_BUFFERED_BYTES = 256 * 1024;
 const AUDIO_RESUME_TIMEOUT_MS = 500;
 
 export interface LiveVoiceClient {
+  decide?(id: string, allow: boolean): void;
   setMuted(muted: boolean): void;
+  sendText(text: string): void;
   close(): void;
 }
 
 interface LiveVoiceSessionHost {
+  screen?: LiveScreenTarget;
+  onTextAccepted?: (text: string) => void;
+  onApproval?: (action?: ScreenApproval) => void;
+  onHighlight?: (label: string, window?: string) => void;
   botId: string;
   callId: string;
   spaceId?: string | null;
@@ -29,12 +41,16 @@ interface LiveVoiceSessionHost {
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   onFallback: () => void;
-  onEnd: () => void;
+  onEnd: (error?: string) => void;
 }
 
 /** Wires a live voice client into the shared call session state store. */
 export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClient {
   return openLiveVoiceClient({
+    screen: host.screen,
+    onTextAccepted: host.onTextAccepted,
+    onApproval: host.onApproval,
+    onHighlight: host.onHighlight,
     botId: host.botId,
     callId: host.callId,
     spaceId: host.spaceId,
@@ -61,17 +77,21 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     },
     onClosed: (reason) => {
       if (!host.isActive()) return;
-      if (reason?.beforeReady) {
+      if (reason?.beforeReady && !host.screen) {
         host.onFallback();
         return;
       }
       if (reason?.error) host.onUpdate({ caption: reason.error });
-      host.onEnd();
+      host.onEnd(reason?.error);
     },
   });
 }
 
 interface LiveVoiceClientOptions {
+  screen?: LiveScreenTarget;
+  onTextAccepted?: (text: string) => void;
+  onApproval?: (action?: ScreenApproval) => void;
+  onHighlight?: (label: string, window?: string) => void;
   botId: string;
   callId: string;
   spaceId?: string | null;
@@ -84,12 +104,6 @@ interface LiveVoiceClientOptions {
   onMicError: (message: string) => void;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
-  return btoa(binary);
-}
-
 function base64ToInt16(base64: string): Int16Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -98,7 +112,7 @@ function base64ToInt16(base64: string): Int16Array {
 }
 
 /** Downsamples or resamples Float32 mono audio to 24 kHz 16-bit signed little-endian PCM. */
-function float32ToPcm16AtTargetRate(
+export function float32ToPcm16AtTargetRate(
   input: Float32Array,
   sourceRate: number,
   targetRate: number,
@@ -126,18 +140,18 @@ function float32ToPcm16AtTargetRate(
 }
 
 function liveVoiceWsUrl(params: {
+  screen?: LiveScreenTarget;
   botId: string;
   callId: string;
   spaceId?: string | null;
   language?: string;
 }): string {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const url = new URL(`${protocol}//${window.location.host}${VOICE_LIVE_WS_PATH}`);
-  url.searchParams.set("botId", params.botId);
-  url.searchParams.set("callId", params.callId);
-  if (params.spaceId) url.searchParams.set("spaceId", params.spaceId);
-  if (params.language) url.searchParams.set("language", params.language);
-  return url.toString();
+  const { screen, ...call } = params;
+  return buildLiveVoiceWsUrl({
+    baseUrl: `${window.location.protocol}//${window.location.host}`,
+    ...call,
+    screen: Boolean(screen),
+  });
 }
 
 /**
@@ -258,7 +272,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   const startCapture = async (): Promise<boolean> => {
     if (closed || !navigator.mediaDevices?.getUserMedia) {
       options.onMicError("Microphone access is not available in this browser.");
-      teardown({ error: "Microphone access is not available in this browser." });
+      if (!options.screen)
+        teardown({ error: "Microphone access is not available in this browser." });
       return false;
     }
     try {
@@ -273,7 +288,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     } catch {
       if (!closed) {
         options.onMicError("Allow microphone access to talk.");
-        teardown({ error: "Allow microphone access to talk." });
+        if (!options.screen) teardown({ error: "Allow microphone access to talk." });
       }
       return false;
     }
@@ -283,7 +298,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     }
 
     try {
-      audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
+      audioCtx ??= new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
       if (audioCtx.state === "suspended") {
         // Bound resume() so browsers requiring a fresh gesture do not wedge call startup.
         await Promise.race([
@@ -293,7 +308,8 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       }
       sourceNode = audioCtx.createMediaStreamSource(stream);
       // ScriptProcessorNode works across all browsers and Electron without separate worklet bundling.
-      processor = audioCtx.createScriptProcessor(2048, 1, 1);
+      // At 24 kHz live control sends ~21 ms of speech at a time to start observation sooner.
+      processor = audioCtx.createScriptProcessor(options.screen ? 512 : 2048, 1, 1);
       const silentGain = audioCtx.createGain();
       silentGain.gain.value = 0;
       processor.onaudioprocess = (event) => {
@@ -311,7 +327,10 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       silentGain.connect(audioCtx.destination);
       return true;
     } catch {
-      teardown({ error: "Could not initialize browser audio for live voice." });
+      if (options.screen) {
+        stopCapture();
+        options.onMicError("Could not initialize audio.");
+      } else teardown({ error: "Could not initialize browser audio for live voice." });
       return false;
     }
   };
@@ -326,7 +345,30 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       return;
     }
     switch (msg.type) {
+      case "select_screen":
+        if (options.screen) send({ type: "screen", target: options.screen });
+        return;
+      case "text_accepted":
+        options.onTextAccepted?.(msg.text);
+        return;
+      case "approval":
+        options.onApproval?.(msg.action);
+        return;
       case "ready":
+        if (options.screen && !msg.screen)
+          return teardown({ error: "Live control is unavailable on this server." });
+        if (options.screen) {
+          // Playback and typing are independent of the microphone permission prompt.
+          try {
+            audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
+          } catch {
+            options.onMicError("Audio playback is unavailable.");
+          }
+          ready = true;
+          options.onReady();
+          if (audioCtx) void startCapture();
+          return;
+        }
         void startCapture().then((ok) => {
           if (!ok || closed) return;
           ready = true;
@@ -336,7 +378,11 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       case "audio":
         schedulePlayback(msg.payload);
         return;
+      case "highlight":
+        options.onHighlight?.(msg.label, msg.window);
+        return;
       case "speech_started":
+        options.onHighlight?.("");
         flushPlayback();
         options.onPhase("listening");
         return;
@@ -363,11 +409,22 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   };
   ws.onclose = () => {
     if (!closed && !drainingReason) {
-      teardown({ error: ready ? undefined : "Could not connect to live voice." });
+      if (ready && options.screen) teardown({ error: "Live voice connection lost." });
+      else teardown({ error: ready ? undefined : "Could not connect to live voice." });
     }
   };
 
   return {
+    decide(id, allow) {
+      if (ready && options.screen) send({ type: "decision", id, allow });
+    },
+    sendText(text) {
+      if (ready && options.screen) {
+        options.onHighlight?.("");
+        flushPlayback();
+        send({ type: "text", text });
+      }
+    },
     setMuted(next) {
       userMuted = next;
     },

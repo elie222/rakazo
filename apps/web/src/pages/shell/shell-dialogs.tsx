@@ -11,7 +11,7 @@ import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { selectSpace } from "../../lib/query/rpc";
-import { useBoundSpaceId } from "../../lib/query/space-rpc";
+import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
 import type { CreateBotDialogInput } from "./bots/create-bot-dialog";
 import type { CommandPaletteAction } from "./command-palette";
 
@@ -57,7 +57,7 @@ export function useShellDialogs() {
   const [newSectionTarget, setNewSectionTarget] = useState<NewSectionTarget | null>(null);
   const [renameSectionTarget, setRenameSectionTarget] = useState<SectionTarget | null>(null);
   const [deleteSectionTarget, setDeleteSectionTarget] = useState<SectionTarget | null>(null);
-  const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  const [newSpaceOpen, setNewSpaceOpen] = useState<boolean | { spaceId: string }>(false);
   const [createBotOpen, setCreateBotOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   return {
@@ -295,26 +295,28 @@ export function ShellDialogs({
       ) : null}
 
       {newSpaceOpen ? (
-        <NewSpaceDialog
-          onCancel={() => setNewSpaceOpen(false)}
-          onCreate={async (name, client) => (await client.spaces.create({ name })).id}
-          loadItems={() => rpc.availability.items()}
-          chooseItems={async (spaceId, items, client) => {
-            await client.availability.chooseForSpace({
-              spaceId,
-              items: items.map(({ kind, id }) => ({ kind, id })),
-            });
-          }}
-          onDone={(spaceId) => {
-            if (!alive.current) return;
-            if (!selectSpace(spaceId)) {
-              setNewSpaceOpen(false);
-              void refreshBots();
-              return;
-            }
-            window.location.assign("/onboarding");
-          }}
-        />
+        <SpaceRpcProvider spaceId={newSpaceOpen === true ? undefined : newSpaceOpen.spaceId}>
+          <NewSpaceDialog
+            onCancel={() => setNewSpaceOpen(false)}
+            onCreate={async (name, client) => (await client.spaces.create({ name })).id}
+            loadItems={() => rpc.availability.items()}
+            chooseItems={async (spaceId, items, client) => {
+              await client.availability.chooseForSpace({
+                spaceId,
+                items: items.map(({ kind, id }) => ({ kind, id })),
+              });
+            }}
+            onDone={(spaceId) => {
+              if (!alive.current) return;
+              if (!selectSpace(spaceId)) {
+                setNewSpaceOpen(false);
+                void refreshBots();
+                return;
+              }
+              window.location.assign("/onboarding");
+            }}
+          />
+        </SpaceRpcProvider>
       ) : null}
 
       {clearTarget ? (

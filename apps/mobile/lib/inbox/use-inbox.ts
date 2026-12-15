@@ -5,8 +5,8 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { currentApiBase, rpc, selectedSpaceId } from "../api/api";
-import { selectInitialSpace } from "../api/api-server";
+import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
+import { acceptInboxSpace } from "../api/api-server";
 import type {
   MobileBot,
   MobileBotSection,
@@ -26,9 +26,10 @@ import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
 import { askForReviewIfDue } from "../platform/store-review";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
-import { ensureOrganizations } from "../spaces/organizations";
+import { ensureOrganizations, organizationSwitchEpoch } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
+import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
 
 /** The account this launch has saved its language to (see the inbox load). */
@@ -75,7 +76,9 @@ export function useInbox(
   // A cached inbox has no avatar set; the live load fills it in for the New bot preview.
   const [me, setMe] = useState<
     | (Pick<MobileMe, "userId" | "spaceId" | "name"> &
-        Partial<Pick<MobileMe, "botAvatarSet" | "labs">>)
+        Partial<
+          Pick<MobileMe, "botAvatarSet" | "labs" | "accountCreatedAt" | "dismissedChangelogIds">
+        >)
     | null
   >(null);
   const [error, setError] = useState<string | null>(null);
@@ -101,25 +104,29 @@ export function useInbox(
     const requestId = ++inboxRequestId.current;
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
+    const organization = organizationSwitchEpoch();
+    const selection = currentSpaceSelectionGeneration();
+    const publish = beginHomeBotsRead();
+    const sameSession = () =>
+      generation === currentSessionGeneration() &&
+      organization === organizationSwitchEpoch() &&
+      apiBase === currentApiBase();
+    const isCurrent = () => requestId === inboxRequestId.current && sameSession();
     setError(null);
     setInboxLoading(true);
     try {
-      const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
+      const [navigation, nextMe] = await Promise.all([
+        rpc("spaces/list", { inbox: true }),
+        rpc("me"),
+      ]);
+      if (!isCurrent()) return;
+      if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) {
+        // Selecting the same space changes its generation without reconnecting the roster stream.
+        if (isCurrent() && selection !== currentSpaceSelectionGeneration())
+          void coalescerRef.current?.invalidate();
         return;
-      if (!(await selectInitialSpace(nextMe.spaceId))) {
-        throw new Error(t`Could not save the default space`);
       }
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
-        return;
+      if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
       if (!nextMe.billingEnabled) {
         forgetReferrals();
         setBillingReady(true);
@@ -128,10 +135,7 @@ export function useInbox(
         const spaceId = selectedSpaceId();
         void rpc("billing/status")
           .then((billing) => {
-            const current =
-              requestId === inboxRequestId.current &&
-              generation === currentSessionGeneration() &&
-              apiBase === currentApiBase();
+            const current = isCurrent();
             // Only while this session is still the live one: a reply after sign-out must not
             // restore the previous owner's link.
             if (current) {
@@ -149,6 +153,7 @@ export function useInbox(
           })
           .catch(() => undefined);
       }
+      publish(navigation);
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
@@ -185,8 +190,7 @@ export function useInbox(
           rpc("onboarding/firstBot"),
         )
           .then(async (botId) => {
-            if (botId && generation === currentSessionGeneration() && apiBase === currentApiBase())
-              await fetchBotsRef.current();
+            if (botId && sameSession()) await coalescerRef.current?.invalidate();
           })
           .finally(() => setCreatingFirstBot(false));
       }
@@ -203,12 +207,7 @@ export function useInbox(
       );
       return true;
     } catch (err) {
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
-        return;
+      if (!isCurrent()) return;
       setLoadFailure({
         kind: loadFailureKind(err),
         message: errorText(err, t`Could not load bots`),
@@ -224,6 +223,7 @@ export function useInbox(
 
   useEffect(() => {
     return () => {
+      inboxRequestId.current += 1;
       coalescerRef.current?.dispose();
       coalescerRef.current = null;
     };

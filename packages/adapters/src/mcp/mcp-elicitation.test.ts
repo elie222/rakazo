@@ -19,8 +19,8 @@ import {
   McpElicitationRouter,
   toolQuestionFromElicitation,
 } from "./mcp-elicitation.js";
-import { StoredMcpOAuthProvider } from "./mcp-oauth.js";
 import { McpSession } from "./mcp-transport.js";
+import { StoredMcpOAuthProvider } from "./oauth/mcp-oauth.js";
 import { callRemoteMcpTool, listRemoteMcpTools, RemoteMcpSessionCache } from "./remote-mcp.js";
 
 const ENDPOINT = "https://gateway.example.test/mcp";

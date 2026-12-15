@@ -15,22 +15,22 @@ import {
 } from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { enabledMcpServerIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
 import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
 import { closeMcpResource } from "../mcp-close.js";
-import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
+import { mcpArgumentHeaders, mcpHeaderParams } from "../mcp-param-headers.js";
+import { McpResponseTooLargeError } from "../mcp-response-limit.js";
+import { secureFetch } from "../mcp-transport.js";
+import type { McpOAuthBroker, OAuthMaterial } from "../oauth/mcp-oauth.js";
 import {
   McpOAuthServerMismatchError,
   McpOAuthStoreError,
   McpReauthorizationRequiredError,
-} from "../mcp-oauth-errors.js";
-import { oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
-import { mcpArgumentHeaders, mcpHeaderParams } from "../mcp-param-headers.js";
-import { McpResponseTooLargeError } from "../mcp-response-limit.js";
-import { secureFetch } from "../mcp-transport.js";
+} from "../oauth/mcp-oauth-errors.js";
+import { mcpBearerHeader, oauthMaterialSecrets } from "../oauth/mcp-oauth-secrets.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import { ConnectorRedirectError, RemoteRequestSentError } from "../remote-mcp.js";
 import {
@@ -54,13 +54,15 @@ const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
 async function availableServers(
   db: ServerDb,
   scope: Scope,
-  servers: typeof usableMcpServerIn = usableMcpServerIn,
+  checkPolicy = true,
 ): Promise<Prisma.McpServerWhereInput> {
   const assignment = { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId };
   return {
     transport: "streamable_http",
     AND: [
-      await servers(db, scope),
+      checkPolicy
+        ? await usableMcpServerIn(db, scope)
+        : { enabled: true, ...personalOrOrganizationItemIn(scope) },
       { OR: [{ allBots: true }, { assignments: { some: assignment } }] },
     ],
   };
@@ -283,7 +285,7 @@ export class McpEventClient {
       // A policy change pauses polling without discarding the watch or contacting the server.
       const blocked = await this.prisma.mcpServer.findFirst({
         where: {
-          ...(await availableServers(this.prisma, scope, enabledMcpServerIn)),
+          ...(await availableServers(this.prisma, scope, false)),
           id: serverId,
           endpoint: { not: null },
         },
@@ -348,10 +350,7 @@ export class McpEventClient {
       if (reserved.includes(name) || name.startsWith("mcp-param-")) configured.delete(name);
     }
     if (material.secret) {
-      configured.set(
-        "authorization",
-        material.secret.startsWith("Bearer ") ? material.secret : `Bearer ${material.secret}`,
-      );
+      configured.set("authorization", mcpBearerHeader(material.secret));
     }
     const sentTokens = new Set<string>();
     const secretValues = () => [

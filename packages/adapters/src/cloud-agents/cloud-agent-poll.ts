@@ -270,7 +270,15 @@ function fenced(
 ) {
   return deps.prisma.$transaction(async (tx) => {
     await assertLeaseHeld(tx, agent.lease);
-    return tx.cloudAgent.updateMany({ where: fence(agent), data });
+    const updated = await tx.cloudAgent.updateMany({ where: fence(agent), data });
+    // Cancellation can advance the version while this lease holder is refused a send.
+    // Clear only the unsent reply marker, leaving the cancellation scheduled.
+    if (!updated.count && data.followupDispatchedAt === null && !agent.followupDispatchedAt)
+      await tx.cloudAgent.updateMany({
+        where: { id: agent.id, cancelRequested: true, remoteId: agent.remoteId },
+        data: { followupDispatchedAt: null },
+      });
+    return updated;
   });
 }
 
@@ -358,7 +366,16 @@ async function finishPoll(
         version: { increment: 1 },
       },
     });
-    if (!updated.count) return null;
+    if (!updated.count) {
+      // A cancellation can advance the version during a locally refused launch.
+      // Under this lease only the first attempt can prove nothing was sent.
+      if (data.launchDispatched === false && !agent.launchDispatched)
+        await tx.cloudAgent.updateMany({
+          where: { id: agent.id, remoteId: null, cancelRequested: true },
+          data: { launchDispatched: false },
+        });
+      return null;
+    }
     const saved = await tx.cloudAgent.findUniqueOrThrow({ where: { id: agent.id } });
     let seq: number | undefined;
     let wakeRunId: string | undefined;

@@ -7990,7 +7990,7 @@ msgstr "朋友、X、搜尋…"
 msgid "From"
 msgstr "從"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "自 {0} 起"
@@ -16160,7 +16160,7 @@ msgstr "標題"
 msgid "To"
 msgstr "到"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "截至 {0}"

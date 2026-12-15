@@ -328,11 +328,16 @@ export function runFailureError(event: {
 // text while the UI shows a bounded first line.
 function clampRunFailure(message: string): string {
   if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
-  const { status, providerMessage, kind } = normalizeRunError(message);
+  const { status, providerMessage, kind, retryMayHelp } = normalizeRunError(message);
   if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
   if (kind === "context" && providerRejection(message).requestLimit === "output")
     return MODEL_CONTEXT_TOO_SMALL_ERROR;
-  const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
+  // Truncated JSON cannot be parsed again. Keep the status that drives model recovery.
+  const keepStatus = status === 413 || (retryMayHelp && kind !== "output");
+  const diagnostic =
+    keepStatus && status !== undefined && !message.startsWith(`${status}:`)
+      ? `${status}: ${message}`
+      : message;
   const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
   return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
     ? MODEL_REQUIRED_CONTEXT_ERROR
@@ -356,13 +361,15 @@ function applyLiveUpdate(
   update: LiveMessageUpdate,
   ownsSteps = true,
 ): MessageBlock[] {
+  // A status may sit above a sentence still being written. Resume that sentence on
+  // the next update, keeping its shown flag and any steps waiting for punctuation.
+  const status = blocks.at(-1);
+  const overlay = status?.kind === "progress" && status.activity ? blocks.pop() : undefined;
   const last = blocks.at(-1);
   const tail = last?.kind === "progress" ? last : undefined;
   if (tail) blocks.pop();
   if (update.type === "progress" && typeof update.payload?.thinkingDelta === "string") {
     const delta = update.payload.thinkingDelta;
-    const keepTail = !delta || tail?.activity === true || !!tail?.pendingToolNames?.length;
-    if (tail && !keepTail) pushText(blocks, tail.text);
     if (delta) {
       const prior = blocks.at(-1);
       if (prior?.kind === "thinking") blocks.pop();
@@ -371,7 +378,8 @@ function applyLiveUpdate(
         text: prior?.kind === "thinking" ? prior.text + delta : delta,
       });
     }
-    if (tail && keepTail) blocks.push(tail);
+    if (tail) blocks.push(tail);
+    if (overlay) blocks.push(overlay);
     return blocks;
   }
 
@@ -380,6 +388,24 @@ function applyLiveUpdate(
   if (reset) {
     blocks = blocks.filter((block) => block.kind !== "text" && block.kind !== "progress");
     if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+  }
+  // A live status is a standalone line. It never includes or replaces earlier reply text.
+  if (update.type === "progress" && update.payload?.activity === true && !reset) {
+    if (tail && !tail.activity && (!tail.pendingToolNames?.length || !endsSentence(tail.text))) {
+      blocks.push(tail);
+    } else {
+      if (tail && !tail.activity) pushText(blocks, tail.text);
+      if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+    }
+    const text = progressMessageText(update.payload);
+    if (text)
+      blocks.push({
+        kind: "progress",
+        text,
+        activity: true,
+        ...(update.payload.modelRetry === true ? { modelRetry: true as const } : {}),
+      });
+    return blocks;
   }
   const previous = reset ? undefined : tail;
   let tailText = previous?.text ?? "";
@@ -410,6 +436,7 @@ function applyLiveUpdate(
       ...(pendingToolNames.length ? { pendingToolNames } : {}),
     });
   }
+  if (overlay && update.type === "tool") blocks.push(overlay);
   return blocks;
 }
 
@@ -427,13 +454,21 @@ export function liveMessageComposing(blocks: readonly MessageBlock[]): boolean {
   );
 }
 
-/** The tool status line the newest live message is showing ("Searching the web: …"), if any. */
+export const MODEL_RETRY_ACTIVITY = "Retrying the model request…";
+
+/** A retry stays visible across concurrent runs. Otherwise only the newest run supplies activity. */
 export function liveActivityLine(
   messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
-): string | undefined {
-  const live = messages.findLast((message) => message.id.startsWith("progress:"));
-  const tail = live?.blocks.at(-1);
-  return (tail?.kind === "progress" && tail.activity && tail.text.trim()) || undefined;
+) {
+  let newest: MessageBlock | undefined;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (!message?.id.startsWith("progress:")) continue;
+    const tail = message.blocks.at(-1);
+    if (tail?.kind === "progress" && tail.activity && tail.modelRetry) return tail;
+    newest ??= tail;
+  }
+  return newest?.kind === "progress" && newest.activity ? newest : undefined;
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";
@@ -839,13 +874,15 @@ export function sanitizeJsonValue<T>(value: T): T {
   if (Array.isArray(value)) return value.map((item) => sanitizeJsonValue(item)) as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    const used = new Map<string, number>();
+    const assigned = new Set<string>();
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-      let safeKey = sanitizeUtf16ForJson(key);
-      const seen = used.get(safeKey) ?? 0;
-      used.set(safeKey, seen + 1);
+      const baseKey = sanitizeUtf16ForJson(key);
+      let safeKey = baseKey;
       // Deterministic collision handling when sanitizing collapses distinct keys.
-      if (seen > 0) safeKey = `${safeKey}#${seen + 1}`;
+      for (let suffix = 2; assigned.has(safeKey); suffix += 1) {
+        safeKey = `${baseKey}#${suffix}`;
+      }
+      assigned.add(safeKey);
       // An own property, so a parsed "__proto__" key stays data instead of setting the prototype.
       Object.defineProperty(out, safeKey, {
         value: sanitizeJsonValue(nested),

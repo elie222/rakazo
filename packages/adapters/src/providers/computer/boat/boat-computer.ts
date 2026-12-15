@@ -1,6 +1,7 @@
 import type { SandboxTypeEnum } from "@boatdev/sdk";
 import type { ComputerSize, DevSandboxSize } from "@rakazo/contracts";
 import type { ComputerProviderDefinition } from "../../../computers/computer-provider-descriptor.js";
+import { linuxComputerBrowsers } from "../../../computers/computer-provider-descriptor.js";
 
 const BOAT_MACHINE_TYPES: Record<ComputerSize, SandboxTypeEnum> = {
   standard: "default",
@@ -43,6 +44,7 @@ export function boatComputerSize(
 
 export const boatComputer: ComputerProviderDefinition = {
   capabilities: {
+    browsers: linuxComputerBrowsers,
     terminal: true,
     inPlaceUpdate: true,
     nativeShell: false,

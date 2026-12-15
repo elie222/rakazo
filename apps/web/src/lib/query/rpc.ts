@@ -14,6 +14,7 @@ const SPACE_STORAGE_KEY = "rakazo:space-id";
 export const ORGANIZATION_SPACES_STORAGE_KEY = "rakazo:org-spaces";
 
 type RpcClientContext = {
+  expectedUserId?: string;
   spaceId?: string | null;
   /** Finish the call even if the page is closing. */
   keepalive?: boolean;
@@ -61,8 +62,10 @@ export function clearSpaceSelection(): void {
 export function withSpaceHeaders(
   init?: HeadersInit,
   spaceId: string | null = selectedSpaceId(),
+  expectedUserId?: string,
 ): Headers {
   const headers = new Headers(init);
+  if (expectedUserId !== undefined) headers.set("x-rakazo-expected-user-id", expectedUserId);
   if (spaceId) headers.set("x-rakazo-space-id", spaceId);
   else headers.delete("x-rakazo-space-id");
   return headers;
@@ -86,7 +89,7 @@ const link = new RPCLink<RpcClientContext>({
     const spaceId =
       options.context.spaceId === undefined ? selectedSpaceId() : options.context.spaceId;
     const correlation = clientCorrelationHeaders();
-    const headers = withSpaceHeaders(request.headers, spaceId);
+    const headers = withSpaceHeaders(request.headers, spaceId, options.context.expectedUserId);
     for (const [key, value] of Object.entries(CLIENT_BUILD_HEADERS)) headers.set(key, value);
     for (const [key, value] of Object.entries(correlation)) headers.set(key, value);
     let response: Response;
@@ -176,7 +179,7 @@ const displayLink = {
 export const rpc: RpcClient = createORPCClient(displayLink);
 
 /** Keep late async follow-up requests in the shell's original auth boundary. */
-export function createSpaceRpc(spaceId: string | null): typeof rpc {
+export function createSpaceRpc(spaceId: string | null, expectedUserId?: string): typeof rpc {
   return createORPCClient({
     call: (path, input, options) =>
       displayLink.call(path, input, {
@@ -184,6 +187,7 @@ export function createSpaceRpc(spaceId: string | null): typeof rpc {
         // A call that names its own space (e.g. renaming another space's section) keeps it.
         context: {
           ...options.context,
+          expectedUserId: expectedUserId ?? options.context.expectedUserId,
           spaceId: options.context.spaceId === undefined ? spaceId : options.context.spaceId,
         },
       }),

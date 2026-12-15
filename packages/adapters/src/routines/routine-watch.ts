@@ -10,7 +10,12 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
-import type { RoutineWatch, RoutineWatchState, StoredRoutineWatchState } from "@rakazo/contracts";
+import type {
+  RoutineWatch,
+  RoutineWatchState,
+  StoredRoutineWatchState,
+  WatchBinding,
+} from "@rakazo/contracts";
 import {
   ROUTINE_WATCH_MIN_MINUTES,
   RoutineWatchSchema,
@@ -29,11 +34,9 @@ import type { ComputerMode, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   createThreadMessageInTransaction,
-  enabledMcpServerIn,
   isPrivateBot,
   JsonColumnMismatchError,
   listApprovalRules,
-  organizationMcpServerWhere,
   PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
   reportJsonColumnOnce,
@@ -71,6 +74,15 @@ import {
   routineWatchNote,
 } from "./routine-watch.prompt.js";
 import { resolveWatchArgs } from "./routine-watch-args.js";
+import {
+  blockedMcpWatch,
+  pinWatchRoute,
+  StaleWatch,
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+  watchRouteKey,
+} from "./routine-watch-binding.js";
 import {
   httpFailureKind,
   RoutineWatchError,
@@ -208,6 +220,7 @@ export async function checkRoutineWatch(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   now: Date = new Date(),
+  scheduledAt?: Date,
 ): Promise<RoutineWatchOutcome> {
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
@@ -221,13 +234,14 @@ export async function checkRoutineWatch(
       await checkRestockPage(deps.http, watch, routine.id),
       now,
     );
-  const reading: Reading & { installId?: string } =
+  const reading: Reading & WatchBinding =
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
-        ? await readTool(deps, routine, watch, now)
+        ? await readTool(deps, routine, watch, now, scheduledAt)
         : await readComputer(deps, routine, watch);
   const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
+  if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
   if (reading.installId) outcome.state.installId = reading.installId;
   return outcome;
 }
@@ -554,39 +568,25 @@ async function run(
   return { stdout, stderr, code };
 }
 
-// A personal server wins slug collisions. If policy hides it, a saved name must
-// never send the watch's arguments to the shared server that takes its place.
-async function blockedMcpWatch(prisma: PrismaClient, routine: RoutineWatchTarget, tool: string) {
-  if (!tool.startsWith("mcp__")) return false;
-  const { botId, spaceId, userId } = routine;
-  const blocked = await prisma.mcpServer.findMany({
-    where: {
-      AND: [
-        await enabledMcpServerIn(prisma, routine),
-        { OR: [{ allBots: true }, { assignments: { some: { botId, spaceId, userId } } }] },
-      ],
-      NOT: organizationMcpServerWhere(spaceId),
-    },
-    select: { slug: true },
-  });
-  // The replacement action cannot identify the original separator. Both a slug
-  // and an action can contain "__", so every matching hidden prefix matters.
-  return blocked.some(({ slug }) => tool.startsWith(`mcp__${slug}__`));
-}
-
 async function readTool(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
   now: Date,
-): Promise<Reading & { installId?: string }> {
+  scheduledAt?: Date,
+): Promise<Reading & WatchBinding> {
+  if (transferredToolWatch(routine.watch)) throw new RoutineWatchError(TRANSFERRED_WATCH_ERROR);
   const connector = deps.connector;
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
   const ctx = await toolContext(deps.prisma, routine);
   const toolName = watch.tool ?? "";
-  const previousId = storedRoutineWatchState(routine)?.installId;
+  const { installId: previousId, installName, routeKey } = watchBinding(routine);
+  if (routeKey) ctx.pinnedWatch = true;
+  const action = installName ?? toolName;
   const { installedWatchName } = await import("../integrations/installed-api-tools.js");
-  const lookupName = await installedWatchName(deps.prisma, routine, toolName, previousId);
+  const lookupName = routeKey
+    ? toolName
+    : await installedWatchName(deps.prisma, routine, action, previousId);
   if (lookupName === null) throw new RoutineWatchRetry();
   let tools: Awaited<ReturnType<ConnectorProvider["discoverTools"]>>;
   try {
@@ -600,13 +600,16 @@ async function readTool(
   // Discovery waits on every provider; the tool call gets its own full budget.
   ctx.signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
-  const tool = tools.find(
-    (candidate) =>
-      (candidate.name === toolName || candidate.name === lookupName) &&
-      (!previousId ||
-        (candidate.route?.connectorId === "installed" &&
-          candidate.route.resourceId === previousId)),
-  );
+  const tool = routeKey
+    ? tools.find((item) => watchRouteKey(item.route) === routeKey)
+    : tools.find((candidate) =>
+        previousId
+          ? candidate.route?.connectorId === "installed" &&
+            candidate.route.resourceId === previousId &&
+            ((!installName && candidate.name === toolName) ||
+              [action, lookupName].includes(candidate.providerName ?? candidate.name))
+          : candidate.name === toolName,
+      );
   const call = { tool: tool?.name ?? lookupName, args, executionId: ctx.operationId };
   let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
   try {
@@ -621,14 +624,19 @@ async function readTool(
     });
     throw new RoutineWatchToolFailure("Could not look up the integration's tool.");
   }
-  if (await blockedMcpWatch(deps.prisma, routine, toolName)) throw new RoutineWatchRetry();
+  const currentKey = watchRouteKey(resolved?.call.route);
+  if (
+    (!routeKey || currentKey !== routeKey) &&
+    (await blockedMcpWatch(deps.prisma, routine, toolName))
+  )
+    throw new RoutineWatchRetry();
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
   const installId =
     resolved.call.route?.connectorId === "installed" ? resolved.call.route.resourceId : undefined;
-  if (previousId && previousId !== installId)
+  if ((previousId && previousId !== installId) || (routeKey && currentKey !== routeKey))
     throw new RoutineWatchToolFailure("The original integration is no longer available.");
   const approval = connectorToolApprovalIdentity(
     resolved.tool.name,
@@ -649,6 +657,14 @@ async function readTool(
     })) as ActionApprovalRule[],
   });
   if (refusal) throw new RoutineWatchError(refusal);
+  if (scheduledAt && !previousId && !routeKey && (installId || currentKey)) {
+    await pinWatchRoute(
+      deps.prisma,
+      routine,
+      scheduledAt,
+      installId ? { installId, installName: resolved.tool.providerName } : { routeKey: currentKey },
+    );
+  }
   let data: unknown;
   let failure: string | null = null;
   try {
@@ -674,7 +690,7 @@ async function readTool(
         fingerprint: sha256(stableStringify(compared ?? null)),
         detail: clip(toolResultText(data)),
       };
-  return { ...reading, installId };
+  return { ...reading, installId, routeKey: currentKey };
 }
 
 function withoutCallLogs(data: unknown): unknown {
@@ -710,11 +726,7 @@ export function routineTaskInstructions(taskPrompt: string): string {
   return note === -1 ? taskPrompt : taskPrompt.slice(0, note);
 }
 
-/**
- * One scheduled check of a watching routine. Returns whether the routine
- * should run now; every other outcome is fully handled here: the next check is
- * scheduled, or the routine is paused and its bot says why.
- */
+/** Schedule another check or pause and notify the owner unless the routine should run now. */
 export async function tickRoutineWatch(
   deps: RoutineWatchTickDeps,
   routine: TickRoutine,
@@ -729,8 +741,9 @@ export async function tickRoutineWatch(
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
     if (target.sharedComputerOff && (watch.kind === "files" || watch.kind === "command"))
       throw new RoutineWatchError(PRIVATE_CHAT_COMPUTER_OFF);
-    outcome = await checkRoutineWatch(deps, routine, now);
+    outcome = await checkRoutineWatch(deps, routine, now, scheduledAt);
   } catch (error) {
+    if (error instanceof StaleWatch) return { run: false };
     const corruptState =
       (watch?.kind === "mcp" || watch?.kind === "tool") && error instanceof JsonColumnMismatchError;
     if (
@@ -743,10 +756,8 @@ export async function tickRoutineWatch(
     if (corruptState) reportJsonColumnOnce("Routine watch state is invalid", error.row);
     const mcp =
       watch?.kind === "mcp" && !corruptState ? storedRoutineWatchState(routine)?.mcp : undefined;
-    const installId =
-      watch?.kind === "tool" && !corruptState
-        ? storedRoutineWatchState(routine)?.installId
-        : undefined;
+    const toolState =
+      watch?.kind === "tool" && !corruptState ? storedRoutineWatchState(routine) : undefined;
     const oneMoreCheck = error instanceof RoutineWatchToolFailure && previous?.retrying !== true;
     // Defer a key outage instead of pausing the routine.
     if (
@@ -776,7 +787,8 @@ export async function tickRoutineWatch(
                   retrying: true,
                   fingerprint: previous?.fingerprint ?? null,
                   ...(mcp ? { mcp } : {}),
-                  ...(installId ? { installId } : {}),
+                  ...(toolState?.installId ? { installId: toolState.installId } : {}),
+                  ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
                   ...(oneMoreCheck && previous?.entries ? { entries: previous.entries } : {}),
                   ...(previous?.restock ? { restock: previous.restock } : {}),
                   detail: error.message,
@@ -815,7 +827,8 @@ export async function tickRoutineWatch(
           outcome: "failed",
           fingerprint: corruptState ? null : (previous?.fingerprint ?? null),
           ...(mcp ? { mcp } : {}),
-          ...(installId ? { installId } : {}),
+          ...(toolState?.installId ? { installId: toolState.installId } : {}),
+          ...(toolState?.routeKey ? { routeKey: toolState.routeKey } : {}),
           ...(!corruptState && previous?.entries ? { entries: previous.entries } : {}),
           ...(previous?.restock ? { restock: previous.restock } : {}),
           detail: reason,
@@ -924,13 +937,11 @@ export async function validateRoutineWatch(
   watch: RoutineWatch,
   target: { spaceId: string; userId: string; botId: string },
   computer?: { scope: string } | null,
-): Promise<void> {
+): Promise<WatchBinding | undefined> {
   if (watch.kind === "files" && computer) {
     for (const path of watch.paths ?? [])
       resolveWatchPath(parseComputerMode(computer.scope), target.botId, path);
   }
-  // The API composition root has a registry, not the run's authorized connector.
-  // Without that provider, tool metadata must be checked by readTool at runtime.
   if (watch.kind !== "tool" || !deps.connector) return;
   const routine = { ...target, id: "validate", watch, watchState: null };
   const ctx = deps.prisma ? await toolContext(deps.prisma, routine) : context(routine);
@@ -939,9 +950,11 @@ export async function validateRoutineWatch(
   let tool = (await deps.connector.discoverTools(ctx)).find((item) => item.name === name);
   if (!tool && deps.connector.resolveCall) {
     try {
-      tool = (
-        await deps.connector.resolveCall({ tool: name, args, executionId: ctx.operationId }, ctx)
-      )?.tool;
+      const resolved = await deps.connector.resolveCall(
+        { tool: name, args, executionId: ctx.operationId },
+        ctx,
+      );
+      if (resolved) tool = { ...resolved.tool, route: resolved.call.route ?? resolved.tool.route };
     } catch (error) {
       if (isAbortError(error)) throw error;
       getLogger().warn("routine watch tool lookup failed during validation", {
@@ -953,6 +966,12 @@ export async function validateRoutineWatch(
   }
   if (!tool) throw new RoutineWatchError(`No connected integration has a tool named ${name}.`);
   assertWatchToolReadOnly(name, declaredRead(tool));
+  if (!tool.route) return;
+  if (tool.route.connectorId === "installed") {
+    if (!tool.route.resourceId) throw new RoutineWatchError("The installation is unavailable.");
+    return { installId: tool.route.resourceId, installName: tool.providerName };
+  }
+  return { routeKey: watchRouteKey(tool.route) };
 }
 
 /** A batch or explicit-approval tool is never a declared read. */
