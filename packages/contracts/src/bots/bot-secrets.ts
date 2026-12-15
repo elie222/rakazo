@@ -16,8 +16,11 @@ export { isIdentifierLabel };
  * for every unreadable credential instead of crashing on the parse.
  */
 export class UnreadableSecretError extends Error {
-  constructor() {
+  /** True when validation failed on the authenticator key field specifically. */
+  readonly authenticatorKeyInvalid: boolean;
+  constructor(authenticatorKeyInvalid = false) {
     super("This saved secret can no longer be read. Save it again.");
+    this.authenticatorKeyInvalid = authenticatorKeyInvalid;
     this.name = "UnreadableSecretError";
   }
 }
@@ -423,7 +426,14 @@ export function decodeLoginSecret(plaintext: string): LoginSecretValue {
   const legacy = LegacyLoginSecretValue.safeParse(parsed);
   if (!legacy.success) {
     const current = LoginSecretValue.safeParse(parsed);
-    if (!current.success) throw new UnreadableSecretError();
+    if (!current.success) {
+      // The vault boundary words an invalid authenticator key differently from other bad
+      // fields, so carry just that one bit of the validation result — never the issues
+      // themselves, which can quote the submitted key.
+      throw new UnreadableSecretError(
+        current.error.issues.some((issue) => issue.path[0] === "otp"),
+      );
+    }
     return current.data;
   }
   const [username, password] = DEFAULT_LOGIN_FIELD_LABELS;
