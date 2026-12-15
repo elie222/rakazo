@@ -262,6 +262,15 @@ export function liveScreenSession(input: {
     }
   }
 
+  function modelView(observation: z.infer<typeof liveView>) {
+    return {
+      revision,
+      app,
+      tree: observation.tree,
+      treeComplete: observation.treeComplete === true,
+    };
+  }
+
   function describe(raw: HostScreenObservation, signal: AbortSignal, query?: string) {
     const observation = liveView.parse(raw);
     if (query) observation.treeComplete = false;
@@ -288,12 +297,8 @@ export function liveScreenSession(input: {
         else getLogger().warn("live_screen.watch_failed", { reason: failureReason(error) });
       });
     }
-    return {
-      revision: ++revision,
-      app,
-      selection,
-      tree,
-    };
+    revision++;
+    return { ...modelView(observation), selection };
   }
 
   async function watch(snapshot: string, signal: AbortSignal, image: (jpeg: string) => void) {
@@ -359,7 +364,7 @@ export function liveScreenSession(input: {
         input.highlight(action.label, cached.guideWindow);
         return SCREEN_REPLIES.highlight;
       }
-      return JSON.stringify({ error: SCREEN_REPLIES.outdated, revision, app, tree: cached.tree });
+      return JSON.stringify({ error: SCREEN_REPLIES.outdated, ...modelView(cached) });
     }
     const snapshot = view?.snapshot;
     watching?.abort();

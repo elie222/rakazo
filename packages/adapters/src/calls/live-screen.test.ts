@@ -225,7 +225,7 @@ it("waits for the model and approval to open the earlier of two meetings, then u
   finish.resolve();
   expect(JSON.parse((await action)!)).toMatchObject({
     completed: 1,
-    view: { revision: 2, tree: view.tree },
+    view: { revision: 2, tree: view.tree, treeComplete: true },
   });
   await session.tool(proposed, true);
   expect(requests).toHaveLength(2);
@@ -249,6 +249,7 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
   session.begin();
   expect(JSON.parse(await context.promise)).toEqual({
     revision: 1,
+    treeComplete: true,
     app: "Notes",
     tree: '- [1] AXButton "Green"',
   });
@@ -499,9 +500,14 @@ it("searches a truncated view with a bounded query", async () => {
   session.begin();
   await context.promise;
   view.treeComplete = true; // A filtered result cannot prove uniqueness even when marked complete.
-  await session.tool({ kind: "observe", revision: 1, query: "  Green " });
+  const result = await session.tool({ kind: "observe", revision: 1, query: "  Green " });
+  expect(JSON.parse(result!)).toMatchObject({ revision: 2, treeComplete: false });
+  const cached = await session.tool(click, true);
+  expect(JSON.parse(cached!)).toMatchObject({ revision: 2, treeComplete: false });
   expect(await session.tool({ ...click, revision: 2 })).toMatch(/ambiguous/i);
   expect(requests.at(-1)).toMatchObject({ method: "screenObserve", query: "Green" });
+  const unfiltered = await session.tool({ kind: "observe", revision: 2 });
+  expect(JSON.parse(unfiltered!)).toMatchObject({ revision: 3, treeComplete: true });
 });
 
 it("previews a unique spoken control even if speech precedes the tree, without acting", async () => {
@@ -601,7 +607,7 @@ it.each([false, undefined])(
     view.treeComplete = complete;
     session.begin();
     session.transcript("Click Green");
-    await context.promise;
+    expect(JSON.parse(await context.promise).treeComplete).toBe(false);
     await session.tool(click);
     await session.tool({ ...click, kind: "set", value: "Draft" });
     expect(approval).not.toHaveBeenCalled();
