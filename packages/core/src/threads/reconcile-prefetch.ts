@@ -6,12 +6,18 @@ function mergeComputerUpdates(
   initial: ComputerStatus,
   current: ComputerStatus,
   fetched: ComputerStatus,
+  newerTranscript: boolean,
 ) {
   if (initial.computerId !== current.computerId || current.computerId !== fetched.computerId)
     return fetched;
   const merged = { ...fetched };
   const keys = Object.keys({ ...initial, ...current }) as (keyof ComputerStatus)[];
   const changed = new Set(keys.filter((key) => current[key] !== initial[key]));
+  // A later thread event can answer the takeover and resume the run.
+  if (newerTranscript) {
+    changed.delete("takeoverRequested");
+    changed.delete("busyBotName");
+  }
   // Ownership and the lease authorizing it must come from the same observation.
   const ownership = [
     "controlHolder",
@@ -35,7 +41,15 @@ export function withComputerUpdates(
   const current = existing.computer;
   const baseline = initial?.threadId === snap.threadId ? initial?.computer : undefined;
   if (current && baseline && snap.computer && current !== baseline) {
-    return { ...snap, computer: mergeComputerUpdates(baseline, current, snap.computer) };
+    return {
+      ...snap,
+      computer: mergeComputerUpdates(
+        baseline,
+        current,
+        snap.computer,
+        snap.cursor > existing.cursor,
+      ),
+    };
   }
   if (current && existing.cursor > snap.cursor && (!baseline || !snap.computer)) {
     return { ...snap, computer: current };

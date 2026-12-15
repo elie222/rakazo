@@ -180,22 +180,33 @@ describe("preload-chats", () => {
     await expect(prefetched).resolves.toEqual(replacement);
   });
 
-  it("keeps a live takeover request when a prefetch has the same cursor", async () => {
-    const pending = deferred<ThreadSnapshot>();
-    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
-    const queries = fakeQueries("space-takeover");
-    const target = { botId: "bot-1" };
-    const key = queries.threads.get.queryKey({ input: target });
-    const prefetched = prefetchThread(queries, rpc, target);
-    const run = { id: "r1", status: "waiting_takeover" };
-    queryClient.setQueryData(key, { ...snap(target), run } as ThreadSnapshot);
-    pending.resolve({
-      ...snap(target),
-      run: { ...run, status: "running" },
-      computer: { busyBotName: "Scout" },
-    } as ThreadSnapshot);
-    await expect(prefetched).resolves.toMatchObject({ run, computer: { busyBotName: null } });
-  });
+  it.each([2, 3])(
+    "keeps a takeover request until a newer response answers it (cursor %i)",
+    async (cursor) => {
+      const pending = deferred<ThreadSnapshot>();
+      const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+      const queries = fakeQueries(`space-takeover-${cursor}`);
+      const target = { botId: "bot-1" };
+      const key = queries.threads.get.queryKey({ input: target });
+      const initial = {
+        ...snap(target),
+        run: { id: "r1", status: "running" },
+        computer: { busyBotName: "Scout", takeoverRequested: false },
+      } as ThreadSnapshot;
+      queryClient.setQueryData(key, initial);
+      const prefetched = prefetchThread(queries, rpc, target);
+      const waiting = {
+        ...initial,
+        cursor: 2,
+        run: { id: "r1", status: "waiting_takeover" },
+        computer: { busyBotName: null, takeoverRequested: true },
+      } as ThreadSnapshot;
+      queryClient.setQueryData(key, waiting);
+      const response = { ...initial, cursor };
+      pending.resolve(response);
+      await expect(prefetched).resolves.toEqual(cursor === 2 ? waiting : response);
+    },
+  );
 
   it("fills in the run for newer progress when a chat joins a slow prefetch", async () => {
     const pending = deferred<ThreadSnapshot>();

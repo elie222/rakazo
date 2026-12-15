@@ -61,7 +61,7 @@ export function prefetchThread(
       // Cold prefetches need no merge. Read the latest cache again after the import.
       const updates = !queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer
         ? undefined
-        : await import("./reconcile-prefetch");
+        : await bestEffort("load computer updates", import("@rakazo/core/reconcile-prefetch"));
       const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
         if (!existing || existing.threadId !== snap.threadId) return snap;
         const refreshed = updates?.withComputerUpdates(initial, existing, snap) ?? snap;
