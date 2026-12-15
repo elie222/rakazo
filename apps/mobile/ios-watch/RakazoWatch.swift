@@ -203,24 +203,25 @@ private struct WatchChats: View {
     listenFor = row.id
   }
 
-  private func saveShelf(_ bots: [WatchBot], rows: [WatchChatRow]) {
+  private func saveShelf(_ bots: [WatchBot], rows: [WatchChatRow]) -> Bool {
     let saved = bots.map { bot in
       WatchShelfChat(
         kind: WatchChat.Kind.bot.rawValue, id: bot.id, name: bot.name, color: bot.color,
         avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar, space: bot.space,
         picture: bot.picture)
     }
-    guard WatchShelf.save(saved) else { return }
+    if WatchShelf.load() == saved { return true }
+    guard WatchShelf.save(saved) else { return false }
     WidgetCenter.shared.invalidateConfigurationRecommendations()
     WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind)
     RakazoShortcuts.updateAppShortcutParameters()
+    return true
   }
 
   /// Any bot on the bounded shelf can have a complication. Fetch only missing pictures, newest first.
   private func loadFacePictures(_ bots: [WatchBot], scope: UUID, batch: UUID) async {
     guard batch == pictureBatch, self.scope == scope else { return }
     let pictured = bots.filter { $0.picture != nil }
-    WatchShelf.keepFacePictures(of: Set(pictured.map(\.id)))
     var changed = false
     defer {
       if changed { WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind) }
@@ -273,11 +274,11 @@ private struct WatchChats: View {
       }
       canTranscribe = reply.transcribe
       failure = nil
-      saveShelf(reply.bots ?? [], rows: chats)
+      let saved = saveShelf(reply.bots ?? [], rows: chats)
       openVoiceTarget()
       let batch = UUID()
       pictureBatch = batch
-      if let scope { Task { await loadFacePictures(reply.bots ?? [], scope: scope, batch: batch) } }
+      if saved, let scope { Task { await loadFacePictures(reply.bots ?? [], scope: scope, batch: batch) } }
       // A tap during a load that asked for another bot or none asks again. A bot that is gone
       // opens nothing, and a later load must not start listening by itself.
       if voiceTarget != nil && voiceTarget != requested { Task { await load() } }
@@ -291,7 +292,7 @@ private struct WatchChats: View {
       scope = nil
       // Signed out: the face stops offering the account's bots. Each load replaces them otherwise.
       if failure == .signIn {
-        saveShelf([], rows: [])
+        _ = saveShelf([], rows: [])
         WatchShelf.keepFacePictures(of: [])
       }
     }

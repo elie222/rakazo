@@ -41,25 +41,24 @@ enum WatchShelf {
     pictureFile(id, key: key).flatMap { try? Data(contentsOf: $0) }
   }
 
-  /// Drops the sharp pictures of bots no longer listed.
-  static func keepFacePictures(of ids: Set<String>) {
+  /// Keep exactly the versions referenced by the saved shelf, even for IDs sharing a prefix.
+  static func keepFacePictures(of chats: [WatchShelfChat]) {
     guard let folder = pictureFolder else { return }
+    let files = Set(chats.compactMap { chat in
+      chat.picture.flatMap { pictureFile(chat.id, key: $0)?.lastPathComponent }
+    })
     let manager = FileManager.default
     for name in (try? manager.contentsOfDirectory(atPath: folder.path())) ?? []
-    where !ids.contains(where: { name.hasPrefix("\($0)-") }) {
+    where !files.contains(name) {
       try? manager.removeItem(at: folder.appending(path: name))
     }
   }
 
-  /// Saves a bot's sharp picture, dropping the copies of its earlier pictures.
+  /// Saves a bot's sharp picture.
   static func saveFacePicture(_ data: Data, id: String, key: String) -> Bool {
     guard let folder = pictureFolder, let file = pictureFile(id, key: key) else { return false }
     let manager = FileManager.default
     try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
-    for old in (try? manager.contentsOfDirectory(atPath: folder.path())) ?? []
-    where old.hasPrefix("\(id)-") {
-      try? manager.removeItem(at: folder.appending(path: old))
-    }
     return (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
   }
 
@@ -68,13 +67,15 @@ enum WatchShelf {
     return (try? JSONDecoder().decode([WatchShelfChat].self, from: data)) ?? []
   }
 
-  /// Saves the list and answers whether it changed.
-  @discardableResult
   static func save(_ chats: [WatchShelfChat]) -> Bool {
-    guard let file, chats != load(), let data = try? JSONEncoder().encode(chats) else {
+    guard let file, let data = try? JSONEncoder().encode(chats) else { return false }
+    do {
+      try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+      keepFacePictures(of: chats)
+      return true
+    } catch {
       return false
     }
-    return (try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil
   }
 
   /// Opens the chat and starts listening.
