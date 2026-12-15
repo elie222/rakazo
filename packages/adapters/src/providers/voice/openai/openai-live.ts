@@ -14,7 +14,7 @@ import {
   realtimeAudioFormatSpec,
 } from "../../../voice/realtime-ws.js";
 import { voiceAccountIssue } from "../../../voice/voice-http.js";
-import { LiveTranscript } from "./live-transcript.js";
+import { hasWords, LiveTranscript } from "./live-transcript.js";
 
 /** The saved choice, which stays the same when the model version moves on. */
 export const OPENAI_LIVE_CHOICE = "gpt-live";
@@ -128,6 +128,7 @@ export function openOpenAILiveSession(
   };
   const hearWords = (delta: string, at: number) => {
     transcript.add("party", delta, at);
+    if (hasWords(delta)) onEvent({ type: "party_speaking" });
     lastWordAt = Date.now();
     wordsSinceDelegation = true;
     for (const entry of waiting) {

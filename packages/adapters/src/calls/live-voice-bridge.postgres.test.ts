@@ -251,6 +251,22 @@ postgres("live voice bridge (PostgreSQL)", () => {
     });
   });
 
+  it("keeps the call going when the caller takes a goodbye back", async () => {
+    const { session, newestRun, chat, toClient } = await connect({ delegates: true });
+    session.hear("To wszystko.");
+    session.say("Do usłyszenia!");
+    session.emit({ type: "party_speaking" });
+    session.hear("A nie, sprawdź jeszcze pogodę.");
+    session.emit({ type: "delegation", callId: "d1" });
+    await newestRun(1);
+    expect(await chat()).toEqual([
+      "user: To wszystko.",
+      "bot: Do usłyszenia!",
+      "user: A nie, sprawdź jeszcze pogodę.",
+    ]);
+    expect(toClient.map(({ type }) => type)).not.toContain("closed");
+  });
+
   it("keeps the last unfinished words when the caller hangs up", async () => {
     const { session, client, chat } = await connect({ delegates: true });
     session.unfinished = [{ type: "transcript", speaker: "party", text: "To na razie wszystko" }];

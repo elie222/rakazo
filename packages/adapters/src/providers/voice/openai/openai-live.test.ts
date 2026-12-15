@@ -16,7 +16,9 @@ let url: string;
 let provider: WebSocket | undefined;
 let authorization: string | undefined;
 let received: Record<string, unknown>[];
+/** All but `party_speaking`, which is counted instead. */
 let events: RealtimeVoiceEvent[];
+let partySpeaking: number;
 /** What the service answers to `session.start`. */
 let startReply: Record<string, unknown>;
 
@@ -27,6 +29,7 @@ beforeEach(async () => {
   });
   received = [];
   events = [];
+  partySpeaking = 0;
   provider = undefined;
   startReply = { type: "session.started" };
   http = createServer();
@@ -68,7 +71,10 @@ function open(overrides: { voiceId?: string; delegation?: undefined } = {}) {
       tools: [{ name: "ask_bot", description: "Ask.", parameters: {} }],
       audioFormat: "pcm16_24k",
       delegation: { instructions: "Hand work over.", context: "It is Tuesday." },
-      onEvent: (event) => heardEvents.push(event),
+      onEvent: (event) => {
+        if (event.type === "party_speaking") partySpeaking += 1;
+        else heardEvents.push(event);
+      },
       ...overrides,
     },
     context,
@@ -192,6 +198,15 @@ it("reports the caller's words before the delegation they caused, late ones incl
     { type: "transcript", speaker: "party", text: "Jaki dzień był 11 dni temu?" },
     { type: "delegation", callId: "d1" },
   ]);
+});
+
+it("says at once that the caller is talking, but not for background noise", async () => {
+  await open();
+  await deliver({ type: "session.input_transcript.delta", delta: " .", start_ms: 1_000 });
+  expect(partySpeaking).toBe(0);
+  await deliver({ type: "session.input_transcript.delta", delta: " A nie", start_ms: 1_400 });
+  expect(partySpeaking).toBe(1);
+  expect(events).toEqual([]);
 });
 
 it("waits for words when a delegation comes before any, but not for ever", async () => {

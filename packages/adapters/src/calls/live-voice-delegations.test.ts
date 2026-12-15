@@ -165,10 +165,11 @@ it("writes small talk in order soon after the model answered it", () => {
   ]);
 });
 
-it("hangs up after the goodbye, or without one when the model stays silent", async () => {
+it("hangs up after the goodbye, whether or not the model answers it", async () => {
   call.heard("Goodbye.");
-  expect(bot.hungUp).toBe(0);
   call.said("Talk soon!", false);
+  expect(bot.hungUp).toBe(0);
+  vi.advanceTimersByTime(5_000);
   expect(bot.hungUp).toBe(1);
   expect(bot.chat).toEqual(["user: Goodbye.", "bot: Talk soon!"]);
 
@@ -179,6 +180,25 @@ it("hangs up after the goodbye, or without one when the model stays silent", asy
   expect(spoken()).toHaveLength(1);
   vi.advanceTimersByTime(5_000);
   expect(bot.hungUp).toBe(2);
+});
+
+it("stays on the line when the caller goes on after a goodbye", async () => {
+  call.heard("To wszystko.");
+  call.said("Do usłyszenia!", false);
+  vi.advanceTimersByTime(3_000);
+  call.speaking();
+  vi.advanceTimersByTime(10_000);
+  expect(bot.hungUp).toBe(0);
+
+  call.heard("A nie, jeszcze jedno, sprawdź pogodę.");
+  await delegate("d1");
+  await bot.finish({ kind: "answer", text: "Będzie padać." });
+  expect(bot.chat.at(-1)).toBe("user -> bot: A nie, jeszcze jedno, sprawdź pogodę.");
+  expect(spoken()).toEqual([{ callId: "d1", text: "Będzie padać.", speak: true }]);
+
+  call.heard("Na razie.");
+  vi.advanceTimersByTime(5_000);
+  expect(bot.hungUp).toBe(1);
 });
 
 it("keeps the last words when the call ends, and says nothing more", async () => {

@@ -59,6 +59,11 @@ export type RealtimeVoiceEvent =
   | { type: "speech_started"; audioStartMs?: number; itemId?: string }
   | { type: "speech_partial"; delta: string }
   /**
+   * Sent by a session that `delegates` whenever new words of the far end arrive, ahead of the
+   * `transcript` they end up in. Unlike `speech_started` it leaves playback alone.
+   */
+  | { type: "party_speaking" }
+  /**
    * A finished line of speech: the model's own (`agent`) or the far end's (`party`). `relayed`
    * marks the model reading out a result it was handed with `toolResult`.
    */

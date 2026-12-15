@@ -517,6 +517,9 @@ export class LiveVoiceBridge {
             hasUserSpoken = true;
             sendClient({ type: "speech_started" });
             return;
+          case "party_speaking":
+            delegations?.speaking();
+            return;
           case "transcript": {
             const speaker = event.speaker === "party" ? "user" : "bot";
             if (speaker === "user" && (!screen || event.currentFinal)) {

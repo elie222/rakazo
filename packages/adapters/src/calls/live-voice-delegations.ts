@@ -4,6 +4,7 @@ import type { LiveVoiceRunOutcome } from "./live-voice-run.js";
 
 /** One result has to fit the 500 tokens the model takes at once, in any language. */
 const MAX_SPOKEN_CHARS = 1_000;
+/** After a goodbye the caller has this long to go on before the call ends. */
 const GOODBYE_TIMEOUT_MS = 5_000;
 /** The model may still delegate the caller's words this long after it began to answer them. */
 const DELEGATION_WAIT_MS = 5_000;
@@ -64,6 +65,12 @@ export class LiveVoiceDelegations {
     private readonly callEnded: AbortSignal,
   ) {}
 
+  /** The caller goes on talking, so an earlier goodbye no longer ends the call. */
+  speaking(): void {
+    clearTimeout(this.goodbye);
+    this.goodbye = undefined;
+  }
+
   heard(text: string): void {
     if (this.reply.length) this.flush();
     this.unrecorded.push(text);
@@ -76,8 +83,7 @@ export class LiveVoiceDelegations {
     if (!relayed || this.goodbye) this.reply.push(text);
     if (relayed || this.goodbye || !this.unrecorded.length) this.flush();
     else this.held ??= setTimeout(() => this.flush(), DELEGATION_WAIT_MS);
-    if (this.goodbye) this.host.hangUp();
-    else if (this.working) this.host.working();
+    if (this.working && !this.goodbye) this.host.working();
   }
 
   /** Records what is still held back. */
