@@ -93,6 +93,8 @@ export function createDeadJobPruner(
                and dead.updated_at < now() - make_interval(days => $1::int)
                and dead.run_at < now() - make_interval(days => $1::int)
                and tasks.identifier <> 'routine.retry'
+               and (tasks.identifier <> $3::text or dead.key is distinct from
+                 ($4::text || (dead.payload->>'organizationId')))
              order by dead.id
              limit $2
              for update of dead skip locked
@@ -104,7 +106,7 @@ export function createDeadJobPruner(
          from removed
          join graphile_worker._private_tasks as tasks on tasks.id = removed.task_id
          group by tasks.identifier`,
-        [retentionDays, DEAD_JOB_PRUNE_BATCH],
+        [retentionDays, DEAD_JOB_PRUNE_BATCH, SEAT_SYNC_TASK, SEAT_JOB_PREFIX],
       );
       let removed = 0;
       for (const row of rows) {
@@ -125,6 +127,7 @@ export function createDeadJobPruner(
 
 // Graphile keeps a crashed API's job locked for four hours. Once its seat lease is gone,
 // replace the keyed job so a late completion of the old attempt cannot delete the retry.
+// Also restart exhausted deliveries once their final backoff expires. No new join may follow.
 export async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
   await pool.query(
     `
@@ -133,7 +136,8 @@ export async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
     JOIN graphile_worker._private_tasks AS tasks ON tasks.id = jobs.task_id
     WHERE tasks.identifier = $1::text
       AND jobs.key = $2::text || (jobs.payload->>'organizationId')
-      AND jobs.locked_at < now() - interval '5 minutes'
+      AND (jobs.locked_at < now() - interval '5 minutes'
+        OR (jobs.locked_at IS NULL AND jobs.attempts >= jobs.max_attempts AND jobs.run_at <= now()))
       AND NOT EXISTS (
         SELECT 1 FROM leases WHERE key = $3::text || (jobs.payload->>'organizationId')
           AND "expiresAt" > now()
