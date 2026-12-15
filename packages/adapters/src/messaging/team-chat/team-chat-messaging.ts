@@ -38,6 +38,7 @@ export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInbou
     senderIsBot: event.senderIsBot,
     content,
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
+    ...(event.instantReceipt ? { instantReceipt: true } : {}),
   };
 }
 

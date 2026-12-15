@@ -10,6 +10,8 @@ export interface MessagingInstallation {
   spaceId: string;
   userId: string;
   botId: string;
+  /** Acknowledge each message at once instead of only one still unanswered after a while. */
+  instantReceipt: boolean;
   credential: string;
 }
 

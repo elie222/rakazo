@@ -225,6 +225,7 @@ export class MessagingInstallations implements MessagingInstallationStore {
           workspaceName: true,
           spaceId: true,
           botId: true,
+          instantReceipt: true,
           bot: { select: { name: true } },
         },
         orderBy: { createdAt: "asc" },
@@ -305,6 +306,20 @@ export class MessagingInstallations implements MessagingInstallationStore {
         if (moved.count !== 1) throw new Error("Workspace connection changed; try again");
         await moveChannels(tx, installation, previousBotId, botId);
       });
+    });
+  }
+
+  async setInstantReceipt(actor: Actor, id: string, enabled: boolean): Promise<void> {
+    await runAsSystem("set a messaging workspace's receipt timing", async () => {
+      const updated = await this.prisma.messagingInstallation.updateMany({
+        where: {
+          id,
+          userId: actor.userId,
+          space: { memberships: { some: { userId: actor.userId } } },
+        },
+        data: { instantReceipt: enabled },
+      });
+      if (updated.count !== 1) throw new IsolationError("Workspace not found");
     });
   }
 

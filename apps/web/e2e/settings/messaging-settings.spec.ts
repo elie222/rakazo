@@ -213,6 +213,13 @@ test("messaging settings show linked chat apps, channels, connections, and team 
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menuitem", { name: "Unlink", exact: true })).toHaveCount(0);
+  // A workspace reacts to a message only once its reply is late, unless asked to at once.
+  await messagingSettings.getByRole("button", { name: "Options for Slack" }).click();
+  await expect(
+    page.getByRole("menuitemcheckbox", { name: "React right away", exact: true }),
+  ).not.toBeChecked();
+  await captureScreenshot(page, testInfo, "messaging-slack-workspace-menu");
+  await page.keyboard.press("Escape");
   // With several bots, Connect asks which one the chat app talks to.
   await messagingSettings.getByRole("button", { name: "Connect iMessage" }).click();
   await expect(page.getByRole("menuitem", { name: /^Lead/ })).toContainText("Work");

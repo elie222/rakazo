@@ -28,6 +28,8 @@ export const MessagingInstallationSummarySchema = z.object({
   botName: z.string().optional(),
   /** The owner's bots in the workspace's Space, any of which can answer there. */
   bots: z.array(MessagingBotChoiceSchema).optional(),
+  /** Reacts to each message at once instead of only one still unanswered after a minute. */
+  instantReceipt: z.boolean().optional(),
 });
 export type MessagingInstallationSummary = z.infer<typeof MessagingInstallationSummarySchema>;
 export const MessagingInstallationsStatusSchema = z.object({

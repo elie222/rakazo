@@ -2298,10 +2298,10 @@ describe("inbound receipt", () => {
   it("acknowledges the DM in the sender's thread once their run is enqueued", async () => {
     const deps = createDeps();
     const handle = createMessagingInboundHandler(deps);
-    await handle(dmEvent);
+    await handle({ ...dmEvent, instantReceipt: true });
 
     expect(deps.acknowledge.mock.calls).toEqual([
-      ["sendblue:dm-1", "handle-1", expect.any(Function)],
+      ["sendblue:dm-1", "handle-1", expect.any(Function), { instant: true }],
     ]);
   });
 

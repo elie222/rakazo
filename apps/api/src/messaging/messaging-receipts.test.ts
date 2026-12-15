@@ -52,6 +52,17 @@ describe("createMessagingReceipts", () => {
     ).toEqual([[SLACK_THREAD, SLACK_HANDLE]]);
   });
 
+  it("reacts at once when the workspace asked for instant receipts", () => {
+    const messaging = fakeMessaging();
+    createMessagingReceipts(messaging).acknowledge(SLACK_THREAD, SLACK_HANDLE, unhandled, {
+      instant: true,
+    });
+
+    expect(
+      messaging.acknowledge.mock.calls.map(([threadId, handle]) => [threadId, handle]),
+    ).toEqual([[SLACK_THREAD, SLACK_HANDLE]]);
+  });
+
   it("does not react when the reply already went out", async () => {
     const messaging = fakeMessaging();
     const receipts = createMessagingReceipts(messaging);

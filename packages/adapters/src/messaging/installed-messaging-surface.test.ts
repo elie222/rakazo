@@ -42,6 +42,7 @@ function fixture(fallback?: MessagingSurface) {
         spaceId: `space-${id}`,
         userId: `user-${id}`,
         botId: `bot-${id}`,
+        instantReceipt: id === "b",
         credential: `token-${id}`,
       },
     ]),
@@ -161,6 +162,7 @@ describe("installed messaging isolation", () => {
         threadId: "slack~a:C1:1.001",
         installationSpaceId: "space-a",
         installationBotId: "bot-a",
+        instantReceipt: false,
       },
       {
         from: "Tb:U1",
@@ -168,6 +170,7 @@ describe("installed messaging isolation", () => {
         threadId: "slack~b:C1:1.001",
         installationSpaceId: "space-b",
         installationBotId: "bot-b",
+        instantReceipt: true,
       },
     ]);
   });
@@ -314,6 +317,7 @@ it("keeps a new installation separate from retained channel history", async () =
     spaceId: "space-new",
     userId: "user-new",
     botId: "bot-new",
+    instantReceipt: false,
     credential: "new-token",
   });
   await f.messaging.handleWebhook("slack", webhook());

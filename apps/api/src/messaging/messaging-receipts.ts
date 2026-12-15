@@ -3,8 +3,8 @@ import type { MessagingReceipt, MessagingSurface } from "@rakazo/adapter-kit";
 import { providerOfThreadId } from "@rakazo/adapters";
 import { getLogger } from "@rakazo/logging";
 
-// A reaction stays on the message, so it only goes on a late one: a fast reply
-// is its own acknowledgement.
+// A reaction stays on the message, so by default it only goes on a late one: a
+// fast reply is its own acknowledgement. `instant` sends every receipt at once.
 const RECEIPT_DELAY_MS: Record<MessagingReceipt, number> = {
   typing: 0,
   reaction: 60_000,
@@ -13,7 +13,12 @@ const RECEIPT_DELAY_MS: Record<MessagingReceipt, number> = {
 const RECEIPT_TIMEOUT_MS = 2000;
 
 export interface MessagingReceipts {
-  acknowledge(threadId: string, handle: string, handled: () => Promise<boolean>): void;
+  acknowledge(
+    threadId: string,
+    handle: string,
+    handled: () => Promise<boolean>,
+    options?: { instant?: boolean },
+  ): void;
   stop(): void;
 }
 
@@ -36,13 +41,13 @@ export function createMessagingReceipts(
   const logFailure = (error: unknown) => getLogger().error("messaging receipt error", error);
 
   return {
-    acknowledge(threadId, handle, handled) {
+    acknowledge(threadId, handle, handled, options) {
       if (stopped) return;
       const provider = providerOfThreadId(threadId);
       const receipt = messaging.platforms().find((platform) => platform.provider === provider)
         ?.capabilities.receipt;
       if (!receipt) return;
-      const delay = RECEIPT_DELAY_MS[receipt];
+      const delay = options?.instant ? 0 : RECEIPT_DELAY_MS[receipt];
       if (delay <= 0) {
         send(threadId, handle).catch(logFailure);
         return;
