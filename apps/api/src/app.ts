@@ -283,7 +283,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         encryptContent: env.contentEncryption,
         onQuerySuccess: () => databaseOutage.querySucceeded(),
       });
-  // Built before anything listens, so a bad TRUSTED_PROXIES entry stops startup.
   const clientIp = createClientIpResolver({
     // Unset trusts the proxies a stack is built with: on loopback or on the API's own networks.
     // Trusting none would make the web proxy every client, one sign-in rate-limit bucket for all.
@@ -928,7 +927,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
-        degraded: secrets.describe().capabilities.degraded === true || seatWorker?.down() === true,
+        seatQueueDown: seatWorker?.down(),
+        degraded: secrets.describe().capabilities.degraded === true,
         revision: env.gitSha ?? null,
       }),
       databaseProbe(prisma),
