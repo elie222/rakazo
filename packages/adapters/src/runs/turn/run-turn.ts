@@ -23,12 +23,10 @@ import {
   isSilentEnding,
   mayBeSilentEnding,
   narrationBecomesMessages,
-  progressHeldForSilence,
   publishInterimMessage,
   publishMidTurnNarration,
   recordExplicitNoResponse,
   showNarrationStatus,
-  shownProgress,
   tryFlushPendingTools,
 } from "../lifecycle/run-progress.js";
 import {
@@ -412,20 +410,8 @@ async function streamProgress(ctx: RunContext, event: RuntimeEvent<"progress">) 
   // The bot's own note stays the working line until it writes again.
   if (event.activity && reply.narrationStatus && !event.modelRetry) return;
   const text = event.modelRetry && !event.text ? (reply.narrationStatus ?? "") : event.text;
-  // Flush batched text deltas first so an activity line cannot land
-  // ahead of text the model streamed before the tool call.
-  if (reply.pendingProgress && !progressHeldForSilence(ctx)) {
-    await deps.events.append({
-      spaceId: run.spaceId,
-      threadId: thread.id,
-      botId: bot.id,
-      type: "thread.progress",
-      runId,
-      payload: { delta: reply.pendingProgress, streaming: true, ...shownProgress(ctx) },
-    });
-    reply.pendingProgress = "";
-    reply.lastProgressAt = Date.now();
-  }
+  // Publish batched text before the status and remember it for subsequent deltas.
+  await flushProgress(ctx);
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,

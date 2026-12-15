@@ -282,6 +282,7 @@ describe("normalizeRunError", () => {
       ['503: {"message":"Service Unavailable"}', overloaded],
       ["502 Bad Gateway", overloaded],
       ["503 provider unavailable", overloaded],
+      ["HTTP 503 unavailable", overloaded],
       [
         '502: {"message":"Gateway error","metadata":{"provider":"OpenAI"}}',
         "Your OpenAI is overloaded right now. Try again in a moment.",

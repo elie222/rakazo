@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentRuntimeEvent, BackgroundJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
-import { speechFromBlocks } from "@rakazo/core";
+import { reduceLiveMessageBlocks, speechFromBlocks } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { AppendEventInput, Prisma } from "@rakazo/db";
 import {
@@ -2138,6 +2138,27 @@ describe("streamed text the person reads as the reply", () => {
       .map(([event]) => event)
       .filter((event) => event.type === "thread.progress")
       .map((event) => event.payload as Record<string, unknown>);
+
+  it("appends a reconnected reply to the fragment flushed by retry after a tool note", async () => {
+    const prefix = "The total for the entire month of November";
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const { append } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "Checking the totals." },
+        { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
+        { type: "text", text: prefix },
+        { type: "progress", text: "Retrying", activity: true, modelRetry: true },
+        { type: "progress", text: "", activity: true, modelRetry: true },
+        { type: "text", text: " is 42." },
+        { type: "done", text: prefix + " is 42." },
+      ],
+    }).finally(() => clock.mockRestore());
+    const blocks = progress(append).reduce<MessageBlock[]>(
+      (current, payload) => reduceLiveMessageBlocks(current, { type: "progress", payload }),
+      [],
+    );
+    expect(blocks.at(-1)).toMatchObject({ text: prefix + " is 42." });
+  });
 
   it("is marked as shown in chat mode, unlike status lines", async () => {
     const { append } = await runTurn("", false, undefined, [], "fyi", { runtimeEvents });

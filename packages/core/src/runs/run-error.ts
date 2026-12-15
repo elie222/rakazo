@@ -775,9 +775,9 @@ function providerRequestLimit({
 }
 
 function readProviderError(trimmed: string) {
-  // "429: {...}", "429 {...}", or the model runtime's "<provider> API error (429): {...}".
+  // "429: {...}", "HTTP 503 unavailable", or the model runtime's "<provider> API error (429): {...}".
   const prefix = trimmed.match(
-    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(\d{3})(?:\s*:\s*|\s+))/,
+    /^(?:[^\n():]{1,60} API error \((\d{3})\):\s*|(?:HTTP\s+)?(\d{3})(?:\s*:\s*|\s+|$))/i,
   );
   const body = trimmed.slice(prefix?.[0].length ?? 0);
   const record = asRecord(parseJson(body));
