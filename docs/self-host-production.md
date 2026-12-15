@@ -161,9 +161,9 @@ To deploy from CI, install `infra/compose/deploy-launcher.sh` as `/usr/local/sbi
 and give CI a key restricted to it in the deploy user's `authorized_keys`
 (`restrict,command="/usr/local/sbin/rakazo-deploy-main" ssh-ed25519 …`). CI deploys a main commit
 only after its tests pass and the AMD64 app image passes its credential scan and publication.
-On x86_64 the CI rollout pulls `<RAKAZO_DEPLOY_IMAGE>:cloud-amd64-<commit>`. Manual deploys,
-rollbacks and other architectures use `<RAKAZO_DEPLOY_IMAGE>:sha-<commit>` from the independent
-multi-architecture workflow. That tag may still be building when CI starts a rollout.
+On x86_64 the launcher tries `<RAKAZO_DEPLOY_IMAGE>:cloud-amd64-<commit>` first. If that pull fails,
+it tries the same commit's multi-architecture tag, `<RAKAZO_DEPLOY_IMAGE>:sha-<commit>`, within the
+same timeout. Other architectures and rollbacks to earlier commits use the multi-architecture tag.
 `RAKAZO_DEPLOY_IMAGE` defaults to `ghcr.io/<owner>/<repo>/app` for the GitHub repository the
 checkout tracks, so a fork pulls what its own CI published. If the pull fails or takes longer than
 `RAKAZO_DEPLOY_PULL_TIMEOUT` (default `5m`), the deploy logs a warning and builds the checkout on

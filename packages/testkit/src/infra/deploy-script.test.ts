@@ -166,7 +166,7 @@ elif [[ "$*" == *" config --services" ]]; then
   [[ "$revision" == "\${NO_MIGRATE_REVISION:-}" ]] || echo migrate
 fi
 if [[ "$*" == *" run --rm -T -e RAKAZO_DEPLOYED_MIGRATIONS="* && ( -n "\${FAIL_MIGRATE:-}" || "$revision" == "\${NO_MIGRATE_REVISION:-}" ) ]]; then exit 1; fi
-if [[ "$1" == pull && -n "\${FAIL_PULL:-}" ]]; then exit 1; fi
+if [[ "$1" == pull && ( -n "\${FAIL_PULL:-}" || "$3" == "\${MISSING_IMAGE:-}" ) ]]; then exit 1; fi
 if [[ "$*" == *" images -q" ]]; then echo sha256:running; fi
 if [[ "$1" == tag && -n "\${FAIL_TAG:-}" ]]; then exit 1; fi
 # Containers as "<name> <restart policy> <state>", named after their service. Each rolled service
@@ -476,6 +476,26 @@ describe("production deploy script", () => {
       });
       expect(result.status).toBe(0);
       expect(commandsOf(deploy)).toContain(`docker pull --quiet ${REGISTRY}:${tag}-${next}`);
+    });
+
+    it("uses the same commit's multi-arch image when a pinned deploy lacks a cloud tag", () => {
+      const deploy = fixture();
+      const next = commit(deploy.upstream, "next");
+      const cloud = `${REGISTRY}:cloud-amd64-${next}`;
+      const result = deploy.run({
+        SSH_ORIGINAL_COMMAND: `deploy-main ${next}`,
+        RAKAZO_DEPLOY_REVISION: next,
+        RAKAZO_DEPLOY_IMAGE: REGISTRY,
+        MISSING_IMAGE: cloud,
+      });
+      expect(result.status).toBe(0);
+      const commands = commandsOf(deploy);
+      expect(commands.filter((line) => line.startsWith("docker pull"))).toEqual([
+        `docker pull --quiet ${cloud}`,
+        `docker pull --quiet ${published(next)}`,
+      ]);
+      expect(commands).toContain(`docker tag ${published(next)} ${APP_IMAGE}`);
+      expect(commands.some((line) => line.startsWith(`${COMPOSE} build`))).toBe(false);
     });
 
     it("pulls the image published for the commit instead of building", () => {

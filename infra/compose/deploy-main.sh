@@ -108,20 +108,30 @@ compose_app_image() {
 use_revision_image() {
   local revision="$1" limit="$2" published
   if [[ -n "${RAKAZO_DEPLOY_IMAGE}" ]]; then
-    published="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
-    # Only the CI rollout has a dedicated AMD64 build. Manual pulls and rollback still
-    # work with older releases and registries that only have multi-architecture tags.
-    if [[ "${SSH_ORIGINAL_COMMAND:-}" == "deploy-main ${revision}" && "$(uname -m)" == x86_64 ]]; then
-      published="${RAKAZO_DEPLOY_IMAGE}:cloud-amd64-${revision}"
+    local multi="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
+    local -a images=("${multi}")
+    # A pinned rollout can also target a commit from before cloud tags existed.
+    if [[ "${RAKAZO_DEPLOY_REVISION:-}" == "${revision}" && "$(uname -m)" == x86_64 ]]; then
+      images=("${RAKAZO_DEPLOY_IMAGE}:cloud-amd64-${revision}" "${multi}")
     fi
-    if timeout --kill-after=30s "${PULL_TIMEOUT}" sudo docker pull --quiet "${published}" >/dev/null; then
+    # The child shell tries both tags under one pull deadline.
+    # shellcheck disable=SC2016
+    if published="$(timeout --kill-after=30s "${PULL_TIMEOUT}" bash -c '
+      for image in "$@"; do
+        if sudo docker pull --quiet "$image" >/dev/null; then
+          echo "$image"
+          exit 0
+        fi
+      done
+      exit 1
+    ' pull "${images[@]}")"; then
       sudo docker tag "${published}" "${app_image}"
       # Drop the commit tag; the image stays as the app image, so these tags never pile up.
       sudo docker rmi "${published}" >/dev/null || true
       echo "Using the published image ${published}."
       return 0
     fi
-    echo "::warning::Could not pull ${published}; building ${revision} on this host instead, with the default email copy." >&2
+    echo "::warning::Could not pull ${images[*]}; building ${revision} on this host instead, with the default email copy." >&2
   fi
   compose "${limit}" build --build-arg "GIT_SHA=${revision}"
 }
