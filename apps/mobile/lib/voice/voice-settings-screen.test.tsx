@@ -60,6 +60,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("./device-voice", () => ({
   loadDeviceVoiceEnabled: mocks.loadDevice,
+  needsDeviceVoiceConfirmation: vi.fn(async () => false),
   saveDeviceVoiceEnabled: vi.fn(),
 }));
 vi.mock("./voice", () => ({ speakText: vi.fn() }));

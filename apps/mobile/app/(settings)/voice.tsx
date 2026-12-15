@@ -53,7 +53,11 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { settingsRpc, settingsTarget } from "../../lib/query/settings-target";
-import { loadDeviceVoiceEnabled, saveDeviceVoiceEnabled } from "../../lib/voice/device-voice";
+import {
+  loadDeviceVoiceEnabled,
+  needsDeviceVoiceConfirmation,
+  saveDeviceVoiceEnabled,
+} from "../../lib/voice/device-voice";
 import { speakText } from "../../lib/voice/voice";
 import { createVoiceStyles } from "../../lib/voice/voice-settings-styles";
 
@@ -182,7 +186,11 @@ export default function VoiceSettings() {
       if (revision !== loadRevision.current) return;
       setLoadError(null);
       const selected = selectVoiceProvider(nextCatalog, nextStatus, nextProvider);
-      if (selected !== selectedProvider.current) edited.current.clear();
+      if (selected !== selectedProvider.current) {
+        edited.current.clear();
+        setApiKey("");
+        setSttApiKey("");
+      }
       setCatalog(nextCatalog);
       setCredentials(nextCredentials);
       setStatus(nextStatus);
@@ -337,15 +345,13 @@ export default function VoiceSettings() {
   async function chooseProvider(nextProvider: string) {
     if (pending !== null || !deviceVoiceReady) return;
     const wasDeviceVoice = deviceVoice;
-    const previousProvider = provider;
     loadRevision.current++;
     setPending("voice");
     setError(null);
     if (status) setLoadError(null);
     try {
+      const unconfirmed = deviceSettings && (await needsDeviceVoiceConfirmation());
       if (deviceSettings && !(await saveDeviceVoice(false))) return;
-      selectedProvider.current = nextProvider;
-      setProvider(nextProvider);
       const cred = credentials.find((entry) => entry.provider === nextProvider);
       const selection = voiceProviderSelection(nextProvider, status, cred, scope);
       if (selection) {
@@ -354,25 +360,23 @@ export default function VoiceSettings() {
           setStatus(saved);
           await writeSaved(queryClient, voiceReads(target).status.queryKey, () => saved);
         } catch (err) {
-          selectedProvider.current = previousProvider;
-          setProvider(previousProvider);
-          if (wasDeviceVoice && !(await saveDeviceVoice(true, "restore"))) return;
+          if (unconfirmed) {
+            if (!(await saveDeviceVoice(wasDeviceVoice, "restore"))) return;
+          } else if (wasDeviceVoice && !(await saveDeviceVoice(true))) return;
           setError(errorText(err, t`Could not save that voice`));
           return;
         }
       }
+      selectedProvider.current = nextProvider;
+      setProvider(nextProvider);
       setApiKey("");
       setSttApiKey("");
       setVoiceId(cred?.voiceId ?? "");
       setSpeechModel(cred?.speechModel ?? "");
       setVoices([]);
-      try {
-        await load(nextProvider);
-      } catch (err) {
-        // A refresh failure must not leave another provider's voices available.
-        setVoices([]);
-        setError(errorText(err, t`Could not load voice settings`));
-      }
+      await load(nextProvider);
+    } catch (err) {
+      setError(errorText(err, t`Could not load voice settings`));
     } finally {
       setPending(null);
     }

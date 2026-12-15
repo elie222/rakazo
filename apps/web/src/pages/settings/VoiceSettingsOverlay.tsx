@@ -214,6 +214,10 @@ export function VoiceSettingsOverlay({
     const keep = (field: VoiceDraftField) => keepForm && edited.current.has(field);
     if (!keepForm) {
       edited.current.clear();
+      if (providerRef.current !== nextProvider) {
+        setApiKey("");
+        setSttApiKey("");
+      }
       providerRef.current = nextProvider;
       setProvider(nextProvider);
       setVoiceList({ provider: nextProvider, voices: [] });
@@ -275,8 +279,6 @@ export function VoiceSettingsOverlay({
   }
 
   async function chooseProvider(nextProvider: string) {
-    setApiKey("");
-    setSttApiKey("");
     setError(null);
     const cred = credentials.find((entry) => entry.provider === nextProvider);
     const selection = voiceProviderSelection(nextProvider, status, cred, scope);

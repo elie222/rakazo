@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { Alert } from "react-native";
@@ -24,6 +24,7 @@ import { useAutoSpeakReply, useSpeakMessages, useThreadVoiceCall } from "./threa
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock("expo-router", () => ({
   useNavigation: () => ({ isFocused: () => true }),
+  useFocusEffect: (callback: () => () => void) => useEffect(callback, [callback]),
   useRouter: () => router,
 }));
 vi.mock("react-native", () => ({
@@ -166,6 +167,28 @@ describe("useThreadVoiceCall hand-over", () => {
       expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ realtime: true }));
     },
   );
+
+  it("ignores a chooser answer after leaving and reopening the same chat", async () => {
+    vi.mocked(saveDeviceVoiceEnabled).mockClear();
+    vi.mocked(needsDeviceVoiceConfirmation).mockResolvedValueOnce(true);
+    vi.mocked(rpc).mockImplementationOnce((async () => ({
+      ready: true,
+      transcribe: true,
+      realtime: true,
+      included: "active",
+    })) as typeof rpc);
+    render("riley");
+    const call = startVoiceCall?.();
+    await flush();
+    const choice = vi.mocked(Alert.alert).mock.calls[0]?.[2]?.[0];
+    expect(choice).toBeDefined();
+    render("max");
+    render("riley");
+    choice?.onPress?.();
+    await call;
+    expect(saveDeviceVoiceEnabled).not.toHaveBeenCalled();
+    expect(startCall).not.toHaveBeenCalled();
+  });
 
   it("starts a shortcut call with a fresh greeting", async () => {
     vi.mocked(takeShortcutVoiceChat).mockReturnValueOnce(true);

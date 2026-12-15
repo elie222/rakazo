@@ -11,8 +11,9 @@ let lastWrite: Promise<unknown> = Promise.resolve();
 let choiceSaving: Promise<unknown> | undefined;
 const choiceListeners = new Set<() => void>();
 
-function write(on: boolean): Promise<void> {
-  const next = lastWrite.then(() => SecureStore.setItemAsync(DEVICE_VOICE_KEY, on ? "1" : "0"));
+// Numeric values can come from automatic migration. Named values are explicit choices.
+function write(value: "1" | "0" | "device" | "cloud"): Promise<void> {
+  const next = lastWrite.then(() => SecureStore.setItemAsync(DEVICE_VOICE_KEY, value));
   lastWrite = next.catch(() => undefined);
   return next;
 }
@@ -27,7 +28,7 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   if (choiceSaving) await choiceSaving;
   const seen = choices;
   const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
-  if (stored) return stored === "1";
+  if (stored) return stored === "1" || stored === "device";
   if ((await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) !== "1") return false;
   let ready: boolean;
   try {
@@ -36,15 +37,16 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
     return true;
   }
   if (choices !== seen) return loadDeviceVoiceEnabled();
-  await bestEffort("migrate legacy device voice preference", write(ready));
+  await bestEffort("migrate legacy device voice preference", write(ready ? "1" : "0"));
   return ready;
 }
 
 // Older builds copied both automatic and deliberate device choices into the opt-in key.
 export async function needsDeviceVoiceConfirmation(): Promise<boolean> {
   if (choiceSaving) await choiceSaving;
-  if ((await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) !== "1") return false;
-  return (await SecureStore.getItemAsync(DEVICE_VOICE_KEY)) !== "0";
+  const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
+  if (stored === "device" || stored === "cloud") return false;
+  return (await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) === "1";
 }
 
 export function saveDeviceVoiceEnabled(
@@ -52,14 +54,7 @@ export function saveDeviceVoiceEnabled(
   intent: "choose" | "restore" = "choose",
 ): Promise<void> {
   choices += 1;
-  const saved = write(on).then(async () => {
-    // Off already suppresses the prompt. A failed provider switch may still restore the old choice.
-    if (!on || intent === "restore") return;
-    await bestEffort(
-      "retire legacy device voice",
-      SecureStore.deleteItemAsync(LEGACY_DEVICE_VOICE_KEY),
-    );
-  });
+  const saved = intent === "restore" ? write(on ? "1" : "0") : write(on ? "device" : "cloud");
   const settled = lastWrite;
   choiceSaving = settled;
   void settled.then(() => {

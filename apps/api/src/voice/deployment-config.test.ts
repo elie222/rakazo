@@ -360,6 +360,10 @@ describe("deployment speech default", () => {
       voiceId: "explicit",
       included: "available",
     });
+    vi.mocked(remainingSpeechAllowance).mockRejectedValueOnce(new Error("allowance unavailable"));
+    const personal = await effectiveVoiceStatus(d, actor, "account");
+    expect(personal.voiceId).toBe("explicit");
+    expect(personal.included).toBeUndefined();
     expect(await loadDefaultVoiceCredential(d, actor)).toBeNull();
     expect(d.secrets.load).not.toHaveBeenCalled();
   });

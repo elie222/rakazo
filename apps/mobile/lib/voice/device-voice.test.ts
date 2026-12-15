@@ -63,6 +63,9 @@ describe("device voice preference", () => {
     const { DEVICE_VOICE_KEY, loadDeviceVoiceEnabled } = await import("./device-voice");
     expect(await loadDeviceVoiceEnabled()).toBe(false);
     expect(store.get(DEVICE_VOICE_KEY)).toBe("0");
+    status.ready = true;
+    const { needsDeviceVoiceConfirmation } = await import("./device-voice");
+    expect(await needsDeviceVoiceConfirmation()).toBe(true);
   });
 
   it("fails closed without persisting when migrating a legacy choice offline", async () => {
@@ -118,12 +121,16 @@ describe("device voice preference", () => {
       await landed.promise;
       store.set(key, value);
     });
+    store.set("rakazo.device-voice", "1");
+    const { needsDeviceVoiceConfirmation } = await import("./device-voice");
     const saving = saveDeviceVoiceEnabled(true);
+    const confirming = needsDeviceVoiceConfirmation();
     const loading = loadDeviceVoiceEnabled();
     landed.resolve();
     await saving;
     expect(await loading).toBe(true);
-    expect(store.get(DEVICE_VOICE_KEY)).toBe("1");
+    expect(await confirming).toBe(false);
+    expect(store.get(DEVICE_VOICE_KEY)).toBe("device");
   });
 
   it("tells listeners at once and keeps a save that a listener fails in", async () => {

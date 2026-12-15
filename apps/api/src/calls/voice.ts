@@ -282,9 +282,9 @@ export async function includedVoice(
 /** Status must not decrypt a user's saved connection just to advertise capabilities. */
 export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
   const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  const included =
-    !cred || scope === "account" ? await includedVoice(deps, actor, scope) : undefined;
-  return toVoiceStatus(cred, included);
+  if (!cred) return toVoiceStatus(null, await includedVoice(deps, actor, scope));
+  const allowance = scope === "account" ? includedVoice(deps, actor, scope) : undefined;
+  return toVoiceStatus(cred, await bestEffort("check included voice allowance", allowance));
 }
 
 export async function loadDefaultVoiceCredential(

@@ -7,7 +7,7 @@ import {
   speechFromBlocks,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useNavigation, useRouter } from "expo-router";
+import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { Alert, AppState } from "react-native";
@@ -200,7 +200,9 @@ export function useThreadVoiceCall({
 }) {
   const { t } = useLingui();
   const router = useRouter();
+  const navigation = useNavigation();
   const voiceCallStarting = useRef(false);
+  const focusGeneration = useRef(0);
 
   /** A bot the caller was put through to answers ("Max here. Hi Riley."); a fresh call opens with hello. */
   function callGreeting(botName: string, callerName: string | undefined, switchedHere: boolean) {
@@ -220,7 +222,8 @@ export function useThreadVoiceCall({
    * sign-in to another account meanwhile must not start this account's call with the new session.
    */
   async function startVoiceCall(switchedHere = false, setupSession = currentSessionGeneration()) {
-    if (readOnly) return;
+    if (readOnly || !navigation.isFocused()) return;
+    const generation = focusGeneration.current;
     const targetBotId = botId;
     if (!targetBotId || voiceCallStarting.current) return;
     voiceCallStarting.current = true;
@@ -228,6 +231,8 @@ export function useThreadVoiceCall({
     const spaceId = selectedSpaceId();
     // A late answer must not act on another chat or a newer sign-in.
     const stillHere = () =>
+      generation === focusGeneration.current &&
+      navigation.isFocused() &&
       activeBotId.current === targetBotId &&
       setupSession === currentSessionGeneration() &&
       selectedSpaceId() === spaceId;
@@ -350,7 +355,7 @@ export function useThreadVoiceCall({
         Alert.alert(t`Could not start the call`, errorText(err, t`Try again.`));
       }
     } finally {
-      voiceCallStarting.current = false;
+      if (generation === focusGeneration.current) voiceCallStarting.current = false;
     }
   }
 
@@ -367,19 +372,25 @@ export function useThreadVoiceCall({
   });
 
   // A read-only chat leaves the request waiting until it is restored.
-  useEffect(() => {
-    if (!botId || readOnly) return;
-    const unsubscribe = onShortcutVoiceChat(() => {
-      if (takeShortcutVoiceChat(botId)) void startVoiceCallRef.current();
-    });
-    const session = currentSessionGeneration();
-    if (takeRingOnArrival(botId, session)) {
-      void startVoiceCall(true, session);
-    } else if (takeShortcutVoiceChat(botId)) {
-      void startVoiceCall(false, session);
-    }
-    return unsubscribe;
-  }, [botId, readOnly]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!botId || readOnly) return;
+      const unsubscribe = onShortcutVoiceChat(() => {
+        if (takeShortcutVoiceChat(botId)) void startVoiceCallRef.current();
+      });
+      const session = currentSessionGeneration();
+      if (takeRingOnArrival(botId, session)) {
+        void startVoiceCallRef.current(true, session);
+      } else if (takeShortcutVoiceChat(botId)) {
+        void startVoiceCallRef.current(false, session);
+      }
+      return () => {
+        focusGeneration.current++;
+        voiceCallStarting.current = false;
+        unsubscribe();
+      };
+    }, [botId, readOnly]),
+  );
 
   return { startVoiceCall, openBotChat };
 }
