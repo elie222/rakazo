@@ -1,4 +1,5 @@
 import { ConnectionSetupError } from "../integrations/connection-setup-error.js";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { normalizeOpenAiCompatibleBaseUrl } from "./openai-compatible-ui.js";
 import type { VoiceCatalogEntry, VoiceCredential } from "./voice.js";
 import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
@@ -14,9 +15,38 @@ const CONNECTION_FIELDS = [
 
 export type VoiceDraftField = "voiceId" | (typeof CONNECTION_FIELDS)[number];
 type VoiceConnectionDraft = Record<
-  (typeof CONNECTION_FIELDS)[number] | "apiKey" | "sttApiKey",
-  string | undefined
->;
+  Exclude<(typeof CONNECTION_FIELDS)[number], "transcriptionVocabulary"> | "apiKey" | "sttApiKey",
+  string
+> & { transcriptionVocabulary: string | undefined };
+
+export function voiceConnectionInput(
+  entry: VoiceCatalogEntry,
+  draft: VoiceConnectionDraft,
+  edited: ReadonlySet<VoiceDraftField>,
+  voiceId: string,
+  modelCredentialId?: string,
+) {
+  return {
+    provider: entry.id,
+    apiKey: modelCredentialId ? "" : draft.apiKey.trim(),
+    ...(modelCredentialId ? { modelCredentialId } : {}),
+    // The server drops this voice when the address or speech model really changed.
+    voiceId: voiceId || undefined,
+    ...(entry.speechModel ? { speechModel: draft.speechModel.trim() } : {}),
+    ...(entry.id === OPENAI_COMPATIBLE_PROVIDER_ID
+      ? {
+          baseUrl: draft.baseUrl.trim(),
+          ttsModel: draft.ttsModel.trim() || undefined,
+          sttModel: draft.sttModel.trim() || undefined,
+          ...(entry.transcriptionVocabulary && edited.has("transcriptionVocabulary")
+            ? { transcriptionVocabulary: draft.transcriptionVocabulary }
+            : {}),
+          sttBaseUrl: draft.sttBaseUrl.trim(),
+          sttApiKey: draft.sttApiKey.trim(),
+        }
+      : {}),
+  };
+}
 
 export function remainingVoiceDraftEdits(
   edited: ReadonlySet<VoiceDraftField>,

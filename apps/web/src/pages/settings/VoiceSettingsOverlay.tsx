@@ -18,6 +18,7 @@ import {
   savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
+  voiceConnectionInput,
 } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -140,17 +141,7 @@ export function VoiceSettingsOverlay({
   const [sttBaseUrl, setSttBaseUrl] = useState(cached?.credential?.sttEndpoint ?? "");
   const [sttApiKey, setSttApiKey] = useState("");
   // The connection fields as last rendered, read when a connect finishes.
-  const connection = useRef({
-    speechModel,
-    baseUrl,
-    ttsModel,
-    sttModel,
-    transcriptionVocabulary,
-    sttBaseUrl,
-    apiKey,
-    sttApiKey,
-  });
-  connection.current = {
+  const draft = {
     speechModel,
     baseUrl,
     ttsModel,
@@ -160,6 +151,8 @@ export function VoiceSettingsOverlay({
     apiKey,
     sttApiKey,
   };
+  const connection = useRef(draft);
+  connection.current = draft;
   const speechModelSave = useRef<string | null>(null);
   const voicesRequest = useRef(0);
   const readsVersion = useRef(0);
@@ -384,32 +377,14 @@ export function VoiceSettingsOverlay({
     // What this connect carries; anything typed after this point was not saved.
     const sentApiKey = modelCredentialId ? "" : apiKey;
     const sentSttApiKey = sttApiKey;
-    const sent = connection.current;
+    const sent = draft;
     markPending("connect");
     try {
       let connected: VoiceCredential;
       try {
         connected = await rpc.voice.connect({
           scope,
-          provider: selected.id,
-          apiKey: sentApiKey.trim(),
-          ...(modelCredentialId ? { modelCredentialId } : {}),
-          // The server drops this voice when the address or speech model really changed.
-          voiceId: voiceId || undefined,
-          ...(selected.speechModel ? { speechModel: speechModel.trim() } : {}),
-          ...(selfHosted
-            ? {
-                baseUrl: baseUrl.trim(),
-                ttsModel: ttsModel.trim() || undefined,
-                sttModel: sttModel.trim() || undefined,
-                ...(selected.transcriptionVocabulary &&
-                edited.current.has("transcriptionVocabulary")
-                  ? { transcriptionVocabulary }
-                  : {}),
-                sttBaseUrl: sttBaseUrl.trim(),
-                sttApiKey: sentSttApiKey.trim(),
-              }
-            : {}),
+          ...voiceConnectionInput(selected, draft, edited.current, voiceId, modelCredentialId),
         });
       } catch (err) {
         setError(errorText(err, t`Could not connect this voice provider`));
