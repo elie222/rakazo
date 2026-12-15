@@ -117,6 +117,25 @@ for a in "$@"; do
   fi
   prev="$a"
 done
+if [[ -n "$out" && " $* " == *"/info/refs?"* ]]; then
+  [[ "${STUB_REFS:-}" != fail ]] || exit 22
+  if [[ -n "${STUB_REFS:-}" ]]; then
+    printf '%s\n' "$STUB_REFS" > "$out"
+    exit 0
+  fi
+  # A ref listing: numeric order must beat text order; prereleases, peeled tags and branches whose
+  # names end like a tag are skipped.
+  cat > "$out" <<'REFS'
+0040aaaa refs/tags/v0.9.1
+003faaaa refs/tags/v0.10.0
+0046aaaa refs/tags/v0.10.0^{}
+0045aaaa refs/tags/v0.11.0-rc.1
+003eaaaa refs/tags/v0.7.0
+0035aaaa refs/heads/main
+0048aaaa refs/heads/x/refs/tags/v9.0.0
+REFS
+  exit 0
+fi
 if [[ -n "$out" ]]; then
   printf 'stub-download\n' > "$out"
   exit 0
@@ -284,7 +303,21 @@ download_ref() {
   grep -F 'docker-compose.images.yml' "$tmp/$name/curl.log" | grep -oE 'rakazo/[^/]+/infra/compose' | sort -u
 }
 ref="$(download_ref untagged "")"
-[[ "$ref" == "rakazo/main/infra/compose" ]] || fail "no pin should use main, got: $ref"
+[[ "$ref" == "rakazo/v0.10.0/infra/compose" ]] || fail "no pin should use the newest stable release, got: $ref"
+ref="$(download_ref shell-latest latest)"
+[[ "$ref" == "rakazo/v0.10.0/infra/compose" ]] || fail "latest should use the newest stable release, got: $ref"
+setup_work "$tmp/no-release"
+if (export STUB_REFS=fail; run_install "$tmp/no-release" >"$tmp/no-release/out" 2>&1); then
+  fail "latest without a readable release list should stop"
+fi
+grep -qF 'could not find the latest release' "$tmp/no-release/out" ||
+  fail "a failed release lookup should say so: $(cat "$tmp/no-release/out")"
+! grep -qF 'docker-compose.images.yml' "$tmp/no-release/curl.log" ||
+  fail "a failed release lookup must not fall back to main: $(cat "$tmp/no-release/curl.log")"
+setup_work "$tmp/no-stable"
+if (export STUB_REFS='0045aaaa refs/tags/v0.11.0-rc.1'; run_install "$tmp/no-stable" >/dev/null 2>&1); then
+  fail "latest with no stable release should stop"
+fi
 ref="$(download_ref shell-pin v0.8.0)"
 [[ "$ref" == "rakazo/v0.8.0/infra/compose" ]] || fail "shell pin should use its tag, got: $ref"
 ref="$(download_ref shell-edge edge)"
@@ -313,8 +346,15 @@ grep -qF 'rakazo/v0.7.0/infra/compose/docker-compose.images.yml' "$tmp/env-space
 setup_work "$tmp/shell-empty"
 printf 'RAKAZO_IMAGE_TAG=v0.7.0\n' >> "$tmp/shell-empty/cwd/.env"
 (export RAKAZO_IMAGE_TAG=; run_install "$tmp/shell-empty" >/dev/null 2>&1) || fail "shell-empty install failed"
-grep -qF 'rakazo/main/infra/compose/docker-compose.images.yml' "$tmp/shell-empty/curl.log" ||
-  fail "an empty shell value should win over .env, as in Compose: $(cat "$tmp/shell-empty/curl.log")"
+grep -qF 'rakazo/v0.10.0/infra/compose/docker-compose.images.yml' "$tmp/shell-empty/curl.log" ||
+  fail "an empty shell value should win over .env and mean latest, as in Compose: $(cat "$tmp/shell-empty/curl.log")"
+
+setup_work "$tmp/slash-mirror"
+if (export RAKAZO_DOWNLOAD_BASE=/; run_install "$tmp/slash-mirror" >"$tmp/slash-mirror/out" 2>&1); then
+  fail "a mirror that trims to nothing should be rejected"
+fi
+grep -qF 'must use https' "$tmp/slash-mirror/out" || fail "a bare / mirror should be rejected: $(cat "$tmp/slash-mirror/out")"
+[[ ! -s "$tmp/slash-mirror/curl.log" ]] || fail "a rejected mirror must not download: $(cat "$tmp/slash-mirror/curl.log")"
 
 setup_work "$tmp/mirror"
 printf 'RAKAZO_IMAGE_TAG=v0.7.0\n' >> "$tmp/mirror/cwd/.env"

@@ -144,6 +144,21 @@ image is not on a registry, so start the stack with `bash install-images.sh --pu
 pulling the other images once. Brave's Rewards, Wallet, Leo, VPN and News are disabled by managed
 policy.
 
+Space owners can select [Camouwolf](https://github.com/CamouBrowser/camouwolf) under
+**Computer browser** on supported managed Linux computers, including Docker and Boat.
+**Default** uses the browser already installed. The choice takes effect on the next computer
+start. Each browser keeps separate sign-ins.
+
+Only computers in opted-in spaces download Camouwolf. The installer runs as the computer user
+and caches the browser under `/var/tmp`, outside workspace backups. Changing back to Default
+keeps the cache. Interrupted downloads resume on the same disk. Hosts that delete the guest
+on stop must finish setup in one start (up to three minutes). A replacement machine, an
+empty cache or an updated recipe needs a new download.
+The installer requires Linux amd64 or arm64, Python 3, an executable cache directory, access
+to GitHub releases with HTTP range support and access to PyPI. It uses system fonts.
+Camouwolf is experimental. Security updates require updating the pinned recipe, and websites
+may still ask for verification or block access.
+
 Chrome is installed from Google's apt repository (stable channel), and Google's signing key is
 checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64; `auto` uses Chromium
 there. Chrome can sign in to a Google account at the browser level and sync. Debian's Chromium has

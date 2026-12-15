@@ -1,0 +1,410 @@
+import { setTimeout as delay } from "node:timers/promises";
+import type { Sandbox as BoatMachine, SandboxStateEnum, SandboxTypeEnum } from "@boatdev/sdk";
+import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
+import {
+  SandboxDiskTooLargeError,
+  SandboxSizeUnavailableError,
+  SandboxUnavailableError,
+  SandboxUnresponsiveError,
+} from "@rakazo/adapter-kit";
+import type { ComputerSize } from "@rakazo/contracts";
+import { retry } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
+import type { BoatSandboxSdk } from "./boat-client.js";
+import { boatSandboxGone, nextPoll } from "./boat-client.js";
+import { boatComputerSize, boatMachineType } from "./boat-computer.js";
+import {
+  BoatApiError,
+  boatResumeInProgress,
+  boatRetryAfterMs,
+  boatRetryableRefusal,
+} from "./boat-errors.js";
+
+const BOAT_READY_TIMEOUT_MS = 5 * 60_000;
+const BOAT_RECOVER_POLL_MAX_MS = 15_000;
+const BOAT_RESTORE_RETRY_MS = 1_000;
+export const BOAT_TTL_SECONDS = 2 * 60 * 60;
+export const RUNNABLE_STATES: ReadonlySet<SandboxStateEnum> = new Set<SandboxStateEnum>([
+  "ready",
+  "idle",
+  "running",
+]);
+const BOAT_NOT_RUNNING_CODES = new Set([
+  "sandbox_not_ready",
+  "machine_not_running",
+  "sandbox_resuming",
+]);
+const BOAT_RECOVER_WAIT_CODES = new Set([
+  "sandbox_is_reachable",
+  "too_soon",
+  "recover_unsupported",
+  "reset_failed",
+]);
+
+/** A sandbox a call works on, with what that call wakes it at if it finds it stopped. */
+export type BoatTarget = Pick<ComputerRef, "startSize" | "trial"> & {
+  id: string;
+  devType?: SandboxTypeEnum;
+  devTtlSeconds?: number;
+};
+
+export class BoatLifecycle {
+  constructor(private readonly client: BoatSandboxSdk) {}
+
+  /**
+   * Waits until the sandbox can run commands, resuming or recovering it on the way. Throws a
+   * gone error when Boat cannot bring it back, so the caller replaces it from its checkpoint.
+   * Returns the confirmed size and whether this call started it.
+   *
+   * A sandbox in `error` follows Boat's documented order: recover it and wait for it to answer;
+   * if it still does not, force-stop it to its last good snapshot and resume that. It is gone
+   * instead when it has no snapshot, or when the caller's saved workspace is at least as new,
+   * since a replacement restores that save in full. The rollback happens only on `reconnect`,
+   * before anything runs on the sandbox; elsewhere it is reported unavailable until then. On
+   * `reconnect`, a stopped sandbox whose snapshot is older than the saved workspace is gone too.
+   *
+   * A stopped or lost machine resumes at the reconnect's type, or else at `startType`. Outside a
+   * reconnect a type Boat refuses is dropped and it resumes at the one it has.
+   */
+  async ensureRunnable(
+    id: string,
+    signal?: AbortSignal,
+    reconnect?: { savedAt?: Date; type?: SandboxTypeEnum },
+    startType?: SandboxTypeEnum,
+    ttlSeconds?: number,
+  ): Promise<{ started: boolean; size?: ComputerSize }> {
+    const logWait = sandboxWaitLog(id, "start");
+    const gone = (sandbox: BoatMachine, reason: string) => {
+      logRecovery("gone", reason);
+      const error = boatSandboxGone(id);
+      logWait(sandbox, "failed", error);
+      return error;
+    };
+    let deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
+    let started = false;
+    let recovering = false;
+    let forced = false;
+    let pause = 500;
+    while (true) {
+      if (signal?.aborted) {
+        throw signal.reason ?? new Error("Boat preparation aborted");
+      }
+      const { sandbox } = await this.client.get({ sandboxId: id }, { signal });
+      if (RUNNABLE_STATES.has(sandbox.state)) {
+        logWait(sandbox, "completed");
+        if (recovering) logRecovery(forced ? "resumed" : "answered");
+        return { started, size: boatComputerSize(sandbox.type) };
+      }
+      // `cancelled` is terminal, and a stopped sandbox whose data Boat deleted cannot resume.
+      if (sandbox.state === "cancelled" || sandbox.dataExpiredAt)
+        throw gone(sandbox, sandbox.dataExpiredAt ? "data_expired" : "cancelled");
+      const snapshotAt = sandbox.snapshotCompletedAt;
+      if (sandbox.state === "archived" && !started) {
+        // A stop forced past a failing save, or one whose last save failed, keeps an older
+        // snapshot than the workspace the caller saved since; that save wins.
+        if (reconnect?.savedAt && snapshotAt && reconnect.savedAt > snapshotAt) {
+          throw gone(sandbox, "checkpoint_newer");
+        }
+      }
+      if (Date.now() < deadline) logWait(sandbox);
+      if (sandbox.state === "archived" && !started) {
+        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+        started = true;
+      } else if (sandbox.state === "error" && !recovering) {
+        logRecovery("wait", await this.recover(id, signal, reconnect, startType, ttlSeconds));
+        recovering = started = true;
+      }
+      if (Date.now() >= deadline) {
+        if (sandbox.state !== "error") {
+          const error = new SandboxUnavailableError({
+            cause: new Error(`Boat ${id} did not become ready`),
+          });
+          logWait(sandbox, "failed", error);
+          throw error;
+        }
+        if (forced || !snapshotAt) {
+          throw gone(sandbox, forced ? "resume_failed" : "no_snapshot");
+        }
+        if (!reconnect) {
+          logRecovery("deferred");
+          const error = new SandboxUnavailableError({
+            cause: new Error(`Boat ${id} is not answering`),
+          });
+          logWait(sandbox, "failed", error);
+          throw error;
+        }
+        if (reconnect.savedAt && reconnect.savedAt >= snapshotAt) {
+          throw gone(sandbox, "checkpoint_newer");
+        }
+        // Read just now and still not answering, so the stop cannot cut off live work.
+        logRecovery("force_stop");
+        logWait(sandbox, "force_stop");
+        await this.client.stop({ sandboxId: id, stopRequest: { force: true } }, { signal });
+        forced = true;
+        started = false;
+        deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
+      }
+      // A recovering machine usually answers within 1-2 minutes; back off further while it reboots.
+      pause = nextPoll(pause, sandbox.state === "error" ? BOAT_RECOVER_POLL_MAX_MS : undefined);
+      await pollDelay(pause, signal);
+    }
+  }
+
+  /**
+   * Boat archives a sandbox by itself when its TTL runs out, and then refuses work with
+   * `sandbox_not_ready` without running it; a machine that stopped underneath it answers
+   * `machine_not_running`, and one still waking answers `sandbox_resuming`. Wake or recover
+   * it and try once more. A sandbox that just started can refuse work it never ran while it
+   * restores its disk; that work is sent again until it becomes ready.
+   */
+  async whenRunnable<Result>(
+    sandbox: BoatTarget,
+    signal: AbortSignal | undefined,
+    call: () => Promise<Result>,
+  ): Promise<Result> {
+    const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
+    const send = () => {
+      let tried = false;
+      let lastRefusal: unknown;
+      return retry(
+        () => {
+          if (tried && Date.now() >= deadline) throw lastRefusal;
+          tried = true;
+          return call();
+        },
+        {
+          attempts: Number.POSITIVE_INFINITY,
+          delayMs: (_attempt, error) => restoreRetryDelayMs(error),
+          delay: waitWithSignal,
+          signal,
+          retryable: (error) => {
+            if (notRunning(error) || !boatRetryableRefusal(error)) return false;
+            lastRefusal = error;
+            return Date.now() + restoreRetryDelayMs(error) < deadline;
+          },
+        },
+      );
+    };
+    try {
+      return await send();
+    } catch (error) {
+      if (!notRunning(error)) {
+        if (error instanceof BoatApiError && error.retryable) {
+          throw new SandboxUnavailableError({ cause: error });
+        }
+        throw error;
+      }
+      await this.wake(sandbox, signal);
+      try {
+        return await send();
+      } catch (retryError) {
+        // Boat reported the machine up, then refused again; a later attempt finds it settled.
+        if (
+          notRunning(retryError) ||
+          (retryError instanceof BoatApiError && retryError.retryable)
+        ) {
+          throw new SandboxUnavailableError({ cause: retryError });
+        }
+        throw retryError;
+      }
+    }
+  }
+
+  /** Brings the sandbox up for a call, at the call's size if it has to start it. */
+  async wake(sandbox: BoatTarget, signal: AbortSignal | undefined): Promise<void> {
+    const type = sandbox.devType ?? boatMachineType(sandbox.startSize, sandbox.trial);
+    await this.ensureRunnable(sandbox.id, signal, undefined, type, sandbox.devTtlSeconds);
+  }
+
+  /** A reconnect handles a refused type itself, so it can report that it started at another. */
+  private async resumeAt(
+    id: string,
+    signal: AbortSignal | undefined,
+    reconnect: { type?: SandboxTypeEnum } | undefined,
+    startType: SandboxTypeEnum | undefined,
+    ttlSeconds?: number,
+  ): Promise<void> {
+    if (reconnect) return this.resume(id, signal, reconnect.type, ttlSeconds);
+    try {
+      await this.resume(id, signal, startType, ttlSeconds);
+    } catch (error) {
+      if (!startType || !(error instanceof SandboxSizeUnavailableError)) throw error;
+      getLogger().warn("sandbox.size_unavailable", {
+        provider: "boat",
+        size: boatComputerSize(startType),
+        reason: error.reason,
+      });
+      await this.resume(id, signal, undefined, ttlSeconds);
+    }
+  }
+
+  private async resume(
+    id: string,
+    signal?: AbortSignal,
+    type?: SandboxTypeEnum,
+    ttlSeconds = BOAT_TTL_SECONDS,
+  ): Promise<void> {
+    try {
+      await this.client.resume(
+        {
+          sandboxId: id,
+          resumeRequest: { noEnv: true, ttlSeconds, ...(type ? { type } : {}) },
+        },
+        { signal },
+      );
+    } catch (error) {
+      // Another job's resume is already bringing it up; the caller waits for that one.
+      if (!boatResumeInProgress(error)) throw boatSizeError(error);
+    }
+  }
+
+  /**
+   * Boat's documented way out of the `error` state: power-cycle the machine, or resume. Returns
+   * Boat's reason when it refused and the caller can only wait for the sandbox to answer.
+   */
+  private async recover(
+    id: string,
+    signal: AbortSignal | undefined,
+    reconnect: { type?: SandboxTypeEnum } | undefined,
+    startType: SandboxTypeEnum | undefined,
+    ttlSeconds?: number,
+  ): Promise<string | undefined> {
+    try {
+      await this.client.recover({ sandboxId: id }, { signal });
+    } catch (error) {
+      if (!(error instanceof BoatApiError) || error.response.status !== 409) throw error;
+      if (error.code === "no_machine") {
+        await this.resumeAt(id, signal, reconnect, startType, ttlSeconds);
+        return error.code;
+      }
+      // Already answering again, or an earlier recover is still running. A machine Boat cannot
+      // power-cycle, or whose power-cycle failed, can still answer again by itself.
+      if (error.code && BOAT_RECOVER_WAIT_CODES.has(error.code)) return error.code;
+      throw error;
+    }
+  }
+
+  async waitForState(
+    id: string,
+    states: Set<BoatMachine["state"]>,
+    context: AdapterContext,
+    onWait?: (sandbox: BoatMachine) => Promise<void>,
+  ): Promise<BoatMachine> {
+    const logWait = sandboxWaitLog(id, "stop");
+    const deadline = Date.now() + BOAT_READY_TIMEOUT_MS;
+    for (let pause = 1_000; ; pause = nextPoll(pause)) {
+      if (context.signal.aborted) throw context.signal.reason ?? new Error("Boat wait aborted");
+      const response = await this.client.get({ sandboxId: id }, { signal: context.signal });
+      if (states.has(response.sandbox.state)) {
+        logWait(response.sandbox, "completed");
+        return response.sandbox;
+      }
+      if (response.sandbox.state === "error") {
+        const error = new Error(`Boat ${id} entered the error state`);
+        logWait(response.sandbox, "failed", error);
+        throw error;
+      }
+      if (Date.now() < deadline) logWait(response.sandbox);
+      await onWait?.(response.sandbox);
+      // A transition Boat has not finished in time is a delay on its side; the caller retries.
+      if (Date.now() >= deadline) {
+        const error = new SandboxUnresponsiveError(
+          `Boat ${id} did not reach ${[...states].join("/")}`,
+        );
+        logWait(response.sandbox, "failed", error);
+        throw error;
+      }
+      await pollDelay(pause, context.signal);
+    }
+  }
+}
+
+/** Each step of bringing back a sandbox that stopped answering; none is a failure by itself. */
+export function logRecovery(
+  step: "wait" | "answered" | "deferred" | "force_stop" | "resumed" | "gone",
+  reason?: string,
+): void {
+  getLogger().warn("sandbox.recover", { provider: "boat", step, ...(reason ? { reason } : {}) });
+}
+
+/** State changes only, never each poll. Keep provider responses and stop errors out of logs. */
+function sandboxWaitLog(id: string, operation: "start" | "stop") {
+  const startedAt = Date.now();
+  let previous: string | undefined;
+  return (
+    sandbox: BoatMachine,
+    outcome: "waiting" | "completed" | "failed" | "force_stop" = "waiting",
+    error?: Error,
+  ) => {
+    if (outcome === "completed" && previous === undefined) return;
+    const state = {
+      state: sandbox.state,
+      hydrated: sandbox.hydrated ?? null,
+      lastSnapshotStatus: sandbox.lastSnapshotStatus ?? null,
+      stopStatus: sandbox.stop?.status ?? null,
+      snapshotCompletedAt: sandbox.snapshotCompletedAt?.toISOString() ?? null,
+      lastSnapshotAttemptAt: sandbox.lastSnapshotAttemptAt?.toISOString() ?? null,
+      stopRequestedAt: sandbox.stop?.requestedAt?.toISOString() ?? null,
+      stopLastAttemptAt: sandbox.stop?.lastAttemptAt?.toISOString() ?? null,
+    };
+    const signature = JSON.stringify(state);
+    if (outcome === "waiting" && signature === previous) return;
+    previous = signature;
+    const bindings = {
+      provider: "boat",
+      "sandbox.id": id,
+      operation,
+      outcome,
+      durationMs: Date.now() - startedAt,
+      ...state,
+    };
+    if (error) {
+      // A background caller may retry this wait; only its operation boundary knows it failed.
+      getLogger().warn("sandbox.wait", {
+        ...bindings,
+        error,
+      });
+    } else {
+      getLogger().info("sandbox.wait", bindings);
+    }
+  };
+}
+
+export function notRunning(error: unknown): error is BoatApiError {
+  return error instanceof BoatApiError && BOAT_NOT_RUNNING_CODES.has(error.code ?? "");
+}
+
+function restoreRetryDelayMs(error: unknown): number {
+  return Math.max(boatRetryAfterMs(error) ?? 0, BOAT_RESTORE_RETRY_MS);
+}
+
+// Poll cancellation rejects with Node's AbortError. Retry delays preserve the caller's reason.
+export function pollDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return delay(ms, undefined, { signal });
+}
+
+/** Preserves the caller's exact abort reason instead of Node's generic AbortError wrapper. */
+export async function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  signal?.throwIfAborted();
+  try {
+    await delay(ms, undefined, { signal });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    throw error;
+  }
+}
+
+/** Boat refusing a machine type becomes the neutral size error; anything else is unchanged. */
+export function boatSizeError(error: unknown): unknown {
+  if (!(error instanceof BoatApiError)) return error;
+  if (error.code === "machine_class_plan_required") {
+    return new SandboxSizeUnavailableError("not_offered", { cause: error });
+  }
+  if (error.code === "type_too_small") {
+    return new SandboxSizeUnavailableError("too_small", { cause: error });
+  }
+  if (error.code === "resume_failed" && /\bdoes not fit any available\b/i.test(error.message)) {
+    return new SandboxDiskTooLargeError({ cause: error });
+  }
+  return error;
+}

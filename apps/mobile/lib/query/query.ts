@@ -67,6 +67,11 @@ function requestScope(context: ApiRequestContext, account: boolean): string {
   return (account ? session : [...session, space]).join("\n");
 }
 
+/** Attaches TanStack Query's phantom data type to a composite query key. */
+export function taggedQueryKey<T>(key: QueryKey): DataTag<QueryKey, T, Error> {
+  return key as unknown as DataTag<QueryKey, T, Error>;
+}
+
 function scopedRpcQuery<P extends RpcPath>(
   scopeKey: () => string[],
   proc: P,
@@ -77,7 +82,7 @@ function scopedRpcQuery<P extends RpcPath>(
 ) {
   type T = RpcOutput<P>;
   const scope = scopeKey();
-  const queryKey = [...scope, proc, input ?? {}] as unknown as DataTag<QueryKey, T, Error>;
+  const queryKey = taggedQueryKey<T>([...scope, proc, input ?? {}]);
   const read: RpcReadMeta = {
     proc,
     input,
@@ -129,7 +134,7 @@ export function accountRpcQuery<P extends RpcPath>(
  */
 export function accountQuery<T>(name: string, read: () => Promise<T>) {
   const scope = sessionScope();
-  const queryKey = [...scope, name] as unknown as DataTag<QueryKey, T, Error>;
+  const queryKey = taggedQueryKey<T>([...scope, name]);
   const queryFn: QueryFunction<T> = async () => {
     const answer = await read();
     if (sessionScope().join("\n") !== scope.join("\n"))
@@ -163,7 +168,7 @@ export function formRead<T>(read: {
   queryFn: QueryFunction<T>;
 }) {
   return {
-    queryKey: [...read.queryKey, "form"] as unknown as DataTag<QueryKey, T, Error>,
+    queryKey: taggedQueryKey<T>([...read.queryKey, "form"]),
     queryFn: read.queryFn,
     gcTime: 0,
     refetchOnMount: "always" as const,

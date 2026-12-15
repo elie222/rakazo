@@ -97,9 +97,11 @@ export function seedOnLeave(
   latest: Omit<AppBootstrap, "thread" | "routines" | "firstBotDue">,
   chat: ChatTarget | undefined,
   snapshot: AppBootstrap["thread"],
+  pinnedThreadId?: string,
 ): AppBootstrap {
   const selected =
     snapshot &&
+    (!pinnedThreadId || snapshot.threadId !== pinnedThreadId) &&
     chat &&
     (chat.groupId
       ? snapshot.groupId === chat.groupId

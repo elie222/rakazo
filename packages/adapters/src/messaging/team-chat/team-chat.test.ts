@@ -964,7 +964,7 @@ describe("TeamChat.ambientJob", () => {
         reason,
         messages,
       });
-    // Voice note words stay out of the plaintext batch and reason columns; the live run gets them
+    // Voice note words stay out of the saved batch and reason; the live run gets them
     // in memory, and recovery rebuilds them from `batchContext.messageIds` + `voiceTranscripts`.
     const spoken = prompt(heard, "They asked: Ready?");
     expect(chat.row(voice.id)).toMatchObject({ engagementReason: null });

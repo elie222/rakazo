@@ -16,6 +16,7 @@ import {
   readComposerDraft,
   readComposerDraftBindings,
   readComposerRetryNonce,
+  replaceComposerDraft,
   settleComposerDraftSubmission,
   subscribeComposerOffer,
   syncDraftDeletions,
@@ -82,6 +83,17 @@ describe("composer drafts", () => {
     expect(readComposerDraft("bot:1", null)).toBe("hi");
     writeComposerDraft("bot:1", "", null);
   });
+  it("reports a replacement kept only in memory when storage is unavailable", () => {
+    vi.stubGlobal("localStorage", undefined);
+    try {
+      expect(replaceComposerDraft("designer", "Make a set", [])).toBe(false);
+      expect(readComposerDraft("designer")).toBe("Make a set");
+    } finally {
+      writeComposerDraft("designer", "");
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("retires the sent draft when typing the next message during a send exceeds quota", () => {
     const storage = memoryStorage();
     vi.stubGlobal("localStorage", storage);

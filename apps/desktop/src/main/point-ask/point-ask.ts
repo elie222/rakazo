@@ -1,0 +1,340 @@
+import { readFile, stat } from "node:fs/promises";
+import type { RakazoDesktopPointAskSettings, RakazoDesktopPointAskState } from "@rakazo/contracts";
+import { isPointAccelerator } from "@rakazo/contracts";
+import { secureHttpOrigin } from "@rakazo/contracts/network-host";
+import { bestEffort } from "@rakazo/logging";
+import {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  dialog,
+  globalShortcut,
+  nativeImage,
+  powerMonitor,
+  screen,
+  systemPreferences,
+} from "electron";
+import { appWindowTargets, desktop, pointAskTarget, pointAskWindow } from "../desktop-state.js";
+import { t } from "../i18n.js";
+import { handleIpc } from "../ipc/ipc.js";
+import { desktopBot, registerDesktopTrayQuickAsk } from "../system/tray-quick-ask.js";
+import type { ScreenPermissionApi } from "../this-computer/host-screen.js";
+import { sessionLoading } from "../windows/app-window.js";
+import { navigateWindowToDeepLink } from "../windows/deep-link.js";
+import { revealSecondInstanceWindow } from "../windows/second-instance.js";
+import { hyprctl, linuxDesktop } from "./linux.js";
+import { createLinuxPlacer, grim } from "./linux-placer.js";
+import type { PointAskPrefs } from "./point-ask-settings.js";
+import {
+  defaultPointPrefs,
+  launchCommand,
+  loadPointPrefs,
+  pointShortcut,
+  savePointPrefs,
+} from "./point-ask-settings.js";
+import { openPointAskWindow } from "./point-ask-window.js";
+import type { PointBackend } from "./point-backend.js";
+import { createPointBackend } from "./point-backend.js";
+import { createPointController } from "./point-controller.js";
+import { createPointOverlays } from "./point-overlays.js";
+import { startPointTrigger } from "./point-trigger.js";
+
+if (process.platform === "linux")
+  app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
+
+async function iconImage(file: string): Promise<string | undefined> {
+  if (/\.png$/i.test(file)) {
+    const image = nativeImage.createFromPath(file);
+    return image.isEmpty() ? undefined : image.resize({ width: 32, height: 32 }).toDataURL();
+  }
+  if (/\.svg$/i.test(file)) {
+    if ((await stat(file)).size > 256_000) return undefined;
+    return `data:image/svg+xml;base64,${(await readFile(file)).toString("base64")}`;
+  }
+  const image = await app.getFileIcon(file, { size: "small" });
+  return image.isEmpty() ? undefined : image.toDataURL();
+}
+
+function targetUrl() {
+  const url = desktop.currentTargetUrl;
+  const main = desktop.mainWindow;
+  const usable =
+    url &&
+    secureHttpOrigin(url) &&
+    !desktop.quitting &&
+    !desktop.replacedAppWindow &&
+    !desktop.setupWindow &&
+    !(main && appWindowTargets.get(main) !== url);
+  return usable ? url : null;
+}
+
+function registerPointAsk(deps: {
+  permissions: ScreenPermissionApi;
+  openInApp: (botId: string) => void;
+}) {
+  const platform = process.platform;
+  const linux = platform === "linux" ? linuxDesktop(process.env) : null;
+  const ownPids = new Set([process.pid]);
+  const userData = app.getPath("userData");
+  let prefs: PointAskPrefs = defaultPointPrefs(platform);
+  let changed = () => {};
+  let helpers: PointBackend | null = null;
+  let trigger: ReturnType<typeof startPointTrigger> = null;
+
+  const placer = linux ? createLinuxPlacer(linux, process.pid) : null;
+  const overlays = createPointOverlays({
+    onGone: () => point.close("cancelled"),
+    onReady: () => point.render(),
+    placer,
+  });
+
+  function panel(): BrowserWindow | null {
+    const win = pointAskWindow.current;
+    return win && !win.isDestroyed() ? win : null;
+  }
+
+  function withLiveDevice(state: RakazoDesktopPointAskState | null) {
+    const url = pointAskTarget()?.url;
+    if (
+      !url ||
+      state?.phase !== "composing" ||
+      state.sources.length !== 1 ||
+      (platform !== "darwin" && platform !== "win32")
+    )
+      return state;
+    if (desktop.currentSetup?.mode === "new")
+      return desktop.hostComputer?.isEnabled() && url === desktop.localStack.webUrl()
+        ? {
+            ...state,
+            liveApp: point.liveApp(),
+            liveAlternate: point.liveAlternate(),
+            liveDeviceId: "this-computer",
+          }
+        : state;
+    const device = desktop.userDevices?.state(new URL(url).origin);
+    return device?.allowed && device.deviceId
+      ? {
+          ...state,
+          liveApp: point.liveApp(),
+          liveAlternate: point.liveAlternate(),
+          liveDeviceId: device.deviceId,
+        }
+      : state;
+  }
+
+  function createWindow(url: string) {
+    const win = openPointAskWindow(url, sessionLoading(url));
+    win.webContents.on("did-finish-load", () => {
+      if (panel() !== win) return;
+      if (pointAskTarget()) point.sendState();
+      else point.invalidate();
+    });
+    win.webContents.on("did-navigate-in-page", (_event, _url, main) => {
+      if (main && panel() === win && !pointAskTarget()) point.invalidate();
+    });
+    win.on("closed", () => point.panelClosed(win));
+    return win;
+  }
+
+  const point = createPointController({
+    platform,
+    wayland: linux !== null && linux !== "x11",
+    ownPids,
+    permissions: deps.permissions,
+    placer,
+    overlays,
+    displays: () => screen.getAllDisplays(),
+    displayNear: (rect) => screen.getDisplayMatching(rect),
+    ownFrames: () =>
+      (linux && linux !== "x11" ? [] : BrowserWindow.getAllWindows())
+        .filter((win) => win.isVisible() && !win.isMinimized())
+        .map((win) => win.getBounds()),
+    pointer: () => screen.getCursorScreenPoint(),
+    async confirmLive(app) {
+      const win = panel();
+      if (!win || win.isDestroyed() || !win.isVisible()) return false;
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
+        message: t("Let your voice provider read and control {app} while you talk?", { app }),
+        detail: t(
+          "It will receive your audio and window text, and may see images of the whole app window.",
+        ),
+        buttons: [t("Cancel"), t("Start live control")],
+        cancelId: 0,
+        defaultId: 0,
+        noLink: true,
+      });
+      return response === 1 && !win.isDestroyed() && win.isVisible();
+    },
+    locked: () => powerMonitor.getSystemIdleState(1) === "locked",
+    enabled: () => prefs.shortcut,
+    targetUrl,
+    backend: () => (helpers ??= createPointBackend({ platform, ownPids })),
+    panel,
+    takePanel() {
+      const win = panel();
+      pointAskWindow.current = null;
+      return win;
+    },
+    panelFor(url, spare) {
+      const kept = spare ? null : panel();
+      const ready = kept && (kept.webContents.isLoading() || pointAskTarget());
+      if (kept && ready && appWindowTargets.get(kept) === url) return kept;
+      kept?.destroy();
+      return createWindow(url);
+    },
+    panelUrl: (win) => appWindowTargets.get(win as BrowserWindow),
+    send: (state) =>
+      pointAskTarget()?.webContents.send("desktop.pointAsk.state", withLiveDevice(state)),
+    shoot: async (display, size, signal) =>
+      placer
+        ? [
+            {
+              display_id: String(display.id),
+              thumbnail: nativeImage.createFromBuffer(
+                await grim(await placer.layout(display.bounds, display.bounds), signal),
+              ),
+            },
+          ]
+        : desktopCapturer.getSources({ types: ["screen"], thumbnailSize: size }),
+    icon: iconImage,
+    bot: desktopBot,
+    reducedMotion: () => systemPreferences.getAnimationSettings().prefersReducedMotion,
+    savedPanel: () => prefs.panel,
+    savePanel(at) {
+      prefs = { ...prefs, panel: at };
+      void bestEffort("point.panel.save", savePointPrefs(userData, prefs));
+    },
+  });
+
+  function settings(): RakazoDesktopPointAskSettings {
+    const { shortcut, accelerator, tray } = prefs;
+    return {
+      shortcut,
+      accelerator,
+      tray,
+      registered: hotkey.active,
+      ...(linux ? { command: launchCommand(process.env, process.execPath) } : {}),
+    };
+  }
+
+  const hotkey = pointShortcut(globalShortcut, point.activate, () => trigger !== null);
+
+  handleIpc("desktop.pointOverlay.pointer", (event, x, y, add) =>
+    point.pointer(overlays.displayOf(event.sender), x, y, add),
+  );
+  handleIpc("desktop.pointOverlay.region", (event, ...values) =>
+    point.region(overlays.displayOf(event.sender), values),
+  );
+  handleIpc("desktop.pointOverlay.key", (_event, key, text) => point.key(key, text));
+  handleIpc("desktop.pointAskSettings.get", settings, settings);
+  handleIpc("desktop.pointAskSettings.set", async (_event, value) => {
+    if (!value || typeof value !== "object") return null;
+    const { shortcut, accelerator, tray } = value as Record<string, unknown>;
+    if (typeof shortcut !== "boolean" || typeof tray !== "boolean") return null;
+    if (!isPointAccelerator(accelerator)) return null;
+    const next = { ...prefs, shortcut, accelerator, tray };
+    if (!hotkey.bind(next)) {
+      hotkey.bind(prefs);
+      return null;
+    }
+    prefs = next;
+    changed();
+    trigger?.rebind();
+    point.reconcile();
+    await savePointPrefs(userData, prefs);
+    return settings();
+  });
+  handleIpc("desktop.pointAsk.state", () => withLiveDevice(point.state()));
+  handleIpc("desktop.pointAsk.setBots", (_event, list, current, scope) =>
+    point.setBots(list, current, scope),
+  );
+  handleIpc("desktop.pointAsk.shareWindow", (_event, id, enabled) =>
+    point.shareWindow(id, enabled),
+  );
+  handleIpc("desktop.pointAsk.highlight", (_event, id, label, window) =>
+    point.highlight(id, label, window),
+  );
+  handleIpc("desktop.pointAsk.layout", (_event, height) => point.layout(height));
+  handleIpc("desktop.pointAsk.sent", (_event, id) => point.sent(id));
+  handleIpc("desktop.pointAsk.close", () => point.invalidate(true));
+  handleIpc("desktop.pointAsk.openInApp", (_event, id) => {
+    if (!point.knows(id)) return;
+    point.close("closed");
+    deps.openInApp(id);
+  });
+
+  powerMonitor.on("lock-screen", () => point.close("locked"));
+  powerMonitor.on("suspend", () => point.close("suspended"));
+  screen.on("display-added", point.displaysChanged);
+  screen.on("display-removed", point.displaysChanged);
+  screen.on("display-metrics-changed", point.displaysChanged);
+  app.once("will-quit", () => {
+    point.close("closed");
+    hotkey.bind({ ...prefs, shortcut: false });
+    trigger?.stop();
+    helpers?.stop();
+    overlays.dispose();
+  });
+
+  return {
+    activate: point.activate,
+    accelerator: () => (hotkey.active ? prefs.accelerator : undefined),
+    inTray: () => prefs.tray,
+    onChange(refresh: () => void) {
+      changed = refresh;
+    },
+    start() {
+      void bestEffort(
+        "point.settings",
+        loadPointPrefs(userData, prefs).then((saved) => {
+          if (desktop.quitting) return;
+          prefs = saved;
+          trigger ??= linux
+            ? startPointTrigger({
+                desktop: linux,
+                env: process.env,
+                pid: process.pid,
+                command: launchCommand(process.env, process.execPath),
+                accelerator: () => (prefs.shortcut ? prefs.accelerator : null),
+                activate: point.activate,
+                hyprctl: (request) => hyprctl(request, AbortSignal.timeout(1_000)),
+              })
+            : null;
+          hotkey.bind(saved);
+          changed();
+          point.reconcile();
+        }),
+      );
+    },
+  };
+}
+
+export function registerTrayAndPointAsk(
+  reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
+  permissions: ScreenPermissionApi,
+) {
+  const pointAsk = registerPointAsk({
+    permissions,
+    openInApp: (botId) => {
+      const link = { botId, search: "", hash: "" };
+      const win = desktop.mainWindow;
+      if (win && !win.isDestroyed()) {
+        clearTimeout(desktop.warmWindowTimer);
+        revealSecondInstanceWindow(win);
+        navigateWindowToDeepLink(win, link, desktop.currentTargetUrl);
+      } else
+        reopen(false, (opened) => navigateWindowToDeepLink(opened, link, desktop.currentTargetUrl));
+    },
+  });
+  const tray = registerDesktopTrayQuickAsk(reopen, { pointAsk });
+  return {
+    refreshMenu: tray.refreshMenu,
+    startTray() {
+      desktop.launchHidden = false;
+      pointAsk.start();
+      tray.startTray();
+      return pointAsk.activate;
+    },
+  };
+}

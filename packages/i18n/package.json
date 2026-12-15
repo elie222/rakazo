@@ -7,10 +7,13 @@
   "exports": {
     "./activity": "./src/activity.ts",
     "./activity-preview": "./src/activity-preview.ts",
+    "./avatar-messages": "./src/avatar-messages.ts",
+    "./avatar-label": "./src/avatar-label.ts",
     "./app-icon": "./src/app-icon.ts",
     "./approval-action": "./src/approval-action.ts",
     "./avatar-set-request": "./src/avatar-set-request.prompt.ts",
     "./billing": "./src/billing.ts",
+    "./bot-template-copy": "./src/bot-template-copy.ts",
     "./bot-removal": "./src/bot-removal.ts",
     "./computer-preview": "./src/computer-preview.ts",
     "./computer-usage": "./src/computer-usage.ts",
@@ -50,6 +53,6 @@
   },
   "devDependencies": {
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

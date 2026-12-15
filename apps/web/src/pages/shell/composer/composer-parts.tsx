@@ -3,7 +3,7 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, AudioLines, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Box, Paperclip, Plus, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
@@ -58,7 +58,7 @@ function AttachmentImageThumb({
         <img
           src={url}
           alt={file.name}
-          className="max-h-[calc(100dvh-6rem)] max-w-full self-center rounded-md object-contain"
+          className="max-h-[calc(100dvh-6rem)] max-w-full self-center pointer-fine:max-h-[calc(100dvh-9.5rem)] rounded-md object-contain"
         />
       </DialogContent>
     </Dialog>
@@ -282,6 +282,38 @@ export function SlashPicker({
   );
 }
 
+export function ComposerAttach({
+  attachRef,
+  secondRow,
+  disabled,
+  onAttach,
+  leading,
+}: {
+  attachRef: RefObject<HTMLElement | null>;
+  secondRow: string;
+  disabled?: boolean;
+  onAttach: () => void;
+  leading?: ReactNode;
+}) {
+  const { t } = useLingui();
+  return (
+    <span ref={attachRef} className={`col-start-1 flex shrink-0 ${secondRow}`}>
+      {leading ?? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t`Attach file`}
+          disabled={disabled}
+          onClick={onAttach}
+          className="shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Plus size={16} strokeWidth={2} />
+        </Button>
+      )}
+    </span>
+  );
+}
+
 /** Dictation sits beside the primary action. Stop stays separate while a reply runs. */
 export function ComposerActions({
   actionsRef,
@@ -304,7 +336,7 @@ export function ComposerActions({
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
   voiceCall?: { open: () => void; ready: boolean; active: boolean };
-  showTalk: boolean;
+  showTalk: boolean | "voice";
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
   sending: boolean;
@@ -324,6 +356,19 @@ export function ComposerActions({
     : undefined;
   const callLabel = voiceCall?.active ? t`Open call` : t`Start voice chat`;
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
+  const voice = showTalk === "voice" && !talkDisabled;
+  const sendButton = (
+    <Button
+      size="icon"
+      aria-label={voice ? t`Talk hands-free` : t`Send`}
+      disabled={voice ? false : sendDisabled}
+      onClick={voice ? talk.startHandsFree : onSend}
+      style={sendStyle}
+      className={sendClassName}
+    >
+      {voice ? <AudioLines size={16} strokeWidth={2.2} /> : <ArrowUp size={16} strokeWidth={2.2} />}
+    </Button>
+  );
   return (
     <div
       ref={actionsRef}
@@ -351,16 +396,7 @@ export function ComposerActions({
               </Button>
             </IconTooltip>
           ) : (
-            <Button
-              size="icon"
-              aria-label={t`Send`}
-              disabled={sendDisabled}
-              onClick={onSend}
-              style={sendStyle}
-              className={sendClassName}
-            >
-              <ArrowUp size={16} strokeWidth={2.2} />
-            </Button>
+            sendButton
           )}
           {running ? (
             <Button

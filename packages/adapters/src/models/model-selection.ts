@@ -1,6 +1,6 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import type { Actor, ModelSettings } from "@rakazo/contracts";
+import type { Actor, ModelSettings, ThinkingLevel } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
   canonicalPiProviderId,
@@ -1009,7 +1009,8 @@ export async function prepareAllowedThinkingLevels(
   enabledModelIds?: string[];
   storedEnabledModelIds?: string[];
 }> {
-  if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID) {
+  const isPersonalCli = connectablePersonalCli(provider) !== undefined;
+  if (provider !== OPENAI_COMPATIBLE_PROVIDER_ID && !isPersonalCli) {
     return {
       allowed: listPiCatalog().find(
         (item) => item.provider === canonicalPiProviderId(provider) && item.id === modelId,
@@ -1024,13 +1025,30 @@ export async function prepareAllowedThinkingLevels(
     modelId,
     resolution,
   );
-  if (!credential) return { allowed: ["off"] };
+  if (!credential) return { allowed: isPersonalCli ? undefined : ["off"] };
   const secret = await loadStoredModelSecret(
     deps.prisma,
     deps.secretStore,
     actor.userId,
     credential.secretId,
   );
+  if (isPersonalCli) {
+    let parsed: StoredModelSecret | undefined;
+    if (secret.status === "loaded") {
+      try {
+        parsed = parseModelSecret(secret.plaintext);
+      } catch {
+        // Unreadable connections must not advertise reasoning support.
+      }
+    }
+    return {
+      allowed: cliThinkingLevels(parsed, modelId),
+      secret:
+        secret.status === "missing"
+          ? undefined
+          : { id: credential.secretId, ciphertext: secret.ciphertext },
+    };
+  }
   return {
     ...compatibleThinkingLevels(
       credential,
@@ -1042,6 +1060,22 @@ export async function prepareAllowedThinkingLevels(
         ? undefined
         : { id: credential.secretId, ciphertext: secret.ciphertext },
   };
+}
+
+/**
+ * Thinking levels probed for `modelId` on a personal CLI connection: the model's own levels when
+ * probed, `"off"` when the model was probed and offered none, and undefined when the model was
+ * not probed (or the connection predates probing).
+ */
+export function cliThinkingLevels(
+  secret: StoredModelSecret | undefined,
+  modelId: string,
+): ThinkingLevel[] | undefined {
+  if (secret?.kind !== "cli" || !secret.modelThinkingLevels) return undefined;
+  const key = modelId.trim();
+  if (!Object.hasOwn(secret.modelThinkingLevels, key)) return undefined;
+  const levels = secret.modelThinkingLevels[key] ?? [];
+  return levels.length > 0 ? [...levels] : ["off"];
 }
 
 /**

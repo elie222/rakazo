@@ -1,6 +1,7 @@
 import type { RunErrorKind } from "@rakazo/contracts";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
   COMPUTER_PROVIDER_UNAVAILABLE_ERROR,
   COMPUTER_RATE_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
@@ -160,6 +161,7 @@ const APP_RUN_ERRORS = new Set([
   COMPUTER_UNRESPONSIVE_ERROR,
   COMPUTER_START_FAILED_ERROR,
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_DISK_TOO_LARGE_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   RUN_ORIGIN_UNAUTHORIZED_ERROR,
   ...stuckWorkStatusMessages(),
@@ -642,6 +644,7 @@ export function normalizeRunError(
   } else if (
     status === 403 ||
     payload.code === "model_terms_required" ||
+    (status === 400 && /^Model \S+ (?:is not|isn['’]t) included in /i.test(message)) ||
     (!(status !== undefined && status >= 500) &&
       /\b(?:trains?|training) on (?:request|prompt|user|your) data\b/i.test(message))
   ) {

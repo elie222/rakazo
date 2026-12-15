@@ -68,7 +68,7 @@ describePostgres("claimed Space deletion (PostgreSQL)", () => {
     const deleted = await deleteClaimedSpace(system, { spaceId, claimId: "stalled-attempt" });
 
     // The Space stays with its new claim, so its files must stay in the store too.
-    expect(deleted).toEqual({ artifactKeys: [], pageShareSecrets: [] });
+    expect(deleted).toEqual({ artifactKeys: [], pageShareSecrets: [], devSandboxTemplates: [] });
     expect(await system.space.findUnique({ where: { id: spaceId } })).toMatchObject({
       deletionClaimId: "another-deletion",
     });
