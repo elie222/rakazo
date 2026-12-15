@@ -7,6 +7,7 @@ import {
   normalizeAllowedDomain,
 } from "@rakazo/core";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
+import { lockWorkspaceSetup } from "../account/bootstrap-user.js";
 import { GUEST_ROLE, isOwnerRole, LIVE_ORGANIZATION } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -93,13 +94,6 @@ export class OrganizationInvitationEmailError extends ClientError {
       unverified ? "EMAIL_NOT_VERIFIED" : "INVITATION_EMAIL_MISMATCH",
     );
     this.name = "OrganizationInvitationEmailError";
-  }
-}
-
-export class AccountBeingDeletedError extends ClientError {
-  constructor() {
-    super("CONFLICT", "Your account is being deleted");
-    this.name = "AccountBeingDeletedError";
   }
 }
 
@@ -671,14 +665,7 @@ export async function lockOrganizationJoin(
     FOR SHARE OF s
   `;
   if (!live) return null;
-  // An account being deleted joins nothing: its Spaces were already chosen for deletion, so a
-  // new one would outlive it with no members.
-  const [deleting] = await tx.$queryRaw<Array<{ key: string }>>`
-    SELECT key FROM "leases"
-    WHERE key = ${`account-deletion:${input.userId}`} AND "expiresAt" > now()
-    FOR SHARE
-  `;
-  if (deleting) throw new AccountBeingDeletedError();
+  await lockWorkspaceSetup(tx, input.userId);
   return live.allowedDomains;
 }
 

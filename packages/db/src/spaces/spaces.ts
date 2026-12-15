@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ClientError, displayName } from "@rakazo/core";
+import { waitForWorkspaceSetup } from "../account/bootstrap-user.js";
 import type { PageShareSecret } from "../artifacts/page-shares.js";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
 import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "../billing/billing.js";
@@ -777,6 +778,7 @@ export async function claimSpacesLeavingWithAccount(
   spaceIds: string[];
   takenOver: SpaceDeletionTakeover[];
 }> {
+  await waitForWorkspaceSetup(prisma, userId);
   const organizationIds = await personalOrganizationIds(prisma, userId);
   const claimId = `account-deletion:${userId}`;
   // Marks every Space this attempt claims, so its rollback and handover touch only those.

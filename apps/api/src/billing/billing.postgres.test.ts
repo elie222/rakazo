@@ -166,8 +166,7 @@ describePostgres("billing service (PostgreSQL)", () => {
     expect(account?.seats).toBe(2);
   });
 
-  it("recounts after a removal overlaps an in-flight seat increase", async () => {
-    const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+  async function addTemporaryMember() {
     const userId = `${memberId}-removed`;
     await prisma.user.create({
       data: { id: userId, name: "Temporary", email: `${userId}@rakazo.test`, emailVerified: true },
@@ -175,33 +174,58 @@ describePostgres("billing service (PostgreSQL)", () => {
     await prisma.member.create({
       data: { id: `m-${userId}`, userId, organizationId, role: "member", createdAt: new Date() },
     });
-    const updating = deferred<void>();
-    const resume = deferred<void>();
-    const update = emulator.updateSeats.bind(emulator);
-    const writes = vi
-      .spyOn(emulator, "updateSeats")
-      .mockImplementationOnce(async (id, seats, beforeWrite) => {
-        updating.resolve();
-        await resume.promise;
-        await update(id, seats, beforeWrite);
-      });
-    const join = billing.syncSeats(organizationId);
+    return () => prisma.user.delete({ where: { id: userId } });
+  }
+
+  it("corrects a provider change even when its snapshot failed and the stored count matches again", async () => {
+    const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+    const subscription = () => emulator.subscriptions.find((s) => s.customerId === customerId)!;
+    const remove = await addTemporaryMember();
+    const failure = new Error("provider snapshot unavailable");
+    const lookup = vi.spyOn(emulator, "getCustomerSubscription").mockRejectedValueOnce(failure);
     try {
-      await updating.promise;
-      await prisma.user.delete({ where: { id: userId } });
-      const removal = billing.syncSeats(organizationId);
-      resume.resolve();
-      await Promise.all([join, removal]);
-      expect(writes.mock.calls.map(([id, seats]) => [id, seats])).toEqual([
-        [customerId, 3],
-        [customerId, 2],
-      ]);
+      await expect(billing.syncSeats(organizationId)).rejects.toBe(failure);
+      expect(subscription().seats).toBe(3);
       expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
     } finally {
-      resume.resolve();
-      writes.mockRestore();
+      lookup.mockRestore();
+      await remove();
     }
+    await billing.syncSeats(organizationId);
+    expect(subscription().seats).toBe(2);
   });
+
+  it.each([false, true])(
+    "recounts a removal during a seat increase (second writer available: %s)",
+    async (secondWriter) => {
+      const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+      const remove = await addTemporaryMember();
+      const updating = deferred<void>();
+      const resume = deferred<void>();
+      const update = emulator.updateSeats.bind(emulator);
+      const writes = vi
+        .spyOn(emulator, "updateSeats")
+        .mockImplementationOnce(async (id, seats, beforeWrite) => {
+          updating.resolve();
+          await resume.promise;
+          await update(id, seats, beforeWrite);
+        });
+      const join = billing.syncSeats(organizationId);
+      try {
+        await updating.promise;
+        await remove();
+        // A waiting writer can time out while the holder keeps renewing its lease.
+        const removal = secondWriter ? billing.syncSeats(organizationId) : undefined;
+        resume.resolve();
+        await Promise.all([join, removal]);
+        expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(2);
+        expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
+      } finally {
+        resume.resolve();
+        writes.mockRestore();
+      }
+    },
+  );
 
   it("corrects a missed seat recount at the next billing sync", async () => {
     const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;

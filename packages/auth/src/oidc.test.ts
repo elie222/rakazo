@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ db: {} as Record<string, Record<string, unknow
 vi.mock("better-auth/adapters/prisma", () => ({ prismaAdapter: () => memoryAdapter(state.db) }));
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
-  bootstrapUserSpace: vi.fn(),
+  bootstrapSessionSpace: vi.fn(),
   recordSecurityEvent: vi.fn(),
 }));
 

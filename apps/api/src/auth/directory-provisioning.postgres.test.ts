@@ -10,6 +10,7 @@ import {
   asSystem,
   bootstrapUserSpace,
   claimOrganizationForDeletion,
+  claimSpacesLeavingWithAccount,
   createOrganizationForUser,
   createRepos,
   enrollOrganizationMember,
@@ -17,6 +18,7 @@ import {
   reserveBotEmailSend,
   SharedOrganizationError,
 } from "@rakazo/db";
+import { createLogger, createTestSink, getLogger, installLogger } from "@rakazo/logging";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AppHandles } from "../app.js";
 import { createApp } from "../app.js";
@@ -281,6 +283,69 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     await expect(deletion).rejects.toBeInstanceOf(SharedOrganizationError);
   });
 
+  it.each(["account deletion", "ordinary sign-in"])(
+    "finishes an in-flight enrollment before %s chooses the user's Spaces",
+    async (operation) => {
+      const owner = await accountOf("team-owner@example.test");
+      const team = await createOrganizationForUser(system, { userId: owner.id, name: "Pending" });
+      const userId = randomUUID();
+      const email = `${userId}@example.test`;
+      await system.user.create({
+        data: { id: userId, email, emailVerified: true, name: "Pending" },
+      });
+      const locked = deferred<number>();
+      const release = deferred<void>();
+      const join = enrollOrganizationMember(system, {
+        userId,
+        email,
+        organizationId: team.id,
+        source: "oidc",
+        recordAudit: async (tx) => {
+          const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+          locked.resolve(row!.pid);
+          await release.promise;
+        },
+      });
+      const pid = await Promise.race([locked.promise, join.then(() => 0)]);
+      const deleting = operation === "account deletion";
+      if (deleting) {
+        await system.lease.create({
+          data: {
+            key: `account-deletion:${userId}`,
+            fence: 1n,
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        });
+      }
+      const pending = deleting
+        ? claimSpacesLeavingWithAccount(system, userId)
+        : signInWithCode(email);
+      try {
+        await vi.waitFor(async () => {
+          const rows = await system.$queryRaw<Array<{ pid: number }>>`
+            SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+          expect(rows).not.toHaveLength(0);
+        });
+      } finally {
+        release.resolve();
+      }
+      await expect(join).resolves.toBeTruthy();
+      const personal = await system.organization.findUniqueOrThrow({
+        where: { slug: personalOrganizationSlug(userId) },
+      });
+      const result = await pending;
+      if ("spaceIds" in result) {
+        const landing = await system.space.findFirstOrThrow({
+          where: { organizationId: team.id, createdByUserId: userId },
+        });
+        expect(result.spaceIds.sort()).toEqual([personal.id, landing.id].sort());
+      } else {
+        expect(result.status).toBe(200);
+        expect(await system.member.count({ where: { userId } })).toBe(2);
+      }
+    },
+  );
+
   it("can retry the first sign-in after enrollment rolls back", async () => {
     const email = "retry-enrollment@example.test";
     const userId = randomUUID();
@@ -336,7 +401,22 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       },
     });
     expect((await scim("POST", "/Users", userResource(email, "invited"))).status).toBe(201);
-    expect((await signInWithCode(email)).status).toBe(200);
+    const previous = getLogger();
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
+    try {
+      expect((await signInWithCode(email)).status).toBe(200);
+    } finally {
+      installLogger(previous);
+    }
+    const skipped = sink.events.find(
+      (event) => event.message === "organization.enrollment.skipped",
+    );
+    expect(skipped).toMatchObject({
+      "enrollment.source": "scim",
+      "enrollment.reason": "invitation_pending",
+    });
+    expect(JSON.stringify(skipped)).not.toContain(email);
     const user = await accountOf(email);
     expect(
       await system.member.count({

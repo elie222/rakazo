@@ -22,17 +22,25 @@ export function createSeatReconciliation(
   return async (where: { customerId: string } | { organizationId: string }) => {
     const account = await prisma.billingAccount.findUnique({ where });
     if (!seatPlan(account)) return;
-    // The previous writer can still be updating the provider even if our stored
-    // quantity looks correct. Compare only after it has refreshed the snapshot.
     await withSeatLease(prisma, account.organizationId, async (assertCurrent) => {
-      const current = await prisma.billingAccount.findUnique({ where });
-      if (!seatPlan(current) || current.customerId !== account.customerId) return;
-      const seats = await organizationSeatCount(prisma, current.organizationId);
-      if (current.seats === seats) return;
-      await assertCurrent();
-      await provider.updateSeats(current.customerId, seats, assertCurrent);
-      await assertCurrent();
-      await pull(current.customerId);
+      let seats = await organizationSeatCount(prisma, account.organizationId);
+      for (;;) {
+        const current = await prisma.billingAccount.findUnique({ where });
+        if (!seatPlan(current) || current.customerId !== account.customerId) return;
+        // A billing event just pulled the provider snapshot. A membership change cannot
+        // trust a matching local count: an earlier write may have succeeded without its pull.
+        if ("customerId" in where && current.seats === seats) return;
+        await assertCurrent();
+        await provider.updateSeats(current.customerId, seats, assertCurrent);
+        await assertCurrent();
+        if (current.seats !== seats) await pull(current.customerId);
+
+        // A waiting writer can time out while this lease keeps renewing. Pick up
+        // membership changes that committed during the provider calls before releasing it.
+        const latest = await organizationSeatCount(prisma, account.organizationId);
+        if (latest === seats) return;
+        seats = latest;
+      }
     });
   };
 }

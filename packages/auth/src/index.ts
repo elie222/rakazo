@@ -27,7 +27,7 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, SecurityEventType } from "@rakazo/db";
 import {
-  bootstrapUserSpace,
+  bootstrapSessionSpace,
   clearAccountIdentity,
   recordSecurityEvent,
   runAsSystem,
@@ -879,7 +879,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                 const { id: userId, email } = user;
                 if (source && (await env.enrollMember({ userId, email, source }))) return;
               }
-              await bootstrapUserSpace(prisma, user);
+              await bootstrapSessionSpace(prisma, user);
             }
           },
           after: async (session, ctx) => {

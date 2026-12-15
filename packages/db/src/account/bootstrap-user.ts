@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
+import { withTransactionRetry } from "../database/transaction-retry.js";
 
 type OrganizationClient = Pick<
   PrismaClient,
@@ -99,4 +102,46 @@ export async function bootstrapUserSpace(
     update: {},
   });
   return { spaceId };
+}
+
+class AccountBeingDeletedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "Your account is being deleted");
+    this.name = "AccountBeingDeletedError";
+  }
+}
+
+/** A transaction holds this through setup. Deletion takes it once after acquiring its lease
+ * so even a setup that found no lease row finishes before deletion chooses its Spaces. */
+export async function waitForWorkspaceSetup(db: Pick<PrismaClient, "$queryRaw">, userId: string) {
+  await db.$queryRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended(${`account-setup:${userId}`}, 0))::text AS "lock"
+  `;
+}
+
+export async function lockWorkspaceSetup(tx: Prisma.TransactionClient, userId: string) {
+  await waitForWorkspaceSetup(tx, userId);
+  const [deleting] = await tx.$queryRaw<Array<{ key: string }>>`
+    SELECT key FROM "leases"
+    WHERE key = ${`account-deletion:${userId}`} AND "expiresAt" > clock_timestamp()
+    FOR SHARE
+  `;
+  if (deleting) throw new AccountBeingDeletedError();
+}
+
+/** The ordinary sign-in and directory enrollment paths must agree which one ran first. */
+export async function bootstrapSessionSpace(prisma: PrismaClient, user: { id: string }) {
+  return withTransactionRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        await lockWorkspaceSetup(tx, user.id);
+        const membership = await tx.spaceMember.findFirst({
+          where: { userId: user.id },
+          select: { spaceId: true },
+        });
+        return membership ?? bootstrapUserSpace(tx, user);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    ),
+  );
 }
