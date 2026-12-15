@@ -11,8 +11,8 @@ export type AdmissionCandidates = {
   rules: CalendarRule[];
 };
 
-// An empty digest keeps the provider cancellation retryable after the local swap commits.
-export const displacedDigest = "";
+// An empty digest keeps the provider cancellation retryable even after a session closes.
+export const pendingRemovalDigest = "";
 
 // Recheck ownership under the admission and calendar locks before replacing a default.
 export async function displaceAutomaticBooking(
@@ -50,7 +50,7 @@ export async function displaceAutomaticBooking(
     });
     await db.meetingCalendarBooking.update({
       where: { connectionId_eventId: { connectionId: connection.id, eventId: booking.eventId } },
-      data: { linked: false, configDigest: displacedDigest },
+      data: { linked: false, configDigest: pendingRemovalDigest },
     });
     return booking;
   }
@@ -89,7 +89,7 @@ export async function reconcileBookingOwner(
     where: { id: sessionId, status: "scheduled", receivedAt: null },
     select: { userId: true, spaceId: true },
   });
-  if (!session) return;
+  if (!session) return syncScheduledTranscriptSharing(tx, sessionId);
   const remaining = await tx.meetingCalendarBooking.findMany({
     where: { sessionId },
     orderBy: [{ connectionId: "asc" }, { eventId: "asc" }],

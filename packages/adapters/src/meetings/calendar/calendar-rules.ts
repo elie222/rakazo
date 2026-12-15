@@ -3,7 +3,7 @@ import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
+import { runAsSystemInTransaction, safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
 
 type Owner = { spaceId: string; userId: string };
 
@@ -128,6 +128,35 @@ export async function saveCalendarSelection(
       },
       update: selected,
     });
+    if (selected.botId && !selected.shareTranscript) {
+      // A different calendar can own the common session. Only tighten privacy for this
+      // member's existing booking, even while the scheduling lease is busy.
+      const booking = await tx.meetingCalendarBooking.findUnique({
+        where: { connectionId_eventId: { connectionId, eventId: event.id } },
+        select: { sessionId: true },
+      });
+      if (booking) {
+        await runAsSystemInTransaction(
+          tx,
+          "honor a private pick on a shared calendar session",
+          async () => {
+            await tx.meetingSession.updateMany({
+              where: {
+                id: booking.sessionId,
+                spaceId: owner.spaceId,
+                botId,
+                status: { not: "ready" },
+              },
+              data: { shareTranscript: false },
+            });
+          },
+        );
+        await tx.meetingCalendarBooking.updateMany({
+          where: { connectionId, eventId: event.id, sessionId: booking.sessionId },
+          data: { shareTranscript: false },
+        });
+      }
+    }
     // Re-enable the visible instance when a series is selected from a skipped occurrence.
     if (action === "series") {
       await tx.meetingCalendarRule.deleteMany({

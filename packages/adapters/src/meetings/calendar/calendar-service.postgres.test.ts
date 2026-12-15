@@ -190,8 +190,18 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         }),
       );
       clock = new Date(secondReview.startsAt + 60_000);
+      const cancel = emulator.provider.unschedule.bind(emulator.provider);
+      const cancellation = vi
+        .spyOn(emulator.provider, "unschedule")
+        .mockImplementation(async (id, signal) => {
+          if (id === secondReview.id) throw new Error("offline");
+          return cancel(id, signal);
+        });
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
       expect(leave).toHaveBeenCalledWith(waiting, expect.anything());
+      expect(emulator.scheduled(secondReview.id)).toBe(waiting);
+      cancellation.mockRestore();
+      await service.sync(secondCalendar.id);
       expect(emulator.scheduled(secondReview.id)).toBeUndefined();
       clock = now;
 
@@ -609,6 +619,33 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       }
       expect(schedule).not.toHaveBeenCalled();
       schedule.mockRestore();
+
+      const latePrivacy = deferred<void>();
+      emulator.holdNextScheduleReply(latePrivacy.promise);
+      const sharedSchedule = runAsTenant(second, () =>
+        service.updateSelection(second, botId, race.id, "once", true),
+      );
+      try {
+        await vi.waitFor(() => expect(emulator.scheduled(race.id)).toBeTruthy());
+        await runAsTenant(second, () => service.updateSelection(second, botId, race.id, "once"));
+        clock = new Date(race.startsAt + 1);
+      } finally {
+        latePrivacy.resolve();
+        await sharedSchedule;
+      }
+      const privateBooking = await runAsTenant(second, () =>
+        prisma.meetingCalendarBooking.findFirstOrThrow({ where: { eventId: race.id } }),
+      );
+      expect(privateBooking.shareTranscript).toBe(false);
+      expect(
+        await runAsTenant(second, () =>
+          prisma.meetingSession.findUniqueOrThrow({
+            where: { id: privateBooking.sessionId },
+          }),
+        ),
+      ).toMatchObject({ shareTranscript: false });
+      clock = now;
+      await runAsTenant(second, () => service.updateSelection(second, botId, race.id, "skip"));
 
       const skippedDelivery = deferred<void>();
       emulator.holdNextScheduleReply(skippedDelivery.promise);

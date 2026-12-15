@@ -625,7 +625,8 @@ export class MeetingService {
       : undefined;
     signal.throwIfAborted();
     const artifactAdded = await prisma.$transaction(async (tx) => {
-      const { count } = await tx.meetingSession.updateMany({
+      const [saved] = await tx.meetingSession.updateManyAndReturn({
+        select: { shareTranscript: true },
         where: { id: row.id, status: "processing", recordingId: row.recordingId },
         data: {
           status: "ready",
@@ -635,15 +636,15 @@ export class MeetingService {
           error: null,
         },
       });
-      if (count) {
-        if (row.shareTranscript) {
+      if (saved) {
+        if (saved.shareTranscript) {
           await tx.artifact.create({ data: meetingTranscriptArtifact(row, turns) });
         }
         const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
         cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
         await jobs.enqueueIn(tx, cleanup);
       }
-      return Boolean(count && row.shareTranscript);
+      return Boolean(saved?.shareTranscript);
     });
     await this.notify(row.spaceId, artifactAdded);
     await this.cleanupRecording({ ...row, recordingId: row.recordingId }, signal);
