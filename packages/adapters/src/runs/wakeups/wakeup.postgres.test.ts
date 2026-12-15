@@ -637,6 +637,13 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       expect(repaired?.runAt).toEqual(due);
       await repair();
       expect(await keyedRow(key)).toEqual(repaired);
+      // A paused Space held this wake without spending an attempt.
+      await testPool().query(
+        "update graphile_worker._private_jobs set run_at = run_at + interval '10 minutes' where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await keyedRow(key))?.runAt).toEqual(due);
       const retryAt = new Date(due.getTime() + 30_000);
       await testPool().query(
         "update graphile_worker._private_jobs set attempts = 1, run_at = $2 where key = $1",
