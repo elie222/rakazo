@@ -173,6 +173,13 @@ export function desktopScreenFactory(
   return (home: string) => driver && createDesktopHostScreen({ ...screen, driver, home });
 }
 
+export type LiveWindowTarget = {
+  appId: string;
+  pid: number;
+  signal: AbortSignal;
+  application?: HostScreenScope["application"];
+};
+
 /** Screen control for this Mac or Windows PC, or undefined on other platforms. */
 export function createDesktopHostScreen(options: {
   platform: NodeJS.Platform;
@@ -183,7 +190,7 @@ export function createDesktopHostScreen(options: {
   permissions: ScreenPermissionApi;
   /** A locked screen hides every window, so apps opened behind it show none. */
   locked: () => boolean;
-  liveTarget?: (grant: string) => { appId: string; pid: number; signal: AbortSignal } | undefined;
+  liveTarget?: (grant: string) => LiveWindowTarget | undefined;
   watch?: CuaHostScreenOptions["watch"];
   fitImage?: AgentDesktopHostScreenOptions["fitImage"];
 }): HostScreen | undefined {
@@ -223,7 +230,12 @@ export function createDesktopHostScreen(options: {
     if (!target) throw new HostScreenError(EXPIRED_LIVE_GRANT_MESSAGE);
     return {
       app: target.appId,
-      scope: { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) },
+      scope: {
+        ...scope,
+        pid: target.pid,
+        application: target.application,
+        signal: AbortSignal.any([scope.signal, target.signal]),
+      },
     };
   }
   return {

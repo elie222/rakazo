@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   Bot,
   Group,
+  Me,
   NavLink,
   SwitchableAccount,
   WorkspaceAppDescriptor,
@@ -18,10 +19,17 @@ import {
 } from "@rakazo/ui-web";
 import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
 import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
+
+const ProductChangelogCard = lazy(() =>
+  import("../../../components/account/ProductChangelogCard").then((m) => ({
+    default: m.ProductChangelogCard,
+  })),
+);
+
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
@@ -104,6 +112,7 @@ export function ShellSidebar({
   archived,
   footerLogos,
   user,
+  changelog,
   billingEnabled,
   navLinks,
   openSettings,
@@ -144,6 +153,7 @@ export function ShellSidebar({
   archived: ReactNode;
   footerLogos: Array<{ name: string; logo?: string | null }>;
   user: User | undefined;
+  changelog?: { me: Me | null | undefined; rpc: RpcClient; onMeUpdated: (next: Me) => void };
   billingEnabled?: boolean;
   navLinks: NavLink[];
   openSettings: (section: SettingsSection) => void;
@@ -155,6 +165,7 @@ export function ShellSidebar({
   const { t } = useLingui();
   const rail = useAppRail();
   const wideRail = isWideAppRail();
+  const [onboardingVisible, setOnboardingVisible] = useState(true);
   const workspaceApps = useWorkspaceApps();
   const {
     query,
@@ -368,6 +379,7 @@ export function ShellSidebar({
           </div>
           <div className={mini ? "hidden" : "flex flex-col gap-2"}>
             <OnboardingChecklist
+              onVisibleChange={setOnboardingVisible}
               onWriteMessage={() => setMobileOpen(false)}
               onOpenIntegrations={() => {
                 setMobileOpen(false);
@@ -386,6 +398,52 @@ export function ShellSidebar({
               }}
             />
             <PasskeyOffer />
+            {changelog && !mini && !onboardingVisible ? (
+              <Suspense fallback={null}>
+                <ProductChangelogCard
+                  me={changelog.me}
+                  rpc={changelog.rpc}
+                  onMeUpdated={(next) =>
+                    changelog.onMeUpdated({
+                      ...(changelog.me ?? next),
+                      dismissedChangelogIds: [
+                        ...new Set([
+                          ...(changelog.me?.dismissedChangelogIds ?? []),
+                          ...(next.dismissedChangelogIds ?? []),
+                        ]),
+                      ],
+                    })
+                  }
+                  onOpenSettings={(section) => {
+                    setMobileOpen(false);
+                    openSettings(section);
+                  }}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenSkills={() => {
+                    setMobileOpen(false);
+                    openSkills();
+                  }}
+                  onOpenTemplates={() => {
+                    setMobileOpen(false);
+                    openTemplates();
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                />
+              </Suspense>
+            ) : null}
           </div>
           <ShellSidebarFooter
             mini={mini}

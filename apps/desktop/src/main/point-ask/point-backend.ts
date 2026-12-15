@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import type { HostScreenScope } from "@rakazo/adapters/host-screen";
 import { deadlineSignal, isPrivateSurface, sliceWellFormed } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { app, screen } from "electron";
@@ -34,6 +35,7 @@ export type CoveredWindow = {
 
 export type PointBackend = {
   available?: boolean;
+  application?: HostScreenScope["application"];
   hit(point: Point, signal: AbortSignal): Promise<RawHit>;
   windowsIn(rect: Rect, signal: AbortSignal): Promise<CoveredWindow[] | null>;
   highlight?(
@@ -165,6 +167,19 @@ export function helperBackend(helper: LineHelper, scale: ScreenScale | null): Po
     ...(scale
       ? {}
       : {
+          async application(pid: number, signal: AbortSignal) {
+            const reply = await helper.request({ op: "application", pid }, signal);
+            if (
+              reply.status !== "ok" ||
+              reply.pid !== pid ||
+              typeof reply.appId !== "string" ||
+              !reply.appId ||
+              typeof reply.app !== "string" ||
+              !reply.app
+            )
+              return;
+            return { appId: reply.appId, name: reply.app };
+          },
           haptic() {
             void bestEffort("point.haptic", helper.request({ op: "haptic" }, deadlineSignal(500)));
           },

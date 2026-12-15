@@ -80,7 +80,7 @@ export interface RemoteUrlPolicy {
 
 interface SafeRemoteFetchPolicy extends RemoteUrlPolicy {
   /** Follow safe redirects (same-origin and HTTPS apex <-> www). Default off. */
-  allowSafeRedirects?: boolean | SafeRedirectOptions;
+  allowSafeRedirects?: boolean | SafeRedirectOptions | "manual";
 }
 
 export interface RemoteTransportDependencies {
@@ -694,7 +694,7 @@ export function createSafeRemoteFetch(
   // Injected fetches are not given this Agent; they keep the original hostname
   // for TLS/SNI and pin TCP to the already-validated address through dns.lookup.
   const usePackageFetch = fetchPairedWithDispatcher(baseFetch) === dispatcherFetch;
-  const redirectPolicy: SafeRedirectOptions | undefined =
+  const redirectPolicy =
     policy.allowSafeRedirects === true ? {} : policy.allowSafeRedirects || undefined;
   const safeFetch = async (input: string | URL | Request, init?: RequestInit) => {
     if (typeof input !== "string" && !(input instanceof URL)) {

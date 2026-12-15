@@ -374,6 +374,61 @@ it("stops forwarding microphone audio on a policy change before the next screen 
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
+it("overlaps renewal with authorized speech and buffers only past the original expiry", async () => {
+  vi.useFakeTimers();
+  const { session, devices, controller, finish, authorize } = fixture();
+  const send = vi.fn();
+  try {
+    devices.request = async function* <T>() {
+      yield true as T;
+    };
+    const audio = await session.openAudio({ subscribe: async () => async () => {} }, send);
+    devices.request = async function* <T>() {
+      await finish.promise;
+      yield true as T;
+    };
+    await vi.advanceTimersByTimeAsync(970);
+    expect(authorize).toHaveBeenCalledOnce();
+    audio("still valid");
+    audio("also valid");
+    expect(authorize).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(30);
+    audio("expired");
+    expect(send.mock.calls).toEqual([["still valid"], ["also valid"]]);
+    finish.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send.mock.calls.at(-1)).toEqual(["expired"]);
+    expect(authorize).toHaveBeenCalledTimes(2);
+  } finally {
+    finish.resolve();
+    controller.abort();
+    vi.useRealTimers();
+  }
+});
+
+it("stops sending on early refusal even while the previous grant has time left", async () => {
+  vi.useFakeTimers();
+  const { session, devices, controller, refused } = fixture();
+  const send = vi.fn();
+  try {
+    let valid = true;
+    devices.request = async function* <T>() {
+      yield valid as T;
+    };
+    const audio = await session.openAudio({ subscribe: async () => async () => {} }, send);
+    valid = false;
+    await vi.advanceTimersByTimeAsync(970);
+    audio("before refusal");
+    await vi.advanceTimersByTimeAsync(0);
+    audio("after refusal");
+    expect(refused).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledExactlyOnceWith("before refusal");
+  } finally {
+    controller.abort();
+    vi.useRealTimers();
+  }
+});
+
 it("stops forwarding audio without reporting an app denial when renewal times out", async () => {
   vi.useFakeTimers();
   const { session, devices, controller, refused, finish } = fixture();

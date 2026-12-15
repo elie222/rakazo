@@ -8,7 +8,7 @@ import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
 import { t } from "../i18n.js";
-import type { ScreenPermissionApi } from "../this-computer/host-screen.js";
+import type { LiveWindowTarget, ScreenPermissionApi } from "../this-computer/host-screen.js";
 import type { LinuxPlacer } from "./linux-placer.js";
 import type { PointBackend } from "./point-backend.js";
 import type { Shot, ShotSize } from "./point-capture.js";
@@ -42,13 +42,10 @@ import { acceptHit } from "./point-target.js";
 const MAX_BOTS = 50;
 
 // Only the active Point and Ask panel can issue a grant. A remote screen request cannot.
-let sharing: { appId: string; pid: number; grant: string; controller: AbortController } | undefined;
+let sharing: { target: LiveWindowTarget; grant: string; controller: AbortController } | undefined;
 
-export function liveWindowTarget(
-  grant: string,
-): { appId: string; pid: number; signal: AbortSignal } | undefined {
-  if (sharing?.grant === grant)
-    return { appId: sharing.appId, pid: sharing.pid, signal: sharing.controller.signal };
+export function liveWindowTarget(grant: string): LiveWindowTarget | undefined {
+  if (sharing?.grant === grant) return sharing.target;
 }
 
 function stopSharing() {
@@ -459,7 +456,7 @@ export function createPointController(host: PointHost) {
       return;
     const pid = Number(pick.windowKey.split(":")[0]);
     if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
-    if (sharing?.pid !== pid || host.locked()) return;
+    if (sharing?.target.pid !== pid || host.locked()) return;
     lookup = new AbortController();
     const signal = AbortSignal.any([
       lookup.signal,
@@ -702,11 +699,16 @@ export function createPointController(host: PointHost) {
         sessionWindow.isDestroyed()
       )
         return;
+      const controller = new AbortController();
       sharing = {
-        appId: pick.windowKey.split(":")[1]!,
-        pid,
+        target: {
+          appId: pick.windowKey.split(":")[1]!,
+          pid,
+          signal: controller.signal,
+          application: backend?.application,
+        },
         grant: randomUUID(),
-        controller: new AbortController(),
+        controller,
       };
       return sharing.grant;
     },
