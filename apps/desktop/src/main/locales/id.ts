@@ -75,6 +75,11 @@ export const ID_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Tidak dapat menjangkau server pembaruan.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "Izinkan penyedia layanan suara Anda membaca isi {app} dan mengontrol aplikasi saat Anda berbicara?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Penyedia akan menerima audio Anda dan teks di jendela, serta mungkin melihat gambar seluruh jendela aplikasi.",
+  "Start live control": "Mulai kontrol langsung",
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",
   "Let a bot browse through this computer?": "Izinkan bot menjelajah web melalui komputer ini?",

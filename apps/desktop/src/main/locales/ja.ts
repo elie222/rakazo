@@ -71,6 +71,11 @@ export const JA_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "アップデートを完了できませんでした。しばらくしてからもう一度お試しください。",
   "Could not reach the update server.": "アップデートサーバに接続できませんでした。",
+  "Let your voice provider read and control {app} while you talk?":
+    "会話中に音声サービスの提供元が {app} の内容を読み取り、操作することを許可しますか？",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "音声とウィンドウ内のテキストが提供元に送信されます。アプリのウィンドウ全体の画像も提供元に表示される場合があります。",
+  "Start live control": "ライブ操作を開始",
   "Allow local computer access?": "ローカルコンピュータへのアクセスを許可しますか？",
   "Allow bots to use this computer?": "ボットにこのコンピュータの使用を許可しますか？",
   "Let a bot browse through this computer?":

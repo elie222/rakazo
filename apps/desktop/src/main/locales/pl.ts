@@ -76,6 +76,11 @@ export const PL_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Nie udało się połączyć z serwerem aktualizacji.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "Czy zezwolić dostawcy usług głosowych na odczyt treści i sterowanie aplikacją {app} podczas rozmowy?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Dostawca otrzyma dźwięk z mikrofonu i tekst z okna. Może też zobaczyć obrazy całego okna aplikacji.",
+  "Start live control": "Rozpocznij sterowanie na żywo",
   "Allow local computer access?": "Zezwolić na dostęp do lokalnego komputera?",
   "Allow bots to use this computer?": "Zezwolić botom na korzystanie z tego komputera?",
   "Let a bot browse through this computer?":

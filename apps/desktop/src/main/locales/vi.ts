@@ -69,6 +69,11 @@ export const VI_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Không hoàn tất được bản cập nhật. Thử lại sau.",
   "Could not reach the update server.": "Không kết nối được máy chủ cập nhật.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Cho phép nhà cung cấp dịch vụ giọng nói đọc nội dung và điều khiển {app} trong khi bạn nói?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Nhà cung cấp sẽ nhận âm thanh của bạn và văn bản trong cửa sổ, đồng thời có thể xem hình ảnh toàn bộ cửa sổ ứng dụng.",
+  "Start live control": "Bắt đầu điều khiển trực tiếp",
   "Allow local computer access?": "Cho phép truy cập máy tính cục bộ?",
   "Allow bots to use this computer?": "Cho phép trợ lý dùng máy tính này?",
   "Let a bot browse through this computer?": "Cho phép bot duyệt web qua máy tính này?",

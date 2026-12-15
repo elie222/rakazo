@@ -68,6 +68,11 @@ export const HE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "לא ניתן היה להשלים את העדכון. כדאי לנסות שוב מאוחר יותר.",
   "Could not reach the update server.": "לא ניתן היה להתחבר לשרת העדכונים.",
+  "Let your voice provider read and control {app} while you talk?":
+    "לאפשר לספק השירות הקולי לקרוא את התוכן של {app} ולשלוט ביישום במהלך השיחה?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "הספק יקבל את השמע שלך ואת הטקסט שבחלון, וייתכן שיוכל לראות תמונות של חלון היישום כולו.",
+  "Start live control": "התחלת שליטה בזמן אמת",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",
   "Let a bot browse through this computer?": "לאפשר לבוט לגלוש באינטרנט דרך המחשב הזה?",

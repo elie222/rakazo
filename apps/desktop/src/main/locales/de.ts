@@ -70,6 +70,11 @@ export const DE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Das Update konnte nicht abgeschlossen werden. Versuche es später erneut.",
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Darf dein Sprachdienst während des Gesprächs den Inhalt von {app} lesen und die App steuern?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Der Dienst erhält deine Audiodaten und den Fenstertext und kann Bilder des gesamten App-Fensters sehen.",
+  "Start live control": "Live-Steuerung starten",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",
   "Let a bot browse through this computer?":
