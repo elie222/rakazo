@@ -328,11 +328,16 @@ export function runFailureError(event: {
 // text while the UI shows a bounded first line.
 function clampRunFailure(message: string): string {
   if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
-  const { status, providerMessage, kind } = normalizeRunError(message);
+  const { status, providerMessage, kind, retryMayHelp } = normalizeRunError(message);
   if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
   if (kind === "context" && providerRejection(message).requestLimit === "output")
     return MODEL_CONTEXT_TOO_SMALL_ERROR;
-  const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
+  // Truncated JSON cannot be parsed again. Keep the status that drives model recovery.
+  const keepStatus = status === 413 || (retryMayHelp && kind !== "output");
+  const diagnostic =
+    keepStatus && status !== undefined && !message.startsWith(`${status}:`)
+      ? `${status}: ${message}`
+      : message;
   const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
   return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
     ? MODEL_REQUIRED_CONTEXT_ERROR

@@ -329,6 +329,19 @@ describe("runFailureError", () => {
     expect(normalizeRunError(displayed!)).toMatchObject({ status: 409, recovery: "model" });
   });
 
+  it.each([502, 503, 529])("keeps both recovery actions for a long nested %i", (code) => {
+    const error = JSON.stringify({
+      error: { message: "This model is experiencing high demand.", detail: "x".repeat(400), code },
+    });
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(displayed!.length).toBeLessThanOrEqual(301);
+    expect(normalizeRunError(displayed!)).toMatchObject({
+      status: code,
+      recovery: "model",
+      retryMayHelp: true,
+    });
+  });
+
   it("keeps model recovery when the size diagnosis is beyond the display limit", () => {
     const error = `400: ${JSON.stringify({
       detail: "x".repeat(400),
