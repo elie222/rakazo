@@ -610,6 +610,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         {
           prisma,
           secretStore: secrets,
+          phoneCalls: phoneCalls.service,
           jobs,
           events,
           notifications,

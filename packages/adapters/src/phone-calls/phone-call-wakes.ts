@@ -1,0 +1,76 @@
+import type { JobPublisher } from "@rakazo/adapter-kit";
+import { phoneCallWakeJob } from "@rakazo/adapter-kit";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
+import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
+import { phoneCallCardNonce } from "./phone-call-cards.js";
+
+export async function createCallWake(
+  tx: Prisma.TransactionClient,
+  call: {
+    id: string;
+    spaceId: string;
+    botId: string;
+    threadId: string;
+    userId: string;
+    toLabel: string;
+  },
+  reason: string,
+) {
+  // Both paths hold the thread lock. A cleared chat must not regain a call follow-up.
+  const card = await tx.message.findUnique({
+    where: {
+      threadId_clientNonce: { threadId: call.threadId, clientNonce: phoneCallCardNonce(call.id) },
+    },
+    select: { id: true },
+  });
+  if (!card) return;
+  const clientNonce = `phone-call-wake:${call.id}`;
+  const task = await tx.task.create({
+    data: {
+      spaceId: call.spaceId,
+      botId: call.botId,
+      threadId: call.threadId,
+      userId: call.userId,
+      prompt: phoneCallWakePrompt(call.id, call.toLabel, reason),
+      status: "queued",
+    },
+  });
+  const wake = await tx.run.create({
+    data: {
+      spaceId: call.spaceId,
+      botId: call.botId,
+      threadId: call.threadId,
+      userId: call.userId,
+      taskId: task.id,
+      status: "queued",
+      trigger: "phone_call",
+      clientNonce,
+    },
+    select: { id: true },
+  });
+  return wake.id;
+}
+
+/** Replace only missing or exhausted backups. Page past persistent failures. */
+export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPublisher) {
+  let cursor: string | undefined;
+  const batch = 100;
+  return async () => {
+    const pending = await runAsSystem("recover pending phone call follow-ups", () =>
+      prisma.phoneCall.findMany({
+        where: { wakePending: true, id: cursor ? { gt: cursor } : undefined },
+        select: { id: true, threadId: true },
+        orderBy: { id: "asc" },
+        take: batch,
+      }),
+    );
+    cursor = pending.length === batch ? pending.at(-1)?.id : undefined;
+    for (const call of pending) {
+      await jobs.enqueue({
+        ...phoneCallWakeJob(call.id, call.threadId, new Date()),
+        keepExisting: true,
+      });
+    }
+  };
+}

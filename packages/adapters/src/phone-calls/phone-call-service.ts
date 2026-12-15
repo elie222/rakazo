@@ -21,7 +21,7 @@ import type {
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
 import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
-import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertLeaseHeld,
@@ -35,7 +35,6 @@ import { advisoryLock } from "../locks/advisory-lock.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
 import {
   appendPhoneCallLines,
@@ -44,6 +43,7 @@ import {
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
+import { createCallWake } from "./phone-call-wakes.js";
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
@@ -156,45 +156,6 @@ async function leaseLive(prisma: Pick<PrismaClient, "$queryRaw">, key: string): 
   const rows = await prisma.$queryRaw<unknown[]>`
     SELECT 1 FROM "leases" WHERE "key" = ${key} AND "expiresAt" > clock_timestamp()`;
   return rows.length > 0;
-}
-
-async function createCallWake(
-  tx: Prisma.TransactionClient,
-  call: {
-    id: string;
-    spaceId: string;
-    botId: string;
-    threadId: string;
-    userId: string;
-    toLabel: string;
-  },
-  reason: string,
-) {
-  const clientNonce = `phone-call-wake:${call.id}`;
-  const task = await tx.task.create({
-    data: {
-      spaceId: call.spaceId,
-      botId: call.botId,
-      threadId: call.threadId,
-      userId: call.userId,
-      prompt: phoneCallWakePrompt(call.id, call.toLabel, reason),
-      status: "queued",
-    },
-  });
-  const wake = await tx.run.create({
-    data: {
-      spaceId: call.spaceId,
-      botId: call.botId,
-      threadId: call.threadId,
-      userId: call.userId,
-      taskId: task.id,
-      status: "queued",
-      trigger: "phone_call",
-      clientNonce,
-    },
-    select: { id: true },
-  });
-  return wake.id;
 }
 
 function hashToken(token: string): string {
@@ -742,6 +703,7 @@ export class PhoneCallService {
           );
           return;
         }
+        // The update also waits for any final transcript append holding the call row lock.
         const claimed = await tx.phoneCall.updateMany({
           where: { id: callId, wakePending: true },
           data: { wakePending: false },

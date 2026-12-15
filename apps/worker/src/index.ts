@@ -288,6 +288,7 @@ async function main() {
     {
       prisma,
       secretStore: secrets,
+      phoneCalls,
       jobs,
       events,
       notifications,

@@ -1,10 +1,11 @@
 import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
-import { LeaseLostError, withLease } from "@rakazo/db";
+import { clearThread, LeaseLostError, withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import type { PlaceCallRun } from "./phone-call-service.js";
 import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-service.js";
+import { createPhoneCallWakeReconciler } from "./phone-call-wakes.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 
@@ -204,6 +205,15 @@ postgres("phone calls (PostgreSQL)", () => {
         return lease;
       },
     );
+    const reconcile = createPhoneCallWakeReconciler(db.prisma, jobs);
+    await reconcile();
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "phone_call.wake",
+        replaceKey: phoneCallWakeJobKey(callId),
+        keepExisting: true,
+      }),
+    );
     await Promise.all([calls.wakeAfterMedia(callId, run.threadId), calls.recover(callId)]);
     await expect(
       calls.addLines(
@@ -214,6 +224,25 @@ postgres("phone calls (PostgreSQL)", () => {
     ).rejects.toBeInstanceOf(LeaseLostError);
     expect(await wakes(run)).toHaveLength(1);
     expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallWakeJobKey(callId));
+  });
+
+  it("does not bring a delayed follow-up back into a cleared chat", async () => {
+    const run = await seed();
+    const { calls } = service();
+    const callId = await placed(calls, run);
+    await withLease(
+      db.prisma,
+      phoneCallLeaseKey(callId),
+      { ttlMs: PHONE_CALL_LEASE_MS },
+      async () => {
+        await calls.finish(callId, { reason: "completed" });
+        expect((await row(callId)).wakePending).toBe(true);
+        await fixture(() => clearThread(db.prisma, run));
+      },
+    );
+    await calls.wakeAfterMedia(callId, run.threadId);
+    expect((await row(callId)).wakePending).toBe(false);
+    expect(await wakes(run)).toHaveLength(0);
   });
 
   it("settles a call the provider never accepted as failed", async () => {
