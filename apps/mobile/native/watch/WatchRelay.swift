@@ -279,7 +279,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         }
       let listedBots = sorted.filter { $0.0 == .bot }.prefix(100)
       var updated: [String: FaceSource] = [:]
+      // Bound separate photo transfers without shortening the complication picker.
       for (_, entry, spaceId, _) in listedBots {
+        if updated.count == 16 { break }
         guard let value = entry.color, value.hasPrefix("data:image/") else { continue }
         if let cached = pictures[entry.id], cached.spaceId == spaceId, cached.value == value {
           updated[entry.id] = cached
