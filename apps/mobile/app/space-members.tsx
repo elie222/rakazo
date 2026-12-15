@@ -107,7 +107,10 @@ export default function SpaceMembersScreen() {
     save: (ask: { enabled: boolean; spaceName: string }, send) =>
       send("spaces/members/setEnrollment", { spaceId, ...ask }),
     stale: [membersRead.queryKey],
-    onFailed: (err) => Alert.alert(t`Could not update sharing`, errorText(err, t`Try again.`)),
+    onFailed: (err) => {
+      void membersQuery.refetch();
+      Alert.alert(t`Could not update sharing`, errorText(err, t`Try again.`));
+    },
   });
   const leaving = useSave({
     target,
@@ -199,7 +202,7 @@ export default function SpaceMembersScreen() {
                 label={t`Automatically add organization members`}
                 value={members.enrollOrganizationMembers}
                 onChange={confirmSharing}
-                disabled={pending}
+                disabled={pending || membersQuery.isFetching || membersQuery.isError}
               />
             ) : null}
             {members.members.map((member) => {

@@ -16,6 +16,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
   refreshOnboardingChecklist,
+  refreshSpaceMembers,
   spaceChanged,
 } from "../../lib/query/space-changes";
 import {
@@ -207,6 +208,7 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          void refreshSpaceMembers();
           void spaceChanged("browserRouting");
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();

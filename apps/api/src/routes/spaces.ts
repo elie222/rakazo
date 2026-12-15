@@ -200,14 +200,8 @@ export function spacesRoutes(ctx: RouterContext) {
               ...input,
               userId: context.actor.userId,
             });
-            if (!userIds) return { ok: true as const };
-            void deps.events?.publishRosterChange?.({ spaceIds: [input.spaceId], userIds });
-            await recordAuditEvent({
-              action: input.enabled ? "space.enrollment.enabled" : "space.enrollment.disabled",
-              actor: { type: "user", id: context.actor.userId },
-              spaceId: input.spaceId,
-              target: { type: "space", id: input.spaceId, label: input.spaceName },
-            });
+            if (userIds)
+              void deps.events?.publishRosterChange?.({ spaceIds: [input.spaceId], userIds });
             return { ok: true as const };
           }),
         ),

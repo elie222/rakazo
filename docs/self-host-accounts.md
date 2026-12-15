@@ -83,7 +83,8 @@ sign-ins do not restore removed members. Disabling enrollment does not remove an
 
 If an enrollment attempt skips a person, check the API log for `organization.enrollment.skipped`.
 The event records the sign-in source and reason without an email address or account ID.
-For `organization_unavailable`, check the configured team ID and whether deletion has started.
+For `organization_unavailable`, check the configured team ID, whether deletion has started,
+and whether the account was deactivated during sign-in.
 For `directory_mismatch`, check that the active SCIM record matches the verified email.
 
 ## Email verification and sign-in codes

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ClientError } from "@rakazo/core";
+import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import { GUEST_ROLE } from "../billing/billing.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -66,6 +67,12 @@ export async function setSpaceEnrollment(
         await tx.space.update({
           where: { id: spaceId },
           data: { enrollOrganizationMembers: enabled },
+        });
+        await recordAuditEventInTransaction(tx, {
+          action: enabled ? "space.enrollment.enabled" : "space.enrollment.disabled",
+          actor: { type: "user", id: userId },
+          spaceId,
+          target: { type: "space", id: spaceId, label: space.name },
         });
         if (!enabled) return [];
         // A separate read-committed statement sees manual additions that committed while

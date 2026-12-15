@@ -987,6 +987,51 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(assertNoOwnedOrganizationWithMembers(system, member.id)).resolves.toBeUndefined();
   });
 
+  it("lands an upgraded guest in their existing Space when sharing fills the last slot", async () => {
+    const owner = await person("owner");
+    const guest = await person("guest");
+    const { organizationId } = owner;
+    const existing = await sharedSpace(owner, "Existing");
+    const link = await call(owner.actor, "spaces/invites/create", { spaceId: existing });
+    const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+    expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+    await system.space.createMany({
+      data: Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, () => ({
+        id: randomUUID(),
+        organizationId,
+        name: "Shared",
+        createdByUserId: owner.id,
+        enrollOrganizationMembers: true,
+      })),
+    });
+    expect((await join(owner, guest)).spaceId).toBe(existing);
+    expect(await system.spaceMember.count({ where: { organizationId, userId: guest.id } })).toBe(
+      MAX_SPACES_PER_MEMBER,
+    );
+  });
+
+  it("refuses a pending join if deactivation commits while acceptance waits", async () => {
+    const owner = await person("owner");
+    const invited = await person("invited");
+    const { organizationId } = owner;
+    const spaceId = await sharedSpace(owner, "Shared");
+    await system.space.update({
+      where: { id: spaceId },
+      data: { enrollOrganizationMembers: true },
+    });
+    const invitationId = await invite(owner, organizationId, invited.email);
+    const result = await changeWhileWaiting(
+      organizationId,
+      (tx) => tx.user.update({ where: { id: invited.id }, data: { deactivatedAt: new Date() } }),
+      () => call(invited.actor, "organizations/invitations/accept", { invitationId }),
+    );
+    expect(result).toMatchObject({ status: 404 });
+    expect(await role(organizationId, invited.id)).toBeNull();
+    expect(await system.invitation.findUnique({ where: { id: invitationId } })).toMatchObject({
+      status: "pending",
+    });
+  });
+
   it("checks the last Space slot after a pending enrollment commits", async () => {
     const owner = await person("owner");
     const member = await person("member");
@@ -1066,6 +1111,11 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       enabled: true,
     });
     expect(result.status).toBe(400);
+    expect(
+      await system.auditEvent.count({
+        where: { spaceId, action: "space.enrollment.enabled" },
+      }),
+    ).toBe(0);
     expect(await system.spaceMember.count({ where: { spaceId } })).toBe(1);
     expect(
       (await call(owner.actor, "spaces/members/list", { spaceId })).json.enrollOrganizationMembers,
@@ -1114,6 +1164,13 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     ).toBe(403);
     expect((await call(actor, path, { ...input, spaceName: "Old name" })).status).toBe(409);
     expect((await call(actor, path, input)).status).toBe(200);
+    // The new grant and its audit entry must commit in the same transaction.
+    const grants = await system.$queryRaw<Array<{ audited: boolean }>>`
+      SELECT m.xmin = a.xmin AS audited FROM space_members m
+      JOIN audit_events a ON a."spaceId" = m."spaceId" AND a.action = 'space.enrollment.enabled'
+      WHERE m."spaceId" = ${spaceId} AND m."userId" = ${member.id}
+    `;
+    expect(grants).toEqual([{ audited: true }]);
     await system.user.update({ where: { id: inactive.id }, data: { deactivatedAt: null } });
     expect(await system.spaceMember.count({ where: { spaceId, userId: inactive.id } })).toBe(0);
     expect(publishRosterChange).toHaveBeenCalledWith({ spaceIds: [spaceId], userIds: [member.id] });
@@ -1141,6 +1198,8 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     ).toBe(200);
     expect((await call(actor, path, input)).status).toBe(200);
     await system.space.update({ where: { id: spaceId }, data: { pausedAt: new Date() } });
+    expect((await call(owner.actor, "spaces/members/list", { spaceId })).status).toBe(403);
+    expect((await call(owner.actor, path, { ...input, enabled: false })).status).toBe(403);
     await join(owner, await person("while-paused"));
     expect(await roster()).toHaveLength(1);
     await system.space.update({ where: { id: spaceId }, data: { pausedAt: null } });
@@ -1164,6 +1223,18 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await join(owner, await person("late"));
     expect(await roster()).toHaveLength(2);
     expect(await roster()).toContainEqual({ userId: guest.id, role: "member" });
+    const events = await system.auditEvent.findMany({
+      where: {
+        organizationId: owner.organizationId,
+        targetId: spaceId,
+        action: { startsWith: "space.enrollment." },
+      },
+      select: { action: true },
+    });
+    expect(events.map((event) => event.action).sort()).toEqual([
+      "space.enrollment.disabled",
+      "space.enrollment.enabled",
+    ]);
   });
 
   it("adds members to a Space from the organization and hands a removed member's Spaces on", async () => {
@@ -1858,7 +1929,9 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     const after = await sharedSpace(owner, "After");
     await system.space.update({ where: { id: before }, data: { enrollOrganizationMembers: true } });
     const invitationId = await invite(owner, organizationId, invited.email);
-    const result = await changeWhileWaiting(
+    const billing = deferred<undefined>();
+    syncSeats.mockImplementationOnce(() => billing.promise);
+    const accepting = changeWhileWaiting(
       organizationId,
       async (tx) => {
         await tx.space.update({
@@ -1869,6 +1942,17 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
       },
       () => call(invited.actor, "organizations/invitations/accept", { invitationId }),
     );
+    try {
+      await vi.waitFor(() =>
+        expect(publishRosterChange).toHaveBeenCalledWith({
+          spaceIds: [after],
+          userIds: [invited.id],
+        }),
+      );
+    } finally {
+      billing.resolve(undefined);
+    }
+    const result = await accepting;
     expect(result).toMatchObject({ status: 200 });
     expect(
       await system.spaceMember.findMany({
@@ -1876,7 +1960,6 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
         select: { spaceId: true },
       }),
     ).toEqual([{ spaceId: after }]);
-    expect(publishRosterChange).toHaveBeenCalledWith({ spaceIds: [after], userIds: [invited.id] });
   });
 
   function limitWhileWaiting(organizationId: string, request: () => Promise<unknown>) {

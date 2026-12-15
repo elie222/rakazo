@@ -143,6 +143,14 @@ const hasScopeInput = (options: unknown) => {
   return Boolean(input && typeof input === "object" && "scope" in input && input.scope);
 };
 
+export function refreshSpaceMembers() {
+  const filters: QueryFilters = {
+    predicate: ({ queryKey: [path] }) =>
+      Array.isArray(path) && path.slice(-3).join(".") === "spaces.members.list",
+  };
+  return refreshQueriesAfterInFlight(queryClient, filters);
+}
+
 /** Reads again what the server says may have changed; only screens showing it refetch. */
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));

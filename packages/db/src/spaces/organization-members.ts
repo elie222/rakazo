@@ -334,12 +334,11 @@ export async function lockJoinChecks(
   const [organization] = await tx.$queryRaw<
     Array<{ allowedDomains: string[]; allowGuests: boolean }>
   >`
-    SELECT "allowedDomains", "allowGuests" FROM "organization" WHERE id = ${input.organizationId} FOR SHARE
+    SELECT o."allowedDomains", o."allowGuests" FROM "organization" o
+    JOIN "user" u ON u.id = ${input.userId} AND u."deactivatedAt" IS NULL
+    WHERE o.id = ${input.organizationId} FOR SHARE OF o, u
   `;
-  if (!organization) throw new IsolationError();
-  if (organization.allowedDomains.length || !organization.allowGuests) {
-    await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
-  }
+  if (!organization) return null;
   // Manual additions, Space creation and rollout take this row lock before counting.
   await tx.$queryRaw`
     SELECT id FROM "member"
@@ -654,18 +653,19 @@ export async function lockOrganizationJoin(
   await lockOrganizationMembers(tx, organizationId);
   // A Space created here waits for, or is refused by, a deletion of the organization.
   await lockOrganizationSpaces(tx, organizationId);
-  await lockJoinChecks(tx, { organizationId, userId: input.userId });
+  const policy = await lockJoinChecks(tx, { organizationId, userId: input.userId });
+  if (!policy) return null;
   // Row-locked, after the locks above as deletions take them. An owner's account deletion
   // claims this Space before checking who else belongs, so its claim either waits for this
   // join and then sees it, or this join sees the claim and is refused.
-  const [live] = await tx.$queryRaw<Array<{ allowedDomains: string[] }>>`
-    SELECT o."allowedDomains" FROM "spaces" s JOIN "organization" o ON o.id = s."organizationId"
-    WHERE s."organizationId" = ${organizationId} AND s."isDefault" AND s."deletingAt" IS NULL
-    FOR SHARE OF s
+  const [live] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM spaces
+    WHERE "organizationId" = ${organizationId} AND "isDefault" AND "deletingAt" IS NULL
+    FOR SHARE
   `;
   if (!live) return null;
   await lockWorkspaceSetup(tx, input.userId);
-  return live.allowedDomains;
+  return policy.allowedDomains;
 }
 
 export async function addOrganizationMember(
@@ -699,13 +699,11 @@ export async function addOrganizationMember(
       where: { id: `default-space-member:${memberId}`, userId: input.userId },
     });
   }
-  // A guest already in as many of its Spaces as anyone may be lands in the first of them.
   const spaces = await tx.spaceMember.findMany({
     where: { organizationId, userId: input.userId },
     select: { spaceId: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
-  // Keep the personal landing Space separate, even when joining several shared Spaces.
   // Hold the selected rows through insertion so a pause or deletion cannot overtake the join.
   const managed = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT s.id FROM spaces s
@@ -716,12 +714,15 @@ export async function addOrganizationMember(
       )
     ORDER BY s.id FOR SHARE OF s
   `;
-  if (managed.length && spaces.length + managed.length >= MAX_SPACES_PER_MEMBER)
+  // An upgraded guest can land in an existing Space if sharing fills the last slot.
+  // A new member always needs room for their own Space.
+  const total = spaces.length + managed.length;
+  if (total > MAX_SPACES_PER_MEMBER || (total === MAX_SPACES_PER_MEMBER && !spaces.length))
     throw new SpaceLimitError();
   // Memory keys commit independently. Check capacity before seeding either workspace.
   if (input.firstSignIn) await bootstrapUserSpace(tx, { id: input.userId });
   const spaceId =
-    spaces.length >= MAX_SPACES_PER_MEMBER
+    total === MAX_SPACES_PER_MEMBER
       ? spaces[0]!.spaceId
       : await createOwnSpace(tx, {
           organizationId,
@@ -763,7 +764,6 @@ export async function acceptOrganizationInvitation(
           throw new OrganizationInvitationNotFoundError();
         // Validate the invitation and address under the locks. Read committed also sees
         // every sharing change that committed while this join waited on the member lock.
-        await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${input.userId} FOR SHARE`;
         const invitation = await findInvitation(tx, input);
         const claimed = await tx.invitation.updateMany({
           where: {

@@ -99,6 +99,12 @@ export function SpaceMembersSettings({
     save: (ask: NonNullable<typeof enrollment>, client) => client.spaces.members.setEnrollment(ask),
     stale,
     onSaved: () => setEnrollment(null),
+    failed: t`Could not update sharing`,
+    onFailed: (_, ask) => {
+      if (ask.spaceId !== shownSpace.current) return;
+      setEnrollment(null);
+      void query.refetch();
+    },
   });
   const adding = useSave({
     save: (ask: { spaceId: string; userId: string }, client) => client.spaces.members.add(ask),
@@ -260,7 +266,7 @@ export function SpaceMembersSettings({
           <SettingsSwitchRow
             label={t`Automatically add organization members`}
             checked={members.enrollOrganizationMembers}
-            disabled={sharing.pending}
+            disabled={sharing.pending || query.isFetching || query.isError}
             onCheckedChange={(enabled) => {
               sharing.reset();
               setEnrollment({ spaceId: space.id, spaceName: members.spaceName, enabled });
@@ -353,7 +359,6 @@ export function SpaceMembersSettings({
           onCancel={() => setEnrollment(null)}
           onConfirm={() => sharing.run(enrollment)}
           busy={sharing.pending}
-          error={sharing.error ? errorText(sharing.error, t`Could not update sharing`) : null}
         />
       ) : null}
       {confirm ? (

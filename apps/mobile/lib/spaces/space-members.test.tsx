@@ -241,6 +241,23 @@ it("waits for confirmation before sharing the displayed Space with the organizat
   expect(reads()).toHaveLength(2);
 });
 
+it("asks again with the current name after a sharing conflict", async () => {
+  await render(true, false);
+  const open = () => buttonNamed("Automatically add organization members")?.click();
+  await act(async () => open());
+  rpc.mockRejectedValueOnce(new Error("Space changed")).mockResolvedValueOnce({
+    spaceName: "Renamed",
+    organizationName: "Example",
+    enrollOrganizationMembers: false,
+    members: server.members,
+    canManage: true,
+  });
+  await act(async () => pressAlertButton("Share Space"));
+  await act(flush);
+  await act(async () => open());
+  expect(alert.mock.calls.at(-1)?.[0]).toBe("Share Renamed with Example?");
+});
+
 it("lets the owner share an invite link and remove a member after confirming", async () => {
   await render(true);
   expect(rpc).toHaveBeenCalledWith(

@@ -239,6 +239,7 @@ export async function acceptSpaceInvite(
           organizationId: invite.space.organizationId,
           userId: input.userId,
         });
+        if (!policy) throw new SpaceInviteNotFoundError();
         // An organization join may have granted this Space while we waited.
         // Recheck the link too, before reporting an idempotent join.
         if ((await findInvite(tx, input.token, input.userId)).alreadyMember)

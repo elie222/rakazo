@@ -378,6 +378,13 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       organizationId: enrollmentOrganizationId,
       source: "oidc" as const,
     };
+    await expect(
+      enrollOrganizationMember(system, {
+        ...input,
+        organizationId: randomUUID(),
+        recordAudit: async () => {},
+      }),
+    ).resolves.toBe(false);
     const personalId = randomUUID();
     await system.organization.create({
       data: {

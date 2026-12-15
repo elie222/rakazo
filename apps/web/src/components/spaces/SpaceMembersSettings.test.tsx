@@ -13,11 +13,17 @@ import { SpaceMembersSettings } from "./SpaceMembersSettings";
 const { rpc, toast } = vi.hoisted(() => ({
   rpc: {
     spaces: {
-      members: { list: vi.fn(), add: vi.fn(), remove: vi.fn(), leave: vi.fn() },
+      members: {
+        setEnrollment: vi.fn(),
+        list: vi.fn(),
+        add: vi.fn(),
+        remove: vi.fn(),
+        leave: vi.fn(),
+      },
       invites: { create: vi.fn(), cancel: vi.fn() },
     },
   },
-  toast: vi.fn(),
+  toast: Object.assign(vi.fn(), { error: vi.fn() }),
 }));
 
 vi.mock("@rakazo/ui-web", () => {
@@ -30,6 +36,25 @@ vi.mock("@rakazo/ui-web", () => {
     <button type="button" {...props} />
   );
   return {
+    Label: Plain,
+    Switch: ({
+      onCheckedChange,
+      checked,
+      disabled,
+    }: {
+      onCheckedChange: (value: boolean) => void;
+      checked: boolean;
+      disabled: boolean;
+    }) => (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onCheckedChange(!checked)}
+      />
+    ),
+    AlertDialogDescription: Plain,
     AlertDialog: Plain,
     AlertDialogAction: PlainButton,
     AlertDialogCancel: PlainButton,
@@ -166,6 +191,28 @@ async function sendEmailInvitation() {
   });
   return sending;
 }
+
+it("requires a fresh confirmation after another owner renames a Space", async () => {
+  const members = {
+    spaceName: "Home",
+    organizationName: "Example",
+    members: [owner],
+    canManage: true,
+    enrollOrganizationMembers: false,
+  };
+  await renderWith(members);
+  const open = () => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+  await act(async () => open());
+  rpc.spaces.members.list.mockResolvedValue({ ...members, spaceName: "Renamed" });
+  rpc.spaces.members.setEnrollment.mockRejectedValueOnce(new Error("Space changed"));
+  await act(async () => buttonNamed("Share Space")!.click());
+  await vi.waitFor(() => {
+    expect(buttonNamed("Share Space")).toBeUndefined();
+    expect(host.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(false);
+  });
+  await act(async () => open());
+  expect(host.querySelector("h2")?.textContent).toContain("Renamed");
+});
 
 it("lets the owner invite and remove members but not leave", async () => {
   await renderWith({ spaceName: "Home", members: [owner, member], canManage: true });
