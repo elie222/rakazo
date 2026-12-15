@@ -742,12 +742,12 @@ async function request(
             ),
           options.timeoutMs ?? RPC_TIMEOUT_MS,
         );
-  // Bind recovery to the Space + selection epoch this request was sent with:
-  // a 401 arriving after the user switched Spaces — including A → B → A —
-  // belongs to a stale request and must not touch the current selection.
-  const requestHeaders = consentContext?.headers ?? (await authHeaders());
-  const requestSpaceId = requestHeaders["x-rakazo-space-id"];
   try {
+    // Bind recovery to the Space + selection epoch this request was sent with:
+    // a 401 arriving after the user switched Spaces — including A → B → A —
+    // belongs to a stale request and must not touch the current selection.
+    const requestHeaders = consentContext?.headers ?? (await authHeaders());
+    const requestSpaceId = requestHeaders["x-rakazo-space-id"];
     if (
       consentContext?.sessionGeneration !== undefined &&
       consentContext.sessionGeneration !== currentSessionGeneration()

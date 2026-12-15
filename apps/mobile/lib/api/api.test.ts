@@ -1197,4 +1197,21 @@ describe("mobile API requests", () => {
     expect(String(fetchMock.mock.calls[1]![0])).toContain("/rpc/spaces/list");
     expect(fetchMock.mock.calls[1]![1].headers["x-rakazo-space-id"]).toBeUndefined();
   });
+
+  it("clears the timeout timer and abort listener when authHeaders rejects", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(SecureStore.getItemAsync).mockRejectedValueOnce(new Error("storage unavailable"));
+      const controller = new AbortController();
+      const removeSpy = vi.spyOn(controller.signal, "removeEventListener");
+      const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+
+      await expect(rpc("bots/list", {}, { signal: controller.signal })).rejects.toThrow();
+
+      expect(removeSpy).toHaveBeenCalledWith("abort", expect.any(Function));
+      expect(clearSpy).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
