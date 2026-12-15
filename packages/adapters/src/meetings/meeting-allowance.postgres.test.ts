@@ -122,6 +122,11 @@ describe.skipIf(!databaseUrl)("meeting allowance after a bot is deleted (Postgre
 
       await service.retireDeletedBotSessions(retirements);
       expect(reservations.size).toBe(0);
+      const pending = retirements.find(
+        (job) => job.payload.detached?.scheduled && !job.payload.detached.externalId,
+      );
+      expect(pending).toBeDefined();
+      expect(jobs.cancel).not.toHaveBeenCalledWith(pending!.replaceKey);
       expect(await usage()).toEqual({ today: 2, pastDay: 2, tomorrow: 1 });
       expect(
         await runAsSystem("read kept uses", () =>

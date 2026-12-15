@@ -239,6 +239,12 @@ describe("CalDavCalendarProvider", () => {
     expect(fetch.mock.calls[3]?.[0].pathname).toBe("/dav/user/");
   });
 
+  it.each(["unavailable", "<d:response/>"])("rejects malformed discovery data %s", async (body) => {
+    const { provider, calendarId, fetch } = await connected();
+    fetch.mockResolvedValueOnce(new Response(multistatus(body), { status: 207 }));
+    await expect(list(provider, calendarId)).rejects.toThrow(/multistatus|href/);
+  });
+
   it("rejects a partial roster instead of treating a failed collection as removed", async () => {
     const { provider, calendarId, fetch } = await connected();
     fetch.mockResolvedValueOnce(

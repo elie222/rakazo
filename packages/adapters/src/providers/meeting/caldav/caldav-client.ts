@@ -86,11 +86,17 @@ function multistatus(body: string): { href: string; props: Node }[] {
   }
   // An empty <multistatus/>, such as a calendar with no events in range, parses as "".
   const root = asNode(top.multistatus);
-  if (!root) return [];
+  if (top.multistatus === "") return [];
+  if (
+    !root ||
+    root["#text"] ||
+    (!root.response && Object.keys(root).some((key) => !key.startsWith("@_")))
+  )
+    throw new CalDavProtocolError("Invalid calendar multistatus.");
   return asArray(root.response).flatMap((response) => {
     const node = asNode(response);
     const href = asArray(node?.href).map(text).find(Boolean);
-    if (!node || !href) return [];
+    if (!node || !href) throw new CalDavProtocolError("Missing calendar response href.");
     const props: Node = {};
     for (const propstat of asArray(node.propstat)) {
       const stat = asNode(propstat);

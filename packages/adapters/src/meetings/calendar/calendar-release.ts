@@ -68,6 +68,13 @@ export function scheduleBooking(
     prisma,
     `meeting-schedule:${request.sessionId}`,
     { ttlMs: 30_000, signal: lease.signal },
-    (held) => schedule(held.signal),
+    async (held) => {
+      // A bot deletion may have retired the session since admission.
+      await prisma.meetingSession.findFirstOrThrow({
+        where: { id: request.sessionId, closedAt: null, status: { not: "leaving" } },
+        select: { id: true },
+      });
+      return schedule(held.signal);
+    },
   );
 }

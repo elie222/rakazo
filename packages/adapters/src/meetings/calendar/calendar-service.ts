@@ -482,6 +482,17 @@ export class MeetingCalendarService {
                 if (!(error instanceof MeetingCalendarScheduleRejected)) throw error;
                 // An edit can be refused once the participant is joining. Keep its reservation.
                 if (error.existingReservation) {
+                  // A refused edit leaves the previous booking eligible to own the shared session.
+                  if (previous?.linked && previous.sessionId === sessionId) {
+                    await prisma.$transaction(async (tx) => {
+                      await assertLeaseHeld(tx, lease);
+                      await tx.meetingCalendarBooking.updateMany({
+                        where: { connectionId, eventId: event.id, sessionId, configDigest },
+                        data: { linked: true, configDigest: previous.configDigest },
+                      });
+                      await this.reconcileBookingOwner(tx, sessionId);
+                    });
+                  }
                   retryAfterSync ??= error;
                   continue;
                 }

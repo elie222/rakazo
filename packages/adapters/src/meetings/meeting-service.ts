@@ -399,6 +399,9 @@ export class MeetingService {
           "retire deleted bot meeting",
           (async () => {
             await this.work(job.payload);
+            // A create with a lost response can become visible after the first lookup.
+            // Keep the delayed backup for a second check when deletion had no provider ID.
+            if (job.payload.detached?.scheduled && !job.payload.detached.externalId) return;
             await this.deps.jobs.cancel(job.replaceKey!);
           })(),
         );
@@ -425,7 +428,12 @@ export class MeetingService {
               if (retired.externalId || retired.scheduled) {
                 const current = retired.externalId
                   ? await provider.get(retired.externalId, signal)
-                  : await provider.find(payload.sessionId, signal);
+                  : await withLease(
+                      prisma,
+                      `meeting-schedule:${payload.sessionId}`,
+                      { ttlMs: 30_000, signal },
+                      (held) => provider.find(payload.sessionId, held.signal),
+                    );
                 const alreadyLeft =
                   current?.status === "ended" ||
                   current?.status === "processing" ||
