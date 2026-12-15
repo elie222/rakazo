@@ -378,6 +378,7 @@ describe("cliModelRuntime", () => {
     "expired",
     "ticket",
     "archive",
+    "restricted",
     "archived sum",
     "catalog",
     "retained",
@@ -401,6 +402,7 @@ describe("cliModelRuntime", () => {
         let closed = false;
         const ticket = { findFirst: async () => ({ status: closed ? "done" : "todo" }) };
         let archived = false;
+        let visible = true;
         let status = "running";
         let fence = 3;
         let leaseExpiresAt = new Date(Date.now() + 300_000);
@@ -439,6 +441,7 @@ describe("cliModelRuntime", () => {
             expect(sql).toContain("FOR SHARE OF sm, b");
             botLocked = true;
             if (!member || (archived && sql.includes('b."archivedAt" IS NULL'))) return [];
+            return [{ role: "member" }];
           }
           return [{ id: "connection" }];
         };
@@ -463,7 +466,21 @@ describe("cliModelRuntime", () => {
           },
           $transaction: (work: (tx: unknown) => Promise<unknown>) => {
             botLocked = false;
-            return work({ $queryRaw: lookup, ticket, routine: prisma.routine });
+            return work({
+              $queryRaw: lookup,
+              ticket,
+              routine: prisma.routine,
+              bot: {
+                findFirst: async ({ where }: { where: unknown }) => {
+                  expect(botLocked).toBe(true);
+                  expect(where).toMatchObject({
+                    id: "bot-1",
+                    OR: expect.arrayContaining([{ members: { some: { userId: "member" } } }]),
+                  });
+                  return visible ? { id: "bot-1" } : null;
+                },
+              },
+            });
           },
           ticket,
         });
@@ -524,6 +541,7 @@ describe("cliModelRuntime", () => {
             if (method === "session/new") {
               if (kind === "ticket" || kind === "revision") closed = true;
               else if (kind === "archive" || kind === "archived sum") archived = true;
+              else if (kind === "restricted") visible = false;
               else if (kind === "stop") status = "cancelled";
               else if (kind === "retry") fence++;
               else if (kind === "expired") leaseExpiresAt = new Date(0);

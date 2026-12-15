@@ -7,7 +7,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { runAsSystemInTransaction, runAsTenant } from "@rakazo/db";
+import { isOwnerRole, runAsSystemInTransaction, runAsTenant, visibleBotWhere } from "@rakazo/db";
 import { modelCreditBillingEnabled } from "../model-credits/billing-enabled.js";
 import { readModelCredential } from "../models/model-credential-read.js";
 import { parseModelSecret } from "../models/model-secret.js";
@@ -133,12 +133,23 @@ export function cliModelRuntime(
               deps.prisma.$transaction(async (tx) => {
                 // Match bot settings writes: lock the bot before the credential.
                 // Membership or archive state may change during CLI initialization.
-                const [member] = await tx.$queryRaw<Array<{ userId: string }>>`SELECT sm."userId"
+                const [member] = await tx.$queryRaw<Array<{ role: string }>>`SELECT sm.role
                   FROM space_members sm JOIN bots b ON b."spaceId" = sm."spaceId"
                   WHERE b.id = ${request.botId} AND b."archivedAt" IS NULL AND sm."userId" = ${profile.ownerId}
                     AND (${auxiliary?.spaceId ?? null}::text IS NULL OR sm."spaceId" = ${auxiliary?.spaceId ?? null})
                   FOR SHARE OF sm, b`;
-                if (!member) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
+                // Read the access list after acquiring the bot lock so a concurrent
+                // settings change that held the lock is visible to this query.
+                const visible =
+                  member &&
+                  (await tx.bot.findFirst({
+                    where: {
+                      id: request.botId,
+                      ...visibleBotWhere(profile.ownerId, isOwnerRole(member.role)),
+                    },
+                    select: { id: true },
+                  }));
+                if (!visible) throw new ClientError("FORBIDDEN", "Connect your CLI account again.");
                 const [current] = await tx.$queryRaw<
                   Array<{ ciphertext: string }>
                 >`SELECT s.ciphertext

@@ -389,7 +389,13 @@ async function finishPoll(
             status: "queued",
             trigger: "cloud_agent",
             delegatedFromRunId: originId,
-            ...(await completionModelPin(tx, agent, originId)),
+            // A member can reply from another bot or thread in this Space.
+            ...(await completionModelPin(
+              tx,
+              agent,
+              originId,
+              saved.generation === 0 ? "thread" : "cloudReply",
+            )),
             clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,
           },
         });

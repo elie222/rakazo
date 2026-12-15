@@ -59,10 +59,17 @@ export async function completionModelPin(
     threadId,
   }: { spaceId: string; userId: string; botId: string; threadId: string },
   runId: string | null,
+  scope: "thread" | "cloudReply" = "thread",
 ) {
   if (!runId) return {};
   const origin = await tx.run.findFirst({
-    where: { id: runId, spaceId, userId, botId, threadId, modelPinned: true },
+    where: {
+      id: runId,
+      spaceId,
+      userId,
+      ...(scope === "thread" ? { botId, threadId } : {}),
+      modelPinned: true,
+    },
     select: { modelProvider: true, modelId: true, thinkingLevel: true },
   });
   return origin ? routineRunModelPin(origin) : {};
