@@ -59,6 +59,8 @@ export interface MeetingCalendarRelease {
   lastBooking: boolean;
 }
 
+export type CreateMeetingReservation = (create: () => Promise<string>) => Promise<string>;
+
 export interface MeetingCalendarProvider {
   readonly id: string;
   readonly calendarLabel: string;
@@ -122,6 +124,7 @@ export interface MeetingCalendarProvider {
     startsAt: Date,
     request: MeetingJoinRequest,
     signal: AbortSignal,
+    createOnce?: CreateMeetingReservation,
   ): Promise<string>;
   unschedule(eventId: string, signal: AbortSignal, release?: MeetingCalendarRelease): Promise<void>;
   /**

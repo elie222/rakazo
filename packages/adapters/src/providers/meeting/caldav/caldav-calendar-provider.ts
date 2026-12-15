@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
 import type {
+  CreateMeetingReservation,
   MeetingCalendarAccount,
   MeetingCalendarAccountStore,
   MeetingCalendarConnectionState,
@@ -25,7 +26,12 @@ import { expandCalendarObject, recurrenceBudget } from "./ical-events.js";
 
 /** Reserves and releases the meeting participant for a Rakazo session. */
 export interface ScheduledMeetingBots {
-  schedule(request: MeetingJoinRequest, joinAt: Date, signal: AbortSignal): Promise<string>;
+  schedule(
+    request: MeetingJoinRequest,
+    joinAt: Date,
+    signal: AbortSignal,
+    createOnce?: CreateMeetingReservation,
+  ): Promise<string>;
   cancel(sessionId: string, externalId: string | null, signal: AbortSignal): Promise<void>;
 }
 
@@ -312,10 +318,11 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     startsAt: Date,
     request: MeetingJoinRequest,
     signal: AbortSignal,
+    createOnce?: CreateMeetingReservation,
   ): Promise<string> {
     // The calendar service shares one session among the calendars that book the same
     // meeting, so the session alone identifies the participant to reserve.
-    return this.options.bots.schedule(request, startsAt, signal);
+    return this.options.bots.schedule(request, startsAt, signal, createOnce);
   }
 
   async unschedule(_eventId: string, signal: AbortSignal, release?: MeetingCalendarRelease) {

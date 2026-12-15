@@ -292,6 +292,30 @@ describe("time zones without VTIMEZONE", () => {
       )[0]?.startsAt,
     ).toEqual(new Date("2026-10-25T00:30:00Z"));
   });
+  it("keeps an unresolved floating time out of the schedule", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:custom",
+      "DTSTART:20261120T100000",
+      "DTEND:20261120T110000",
+      "END:VEVENT",
+    );
+    let incomplete = false;
+    expect(
+      expandCalendarObject(
+        text,
+        {
+          ...window,
+          timeZone: "Private/Unknown",
+          onIncomplete: () => {
+            incomplete = true;
+          },
+        },
+        isMeeting,
+      ),
+    ).toEqual([]);
+    expect(incomplete).toBe(true);
+  });
   it("reads an IANA TZID with the runtime's zone data", () => {
     const text = calendar(
       "BEGIN:VEVENT",

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { JobPublisher, MeetingJoinRequest } from "@rakazo/adapter-kit";
+import type { JobPublisher } from "@rakazo/adapter-kit";
 import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { ScheduledMeetingBots } from "../../providers/meeting/caldav/caldav-calendar-provider.js";
@@ -83,12 +83,18 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
       close: vi.fn(resolved),
     };
     const reserved = new Map<string, string>();
+    let hidden = true;
     const bots: ScheduledMeetingBots = {
-      schedule: vi.fn(async (request: MeetingJoinRequest) => {
-        const id = reserved.get(request.sessionId) ?? randomUUID();
-        reserved.set(request.sessionId, id);
-        return id;
-      }),
+      async schedule(request, _at, _signal, createOnce) {
+        const existing = reserved.get(request.sessionId);
+        if (!hidden && existing) return existing;
+        return createOnce!(async () => {
+          const id = randomUUID();
+          reserved.set(request.sessionId, id);
+          if (hidden) throw new Error("Lost reservation response");
+          return id;
+        });
+      },
       cancel: vi.fn(async (sessionId: string) => {
         reserved.delete(sessionId);
       }),
@@ -101,6 +107,7 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
       fetch: caldavServer(),
       now: () => now,
     });
+    let enabled = true;
     const service = new MeetingCalendarService({
       prisma,
       provider,
@@ -108,7 +115,7 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
       accounts,
       webOrigin: "https://rakazo.example.test",
       oauthStateKey: "offline-fixture-key",
-      enabled: (space) => space === spaceId,
+      enabled: (space) => enabled && space === spaceId,
       buildJoin: (input) => input,
       publish: vi.fn(resolved),
       now: () => now,
@@ -178,16 +185,16 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
       ).rejects.toMatchObject({ kind: "NOT_FOUND" });
 
       await runAsTenant(first, () => service.updateSelection(first, botId, firstEvent!.id, "once"));
+      const [sessionId, externalId] = [...reserved][0]!;
+      // The provider accepted the create but its lookup index still misses it.
+      await expect(service.sync(stored.id)).rejects.toMatchObject({ delayMs: 30_000 });
+      expect(reserved.get(sessionId)).toBe(externalId);
+      hidden = false;
+      await service.sync(stored.id);
       await runAsTenant(second, () =>
         service.updateSelection(second, botId, secondEvent!.id, "once"),
       );
       expect(reserved.size).toBe(1);
-      const [sessionId, externalId] = [...reserved][0]!;
-      expect(bots.schedule).toHaveBeenCalledWith(
-        expect.objectContaining({ sessionId, meetingUrl: "https://example.zoom.us/j/123456789" }),
-        new Date("2026-11-20T15:00:00Z"),
-        expect.anything(),
-      );
       expect((await listing(first)).events[0]).toMatchObject({ scheduled: true });
       // The meeting provider's callbacks and work look sessions up by its own id.
       expect(
@@ -212,6 +219,12 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
 
       // Disconnecting releases the participants the calendar booked.
       await runAsTenant(first, () => service.updateSelection(first, botId, firstEvent!.id, "once"));
+      expect(reserved.size).toBe(1);
+      enabled = false;
+      await service.sync(stored.id);
+      expect(reserved.size).toBe(0);
+      enabled = true;
+      await service.sync(stored.id);
       expect(reserved.size).toBe(1);
       await runAsTenant(first, () => service.disconnect(first));
       expect(reserved.size).toBe(0);

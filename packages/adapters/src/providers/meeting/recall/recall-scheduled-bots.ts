@@ -1,4 +1,9 @@
-import type { MeetingJoinRequest, MeetingProvider } from "@rakazo/adapter-kit";
+import { createHash } from "node:crypto";
+import type {
+  CreateMeetingReservation,
+  MeetingJoinRequest,
+  MeetingProvider,
+} from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
 import { cancelResponseBody, parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
@@ -20,11 +25,20 @@ export class RecallScheduledBots {
     },
   ) {}
 
-  async schedule(request: MeetingJoinRequest, joinAt: Date, signal: AbortSignal) {
+  async schedule(
+    request: MeetingJoinRequest,
+    joinAt: Date,
+    signal: AbortSignal,
+    createOnce?: CreateMeetingReservation,
+  ) {
     const config = { ...buildRecallBotConfig(request), join_at: joinAt.toISOString() };
-    const existing = (await this.options.meeting.find(request.sessionId, signal))?.externalId;
+    const scheduleDigest = createHash("sha256").update(JSON.stringify(config)).digest("hex");
+    const body = { ...config, metadata: { ...config.metadata, scheduleDigest } };
+    const found = await this.options.meeting.find(request.sessionId, signal);
+    if (found?.scheduleDigest === scheduleDigest) return found.externalId;
+    const existing = found?.externalId;
     if (existing) {
-      const response = await this.call(`bot/${existing}/`, signal, "PATCH", config);
+      const response = await this.call(`bot/${existing}/`, signal, "PATCH", body);
       cancelResponseBody(response);
       if (response.ok) return existing;
       if (response.status === 400 || response.status === 422) {
@@ -35,7 +49,12 @@ export class RecallScheduledBots {
       }
       if (response.status !== 404) this.raise(response);
     }
-    const response = await this.call("bot/", signal, "POST", config);
+    const create = () => this.create(body, signal);
+    return createOnce ? createOnce(create) : create();
+  }
+
+  private async create(body: unknown, signal: AbortSignal) {
+    const response = await this.call("bot/", signal, "POST", body);
     if (!response.ok) {
       cancelResponseBody(response);
       if ([400, 422].includes(response.status)) {

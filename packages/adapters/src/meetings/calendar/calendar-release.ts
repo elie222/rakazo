@@ -1,4 +1,5 @@
 import type { MeetingCalendarProvider, MeetingJoinRequest } from "@rakazo/adapter-kit";
+import { RetryJobLaterError } from "@rakazo/adapter-kit";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import { withLease } from "@rakazo/db";
 
@@ -74,7 +75,39 @@ export function scheduleBooking(
         where: { id: request.sessionId, closedAt: null, status: { not: "leaving" } },
         select: { id: true },
       });
-      return schedule(held.signal);
+      return provider.schedule(
+        event.id,
+        key,
+        event.startsAt,
+        request,
+        held.signal,
+        async (create) => {
+          // A missing lookup after an ambiguous POST is not proof that no bot exists.
+          const where = {
+            id: request.sessionId,
+            closedAt: null,
+            externalId: null,
+            status: "scheduled",
+          };
+          const requestedAt = new Date();
+          const claim = await prisma.meetingSession.updateMany({
+            where: { ...where, requestedAt: null },
+            data: { requestedAt },
+          });
+          if (!claim.count) throw new RetryJobLaterError(30_000);
+          try {
+            return await create();
+          } catch (error) {
+            // Only a definite refusal permits a later create.
+            if (error instanceof RetryJobLaterError)
+              await prisma.meetingSession.updateMany({
+                where: { ...where, requestedAt },
+                data: { requestedAt: null },
+              });
+            throw error;
+          }
+        },
+      );
     },
   );
 }

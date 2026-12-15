@@ -18,6 +18,7 @@ export interface MeetingJoinRequest {
 }
 
 export interface MeetingObservation {
+  scheduleDigest?: string;
   externalId: string;
   sessionId?: string;
   status?: MeetingStatus;

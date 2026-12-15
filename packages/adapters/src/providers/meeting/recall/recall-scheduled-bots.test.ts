@@ -60,6 +60,21 @@ describe("RecallScheduledBots", () => {
     });
   });
 
+  it("recognizes an accepted create on retry without editing it", async () => {
+    const { bots, calls } = provider({
+      [`GET ${listPath}`]: () =>
+        Response.json({
+          results: calls.length === 1 ? [] : [{ id: botId, metadata: calls[1]?.body?.metadata }],
+        }),
+      "POST /api/v1/bot/": () => {
+        throw new Error("Lost reply");
+      },
+    });
+    await expect(bots.schedule(request, joinAt, signal)).rejects.toThrow("Lost reply");
+    expect(await bots.schedule(request, joinAt, signal)).toBe(botId);
+    expect(calls.map(({ method }) => method)).toEqual(["GET", "POST", "GET"]);
+  });
+
   it("updates the session's existing bot instead of creating a second one", async () => {
     const { bots, calls } = provider({
       [`GET ${listPath}`]: json({

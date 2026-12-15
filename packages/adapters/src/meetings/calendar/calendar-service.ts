@@ -355,8 +355,15 @@ export class MeetingCalendarService {
               space: { deletionClaimId: null },
             },
           });
+          const enabled = this.options.enabled(connection.spaceId);
+          // An imported calendar can arrive before the destination permits its Space.
+          if (!enabled && member && !connection.disconnecting && provider.schedulesPerSession) {
+            for (const booking of connection.bookings)
+              await this.removeBooking(connectionId, booking, lease);
+            return;
+          }
           const status =
-            connection.disconnecting || !member || !this.options.enabled(connection.spaceId)
+            connection.disconnecting || !member || !enabled
               ? "disconnected"
               : (recovered?.status ??
                 (await provider.getConnection(calendarId, lease.signal))?.status);
@@ -767,7 +774,7 @@ export class MeetingCalendarService {
                 expiresAt,
                 scheduledFor: startsAt,
                 // If a scheduling response is lost, expiry may reconcile by metadata.
-                requestedAt: this.now(),
+                requestedAt: provider.schedulesPerSession ? null : this.now(),
               },
             });
             await this.options.jobs.enqueueIn(tx, {

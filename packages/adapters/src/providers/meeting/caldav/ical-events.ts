@@ -68,18 +68,14 @@ function toUtc(time: ICAL.Time, calendarZone?: string): Date {
   if (typeof tzid !== "string") return time.toJSDate();
   if (time.isDate || time.zone?.tzid !== "floating" || !tzid) return time.toJSDate();
   const wall = Date.UTC(time.year, time.month - 1, time.day, time.hour, time.minute, time.second);
-  try {
-    // RFC 5545 uses the first instance of a repeated time and the pre-gap offset for missing times.
-    const before = zoneOffsetMs(wall - 86400000, tzid);
-    const candidate = wall - before;
-    const actual = zoneOffsetMs(candidate, tzid);
-    if (actual === before) return new Date(candidate);
-    const adjusted = wall - actual;
-    return new Date(zoneOffsetMs(adjusted, tzid) === actual ? adjusted : candidate);
-  } catch (error) {
-    if (error instanceof RangeError) return time.toJSDate();
-    throw error;
-  }
+  // An unknown zone makes the object incomplete. Never guess the server’s local time.
+  // RFC 5545 uses the first instance of a repeated time and the pre-gap offset for missing times.
+  const before = zoneOffsetMs(wall - 86400000, tzid);
+  const candidate = wall - before;
+  const actual = zoneOffsetMs(candidate, tzid);
+  if (actual === before) return new Date(candidate);
+  const adjusted = wall - actual;
+  return new Date(zoneOffsetMs(adjusted, tzid) === actual ? adjusted : candidate);
 }
 
 function textValue(component: ICAL.Component, name: string): string {

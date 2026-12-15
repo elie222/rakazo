@@ -13,7 +13,12 @@ import { z } from "zod";
 
 const id = z.string().uuid();
 const date = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
-const metadata = z.object({ meetingSessionId: z.string().max(128).optional() }).optional();
+const metadata = z
+  .object({
+    scheduleDigest: z.string().optional(),
+    meetingSessionId: z.string().max(128).optional(),
+  })
+  .optional();
 const botRef = z.object({ id, metadata });
 const botCommandRefusal = z.object({ code: z.string().min(1) });
 const recording = z.object({ id, status: z.object({ code: z.string() }).optional() });
@@ -384,6 +389,7 @@ export class RecallMeetingProvider implements MeetingProvider {
     const recording = value.recordings?.find((recording) => recording.status?.code === "done");
     return {
       externalId: value.id,
+      scheduleDigest: value.metadata?.scheduleDigest,
       sessionId,
       occurredAt: status?.created_at ?? new Date(0),
       ...statusFor(status?.code ?? "ready", status?.sub_code),
