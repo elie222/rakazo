@@ -73,9 +73,21 @@ export async function blockedMcpWatch(
       enabled: true,
       NOT: await usableMcpServerIn(prisma, routine),
     },
-    select: { slug: true },
+    select: { id: true, slug: true },
   });
   // The replacement action cannot identify the original separator. Both a slug
   // and an action can contain "__", so every matching hidden prefix matters.
-  return blocked.some(({ slug }) => tool.startsWith(`mcp__${slug}__`));
+  const { routeKey } = watchBinding(routine);
+  if (!routeKey) return blocked.some(({ slug }) => tool.startsWith(`mcp__${slug}__`));
+  // A renamed server still owns the pinned route. Try each possible action suffix.
+  for (let i = tool.indexOf("__", 5); i !== -1; i = tool.indexOf("__", i + 1)) {
+    const toolName = tool.slice(i + 2);
+    if (
+      blocked.some(
+        ({ id }) => watchRouteKey({ connectorId: "mcp", resourceId: id, toolName }) === routeKey,
+      )
+    )
+      return true;
+  }
+  return false;
 }

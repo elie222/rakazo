@@ -709,6 +709,27 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     expect(await h.state(id)).toMatchObject({ status: "cancelled", followup: null });
   });
 
+  it("cancels a locally refused reply without contacting the provider again", async () => {
+    const h = await setup();
+    const id = await h.launch();
+    await h.poll(id);
+    await h.finish(id);
+    await h.tool("reply", { id, prompt: "Tests" });
+    vi.spyOn(h.connection.provider, "reply").mockImplementationOnce(async () => {
+      await h.tool("cancel", { id });
+      throw new CloudAgentPermissionDenied();
+    });
+    await h.poll(id);
+    const requests = h.wire.requests.length;
+    await h.poll(id);
+    expect(h.wire.requests).toHaveLength(requests);
+    expect(await h.state(id)).toMatchObject({
+      status: "cancelled",
+      followup: null,
+      followupDispatchedAt: null,
+    });
+  });
+
   it("recovers remote identity after the database fails following an accepted create", async () => {
     const h = await setup();
     const id = await h.launch();

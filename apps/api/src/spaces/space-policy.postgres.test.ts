@@ -799,6 +799,8 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await allow(false);
     // The hidden server may own notes__read, which has the same qualified name.
     await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await system.mcpServer.update({ where: { id: personal.id }, data: { slug: "renamed" } });
+    await expect(check(shared.id, false, pinned.state)).rejects.toBeInstanceOf(RoutineWatchRetry);
     expect(execute).toHaveBeenCalledOnce();
   });
 

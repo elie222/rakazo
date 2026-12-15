@@ -267,7 +267,15 @@ function fenced(
 ) {
   return deps.prisma.$transaction(async (tx) => {
     await assertLeaseHeld(tx, agent.lease);
-    return tx.cloudAgent.updateMany({ where: fence(agent), data });
+    const updated = await tx.cloudAgent.updateMany({ where: fence(agent), data });
+    // Cancellation can advance the version while this lease holder is refused a send.
+    // Clear only the unsent reply marker, leaving the cancellation scheduled.
+    if (!updated.count && data.followupDispatchedAt === null && !agent.followupDispatchedAt)
+      await tx.cloudAgent.updateMany({
+        where: { id: agent.id, cancelRequested: true, remoteId: agent.remoteId },
+        data: { followupDispatchedAt: null },
+      });
+    return updated;
   });
 }
 
