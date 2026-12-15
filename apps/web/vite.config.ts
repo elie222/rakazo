@@ -49,10 +49,10 @@ export default defineConfig(({ command, mode }) => {
             // config only lands in time when it ships inside Zod's own chunk.
             groups: [
               { name: "zod", test: /[\\/]node_modules[\\/]zod[\\/]|[\\/]src[\\/]zod-config\.ts$/ },
-              // Keep the thread schemas together instead of preloading many small shared chunks.
+              // Group the startup thread schema with its dependencies. Leave search and history independent.
               {
                 name: "thread-contracts",
-                test: /[\\/]packages[\\/]contracts[\\/]src[\\/]threads[\\/]/,
+                test: /[\\/]packages[\\/]contracts[\\/]src[\\/]threads[\\/]thread\.ts$/,
               },
             ],
           },
