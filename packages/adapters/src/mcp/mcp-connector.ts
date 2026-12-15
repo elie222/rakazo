@@ -9,7 +9,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { usableMcpServerIn } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
@@ -44,6 +44,7 @@ import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
+import { writeMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 import {
   currentMcpAssignment,
@@ -136,6 +137,8 @@ export function mcpStdioOptionsFromEnv(
 export class McpConnector implements ConnectorProvider {
   private readonly sessions: McpSessions;
   private readonly probes = new Map<string, Promise<McpServerProbe>>();
+  // Callers share a probe but decide independently whether to persist its result.
+  private readonly pendingProbes = new Set<Promise<McpServerProbe>>();
   /** Last discovery failure per session key, returned by the unavailable stand-in tool. */
   private readonly unavailable = new Map<string, string>();
   /** Servers whose last discovery failed; runs skip them until `until`, per revision. */
@@ -659,8 +662,35 @@ export class McpConnector implements ConnectorProvider {
       });
       this.probes.set(probeKey, promise);
     }
-    const update = await promise;
-    if (update.status === "unknown") return update;
+    const result = this.finishProbe(server, key, recordHealth, promise);
+    this.pendingProbes.add(result);
+    try {
+      return await result;
+    } finally {
+      this.pendingProbes.delete(result);
+    }
+  }
+
+  private async finishProbe(
+    server: McpServer,
+    key: string,
+    recordHealth: boolean,
+    probe: Promise<McpServerProbe>,
+  ): Promise<McpServerProbe> {
+    const update = await probe;
+    if (update.status === "unknown") {
+      // Save marks stdio servers installing even when the package is already present.
+      if (recordHealth && server.transport === "stdio")
+        await bestEffort(
+          "clear interrupted MCP installation",
+          writeMcpServerHealth(
+            this.prisma,
+            { id: server.id, revision: server.revision, healthStatus: "installing" },
+            update,
+          ),
+        );
+      return update;
+    }
     if (recordHealth) {
       await this.sessions.recordHealth(server.id, update, {
         force: true,
@@ -741,7 +771,7 @@ export class McpConnector implements ConnectorProvider {
   }
 
   close(): Promise<void> {
-    return this.sessions.close(this.probes.values());
+    return this.sessions.close(this.pendingProbes);
   }
 
   reapIdle(now = Date.now()): Promise<number> {

@@ -1698,6 +1698,54 @@ describe("MCP connector session cache", () => {
       }
     });
 
+    it("clears an interrupted save's installing marker before shutdown finishes", async () => {
+      const entered = deferred();
+      const release = deferred();
+      const writing = deferred();
+      const finishWrite = deferred();
+      const updateMany = vi.fn(async () => {
+        writing.resolve();
+        await finishWrite.promise;
+        return { count: 1 };
+      });
+      const connector = new McpConnector(
+        {
+          mcpServer: { updateMany },
+          secret: { findFirst: async () => ({ id: "credential", ciphertext: "ref" }) },
+        } as never,
+        {
+          load: async () => {
+            entered.resolve();
+            await release.promise;
+            return "{}";
+          },
+        } as never,
+        { stdioEnabled: true, allowedCommands: ["node"] },
+      );
+      const server = {
+        ...SERVER,
+        transport: "stdio",
+        command: "node",
+        endpoint: null,
+        secretId: "credential",
+      };
+      const pending = connector.probe(server as never, { spaceId: "w1", userId: "u1" });
+      await entered.promise;
+      const closed = vi.fn();
+      const closing = connector.close().then(closed);
+      release.resolve();
+      await writing.promise;
+      await flush();
+      expect(closed).not.toHaveBeenCalled();
+      finishWrite.resolve();
+      await closing;
+      expect(await pending).toEqual({ status: "unknown" });
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: server.id, revision: server.revision, healthStatus: "installing" },
+        data: expect.objectContaining({ healthStatus: "unknown" }),
+      });
+    });
+
     it("suppresses stdio installer health writes too when recordHealth is false", async () => {
       let callbacksRan = 0;
       vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {

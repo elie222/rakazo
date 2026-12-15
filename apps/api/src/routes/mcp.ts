@@ -680,12 +680,11 @@ export function mcpRoutes(ctx: RouterContext) {
                 : null;
               const scope = scopeFor(organizationId);
               if (update) {
-                await writeMcpServerHealth(
-                  tx,
-                  { ...scope, revision: server.revision },
-                  update,
-                  observedAt,
-                );
+                // Discovery can restore health between a failed probe and this transaction.
+                const { revision, healthCheckedAt } = server;
+                const guard = update.status === "error" ? { healthCheckedAt } : {};
+                const where = { ...scope, revision, ...guard };
+                await writeMcpServerHealth(tx, where, update, observedAt);
               }
               const row = await tx.mcpServer.findFirst({ where: scope });
               if (!row) throw new IsolationError();
