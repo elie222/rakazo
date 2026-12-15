@@ -63,6 +63,9 @@ describe("computer recovery invariants (property)", () => {
         if (input.incomplete || input.damaged) {
           expect(result.data.restorePending).toBe(true);
         }
+        if (input.reconnecting && (input.incomplete || existing.restorePending)) {
+          expect(result.data.state).not.toBe("running");
+        }
         expect(result.releaseControl).toBe(input.damaged && !input.rollbackFailed);
         if (result.releaseControl) {
           expect(result.data).toMatchObject(RELEASED_CONTROL);

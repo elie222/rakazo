@@ -43,16 +43,18 @@ function stripCommentsAndStrings(source) {
       const quote = ch;
       out += " ";
       i += 1;
-      while (i < source.length && source[i] !== quote) {
-        if (source[i] === "\\") {
+      // JS/TS single- and double-quoted strings cannot span an unescaped newline; stopping at \n
+      // prevents apostrophes in JSX text (e.g. "Don't") from swallowing subsequent code.
+      while (i < source.length && source[i] !== quote && source[i] !== "\n") {
+        if (source[i] === "\\" && source[i + 1] !== "\n") {
           out += "  ";
           i += 2;
           continue;
         }
-        out += source[i] === "\n" ? "\n" : " ";
+        out += " ";
         i += 1;
       }
-      if (i < source.length) {
+      if (i < source.length && source[i] === quote) {
         out += " ";
         i += 1;
       }

@@ -80,7 +80,9 @@ function loadPlaywright() {
 function sanitizeUrl(raw) {
   try {
     const parsed = new URL(raw);
-    parsed.pathname = parsed.pathname.replace(/\/(invite|join|redeem)\/[^/]+/g, "/$1/<redacted>");
+    parsed.pathname = parsed.pathname
+      .replace(/\/(invite|join|redeem|p)\/[^/]+/g, "/$1/<redacted>")
+      .replace(/\/api\/v1\/pages\/shared\/[^/]+/g, "/api/v1/pages/shared/<redacted>");
     for (const key of ["token", "code", "next", "ticket"]) {
       if (parsed.searchParams.has(key)) parsed.searchParams.set(key, "<redacted>");
     }
@@ -120,6 +122,13 @@ async function captureTheme(browser, targetUrl, scheme, viewport, options) {
     if (res.status() >= 400) {
       failedRequests.push({ status: res.status(), url: sanitizeUrl(res.url()) });
     }
+  });
+  page.on("requestfailed", (req) => {
+    failedRequests.push({
+      status: 0,
+      url: sanitizeUrl(req.url()),
+      failure: req.failure()?.errorText ?? "requestfailed",
+    });
   });
 
   await page.goto(targetUrl, { waitUntil: "load", timeout: 30_000 });
