@@ -260,8 +260,9 @@ function CalendarAccountForm({
         <SettingsInputRow
           accessibilityLabel={t`Username`}
           placeholder={t`Username`}
-          textContentType="username"
-          autoComplete="username"
+          textContentType="none"
+          autoComplete="off"
+          importantForAutofill="no"
           autoCorrect={false}
           autoCapitalize="none"
           editable={!pending}
@@ -271,7 +272,9 @@ function CalendarAccountForm({
         <SettingsInputRow
           accessibilityLabel={t`App password`}
           placeholder={t`App password`}
-          textContentType="password"
+          textContentType="none"
+          autoComplete="off"
+          importantForAutofill="no"
           secureTextEntry
           autoCorrect={false}
           autoCapitalize="none"

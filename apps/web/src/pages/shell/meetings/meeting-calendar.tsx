@@ -323,7 +323,7 @@ function CalendarAccountForm({
           </FieldLabel>
           <Input
             id={`${id}-username`}
-            autoComplete="username"
+            autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
             value={username}
