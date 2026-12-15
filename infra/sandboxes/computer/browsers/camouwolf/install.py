@@ -1,5 +1,6 @@
 """Install into a private, replaceable cache outside the computer's saved workspace."""
 
+import errno
 import hashlib
 import os
 import platform
@@ -77,7 +78,7 @@ def install(root):
     os.environ["UV_PYTHON_INSTALL_DIR"] = str(root / "python")
     subprocess.run([uv, "venv", "--no-cache", "--python", ">=3.12,<3.14", root / "env"], check=True)
     python = root / "env/bin/python"
-    subprocess.run([uv, "pip", "install", "--python", python, "--no-cache", "--no-deps", "--only-binary=:all:",
+    subprocess.run([uv, "pip", "install", "--python", python, "--no-cache", "--no-deps", "--require-hashes", "--only-binary=:all:",
                     "-r", root / "requirements.txt"], check=True)
     # The complete dependency list is pinned. Both launch libraries import orjson,
     # whose native releases have unpatched advisories. Use stdlib JSON in this venv.
@@ -92,4 +93,15 @@ def install(root):
     (root / "launch").chmod(0o755)
 
 
-install(Path(sys.argv[1]))
+try:
+    install(Path(sys.argv[1]))
+except Exception as error:
+    if isinstance(error, subprocess.CalledProcessError):
+        reason = "dependencies"
+    elif isinstance(error, OSError) and error.errno == errno.ENOSPC:
+        reason = "disk-full"
+    elif isinstance(error, RuntimeError):
+        reason = "checksum" if "checksum" in str(error) else "range-support"
+    else:
+        reason = "download-or-extract"
+    sys.exit(f"browser-setup:{reason}")

@@ -100,7 +100,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
     try {
       handles.sandbox.provisionKind = async () => "docker";
       expect(await read()).toMatchObject({ current: null });
-      handles.sandbox.provisionKind = async () => "boat";
+      const { homeKey } = await db.computer.findUniqueOrThrow({ where: { id: computerId! } });
+      handles.sandbox.provisionKind = async (key) => (key === homeKey ? "boat" : "fake");
       await choose("camouwolf");
       expect(await read()).toMatchObject({ current: "camouwolf" });
       expect((await planComputerStart(db, computerId!)).browser).toBe("camouwolf");

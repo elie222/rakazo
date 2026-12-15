@@ -16,7 +16,7 @@ export function SpaceBrowserSetting() {
     failed: t`Could not change browser`,
   });
   if (!data) return null;
-  const picker = computerBrowserPicker(data);
+  const picker = computerBrowserPicker(data, change);
   return (
     <SettingsGroup>
       <SettingsRow
@@ -26,13 +26,10 @@ export function SpaceBrowserSetting() {
           <OptionSelect
             aria-label={picker.label}
             className="w-56 max-w-full"
-            value={change.pending ? (change.input ?? "default") : picker.current}
+            value={picker.current}
             options={picker.choices.map(({ key, label }) => ({ value: key, label }))}
             disabled={change.pending}
-            onValueChange={(key) => {
-              const browser = picker.pick(key);
-              if (browser !== undefined && browser !== data.current) change.run(browser);
-            }}
+            onValueChange={picker.onChange}
           />
         }
       />

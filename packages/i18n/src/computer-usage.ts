@@ -1,6 +1,12 @@
 import { i18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
-import type { BillingStatus, ComputerMode, ComputerSize, RpcOutput } from "@rakazo/contracts";
+import type {
+  BillingStatus,
+  ComputerBrowser,
+  ComputerMode,
+  ComputerSize,
+  RpcOutput,
+} from "@rakazo/contracts";
 import { COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {
@@ -94,8 +100,15 @@ export function computerUsageDetails({ data, isError }: UsageRead, locale: strin
 }
 
 /** A missing selection always means the browser shipped with the computer. */
-export function computerBrowserPicker(setting: NonNullable<RpcOutput<"spaceSettings/browser">>) {
-  const current = setting.current ?? "default";
+export function computerBrowserPicker(
+  setting: NonNullable<RpcOutput<"spaceSettings/browser">>,
+  change: {
+    pending: boolean;
+    input?: ComputerBrowser | null;
+    run: (browser: ComputerBrowser | null) => unknown;
+  },
+) {
+  const current = (change.pending ? change.input : setting.current) ?? "default";
   const choices = [
     { key: "default", label: t`Default` },
     ...setting.choices.map(({ id, name, experimental }) => ({
@@ -108,7 +121,10 @@ export function computerBrowserPicker(setting: NonNullable<RpcOutput<"spaceSetti
     choices,
     label: t`Computer browser`,
     detail: t`Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins.`,
-    pick: (key: string) =>
-      key === "default" ? null : setting.choices.find((choice) => choice.id === key)?.id,
+    onChange(key: string) {
+      const next =
+        key === "default" ? null : setting.choices.find((choice) => choice.id === key)?.id;
+      if (!change.pending && next !== undefined && next !== setting.current) change.run(next);
+    },
   };
 }

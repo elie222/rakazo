@@ -2413,6 +2413,27 @@ describe("Team Computer wake", () => {
     },
   );
 
+  it("retries browser setup after a provider resumed a supposedly running computer", async () => {
+    const harness = wakeHarness(
+      "running",
+      undefined,
+      { kind: "boat", started: true },
+      { kind: "boat", hasOptionalBrowser: true },
+    );
+    const stop = vi.fn();
+    Object.assign(harness.sandbox, { stop });
+    harness.execute.mockImplementation(async function* (_computer, request) {
+      yield { type: "exit" as const, code: request.outsideWorkspace ? 124 : 0 };
+    });
+    await expect(boot(harness)).rejects.toMatchObject({
+      cause: expect.objectContaining({ message: expect.stringContaining("timeout") }),
+    });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(vi.mocked(harness.prisma.computer.updateMany).mock.calls.at(-1)?.[0].data.state).toBe(
+      "error",
+    );
+  });
+
   it.each([true, false])(
     "only parks a spent lease after a confirmed rollback (stopped: %s)",
     async (stopped) => {

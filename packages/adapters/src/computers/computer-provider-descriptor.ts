@@ -7,9 +7,7 @@ import type {
 import type { ComputerProviderDescriptor, ComputerProviderField } from "@rakazo/contracts";
 import type { KubernetesSandboxOptions } from "../providers/computer/kubernetes/kubernetes-sandbox.js";
 
-export const linuxComputerBrowsers = [
-  { id: "camouwolf", name: "Camouwolf", experimental: true },
-] as const;
+export { linuxComputerBrowsers } from "@rakazo/core";
 
 export interface SandboxProviderOptions {
   hostComputerUrl?: string;

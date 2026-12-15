@@ -10,6 +10,7 @@ import {
   addSpaceMember,
   assertSpaceNotPaused,
   cancelSpaceInvites,
+  computerScopeKey,
   createExternalConversationRepos,
   createSpaceForMember,
   createSpaceInvite,
@@ -33,6 +34,7 @@ import {
   saveSpacePolicy,
   setSpaceSettingOverride,
   spaceSettingOverrides,
+  teamComputerUserId,
 } from "@rakazo/db";
 import { hasChatHistory } from "../account/first-bot.js";
 import { rosterAvatarFile } from "../bots/bot-avatar-file.js";
@@ -73,15 +75,21 @@ async function asMemberOf<T>(
 
 export function spacesRoutes(ctx: RouterContext) {
   const { deps, repos, groupRepos, authed } = ctx;
-  async function browserChoices() {
-    const kind = (await deps.sandbox.provisionKind?.()) ?? deps.sandbox.describe().id;
+  async function browserChoices(actor: Actor) {
+    const userId = await teamComputerUserId(deps.prisma, actor);
+    const computer = await deps.prisma.computer.findUnique({
+      where: { scopeKey: computerScopeKey({ mode: "team", spaceId: actor.spaceId, userId }) },
+      select: { homeKey: true },
+    });
+    const kind =
+      (await deps.sandbox.provisionKind?.(computer?.homeKey)) ?? deps.sandbox.describe().id;
     return sandboxKindCapabilities(kind).browsers ?? [];
   }
   return {
     spaceSettings: {
       browser: authed.spaceSettings.browser.handler(async ({ context: { actor } }) => {
         if (!(await isSpaceOwner(deps.prisma, actor))) return null;
-        const choices = await browserChoices();
+        const choices = await browserChoices(actor);
         if (!choices.length) return null;
         const space = await deps.prisma.space.findUniqueOrThrow({
           where: { id: actor.spaceId },
@@ -96,7 +104,7 @@ export function spacesRoutes(ctx: RouterContext) {
         await requireSpaceOwner(deps.prisma, actor);
         if (
           input.browser &&
-          !(await browserChoices()).some((choice) => choice.id === input.browser)
+          !(await browserChoices(actor)).some((choice) => choice.id === input.browser)
         )
           throw new ClientError("BAD_REQUEST", "Browser unavailable on this computer provider");
         await deps.prisma.space.update({

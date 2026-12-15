@@ -48,13 +48,13 @@ export default function SpaceSettings() {
   const computerSize = computerSizeQuery.data;
   const browserRead = rpcQuery("spaceSettings/browser", undefined, space);
   const browser = useQuery({ ...browserRead, enabled: isSpace }, queryClient).data;
-  const picker = browser && computerBrowserPicker(browser);
   const changeBrowser = useSave({
     target,
     stale: [browserRead.queryKey],
     save: (browser: ComputerBrowser | null, send) => send("spaceSettings/setBrowser", { browser }),
     onFailed: () => Alert.alert(t`Could not change browser`),
   });
+  const picker = browser && computerBrowserPicker(browser, changeBrowser);
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -182,12 +182,9 @@ export default function SpaceSettings() {
           <MenuPicker
             label={picker.label}
             choices={picker.choices}
-            value={changeBrowser.pending ? (changeBrowser.input ?? "default") : picker.current}
+            value={picker.current}
             disabled={changeBrowser.pending}
-            onChange={(key) => {
-              const next = picker.pick(key);
-              if (next !== undefined && next !== browser?.current) changeBrowser.run(next);
-            }}
+            onChange={picker.onChange}
           />
         </SettingsGroup>
       ) : null}

@@ -392,6 +392,7 @@ export async function provisionComputer(
   let provisioned: ComputerRef | undefined;
   let recoverySpent = false;
   let incomplete = false;
+  let browserSetupPending = false;
   try {
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
@@ -572,7 +573,11 @@ export async function provisionComputer(
     // Skip only plain reconnects; a provider may start or replace the computer during one.
     const startedComputer = !reconnecting || replacement || ref.started === true;
     if (startedComputer && (browser || existing.hasOptionalBrowser)) {
-      await configureComputerBrowser(deps.sandbox, ref, browser, context);
+      browserSetupPending = true;
+      // Reserve time for cleanup and activation before another caller can reclaim this boot.
+      const remaining = BOOT_CLAIM_STALE_MS - Math.ceil(performance.now() - started) - 30_000;
+      await configureComputerBrowser(deps.sandbox, ref, browser, context, remaining);
+      browserSetupPending = false;
     }
     if (existing.scope === "team" && startedComputer) {
       await removeDeletedBotWorkspaces(deps, ref, existing.spaceId, context).catch((error) => {
@@ -674,13 +679,14 @@ export async function provisionComputer(
     });
     // The one automatic recovery was spent or failed, so this machine waits for Recover.
     const damaged = recoverySpent && isSandboxDamagedError(error);
-    const rollback = provisionRollback(provisioned, reconnecting, damaged);
+    const keepLive = reconnecting && !browserSetupPending;
+    const rollback = provisionRollback(provisioned, keepLive, damaged);
     const rollbackError = rollback
       ? await rollbackProvisionedComputer(deps.sandbox, rollback, context, error)
       : undefined;
     const { kept, releaseControl, data } = failedProvision(existing, {
       provisioned,
-      reconnecting,
+      reconnecting: keepLive,
       pendingRevoke: Boolean(pendingRevoke),
       incomplete,
       damaged,

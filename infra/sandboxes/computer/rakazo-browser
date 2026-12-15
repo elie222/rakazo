@@ -50,8 +50,8 @@ for candidate in chromium chromium-browser google-chrome google-chrome-stable /o
 done
 BIN="${BIN:-$SNAP_BIN}"
 optional="/var/tmp/rakazo-browser-${UID:-$(/usr/bin/id -u)}"
-if [ -O "$optional" ] && [ ! -L "$optional" ] && [ -x "$optional/active" ]; then
-  BIN="$optional/active"
+if [ -O "$optional" ] && [ ! -L "$optional" ] && [ -x "$optional/active/chromium" ]; then
+  BIN="$optional/active/chromium"
 fi
 if [ -z "$BIN" ]; then
   echo "no browser found: install chromium, google-chrome or brave-browser" >&2
@@ -404,7 +404,7 @@ if [ -d "$ACTUAL_PROFILE" ]; then
   fi
   # Camouwolf prepares a new device on every launch. Forward directly to the
   # running browser so a slow second launcher cannot reopen a closing profile.
-  if [ -n "$live_pid" ] && { [ "$lock_pid" != "$live_pid" ] || [ "$BIN" = "$optional/active" ]; }; then
+  if [ -n "$live_pid" ] && { [ "$lock_pid" != "$live_pid" ] || [ "$BIN" = "$optional/active/chromium" ]; }; then
     target_url=""
     skip_value=0
     for arg in "$@"; do
@@ -512,7 +512,7 @@ esac
 FLAGS="--no-sandbox --disable-dev-shm-usage $GPU_FLAGS $LANGUAGE_FLAGS --no-first-run --no-default-browser-check --disable-session-crashed-bubble --hide-crash-restore-bubble --password-store=basic --restore-last-session --start-maximized --remote-debugging-address=127.0.0.1 --remote-debugging-port=$DEBUG_PORT"
 # A Chromium profile records the last directory opened. Keep the original
 # browser on its own directory after switching back from an optional one.
-if [ -d "$ACTUAL_PROFILE/Camouwolf" ] && [ "$BIN" != "$optional/active" ]; then
+if [ -d "$ACTUAL_PROFILE/Camouwolf" ] && [ "$BIN" != "$optional/active/chromium" ]; then
   FLAGS="$FLAGS --profile-directory=Default"
 fi
 if [ "$USER_DATA_DIR_SET" -eq 0 ]; then

@@ -638,6 +638,7 @@ describe("shared Linux desktop lifecycle", () => {
       writeRecorder(path.join(rawBin, "google-chrome"), rawArgs);
 
       const script = ensureScreenCommand(0, "bot", "token", env)
+        .replaceAll("/var/tmp/rakazo-browser-$UID", "optional-browser")
         .replaceAll("/tmp/rakazo", runtime)
         .replaceAll("/usr/share/novnc", root);
       const launcherWritten = script.indexOf("\nchmod 700 ");
@@ -678,6 +679,20 @@ describe("shared Linux desktop lifecycle", () => {
       expect(rawLines).toContain(`--remote-debugging-port=${debugPort}`);
       expect(rawLines).toContain(`--user-data-dir=${profile}`);
       expect(rawLines.at(-1)).toBe("https://example.test");
+
+      // Older images delegate to Chromium by name, without checking the selection.
+      writeFileSync(path.join(wrapperBin, "rakazo-browser"), '#!/bin/sh\nexec chromium "$@"\n');
+      const active = path.join(root, "optional-browser/active");
+      mkdirSync(active, { recursive: true });
+      writeRecorder(path.join(active, "chromium"), rawArgs);
+      const legacy = spawnSync(launcher, ["https://example.test"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 5000,
+        env: { PATH: `${wrapperBin}:/usr/bin:/bin` },
+      });
+      expect(legacy.status, legacy.stderr).toBe(0);
+      expect(readFileSync(rawArgs, "utf8")).toBe(readFileSync(wrapperArgs, "utf8"));
     },
   );
 
