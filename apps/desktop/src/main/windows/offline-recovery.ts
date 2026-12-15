@@ -10,6 +10,7 @@ import { probeFailureMessage, RAKAZO_CLOUD_URL } from "../setup/setup-config.js"
 export const OFFLINE_RETRY_BASE_MS = 2_000;
 export const OFFLINE_RETRY_MAX_MS = 30_000;
 export const OFFLINE_MAX_AUTO_RETRIES = 5;
+const MAX_OFFLINE_CRASH_RELOADS = 2;
 const FOCUS_RETRY_COOLDOWN_MS = 2_000;
 
 type OfflineRecoveryState = {
@@ -105,6 +106,7 @@ type OfflineRecoveryDeps = {
   load: (win: BrowserWindow, url: string) => Promise<unknown>;
   onRecovered: () => void;
   isQuitting: () => boolean;
+  canAttempt?: () => boolean;
   loadOfflinePage?: (win: BrowserWindow, filePath: string) => Promise<unknown>;
 };
 
@@ -126,6 +128,7 @@ export function enterOfflineRecovery(
   let detail = initialDetail;
   let retrying = false;
   let attempt = 0;
+  let crashReloads = 0;
   let disposed = false;
   let lastAttemptAt = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -165,7 +168,14 @@ export function enterOfflineRecovery(
   };
 
   const onGone = () => {
-    if (disposed || deps.isQuitting() || win.isDestroyed()) return;
+    if (
+      disposed ||
+      deps.isQuitting() ||
+      win.isDestroyed() ||
+      crashReloads >= MAX_OFFLINE_CRASH_RELOADS
+    )
+      return;
+    crashReloads++;
     loadOffline();
   };
 
@@ -180,6 +190,10 @@ export function enterOfflineRecovery(
 
   const runAttempt = (): Promise<void> => {
     if (disposed || deps.isQuitting() || win.isDestroyed()) return Promise.resolve();
+    if (deps.canAttempt && !deps.canAttempt()) {
+      scheduleNext();
+      return Promise.resolve();
+    }
     if (inFlight !== null) return inFlight;
     clearTimer();
     retrying = true;

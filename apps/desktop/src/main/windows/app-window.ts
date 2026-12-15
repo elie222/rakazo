@@ -18,9 +18,7 @@ import { handleIpc } from "../ipc/ipc.js";
 import { PAGE_APPS_ARGUMENT, pageAppsSupported } from "../page-apps/page-apps-support.js";
 import { installServerHeaders } from "../setup/server-request-headers.js";
 import {
-  probeFailureMessage,
   safeExternalUrl,
-  serverHeadersFor,
   servesBundledRenderer,
   sessionPartitionForServerUrl,
 } from "../setup/setup-config.js";
@@ -729,32 +727,6 @@ export function createWindow(
 /** Connection checks precede window registration and must bypass all window header hooks. */
 export function serverProbeSession() {
   return session.fromPartition("rakazo-server-probes");
-}
-export async function probeDocument(url: string, headers?: Record<string, string>) {
-  // Test/dev harnesses may load data: or file: documents; only probe real servers.
-  if (!url.startsWith("http://") && !url.startsWith("https://")) return null;
-  const requestHeaders = headers ?? serverHeadersFor(url, desktop.currentSetup);
-  try {
-    const response = await serverProbeSession().fetch(url, {
-      method: "GET",
-      ...(Object.keys(requestHeaders).length > 0 ? { headers: requestHeaders } : {}),
-      redirect: "manual",
-      cache: "no-store",
-      credentials: "omit",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
-    // Allow 3xx (e.g. / → /login); reject hard HTTP errors before opening a window.
-    if (response.status >= 400) {
-      return withDetail(
-        new ServerUnavailable(`The server answered with HTTP ${response.status}.`),
-        t("The server answered with HTTP {status}.", { status: response.status }),
-      );
-    }
-    return null;
-  } catch (error) {
-    const detail = probeFailureMessage(error);
-    return withDetail(new ServerUnavailable(detail), detail);
-  }
 }
 /**
  * loadURL alone treats many HTTP error documents as success. Reject main-frame

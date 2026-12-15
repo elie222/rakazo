@@ -32,7 +32,7 @@ import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } f
 import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
-import { probeServer } from "./setup/probe-server.js";
+import { probeDocument, probeServer } from "./setup/probe-server.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
@@ -41,6 +41,7 @@ import {
   normalizeServerUrl,
   probeFailureMessage,
   readProbeJson,
+  serverHeadersFor,
 } from "./setup/setup-config.js";
 import {
   readSavedSetup,
@@ -132,7 +133,6 @@ import {
   markOnce,
   PROBE_TIMEOUT_MS,
   pendingAppAppearanceSave,
-  probeDocument,
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
@@ -397,16 +397,18 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     if (previous !== null && !previous.isDestroyed()) {
       desktop.mainWindow = previous;
     }
-    abandonAppAppearance(
-      previous !== null && !previous.isDestroyed() ? previous.webContents : null,
-    );
     // Closing the window while it loads is the user leaving, not a failure to explain.
-    if (closed) return false;
+    if (closed) {
+      abandonAppAppearance(
+        previous !== null && !previous.isDestroyed() ? previous.webContents : null,
+      );
+      return false;
+    }
     // On launch, stay in the app window with automatic reconnect instead of returning to setup.
     if (!switching && win !== null && !win.isDestroyed()) {
       const recoveredWindow = win;
       const recoveredTarget = target;
-      const launchHeaders = desktop.currentSetup?.headers;
+      const launchHeaders = serverHeadersFor(targetUrl, desktop.currentSetup);
       desktop.currentTargetUrl = targetUrl;
       desktop.setupError = null;
       enterOfflineRecovery(
@@ -414,16 +416,22 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
         targetUrl,
         errorDetail(error) ?? probeFailureMessage(error),
         {
-          probe: (urlToProbe) => probeDocument(urlToProbe, launchHeaders),
+          probe: (urlToProbe) => probeDocument(urlToProbe, launchHeaders, true),
           load: (w, u) => loadAppUrl(w, u, false),
           isQuitting: () => desktop.quitting,
+          canAttempt: () => !isSetupSaveInProgress() && !appOpener.busy(),
           onRecovered: () => {
             installRendererRecovery(recoveredWindow, () => desktop.quitting);
             if (recoveredTarget?.commitIsolation)
               pendingIsolation.set(recoveredWindow, recoveredTarget.commitIsolation);
             commitServerSession(recoveredWindow);
-            if (recoveredTarget && desktop.mainWindow === recoveredWindow)
+            if (recoveredTarget && desktop.mainWindow === recoveredWindow) {
               activateDesktopMonitoring(targetUrl, recoveredTarget.value);
+              void commitAppAppearance({
+                url: targetUrl,
+                webContents: recoveredWindow.webContents,
+              });
+            }
             syncHostComputerAccess();
             deepLinks?.applyPending();
           },
@@ -431,6 +439,9 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
       );
       return true;
     }
+    abandonAppAppearance(
+      previous !== null && !previous.isDestroyed() ? previous.webContents : null,
+    );
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.

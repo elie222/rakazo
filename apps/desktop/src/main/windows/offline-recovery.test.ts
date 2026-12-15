@@ -119,9 +119,12 @@ describe("offline recovery", () => {
     await vi.advanceTimersByTimeAsync(OFFLINE_RETRY_MAX_MS * (OFFLINE_MAX_AUTO_RETRIES + 5));
     expect(probe).toHaveBeenCalledTimes(OFFLINE_MAX_AUTO_RETRIES);
 
-    // Reloading the offline page recovers the controls if the renderer crashes while offline.
+    // Reloading the offline page recovers the controls if the renderer crashes while offline,
+    // capped so a persistently crashing renderer cannot loop indefinitely.
     webContents.emit("render-process-gone");
-    expect(win.loadFile).toHaveBeenCalledTimes(2);
+    webContents.emit("render-process-gone");
+    webContents.emit("render-process-gone");
+    expect(win.loadFile).toHaveBeenCalledTimes(3);
 
     // Explicit Retry still works after automatic retries stop, and closing cleans up.
     await retryOfflineWindow(webContents);
