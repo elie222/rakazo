@@ -432,6 +432,11 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
                 webContents: recoveredWindow.webContents,
               });
             }
+            if (desktop.currentSetup?.mode === "existing")
+              void bestEffort(
+                "check local stack ownership",
+                desktop.localStack.servesAddress(targetUrl),
+              );
             syncHostComputerAccess();
             deepLinks?.applyPending();
           },

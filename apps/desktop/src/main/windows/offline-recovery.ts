@@ -107,7 +107,6 @@ type OfflineRecoveryDeps = {
   onRecovered: () => void;
   isQuitting: () => boolean;
   canAttempt?: () => boolean;
-  loadOfflinePage?: (win: BrowserWindow, filePath: string) => Promise<unknown>;
 };
 
 /**
@@ -143,8 +142,7 @@ export function enterOfflineRecovery(
 
   const loadOffline = () => {
     if (disposed || win.isDestroyed() || contents.isDestroyed()) return;
-    const loader = deps.loadOfflinePage ?? ((target, file) => target.loadFile(file));
-    void bestEffort("load offline recovery page", loader(win, offlinePagePath()));
+    void bestEffort("load offline recovery page", win.loadFile(offlinePagePath()));
   };
 
   const clearTimer = () => {
@@ -154,13 +152,13 @@ export function enterOfflineRecovery(
     }
   };
 
-  const scheduleNext = (lastError?: unknown) => {
+  const scheduleNext = (lastError?: unknown, consumeAttempt = true) => {
     if (disposed || deps.isQuitting() || win.isDestroyed()) return;
-    if (attempt >= OFFLINE_MAX_AUTO_RETRIES) return;
+    if (consumeAttempt && attempt >= OFFLINE_MAX_AUTO_RETRIES) return;
     clearTimer();
     const backoff = Math.min(OFFLINE_RETRY_BASE_MS * 2 ** attempt, OFFLINE_RETRY_MAX_MS);
     const delay = retryDelayMs(lastError, backoff);
-    attempt++;
+    if (consumeAttempt) attempt++;
     timer = setTimeout(() => {
       timer = undefined;
       void runAttempt();
@@ -191,7 +189,7 @@ export function enterOfflineRecovery(
   const runAttempt = (): Promise<void> => {
     if (disposed || deps.isQuitting() || win.isDestroyed()) return Promise.resolve();
     if (deps.canAttempt && !deps.canAttempt()) {
-      scheduleNext();
+      scheduleNext(undefined, false);
       return Promise.resolve();
     }
     if (inFlight !== null) return inFlight;
