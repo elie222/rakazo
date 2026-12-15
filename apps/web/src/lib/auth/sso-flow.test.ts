@@ -384,8 +384,14 @@ it.each([
   "separates a destination error from desktop sign-in status %s",
   async (signedIn, outcome) => {
     const desktop = browserDesktop();
-    const destination = "/install?error=access_denied";
-    const flow = runSsoFlow(desktop.begin, [destination, "/sign-in"]);
+    const destination = "/onboarding?plans=1&error=access_denied";
+    const flow = runSsoFlow(
+      async (_, callbackURL) => {
+        callbackURL(destination);
+        return result;
+      },
+      ["/onboarding", "/sign-in"],
+    );
     await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
     desktop.complete({
       nonce: "attempt",
@@ -395,7 +401,7 @@ it.each([
     await flow;
     expect(desktop.reports.at(-1)?.name).toBe(outcome);
     expect(desktop.location.assign).toHaveBeenCalledWith(
-      desktop.location.origin + (signedIn ? destination : "/sign-in?error=access_denied"),
+      desktop.location.origin + (signedIn ? destination : "/sign-in?plans=1&error=access_denied"),
     );
   },
 );

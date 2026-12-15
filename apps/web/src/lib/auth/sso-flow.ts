@@ -239,6 +239,7 @@ async function signInThroughBrowser(
       if (returnedNonce === attempt.nonce) void report("desktop_sso_callback_received");
     });
     // Subscribe before the browser opens, as the return can arrive at any time.
+    const destinations = new Set<string>();
     const returned = new Promise<{ page: URL; outcome: DesktopSsoEvent }>((resolve) => {
       release = sso.onComplete((result) => {
         if (result.nonce !== attempt.nonce) return;
@@ -250,9 +251,7 @@ async function signInThroughBrowser(
           return;
         }
         // An older shell cannot distinguish a refusal from an error already on the destination.
-        const ambiguous =
-          result.signedIn === undefined &&
-          callbacks.some((callback) => callback.href === page.href);
+        const ambiguous = result.signedIn === undefined && destinations.has(page.href);
         const signIn = new URL("/sign-in", page.origin);
         signIn.search = page.search;
         resolve({
@@ -268,7 +267,9 @@ async function signInThroughBrowser(
     const callbackURL = (url: string) => {
       const callback = new URL(DESKTOP_SSO_RETURN_URL);
       callback.searchParams.set("nonce", attempt.nonce);
-      callback.searchParams.set("returnTo", new URL(url, window.location.href).href);
+      const destination = new URL(url, window.location.href).href;
+      destinations.add(destination);
+      callback.searchParams.set("returnTo", destination);
       callback.searchParams.set("challenge", attempt.challenge);
       return callback.href;
     };
