@@ -73,6 +73,21 @@ describe("device voice preference", () => {
     expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
   });
 
+  it("retires an already migrated automatic choice after confirming device voice", async () => {
+    const {
+      DEVICE_VOICE_KEY,
+      hasLegacyDeviceVoice,
+      saveDeviceVoiceEnabled,
+      loadDeviceVoiceEnabled,
+    } = await import("./device-voice");
+    store.set("rakazo.device-voice", "1");
+    store.set(DEVICE_VOICE_KEY, "1");
+    expect(await hasLegacyDeviceVoice()).toBe(true);
+    await saveDeviceVoiceEnabled(true);
+    expect(await hasLegacyDeviceVoice()).toBe(false);
+    expect(await loadDeviceVoiceEnabled()).toBe(true);
+  });
+
   it("persists on and off", async () => {
     const { loadDeviceVoiceEnabled, saveDeviceVoiceEnabled } = await import("./device-voice");
     await saveDeviceVoiceEnabled(true);

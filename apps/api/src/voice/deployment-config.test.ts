@@ -310,7 +310,11 @@ describe("deployment speech default", () => {
   });
   it("makes speech ready without storing user credentials", async () => {
     const d = deps();
-    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({ ready: true, configured: true });
+    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({
+      ready: true,
+      configured: true,
+      included: "active",
+    });
     expect(await loadDefaultVoiceCredential(d, actor)).toMatchObject({
       deployment: true,
       cred: { provider: "scripted", voiceId: "test-voice" },
@@ -329,7 +333,10 @@ describe("deployment speech default", () => {
       voiceId: "explicit",
       isDefault: true,
     });
-    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({ voiceId: "explicit" });
+    expect(await effectiveVoiceStatus(d, actor, "account")).toMatchObject({
+      voiceId: "explicit",
+      included: "available",
+    });
     expect(await loadDefaultVoiceCredential(d, actor)).toBeNull();
     expect(d.secrets.load).not.toHaveBeenCalled();
   });

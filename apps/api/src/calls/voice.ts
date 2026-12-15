@@ -275,13 +275,18 @@ export async function includedVoice(
 /** Status must not decrypt a user's saved connection just to advertise capabilities. */
 export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
   const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  if (cred) return toVoiceStatus(cred);
+  if (cred) {
+    const status = toVoiceStatus(cred);
+    // Only the account picker needs to check allowance when a personal voice is active.
+    if (scope === "account" && (await includedVoice(deps, actor, scope))?.synthesize) {
+      status.included = "available";
+    }
+    return status;
+  }
   const included = await includedVoice(deps, actor, scope);
   if (!included || (!included.synthesize && !included.transcribe)) return toVoiceStatus(null);
-  const status = toVoiceStatus({
-    provider: included.deployment.provider,
-    voiceId: included.deployment.voiceId,
-  });
+  const status = toVoiceStatus(included.deployment);
+  if (included.synthesize) status.included = "active";
   return deploymentVoiceStatus(status, included);
 }
 

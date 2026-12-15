@@ -11,6 +11,7 @@ import type {
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
+  INCLUDED_VOICE,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   observeVoiceSettingsRead,
@@ -19,6 +20,7 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
@@ -89,7 +91,7 @@ export function VoiceSettingsOverlay({
     const credentials = queryClient.getQueryData(queries.voice.credentials.queryKey(scoped));
     const status = queryClient.getQueryData(queries.voice.status.queryKey(scoped));
     if (!catalog || !credentials || !status) return null;
-    const provider = selectVoiceProvider(catalog, status.provider);
+    const provider = selectVoiceProvider(catalog, status);
     const credential = credentials.find((entry) => entry.provider === provider);
     const voices = credential
       ? (queryClient.getQueryData(queries.voice.voices.queryKey({ input: { provider, scope } })) ??
@@ -258,7 +260,7 @@ export function VoiceSettingsOverlay({
     ]);
     if (version !== readsVersion.current) return;
     const current = providerRef.current;
-    const selected = selectVoiceProvider(nextCatalog, nextProvider, current, nextStatus.provider);
+    const selected = selectVoiceProvider(nextCatalog, nextStatus, nextProvider, current);
     setCatalog(nextCatalog);
     setCredentials(nextCredentials);
     setStatus(nextStatus);
@@ -270,18 +272,11 @@ export function VoiceSettingsOverlay({
     setSttApiKey("");
     setError(null);
     const cred = credentials.find((entry) => entry.provider === nextProvider);
-    if (
-      catalog.find((entry) => entry.id === nextProvider)?.keyless &&
-      cred?.voiceId &&
-      status?.provider !== nextProvider
-    ) {
+    const selection = voiceProviderSelection(nextProvider, status, cred, scope);
+    if (selection) {
       markPending("voice");
       try {
-        const saved = await rpc.voice.setVoice({
-          scope,
-          voiceId: cred.voiceId,
-          provider: nextProvider,
-        });
+        const saved = await rpc.voice.setVoice(selection);
         setStatus(saved);
         queryClient.setQueryData(queries.voice.status.queryKey(scoped), saved);
       } catch (err) {
@@ -316,7 +311,7 @@ export function VoiceSettingsOverlay({
     reloadVoice(true, false);
   });
 
-  const selected = catalog.find((entry) => entry.id === provider) ?? catalog[0];
+  const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
   const hiddenSelfHosted =
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
@@ -563,7 +558,7 @@ export function VoiceSettingsOverlay({
       {error ? <Notice tone="error">{error}</Notice> : null}
       {catalog.length || scope === "account" ? (
         <SettingsGroup>
-          {catalog.length ? (
+          {catalog.length || status?.included ? (
             <SettingsRow
               label={t`Provider`}
               labelFor={providerSelectId}
@@ -574,12 +569,17 @@ export function VoiceSettingsOverlay({
                     className="w-56 max-w-full"
                     value={provider}
                     disabled={busy || signingIn}
-                    options={catalog.map((entry) => ({
-                      value: entry.id,
-                      label: credentials.some((cred) => cred.provider === entry.id)
-                        ? `${entry.name} (${t`Connected`})`
-                        : entry.name,
-                    }))}
+                    options={[
+                      ...(status?.included
+                        ? [{ value: INCLUDED_VOICE, label: t`Cloud default` }]
+                        : []),
+                      ...catalog.map((entry) => ({
+                        value: entry.id,
+                        label: credentials.some((cred) => cred.provider === entry.id)
+                          ? `${entry.name} (${t`Connected`})`
+                          : entry.name,
+                      })),
+                    ]}
                     onValueChange={(next) => void chooseProvider(next)}
                   />
                   {selected && managesConnection && credential ? (

@@ -10,6 +10,7 @@ import type {
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
+  INCLUDED_VOICE,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   remainingVoiceDraftEdits,
@@ -17,6 +18,7 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
@@ -81,7 +83,7 @@ function cachedVoiceSettings(target: SettingsTarget) {
   const credentials = queryClient.getQueryData(reads.credentials.queryKey);
   const status = queryClient.getQueryData(reads.status.queryKey);
   if (!catalog || !credentials || !status) return null;
-  const provider = selectVoiceProvider(catalog, status.provider);
+  const provider = selectVoiceProvider(catalog, status);
   const credential = credentials.find((entry) => entry.provider === provider);
   const voices = credential ? queryClient.getQueryData(voicesRead(target, provider).queryKey) : [];
   return { catalog, credentials, status, provider, credential, voices: voices ?? [] };
@@ -179,7 +181,7 @@ export default function VoiceSettings() {
       ]);
       if (revision !== loadRevision.current) return;
       setLoadError(null);
-      const selected = selectVoiceProvider(nextCatalog, nextProvider, nextStatus.provider);
+      const selected = selectVoiceProvider(nextCatalog, nextStatus, nextProvider);
       if (selected !== selectedProvider.current) edited.current.clear();
       setCatalog(nextCatalog);
       setCredentials(nextCredentials);
@@ -344,13 +346,10 @@ export default function VoiceSettings() {
       selectedProvider.current = nextProvider;
       setProvider(nextProvider);
       const cred = credentials.find((entry) => entry.provider === nextProvider);
-      if (cred?.voiceId && status?.provider !== nextProvider) {
+      const selection = voiceProviderSelection(nextProvider, status, cred, scope);
+      if (selection) {
         try {
-          const saved = await rpc("voice/setVoice", {
-            voiceId: cred.voiceId,
-            provider: nextProvider,
-            scope,
-          });
+          const saved = await rpc("voice/setVoice", selection);
           setStatus(saved);
           await writeSaved(queryClient, voiceReads(target).status.queryKey, () => saved);
         } catch (err) {
@@ -597,6 +596,7 @@ export default function VoiceSettings() {
   }
 
   const providerChoices = [
+    ...(status?.included ? [{ key: INCLUDED_VOICE, label: t`Cloud default` }] : []),
     ...catalog.map((entry) => ({ key: entry.id, label: entry.name })),
     ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
   ];

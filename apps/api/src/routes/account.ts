@@ -77,12 +77,12 @@ import type { BillingService } from "../billing/billing.js";
 import {
   disconnectVoiceCredential,
   effectiveVoiceStatus,
+  includedVoice,
   loadDefaultVoiceCredential,
   loadVoiceCredential,
   persistVoiceCredential,
   prepareVoice,
   toVoiceCredential,
-  toVoiceStatus,
   updateVoiceSpeechModel,
   voiceContext,
   voiceProviderFor,
@@ -778,10 +778,23 @@ export function accountRoutes(ctx: RouterContext) {
         return result;
       }),
       setVoice: authed.voice.setVoice.handler(async ({ context, input }) => {
-        const cred = await withTransactionRetry(() =>
+        if ("useIncluded" in input) {
+          const included = await includedVoice(deps, context.actor, input.scope);
+          if (!included?.synthesize) {
+            throw new ClientError("BAD_REQUEST", "Included voice is unavailable.");
+          }
+        }
+        await withTransactionRetry(() =>
           deps.prisma.$transaction(
             async (tx) => {
               await lockSpaceSettings(tx, context.actor);
+              if ("useIncluded" in input) {
+                await tx.userVoicePreference.updateMany({
+                  where: { userId: context.actor.userId, isDefault: true },
+                  data: { isDefault: false },
+                });
+                return;
+              }
               const target = await voicePreferenceTarget(tx, context.actor, input.scope);
               const found = input.provider
                 ? await tx.userVoiceCredential.findFirst({
@@ -794,13 +807,12 @@ export function accountRoutes(ctx: RouterContext) {
               }
               // Picking a voice also makes its provider the one speak/transcribe use.
               await selectVoicePreference(tx, target, found.id, input.voiceId);
-              return { ...found, voiceId: input.voiceId, isDefault: true };
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
           ),
         );
         await preferencesChanged(context.actor.userId);
-        return toVoiceStatus(cred);
+        return effectiveVoiceStatus(deps, context.actor, input.scope);
       }),
       setSpeechModel: authed.voice.setSpeechModel.handler(async ({ context, input }) => {
         const credential = await updateVoiceSpeechModel(deps, context.actor, {

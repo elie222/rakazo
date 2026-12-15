@@ -1,7 +1,7 @@
 import { ConnectionSetupError } from "../integrations/connection-setup-error.js";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "./model-connections.js";
 import { normalizeOpenAiCompatibleBaseUrl } from "./openai-compatible-ui.js";
-import type { VoiceCatalogEntry, VoiceCredential } from "./voice.js";
+import type { VoiceCatalogEntry, VoiceCredential, VoiceStatus } from "./voice.js";
 import { MIN_VOICE_API_KEY_LENGTH } from "./voice.js";
 
 const CONNECTION_FIELDS = [
@@ -138,11 +138,36 @@ export function savedVoiceTranscriptionVocabulary(
   }
 }
 
+export const INCLUDED_VOICE = "included";
+
 export function selectVoiceProvider(
   catalog: VoiceCatalogEntry[],
-  ...preferred: (string | null | undefined)[]
+  status: VoiceStatus,
+  ...preferred: (string | undefined)[]
 ): string {
-  return preferred.find((id) => catalog.some((entry) => entry.id === id)) ?? catalog[0]?.id ?? "";
+  for (const id of preferred) {
+    if (id === INCLUDED_VOICE && status.included) return id;
+    if (id && catalog.some((entry) => entry.id === id)) return id;
+  }
+  if (status.included === "active") return INCLUDED_VOICE;
+  return catalog.find((entry) => entry.id === status.provider)?.id ?? catalog[0]?.id ?? "";
+}
+
+export function voiceProviderSelection(
+  provider: string,
+  status: VoiceStatus | null,
+  credential: VoiceCredential | undefined,
+  scope: "account" | "space",
+) {
+  if (provider === INCLUDED_VOICE) {
+    return scope === "account" && status?.included === "available"
+      ? ({ scope, useIncluded: true } as const)
+      : undefined;
+  }
+  if (credential?.voiceId && (status?.included === "active" || status?.provider !== provider)) {
+    return { scope, provider, voiceId: credential.voiceId };
+  }
+  return undefined;
 }
 
 /** Open Voice settings can be refreshed again before a previous read has settled. */

@@ -13,7 +13,11 @@ import type { CallState } from "../calls/call-session";
 import { getSnapshot as getCallSnapshot, startCall } from "../calls/call-session";
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
 import { takeShortcutVoiceChat } from "../calls/voice-chat-intent";
-import { loadDeviceVoiceEnabled } from "../voice/device-voice";
+import {
+  hasLegacyDeviceVoice,
+  loadDeviceVoiceEnabled,
+  saveDeviceVoiceEnabled,
+} from "../voice/device-voice";
 import { speakQueue, speakText } from "../voice/voice";
 import { useAutoSpeakReply, useSpeakMessages, useThreadVoiceCall } from "./thread-voice";
 
@@ -52,7 +56,11 @@ vi.mock("../calls/call-session", () => ({
   startCall: vi.fn(() => "call-1"),
 }));
 vi.mock("../calls/call-sounds", () => ({ loadCallGreetingEnabled: vi.fn(async () => true) }));
-vi.mock("../voice/device-voice", () => ({ loadDeviceVoiceEnabled: vi.fn(async () => true) }));
+vi.mock("../voice/device-voice", () => ({
+  loadDeviceVoiceEnabled: vi.fn(async () => true),
+  hasLegacyDeviceVoice: vi.fn(async () => false),
+  saveDeviceVoiceEnabled: vi.fn(async () => undefined),
+}));
 vi.mock("../voice/dictation", () => ({ available: async () => true }));
 vi.mock("../voice/voice", () => ({
   speakQueue: vi.fn(async () => true),
@@ -123,6 +131,26 @@ describe("useThreadVoiceCall hand-over", () => {
 
     expect(startCall).toHaveBeenCalledOnce();
     expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ botId: "max", session }));
+  });
+
+  it("waits for a legacy device choice before starting included live voice", async () => {
+    vi.mocked(hasLegacyDeviceVoice).mockResolvedValueOnce(true);
+    vi.mocked(rpc).mockImplementation((async (proc: string) => {
+      if (proc === "voice/status")
+        return { ready: true, transcribe: true, realtime: true, included: "active" };
+      throw new Error("Unauthorized");
+    }) as typeof rpc);
+    render("riley");
+    const call = startVoiceCall?.();
+    await flush();
+    expect(startCall).not.toHaveBeenCalled();
+    vi.mocked(Alert.alert)
+      .mock.calls[0]?.[2]?.find((button) => button.text === "Cloud default")
+      ?.onPress?.();
+    await call;
+    vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    expect(saveDeviceVoiceEnabled).toHaveBeenCalledWith(false);
+    expect(startCall).toHaveBeenCalledWith(expect.objectContaining({ realtime: true }));
   });
 
   it("starts a shortcut call with a fresh greeting", async () => {

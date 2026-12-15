@@ -28,8 +28,7 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   const seen = choices;
   const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
   if (stored) return stored === "1";
-  const legacy = await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY);
-  if (legacy !== "1") return false;
+  if (!(await hasLegacyDeviceVoice())) return false;
   let ready: boolean;
   try {
     ready = (await rpc("voice/status", { scope: "account" })).ready;
@@ -41,9 +40,19 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   return ready;
 }
 
+// Older builds copied both automatic and deliberate device choices into the opt-in key.
+export async function hasLegacyDeviceVoice(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) === "1";
+}
+
 export function saveDeviceVoiceEnabled(on: boolean): Promise<void> {
   choices += 1;
-  const saved = write(on);
+  const saved = write(on).then(async () => {
+    await bestEffort(
+      "retire legacy device voice",
+      SecureStore.deleteItemAsync(LEGACY_DEVICE_VOICE_KEY),
+    );
+  });
   const settled = lastWrite;
   choiceSaving = settled;
   void settled.then(() => {

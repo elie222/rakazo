@@ -33,7 +33,11 @@ import {
   resolveVoiceCallPlan,
 } from "../calls/voice-call-entry";
 import { onShortcutVoiceChat, takeShortcutVoiceChat } from "../calls/voice-chat-intent";
-import { loadDeviceVoiceEnabled } from "../voice/device-voice";
+import {
+  hasLegacyDeviceVoice,
+  loadDeviceVoiceEnabled,
+  saveDeviceVoiceEnabled,
+} from "../voice/device-voice";
 import { available as dictationAvailable } from "../voice/dictation";
 import { speakQueue, speakText } from "../voice/voice";
 import { speakerColorFor } from "./thread-message-text";
@@ -228,6 +232,27 @@ export function useThreadVoiceCall({
       setupSession === currentSessionGeneration() &&
       selectedSpaceId() === spaceId;
     try {
+      let device = await loadDeviceVoiceEnabled().catch(() => true);
+      if (device && (await bestEffort("read legacy device voice", hasLegacyDeviceVoice()))) {
+        const status = await bestEffort("check for included live voice", loadVoiceStatus());
+        if (!stillHere()) return;
+        if (status?.included === "active" && status.realtime) {
+          const choice = await new Promise<boolean | null>((resolve) => {
+            Alert.alert(
+              t`Choose a voice for calls`,
+              t`Cloud default offers better voice quality.`,
+              [
+                { text: t`Cloud default`, onPress: () => resolve(false) },
+                { text: t`This device`, onPress: () => resolve(true) },
+                { text: t`Cancel`, style: "cancel", onPress: () => resolve(null) },
+              ],
+            );
+          });
+          if (choice === null || !stillHere()) return;
+          await saveDeviceVoiceEnabled(choice);
+          device = choice;
+        }
+      }
       const {
         autoLanguage,
         autoLanguageChoices,
@@ -236,7 +261,7 @@ export function useThreadVoiceCall({
         Promise.all([
           resolveVoiceCallPlan({
             autoLanguage,
-            loadDeviceVoiceEnabled,
+            loadDeviceVoiceEnabled: async () => device,
             dictationAvailable,
             loadVoiceStatus,
           }),
