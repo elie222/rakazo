@@ -2401,6 +2401,7 @@ model CapabilityInstall {
 
   @@index([organizationId])
   @@index([spaceId, userId])
+  @@index([inventoryOrganizationId])
   @@map("capability_installs")
 }
 
@@ -3246,6 +3247,7 @@ model McpServer {
   @@index([spaceId, userId])
   @@index([installId])
   @@index([accountOfId])
+  @@index([inventoryOrganizationId])
   @@map("mcp_servers")
 }
 

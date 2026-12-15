@@ -1,4 +1,4 @@
-import { getRouter, isProcedure, onError } from "@orpc/server";
+import { getRouter, isProcedure, ORPCError, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { databaseOutage } from "@rakazo/db";
 import { enrichLogContext } from "@rakazo/logging";
@@ -14,6 +14,20 @@ import {
 } from "../rpc-errors.js";
 import { clientBuildMiddleware, readDeployedWebBuild } from "./client-build.js";
 import { rpcBodyLimit } from "./request-body-limit.js";
+
+type StreamSession = { actor: { userId: string; spaceId: string }; spacePaused?: boolean };
+
+export function streamStillAuthorized(previous: StreamSession, current: StreamSession | null) {
+  if (
+    current?.actor.userId !== previous.actor.userId ||
+    current.actor.spaceId !== previous.actor.spaceId
+  )
+    return false;
+  // A pause changes available topics. Retry with fresh subscriptions instead
+  // of reporting a revoked session, which permanently stops followStream.
+  if (current.spacePaused !== previous.spacePaused) throw new ORPCError("SERVICE_UNAVAILABLE");
+  return true;
+}
 
 /** `/rpc/*`: every procedure, with the signed-in member it acts as. */
 export function mountRpcRoute(
@@ -84,12 +98,7 @@ export function mountRpcRoute(
           }
           const check = (async () => {
             const current = await requestSession(c.req.raw, true);
-            // Reconnect across pause transitions so the subscription follows the right topics.
-            return (
-              current?.actor.userId === actor.userId &&
-              current.actor.spaceId === actor.spaceId &&
-              current.spacePaused === session?.spacePaused
-            );
+            return streamStillAuthorized({ actor, spacePaused: session?.spacePaused }, current);
           })();
           if (recheckKey) {
             authRecheckInFlight.set(recheckKey, check);

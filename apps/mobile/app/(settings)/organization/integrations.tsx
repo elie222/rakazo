@@ -5,10 +5,11 @@ import {
   inventoryNote,
   inventoryUnavailable,
 } from "@rakazo/i18n/integration-summary";
-import { useLocalSearchParams } from "expo-router";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../../components/settings/settings-group";
 import { LoadFailure } from "../../../components/ui/load-failure";
+import { useLiveStream } from "../../../lib/api/roster-signals";
 import { errorText } from "../../../lib/api/user-error";
 import { useSideInsets } from "../../../lib/layout/side-insets";
 import { rpcQuery } from "../../../lib/query/query";
@@ -16,6 +17,7 @@ import { useScreenQuery } from "../../../lib/query/screen-query";
 import { activeOrganization, useOrganizations } from "../../../lib/spaces/organizations";
 
 export default function OrganizationIntegrations() {
+  useLiveStream(useIsFocused());
   const { t } = useLingui();
   const sideInsets = useSideInsets();
   const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();

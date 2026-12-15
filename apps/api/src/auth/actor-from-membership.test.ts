@@ -1,7 +1,9 @@
 import type { Auth } from "@rakazo/auth";
+import { isRetryableError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { requireMembership } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { streamStillAuthorized } from "../http/rpc-route.js";
 import { actorFromMembership, requestSessions } from "./request-session.js";
 
 const actor = {
@@ -11,6 +13,24 @@ const actor = {
   isDeploymentOwner: false,
 };
 const user = { id: actor.userId, email: actor.email };
+
+it.each([true, false])(
+  "reconnects only the same member when pause changes to %s",
+  (spacePaused) => {
+    const previous = { actor, spacePaused: !spacePaused };
+    expect(streamStillAuthorized(previous, previous)).toBe(true);
+    expect(streamStillAuthorized(previous, null)).toBe(false);
+    expect(
+      streamStillAuthorized(previous, { actor: { ...actor, spaceId: "other" }, spacePaused }),
+    ).toBe(false);
+    expect(
+      streamStillAuthorized(previous, { actor: { ...actor, userId: "other" }, spacePaused }),
+    ).toBe(false);
+    expect(() => streamStillAuthorized(previous, { actor, spacePaused })).toThrow(
+      expect.toSatisfy(isRetryableError),
+    );
+  },
+);
 
 function prisma(options: { membership: boolean; failure?: Error }) {
   return {
