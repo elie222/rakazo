@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OSLog
 import Security
@@ -17,6 +18,14 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var selectedSpace: String?
   private var scopedSession: RakazoSession?
   private var chats: [WatchChat] = []
+  /// The picture avatars of the listed bots, for the face's sharper copies.
+  private struct FaceSource {
+    let spaceId: String
+    let value: String
+    let version: String
+    var key: String { "\(version)-\(WatchRelay.facePixels)-2" }
+  }
+  private var pictures: [String: FaceSource] = [:]
   /// The recording the watch is sending in parts.
   private var upload: (id: UUID, scope: UUID, chat: WatchChat, parts: Int, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
@@ -68,8 +77,10 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     case .space:
       // The watch lists every Space, so a new choice on the iPhone only reorders the list.
       self.selectedSpace = selectedSpace
+      pictures = [:]
       rosterRevision = UUID()
     case .roster:
+      pictures = [:]
       rosterRevision = UUID()
     case .chat:
       break
@@ -101,6 +112,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     scope = nil
     scopedSession = nil
     chats = []
+    pictures = [:]
     upload = nil
     cursors = [:]
     avatars = [:]
@@ -196,7 +208,20 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
   private func handle(_ request: WatchRequest) async throws -> WatchReply {
     let revision = identityRevision
+    let requestedRoster = rosterRevision
     let session = try currentSession()
+    // The phone may have missed a revocation while its roster stream was asleep.
+    if request.action == .picture {
+      guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
+        let bot = request.bot, let picture = pictures[bot], request.pictureKey == picture.key
+      else { throw WatchFailure.reload }
+      guard try await session.canReadAvatar(spaceId: picture.spaceId, bot: bot, version: picture.version)
+      else { throw WatchFailure.reload }
+      try verify(session, revision: revision)
+      guard requestedRoster == rosterRevision, pictures[bot]?.key == picture.key else { throw WatchFailure.reload }
+      return WatchReply(picture: facePicture(picture.value))
+    }
+
     if request.action == .chats {
       // Paired devices can update independently across many releases. Older watches
       // need voice status on the roster and send chat IDs without a Space.
@@ -207,6 +232,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       let spaces = ([list.current] + list.spaces.filter { $0.id != list.current.id })
         .filter { $0.paused != true }
       try verify(session, revision: revision)
+      guard requestedRoster == rosterRevision else { throw WatchFailure.reload }
       if scopedSession.map({ sameSession($0, session) }) != true {
         scope = UUID()
         scopedSession = session
@@ -233,7 +259,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
             chat: WatchChat(kind: kind, id: entry.id, name: entry.name, spaceId: spaceId),
             preview: String(entry.preview?.prefix(100) ?? ""), updatedAt: entry.updatedAt, space: space)
           if let color = entry.color {
-            let picture = cachedAvatar(entry.id, color)
+            let picture = avatarBudget > 0 ? cachedAvatar(entry.id, color) : nil
             // A picture that does not fit shows as its main color.
             row.color = watchColor(color) ?? picture?.color
             if let avatar = picture?.data, avatar.count <= avatarBudget {
@@ -243,11 +269,26 @@ final class WatchRelay: NSObject, WCSessionDelegate {
           }
           return row
         }
-      var bots = sorted.filter { $0.0 == .bot }.prefix(100).map { _, entry, _, space in
+      let listedBots = sorted.filter { $0.0 == .bot }.prefix(100)
+      var updated: [String: FaceSource] = [:]
+      // Bound separate photo transfers without shortening the complication picker.
+      for (_, entry, spaceId, _) in listedBots {
+        if updated.count == 16 { break }
+        guard let value = entry.color, value.hasPrefix("data:image/") else { continue }
+        if let cached = pictures[entry.id], cached.spaceId == spaceId, cached.value == value {
+          updated[entry.id] = cached
+        } else {
+          let version = SHA256.hash(data: Data(value.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+          updated[entry.id] = FaceSource(spaceId: spaceId, value: value, version: version)
+        }
+      }
+      pictures = updated
+      var bots = listedBots.map { _, entry, _, space in
         WatchBot(
           id: entry.id, name: String(entry.name.prefix(60)),
-          color: entry.color.flatMap { watchColor($0) ?? cachedAvatar(entry.id, $0)?.color },
-          space: space)
+          color: entry.color.flatMap { watchColor($0) ?? cachedColor(entry.id, $0) },
+          space: space,
+          picture: pictures[entry.id]?.key)
       }
       avatars = avatars.filter { id, _ in rows.contains { $0.id == id } || bots.contains { $0.id == id } }
       // A watch message carries about 64 KB: drop pictures, then the oldest chats, to fit.
@@ -367,7 +408,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       input["messageId"] = message.id
       input["answer"] = text
       try await write("threads/answer", input, session: session, spaceId: spaceId, failure: .answerUnconfirmed)
-    case .chats, .thread, .wait, .transcribe:
+    case .chats, .thread, .wait, .transcribe, .picture:
       throw WatchFailure.rejected
     }
     return WatchReply()
@@ -478,21 +519,51 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return picture
   }
 
+  // Complication-only entries download their own picture. Reuse a row color if available.
+  private func cachedColor(_ id: String, _ value: String) -> String? {
+    guard let cached = avatars[id], cached.source == value.hashValue else { return nil }
+    return cached.picture?.color
+  }
+
+  nonisolated private static let facePixels = 360
+
+  private func thumbnail(_ value: String, pixels: Int, square: Bool = false) -> CGImage? {
+    guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
+      let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
+      let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+    // Size for the shorter edge of a face crop, bounding work for extreme panoramas.
+    var limit = pixels
+    if square, let dimensions = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let width = dimensions[kCGImagePropertyPixelWidth] as? Int,
+      let height = dimensions[kCGImagePropertyPixelHeight] as? Int, min(width, height) > 0 {
+      let ratio = Double(max(width, height)) / Double(min(width, height))
+      limit = Int(ceil(Double(pixels) * min(ratio, 8)))
+    }
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: limit,
+    ] as CFDictionary) else { return nil }
+    guard square else { return image }
+    let side = min(pixels, image.width, image.height)
+    return image.cropping(to: CGRect(x: (image.width - side) / 2, y: (image.height - side) / 2,
+      width: side, height: side))
+  }
+
   /// A small copy of a picture avatar and its average color; drawn avatars show as their color on
   /// the watch.
   private func watchAvatar(_ value: String) -> WatchPicture? {
-    guard value.hasPrefix("data:image/"), let comma = value.firstIndex(of: ","),
-      let data = Data(base64Encoded: String(value[value.index(after: comma)...])),
-      let source = CGImageSourceCreateWithData(data as CFData, nil),
-      // Decodes straight to the small size, whatever the picture's own dimensions.
-      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: 64,
-      ] as CFDictionary)
-    else { return nil }
+    guard let thumbnail = thumbnail(value, pixels: 64) else { return nil }
     return WatchPicture(
       data: UIImage(cgImage: thumbnail).jpegData(compressionQuality: 0.7), color: averageColor(thumbnail))
+  }
+
+  /// A copy as sharp as the largest complication shows it, well inside one watch message.
+  private func facePicture(_ value: String) -> Data? {
+    guard let thumbnail = thumbnail(value, pixels: Self.facePixels, square: true) else { return nil }
+    // The reply carries the picture in base64, a third larger, inside one 64 KB message.
+    let image = UIImage(cgImage: thumbnail)
+    return [0.8, 0.6, 0.4].lazy.compactMap { image.jpegData(compressionQuality: $0) }.first { $0.count <= 44_000 }
   }
 
   /// The picture drawn into one pixel, as #RRGGBB.
