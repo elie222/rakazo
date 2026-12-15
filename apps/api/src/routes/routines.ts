@@ -144,7 +144,7 @@ export function routinesRoutes(ctx: RouterContext) {
             select: { groupId: true },
           })
         : null,
-      listAgentSkillRecords(deps.prisma, routine),
+      listAgentSkillRecords(deps.prisma, routine, [prompt]),
     ]);
     const fingerprint = routineComputerFingerprint(prompt, skills);
     const refused = ownerComputerRefusal({

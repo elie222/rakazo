@@ -67,6 +67,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("memory/suggestions");
           }
           if (kind === "preferences") {
+            void refreshRpcQueries("agentSkills/stores");
             void refreshRpcQueries("me");
             void refreshRpcQueries("approvalRules/list");
             void refreshRpcQueries("approvalRules/effective");

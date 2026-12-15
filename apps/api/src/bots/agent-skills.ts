@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import {
   builtinAgentSkillRecords,
+  defaultSkillRecords,
   hiddenBuiltinSkillNames,
   MAX_SKILL_FILES,
   MAX_SKILL_FILES_BYTES,
@@ -81,14 +82,6 @@ export function mapAgentSkill(row: AgentSkillRow, managedId?: string | null): Ag
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
-}
-
-function builtinCatalog(hidden?: ReadonlySet<string>): AgentSkill[] {
-  return builtinAgentSkillRecords(hidden).map((skill) => ({
-    ...skill,
-    createdAt: new Date(0).toISOString(),
-    updatedAt: new Date(0).toISOString(),
-  }));
 }
 
 export function resolveSkillContent(input: {
@@ -286,37 +279,40 @@ export function createAgentSkillsService(
 
   return {
     async list(actor: Actor): Promise<Omit<AgentSkill, "content">[]> {
-      const [rows, hidden] = await Promise.all([
+      const [rows, defaults] = await Promise.all([
         listAvailableRowsWithoutContent(actor),
-        hiddenBuiltinSkills(actor),
+        defaultSkillRecords(prisma, actor.userId, false),
       ]);
       const managedId = rows.some((row) => row.organizationId)
         ? await managedOrganizationId(prisma, actor)
         : null;
       return mergeBuiltinSkills(
-        builtinCatalog(hidden),
+        defaults,
         rows.map((row) => mapAgentSkill(row, managedId)),
       ).map(({ content: _content, ...entry }) => entry);
     },
 
     async listWithContent(actor: Actor): Promise<AgentSkill[]> {
-      const [rows, hidden] = await Promise.all([
+      const [rows, defaults] = await Promise.all([
         listAvailableRows(actor),
-        hiddenBuiltinSkills(actor),
+        defaultSkillRecords(prisma, actor.userId),
       ]);
       const managedId = rows.some((row) => row.organizationId)
         ? await managedOrganizationId(prisma, actor)
         : null;
       return mergeBuiltinSkills(
-        builtinCatalog(hidden),
+        defaults,
         rows.map((row) => mapAgentSkill(row, managedId)),
       );
     },
 
     async get(actor: Actor, input: { skillId?: string; name?: string }): Promise<AgentSkill> {
-      if (input.skillId?.startsWith("builtin:")) {
-        const hidden = await hiddenBuiltinSkills(actor);
-        const builtin = builtinCatalog(hidden).find((skill) => skill.id === input.skillId);
+      if (input.skillId?.startsWith("builtin:") || input.skillId?.startsWith("instance:")) {
+        const builtin = (
+          await defaultSkillRecords(prisma, actor.userId, true, {
+            id: input.skillId.replace(/^instance:/, ""),
+          })
+        ).find((skill) => skill.id === input.skillId);
         if (!builtin) throw new IsolationError();
         return builtin;
       }
@@ -324,13 +320,13 @@ export function createAgentSkillsService(
         return view(actor, await visible(actor, input.skillId));
       }
       const name = input.name?.trim() ?? "";
-      const [rows, hidden] = await Promise.all([
+      const [rows, defaults] = await Promise.all([
         listAvailableRows(actor),
-        hiddenBuiltinSkills(actor),
+        defaultSkillRecords(prisma, actor.userId, true, { nameKey: name.toLowerCase() }),
       ]);
       const row = findSkillByName(rows, name);
       if (row) return view(actor, row);
-      const builtin = findSkillByName(builtinCatalog(hidden), name);
+      const builtin = findSkillByName(defaults, name);
       if (!builtin) throw new IsolationError();
       return builtin;
     },
@@ -348,7 +344,9 @@ export function createAgentSkillsService(
       const resolved = resolveSkillContent(input);
       const hidden = input.organization ? undefined : await hiddenBuiltinSkills(actor);
       if (
-        builtinCatalog(hidden).some((s) => s.name.toLowerCase() === resolved.name.toLowerCase())
+        builtinAgentSkillRecords(hidden).some(
+          (s) => s.name.toLowerCase() === resolved.name.toLowerCase(),
+        )
       ) {
         throw new ORPCError("CONFLICT", { message: "A skill with that name already exists." });
       }
@@ -408,9 +406,9 @@ export function createAgentSkillsService(
       const previousName = existing.name;
       if (
         renamed &&
-        builtinCatalog(existing.organizationId ? undefined : await hiddenBuiltinSkills(actor)).some(
-          (s) => s.name.toLowerCase() === resolved.name.toLowerCase(),
-        )
+        builtinAgentSkillRecords(
+          existing.organizationId ? undefined : await hiddenBuiltinSkills(actor),
+        ).some((s) => s.name.toLowerCase() === resolved.name.toLowerCase())
       ) {
         throw new ORPCError("CONFLICT", { message: "A skill with that name already exists." });
       }
@@ -481,7 +479,7 @@ export function createAgentSkillsService(
 
     async remove(actor: Actor, skillId: string): Promise<{ ok: true }> {
       if (skillId.startsWith("builtin:")) {
-        const builtin = builtinCatalog().find((skill) => skill.id === skillId);
+        const builtin = builtinAgentSkillRecords().find((skill) => skill.id === skillId);
         if (!builtin) throw new IsolationError();
         const key = builtin.name.toLowerCase();
         const hidden = await prisma.$transaction(async (tx) => {

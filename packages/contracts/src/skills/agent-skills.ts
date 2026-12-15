@@ -2,7 +2,7 @@ import * as z from "zod";
 import { SpaceAvailabilitySchema } from "../account/space-availability.js";
 import { Id } from "../ids.js";
 
-export const AgentSkillSourceSchema = z.enum(["user", "builtin", "plugin"]);
+export const AgentSkillSourceSchema = z.enum(["user", "builtin", "plugin", "instance"]);
 export type AgentSkillSource = z.infer<typeof AgentSkillSourceSchema>;
 
 export const AvailabilityKindSchema = z.enum(["skill", "mcpServer", "install"]);
@@ -44,6 +44,30 @@ export const AgentSkillCatalogEntrySchema = AgentSkillSchema.pick({
   availability: true,
 });
 export type AgentSkillCatalogEntry = z.infer<typeof AgentSkillCatalogEntrySchema>;
+
+export const SKILL_ARCHIVE_BYTES = 8 * 1024 * 1024;
+export const SkillSourceInput = z.union([
+  z.strictObject({
+    archive: z
+      .string()
+      .min(1)
+      .max(Math.ceil(SKILL_ARCHIVE_BYTES / 3) * 4)
+      .base64(),
+  }),
+  z.strictObject({
+    url: z.string().trim().min(1).max(2048),
+    token: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4096)
+      .regex(/^[!-~]+$/)
+      .optional(),
+  }),
+]);
+export type SkillSourceInput = z.infer<typeof SkillSourceInput>;
+export const SkillPreview = AgentSkillSchema.pick({ name: true, description: true, content: true });
+export type SkillPreview = z.infer<typeof SkillPreview>;
 
 export const CreateAgentSkillInput = z
   .object({

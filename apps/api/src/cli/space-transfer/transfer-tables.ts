@@ -292,6 +292,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   oauthClient: { skip: SIGN_IN, count: OWN },
   oauthResource: { skip: INSTALL },
+  instance_skills: { skip: INSTALL },
   oauthClientResource: { skip: SIGN_IN },
   oauthRefreshToken: { skip: SIGN_IN, count: OWN },
   oauthAccessToken: { skip: SIGN_IN, count: OWN },

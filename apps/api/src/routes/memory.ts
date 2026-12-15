@@ -28,6 +28,7 @@ import {
   safeIsSpaceOwner,
   visibleBotWhere,
 } from "@rakazo/db";
+import { skillLibraryRoutes } from "../bots/skill-library.js";
 import {
   disconnectMemoryProvider,
   persistMemoryProviderConfig,
@@ -409,6 +410,7 @@ export function memoryRoutes(ctx: RouterContext) {
       ),
     },
     agentSkills: {
+      ...skillLibraryRoutes(ctx),
       list: authed.agentSkills.list.handler(async ({ context }) => agentSkills.list(context.actor)),
       get: authed.agentSkills.get.handler(async ({ context, input }) =>
         agentSkills.get(context.actor, input),

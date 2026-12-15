@@ -35,6 +35,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["memory", "suggestions"],
   ],
   preferences: [
+    ["agentSkills", "stores"],
     ["apiKeys", "list"],
     ["mcpClients", "list"],
     ["approvalRules", "list"],
@@ -169,8 +170,11 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
       if (path.slice(-2).join("/") === "botAvatars/generation")
         return affectsAvatarGeneration(kind);
       if (kind === "capabilities") {
-        return CAPABILITY_READ_PATHS.some(
-          (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,
+        return (
+          path.slice(-2).join(".") === "agentSkills.shared" ||
+          CAPABILITY_READ_PATHS.some(
+            (procedure) => path.slice(-procedure.split("/").length).join("/") === procedure,
+          )
         );
       }
       if (kind === "collections" && (path[2] === "collections" || path[2] === "calendar")) {
