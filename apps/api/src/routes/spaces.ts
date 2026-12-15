@@ -661,6 +661,7 @@ async function memberSpaceNavigation(
         shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),
         inHomeOrganization: membership.organizationId === organizationId,
+        paused: Boolean(membership.space.pausedAt),
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,
         canDelete:

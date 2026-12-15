@@ -6,7 +6,9 @@ import { isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
 import { chatWakeTime } from "../threads/chat-snooze.js";
 
 export function homeBots({ current, spaces }: SpaceNavigation) {
+  const paused = new Set(spaces.filter((space) => space.paused).map((space) => space.id));
   return [current, ...spaces.filter((space) => space.id !== current.id)]
+    .filter((space) => !paused.has(space.id))
     .flatMap((space) => space.bots.map((bot) => ({ bot, space })))
     .sort(
       ({ bot: a }, { bot: b }) =>

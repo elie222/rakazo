@@ -1,4 +1,3 @@
-import { t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { isRetryableError } from "@rakazo/core";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -41,8 +40,33 @@ export default function ThreadRoute() {
       ? confirmedOwner
       : null,
   );
+  const tokens = useMobileTokens();
+  const { t } = useLingui();
+  const router = useRouter();
+  const { spaceId, botId, widget } = useLocalSearchParams<{
+    spaceId?: string | string[];
+    botId?: string;
+    widget?: string;
+  }>();
+  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => selectedSpaceId());
+  const [switchFailed, setSwitchFailed] = useState(false);
+  const [appliedFocus, setAppliedFocus] = useState(focused);
+  // Before paint, so a stacked route cannot render its thread against a space
+  // a newer notification selected.
+  const focusSync = threadRouteSpaceOnFocus({
+    focused,
+    appliedFocus,
+    activeSpaceId,
+    liveSpaceId: selectedSpaceId(),
+    switchFailed,
+  });
+  if (focusSync.appliedFocus !== appliedFocus) setAppliedFocus(focusSync.appliedFocus);
+  if (focusSync.activeSpaceId !== activeSpaceId) setActiveSpaceId(focusSync.activeSpaceId);
+  if (focusSync.switchFailed !== switchFailed) setSwitchFailed(focusSync.switchFailed);
+  const request = threadSpaceRequest(spaceId, focusSync.activeSpaceId);
+
   useEffect(() => {
-    if (!focused || generation !== ready) return;
+    if (!focused || generation !== ready || request.action !== "show") return;
     const apiBase = currentApiBase();
     let cancelled = false;
     let notified = false;
@@ -94,34 +118,9 @@ export default function ThreadRoute() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [focused, generation, ready]);
-  const tokens = useMobileTokens();
-  const { t } = useLingui();
-  const router = useRouter();
-  const { spaceId, botId, widget } = useLocalSearchParams<{
-    spaceId?: string | string[];
-    botId?: string;
-    widget?: string;
-  }>();
-  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => selectedSpaceId());
-  const [switchFailed, setSwitchFailed] = useState(false);
-  const [appliedFocus, setAppliedFocus] = useState(focused);
-  // Before paint, so a stacked route cannot render its thread against a space
-  // a newer notification selected.
-  const focusSync = threadRouteSpaceOnFocus({
-    focused,
-    appliedFocus,
-    activeSpaceId,
-    liveSpaceId: selectedSpaceId(),
-    switchFailed,
-  });
-  if (focusSync.appliedFocus !== appliedFocus) setAppliedFocus(focusSync.appliedFocus);
-  if (focusSync.activeSpaceId !== activeSpaceId) setActiveSpaceId(focusSync.activeSpaceId);
-  if (focusSync.switchFailed !== switchFailed) setSwitchFailed(focusSync.switchFailed);
-  const request = threadSpaceRequest(spaceId, focusSync.activeSpaceId);
-
+  }, [focused, generation, ready, request.action]);
   useEffect(() => {
-    if (!focused || owner?.generation !== generation) return;
+    if (!focused || generation !== ready) return;
     const next = threadSpaceRequest(spaceId, activeSpaceId);
     if (next.action === "show") {
       setSwitchFailed(false);
@@ -134,11 +133,25 @@ export default function ThreadRoute() {
     const controller = new AbortController();
     setSwitchFailed(false);
     const requestedSpaceId = next.spaceId;
-    const selection =
-      widget === "1" && botId
+    const apiBase = currentApiBase();
+    const select = async () => {
+      const session = await settledSessionSnapshot();
+      if (
+        controller.signal.aborted ||
+        generation !== currentSessionGeneration() ||
+        apiBase !== currentApiBase() ||
+        !session.ok
+      )
+        return false;
+      if (!session.value) {
+        replaceWithSignIn();
+        return false;
+      }
+      return widget === "1" && botId
         ? selectWidgetSpace(requestedSpaceId, botId, controller.signal)
         : selectSpaceAcrossOrganizations(requestedSpaceId);
-    void selection
+    };
+    void select()
       .then((switched) => {
         if (controller.signal.aborted) return;
         // selectSpace commits the id before it resolves; a failed write rolls it back.
@@ -152,7 +165,7 @@ export default function ThreadRoute() {
         if (!controller.signal.aborted) setSwitchFailed(true);
       });
     return () => controller.abort();
-  }, [activeSpaceId, botId, focused, generation, owner?.generation, spaceId, widget]);
+  }, [activeSpaceId, botId, focused, generation, ready, spaceId, widget]);
 
   if (request.action === "show" && !focusSync.switchFailed)
     return (

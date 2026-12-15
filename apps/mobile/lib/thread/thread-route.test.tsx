@@ -97,15 +97,13 @@ it("sends a signed-out widget tap to sign-in before switching spaces", async () 
   expect(state.selectSpace).not.toHaveBeenCalled();
 });
 
-it("opens a widget target immediately when verification clears an inaccessible space", async () => {
+it("verifies the destination without requiring access to the previous space", async () => {
   state.saved = false;
   state.params = { spaceId: "space-2", botId: "planner", widget: "1" };
-  state.verify
-    .mockImplementationOnce(async () => {
-      state.selected = null;
-      throw new Error("Selection changed");
-    })
-    .mockResolvedValueOnce({ userId: "user-1" });
+  state.verify.mockImplementation(async () => {
+    if (state.selected !== "space-2") throw new Error("Space paused");
+    return { userId: "user-1" };
+  });
   state.selectSpace.mockImplementation(async (id: string) => {
     state.selected = id;
     return true;

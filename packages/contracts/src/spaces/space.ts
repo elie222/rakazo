@@ -64,6 +64,7 @@ export const SpaceSchema = z.object({
   hasGuests: z.boolean().optional(),
   /** A guest Space can appear in this inbox but switch to another inbox when selected. */
   inHomeOrganization: z.boolean().optional(),
+  paused: z.boolean().optional(),
   /** Every bot deleting the space removes, archived and other members' included. */
   botCount: z.number().int().nonnegative().optional(),
   bots: z.array(SpaceBotSchema),

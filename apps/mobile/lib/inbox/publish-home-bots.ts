@@ -5,10 +5,13 @@ import {
   currentApiBase,
   currentSpaceSelectionGeneration,
   rpc,
+  selectedSpaceId,
 } from "../api/api";
 import { selectSpace } from "../api/api-server";
 import type { MobileSpaceNavigation } from "../api/mobile-types";
 import { currentSessionGeneration, sessionOnlyInMemory } from "../api/session";
+
+import { selectSpaceAcrossOrganizations } from "../spaces/organizations";
 
 const widgets = requireOptionalNativeModule<{ setHomeBots?(json: string | null): void }>(
   "RakazoNotifications",
@@ -36,17 +39,21 @@ export function invalidateHomeBotsForSpace(spaceId: string | null) {
 /** A cold widget tap can arrive before the inbox has loaded or after access was revoked. */
 export async function selectWidgetSpace(spaceId: string, botId: string, signal: AbortSignal) {
   const selection = currentSpaceSelectionGeneration();
-  const requestContext = await captureApiRequestContext();
+  const requestContext = await captureApiRequestContext(spaceId);
+  const sameSession = () =>
+    !signal.aborted &&
+    requestContext.sessionGeneration === currentSessionGeneration() &&
+    requestContext.apiBase === currentApiBase();
+  const canCommit = () => sameSession() && selection === currentSpaceSelectionGeneration();
   const navigation = await rpc("spaces/list", {}, { requestContext, signal });
-  if (
-    signal.aborted ||
-    selection !== currentSpaceSelectionGeneration() ||
-    requestContext.sessionGeneration !== currentSessionGeneration() ||
-    requestContext.apiBase !== currentApiBase()
-  )
-    return false;
-  publishHomeBots(navigation);
+  if (!canCommit() || navigation.current.id !== spaceId) return false;
   const target = navigation.spaces.find((space) => space.id === spaceId);
-  if (!target?.bots.some((bot) => bot.id === botId)) return false;
-  return selectSpace(spaceId);
+  if (!target || target.paused || !navigation.current.bots.some((bot) => bot.id === botId))
+    return false;
+  const switched = await selectSpaceAcrossOrganizations(spaceId, (id) =>
+    canCommit() ? selectSpace(id, canCommit) : Promise.resolve(false),
+  );
+  if (!switched || !sameSession() || selectedSpaceId() !== spaceId) return false;
+  publishHomeBots(navigation);
+  return true;
 }

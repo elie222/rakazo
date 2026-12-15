@@ -114,7 +114,10 @@ export function useInbox(
     try {
       const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
       if (!isCurrent()) return;
-      const sameSelection = selection === currentSpaceSelectionGeneration();
+      // A successful stale-space recovery clears the selection before installing the fallback.
+      const sameSelection =
+        selection === currentSpaceSelectionGeneration() ||
+        (!selectedSpaceId() && navigation.current.id === nextMe.spaceId);
       if (!(await selectInitialSpace(nextMe.spaceId))) {
         throw new Error(t`Could not save the default space`);
       }

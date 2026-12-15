@@ -111,12 +111,12 @@ export async function loadApiBase() {
   void flushPendingSignOut(true);
   return currentApiBase();
 }
-export async function selectSpace(id: string) {
+export async function selectSpace(id: string, canCommit?: () => boolean) {
   const requestGeneration = nextSpaceSelectionRequest();
   if (!(await clearStoredValue(SPACE_ROLLBACK_KEY))) return false;
   // Rollback cleanup is the first await. A newer selection may have claimed
   // the live space while this call was still deleting the rollback record.
-  if (requestGeneration !== spaceSelectionSeq()) return false;
+  if (requestGeneration !== spaceSelectionSeq() || canCommit?.() === false) return false;
   // Claim memory before persisting: recovery paths reconcile against the
   // in-memory selection, so a durable write must never precede its owner.
   const previousSpaceId = rawSelectedSpaceId();

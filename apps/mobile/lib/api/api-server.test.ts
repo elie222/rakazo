@@ -1398,6 +1398,19 @@ describe("mobile API server and Space selection", () => {
     expect(storage.get("rakazo.space_id")).toBe("space-b");
   });
 
+  it("does not claim a widget selection cancelled during rollback cleanup", async () => {
+    const cleanup = deferred();
+    const signal = new AbortController();
+    const previous = selectedSpaceId();
+    vi.mocked(SecureStore.deleteItemAsync).mockImplementationOnce(() => cleanup.promise);
+    const pending = selectSpace("widget-target", () => !signal.signal.aborted);
+    signal.abort();
+    cleanup.resolve();
+    await expect(pending).resolves.toBe(false);
+    expect(selectedSpaceId()).toBe(previous);
+    expect(SecureStore.setItemAsync).not.toHaveBeenCalledWith("rakazo.space_id", "widget-target");
+  });
+
   it("does not commit a selection superseded during rollback cleanup", async () => {
     const storage = new Map<string, string>([["rakazo.space_id", "space-current"]]);
     vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => storage.get(key) ?? null);

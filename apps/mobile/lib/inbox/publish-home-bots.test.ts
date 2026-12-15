@@ -8,10 +8,19 @@ import {
 const setHomeBots = vi.hoisted(() => vi.fn());
 const state = vi.hoisted(() => ({ rpc: vi.fn(), selectSpace: vi.fn() }));
 vi.mock("../api/api", () => ({
+  selectedSpaceId: () => "team",
   currentSpaceSelectionGeneration: () => 1,
   currentApiBase: () => "https://example.test",
-  captureApiRequestContext: async () => ({ sessionGeneration: 1, apiBase: "https://example.test" }),
+  captureApiRequestContext: async (spaceId: string) => ({
+    spaceId,
+    sessionGeneration: 1,
+    apiBase: "https://example.test",
+  }),
   rpc: state.rpc,
+}));
+vi.mock("../spaces/organizations", () => ({
+  selectSpaceAcrossOrganizations: (id: string, select: (id: string) => Promise<boolean>) =>
+    select(id),
 }));
 vi.mock("../api/api-server", () => ({ selectSpace: state.selectSpace }));
 vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => ({ setHomeBots }) }));
@@ -46,15 +55,15 @@ it("keeps the roster within an organization but clears it immediately on enterin
 });
 
 it("refreshes the roster before a cold widget switch and rejects revoked targets", async () => {
-  const current = { id: "work", bots: [] };
   const team = {
     id: "team",
     inHomeOrganization: true,
     bots: [{ id: "planner", name: "Planner", color: "#abc", status: "idle" }],
   };
-  state.rpc
-    .mockResolvedValueOnce({ current, spaces: [team] })
-    .mockResolvedValueOnce({ current, spaces: [] });
+  state.rpc.mockImplementation(async (_: string, _input: unknown, { requestContext }) => {
+    if (requestContext.spaceId !== "team") throw new Error("Source inaccessible");
+    return { current: team, spaces: [team] };
+  });
   state.selectSpace.mockImplementation(async (id: string) => {
     invalidateHomeBotsForSpace(id);
     return true;
@@ -63,6 +72,9 @@ it("refreshes the roster before a cold widget switch and rejects revoked targets
   const signal = new AbortController().signal;
   expect(await selectWidgetSpace("team", "planner", signal)).toBe(true);
   expect(setHomeBots).toHaveBeenLastCalledWith(expect.stringContaining("Planner"));
+  state.rpc.mockResolvedValueOnce({ current: team, spaces: [{ ...team, paused: true }] });
+  expect(await selectWidgetSpace("team", "planner", signal)).toBe(false);
+  state.rpc.mockResolvedValueOnce({ current: team, spaces: [] });
   expect(await selectWidgetSpace("team", "planner", signal)).toBe(false);
   expect(state.selectSpace).toHaveBeenCalledTimes(1);
 });

@@ -5,7 +5,7 @@ import WidgetKit
 struct HomeBots: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "HomeBots", intent: HomeBotsIntent.self, provider: HomeBotsProvider()) {
-      HomeBotsView(bots: $0.bots, unread: $0.unread, date: $0.date)
+      HomeBotsView(bots: $0.bots, unread: $0.unread, date: $0.date, missingPicks: $0.missingPicks)
         .containerBackground(.background, for: .widget)
     }
     .configurationDisplayName("Bots")
@@ -45,11 +45,11 @@ struct HomeBotChoice: AppEntity {
 
 struct HomeBotQuery: EntityQuery {
   func entities(for identifiers: [String]) async throws -> [HomeBotChoice] {
-    HomeBot.load(ids: identifiers).map(HomeBotChoice.init)
+    (HomeBot.load(ids: identifiers) ?? []).map(HomeBotChoice.init)
   }
 
   func suggestedEntities() async throws -> [HomeBotChoice] {
-    HomeBot.load().map(HomeBotChoice.init)
+    (HomeBot.load() ?? []).map(HomeBotChoice.init)
   }
 }
 
@@ -73,12 +73,12 @@ struct HomeBot: Decodable, Identifiable {
     chatLink(spaceId: spaceId, botId: id)?.appending(queryItems: [URLQueryItem(name: "widget", value: "1")])
   }
 
-  static func load(ids: [String]? = nil) -> [HomeBot] {
+  static func load(ids: [String]? = nil) -> [HomeBot]? {
     guard let bundle = Bundle.main.bundleIdentifier,
       let defaults = UserDefaults(suiteName: "group.\(bundle.dropLast(".widgets".count))"),
       let json = defaults.string(forKey: "homeBots"),
       let bots = try? JSONDecoder().decode([HomeBot].self, from: Data(json.utf8))
-    else { return [] }
+    else { return nil }
     guard let ids else { return bots }
     return ids.compactMap { id in bots.first { $0.id == id } }
   }
@@ -103,9 +103,11 @@ struct HomeBotsEntry: TimelineEntry {
   let date: Date
   let bots: [HomeBot]
   let unread: Int
+  let missingPicks: Bool
 
   init(bots: [HomeBot], automatic: Bool = true, date: Date = .now) {
     self.date = date
+    missingPicks = !automatic && bots.isEmpty
     let awake = bots.filter { !$0.snoozed(at: date) }
     self.bots = Array((automatic ? awake : bots).prefix(6))
     unread = awake.filter(\.unread).count
@@ -140,7 +142,7 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
     // Resizing can leave a longer selection saved by the previous family.
     let limit = family == .systemSmall ? 1 : family == .systemMedium ? 3 : 6
     let ids = configuration.bots?.prefix(limit).map(\.id) ?? []
-    let bots = HomeBot.load(ids: ids.isEmpty ? nil : ids)
+    guard let bots = HomeBot.load(ids: ids.isEmpty ? nil : ids) else { return ([], true) }
     return (bots, ids.isEmpty)
   }
 }
@@ -150,6 +152,7 @@ struct HomeBotsView: View {
   let bots: [HomeBot]
   let unread: Int
   let date: Date
+  let missingPicks: Bool
 
   var body: some View {
     if let first = bots.first {
@@ -182,7 +185,12 @@ struct HomeBotsView: View {
     } else {
       VStack(spacing: 8) {
         appMark(size: 36)
-        Text("Open Rakazo to see your bots").font(.subheadline).multilineTextAlignment(.center)
+        Group {
+          if missingPicks { Text("Edit the widget to choose another bot") }
+          else { Text("Open Rakazo to see your bots") }
+        }
+        .font(.subheadline)
+        .multilineTextAlignment(.center)
       }
     }
   }

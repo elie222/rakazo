@@ -51,6 +51,8 @@ it("ranks pins across spaces while retaining snoozed choices without message tex
     color: "#aabbcc",
   });
   expect(JSON.stringify(result)).not.toContain("preview");
+  const paused = spaces.map((space) => ({ ...space, paused: true }));
+  expect(homeBots({ current, spaces: paused } as SpaceNavigation)).toEqual([]);
 });
 
 it("keeps an explicitly selectable chat beyond the first 200 recommendations", () => {
