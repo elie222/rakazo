@@ -12,7 +12,6 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { parseMeetingUrl } from "../meeting-link.js";
 import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
@@ -24,7 +23,6 @@ import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-aut
 import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";
 import {
   displaceAutomaticBooking,
-  pendingRemovalDigest,
   reconcileBookingOwner,
   removeCalendarBooking,
   shouldCancelPastBooking,
@@ -32,8 +30,11 @@ import {
 } from "./calendar-bookings.js";
 import {
   activeCalendarRules,
+  bookingSeriesId,
+  calendarLink,
   matchCalendarRule,
   meetingBookingKey,
+  pendingRemovalDigest,
   privateSeriesEvents,
   recordSkippedEvent,
   refreshWithdrawals,
@@ -216,8 +217,8 @@ export class MeetingCalendarService {
     const { startsThrough } = this.upcomingWindow();
     const occurrences =
       action === "series" && event.seriesId && !shareTranscript
-        ? await privateSeriesEvents(prisma, provider, connection.id, event, startsThrough)
-        : [event.id];
+        ? await privateSeriesEvents(prisma, provider, connection, botId, event, startsThrough)
+        : [event];
     const backup = this.backup(connection.id);
     await prisma.$transaction(async (tx) => {
       // Serialize choices with disconnect and scheduling.
@@ -435,7 +436,13 @@ export class MeetingCalendarService {
                 });
                 // Only cancellation of this bot's own session overrides its selection.
                 if (prior?.botId === bot.id && (prior.closedAt || prior.status === "leaving")) {
-                  await this.skipIfSelected(connection, event, bot.id, lease);
+                  await this.skipIfSelected(
+                    connection,
+                    event,
+                    bot.id,
+                    lease,
+                    prior.status === "failed" ? rule : undefined,
+                  );
                   await remove(previous);
                   continue;
                 }
@@ -446,7 +453,7 @@ export class MeetingCalendarService {
                 ) {
                   if (
                     previous.shareTranscript !== rule.shareTranscript ||
-                    previous.seriesId !== event.seriesId ||
+                    previous.seriesId !== bookingSeriesId(event) ||
                     previous.withdrawn
                   )
                     await this.reserve(
@@ -549,7 +556,8 @@ export class MeetingCalendarService {
                       queueName: `meeting:${sessionId}`,
                     });
                   }
-                  return selected ? "closed" : "selection-changed";
+                  if (!selected) return "selection-changed";
+                  return session?.status === "failed" ? "failed" : "closed";
                 }
                 await tx.meetingCalendarBooking.update({
                   where: { connectionId_eventId: { connectionId, eventId: event.id } },
@@ -568,8 +576,14 @@ export class MeetingCalendarService {
                 }
                 return null;
               });
-              if (cancelled === "closed")
-                await this.skipIfSelected(connection, event, bot.id, lease);
+              if (cancelled === "closed" || cancelled === "failed")
+                await this.skipIfSelected(
+                  connection,
+                  event,
+                  bot.id,
+                  lease,
+                  cancelled === "failed" ? requested : undefined,
+                );
               if (cancelled) await remove(booking);
             } else if (previous) {
               await remove(previous);
@@ -827,27 +841,19 @@ export class MeetingCalendarService {
               queueName: `meeting:${id}`,
             });
           }
+          const booking = {
+            sessionId: id,
+            seriesId: bookingSeriesId(event),
+            withdrawn: false,
+            startsAt,
+            configDigest,
+            shareTranscript,
+          };
+          const where = { connectionId: connection.id, eventId };
           await tx.meetingCalendarBooking.upsert({
-            where: { connectionId_eventId: { connectionId: connection.id, eventId } },
-            create: {
-              connectionId: connection.id,
-              eventId,
-              sessionId: id,
-              seriesId: event.seriesId,
-              withdrawn: false,
-              startsAt,
-              configDigest,
-              shareTranscript,
-            },
-            update: {
-              sessionId: id,
-              seriesId: event.seriesId,
-              withdrawn: false,
-              startsAt,
-              configDigest,
-              linked: Boolean(linkedSessionId),
-              shareTranscript,
-            },
+            where: { connectionId_eventId: where },
+            create: { ...where, ...booking },
+            update: { ...booking, linked: Boolean(linkedSessionId) },
           });
           if (existing) await syncScheduledTranscriptSharing(tx, id);
           return { id, displaced };
@@ -918,12 +924,7 @@ export class MeetingCalendarService {
       !event.meetingUrl
     )
       return null;
-    try {
-      return parseMeetingUrl(event.meetingUrl);
-    } catch (error) {
-      if (error instanceof ClientError) return null;
-      throw error;
-    }
+    return calendarLink(event);
   }
 
   private requireEnabled(spaceId: string) {

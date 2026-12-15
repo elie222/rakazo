@@ -20,7 +20,12 @@ import {
   countSpaceMeetingsInPastDay,
   MeetingService,
 } from "../meeting-service.js";
-import { verifyAutoJoinRaces, verifySeriesPrivacy } from "./calendar-races.test-support.js";
+import {
+  verifyAutoJoinRaces,
+  verifyPrivateAttachment,
+  verifySeriesPrivacy,
+  verifyWithdrawnBookings,
+} from "./calendar-races.test-support.js";
 import { MeetingCalendarService } from "./calendar-service.js";
 
 const postgres =
@@ -175,11 +180,13 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       if (cleanupJob?.name !== "meeting.calendar-sync")
         throw new Error("Expected calendar cleanup job");
       const lateJoin = emulator.scheduled(secondReview.id);
-      await runAsSystem("admit a bot before its pre-start cancellation syncs", () =>
-        prisma.meetingSession.updateMany({
-          where: { spaceId, externalId: lateJoin, closedAt: null },
-          data: { status: "joined" },
-        }),
+      await verifyWithdrawnBookings(
+        prisma,
+        second,
+        lateJoin,
+        emulator,
+        secondCalendar.id,
+        secondEvents.at(-1)!.id,
       );
       clock = new Date(secondReview.startsAt + 1);
       await service.sync(cleanupJob.payload.connectionId);
@@ -387,11 +394,16 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       );
       expect(emulator.scheduled(firstReview.id)).toBeUndefined();
       expect(emulator.scheduled(lastReview.id)).toBeUndefined();
-      await runAsTenant(first, () =>
-        service.updateSelection(first, botId, firstReview.id, "series"),
-      );
-      await runAsTenant(second, () =>
-        service.updateSelection(second, botId, secondReview.id, "once"),
+      await verifyPrivateAttachment(
+        prisma,
+        service,
+        first,
+        second,
+        botId,
+        secondCalendar.id,
+        firstReview.id,
+        secondReview.id,
+        emulator,
       );
       // A reservation written before series IDs were stored can look withdrawn
       // after an unrelated change. Refresh it without rescheduling the provider.
@@ -553,7 +565,12 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       expect(meetingCalendarActions(covered)).toEqual(["once", "skip"]);
       expect(emulator.scheduled(automatic.id)).toBeTruthy();
       expect(emulator.scheduled(picked.id)).toBeUndefined();
+      // A rejected explicit request returns capacity to the displaced event in this same pass.
+      emulator.denyNextSchedule(400);
+      await runAsTenant(second, () => service.updateSelection(second, botId, picked.id, "once"));
+      expect(emulator.scheduled(picked.id)).toBeUndefined();
       const displacedBot = emulator.scheduled(automatic.id);
+      expect(displacedBot).toBeTruthy();
       let admittedBeforeRemoval = false;
       const observeRemoval = vi
         .spyOn(emulator.provider, "unschedule")

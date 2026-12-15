@@ -3,7 +3,13 @@ import type { HeldLease, Prisma } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
 import { meetingUtcDayStart } from "../meeting-service.js";
 import type { CalendarRule } from "./calendar-rules.js";
-import { matchCalendarRule, selectedCalendarRule } from "./calendar-rules.js";
+import {
+  calendarLink,
+  matchCalendarRule,
+  meetingBookingKey,
+  pendingRemovalDigest,
+  selectedCalendarRule,
+} from "./calendar-rules.js";
 import type { MeetingCalendarOptions } from "./calendar-service.js";
 
 export type Booking = { eventId: string; sessionId: string; startsAt: Date };
@@ -12,9 +18,6 @@ export type AdmissionCandidates = {
   bookings: Map<string, Booking>;
   rules: CalendarRule[];
 };
-
-// An empty digest keeps the provider cancellation retryable even after a session closes.
-export const pendingRemovalDigest = "";
 
 // Recheck ownership under the admission and calendar locks before replacing a default.
 export async function displaceAutomaticBooking(
@@ -63,13 +66,13 @@ export async function syncScheduledTranscriptSharing(
   id: string,
 ) {
   // A private occurrence vetoes sharing across all calendars attached to this session.
-  const shareTranscript = !(await tx.meetingCalendarBooking.findFirst({
-    where: {
-      sessionId: id,
-      shareTranscript: false,
-    },
-    select: { eventId: true },
-  }));
+  const bookings = await tx.meetingCalendarBooking.findMany({
+    where: { sessionId: id },
+    select: { withdrawn: true, shareTranscript: true, configDigest: true },
+  });
+  const shareTranscript =
+    bookings.some((b) => !b.withdrawn && b.configDigest !== pendingRemovalDigest) &&
+    bookings.every((b) => b.shareTranscript);
   await tx.meetingSession.updateMany({
     where: {
       id,
@@ -143,11 +146,12 @@ export async function shouldCancelPastBooking(
   signal: AbortSignal,
 ) {
   const session = await db.meetingSession.findFirst({
-    where: { id: booking.sessionId, closedAt: null },
-    select: { botId: true, status: true },
+    where: { id: booking.sessionId, OR: [{ closedAt: null }, { status: "processing" }] },
+    select: { botId: true, status: true, activeKey: true },
   });
   if (!session) return false;
-  if (!["scheduled", "joining", "waiting"].includes(session.status)) {
+  const pending = ["scheduled", "joining", "waiting"].includes(session.status);
+  if (!pending) {
     // Confirm the current selection before interrupting a live call. A booking
     // can predate its series metadata or move to a different series.
     const withdrawn = await db.meetingCalendarBooking.findFirst({
@@ -169,6 +173,15 @@ export async function shouldCancelPastBooking(
     !event.meetingUrl
   )
     return true;
+  if (pending) {
+    const link = calendarLink(event);
+    if (
+      !link ||
+      session.activeKey !==
+        meetingBookingKey(connection.spaceId, session.botId, link.key, event.startsAt)
+    )
+      return true;
+  }
   const rule = await selectedCalendarRule(db, connection, event);
   return !rule?.botId || rule.botId !== session.botId;
 }

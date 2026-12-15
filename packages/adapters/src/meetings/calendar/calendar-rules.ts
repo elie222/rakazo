@@ -3,7 +3,21 @@ import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adap
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { runAsSystemInTransaction, safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
+import {
+  runAsSystem,
+  runAsSystemInTransaction,
+  safeIsSpaceOwner,
+  visibleBotWhere,
+} from "@rakazo/db";
+import { parseMeetingUrl } from "../meeting-link.js";
+
+// An empty digest keeps the provider cancellation retryable even after a session closes.
+export const pendingRemovalDigest = "";
+
+// Null predates series tracking. An empty string identifies a known one-off.
+export function bookingSeriesId(event: MeetingCalendarEvent) {
+  return event.seriesId ?? "";
+}
 
 type Owner = { spaceId: string; userId: string };
 
@@ -83,20 +97,39 @@ async function lockActiveBot(tx: Prisma.TransactionClient, owner: Owner, botId: 
     throw new ClientError("NOT_FOUND", "This bot is no longer available.");
 }
 
-// Reservations made before series IDs were stored need a provider lookup, even for past calls.
+export function calendarLink(event: MeetingCalendarEvent) {
+  if (!event.meetingUrl) return null;
+  try {
+    return parseMeetingUrl(event.meetingUrl);
+  } catch (error) {
+    if (error instanceof ClientError) return null;
+    throw error;
+  }
+}
+
 export async function privateSeriesEvents(
   db: Prisma.TransactionClient,
   provider: MeetingCalendarProvider,
-  connectionId: string,
+  connection: Owner & { id: string },
+  botId: string,
   event: MeetingCalendarEvent,
   startsThrough: Date,
 ) {
-  const ids = [event.id];
-  const oldest = await db.meetingCalendarBooking.findFirst({
-    where: { connectionId, seriesId: null },
-    orderBy: { startsAt: "asc" },
-    select: { startsAt: true },
-  });
+  // Different calendars can use different series IDs for the same conference.
+  const [oldest] = await runAsSystem(
+    "bound the lookup to this bot's existing bookings",
+    () =>
+      db.$queryRaw<{ startsAt: Date }[]>`
+      SELECT b."startsAt" FROM meeting_calendar_bookings b
+      JOIN meeting_sessions s ON s.id = b."sessionId"
+      WHERE s."spaceId" = ${connection.spaceId} AND s."botId" = ${botId}
+        AND b."startsAt" <= ${startsThrough}
+        AND ((b."connectionId" = ${connection.id} AND b."seriesId" IS NULL)
+          OR (b."connectionId" <> ${connection.id} AND s."activeKey" IS NOT NULL))
+      ORDER BY b."startsAt" LIMIT 1
+    `,
+  );
+  const events = [event];
   if (oldest) {
     const window = { upcoming: new Date(oldest.startsAt.getTime() - 1), startsThrough };
     for await (const item of provider.listEvents(
@@ -104,10 +137,59 @@ export async function privateSeriesEvents(
       window,
       deadlineSignal(15_000),
     )) {
-      if (item.seriesId === event.seriesId) ids.push(item.id);
+      if (
+        item.calendarId === event.calendarId &&
+        item.seriesId === event.seriesId &&
+        item.id !== event.id
+      )
+        events.push(item);
     }
   }
-  return ids;
+  return events;
+}
+
+// Attach before background reconciliation so another booker's sync cannot restore
+// sharing while the private calendar is waiting for its provider request.
+async function attachPrivateBookings(
+  tx: Prisma.TransactionClient,
+  owner: Owner,
+  connectionId: string,
+  botId: string,
+  events: MeetingCalendarEvent[],
+) {
+  const keys = new Map<string, MeetingCalendarEvent[]>();
+  for (const event of events) {
+    const link = calendarLink(event);
+    if (!link || event.declined || event.cancelled) continue;
+    const key = meetingBookingKey(owner.spaceId, botId, link.key, event.startsAt);
+    const group = keys.get(key) ?? [];
+    group.push(event);
+    keys.set(key, group);
+  }
+  if (!keys.size) return;
+  const sessions = await runAsSystemInTransaction(
+    tx,
+    "match private picks to the same bot and conference",
+    async () =>
+      tx.$queryRaw<{ id: string; activeKey: string }[]>`
+      SELECT id, "activeKey" FROM meeting_sessions
+      WHERE "spaceId" = ${owner.spaceId} AND "botId" = ${botId}
+        AND "activeKey" = ANY(${[...keys.keys()]}::text[])
+      ORDER BY id FOR UPDATE
+    `,
+  );
+  const data = sessions.flatMap(({ id, activeKey }) =>
+    (keys.get(activeKey) ?? []).map((event) => ({
+      connectionId,
+      eventId: event.id,
+      seriesId: bookingSeriesId(event),
+      startsAt: event.startsAt,
+      sessionId: id,
+      shareTranscript: false,
+      configDigest: "reserved",
+    })),
+  );
+  if (data.length) await tx.meetingCalendarBooking.createMany({ data, skipDuplicates: true });
 }
 
 export async function saveCalendarSelection(
@@ -118,7 +200,7 @@ export async function saveCalendarSelection(
   event: MeetingCalendarEvent,
   action: MeetingCalendarAction,
   shareTranscript: boolean,
-  occurrences: string[],
+  occurrences: MeetingCalendarEvent[],
 ) {
   await lockActiveBot(tx, owner, botId);
   const scope = action === "series" || action === "removeSeries" ? "series" : "event";
@@ -181,13 +263,21 @@ export async function saveCalendarSelection(
               }),
             )
           : [];
+      const excluded = overrides.map((rule) => rule.targetId);
+      await attachPrivateBookings(
+        tx,
+        owner,
+        connectionId,
+        botId,
+        occurrences.filter((item) => !excluded.includes(item.id)),
+      );
       const affected = {
         connectionId,
         OR: [
-          { eventId: { in: occurrences } },
+          { eventId: { in: occurrences.map((item) => item.id) } },
           ...(action === "series" ? [{ seriesId: targetId }] : []),
         ],
-        eventId: { notIn: overrides.map((rule) => rule.targetId) },
+        eventId: { notIn: excluded },
       };
       const bookings = await tx.meetingCalendarBooking.findMany({
         where: affected,
@@ -303,6 +393,31 @@ export async function refreshWithdrawals(
         data: { withdrawn },
       });
   }
+  const withdrawnIds = changed.filter((b) => !b.withdrawn).map((b) => b.sessionId);
+  if (!withdrawnIds.length) return;
+  await runAsSystemInTransaction(
+    tx,
+    "suppress publication when the last booking is withdrawn",
+    async () => {
+      await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ANY(${withdrawnIds}::text[]) AND "spaceId" = ${owner.spaceId} ORDER BY id FOR UPDATE`;
+      const remaining = await tx.meetingCalendarBooking.findMany({
+        where: {
+          sessionId: { in: withdrawnIds },
+          withdrawn: false,
+          configDigest: { not: pendingRemovalDigest },
+        },
+        select: { sessionId: true },
+      });
+      await tx.meetingSession.updateMany({
+        where: {
+          spaceId: owner.spaceId,
+          id: { in: withdrawnIds, notIn: remaining.map((b) => b.sessionId) },
+          status: { not: "ready" },
+        },
+        data: { shareTranscript: false },
+      });
+    },
+  );
 }
 
 export function recordSkippedEvent(
