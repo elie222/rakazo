@@ -68,6 +68,7 @@ describe("Google Gemini realtime session", () => {
       { url },
     );
     sockets[0]!.send(JSON.stringify({ error: { code: 400, status: "INVALID_ARGUMENT" } }));
+    sockets[0]!.send(JSON.stringify({ error: { status: 7 } }));
     sockets[0]!.send(JSON.stringify({ serverContent: { inputTranscription: { text: "Hello" } } }));
     sockets[0]!.send(JSON.stringify({ serverContent: { turnComplete: true } }));
     await vi.waitFor(() =>
