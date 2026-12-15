@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { ClientError } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { WebContents } from "electron";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
@@ -316,6 +317,23 @@ describe("desktop SSO through the browser", () => {
       signedIn: false,
       url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
     });
+  });
+
+  it("ignores duplicate returns and drops cookies from an exchange cancelled while pending", async () => {
+    const pending = deferred<string[]>();
+    const { exchange, handlers } = signedIn(vi.fn<SessionExchange>(() => pending.promise));
+    const page = fakePage();
+    const nonce = await prepareAndOpen(handlers, page);
+    const callback = link(nonce, { code: "code_1" });
+    const first = handlers.complete(callback);
+    const duplicate = handlers.complete(callback);
+    expect(exchange).toHaveBeenCalledOnce();
+    handlers.cancel(page.event, nonce);
+    pending.resolve(SIGNED_IN);
+    await Promise.all([first, duplicate]);
+    expect(page.set).not.toHaveBeenCalled();
+    expect(page.remove).not.toHaveBeenCalled();
+    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
   });
 
   it("keeps browser sign-ins independent across server windows", async () => {

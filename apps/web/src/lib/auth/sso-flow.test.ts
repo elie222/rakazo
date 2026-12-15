@@ -1,6 +1,12 @@
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
-import { cancelSsoFlow, completeSsoCallback, runSsoFlow, SSO_CALLBACK_PATH } from "./sso-flow";
+import { runSsoFlow } from "./browser-sign-in";
+import {
+  cancelSsoFlow,
+  completeSsoCallback,
+  runSessionSsoFlow,
+  SSO_CALLBACK_PATH,
+} from "./sso-flow";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -492,7 +498,7 @@ it("keeps the popup for a flow whose callback must see the app's own session, ev
   const { begin, land, location, open } = desktopWindow();
   (window as { rakazoDesktop: unknown }).rakazoDesktop = { sso };
 
-  const flow = runSsoFlow(begin, ["/app"], { appSession: true });
+  const flow = runSessionSsoFlow(begin, ["/app"]);
   await vi.advanceTimersByTimeAsync(0);
   expect(sso.prepare).not.toHaveBeenCalled();
   expect(open).toHaveBeenCalledOnce();

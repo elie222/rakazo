@@ -107,6 +107,7 @@ function isString(value: unknown): value is string {
 }
 
 type Attempt = {
+  completing: boolean;
   webContents: WebContents;
   origin: string;
   verifier: string;
@@ -142,7 +143,13 @@ export function createSsoHandlers(
     const nonce = randomBytes(12).toString("base64url");
     const verifier = randomBytes(32).toString("base64url");
     let timer: NodeJS.Timeout | undefined;
-    const attempt: Attempt = { webContents, origin, verifier, stop: () => undefined };
+    const attempt: Attempt = {
+      completing: false,
+      webContents,
+      origin,
+      verifier,
+      stop: () => undefined,
+    };
     const stop = () => {
       clearTimeout(timer);
       webContents.removeListener("destroyed", stop);
@@ -177,7 +184,8 @@ export function createSsoHandlers(
       throw invalidRequest();
     // Only the page that prepared the attempt can open it, so no other page rides on its return.
     const attempt = attempts.get(nonce);
-    if (attempt === undefined || attempt.webContents !== event.sender) throw invalidRequest();
+    if (!attempt || attempt.completing || attempt.webContents !== event.sender)
+      throw invalidRequest();
     if (attempt.origin !== callerOrigin(event)) throw invalidRequest();
     for (const [key, other] of attempts)
       if (key !== nonce && other.webContents === event.sender) other.stop();
@@ -199,12 +207,13 @@ export function createSsoHandlers(
   };
 
   /** Applies every cookie the exchange hands back, in order, as the server set them on the browser. */
-  const settleSession = async (attempt: Attempt, code: string): Promise<boolean> => {
+  const settleSession = async (nonce: string, attempt: Attempt, code: string): Promise<boolean> => {
     try {
       const setCookies = await exchange(attempt.origin, code, attempt.verifier);
       if (setCookies === null) return false;
       const { cookies } = attempt.webContents.session;
       for (const line of setCookies) {
+        if (attempts.get(nonce) !== attempt) return false;
         const change = cookieChangeFrom(line);
         if (change === null) continue;
         if ("remove" in change) await cookies.remove(attempt.origin, change.remove.name);
@@ -219,28 +228,35 @@ export function createSsoHandlers(
   /** Only an attempt still waiting for this nonce takes the return; any other is left alone. */
   const complete = async (link: ParsedSsoLink): Promise<void> => {
     const attempt = attempts.get(link.nonce);
-    if (attempt === undefined || attempt.webContents.isDestroyed()) return;
-    attempt.stop();
-    let page: URL;
+    if (!attempt || attempt.completing || attempt.webContents.isDestroyed()) return;
+    // Claim the callback once, but keep the attempt cancellable during the exchange.
+    attempt.completing = true;
     try {
-      page = new URL(link.returnTo);
-    } catch {
-      return;
-    }
-    if (page.origin !== attempt.origin) return;
-    try {
-      attempt.webContents.send("desktop.sso.callback", link.nonce);
-    } catch {
-      getLogger().warn("Could not notify the sign-in page of the browser return");
-    }
-    reveal?.(attempt.webContents);
-    // The server names the provider's refusal beside the page to return to, and sets no session then.
-    const signedIn =
-      link.error === null && link.code !== null && (await settleSession(attempt, link.code));
-    if (!signedIn) page.searchParams.set("error", link.error ?? "INVALID_SIGN_IN_CODE");
-    const result: RakazoDesktopSsoResult = { nonce: link.nonce, url: page.href, signedIn };
-    if (!attempt.webContents.isDestroyed()) {
-      attempt.webContents.send("desktop.sso.complete", result);
+      let page: URL;
+      try {
+        page = new URL(link.returnTo);
+      } catch {
+        return;
+      }
+      if (page.origin !== attempt.origin) return;
+      try {
+        attempt.webContents.send("desktop.sso.callback", link.nonce);
+      } catch {
+        getLogger().warn("Could not notify the sign-in page of the browser return");
+      }
+      reveal?.(attempt.webContents);
+      // The server names the provider's refusal beside the page to return to, and sets no session then.
+      const signedIn =
+        link.error === null &&
+        link.code !== null &&
+        (await settleSession(link.nonce, attempt, link.code));
+      if (!signedIn) page.searchParams.set("error", link.error ?? "INVALID_SIGN_IN_CODE");
+      const result: RakazoDesktopSsoResult = { nonce: link.nonce, url: page.href, signedIn };
+      if (attempts.get(link.nonce) === attempt && !attempt.webContents.isDestroyed()) {
+        attempt.webContents.send("desktop.sso.complete", result);
+      }
+    } finally {
+      attempt.stop();
     }
   };
 
