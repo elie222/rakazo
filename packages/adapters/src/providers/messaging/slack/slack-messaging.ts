@@ -26,6 +26,7 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
+  buttons: true,
 };
 
 /**
@@ -105,6 +106,8 @@ export const slackMessaging = defineMessagingPlatform({
       fetchChannelName: slackChannelNames(adapter),
       enrichTeamRoom: enrichSlackTeamRoom,
       redeliveryKeys: slackRedeliveryKeys,
+      answerFirst: (request, body) => slackInteraction(request, body) !== undefined,
+      cardText: slackCardText,
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||
         SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
@@ -131,6 +134,33 @@ export const slackMessaging = defineMessagingPlatform({
     };
   },
 });
+
+/**
+ * Card text as Slack shows it literally: its mrkdwn reads `<...>` as links and mentions such as
+ * `<!channel>`, so a command or tool input in an approval could otherwise notify or mislead.
+ */
+function slackCardText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+/**
+ * The interaction a form-encoded Slack request carries, such as a button click, or undefined for
+ * any other request. Slack waits three seconds for its answer and never sends it again.
+ */
+export function slackInteraction(
+  request: Request,
+  body: string,
+): { team?: { id?: string } } | undefined {
+  if (!request.headers.get("content-type")?.includes("application/x-www-form-urlencoded"))
+    return undefined;
+  const payload = new URLSearchParams(body).get("payload");
+  if (payload === null) return undefined;
+  try {
+    return JSON.parse(payload) as { team?: { id?: string } };
+  } catch {
+    return undefined;
+  }
+}
 
 /** How long a looked-up channel name is reused, so a rename shows within the hour. */
 const SLACK_CHANNEL_NAME_TTL_MS = 60 * 60_000;

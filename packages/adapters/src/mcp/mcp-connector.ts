@@ -15,6 +15,7 @@ import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
   combineSignals,
   redactConnectorPayload,
+  redactedAsk,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
 import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
@@ -535,7 +536,7 @@ export class McpConnector implements ConnectorProvider {
     const outcome = await this.invokeMcpTool(
       server,
       context,
-      async (session) => {
+      async (session, secrets) => {
         if (call.approvalBinding && server.organizationId) {
           const current = await currentMcpAssignment(this.prisma, server.id, context);
           if (
@@ -550,7 +551,7 @@ export class McpConnector implements ConnectorProvider {
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
-            ask: context.askPerson,
+            ask: redactedAsk(context.askPerson, secrets),
           },
         });
       },
@@ -594,7 +595,7 @@ export class McpConnector implements ConnectorProvider {
   private async invokeMcpTool(
     server: McpServer,
     context: AdapterContext,
-    invoke: (session: McpSession) => Promise<CallToolResult>,
+    invoke: (session: McpSession, secrets: () => string[]) => Promise<CallToolResult>,
     approvalBinding?: object,
   ): Promise<McpToolOutcome> {
     const key = this.sessions.sessionKey(server, context);
@@ -616,7 +617,7 @@ export class McpConnector implements ConnectorProvider {
         material = entry?.material;
         launchSecrets = entry?.launchSecrets ?? [];
         return {
-          result: await invoke(session),
+          result: await invoke(session, secrets),
           binding: session,
           secrets: secrets(),
         };

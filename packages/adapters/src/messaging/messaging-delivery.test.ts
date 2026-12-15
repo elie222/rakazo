@@ -632,8 +632,28 @@ const PLATFORMS: MessagingPlatformDescriptor[] = [
   {
     provider: "slack",
     outbound: slackOutbound,
-    capabilities: { direct: true, groups: true, receipt: "reaction" },
+    capabilities: { direct: true, groups: true, receipt: "reaction", buttons: true },
   },
+];
+
+/** A pending approval; its Always allow stays in the app. */
+const approvalAsk = (text: string) => ({
+  kind: "ask",
+  text,
+  detail: "rm -rf ~/projects/old",
+  detailFormat: "code",
+  approvalEffectId: "effect-1",
+  status: "pending",
+  actions: [
+    { id: "allow", label: "Allow once" },
+    { id: "always", label: "Always allow this tool" },
+    { id: "deny", label: "Deny" },
+  ],
+});
+
+const approvalButtons = (messageId: string) => [
+  { id: "allow", label: "Allow once", value: messageId, style: "primary" },
+  { id: "deny", label: "Deny", value: messageId, style: "danger" },
 ];
 
 function createSurface() {
@@ -1272,6 +1292,73 @@ describe("deliverRun to a 1:1 chat", () => {
     const [body] = bodies(t);
     expect(body).toBe("Run this command?\nAnswer in the app: https://app.example.test/app/bot-1");
     expect(body).not.toContain("rm -rf");
+  });
+
+  it("posts a pending approval with its buttons to a chat app that has them, and a draft as text", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    Object.assign(t.world.identities[0]!, { provider: "slack", dmThreadId: "slack:D1:" });
+    addRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        { id: "ask-1", blocks: [{ kind: "text", text: "One step left." }, approvalAsk("Run it?")] },
+        {
+          id: "ask-2",
+          blocks: [
+            {
+              ...approvalAsk("Send the email to Sam?"),
+              outgoingDraft: { values: { kind: "post", body: "Hi" } },
+            },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    const link = "https://app.example.test/app/bot-1";
+    expect(
+      requests(t).map(({ body, idempotencyKey, buttons }) => ({ body, idempotencyKey, buttons })),
+    ).toEqual([
+      { body: "One step left.", idempotencyKey: "msg:ask-1", buttons: undefined },
+      {
+        body: `Run it?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
+        idempotencyKey: "msg:ask-1:buttons",
+        buttons: approvalButtons("ask-1"),
+      },
+      {
+        body: `Send the email to Sam?\nAnswer in the app: ${link}`,
+        idempotencyKey: "msg:ask-2",
+        buttons: undefined,
+      },
+    ]);
+  });
+
+  it("posts a question with a few options as buttons in a chat app that has them", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    Object.assign(t.world.identities[0]!, { provider: "slack", dmThreadId: "slack:D1:" });
+    const question = {
+      kind: "ask",
+      text: "Which day?",
+      status: "pending",
+      actions: [
+        { id: "mon", label: "Monday" },
+        { id: "tue", label: "Tuesday" },
+      ],
+    };
+    addRun(t.world, { status: "waiting_input", replies: [{ id: "ask-1", blocks: [question] }] });
+    await t.delivery.deliverRun("run-1");
+
+    expect(
+      requests(t).map(({ body, idempotencyKey, buttons }) => ({ body, idempotencyKey, buttons })),
+    ).toEqual([
+      {
+        body: "Which day?",
+        idempotencyKey: "msg:ask-1:buttons",
+        buttons: [
+          { id: "mon", label: "Monday", value: "ask-1" },
+          { id: "tue", label: "Tuesday", value: "ask-1" },
+        ],
+      },
+    ]);
   });
 
   it("keeps an approval's detail in the app and skips a question its ended run cannot use", async () => {
@@ -2267,6 +2354,39 @@ describe("deliverRun for team chat", () => {
       },
     ]);
     expect(t.world.externalMessages[0]!.status).toBe("running");
+  });
+
+  it("posts a waiting approval with its buttons where the platform has them, apart from other asks", async () => {
+    const t = setup({ webOrigin: "https://app.example.test" });
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        {
+          id: "ask-1",
+          blocks: [
+            approvalAsk("Run this command?"),
+            { kind: "ask", text: "Which folder?", status: "pending" },
+          ],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+    await t.delivery.deliverRun("run-1");
+
+    const link = "https://app.example.test/app/c/conv-1?space=ws-1";
+    expect(requests(t)).toEqual([
+      {
+        threadId: teamThread,
+        body: `Which folder?\nAnswer in the app: ${link}`,
+        idempotencyKey: "external-message:em-1:ask:ask-1",
+      },
+      {
+        threadId: teamThread,
+        body: `Run this command?\nDetails: ${link}\n\`\`\`\nrm -rf ~/projects/old\n\`\`\``,
+        idempotencyKey: "external-message:em-1:ask:ask-1:buttons",
+        buttons: approvalButtons("ask-1"),
+      },
+    ]);
   });
 
   it("answers once, in the thread the message came from, and never in the bot's 1:1 chat", async () => {

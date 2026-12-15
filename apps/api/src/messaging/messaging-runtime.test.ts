@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
@@ -57,6 +57,56 @@ describe("startMessagingRuntime", () => {
     expect(directMessages.handOffPending).toHaveBeenCalledOnce();
     expect(directMessages.prepareHandOff.mock.invocationCallOrder[0]).toBeLessThan(
       directMessages.handOffPending.mock.invocationCallOrder[0]!,
+    );
+  });
+});
+
+describe("startMessagingRuntime with a button click", () => {
+  it("finishes a click before shutting messaging down, since Slack never sends it again", async () => {
+    const lookup = deferred<null>();
+    let sink: ((event: unknown) => Promise<void>) | undefined;
+    const messaging = {
+      onInbound: vi.fn((handler: typeof sink) => {
+        sink = handler;
+      }),
+      stopReceiving: vi.fn(async () => undefined),
+      shutdown: vi.fn(async () => undefined),
+      platforms: () => [],
+      acknowledge: vi.fn(),
+      handleWebhook: vi.fn(),
+      answerAction: vi.fn(async () => undefined),
+    };
+    const runtime = await startMessagingRuntime({
+      app: new Hono(),
+      prisma: { message: { findFirst: () => lookup.promise } } as never,
+      events: {} as never,
+      jobs: {} as never,
+      sandbox: {} as never,
+      secrets: {} as never,
+      artifacts: {} as never,
+      env: { maxUploadSizeBytes: 10, messagingOpenSignup: false } as never,
+      messaging: messaging as never,
+      messagingInstallations: undefined,
+      delivery: {} as never,
+      teamChat: {} as never,
+    });
+    const click = sink!({
+      type: "action",
+      provider: "slack",
+      threadId: "slack:C1:1700.1",
+      handle: "1700.2",
+      from: "U1",
+      actionId: "allow",
+      value: "message-1",
+    });
+
+    const stopping = runtime.stop();
+    await flush();
+    expect(messaging.shutdown).not.toHaveBeenCalled();
+    lookup.resolve(null);
+    await Promise.all([click, stopping]);
+    expect(messaging.answerAction.mock.invocationCallOrder[0]).toBeLessThan(
+      messaging.shutdown.mock.invocationCallOrder[0]!,
     );
   });
 });

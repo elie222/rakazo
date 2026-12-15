@@ -19,6 +19,7 @@ import {
   spacePaused,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { rowButtons } from "./chat-buttons.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
 import {
   applyMessagingOutboundStatus,
@@ -162,7 +163,7 @@ export class MessagingOutboundQueue {
     return this.deps.messaging.platforms().find((platform) => platform.provider === provider);
   }
 
-  protected async resolvePlatform(provider: string) {
+  async resolvePlatform(provider: string) {
     if (this.deps.messaging.describePlatform) {
       return await this.deps.messaging.describePlatform(provider);
     }
@@ -724,12 +725,14 @@ export class MessagingOutboundQueue {
         });
         attachment = { name: artifact.name, mimeType: artifact.mimeType, data };
       }
+      const buttons = await rowButtons(this.deps.prisma, row);
       const sent = await this.deps.messaging.sendToThread(
         {
           threadId,
           body: row.body,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
+          ...(buttons ? { buttons } : {}),
         },
         context,
       );
@@ -764,8 +767,14 @@ export class MessagingOutboundQueue {
       if (source && (await accountDeactivated(this.deps.prisma, source.thread.userId)))
         return { kind: "failed" };
     }
+    const buttons = await rowButtons(this.deps.prisma, row);
     const sent = await this.deps.messaging.sendToThread(
-      { threadId: row.threadId, body: row.body, idempotencyKey: row.idempotencyKey },
+      {
+        threadId: row.threadId,
+        body: row.body,
+        idempotencyKey: row.idempotencyKey,
+        ...(buttons ? { buttons } : {}),
+      },
       context,
     );
     return {

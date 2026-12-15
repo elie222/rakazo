@@ -55,6 +55,7 @@ import {
 import {
   combineSignals,
   redactConnectorPayload,
+  redactedAsk,
   sanitizeConnectorError,
 } from "./connector-safety.js";
 import { checkConnectorSource } from "./connector-source.js";
@@ -380,7 +381,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
           asker: {
             owner: context.runId ?? context.operationId,
             source: install.name,
-            ask: context.askPerson,
+            ask: redactedAsk(context.askPerson, () => (credential ? [credential] : [])),
           },
           ...this.mcpSessionOptions(context, install),
         };
