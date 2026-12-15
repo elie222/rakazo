@@ -3,20 +3,45 @@ import type { Bot, BotAvatarSet, LabFeature, Me, Space } from "@rakazo/contracts
 import { parseLabs, withLab } from "@rakazo/contracts";
 import type { connectedAppMarks } from "@rakazo/core";
 import { chatThreadKey } from "@rakazo/core";
-import type { RefObject } from "react";
+import { computerLabel } from "@rakazo/i18n/computer-usage";
+import type { ComponentProps, RefObject } from "react";
+import { Suspense, useLayoutEffect } from "react";
 import { lazyOverlay } from "../../components/ErrorBoundary";
+import { OverlayDialog } from "../../components/OverlayDialog";
+import { PageLoading } from "../../components/PageLoading";
 import { setLabs } from "../../lib/bootstrap";
 import { invalidateVoiceConsent } from "../../lib/calls/voice-consent";
 import { appendComposerDraftText } from "../../lib/composer/composer-draft";
+import { holdChunkReload } from "../../lib/platform/preload-recovery";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { FALLBACK_BOT_COLOR } from "./chat/chat-shared";
 import type { ShellOverlay } from "./shell-overlay-url";
 
-export const ComputerOverlay = lazyOverlay(() =>
+const LazyComputerOverlay = lazyOverlay(() =>
   import("./computers/computer-overlay").then((module) => module.ComputerOverlay),
 );
+
+export function ComputerOverlay(props: ComponentProps<typeof LazyComputerOverlay>) {
+  // A recovery reload fires pagehide, handing back control and ending an active recording.
+  useLayoutEffect(holdChunkReload, []);
+  return (
+    <Suspense
+      fallback={
+        <OverlayDialog
+          title={computerLabel(props.computer?.mode, props.bot.name)}
+          onClose={props.onClose}
+        >
+          <PageLoading />
+        </OverlayDialog>
+      }
+    >
+      <LazyComputerOverlay {...props} />
+    </Suspense>
+  );
+}
+
 const SettingsOverlay = lazyOverlay(() =>
   import("../settings/SettingsOverlay").then((module) => module.SettingsOverlay),
 );

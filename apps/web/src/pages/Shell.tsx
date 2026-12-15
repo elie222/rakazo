@@ -961,26 +961,24 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
       />
 
       {computerOpen && computerBot ? (
-        <Suspense fallback={null}>
-          <ComputerOverlay
-            {...computerControls.screenProps}
-            bot={computerBot}
-            computerViewport={computerState.computerViewport}
-            recordingSkill={recordingSkill}
-            teachBusy={teachBusy}
-            hasControl={computerControls.hasControl}
-            composerRunning={composerRunning}
-            sending={sending}
-            sendError={sendError}
-            onStopTeaching={stopTeaching}
-            onStopRun={() => void stopRun()}
-            onRelease={computerControls.releaseComputer}
-            onTakeControl={() => void openComputer(computerBot.id, true)}
-            onStart={() => void openComputer(computerBot.id)}
-            onRefreshTeaching={refreshActiveTeaching}
-            onClose={() => setComputerOpen(false)}
-          />
-        </Suspense>
+        <ComputerOverlay
+          {...computerControls.screenProps}
+          bot={computerBot}
+          computerViewport={computerState.computerViewport}
+          recordingSkill={recordingSkill}
+          teachBusy={teachBusy}
+          hasControl={computerControls.hasControl}
+          composerRunning={composerRunning}
+          sending={sending}
+          sendError={sendError}
+          onStopTeaching={stopTeaching}
+          onStopRun={() => void stopRun()}
+          onRelease={computerControls.releaseComputer}
+          onTakeControl={() => void openComputer(computerBot.id, true)}
+          onStart={() => void openComputer(computerBot.id)}
+          onRefreshTeaching={refreshActiveTeaching}
+          onClose={() => setComputerOpen(false)}
+        />
       ) : null}
     </BotsSidebarLayout>
   );
