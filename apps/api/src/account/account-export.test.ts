@@ -15,7 +15,7 @@ import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { AccountExportStores } from "./account-export.js";
 import { accountArchiveFiles, mountAccountExportRoute, zipStream } from "./account-export.js";
-import { parseEntryName } from "./account-import.js";
+import { parseEntryName } from "./account-import-archive.js";
 
 const decoder = new TextDecoder();
 

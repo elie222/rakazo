@@ -19,7 +19,6 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
@@ -275,23 +274,7 @@ class RakazoNotificationService : Service() {
       .setContentText(copy.body)
       .setStyle(Notification.BigTextStyle().bigText(copy.body))
       .setContentIntent(openApp(run))
-      .addExtras(Bundle().apply {
-        if (run.status == "completed") putString(EXTRA_RUN_ID, run.runId)
-        putString("rakazo.spaceId", run.spaceId)
-        putString("rakazo.botId", run.botId)
-        putString("rakazo.threadId", run.threadId)
-        // Muting keeps what asks the owner to act; the app reads this to tell them apart.
-        putString(
-          "kind",
-          when (run.status) {
-            "failed" -> "failure"
-            "waiting_input" -> "help"
-            "waiting_takeover" -> "takeover"
-            else -> "completion"
-          },
-        )
-        run.groupId?.takeIf(String::isNotBlank)?.let { putString("rakazo.groupId", it) }
-      })
+      .addExtras(run.notificationExtras())
       .setAutoCancel(true)
       .setCategory(Notification.CATEGORY_MESSAGE)
       .build()

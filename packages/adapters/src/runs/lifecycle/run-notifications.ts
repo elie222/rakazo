@@ -462,24 +462,26 @@ async function deliverChatNotice(
       : null;
   // News whose holds could not be read reaches no one, so a failed read never overrides a mute.
   if (holds === undefined) return;
-  const recipients = input.recipients.filter((userId) => {
-    if (!holds) return true;
-    const hold = holds.get(userId);
-    return !(hold?.snoozed || (hold?.muted ?? input.mutedByDefault));
-  });
-  for (const userId of recipients) {
-    publishChatAlert(
-      deps.events,
-      { spaceId, userId },
-      message,
-      groupId,
-      input.externalConversationId,
-    );
-  }
+  const recipients = input.recipients
+    .filter((userId) => {
+      if (!holds) return true;
+      const hold = holds.get(userId);
+      return !(hold?.snoozed || (hold?.muted ?? input.mutedByDefault));
+    })
+    .map((userId) => ({
+      userId,
+      alertPublishedAt: publishChatAlert(
+        deps.events,
+        { spaceId, userId },
+        message,
+        groupId,
+        input.externalConversationId,
+      ),
+    }));
   const notifications = deps.notifications;
   if (!notifications || !recipients.length) return;
   const sender = bot && (await notificationIdentity(bot));
-  const deliver = async (userId: string) => {
+  const deliver = async ({ userId, alertPublishedAt }: (typeof recipients)[number]) => {
     // The icon shows what the inbox shows: unread chats across the user's Spaces. Without a
     // count the push leaves the badge as it is.
     const badge = await countUnreadInboxChats(deps.prisma, { spaceId, userId }).catch((error) => {
@@ -490,8 +492,9 @@ async function deliverChatNotice(
       .send(
         {
           ...message,
+          alertPublishedAt,
           ...(sender ? { sender } : {}),
-          ...(groupId ? { groupId } : {}),
+          ...notificationChat(message.kind, groupId, input.externalConversationId),
           ...(badge === undefined ? {} : { badge }),
         },
         {
@@ -521,8 +524,20 @@ async function deliverChatNotice(
   if (failed && input.retryOnFailure) throw failed.error;
 }
 
-/** Open apps alert from the same message. Not awaited, so it never holds up the push. */
-export function publishChatAlert(
+/** A team-chat page answers questions. Ordinary replies still open the bot. */
+export function notificationChat(
+  kind: NotificationMessage["kind"],
+  groupId: string | null,
+  externalConversationId?: string | null,
+) {
+  return {
+    ...(groupId ? { groupId } : {}),
+    ...(externalConversationId && kind === "help" ? { externalConversationId } : {}),
+  };
+}
+
+/** Start the live broadcast alongside phone delivery. A failed broadcast needs desktop push. */
+export async function publishChatAlert(
   events: Pick<ThreadEvents, "publishChatAlert"> | undefined,
   run: { spaceId: string; userId: string },
   message: NotificationMessage,
@@ -530,19 +545,24 @@ export function publishChatAlert(
   /** A team-chat conversation's thread, whose page answers what its runs ask. */
   externalConversationId?: string | null,
 ) {
-  void (async () =>
-    events?.publishChatAlert?.(run.userId, {
+  if (!events?.publishChatAlert) return null;
+  const startedAt = new Date();
+  try {
+    await events.publishChatAlert(run.userId, {
       kind: message.kind,
       title: truncatePlainText(message.title, COMPLETION_NOTIFICATION_MAX_CHARS),
       body: truncatePlainText(message.body, COMPLETION_NOTIFICATION_MAX_CHARS),
       spaceId: run.spaceId,
       botId: message.botId,
       threadId: message.threadId,
-      ...(groupId ? { groupId } : {}),
-      // Only a question goes to that owner-only page: it answers asks.
-      ...(externalConversationId && message.kind === "help" ? { externalConversationId } : {}),
+      ...notificationChat(message.kind, groupId, externalConversationId),
       ...(message.attention === false ? { attention: false } : {}),
-    }))().catch((error) => getLogger().error("chat alert publish", error));
+    });
+    return startedAt;
+  } catch (error) {
+    getLogger().error("chat alert publish", error);
+    return null;
+  }
 }
 
 export function runSendsFinishNotification(trigger: string): boolean {

@@ -91,6 +91,7 @@ export function openGoogleRealtimeSession(
       url,
       headers: { "x-goog-api-key": request.apiKey },
       signal: request.signal,
+      acceptBinaryJson: true,
       onOpen: (handle) => {
         const setup: Record<string, unknown> = {
           model,

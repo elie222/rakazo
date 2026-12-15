@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ModelSelection from "../models/model-selection.js";
 import { validateBotModelChange } from "../models/model-selection.js";
 import type { FleetPrepareDeps } from "../tools/fleet-tools.js";
-import { updateOwnBotFromTool } from "../tools/fleet-tools.js";
 import {
   prepareOwnBotSettings,
   readOwnBotSettings,
   resolveVoiceChoice,
+  updateOwnBotFromTool,
 } from "./own-bot-settings.js";
 
 vi.mock("../models/model-selection.js", async (importOriginal) => ({

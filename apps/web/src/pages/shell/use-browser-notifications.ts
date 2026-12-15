@@ -1,6 +1,6 @@
 import type { Bot, ChatAlert, ProductEvent } from "@rakazo/contracts";
 import { botAvatarPhoto, chatAlertNeedsAttention } from "@rakazo/contracts";
-import { chatSnoozed, followStream } from "@rakazo/core";
+import { chatSnoozed, followStream, retry } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
@@ -11,6 +11,7 @@ import {
   deliverBrowserNotification as deliverNativeBrowserNotification,
   shouldNotifyBrowser,
 } from "../../lib/platform/browser-notifications";
+import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
 import type { RpcClient } from "../../lib/query/rpc";
 import {
@@ -25,6 +26,18 @@ import {
 
 /** How many held alerts survive a long session without a permission answer. */
 const PENDING_ALERT_LIMIT = 10;
+// The main process hands out a launch click once. A remount must join the pending read.
+type DesktopPush = NonNullable<RakazoDesktop["push"]>;
+const opening = new WeakMap<DesktopPush, ReturnType<DesktopPush["takeOpened"]>>();
+
+function takeOpened(push: DesktopPush) {
+  const pending = opening.get(push);
+  if (pending) return pending;
+  const read = push.takeOpened().finally(() => opening.delete(push));
+  opening.set(push, read);
+  return read;
+}
+
 type NotificationIcons = typeof import("../../lib/platform/notification-icon");
 
 function iconFor(bot: Bot, icons: NotificationIcons | undefined) {
@@ -44,6 +57,7 @@ type ChatAlertOptions = {
   rpc: Pick<RpcClient, "notifications">;
   activeBotId: RefObject<string | undefined>;
   activeGroupId: RefObject<string | undefined>;
+  /** A desktop notification's chat can belong to another Space than the shell's. */
   openChat: (
     chat: Pick<ChatAlert, "botId" | "groupId"> &
       Partial<Pick<ChatAlert, "spaceId" | "externalConversationId">>,
@@ -218,8 +232,18 @@ export function useBrowserNotifications(
       }
     };
     showAlertRef.current = show;
+    const desktop = desktopBridge();
     const stop = followStream(
-      (signal) => rpc.notifications.subscribe(undefined, { signal }),
+      (signal) =>
+        rpc.notifications.subscribe(
+          desktop?.push &&
+            !desktop.pointAsk &&
+            typeof Notification !== "undefined" &&
+            Notification.permission === "granted"
+            ? { desktopAlerts: true }
+            : undefined,
+          { signal },
+        ),
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed(frame.own === true);
@@ -240,6 +264,34 @@ export function useBrowserNotifications(
       showAlertRef.current = null;
       pendingAlerts.current.clear();
       for (const notification of shown.current) notification.close();
+    };
+  }, [rpc]);
+  // Notifications while the desktop app is closed: open the chat a click launched the app for,
+  // then register its token. A server that cannot send them answers NOT_FOUND.
+  useEffect(() => {
+    const push = desktopBridge()?.push;
+    if (!push) return;
+    const stopped = new AbortController();
+    // First and on its own: a slow token or server must not hold up the clicked chat.
+    void bestEffort(
+      "open the chat a desktop notification launched",
+      takeOpened(push).then((opened) => {
+        if (opened && !stopped.signal.aborted) openChatRef.current(opened);
+      }),
+    );
+    void (async () => {
+      const token = await bestEffort("read the desktop push token", push.token());
+      if (!token || stopped.signal.aborted) return;
+      await bestEffort(
+        "register desktop push",
+        retry(() => rpc.notifications.registerDesktopPush({ token }, { signal: stopped.signal }), {
+          attempts: 5,
+          signal: stopped.signal,
+        }),
+      );
+    })();
+    return () => {
+      stopped.abort();
     };
   }, [rpc]);
   const notifiedBrowserEvents = useRef(new Set<string>());

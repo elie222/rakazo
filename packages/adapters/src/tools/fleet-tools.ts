@@ -33,21 +33,16 @@ import {
   IsolationError,
   isRecordNotFound,
   ModelLockedError,
-  ownNotifyChangeFor,
   readSpacePolicy,
   SpaceDeletionInProgressError,
   safeIsSpaceOwner,
-  setBotNotifyFor,
-  storedMessageBlocks,
   visibleBotWhere,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
-import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
 import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
-import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
+import { argumentGiven } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
 import { resolveModelChoice } from "../models/model-choice.js";
@@ -1456,146 +1451,5 @@ export function spaceImageLoader(
     } catch {
       return null;
     }
-  };
-}
-
-/** update_bot on the calling bot's own profile. */
-export async function updateOwnBotFromTool(
-  deps: ExecutorDeps,
-  run: { id: string; spaceId: string; userId: string; sourceMessageId: string | null },
-  threadId: string,
-  bot: { id: string; name: string },
-  args: Record<string, unknown>,
-  context: AdapterContext,
-) {
-  const parsed = parseUpdateBotPatch(args);
-  if ("error" in parsed) return parsed;
-  const patch = parsed.patch;
-  const wantsImage = args.artifact_id !== undefined || args.use_attached_image === true;
-  let sourceImageArtifactIds: string[] = [];
-  if (wantsImage && run.sourceMessageId) {
-    const source = await deps.prisma.message.findUnique({
-      where: { id: run.sourceMessageId },
-      select: { id: true, blocks: true, threadId: true },
-    });
-    if (source?.threadId === threadId) {
-      sourceImageArtifactIds = attachedImageArtifactIds(storedMessageBlocks(source));
-    }
-  }
-  const avatar = await resolveUpdateBotAvatar({
-    color: args.color,
-    artifactId: args.artifact_id,
-    useAttachedImage: args.use_attached_image,
-    sourceImageArtifactIds,
-    loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
-  });
-  if ("error" in avatar && avatar.error !== "missing") {
-    return { error: avatar.error };
-  }
-  if ("color" in avatar) patch.color = avatar.color;
-  if (Object.keys(patch).length === 0) {
-    return {
-      error:
-        "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
-    };
-  }
-  const { notifyOnFinish, ...profile } = patch;
-  const select = {
-    id: true,
-    name: true,
-    description: true,
-    color: true,
-    notifyOnFinish: true,
-    dailyCheckIns: true,
-  } as const;
-  // A mute alone is the asker's own: the shared bot and its updatedAt stay as they are.
-  const profileChanged = Object.values(profile).some((value) => value !== undefined);
-  let committed: Awaited<ReturnType<typeof commitBotUpdate>> = null;
-  if (profileChanged) {
-    // The profile and the member's mute land together, so a failed mute cannot leave a shared
-    // edit behind. They land on the bot's own chat, not the thread this run happens in.
-    // A private bot's chat for this member is theirs alone; the shared one is the fallback.
-    const botThread =
-      (await deps.prisma.thread.findUnique({
-        where: {
-          memberBotId_memberUserId: { memberBotId: bot.id, memberUserId: run.userId },
-        },
-        select: { id: true },
-      })) ??
-      (await deps.prisma.thread.findUnique({ where: { botId: bot.id }, select: { id: true } }));
-    if (!botThread) return { error: "That bot is no longer available." };
-    committed = await commitBotUpdate({
-      actor: { spaceId: run.spaceId, userId: run.userId },
-      prisma: deps.prisma,
-      notify: (changedThreadId, seq) => deps.events.notify(changedThreadId, seq),
-      spaceId: run.spaceId,
-      threadId: botThread.id,
-      botId: bot.id,
-      emitBotUpdated: true,
-      ownNotify:
-        notifyOnFinish === undefined
-          ? undefined
-          : await ownNotifyChangeFor(
-              deps.prisma,
-              { botId: bot.id, userId: run.userId },
-              await deps.prisma.bot.findUniqueOrThrow({
-                where: { id: bot.id },
-                select: { notifyOnFinish: true },
-              }),
-              notifyOnFinish,
-            ),
-      data: profile,
-    });
-    if (!committed) return { error: "That bot is no longer available." };
-    // The bot's own chats heard the change above; the group this run came from is listening too.
-    if (threadId !== botThread.id)
-      try {
-        await deps.events.append({
-          spaceId: run.spaceId,
-          threadId,
-          botId: bot.id,
-          runId: run.id,
-          type: "bot.updated",
-          payload: {
-            botId: committed.id,
-            name: committed.name,
-            description: committed.description,
-          },
-        });
-      } catch (error) {
-        getLogger().error("bot.updated notification", error);
-      }
-  } else if (notifyOnFinish !== undefined) {
-    const saved = await setBotNotifyFor(
-      deps.prisma,
-      { botId: bot.id, spaceId: run.spaceId, userId: run.userId },
-      notifyOnFinish,
-    );
-    if (!saved) return { error: "That bot is no longer available." };
-  }
-  if (notifyOnFinish !== undefined)
-    // The member's apps re-read their own mute even alongside a shared edit, which other
-    // members see through the thread event and the Space signal.
-    await bestEffort(
-      "announce a member's own mute",
-      deps.events.publishRosterChange?.({
-        userIds: [run.userId],
-        ...(profileChanged ? { spaceIds: [run.spaceId] } : {}),
-      }),
-    );
-  const updated =
-    committed ?? (await deps.prisma.bot.findUniqueOrThrow({ where: { id: bot.id }, select }));
-  return {
-    ok: true,
-    botId: updated.id,
-    name: updated.name,
-    description: updated.description,
-    avatar: updated.color.startsWith("data:image/") ? "image" : updated.color,
-    notifyOnFinish: !(await botChatMutedFor(
-      deps.prisma,
-      { botId: bot.id, userId: run.userId },
-      updated,
-    )),
-    dailyCheckIns: updated.dailyCheckIns,
   };
 }

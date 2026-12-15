@@ -64,6 +64,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { desktopPresence, registerDesktopPush } from "../account/desktop-push.js";
 import { submitFeedback } from "../account/feedback.js";
 import {
   createAccessGrant,
@@ -99,7 +100,6 @@ import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
-const ROSTER_CHANGED = Symbol("roster changed");
 const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
 
 const SIGNAL_FAILURE_HOLD_MS = 30_000;
@@ -502,7 +502,7 @@ export function accountRoutes(ctx: RouterContext) {
       }),
     },
     notifications: {
-      subscribe: authed.notifications.subscribe.handler(async function* ({ context }) {
+      subscribe: authed.notifications.subscribe.handler(async function* ({ context, input }) {
         const {
           followChatAlerts,
           followOrganizationChanges,
@@ -515,11 +515,22 @@ export function accountRoutes(ctx: RouterContext) {
           signal: AbortSignal,
         ): AsyncGenerator<{ roster: { own: boolean } }> {
           if (!followRosterChanges) return;
-          // The app re-reads the roster only on these signals, so a failure ends the stream the
-          // same way Space changes do below.
           try {
             for await (const change of followRosterChanges(userId, signal))
               yield { roster: change };
+          } catch (error) {
+            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
+            throw error;
+          }
+        };
+        const userChanges = async function* <T extends symbol>(
+          follow: typeof followOrganizationChanges,
+          change: T,
+          signal: AbortSignal,
+        ): AsyncGenerator<T> {
+          if (!follow) return;
+          try {
+            for await (const _ of follow(userId, signal)) yield change;
           } catch (error) {
             await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
             throw error;
@@ -581,21 +592,10 @@ export function accountRoutes(ctx: RouterContext) {
             throw error;
           }
         };
-        const organizationChanges = async function* (
-          signal: AbortSignal,
-        ): AsyncGenerator<typeof ORGANIZATIONS_CHANGED> {
-          if (!followOrganizationChanges) return;
-          try {
-            for await (const _ of followOrganizationChanges(userId, signal))
-              yield ORGANIZATIONS_CHANGED;
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
-          }
-        };
+        const desktop = desktopPresence(deps, context, input?.desktopAlerts);
         const frames = withHeartbeats(context, (signal) =>
           mergeStreams(
-            followChatAlerts(userId, spaceId, signal),
+            followChatAlerts(userId, spaceId, signal, desktop.onListening),
             rosterChanges(signal),
             spaceChanges(signal),
             spaceChanges(signal, "meetingCalendar"),
@@ -607,10 +607,10 @@ export function accountRoutes(ctx: RouterContext) {
             spaceChanges(signal, "preferences"),
             // Only provider logins change the vault behind the person's back.
             ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-            organizationChanges(signal),
+            userChanges(followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
           ),
         );
-        for await (const next of frames) {
+        for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
           else if (typeof next === "object" && "roster" in next)
             yield { type: "roster" as const, own: next.roster.own };
@@ -692,6 +692,9 @@ export function accountRoutes(ctx: RouterContext) {
         }
         return { ok: true as const };
       }),
+      registerDesktopPush: authed.notifications.registerDesktopPush.handler(({ context, input }) =>
+        registerDesktopPush(deps, context, input.token),
+      ),
       unregisterPush: authed.notifications.unregisterPush.handler(async ({ context }) => {
         if (context.sessionId) {
           // Only the calling session's registration: another device of this account,

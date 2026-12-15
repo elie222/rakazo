@@ -26,6 +26,7 @@ import {
   listDefaultVoices,
   prepareOwnBotSettings,
   readOwnBotSettings,
+  updateOwnBotFromTool,
 } from "../../bots/own-bot-settings.js";
 import {
   argumentGiven,
@@ -43,7 +44,6 @@ import {
   setChildBotModel,
   setChildInstructions,
   updateFleetGroup,
-  updateOwnBotFromTool,
 } from "../../tools/fleet-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import {

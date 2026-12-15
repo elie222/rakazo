@@ -105,6 +105,15 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     state: () => ipcRenderer.invoke("desktop.phoneAccess.state"),
     update: (config) => ipcRenderer.invoke("desktop.phoneAccess.update", config),
   },
+  // Only builds signed for push should advertise it to the server.
+  ...(process.platform === "darwin" && process.argv.includes("--rakazo-desktop-push")
+    ? {
+        push: {
+          token: () => ipcRenderer.invoke("desktop.push.token"),
+          takeOpened: () => ipcRenderer.invoke("desktop.push.takeOpened"),
+        },
+      }
+    : {}),
   // Only macOS ships a system recognizer helper; elsewhere dictation keeps its provider path.
   ...(process.platform === "darwin"
     ? {
