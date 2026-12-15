@@ -59,7 +59,7 @@ import {
 import { createClipboardHandler } from "./system/clipboard.js";
 import "./system/desktop-push-install.js";
 import { liveWindowFrames } from "./point-ask/point-backend.js";
-import { windowSharingSignal } from "./point-ask/point-controller.js";
+import { liveWindowTarget } from "./point-ask/point-controller.js";
 import {
   configureDesktopMonitoring,
   desktopReportsErrors,
@@ -670,10 +670,8 @@ app.whenReady().then(async () => {
     },
   });
   const createScreen = desktopScreenFactory({
-    async *watch(pid, window, signal, grant) {
-      const sharing = windowSharingSignal(pid, grant);
-      if (sharing) yield* liveWindowFrames(pid, window, AbortSignal.any([signal, sharing]));
-    },
+    liveTarget: liveWindowTarget,
+    watch: liveWindowFrames,
     platform: process.platform,
     dir: path.join(userDataDir, "screen-driver", "bin"),
     fetch: (url) => net.fetch(url),

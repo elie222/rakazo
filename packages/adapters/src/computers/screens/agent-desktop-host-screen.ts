@@ -215,9 +215,13 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     );
   }
 
-  async function target(query: string, signal: AbortSignal): Promise<Target> {
+  async function target(query: string, signal: AbortSignal, selectedPid?: number): Promise<Target> {
     const windows = await listWindows(query, signal);
     let matching = named(windows, query);
+    if (selectedPid) {
+      matching = matching.filter((w) => w.pid === selectedPid);
+      if (!matching.length) throw notOpen(windows, query);
+    }
     if (!matching.length) {
       // Windows launches only programs it can find by bare name, like notepad.
       const launched = await call(query, ["launch", "--", query], signal).catch((error) => {
@@ -457,7 +461,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
   return {
     async observe(scope, app, observeOptions) {
       return observeTarget(
-        await target(app, scope.signal),
+        await target(app, scope.signal, scope.pid),
         scope.signal,
         observeOptions?.query,
         scope.live,
@@ -471,13 +475,13 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         scope.signal,
         actions,
         async (action) => {
-          const found = await target(app, scope.signal);
+          const found = await target(app, scope.signal, scope.pid);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
           await perform(found, action, scope.signal);
         },
         async () =>
           observeTarget(
-            await target(app, scope.signal),
+            await target(app, scope.signal, scope.pid),
             scope.signal,
             undefined,
             Boolean(scope.snapshot),

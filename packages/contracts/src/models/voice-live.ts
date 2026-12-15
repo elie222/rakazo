@@ -32,7 +32,7 @@ export type LiveScreenTarget = {
   app: string;
   deviceId: string;
   selection?: string;
-  imageGrant?: string;
+  liveGrant: string;
   alternateApp?: string;
 };
 

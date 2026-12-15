@@ -11,7 +11,7 @@ import {
 } from "@rakazo/adapters/agent-desktop-host-screen";
 import type { CuaHostScreenOptions } from "@rakazo/adapters/cua-host-screen";
 import { createCuaHostScreen, cuaDriverConnector } from "@rakazo/adapters/cua-host-screen";
-import type { HostScreen } from "@rakazo/adapters/host-screen";
+import type { HostScreen, HostScreenScope } from "@rakazo/adapters/host-screen";
 import { HostScreenError } from "@rakazo/adapters/host-screen";
 
 export const SCREEN_LOCKED_MESSAGE =
@@ -183,6 +183,7 @@ export function createDesktopHostScreen(options: {
   permissions: ScreenPermissionApi;
   /** A locked screen hides every window, so apps opened behind it show none. */
   locked: () => boolean;
+  liveTarget?: (grant: string) => { pid: number; signal: AbortSignal } | undefined;
   watch?: CuaHostScreenOptions["watch"];
   fitImage?: AgentDesktopHostScreenOptions["fitImage"];
 }): HostScreen | undefined {
@@ -205,22 +206,28 @@ export function createDesktopHostScreen(options: {
   const unlocked = () => {
     if (options.locked()) throw new HostScreenError(SCREEN_LOCKED_MESSAGE);
   };
+  function selected(scope: HostScreenScope) {
+    if (!scope.live && !scope.snapshot && !scope.liveGrant) return scope;
+    const target = scope.liveGrant && options.liveTarget?.(scope.liveGrant);
+    if (!target) throw new HostScreenError("Select the app again to start live control.");
+    return { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) };
+  }
   return {
     async *watch(scope, app) {
       unlocked();
       if (!screen.watch) return;
-      for await (const frame of screen.watch(scope, app)) {
+      for await (const frame of screen.watch(selected(scope), app)) {
         unlocked();
         yield frame;
       }
     },
     observe: async (scope, app, observeOptions) => {
       unlocked();
-      return screen.observe(scope, app, observeOptions);
+      return screen.observe(selected(scope), app, observeOptions);
     },
     act: async (scope, app, actions) => {
       unlocked();
-      return screen.act(scope, app, actions);
+      return screen.act(selected(scope), app, actions);
     },
     close: () => screen.close(),
   };

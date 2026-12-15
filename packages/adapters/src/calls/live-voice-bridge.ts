@@ -10,7 +10,7 @@ import type {
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
 import { VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
-import { callClientNonce, newClientId } from "@rakazo/core";
+import { ClientError, callClientNonce, newClientId } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -528,9 +528,9 @@ export class LiveVoiceBridge {
           if (
             selecting ||
             parsed.type !== "screen" ||
-            (parsed.target?.imageGrant !== undefined &&
-              (typeof parsed.target.imageGrant !== "string" ||
-                parsed.target.imageGrant.length > 64)) ||
+            typeof parsed.target?.liveGrant !== "string" ||
+            !parsed.target.liveGrant ||
+            parsed.target.liveGrant.length > 64 ||
             (parsed.target?.alternateApp !== undefined &&
               typeof parsed.target.alternateApp !== "string") ||
             !devices ||
@@ -583,7 +583,7 @@ export class LiveVoiceBridge {
             });
           }).catch((error) =>
             cleanup(
-              error instanceof LiveScreenDenied ? error.message : "Screen control is unavailable.",
+              error instanceof ClientError ? error.message : "Screen control is unavailable.",
             ),
           );
           return;
@@ -609,6 +609,7 @@ export class LiveVoiceBridge {
           if (now - lastTyped < 250) return;
           lastTyped = now;
           hasUserSpoken = true;
+          providerSession?.interrupt?.();
           persistTranscript("user", parsed.text);
           screen.begin(() => providerSession?.appendText?.(parsed.text, true));
           screen.transcript(parsed.text);

@@ -100,21 +100,29 @@ export function createHostComputerRunner(options: {
         break;
       case "screenWatch": {
         const frames = screen().watch?.(
-          { ...scope, snapshot: input.snapshot, imageGrant: input.imageGrant },
+          { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },
           input.app,
         );
         if (frames) yield* frames;
         break;
       }
       case "screenObserve":
-        yield await screen().observe({ ...scope, live: input.live }, input.app, {
-          query: input.query,
-        });
+        yield await screen().observe(
+          input.liveGrant ? { ...scope, live: true, liveGrant: input.liveGrant } : scope,
+          input.app,
+          {
+            query: input.query,
+          },
+        );
         break;
       case "screenAct": {
         const error = screenTargetError(input.actions);
         if (error) throw new InvalidScreenTargetError(error);
-        yield await screen().act({ ...scope, snapshot: input.snapshot }, input.app, input.actions);
+        yield await screen().act(
+          { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },
+          input.app,
+          input.actions,
+        );
         break;
       }
       case "environment":

@@ -22,6 +22,7 @@ import type {
   HostScreenActResult,
   HostScreenObservation,
 } from "../computers/screens/host-screen.js";
+import { screenTreeTruncated } from "../computers/screens/host-screen.js";
 import { approvedScreenApp, lastDeviceValue } from "../runs/tools/run-tools-user-computer.js";
 import { SCREEN_REPLIES } from "./live-voice.prompt.js";
 
@@ -31,9 +32,30 @@ export class LiveScreenDenied extends ClientError {
   }
 }
 
+function controlRows(tree: string) {
+  return tree.split("\n").flatMap((line) => {
+    const row = line.match(/^\s*- \[(\d+)\] (\S+)(.*)$/);
+    if (!row) return [];
+    const [, number, role, rest] = row;
+    const quoted = rest?.trimStart();
+    let label: string | undefined;
+    if (quoted?.startsWith('"')) {
+      const literal = quoted.match(/^"(?:[^"\\]|\\.)*"(?=\s|$)/)?.[0];
+      if (!literal) return [];
+      try {
+        label = JSON.parse(literal) as string;
+      } catch {
+        return [];
+      }
+    }
+    return [{ element: Number(number), role: role!.replace(/^AX/, ""), label }];
+  });
+}
+
 const element = z.number().int().min(0).max(100_000);
+const observe = z.strictObject({ kind: z.literal("observe") });
 const command = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("observe") }),
+  observe,
   z.strictObject({ kind: z.literal("click"), element }),
   z.strictObject({ kind: z.literal("set"), element, value: z.string().max(4_000) }),
   z.strictObject({
@@ -139,7 +161,7 @@ export function liveScreenSession(input: {
   function preview(delta: string) {
     if (previewed || acted || busy || input.signal.aborted || !current) return;
     partial = (partial + delta).slice(-512);
-    if (!view || !partial) return;
+    if (!view || !partial || screenTreeTruncated(view.tree)) return;
     const words = (text: string) =>
       text
         .toLowerCase()
@@ -147,10 +169,13 @@ export function liveScreenSession(input: {
         .trim();
     const spoken = ` ${words(partial)} `;
     let match: string | undefined;
-    for (const [, label] of view.tree.matchAll(
-      /\[\d+\]\s+(?:AX)?(?:button|link|checkbox|menuitem|textfield|tab)\s+"([^"\n]{1,160})"/gi,
-    )) {
-      if (!label) continue;
+    for (const { role, label } of controlRows(view.tree)) {
+      if (
+        !label ||
+        label.length > 160 ||
+        !/^(button|link|checkbox|menuitem|textfield|tab)$/i.test(role)
+      )
+        continue;
       const name = words(label);
       if (name.length < 3 || !spoken.includes(` ${name} `)) continue;
       if (match) return;
@@ -166,19 +191,10 @@ export function liveScreenSession(input: {
     const tree = redactSecrets(observation.tree, []);
     view = { ...observation, tree };
     const remaining = Math.floor(10_000 - (performance.now() - started));
-    if (
-      observation.canWatch &&
-      observation.snapshot &&
-      input.target.imageGrant &&
-      input.image &&
-      remaining > 0
-    ) {
+    if (observation.canWatch && observation.snapshot && input.image && remaining > 0) {
       watching = new AbortController();
       const frames = deadlineSignal(remaining, AbortSignal.any([signal, watching.signal]));
-      void bestEffort(
-        "live-screen.watch",
-        watch(observation.snapshot, frames, input.target.imageGrant, input.image),
-      );
+      void bestEffort("live-screen.watch", watch(observation.snapshot, frames, input.image));
     }
     return {
       revision: ++revision,
@@ -188,15 +204,10 @@ export function liveScreenSession(input: {
     };
   }
 
-  async function watch(
-    snapshot: string,
-    signal: AbortSignal,
-    imageGrant: string,
-    image: (jpeg: string) => void,
-  ) {
+  async function watch(snapshot: string, signal: AbortSignal, image: (jpeg: string) => void) {
     const frames = devices.request<string>(
       actor.userId,
-      { botId, app, method: "screenWatch", snapshot, imageGrant },
+      { botId, app, method: "screenWatch", snapshot, liveGrant: input.target.liveGrant },
       signal,
       deviceId,
     );
@@ -222,12 +233,12 @@ export function liveScreenSession(input: {
     view = undefined;
     if (!(await input.authorize())) throw new LiveScreenDenied();
     signal.throwIfAborted();
-    const request = { botId, app };
+    const request = { botId, app, liveGrant: input.target.liveGrant };
     if (action.kind === "observe") {
       const observation = await lastDeviceValue(
         devices.request<HostScreenObservation>(
           actor.userId,
-          { ...request, method: "screenObserve", live: true },
+          { ...request, method: "screenObserve" },
           signal,
           deviceId,
         ),
@@ -306,7 +317,8 @@ export function liveScreenSession(input: {
         if (view && !busy) {
           input.context(text);
           preview("");
-        }
+        } else if (!view)
+          input.context(JSON.stringify({ revision, app, error: SCREEN_REPLIES.unavailable }));
         afterView?.();
       });
     },
@@ -314,8 +326,20 @@ export function liveScreenSession(input: {
       const turn = current;
       if (!turn || input.signal.aborted || busy) return;
       const { revision: requested, ...raw } = args;
-      if (pending && currentResponse) return pending;
-      if (pending || !view?.snapshot) return;
+      if (pending) {
+        if (!currentResponse) return;
+        const result = await pending;
+        return turn.signal.aborted || input.signal.aborted ? undefined : result;
+      }
+      if (!view?.snapshot) {
+        if (!currentResponse || !observe.safeParse(raw).success) return;
+        busy = true;
+        try {
+          return await run({ kind: "observe" }, AbortSignal.any([turn.signal, input.signal]));
+        } finally {
+          if (current === turn) busy = false;
+        }
+      }
       if (requested !== revision) {
         if (!currentResponse || refreshed) return;
         refreshed = true;
@@ -339,28 +363,25 @@ export function liveScreenSession(input: {
       previewed = true;
       try {
         if (action.kind !== "observe") {
-          const rows = view.tree
-            .split("\n")
-            .map((line) => line.match(/^\s*- \[(\d+)\] (.+)$/))
-            .filter((row) => row !== null);
-          const matches = rows.filter((row) => row[1] === String(action.element));
-          const control = matches[0]?.[2];
+          const rows = controlRows(view.tree);
+          const matches = rows.filter((row) => row.element === action.element);
+          const control = matches[0];
           if (!control || matches.length !== 1) return SCREEN_REPLIES.stale;
           if (action.kind !== "scroll") {
-            const label = control.match(/^(?:AX)?button "([^"\n]{1,160})"/i)?.[1];
-            const name = label?.toLowerCase();
+            const name = control.label?.toLowerCase();
             // A final, explicit command for a unique button is itself authorization for one click.
             const direct =
               action.kind === "click" &&
               !acted &&
+              !screenTreeTruncated(view.tree) &&
+              control.role.toLowerCase() === "button" &&
               name &&
               (requestText === `click ${name}` || requestText === `click the ${name} button`) &&
-              rows.filter((row) => row[2]?.toLowerCase().includes(`"${name}"`)).length === 1;
+              rows.filter((row) => row.label?.toLowerCase() === name).length === 1;
             if (
               !direct &&
               !(await confirm(
-                control.match(/^[^ ]+ "([^"\n]+)"/)?.[1] ??
-                  control.replace(/^AX/, "").split(" ")[0]!,
+                control.label || control.role,
                 action.kind === "set" ? action.value : undefined,
                 signal,
               ))

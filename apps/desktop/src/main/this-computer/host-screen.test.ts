@@ -80,6 +80,25 @@ describe("desktop screen", () => {
     expect(api.isTrustedAccessibilityClient).not.toHaveBeenCalled();
   });
 
+  it("rejects expired live grants for reads and clicks before starting the driver", async () => {
+    const driver = vi.fn(options.driver);
+    const screen = createDesktopHostScreen({
+      ...options,
+      platform: "darwin",
+      driver,
+      permissions: permissions(true, ["granted"]),
+      liveTarget: () => undefined,
+    })!;
+    const expired = { ...scope, liveGrant: "expired" };
+    await expect(screen.observe({ ...expired, live: true }, "Notes")).rejects.toThrow(
+      HostScreenError,
+    );
+    await expect(
+      screen.act({ ...expired, snapshot: "old" }, "Notes", [{ kind: "click", element: 1 }]),
+    ).rejects.toThrow(HostScreenError);
+    expect(driver).not.toHaveBeenCalled();
+  });
+
   it("says the screen is locked before starting anything", async () => {
     const api = permissions(true, ["granted", "granted"]);
     const driver = vi.fn(options.driver);

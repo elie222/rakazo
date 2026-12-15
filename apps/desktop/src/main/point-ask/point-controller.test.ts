@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PointBackend } from "./point-backend.js";
 import type { PointHost } from "./point-controller.js";
-import { createPointController, windowSharingSignal } from "./point-controller.js";
+import { createPointController, liveWindowTarget } from "./point-controller.js";
 import type { OverlayFrame } from "./point-overlays.js";
 import type { RawHit } from "./point-target.js";
 
@@ -154,10 +154,10 @@ describe("Point and Ask controller", () => {
     const { session } = await ask(150);
     expect(point.shareWindow(session - 1, true)).toBeUndefined();
     const grant = point.shareWindow(session, true)!;
-    const signal = windowSharingSignal(4242, grant);
+    const signal = liveWindowTarget(grant)?.signal;
     expect(signal?.aborted).toBe(false);
-    expect(windowSharingSignal(4243, grant)).toBeUndefined();
-    expect(windowSharingSignal(4242, "wrong")).toBeUndefined();
+    expect(liveWindowTarget(grant)?.pid).toBe(4242);
+    expect(liveWindowTarget("wrong")).toBeUndefined();
     point.invalidate();
     expect(signal?.aborted).toBe(true);
   });

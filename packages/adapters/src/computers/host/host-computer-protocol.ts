@@ -72,7 +72,7 @@ export const hostComputerRequest = z.discriminatedUnion("method", [
   z.object({
     ...base,
     method: z.literal("screenWatch"),
-    imageGrant: z.string().min(1).max(64),
+    liveGrant: z.string().min(1).max(64),
     app: hostScreenMethods.screenObserve.app,
     snapshot: z.string().min(1).max(512),
   }),

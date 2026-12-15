@@ -67,13 +67,14 @@ export function PointLive({
     try {
       const { startLiveVoiceSession } = await import("../../../lib/calls/live-voice-client");
       if (!active.current) return;
-      const imageGrant = await shareWindow(true);
+      const liveGrant = await shareWindow(true);
+      if (!liveGrant) return fail();
       if (!active.current) return;
       client.current = startLiveVoiceSession({
         botId,
         spaceId,
         callId: newClientId(),
-        screen: { app: targetApp, selection, deviceId, imageGrant, alternateApp },
+        screen: { app: targetApp, selection, deviceId, liveGrant, alternateApp },
         onApproval: setApproval,
         onHighlight,
         isActive: () => active.current,

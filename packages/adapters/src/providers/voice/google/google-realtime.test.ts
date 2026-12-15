@@ -80,6 +80,14 @@ describe("Google Gemini realtime session", () => {
     while (!events.some((e) => e.type === "transcript"))
       await new Promise((resolve) => setImmediate(resolve));
     expect(events.filter((e) => e.type === "speech_started")).toHaveLength(1);
+    sockets[0]!.send(
+      JSON.stringify({
+        toolCall: { functionCalls: [{ id: "read", name: "screen", args: { kind: "observe" } }] },
+      }),
+    );
+    while (!events.some((e) => e.type === "tool_call"))
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(events.at(-1)).toMatchObject({ type: "tool_call", currentResponse: true });
     await session.close();
   });
 

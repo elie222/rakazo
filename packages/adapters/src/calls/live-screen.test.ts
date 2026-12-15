@@ -3,6 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
+import { boundedHostScreenTree } from "../computers/screens/host-screen.js";
 import { authorizeLiveScreen, liveScreenSession } from "./live-screen.js";
 
 const actor = {
@@ -17,7 +18,7 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   const device = { deviceId: "laptop", name: "Laptop", platform: "darwin" };
   devices.connected = async () => device;
   devices.pairedSince = async () => new Date(0);
-  const target = { app: "Notes", deviceId: device.deviceId };
+  const target = { app: "Notes", deviceId: device.deviceId, liveGrant: "grant" };
   const rules: { effect: string; matchKind: string; matchValue: string }[] = [];
   let owner = "owner";
   const prisma = {
@@ -51,7 +52,7 @@ function fixture(shareImages = false) {
     app: "Notes",
     tree: '- [1] AXButton "Green"',
     snapshot: "private-token",
-    canWatch: true,
+    canWatch: shareImages,
     image: { data: "pixels" },
   };
   const devices: UserDeviceGateway = {
@@ -88,7 +89,7 @@ function fixture(shareImages = false) {
     actor,
     devices,
     botId: "bot",
-    target: { app: "Notes", deviceId: "laptop", imageGrant: shareImages ? "grant" : undefined },
+    target: { app: "Notes", deviceId: "laptop", liveGrant: "grant" },
     image,
     approval,
     signal: controller.signal,
@@ -146,9 +147,10 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
   expect(JSON.parse((await action)!)).toMatchObject({ completed: 1, view: { revision: 2 } });
   await session.tool(click);
   expect(requests).toEqual([
-    { method: "screenObserve", botId: "bot", app: "Notes", live: true },
+    { method: "screenObserve", botId: "bot", app: "Notes", liveGrant: "grant" },
     {
       method: "screenAct",
+      liveGrant: "grant",
       botId: "bot",
       app: "Notes",
       snapshot: "private-token",
@@ -287,4 +289,43 @@ it("retires a window stream before switching to the post-action view", async () 
     "next-window",
   ]);
   controller.abort();
+});
+
+it("requires approval for an exact button in a truncated view", async () => {
+  const { session, view, context, approval, requests } = fixture();
+  view.tree = boundedHostScreenTree(view.tree, true);
+  session.begin();
+  session.transcript("Click Green");
+  await context.promise;
+  const result = session.tool(click);
+  const decision = approval.mock.calls[0]?.[0];
+  expect(decision.control).toBe("Green");
+  session.decide(decision.id, false);
+  await result;
+  expect(requests).toHaveLength(1);
+});
+
+it("retains escaped quotes and suffixes in a control's approval", async () => {
+  const { session, view, context, approval } = fixture();
+  const name = 'Publish "Draft" and notify everyone';
+  view.tree = `- [1] button ${JSON.stringify(name)}`;
+  session.begin();
+  await context.promise;
+  const pending = session.tool(click);
+  const decision = approval.mock.calls[0]?.[0];
+  expect(decision.control).toBe(name);
+  session.decide(decision.id, false);
+  await pending;
+});
+
+it("lets a current response request another read after failed prefetch", async () => {
+  const { session, view, context, requests } = fixture();
+  view.snapshot = "";
+  session.begin();
+  await context.promise;
+  expect(await session.tool(click, true)).toBeUndefined();
+  view.snapshot = "recovered";
+  const result = await session.tool({ kind: "observe", revision: 0 }, true);
+  expect(JSON.parse(result!)).toMatchObject({ tree: view.tree });
+  expect(requests.map((r) => r.method)).toEqual(["screenObserve", "screenObserve"]);
 });

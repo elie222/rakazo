@@ -51,6 +51,20 @@ const runningTextEdit = {
 };
 
 describe("Cua host screen", () => {
+  it("only reads the selected process when app names collide and never relaunches it", async () => {
+    const other = { ...textEdit, pid: 52 };
+    const { screen, calls } = driver({
+      ...runningTextEdit,
+      list_apps: () => ({ structuredContent: { apps: [other, textEdit] } }),
+    });
+    await screen.observe({ ...scope, live: true, pid: 41 }, "TextEdit");
+    expect(calls.find(([name]) => name === "list_windows")?.[1].pid).toBe(41);
+    await expect(screen.observe({ ...scope, live: true, pid: 43 }, "TextEdit")).rejects.toThrow(
+      HostScreenError,
+    );
+    expect(calls.at(-1)?.[0]).toBe("list_apps");
+    await screen.close();
+  });
   it("binds window images to the observed app and snapshot", async () => {
     const { screen } = driver(runningTextEdit, async function* (pid, id) {
       yield `${pid}/${id}`;
@@ -58,10 +72,7 @@ describe("Cua host screen", () => {
     const { snapshot } = await screen.observe({ ...scope, live: true }, "TextEdit");
     const read = async (app: string, token = snapshot) => {
       const values = [];
-      for await (const frame of screen.watch!(
-        { ...scope, imageGrant: "grant", snapshot: token },
-        app,
-      ))
+      for await (const frame of screen.watch!({ ...scope, pid: 41, snapshot: token }, app))
         values.push(frame);
       return values;
     };

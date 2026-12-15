@@ -51,6 +51,7 @@ export function openOpenAIRealtimeSession(
       onEvent: request.onEvent,
       signal: request.signal,
       screen,
+      windowImages: screen,
       sessionUpdate: {
         type: "realtime",
         model,

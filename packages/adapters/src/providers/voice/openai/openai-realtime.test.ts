@@ -137,6 +137,40 @@ describe("OpenAI realtime session", () => {
     await session.close();
   });
 
+  it("cancels an active reply before typed input and suppresses its late audio", async () => {
+    const session = await open({ screen: true });
+    const socket = sockets[0]!;
+    const send = (type: string, id: string) =>
+      socket.send(
+        JSON.stringify({
+          type,
+          response: { id },
+          response_id: type.endsWith("delta") ? id : undefined,
+          delta: id,
+        }),
+      );
+    send("response.created", "old");
+    send("response.output_audio.delta", "old");
+    await until(() => events.length === 1);
+    session.interrupt?.();
+    session.appendText?.("Replace", true);
+    await nextMessage("response.create");
+    expect(received.slice(1).map((e) => e.type)).toEqual([
+      "response.cancel",
+      "conversation.item.create",
+      "response.create",
+    ]);
+    send("response.created", "new");
+    send("response.output_audio.delta", "old");
+    send("response.output_audio.delta", "new");
+    await until(() => events.length >= 2);
+    expect(events).toEqual([
+      { type: "audio", payload: "old" },
+      { type: "audio", payload: "new" },
+    ]);
+    await session.close();
+  });
+
   it("configures a μ-law session with the tools and resolves once it is updated", async () => {
     const session = await open({ voiceId: "onyx" });
     expect(upgrades[0]!.url).toBe(`/v1/realtime?model=${OPENAI_REALTIME_MODEL}`);

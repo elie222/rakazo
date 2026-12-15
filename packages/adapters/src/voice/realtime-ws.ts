@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
   RealtimeVoiceEvent,
   RealtimeVoiceSession,
 } from "@rakazo/adapter-kit";
+import { newClientId } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import WebSocket from "ws";
 import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.js";
@@ -152,6 +152,7 @@ export function openRealtimeSocket<T>(
 }
 
 interface ServerEvent {
+  response_id?: string;
   item_id?: string;
   type?: string;
   delta?: string;
@@ -166,6 +167,7 @@ interface ServerEvent {
 
 interface OpenAiStyleRealtimeConfig {
   screen?: boolean;
+  windowImages?: boolean;
   providerName: string;
   url: URL;
   apiKey: string;
@@ -193,6 +195,8 @@ export function openOpenAiStyleRealtimeSession(
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
   let speechItem: string | undefined;
   let responseId: string | undefined;
+  let interrupted = false;
+  let responseActive = false;
   let imageId: string | undefined;
   let viewId: string | undefined;
 
@@ -213,24 +217,34 @@ export function openOpenAiStyleRealtimeSession(
           log.warn(`${config.providerName} realtime sent an unreadable event`);
           return;
         }
+        if (config.screen && event.response_id && (interrupted || event.response_id !== responseId))
+          return;
         switch (event.type) {
           case "session.updated":
             handle.markOpened();
             return;
           case "response.output_audio.delta":
           case "response.audio.delta":
-            if (event.delta) emit({ type: "audio", payload: event.delta });
+            if (!interrupted && event.delta) emit({ type: "audio", payload: event.delta });
             return;
           case "response.created":
+            if (interrupted) {
+              handle.send({ type: "response.cancel", response_id: event.response?.id });
+              return;
+            }
+            responseActive = true;
             responseId = event.response?.id;
             return;
           case "input_audio_buffer.speech_started":
+            interrupted = false;
+            responseActive = false;
             responseId = undefined;
             speechItem = event.item_id;
             emit({ type: "speech_started" });
             return;
           case "response.output_audio_transcript.done":
           case "response.audio_transcript.done": {
+            if (interrupted) return;
             const text = event.transcript?.trim();
             if (text) emit({ type: "transcript", speaker: "agent", text });
             return;
@@ -246,8 +260,14 @@ export function openOpenAiStyleRealtimeSession(
             if (text) emit({ type: "transcript", speaker: "party", text });
             return;
           }
-          case "response.done":
-            if (config.screen && event.response?.id && responseId !== event.response.id) return;
+          case "response.done": {
+            if (
+              config.screen &&
+              (interrupted || (event.response?.id && responseId !== event.response.id))
+            )
+              return;
+            responseActive = false;
+            responseId = undefined;
             if (
               event.response?.status === "cancelled" ||
               (config.screen && event.response?.status && event.response.status !== "completed")
@@ -257,16 +277,24 @@ export function openOpenAiStyleRealtimeSession(
               if (item.type !== "function_call" || !item.call_id || !item.name) continue;
               emit({
                 type: "tool_call",
-                ...(config.screen && responseId ? { currentResponse: true } : {}),
+                ...(config.screen ? { currentResponse: true } : {}),
                 callId: item.call_id,
                 name: item.name,
                 arguments: item.arguments ?? "{}",
               });
             }
             return;
+          }
           case "error": {
             const { type, code, message } = event.error ?? {};
             log.warn(`${config.providerName} realtime error`, { errorType: type, errorCode: code });
+            if (config.screen && code === "conversation_already_has_active_response") {
+              emit({
+                type: "closed",
+                error: "The voice service is still replying. Please reconnect.",
+              });
+              return;
+            }
             handle.failBeforeOpen(message || code || "The voice service refused the call.");
             return;
           }
@@ -278,12 +306,21 @@ export function openOpenAiStyleRealtimeSession(
     },
     context,
     (handle) => ({
+      interrupt: config.screen
+        ? () => {
+            interrupted = true;
+            speechItem = undefined;
+            if (responseActive) handle.send({ type: "response.cancel", response_id: responseId });
+            responseActive = false;
+            responseId = undefined;
+          }
+        : undefined,
       appendAudio: (audio) =>
         handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
-      appendImage: config.screen
+      appendImage: config.windowImages
         ? (jpeg) => {
             if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
-            imageId = randomUUID().replaceAll("-", "");
+            imageId = newClientId().replaceAll("-", "");
             const image = { type: "input_image", image_url: `data:image/jpeg;base64,${jpeg}` };
             handle.send(
               {
@@ -296,6 +333,7 @@ export function openOpenAiStyleRealtimeSession(
         : undefined,
       appendText: (text, respond) => {
         if (respond) {
+          interrupted = false;
           responseId = undefined;
           speechItem = undefined;
         }
@@ -303,7 +341,7 @@ export function openOpenAiStyleRealtimeSession(
           if (viewId) handle.send({ type: "conversation.item.delete", item_id: viewId });
           if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
           imageId = undefined;
-          viewId = randomUUID().replaceAll("-", "");
+          viewId = newClientId().replaceAll("-", "");
         }
         handle.send({
           type: "conversation.item.create",

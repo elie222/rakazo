@@ -44,8 +44,8 @@ const MAX_BOTS = 50;
 // Only the active Point and Ask panel can issue a grant. A remote screen request cannot.
 let sharing: { pid: number; grant: string; controller: AbortController } | undefined;
 
-export function windowSharingSignal(pid: number, grant: string): AbortSignal | undefined {
-  return sharing?.pid === pid && sharing.grant === grant ? sharing.controller.signal : undefined;
+export function liveWindowTarget(grant: string): { pid: number; signal: AbortSignal } | undefined {
+  if (sharing?.grant === grant) return { pid: sharing.pid, signal: sharing.controller.signal };
 }
 
 function stopSharing() {
@@ -648,7 +648,7 @@ export function createPointController(host: PointHost) {
     sendState,
     sent,
     shareWindow(id: unknown, enabled: unknown) {
-      if (id !== sessionId || platform !== "darwin") return;
+      if (id !== sessionId || (platform !== "darwin" && platform !== "win32")) return;
       stopSharing();
       if (
         enabled !== true ||

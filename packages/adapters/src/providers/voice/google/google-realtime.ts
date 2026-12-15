@@ -158,6 +158,7 @@ export function openGoogleRealtimeSession(
             toolNameByCallId.set(call.id, call.name);
             emit({
               type: "tool_call",
+              ...(screen ? { currentResponse: true } : {}),
               callId: call.id,
               name: call.name,
               arguments: JSON.stringify(call.args ?? {}),

@@ -58,6 +58,13 @@ function cli(handlers: Record<string, Handler> = {}) {
 }
 
 describe("agent-desktop host screen", () => {
+  it("never launches a namesake after the selected process closes", async () => {
+    const { screen, calls } = cli();
+    await expect(screen.observe({ ...scope, live: true, pid: 42 }, "Notepad")).rejects.toThrow(
+      HostScreenError,
+    );
+    expect(calls.map((c) => c[0])).toEqual(["list-windows"]);
+  });
   it("observes the app's front restored window as numbered rows and a screenshot", async () => {
     const { screen, calls } = cli();
     await expect(screen.observe(scope, "Notepad")).resolves.toEqual({

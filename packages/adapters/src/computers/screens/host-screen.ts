@@ -93,11 +93,12 @@ export function windowsScreenActionError(actions: readonly HostScreenAction[]): 
 export const hostScreenMethods = {
   screenObserve: {
     app,
-    live: z.boolean().optional(),
+    liveGrant: z.string().min(1).max(64).optional(),
     query: z.string().trim().min(1).max(200).optional(),
   },
   screenAct: {
     app,
+    liveGrant: z.string().min(1).max(64).optional(),
     snapshot: z.string().min(1).max(512).optional(),
     actions: z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS),
   },
@@ -128,7 +129,8 @@ export type HostScreenScope = {
   botId: string;
   signal: AbortSignal;
   live?: boolean;
-  imageGrant?: string;
+  liveGrant?: string;
+  pid?: number;
   snapshot?: string;
 };
 
@@ -173,15 +175,19 @@ export function checkScreenSnapshot(
     throw new HostScreenError("The window changed. Observe it again before acting.");
 }
 
+const omittedRows = "Some rows were cut off. Observe again with a query to find the rest.";
+
+export function screenTreeTruncated(tree: string) {
+  return tree.endsWith(omittedRows);
+}
+
 /** Caps the tree the model reads and says when rows were left out. */
 export function boundedHostScreenTree(tree: string, truncated: boolean): string {
   const bounded =
     tree.length > HOST_SCREEN_MAX_TREE_CHARS
       ? `${tree.slice(0, HOST_SCREEN_MAX_TREE_CHARS)}\n…`
       : tree;
-  return truncated || bounded.endsWith("…")
-    ? `${bounded}\nSome rows were cut off. Observe again with a query to find the rest.`
-    : bounded;
+  return truncated || bounded.endsWith("…") ? `${bounded}\n${omittedRows}` : bounded;
 }
 
 /**

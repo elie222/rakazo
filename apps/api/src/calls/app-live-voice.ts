@@ -137,6 +137,7 @@ async function openInAppRealtime(
       provider: providerId,
       maxDurationSeconds,
       session: {
+        interrupt: session.interrupt?.bind(session),
         appendImage: session.appendImage?.bind(session),
         appendText: session.appendText?.bind(session),
         appendAudio: (payload) => session.appendAudio(payload),

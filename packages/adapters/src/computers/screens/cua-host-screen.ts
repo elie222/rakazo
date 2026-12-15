@@ -29,12 +29,7 @@ export interface CuaToolClient {
 }
 
 export interface CuaHostScreenOptions {
-  watch?: (
-    pid: number,
-    windowId: number,
-    signal: AbortSignal,
-    grant: string,
-  ) => AsyncIterable<string>;
+  watch?: (pid: number, windowId: number, signal: AbortSignal) => AsyncIterable<string>;
   /** Starts a driver process. Called again after the previous one exits or idles out. */
   connect: () => Promise<CuaToolClient>;
   /** Resolves once the OS lets this app read and drive other apps; throws a HostScreenError otherwise. */
@@ -215,8 +210,12 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     });
   }
 
-  async function target(query: string, signal: AbortSignal): Promise<Target> {
-    const app = matchApp(await listApps(signal), query);
+  async function target(query: string, signal: AbortSignal, selectedPid?: number): Promise<Target> {
+    const apps = await listApps(signal);
+    const app = matchApp(
+      selectedPid ? apps.filter((a) => a.running && a.pid === selectedPid) : apps,
+      query,
+    );
     if (app.running && app.pid === options.selfPid)
       throw new HostScreenError("Rakazo can't use its own window.");
     const pid = app.running ? app.pid : await launch(app, signal);
@@ -225,7 +224,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     // reopen one, as clicking its Dock icon does, still without bringing it to the front.
     const window =
       (await windowWithin(pid, app.running ? 0 : LAUNCH_WAIT_MS, signal)) ??
-      ((await launch(app, signal)) && (await windowWithin(pid, LAUNCH_WAIT_MS, signal)));
+      (!selectedPid &&
+        (await launch(app, signal)) &&
+        (await windowWithin(pid, LAUNCH_WAIT_MS, signal)));
     if (!window)
       throw new HostScreenError(
         `${app.name} is open but shows no window. Ask the user to open one, then try again.`,
@@ -369,20 +370,21 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
 
   return {
     async *watch(scope, app) {
-      if (!scope.snapshot || !options.watch || !scope.imageGrant) return;
+      if (!scope.snapshot || !options.watch || !scope.pid) return;
       for (const [windowId, entry] of watched) {
         if (
+          entry.pid !== scope.pid ||
           entry.app !== app ||
           screenSnapshot(windowId, snapshots.get(windowId)) !== scope.snapshot
         )
           continue;
         scope.signal.throwIfAborted();
-        yield* options.watch(entry.pid, windowId, scope.signal, scope.imageGrant);
+        yield* options.watch(entry.pid, windowId, scope.signal);
         return;
       }
     },
     async observe(scope, app, observeOptions) {
-      const found = await target(app, scope.signal);
+      const found = await target(app, scope.signal, scope.pid);
       const observation = await observeTarget(
         found,
         scope.signal,
@@ -399,12 +401,12 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         scope.signal,
         actions,
         async (action) => {
-          const found = await target(app, scope.signal);
+          const found = await target(app, scope.signal, scope.pid);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
           await perform(found, action, scope.signal);
         },
         async () => {
-          const found = await target(app, scope.signal);
+          const found = await target(app, scope.signal, scope.pid);
           const result = await observeTarget(
             found,
             scope.signal,

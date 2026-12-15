@@ -90,6 +90,8 @@ export interface RealtimeVoiceSessionRequest {
 export interface RealtimeVoiceSession {
   /** Base64 audio in the session's `audioFormat` from the caller. */
   appendAudio(payload: string): void;
+  /** Stop the current reply before preparing a typed request. */
+  interrupt?(): void;
   /** Add user input or untrusted context without elevating it to system instructions. */
   appendImage?(jpeg: string): void;
   appendText?(text: string, respond: boolean): void;
