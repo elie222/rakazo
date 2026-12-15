@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import type { ServerResponse } from "node:http";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -21,14 +22,17 @@ function start(handler: Parameters<typeof createServer>[1]) {
   );
 }
 
-function get(port: number, accept?: string) {
+function get(port: number, accept?: string, path = "/") {
   return new Promise<{ status?: number; body: string }>((resolve, reject) => {
-    const req = request({ port, host: "127.0.0.1", headers: accept ? { accept } : {} }, (res) => {
-      let body = "";
-      res.on("data", (chunk) => (body += chunk));
-      res.on("end", () => resolve({ status: res.statusCode, body }));
-      res.on("error", reject);
-    });
+    const req = request(
+      { port, path, host: "127.0.0.1", headers: accept ? { accept } : {} },
+      (res) => {
+        let body = "";
+        res.on("data", (chunk) => (body += chunk));
+        res.on("end", () => resolve({ status: res.statusCode, body }));
+        res.on("error", reject);
+      },
+    );
     req.on("error", reject);
     req.end();
   });
@@ -56,6 +60,31 @@ describe("trackConnections", () => {
     release();
     await expect(slow).resolves.toEqual({ status: 200, body: "done" });
     await drained;
+  });
+
+  it("staggers live RPC subscriptions during a deploy even with a wildcard Accept header", async () => {
+    const responses: ServerResponse[] = [];
+    const { port, drain } = await start((_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write("data: hello\n\n");
+      responses.push(res);
+    });
+    const clients = Promise.allSettled([
+      get(port, "*/*", "/rpc/notifications/subscribe"),
+      get(port, "*/*", "/rpc/threads/subscribe?cursor=1"),
+    ]);
+    await vi.waitFor(() => expect(responses).toHaveLength(2));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const drained = drain(20_000, true);
+      expect(responses.filter((res) => res.destroyed)).toHaveLength(1);
+      vi.advanceTimersByTime(10_000);
+      expect(responses.every((res) => res.destroyed)).toBe(true);
+      await drained;
+      await clients;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("cuts off requests still running when the grace period ends", async () => {

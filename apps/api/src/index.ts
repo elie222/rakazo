@@ -65,9 +65,10 @@ try {
     }
     stopStallWatch();
     stopped = (async () => {
-      const connectionsClosed = Promise.all([drain(20_000), drainIngress?.(20_000)]).then(
-        () => undefined,
-      );
+      const connectionsClosed = Promise.all([
+        drain(20_000, letRunsFinish),
+        drainIngress?.(20_000),
+      ]).then(() => undefined);
       await stop({ letRunsFinish, connectionsClosed });
       await logger.flush({ timeoutMs: 2_000 });
       // A stalled cache operation can still own a pool socket after the shutdown deadline.
