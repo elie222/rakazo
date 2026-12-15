@@ -39,7 +39,7 @@ function stripCommentsAndStrings(source) {
       }
       continue;
     }
-    if (ch === "'" || ch === '"' || ch === "`") {
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       out += " ";
       i += 1;
@@ -47,6 +47,37 @@ function stripCommentsAndStrings(source) {
         if (source[i] === "\\") {
           out += "  ";
           i += 2;
+          continue;
+        }
+        out += source[i] === "\n" ? "\n" : " ";
+        i += 1;
+      }
+      if (i < source.length) {
+        out += " ";
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "`") {
+      // Blank template literal text while keeping `${ ... }` expressions intact.
+      out += " ";
+      i += 1;
+      while (i < source.length && source[i] !== "`") {
+        if (source[i] === "\\") {
+          out += "  ";
+          i += 2;
+          continue;
+        }
+        if (source[i] === "$" && source[i + 1] === "{") {
+          out += "  ";
+          i += 2;
+          let depth = 1;
+          while (i < source.length && depth > 0) {
+            if (source[i] === "{") depth += 1;
+            else if (source[i] === "}") depth -= 1;
+            out += depth === 0 ? " " : source[i];
+            i += 1;
+          }
           continue;
         }
         out += source[i] === "\n" ? "\n" : " ";

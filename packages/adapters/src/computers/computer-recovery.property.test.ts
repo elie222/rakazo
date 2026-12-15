@@ -120,25 +120,24 @@ describe("computer recovery invariants (property)", () => {
     );
   });
 
-  it("needsWorkspaceRestore is monotonic across fresh, reclaimed, or mismatched machines", () => {
+  it("needsWorkspaceRestore is true iff fresh, reclaimed, pending, or mismatched", () => {
     fc.assert(
       fc.property(existingArb, refArb, fc.boolean(), (existing, ref, reclaimed) => {
         const restore = needsWorkspaceRestore(existing, ref, reclaimed);
-        if (reclaimed || existing.restorePending || ref.fresh === true || !existing.providerRef) {
-          expect(restore).toBe(true);
-        }
-        if (
-          existing.providerRef &&
-          (existing.providerRef !== ref.providerRef || existing.kind !== ref.kind)
-        ) {
-          expect(restore).toBe(true);
-        }
+        const expected =
+          reclaimed ||
+          existing.restorePending ||
+          ref.fresh === true ||
+          !existing.providerRef ||
+          existing.providerRef !== ref.providerRef ||
+          existing.kind !== ref.kind;
+        expect(restore).toBe(expected);
       }),
       { seed: SEED, numRuns: RUNS },
     );
   });
 
-  it("replacement failures never resurrect a stopped machine or un-quarantine an isolated one", () => {
+  it("replacement failures preserve isolation and sleep states without resurrecting stopped machines", () => {
     fc.assert(
       fc.property(
         computerStateArb,
@@ -148,10 +147,14 @@ describe("computer recovery invariants (property)", () => {
           const next = failedReplacementState(previous, phase, retained);
           if (phase === "stopped") {
             expect(next).toBeUndefined();
+          } else if (retained && (previous === "stopped" || previous === "suspended")) {
+            expect(next).toBe(previous);
           } else if (previous === "quarantined") {
             expect(next).toBe("quarantined");
-          } else if (next !== undefined) {
-            expect(["running", "stopped", "suspended", "error", "quarantined"]).toContain(next);
+          } else if (previous === "running" && phase === "saving") {
+            expect(next).toBe("running");
+          } else {
+            expect(next).toBe("error");
           }
         },
       ),

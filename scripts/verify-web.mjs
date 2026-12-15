@@ -77,11 +77,33 @@ function loadPlaywright() {
   );
 }
 
+function sanitizeUrl(raw) {
+  try {
+    const parsed = new URL(raw);
+    parsed.pathname = parsed.pathname.replace(/\/(invite|join|redeem)\/[^/]+/g, "/$1/<redacted>");
+    for (const key of ["token", "code", "next", "ticket"]) {
+      if (parsed.searchParams.has(key)) parsed.searchParams.set(key, "<redacted>");
+    }
+    return parsed.toString();
+  } catch {
+    return raw;
+  }
+}
+
 async function captureTheme(browser, targetUrl, scheme, viewport, options) {
   const context = await browser.newContext({
     viewport,
     colorScheme: scheme,
     ...(options.storageState ? { storageState: options.storageState } : {}),
+  });
+  // Clear persisted theme preference so Chromium's colorScheme drives light vs dark consistently.
+  await context.addInitScript(() => {
+    try {
+      window.localStorage.removeItem("theme");
+      window.localStorage.removeItem("rakazo:theme");
+    } catch {
+      // Storage may be unavailable on opaque origins.
+    }
   });
   const page = await context.newPage();
   const consoleErrors = [];
@@ -96,7 +118,7 @@ async function captureTheme(browser, targetUrl, scheme, viewport, options) {
   });
   page.on("response", (res) => {
     if (res.status() >= 400) {
-      failedRequests.push({ status: res.status(), url: res.url() });
+      failedRequests.push({ status: res.status(), url: sanitizeUrl(res.url()) });
     }
   });
 
@@ -211,7 +233,7 @@ async function main() {
   }
 
   const { chromium } = loadPlaywright();
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ chromiumSandbox: true });
   try {
     // Capture both themes in memory before writing so a partial failure never leaves mismatched files.
     const light = await captureTheme(browser, targetUrl, "light", viewport, captureOptions);
@@ -227,7 +249,7 @@ async function main() {
     const summarize = (capture, screenshot) => ({
       scheme: capture.scheme,
       title: capture.title,
-      finalUrl: capture.finalUrl,
+      finalUrl: sanitizeUrl(capture.finalUrl),
       unexpectedAuthRedirect: capture.unexpectedAuthRedirect,
       screenshot,
       consoleErrors: capture.consoleErrors,
@@ -236,7 +258,7 @@ async function main() {
     });
     const report = {
       featureId: feature?.id ?? null,
-      targetUrl,
+      targetUrl: sanitizeUrl(targetUrl),
       viewport,
       capturedAt: new Date().toISOString(),
       themes: {
@@ -246,7 +268,7 @@ async function main() {
     };
     writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
     process.stdout.write(
-      `Captured ${targetUrl}\n  light:  ${lightPath}\n  dark:   ${darkPath}\n  report: ${reportPath}\n`,
+      `Captured ${sanitizeUrl(targetUrl)}\n  light:  ${lightPath}\n  dark:   ${darkPath}\n  report: ${reportPath}\n`,
     );
 
     const authRedirected = light.unexpectedAuthRedirect || dark.unexpectedAuthRedirect;
@@ -254,15 +276,19 @@ async function main() {
       light.pageErrors.length +
       dark.pageErrors.length +
       light.consoleErrors.length +
-      dark.consoleErrors.length;
+      dark.consoleErrors.length +
+      light.failedRequests.length +
+      dark.failedRequests.length;
     if ((authRedirected || totalErrors > 0) && !values["allow-errors"]) {
       if (authRedirected) {
         process.stderr.write(
-          `Redirected to sign-in (${light.finalUrl}). Pass --storage-state <file> for authenticated routes.\n`,
+          `Redirected to sign-in (${sanitizeUrl(light.finalUrl)}). Pass --storage-state <file> for authenticated routes.\n`,
         );
       }
       if (totalErrors > 0) {
-        process.stderr.write(`Found ${totalErrors} console/page error(s); see ${reportPath}\n`);
+        process.stderr.write(
+          `Found ${totalErrors} console/page/HTTP error(s); see ${reportPath}\n`,
+        );
       }
       process.exitCode = 1;
     }
