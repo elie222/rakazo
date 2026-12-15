@@ -101,14 +101,20 @@ struct HomeBotsEntry: TimelineEntry {
   let date: Date
   let bots: [HomeBot]
   let unread: Int
-  let nextWake: Date?
 
   init(bots: [HomeBot], automatic: Bool = true, date: Date = .now) {
     self.date = date
     let awake = bots.filter { !$0.snoozed(at: date) }
     self.bots = Array((automatic ? awake : bots).prefix(6))
     unread = awake.filter(\.unread).count
-    nextWake = bots.compactMap(\.wake).filter { $0 > date }.min()
+  }
+
+  static func timeline(bots: [HomeBot], automatic: Bool, now: Date = .now) -> Timeline<HomeBotsEntry> {
+    let wakes = Set(bots.compactMap(\.wake).filter { $0 > now }).sorted()
+    // Bound the work for large inboxes while covering multiple wakes without a provider reload.
+    let scheduled = wakes.prefix(32)
+    let entries = ([now] + scheduled).map { HomeBotsEntry(bots: bots, automatic: automatic, date: $0) }
+    return Timeline(entries: entries, policy: scheduled.count < wakes.count ? .atEnd : .never)
   }
 }
 
@@ -125,10 +131,7 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
 
   func timeline(for configuration: HomeBotsIntent, in context: Context) async -> Timeline<HomeBotsEntry> {
     let selection = selection(configuration, family: context.family)
-    let current = HomeBotsEntry(bots: selection.bots, automatic: selection.automatic)
-    guard let wake = current.nextWake else { return Timeline(entries: [current], policy: .never) }
-    let next = HomeBotsEntry(bots: selection.bots, automatic: selection.automatic, date: wake)
-    return Timeline(entries: [current, next], policy: next.nextWake == nil ? .never : .after(wake))
+    return HomeBotsEntry.timeline(bots: selection.bots, automatic: selection.automatic)
   }
 
   private func selection(_ configuration: HomeBotsIntent, family: WidgetFamily) -> (bots: [HomeBot], automatic: Bool) {
