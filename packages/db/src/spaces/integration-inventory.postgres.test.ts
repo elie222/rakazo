@@ -189,6 +189,11 @@ it.skipIf(!url)(
       );
       await expectSignals();
       expect(await readInventory()).toMatchObject([{ kind: "mcp", connectedMembers: 1 }]);
+      for (const installId of [null, plugin.id]) {
+        await system.mcpServer.update({ where: { id: connector.id }, data: { installId } });
+        await expectSignals();
+        expect(await readInventory()).toHaveLength(installId ? 1 : 0);
+      }
       for (const deletingAt of [new Date(), null]) {
         await system.space.update({ where: { id: other }, data: { deletingAt } });
         await expectSignals([

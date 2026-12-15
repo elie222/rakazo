@@ -28,11 +28,13 @@ DECLARE
   after_active boolean;
   origin text;
   renamed boolean := false;
-  plugin boolean := false;
+  before_plugin boolean := false;
+  after_plugin boolean := false;
 BEGIN
   IF TG_TABLE_NAME IN ('mcp_servers', 'capability_installs') THEN
     IF TG_TABLE_NAME = 'mcp_servers' THEN
-      plugin := coalesce(OLD."installId", NEW."installId") IS NOT NULL;
+      before_plugin := OLD."installId" IS NOT NULL;
+      after_plugin := NEW."installId" IS NOT NULL;
       before_active := OLD.enabled;
       after_active := NEW.enabled;
     ELSE
@@ -52,8 +54,8 @@ BEGIN
   IF NOT (coalesce(before_active, false) OR coalesce(after_active, false)) THEN
     RETURN NULL;
   END IF;
-  IF NOT renamed AND (before_active, OLD."organizationId", OLD."spaceId", OLD."userId")
-      IS NOT DISTINCT FROM (after_active, NEW."organizationId", NEW."spaceId", NEW."userId") THEN
+  IF NOT renamed AND (before_active, before_plugin, OLD."organizationId", OLD."spaceId", OLD."userId")
+      IS NOT DISTINCT FROM (after_active, after_plugin, NEW."organizationId", NEW."spaceId", NEW."userId") THEN
     RETURN NULL;
   END IF;
 
@@ -67,8 +69,8 @@ BEGIN
     JOIN spaces s ON s.id = sm."spaceId"
     WHERE s."deletingAt" IS NULL AND m.role <> 'guest'
       AND (origin IS NULL OR sm."organizationId" = origin)
-      AND ((before_active AND (plugin OR sm."spaceId" = OLD."spaceId") AND sm."userId" = OLD."userId")
-        OR (after_active AND (plugin OR sm."spaceId" = NEW."spaceId") AND sm."userId" = NEW."userId"))
+      AND ((before_active AND (before_plugin OR sm."spaceId" = OLD."spaceId") AND sm."userId" = OLD."userId")
+        OR (after_active AND (after_plugin OR sm."spaceId" = NEW."spaceId") AND sm."userId" = NEW."userId"))
   ) affected;
   RETURN NULL;
 END;
@@ -78,7 +80,7 @@ CREATE TRIGGER inventory_app_change
 AFTER INSERT OR DELETE OR UPDATE OF status, provider, "organizationId", "spaceId", "userId"
 ON connections FOR EACH ROW EXECUTE FUNCTION signal_integration_item();
 CREATE TRIGGER inventory_server_change
-AFTER INSERT OR DELETE OR UPDATE OF enabled, "organizationId", "spaceId", "userId"
+AFTER INSERT OR DELETE OR UPDATE OF enabled, "installId", "organizationId", "spaceId", "userId"
 ON mcp_servers FOR EACH ROW EXECUTE FUNCTION signal_integration_item();
 
 CREATE TRIGGER inventory_source_change
