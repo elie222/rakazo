@@ -71,6 +71,11 @@ export const RU_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Не удалось завершить обновление. Повторите попытку позже.",
   "Could not reach the update server.": "Не удалось связаться с сервером обновлений.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Разрешить поставщику голосовых услуг читать содержимое приложения {app} и управлять им во время разговора?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Поставщик получит аудио и текст из окна и может увидеть снимки всего окна приложения.",
+  "Start live control": "Начать управление в реальном времени",
   "Allow local computer access?": "Разрешить доступ к локальному компьютеру?",
   "Allow bots to use this computer?": "Разрешить ботам использовать этот компьютер?",
   "Let a bot browse through this computer?":

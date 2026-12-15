@@ -97,13 +97,8 @@ export async function userComputerGate(
   const { deps, run } = ctx;
   const pairedSince = await deps.userDevices?.pairedSince(run.userId);
   if (!pairedSince) return "ask";
-  const where = {
-    spaceId: run.spaceId,
-    status: { in: ["approved", "executing", "completed", "uncertain"] },
-    createdAt: { gte: pairedSince },
-    run: { userId: run.userId },
-  };
   if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
+    const where = computerApprovalWhere(run, pairedSince);
     const allowed = await deps.prisma.externalEffect.findFirst({
       where: { ...where, kind: USER_COMPUTER_SHELL_TOOL },
       select: { id: true },
@@ -112,25 +107,72 @@ export async function userComputerGate(
   }
   const app = userComputerAppName(args.app).toLowerCase();
   if (!app) return "ask";
+  return (await screenApprovalId(deps.prisma, run, pairedSince, app)) ? "allow" : "ask";
+}
+
+function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedSince: Date) {
+  return {
+    spaceId: run.spaceId,
+    status: { in: ["approved", "executing", "completed", "uncertain"] },
+    createdAt: { gte: pairedSince },
+    run: { userId: run.userId },
+  };
+}
+
+export async function screenApprovalId(
+  prisma: RunContext["deps"]["prisma"],
+  run: { userId: string; spaceId: string },
+  pairedSince: Date,
+  app: string | { bundleId: string },
+  live?: { deviceId: string; approvalId?: string },
+): Promise<string | undefined> {
+  const where = {
+    ...computerApprovalWhere(run, pairedSince),
+    ...(live && {
+      // Unattended routines can use this device but cannot establish live chat consent.
+      run: {
+        userId: run.userId,
+        trigger: { in: ["user", "follow_up"] },
+        sourceMessage: { role: "user", authorUserId: run.userId },
+        bot: { conversationMode: "private" },
+      },
+      status: "completed" as const,
+      result: { path: ["deviceId"], equals: live.deviceId },
+      ...(live.approvalId && { id: live.approvalId }),
+    }),
+  };
+  // A Mac live grant must match the identity the driver observed, not a requested display name.
+  if (typeof app !== "string") {
+    const match = await prisma.externalEffect.findFirst({
+      where: {
+        ...where,
+        kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
+        status: "completed",
+        AND: [{ result: { path: ["bundleId"], equals: app.bundleId } }],
+      },
+      select: { id: true },
+    });
+    return match?.id;
+  }
   // Every screen action records an effect, so page through them rather than cap the search.
   let cursor: string | undefined;
   for (;;) {
-    const page = await deps.prisma.externalEffect.findMany({
-      where: { ...where, kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] } },
+    const page = await prisma.externalEffect.findMany({
+      where: {
+        ...where,
+        kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
+      },
       select: { id: true, request: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: SCREEN_APPROVAL_PAGE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    if (
-      page.some(
-        (effect) =>
-          userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
-          app,
-      )
-    )
-      return "allow";
-    if (page.length < SCREEN_APPROVAL_PAGE) return "ask";
+    const match = page.find(
+      (effect) =>
+        userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
+        app,
+    );
+    if (match || live?.approvalId || page.length < SCREEN_APPROVAL_PAGE) return match?.id;
     cursor = page.at(-1)!.id;
   }
 }
@@ -152,7 +194,7 @@ export function userComputerCwd(environment: HostComputerEnvironment, cwd: unkno
   return resolved;
 }
 
-async function lastValue<T>(values: AsyncIterable<T>): Promise<T> {
+export async function lastDeviceValue<T>(values: AsyncIterable<T>): Promise<T> {
   let result: { value: T } | undefined;
   for await (const value of values) result = { value };
   if (!result) throw new Error("no response");
@@ -311,10 +353,10 @@ export async function userComputerShell(ctx: RunContext, call: ToolCall) {
   const command = String(call.args.command ?? "");
   try {
     // The device only executes for a provisioned bot; provisioning is idempotent.
-    await lastValue(
+    await lastDeviceValue(
       devices.request(owner, { method: "provision", botId: bot.id, runId }, signal, deviceId),
     );
-    const environment = await lastValue(
+    const environment = await lastDeviceValue(
       devices.request<HostComputerEnvironment>(
         owner,
         { method: "environment", botId: bot.id, runId },
@@ -407,7 +449,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
   const { deviceId } = connected.device;
   const { signal } = ctx.context;
   try {
-    const value = await lastValue(
+    const value = await lastDeviceValue(
       devices.request<HostScreenObservation | HostScreenActResult>(
         owner,
         { ...request, botId: ctx.bot.id, runId: ctx.runId },
@@ -416,7 +458,9 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
       ),
     );
     if (request.method === "screenObserve")
-      return call.finish(screenToolResult(ctx, value as HostScreenObservation, "observed"));
+      return call.finish(
+        screenToolResult(ctx, deviceId, value as HostScreenObservation, "observed"),
+      );
     const acted = value as HostScreenActResult;
     const total = request.actions.length;
     const note = `completed ${acted.completed} of ${total} action${total === 1 ? "" : "s"}${
@@ -424,7 +468,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
     }`;
     return call.finish(
       acted.observation
-        ? screenToolResult(ctx, acted.observation, note)
+        ? screenToolResult(ctx, deviceId, acted.observation, note)
         : { completed: acted.completed, ...(acted.error ? { error: note } : {}) },
     );
   } catch (error) {
@@ -437,15 +481,17 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
   }
 }
 
-/** Only the window's name and size are stored; the rows and screenshot reach the model alone. */
+/** Only device and app identity, window title and size are stored; the rows and screenshot reach the model alone. */
 function screenToolResult(
   ctx: RunContext,
+  deviceId: string,
   observation: HostScreenObservation,
   note: string,
 ): AgentToolExecutionResult {
   const image = ctx.computer.acceptsImages ? observation.image : undefined;
   const details = {
     app: observation.app,
+    ...(observation.bundleId ? { bundleId: observation.bundleId } : {}),
     ...(observation.title ? { title: redactSecrets(observation.title, ctx.secrets) } : {}),
     ...(image ? { width: image.width, height: image.height } : {}),
   };
@@ -458,6 +504,6 @@ function screenToolResult(
       },
       ...(image ? [{ type: "image" as const, data: image.data, mimeType: image.mimeType }] : []),
     ],
-    details,
+    details: { ...details, deviceId },
   });
 }
