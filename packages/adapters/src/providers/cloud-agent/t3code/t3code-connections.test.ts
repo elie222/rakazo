@@ -419,9 +419,9 @@ describe("T3 Code environments connected as MCP servers", () => {
     for (const provider of [connection.provider, recovered.provider]) {
       await expect(
         provider.launch({ prompt: "Task", idempotencyKey: "second" }, ctx),
-      ).rejects.toMatchObject({ reason: "expired" });
+      ).rejects.toMatchObject({ kind: "FORBIDDEN" });
       await expect(provider.reply(launched.id, { prompt: "Follow up" }, ctx)).rejects.toMatchObject(
-        { reason: "expired" },
+        { kind: "FORBIDDEN" },
       );
       expect((await provider.get(launched.id, ctx)).status).toBe("finished");
       await provider.cancel(launched.id, ctx);

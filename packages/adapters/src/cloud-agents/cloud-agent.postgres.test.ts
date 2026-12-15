@@ -1214,6 +1214,28 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await h.state(id)).toMatchObject({ status: "cancelled", nextPollAt: null });
     });
 
+    it("retires a blocked replay when the bot that could recover it is gone", async () => {
+      const { h, actor, t3, launch, poll } = await connected();
+      const server = await connectServer(actor);
+      await asSystem(prisma).botMcpServer.create({
+        data: { ...actor, botId: h.bot.id, serverId: server.id, allowAllTools: true },
+      });
+      const id = await launch();
+      t3.loseNextResponse = true;
+      await poll(id);
+      expect(t3.threads.size).toBe(1);
+      const calls = t3.calls.length;
+      await asSystem(prisma).bot.delete({ where: { id: h.bot.id } });
+      await poll(id);
+      expect(t3.calls).toHaveLength(calls);
+      expect(await h.state(id)).toMatchObject({
+        status: "failed",
+        launchRequest: {},
+        nextPollAt: null,
+      });
+      expect(await h.wakes()).toHaveLength(0);
+    });
+
     it("keeps status and cancellation usable after revocation without a deployment provider", async () => {
       const { h, actor, deps, launch, poll } = await connected();
       const server = await connectServer(actor, { allBots: true });
@@ -1252,7 +1274,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       ["launch", "restrict"],
       ["reply", "remove"],
       ["reply", "restrict"],
-    ])("rejects a queued %s after permissions change by %s", async (operation, revoke) => {
+    ])("blocks a queued %s after permissions change by %s", async (operation, revoke) => {
       const { h, actor, t3, tool, launch, poll } = await connected();
       const server = await connectServer(actor);
       const assignment = await runAsSystem("test fixture", () =>
@@ -1277,7 +1299,6 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       });
       const calls = t3.calls.length;
       await poll(id);
-      expect(await h.state(id)).toMatchObject({ status: "expired", nextPollAt: null });
       // A follow-up first reads which run is newest, a status read revocation still allows.
       expect(t3.calls.slice(calls).map(({ tool }) => tool)).toEqual(
         operation === "reply" ? ["t3_thread_read"] : [],
@@ -1285,7 +1306,42 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await tool("reply", { id, prompt: "Restart" })).toEqual({
         error: "Unknown cloud agent.",
       });
-      expect(await tool("status", { id })).toMatchObject({ id, status: "expired" });
+      if (operation === "launch") {
+        expect(await h.state(id)).toMatchObject({
+          status: "failed",
+          nextPollAt: null,
+          launchRequest: {},
+          launchDispatched: false,
+        });
+        return;
+      }
+      expect(await h.state(id)).toMatchObject({
+        status: "running",
+        nextPollAt: expect.any(Date),
+        followup: { prompt: "Continue" },
+        followupDispatchedAt: null,
+      });
+      if (revoke === "remove") {
+        await tool("cancel", { id });
+        await poll(id);
+        expect(await h.state(id)).toMatchObject({
+          status: "cancelled",
+          followup: null,
+          nextPollAt: null,
+        });
+        expect(t3.calls.some(({ tool }) => tool === "t3_thread_send")).toBe(false);
+      } else {
+        await asSystem(prisma).botMcpServer.update({
+          where: { id: assignment.id },
+          data: { allowAllTools: true },
+        });
+        await poll(id);
+        expect(t3.calls.filter(({ tool }) => tool === "t3_thread_send")).toHaveLength(1);
+        expect(await h.state(id)).toMatchObject({ status: "running", followup: null });
+        t3.complete((await h.state(id)).remoteId!);
+        await poll(id);
+        expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
+      }
     });
 
     it("ends the card as expired once T3 Code refuses the token or the server is removed", async () => {

@@ -6,7 +6,12 @@ import {
   spaceToolAllowed,
   spaceToolKey,
 } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, isMessagingChannelRun, messagingChannelId } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  expandSkillReferencesInPrompt,
+  isMessagingChannelRun,
+  messagingChannelId,
+} from "@rakazo/core";
 import {
   connectionListIn,
   effectiveMemoryScope,
@@ -15,6 +20,7 @@ import {
   loadRunHistoryMessages,
   loadRunTurnState,
   ModelLockedError,
+  organizationPolicyForSpace,
   privateMemberOfRun,
   readMessageBlocks,
   readSpacePolicy,
@@ -321,6 +327,27 @@ export async function loadRunRecords(
     loadRunLoginRedactions(deps.prisma, deps.secretStore, run, run.id),
     loadRunCodeRedactions(deps.prisma, deps.secretStore, run, run.id),
   ]);
+  // Older schedulers queued the entire skill body. Only accept that snapshot under a
+  // restrictive policy when the saved text or its currently permitted expansion matches.
+  if (
+    run.trigger === "routine" &&
+    task.prompt.startsWith("Use skill: ") &&
+    task.prompt.includes("\n\n") &&
+    !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPersonalPlugins
+  ) {
+    const saved =
+      run.routineId &&
+      (await deps.prisma.routine.findUnique({
+        where: { id: run.routineId, spaceId: run.spaceId, userId: run.userId, botId: run.botId },
+        select: { prompt: true },
+      }));
+    if (
+      !saved ||
+      (task.prompt !== saved.prompt &&
+        task.prompt !== expandSkillReferencesInPrompt(saved.prompt, agentSkills))
+    )
+      throw new RunOriginUnauthorizedError();
+  }
   // Team chat reaches people besides the owner, so their runs get a group channel's limits.
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =

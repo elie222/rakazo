@@ -37,6 +37,7 @@ import {
   lazyCatalogTools,
   MAX_DESCRIPTION_LENGTH,
   resolveCatalogCall,
+  resolveInstalledAlias,
   SELECTED_SCHEMA_MAX_BYTES,
 } from "../tools/lazy-tool-catalog.js";
 import {
@@ -220,9 +221,8 @@ export class InstalledConnectorProvider implements ConnectorProvider {
   ): Promise<{ call: ConnectorCall; tool: ConnectorTool } | undefined> {
     if (!call.route && call.tool.startsWith("installed__")) {
       const entries = catalogEntries(await this.authorizedTools(context));
-      const entry = entries.find((candidate) => candidate.tool.name === call.tool);
-      if (!entry) return undefined;
-      return resolveCatalogCall({ ...call, args: { id: entry.id, arguments: call.args } }, entries);
+      // Only the current authorized catalog may supply the saved install's route.
+      return resolveInstalledAlias(call, entries);
     }
     // Wrappers have no resourceId; real tools always do.
     if (call.route?.resourceId || call.route?.toolName !== CATALOG_EXECUTE) return undefined;

@@ -21,7 +21,7 @@ import {
   connectionToolRuleValue,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { inboundRoutineBlock } from "@rakazo/core";
+import { expandSkillReferencesInPrompt, inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -176,6 +176,7 @@ function fixture({
   routineId?: string;
   /** The saved routine; by default user-1's, with "Use my computer" on for the run's prompt. */
   routineRow?: Partial<{
+    prompt: string;
     userId: string;
     botId: string;
     inChat: boolean;
@@ -401,6 +402,7 @@ function fixture({
         organization: {
           allowNeverAsk: true,
           allowPermanentApprovals: true,
+          allowPersonalPlugins: false,
         },
       })),
       findUnique: vi.fn(async () => null),
@@ -829,6 +831,8 @@ function fixture({
   return {
     prisma: transactionalPrisma,
     storedRun: run,
+    executor,
+    finalizeRun,
     runtimeRun,
     effects,
     spending: spending.state,
@@ -1371,7 +1375,11 @@ describe("connector read-only metadata and approval enforcement", () => {
     ]);
     f.execute.mockImplementationOnce(async function* () {
       f.prisma.space.findUniqueOrThrow.mockResolvedValue({
-        organization: { allowNeverAsk: false, allowPermanentApprovals: false },
+        organization: {
+          allowNeverAsk: false,
+          allowPermanentApprovals: false,
+          allowPersonalPlugins: false,
+        },
       });
       yield { type: "result" as const, data: { item: "first" } };
     });
@@ -5362,6 +5370,34 @@ describe("user_computer_shell", () => {
       ])
         expect(off.tools).toContain(tool);
       expect(off.sawPlanted).toBe(true);
+    });
+
+    it("rejects a legacy queued expansion unless permitted skills reproduce it", async () => {
+      const skill = {
+        id: "skill-1",
+        name: "audit",
+        description: "Review backups",
+        content: "Inspect the latest backup",
+        readOnly: true,
+        source: "plugin" as const,
+      };
+      const original = "Run @audit";
+      const prompt = expandSkillReferencesInPrompt(original, [skill]);
+      const options = {
+        ...ownRoutine,
+        prompt,
+        routineRow: { prompt: original, computerPromptHash: null },
+      };
+      const blocked = fixture(options);
+      await blocked.executor.continueRun(blocked.storedRun.id, "worker-1");
+      expect(blocked.runtimeRun).not.toHaveBeenCalled();
+      expect(blocked.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "failed" }),
+      );
+      const allowed = fixture(options);
+      allowed.prisma.agentSkill.findMany.mockResolvedValue([skill] as never);
+      await allowed.run();
+      expect(allowed.modelInput()).toContain(skill.content);
     });
 
     it("reads no skill that started matching after it was queued, unlike with the switch off", async () => {

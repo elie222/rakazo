@@ -5,7 +5,7 @@ import { GraphqlConfigSchema } from "./graphql-connectors.js";
 import { ApiConfigSchema } from "./installed-connectors.js";
 
 /** A policy can hide a saved watch's tool. Check only local metadata, never a blocked endpoint. */
-export async function isBlockedApiTool(
+export async function isBlockedInstalledTool(
   prisma: PrismaClient,
   scope: { spaceId: string; userId: string },
   tool: string,
@@ -15,12 +15,13 @@ export async function isBlockedApiTool(
   const blocked = await prisma.capabilityInstall.findMany({
     where: {
       ...availableInSpace(scope),
-      kind: { in: ["api", "graphql"] },
+      kind: { in: ["api", "graphql", "mcp"] },
       NOT: { AND: [allowed] },
     },
     select: { id: true, kind: true, config: true },
   });
   return blocked.some((install) => {
+    if (install.kind === "mcp") return tool.startsWith(uniquifyInstalledToolName(install.id, ""));
     const schema = install.kind === "api" ? ApiConfigSchema : GraphqlConfigSchema;
     const config = schema.safeParse(install.config);
     return (

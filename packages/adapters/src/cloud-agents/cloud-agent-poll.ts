@@ -73,19 +73,19 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
       }),
     ]);
     const abandoned = !card || !member || !bot;
-    if ((abandoned || agent.cancelRequested) && !agent.remoteId && !agent.launchDispatched) {
-      await finishPoll(
-        deps,
-        agent,
-        { status: "cancelled", cancelRequested: false, launchRequest: {} },
-        abandoned,
-      );
-      return;
-    }
     if (!agent.remoteId) {
       // A refused launch created nothing remote, so a later cancel has nothing to stop.
       if (agent.status !== "running") {
         await finishPoll(deps, agent, {}, abandoned);
+        return;
+      }
+      if ((abandoned || agent.cancelRequested) && !agent.launchDispatched) {
+        await finishPoll(
+          deps,
+          agent,
+          { status: "cancelled", cancelRequested: false, launchRequest: {} },
+          abandoned,
+        );
         return;
       }
       // Write dispatch intent before I/O; a crash replays the same idempotent create.
@@ -106,10 +106,17 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           abandoned,
         );
       } catch (error) {
-        // A blocked replay tells us nothing about the original dispatch. Keep its key and
-        // request until permission returns so we can recover the remote id and honor a cancel.
-        if (agent.launchDispatched && error instanceof CloudAgentPermissionDenied) {
-          await retryPoll(deps, agent);
+        if (error instanceof CloudAgentPermissionDenied) {
+          // A blocked replay cannot tell us whether the first dispatch was accepted.
+          // Keep its key for recovery while someone can still manage the agent.
+          if (agent.launchDispatched && !abandoned) await retryPoll(deps, agent);
+          else
+            await finishPoll(
+              deps,
+              agent,
+              { status: "failed", launchRequest: {}, launchDispatched: agent.launchDispatched },
+              abandoned,
+            );
           return;
         }
         if (!(error instanceof CloudAgentRequestRejected)) throw error;
@@ -196,9 +203,17 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
             followupDispatchedAt: null,
           });
         } catch (error) {
-          if (error instanceof CloudAgentRetryLater) {
-            // A refused request was never accepted, so the next poll resends it.
-            await retryPoll(deps, agent, error.retryAfterMs, { followupDispatchedAt: null });
+          if (
+            error instanceof CloudAgentRetryLater ||
+            error instanceof CloudAgentPermissionDenied
+          ) {
+            // The reply was not sent. Keep it cancellable and recheck access before each retry.
+            await retryPoll(
+              deps,
+              agent,
+              error instanceof CloudAgentRetryLater ? error.retryAfterMs : undefined,
+              { followupDispatchedAt: null },
+            );
             return;
           }
           if (!(error instanceof CloudAgentRequestRejected)) throw error;
