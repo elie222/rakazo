@@ -141,8 +141,8 @@ private struct WatchChats: View {
             connection: connection, row: row, scope: scope, fallbackVoice: canTranscribe,
             listenFor: $listenFor
           ) {
-            path = []
-            await load()
+            // Only a refreshed roster can establish that the open chat is gone.
+            if loading { needsReload = true } else { await load() }
           }
         }
       }
@@ -531,7 +531,10 @@ private struct WatchConversation: View {
         WatchRequest(action: .send, scope: scope, chat: chat, text: text, nonce: sendNonce))
     } catch {
       let reason = error as? WatchFailure ?? .sendUnconfirmed
-      if reason == .reload { await reloadChats() }
+      if reason == .reload {
+        sendFailure = .sendRejected
+        await reloadChats()
+      }
       else if reason == .signIn || reason == .unlockPhone { failure = reason }
       else { sendFailure = reason }
       return
