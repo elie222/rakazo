@@ -119,6 +119,15 @@ it("matches names and pending addresses within the selected role or status", () 
     invitations: roster.invitations,
   });
   expect(filterOrganizationMembers(roster, "a@", "member").members).toEqual([]);
+  const guest = {
+    ...roster.members[0]!,
+    role: "member" as const,
+    guest: true,
+    roleChangeable: false,
+  };
+  const withGuest = { ...roster, members: [guest] };
+  expect(filterOrganizationMembers(withGuest, "ada", "guest").members).toEqual([guest]);
+  expect(filterOrganizationMembers(withGuest, "", "member").members).toEqual([]);
   expect(invitationAddresses(" Ada@example.test, b@example.test;\nADA@example.test ")).toEqual([
     "ada@example.test",
     "b@example.test",

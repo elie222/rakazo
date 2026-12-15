@@ -91,7 +91,7 @@ export function spaceInvitee(
   return person ? { kind: "addable", userId: person.userId } : { kind: "outside" };
 }
 
-export type MemberFilter = OrganizationRole | "invited" | "all";
+export type MemberFilter = OrganizationRole | "guest" | "invited" | "all";
 
 export function filterOrganizationMembers(
   list: OrganizationMembers | undefined | null,
@@ -104,7 +104,7 @@ export function filterOrganizationMembers(
     members:
       list?.members.filter(
         (person) =>
-          (filter === "all" || person.role === filter) &&
+          (filter === "all" || (person.guest ? "guest" : person.role) === filter) &&
           (matches(person.email) || matches(person.name)),
       ) ?? [],
     invitations:

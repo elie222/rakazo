@@ -164,7 +164,9 @@ export default function OrganizationMembersScreen() {
     { id: "admin", title: t`Admin` },
     { id: "member", title: t`Member` },
   ];
-  if (canManage) filters.push({ id: "invited", title: t`Invited` });
+  if (canManage) {
+    filters.push({ id: "guest", title: t`Guest` }, { id: "invited", title: t`Invited` });
+  }
   const selected = filters.find((option) => option.id === filter);
   const allowedDomains = members?.allowedDomains ?? [];
   return (
