@@ -586,7 +586,7 @@ export default function AgentImportScreen() {
                 <SettingsRow
                   key={`${index}:${entry.path}`}
                   title={entry.path}
-                  detail={i18n._(importSkipMessage(entry.reason, plan.source))}
+                  detail={i18n._(importSkipMessage(entry, plan.source))}
                 />
               ))}
             </SettingsGroup>

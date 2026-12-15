@@ -354,10 +354,12 @@ export async function buildTurnPrompt(
   );
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
-  const taskPrompt = expandSkillReferencesInPrompt(
-    [task.prompt, attachedFilesPrompt, missingImagesInstruction].filter(Boolean).join("\n\n"),
-    runAgentSkills,
-  );
+  const { routinePrompt } = parts.turnContext;
+  const input = [routinePrompt ?? task.prompt, attachedFilesPrompt, missingImagesInstruction]
+    .filter(Boolean)
+    .join("\n\n");
+  const taskPrompt =
+    routinePrompt === undefined ? expandSkillReferencesInPrompt(input, runAgentSkills) : input;
   const invokedSkill = runSavedSkills.find(
     (skill) =>
       // Taught skills are the space's. Only a person's own message may pull in one someone
