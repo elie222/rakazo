@@ -1,6 +1,7 @@
 import type { SCIMOptions } from "@better-auth/scim";
 import { displayName, isMessagingEmail } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { AccountBeingDeletedError, bootstrapSessionSpace } from "@rakazo/db";
 import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -175,5 +176,22 @@ export function directoryAdmission(prisma: PrismaClient, enabled: boolean | unde
     // A deactivated account takes no new login, so nothing is linked while it is off.
     return Boolean(subject?.profileSourceId) && !membership && !user?.deactivatedAt;
   };
-  return { provisioned, claimable };
+  async function setupWorkspace(
+    user: { id: string; email: string; emailVerified: boolean },
+    oidc: boolean,
+    enroll?: DirectoryEnrollment,
+  ) {
+    try {
+      if (enroll && user.emailVerified) {
+        const source = oidc ? "oidc" : (await provisioned(user.id)) ? "scim" : undefined;
+        if (source && (await enroll({ userId: user.id, email: user.email, source }))) return;
+      }
+      await bootstrapSessionSpace(prisma, user);
+    } catch (error) {
+      if (error instanceof AccountBeingDeletedError)
+        throw new APIError("CONFLICT", { code: error.code, message: error.message });
+      throw error;
+    }
+  }
+  return { provisioned, claimable, setupWorkspace };
 }

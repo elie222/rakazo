@@ -137,9 +137,9 @@ export async function bootstrapUserSpace(
   return { spaceId };
 }
 
-class AccountBeingDeletedError extends ClientError {
+export class AccountBeingDeletedError extends ClientError {
   constructor() {
-    super("CONFLICT", "Your account is being deleted");
+    super("CONFLICT", "Your account is being deleted", "ACCOUNT_BEING_DELETED");
     this.name = "AccountBeingDeletedError";
   }
 }
