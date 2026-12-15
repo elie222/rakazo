@@ -36,8 +36,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var upload: (id: UUID, scope: UUID, chat: WatchChat, parts: Int, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
   private var cursors: [String: Int] = [:]
-  /// Small avatar copies of the listed chats, kept with a fingerprint of the picture they came
-  /// from, so reloads skip decoding.
+  /// Small pictures of the listed chats, or that there is none, kept with a fingerprint of what they
+  /// came from, so reloads skip fetching and decoding.
   private var avatars: [String: (source: Int, picture: WatchPicture?)] = [:]
   private var waiting: Task<(changed: Bool, through: Int), Error>?
 
@@ -318,13 +318,17 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       }
       var listed = Array(sorted.prefix(60))
       if let pinned, !listed.contains(where: { $0.1.id == pinned.1.id }) { listed.append(pinned) }
+      await loadDrawnAvatars(
+        of: listed.filter { $0.0 == .bot }.map { (bot: $0.1, spaceId: $0.2) }, session: session)
+      try verify(session, revision: revision)
+      guard requestedRoster == rosterRevision else { throw WatchFailure.reload }
       var rows = listed
         .map { kind, entry, spaceId, space in
           var row = WatchChatRow(
             chat: WatchChat(kind: kind, id: entry.id, name: entry.name, spaceId: spaceId),
             preview: String(entry.preview?.prefix(100) ?? ""), updatedAt: entry.updatedAt, space: space)
           if let color = entry.color {
-            let picture = avatarBudget > 0 ? cachedAvatar(entry.id, color) : nil
+            let picture = avatarBudget > 0 ? cachedAvatar(entry) : nil
             // A picture that does not fit shows as its main color.
             row.color = watchColor(color) ?? picture?.color
             if let avatar = picture?.data, avatar.count <= avatarBudget {
@@ -351,7 +355,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       var bots = listedBots.map { _, entry, spaceId, space in
         WatchBot(
           id: entry.id, name: String(entry.name.prefix(60)),
-          color: entry.color.flatMap { watchColor($0) ?? cachedColor(entry.id, $0) },
+          color: entry.color.flatMap { watchColor($0) ?? cachedColor(entry) },
           space: space, spaceId: spaceId,
           picture: pictures[entry.id]?.key)
       }
@@ -591,18 +595,55 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return "#" + (digits.count == 3 ? digits.map { "\($0)\($0)" }.joined() : String(digits))
   }
 
-  private func cachedAvatar(_ id: String, _ value: String) -> WatchPicture? {
-    // Hashing is seeded per process, which is fine for an in-memory cache.
-    let source = value.hashValue
-    if let cached = avatars[id], cached.source == source { return cached.picture }
+  // Hashing is seeded per process, which is fine for an in-memory cache.
+  private func avatarSource(_ entry: WatchSpace.Chat) -> Int {
+    [entry.color ?? "", entry.avatarSet ?? ""].hashValue
+  }
+
+  private func cachedAvatar(_ entry: WatchSpace.Chat) -> WatchPicture? {
+    let source = avatarSource(entry)
+    if let cached = avatars[entry.id], cached.source == source { return cached.picture }
+    guard let value = entry.color, value.hasPrefix("data:image/") else { return nil }
     let picture = watchAvatar(value)
-    avatars[id] = (source, picture)
+    avatars[entry.id] = (source, picture)
     return picture
   }
 
+  /// The pictures the server draws for the first bots without a photo, about as many as one answer
+  /// to the watch carries. A bot without one, as from an older server, shows as its color and first
+  /// letter. The list waits for them a second at most; the rest come with a later one.
+  private func loadDrawnAvatars(
+    of bots: [(bot: WatchSpace.Chat, spaceId: String)], session: RakazoSession
+  ) async {
+    try? await withThrowingTaskGroup(of: (id: String, source: Int, data: Data?)?.self) { group in
+      var left = 0
+      for (bot, spaceId) in bots.filter({ $0.bot.color?.hasPrefix("data:image/") != true }).prefix(16) {
+        let source = avatarSource(bot)
+        guard avatars[bot.id]?.source != source else { continue }
+        left += 1
+        group.addTask {
+          let path = "/api/v1/bot-avatars/\(spaceId)/\(bot.id)/small"
+          guard let (status, data) = try? await session.get(path, timeout: 3) else { return nil }
+          return status == 200 ? (bot.id, source, data) : status == 404 ? (bot.id, source, nil) : nil
+        }
+      }
+      group.addTask {
+        try await Task.sleep(for: .seconds(1))
+        throw CancellationError()
+      }
+      while left > 0, let answer = try await group.next() {
+        left -= 1
+        if let answer {
+          avatars[answer.id] = (answer.source, answer.data.map { WatchPicture(data: $0, color: nil) })
+        }
+      }
+      group.cancelAll()
+    }
+  }
+
   // Complication-only entries download their own picture. Reuse a row color if available.
-  private func cachedColor(_ id: String, _ value: String) -> String? {
-    guard let cached = avatars[id], cached.source == value.hashValue else { return nil }
+  private func cachedColor(_ entry: WatchSpace.Chat) -> String? {
+    guard let cached = avatars[entry.id], cached.source == avatarSource(entry) else { return nil }
     return cached.picture?.color
   }
 
@@ -631,8 +672,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       width: side, height: side))
   }
 
-  /// A small copy of a picture avatar and its average color; drawn avatars show as their color on
-  /// the watch.
+  /// A small copy of a photo that came with the list, and its average color.
   private func watchAvatar(_ value: String) -> WatchPicture? {
     guard let thumbnail = thumbnail(value, pixels: 64) else { return nil }
     return WatchPicture(
@@ -725,6 +765,7 @@ private struct WatchSpace: Decodable {
     let id: String
     let name: String
     let color: String?
+    let avatarSet: String?
     let preview: String?
     let updatedAt: String
     let archivedAt: String?

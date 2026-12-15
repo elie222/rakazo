@@ -245,13 +245,16 @@ private struct WatchChats: View {
   }
 
   private func saveShelf(_ bots: [WatchBot], rows: [WatchChatRow]) -> Bool {
+    let before = WatchShelf.load()
     let saved = bots.map { bot in
       WatchShelfChat(
         kind: WatchChat.Kind.bot.rawValue, id: bot.id, name: bot.name, color: bot.color,
-        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar, space: bot.space,
-        spaceId: bot.spaceId, picture: bot.picture)
+        // A list that did not wait for a picture must not take it off the watch face.
+        avatar: rows.first { $0.chat.kind == .bot && $0.id == bot.id }?.avatar
+          ?? before.first { $0.id == bot.id && $0.color == bot.color }?.avatar,
+        space: bot.space, spaceId: bot.spaceId, picture: bot.picture)
     }
-    if WatchShelf.load() == saved { return true }
+    if before == saved { return true }
     guard WatchShelf.save(saved) else { return false }
     WidgetCenter.shared.invalidateConfigurationRecommendations()
     WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind)
