@@ -116,7 +116,7 @@ export function ChatHeader({
       </div>
       {referral && inviteOpen ? (
         <Suspense>
-          <InviteDialog referral={referral} open onOpenChange={setInviteOpen} />
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
         </Suspense>
       ) : null}
     </div>

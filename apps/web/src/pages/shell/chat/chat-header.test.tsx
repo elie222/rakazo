@@ -13,10 +13,10 @@ const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | nul
 const writeText = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { useCopyText } = await importOriginal<typeof UiWeb>();
+  const actual = await importOriginal<typeof UiWeb>();
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
-    useCopyText,
+    ...actual,
     BotAvatar: () => null,
     Input: (props: Record<string, unknown>) => <input {...props} />,
     GroupAvatar: () => null,

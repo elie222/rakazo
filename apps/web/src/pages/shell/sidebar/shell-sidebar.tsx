@@ -642,15 +642,14 @@ function ShellSidebarFooter({
       {creatingOrganization ? (
         <Suspense>
           <CreateOrganizationDialog
-            open
-            onOpenChange={setCreatingOrganization}
+            onClose={() => setCreatingOrganization(false)}
             openSpaceChat={openSpaceChat}
           />
         </Suspense>
       ) : null}
       {referral && inviteOpen ? (
         <Suspense>
-          <InviteDialog referral={referral} open onOpenChange={setInviteOpen} />
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
         </Suspense>
       ) : null}
       {billingEnabled !== undefined ? (
