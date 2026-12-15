@@ -981,6 +981,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await runsStopped;
         await messagingRuntime?.stop();
         await requestsSettled;
+        await settleWithTimeout(billing?.drainSeatUpdates(), REQUEST_DRAIN_MS);
         await botEmail?.drain?.();
         await email?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });

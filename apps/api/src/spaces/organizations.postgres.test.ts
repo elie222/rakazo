@@ -424,37 +424,48 @@ describePostgres("organizations (PostgreSQL)", () => {
     });
   });
 
-  it("refuses a Space creation that waited for the organization deletion claim", async () => {
-    const owner = await signup();
-    const team = await client(owner).organizations.create({ name: "Team" });
-    const locked = deferred<number>();
-    const release = deferred<void>();
-    const claim = system.$transaction(async (tx) => {
-      await lockOrganizationSpaces(tx, team.id);
-      await tx.space.update({ where: { id: team.id }, data: { deletingAt: new Date() } });
-      const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
-      locked.resolve(row!.pid);
-      await release.promise;
-    });
-    const pid = await locked.promise;
-    const creation = createSpaceForMember(system, {
-      currentSpaceId: team.id,
-      userId: owner.userId,
-      name: "Late",
-    });
-    try {
-      await vi.waitFor(async () => {
-        const rows = await system.$queryRaw<Array<{ pid: number }>>`
-          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
-        expect(rows).not.toHaveLength(0);
+  it.each(["deletion", "demotion"])(
+    "refuses Space creation waiting on a team %s",
+    async (change) => {
+      const owner = await signup();
+      const team = await client(owner).organizations.create({ name: "Team" });
+      const locked = deferred<number>();
+      const release = deferred<void>();
+      const claim = system.$transaction(async (tx) => {
+        await lockOrganizationSpaces(tx, team.id);
+        if (change === "deletion")
+          await tx.space.update({ where: { id: team.id }, data: { deletingAt: new Date() } });
+        else
+          await tx.member.updateMany({
+            where: { organizationId: team.id, userId: owner.userId },
+            data: { role: "guest" },
+          });
+        const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+        locked.resolve(row!.pid);
+        await release.promise;
       });
-    } finally {
-      release.resolve();
-    }
-    await claim;
-    await expect(creation).rejects.toBeInstanceOf(SpaceDeletionInProgressError);
-    expect(await system.space.count({ where: { organizationId: team.id } })).toBe(1);
-  });
+      const pid = await locked.promise;
+      const creation = createSpaceForMember(system, {
+        currentSpaceId: team.id,
+        userId: owner.userId,
+        name: "Late",
+      });
+      try {
+        await vi.waitFor(async () => {
+          const rows = await system.$queryRaw<Array<{ pid: number }>>`
+          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+          expect(rows).not.toHaveLength(0);
+        });
+      } finally {
+        release.resolve();
+      }
+      await claim;
+      if (change === "deletion")
+        await expect(creation).rejects.toBeInstanceOf(SpaceDeletionInProgressError);
+      else await expect(creation).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(await system.space.count({ where: { organizationId: team.id } })).toBe(1);
+    },
+  );
 
   it("cancels the organization's billing and deletes its content, leaving the other intact", async () => {
     const ada = await signup();

@@ -1,7 +1,7 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { billingAccountForOrganization, createBillingAccount, createDb } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -216,7 +216,12 @@ describePostgres("billing service (PostgreSQL)", () => {
         await remove();
         // A waiting writer can time out while the holder keeps renewing its lease.
         const removal = secondWriter ? billing.syncSeats(organizationId) : undefined;
+        const drained = vi.fn();
+        const shutdown = billing.drainSeatUpdates().then(drained);
+        await flush();
+        expect(drained).not.toHaveBeenCalled();
         resume.resolve();
+        await shutdown;
         await Promise.all([join, removal]);
         expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(2);
         expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);

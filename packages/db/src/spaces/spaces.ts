@@ -25,6 +25,13 @@ export class SpacePausedError extends ClientError {
 
 export const MAX_SPACES_PER_MEMBER = 32;
 
+class SpaceCreationForbiddenError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Only full organization members can create a space");
+    this.name = "SpaceCreationForbiddenError";
+  }
+}
+
 export class SpaceLimitError extends ClientError {
   constructor() {
     super("BAD_REQUEST", "Space limit reached");
@@ -195,7 +202,7 @@ export async function createSpaceForMember(
           SELECT role FROM "member" WHERE "organizationId" = ${organizationId}
             AND "userId" = ${input.userId} FOR UPDATE
         `;
-        if (!member || member.role === GUEST_ROLE) throw new IsolationError();
+        if (!member || member.role === GUEST_ROLE) throw new SpaceCreationForbiddenError();
         const deleting = await tx.space.count({
           where: {
             organizationId,

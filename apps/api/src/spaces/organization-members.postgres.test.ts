@@ -62,7 +62,7 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     successHeading: "Account",
   };
 
-  const syncSeats = vi.fn(async (_organizationId: string) => undefined);
+  const syncSeats = vi.fn(async (_organizationId: string): Promise<void> => undefined);
   const publishRosterChange = vi.fn(async (_change: unknown) => undefined);
   /** The topics organization signals went to, as the fanout received them. */
   const organizationSignals: string[] = [];
@@ -742,9 +742,11 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     });
     expect(preview.json).toEqual({ organizationName: "Personal", inviterName: "owner" });
 
+    const billing = deferred<void>();
+    syncSeats.mockImplementationOnce(() => billing.promise);
     const accepted = await call(invitee.actor, "organizations/invitations/accept", {
       invitationId: latest,
-    });
+    }).finally(() => billing.resolve());
     expect(accepted.status).toBe(200);
     const ownSpaceId = accepted.json.spaceId as string;
     expect(syncSeats).toHaveBeenCalledWith(organizationId);

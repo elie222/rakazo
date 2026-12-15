@@ -19,7 +19,10 @@ export function createSeatReconciliation(
   provider: BillingProvider,
   pull: (customerId: string) => Promise<void>,
 ) {
-  return async (where: { customerId: string } | { organizationId: string }) => {
+  type Target = { customerId: string } | { organizationId: string };
+  const pending = new Set<Promise<void>>();
+
+  async function updateSeats(where: Target) {
     const account = await prisma.billingAccount.findUnique({ where });
     if (!seatPlan(account)) return;
     await withSeatLease(prisma, account.organizationId, async (assertCurrent) => {
@@ -42,5 +45,20 @@ export function createSeatReconciliation(
         seats = latest;
       }
     });
+  }
+
+  return {
+    async reconcileSeats(where: Target) {
+      const update = updateSeats(where);
+      pending.add(update);
+      try {
+        await update;
+      } finally {
+        pending.delete(update);
+      }
+    },
+    async drainSeatUpdates() {
+      await Promise.allSettled(pending);
+    },
   };
 }
