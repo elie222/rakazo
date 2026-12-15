@@ -126,7 +126,7 @@ export async function appendPhoneCallLines(
     let index = next.length;
     while (index) {
       const previous = next[index - 1]!;
-      if ((previous.speaker === "user") === (line.speaker === "user") || previous.atMs <= line.atMs)
+      if ((previous.speaker === "user" && line.speaker === "user") || previous.atMs <= line.atMs)
         break;
       index--;
     }

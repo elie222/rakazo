@@ -23,6 +23,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import {
+  CALL_AGENT_INTERRUPTED_NOTE,
   CALL_AGENT_TIME_WARNING,
   CALL_AGENT_TOOL_REPLIES,
   callAgentInstructions,
@@ -471,7 +472,7 @@ export class PhoneCallBridge {
             if (droppedAudio.delete(event.itemId)) {
               // A final transcript can include words never sent. The provider gives no word offsets.
               if (played)
-                void record({ speaker: "note", text: "Agent audio was interrupted", atMs: now });
+                void record({ speaker: "note", text: CALL_AGENT_INTERRUPTED_NOTE, atMs: now });
               return;
             }
           }

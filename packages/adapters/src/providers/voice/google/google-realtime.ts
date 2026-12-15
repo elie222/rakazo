@@ -76,13 +76,20 @@ export function openGoogleRealtimeSession(
   const toolNameByCallId = new Map<string, string>();
   let partyTranscript = "";
   let agentTranscript = "";
+  let turn = 0;
 
   const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
   const flushTranscript = (speaker: "party" | "agent") => {
     const text = (speaker === "party" ? partyTranscript : agentTranscript).trim();
     if (speaker === "party") partyTranscript = "";
     else agentTranscript = "";
-    if (text) emit({ type: "transcript", speaker, text });
+    if (text)
+      emit({
+        type: "transcript",
+        speaker,
+        text,
+        ...(speaker === "agent" ? { itemId: String(turn) } : {}),
+      });
   };
 
   return openRealtimeSocket<RealtimeVoiceSession>(
@@ -166,6 +173,7 @@ export function openGoogleRealtimeSession(
 
         if (content.interrupted) {
           flushTranscript("agent");
+          turn++;
           emit({ type: "speech_started" });
         }
         if (content.inputTranscription?.text) {
@@ -180,6 +188,7 @@ export function openGoogleRealtimeSession(
             flushTranscript("party");
             emit({
               type: "audio",
+              itemId: String(turn),
               payload: encodeOutboundFromGemini(part.inlineData.data, format),
             });
           }
@@ -187,6 +196,7 @@ export function openGoogleRealtimeSession(
         if (content.turnComplete || content.generationComplete) {
           flushTranscript("party");
           flushTranscript("agent");
+          if (content.turnComplete) turn++;
         }
       },
       onClose: (closedOnPurpose, error) => {

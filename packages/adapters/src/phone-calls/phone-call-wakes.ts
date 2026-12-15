@@ -68,7 +68,7 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
           ],
           id: cursor ? { gt: cursor } : undefined,
         },
-        select: { id: true, threadId: true, wakePending: true },
+        select: { id: true, threadId: true, wakePending: true, userHangupPending: true },
         orderBy: { id: "asc" },
         take: batch,
       }),
@@ -76,18 +76,15 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
     cursor = pending.length === batch ? pending.at(-1)?.id : undefined;
     const now = new Date();
     const replaceLockedBefore = new Date(now.getTime() - 5 * 60_000);
-    for (const call of pending) {
-      const job = call.wakePending
-        ? phoneCallWakeJob(call.id, call.threadId, now)
-        : phoneCallHangupJob(call.id, now);
-      await bestEffort(
+    const restore = (job: ReturnType<typeof phoneCallWakeJob | typeof phoneCallHangupJob>) =>
+      bestEffort(
         "recover a pending phone call job",
-        jobs.enqueue({
-          ...job,
-          keepExisting: true,
-          replaceLockedBefore,
-        }),
+        jobs.enqueue({ ...job, keepExisting: true, replaceLockedBefore }),
       );
+    for (const call of pending) {
+      if (!call.wakePending || call.userHangupPending)
+        await restore(phoneCallHangupJob(call.id, now));
+      if (call.wakePending) await restore(phoneCallWakeJob(call.id, call.threadId, now));
     }
   };
 }

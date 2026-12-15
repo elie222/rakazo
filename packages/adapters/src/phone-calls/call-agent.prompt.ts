@@ -56,6 +56,8 @@ export function callAgentUserMessage(userName: string, text: string): string {
 export const CALL_AGENT_TIME_WARNING =
   "This call ends in one minute. Wrap up, say goodbye, and call end_call with the outcome.";
 
+export const CALL_AGENT_INTERRUPTED_NOTE = "Agent audio was interrupted";
+
 /** What each call agent tool tells the agent once it has run. */
 export const CALL_AGENT_TOOL_REPLIES = {
   badKeys: "Only 0-9, * and # can be pressed.",

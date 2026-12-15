@@ -244,11 +244,19 @@ postgres("phone calls (PostgreSQL)", () => {
     const id = await placed(calls, run);
     const call = { id, threadId: run.threadId };
     await withLease(db.prisma, phoneCallLeaseKey(id), { ttlMs: PHONE_CALL_LEASE_MS }, (lease) =>
-      calls.addLines(call, [{ speaker: "agent", text: "Hello", atMs: 100 }], lease),
+      calls.addLines(
+        call,
+        [
+          { speaker: "agent", text: "Hello", atMs: 100 },
+          { speaker: "party", text: "Anyone there?", atMs: 50 },
+        ],
+        lease,
+      ),
     );
     await calls.addLines(call, [{ speaker: "user", text: "Ask first", atMs: 0 }], "user");
     expect((await calls.transcript(run, id)).lines.map((line) => line.text)).toEqual([
       "Ask first",
+      "Anyone there?",
       "Hello",
     ]);
   });
@@ -415,8 +423,14 @@ postgres("phone calls (PostgreSQL)", () => {
     await fixture(() =>
       db.prisma.phoneCall.updateMany({ where: { id: { in: ids } }, data: { wakePending: true } }),
     );
+    await fixture(() =>
+      db.prisma.phoneCall.update({ where: { id: ids[1]! }, data: { userHangupPending: true } }),
+    );
     jobs.enqueue.mockRejectedValueOnce(new Error("unavailable"));
     await createPhoneCallWakeReconciler(db.prisma, jobs)();
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "phone_call.hangup", payload: { callId: ids[1] } }),
+    );
     expect(jobs.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         replaceKey: phoneCallWakeJobKey(ids[1]!),
