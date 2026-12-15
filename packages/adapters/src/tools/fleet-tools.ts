@@ -118,11 +118,7 @@ type Refusal = { ok: false; error: string };
 
 const GROUP_SIZE_ERROR = `A group needs ${GROUP_MEMBER_MIN} to ${GROUP_MEMBER_MAX} bots.`;
 
-/**
- * Resolve everything the model could vary before the effect is recorded. The canonical request
- * is what the card shows, what the effect stores and what replay runs, so a rename or a
- * membership change while the card waits cannot change what was approved.
- */
+/** Approval and replay use the same canonical request, even after a rename or membership change. */
 export async function prepareFleetRequest(
   deps: FleetPrepareDeps,
   run: FleetRun,

@@ -43,13 +43,9 @@ import { modelSafeWatchState } from "../routines/routine-restock-watch.js";
 import type { RoutineEvents } from "../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
-  NO_ROUTINE_EVENTS,
-  resolveRoutineEvents,
   routineEventsView,
   routineTriggerListView,
-  storeBotWebhookKey,
   storedRoutineEvents,
-  toolEventsFromArg,
   withStoredWatchFilter,
 } from "../routines/routine-triggers.js";
 import {
@@ -64,6 +60,12 @@ import {
   watchWithInterval,
 } from "../routines/routine-watch.js";
 import { stableStringify } from "../routines/routine-watch-reading.js";
+import {
+  ensureWebhookKey,
+  routineEventsFor,
+  triggerSaveError,
+  webhookKeyStore,
+} from "./schedule-events.js";
 import type { ResolvedSchedule } from "./schedule-timing.js";
 import {
   compactScheduleInput,
@@ -142,86 +144,6 @@ export interface ScheduleToolDeps {
 }
 
 const ONE_SHOT_FIELDS = ["runAt", "delayMinutes", "delaySeconds"] as const;
-
-function triggerSaveError(error: unknown) {
-  if (error instanceof ClientError) return { error: error.message };
-  throw error;
-}
-
-/**
- * The events a schedule tool's `on` asks for on `botId`'s routine, checked as the routine
- * editor checks them. A one-time schedule takes none: it is done once it ran.
- */
-async function routineEventsFor(
-  deps: Pick<ScheduleToolDeps, "prisma" | "inboundEmailDomain">,
-  input: {
-    spaceId: string;
-    botId: string;
-    userId: string;
-    on: unknown;
-    oneShot: boolean;
-    modelProvider?: string | null;
-  },
-): Promise<{ ok: true; events: RoutineEvents } | { error: string }> {
-  if (input.on === undefined) return { ok: true, events: NO_ROUTINE_EVENTS };
-  const parsed = toolEventsFromArg(input.on);
-  if ("error" in parsed) return parsed;
-  const { webhook, git, chat, email } = parsed.on;
-  if (!webhook && !git && !chat && !email) return { ok: true, events: NO_ROUTINE_EVENTS };
-  if (input.oneShot) return { error: "A one-time schedule takes no events (on)." };
-  const bot = await deps.prisma.bot.findFirst({
-    where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
-    select: { id: true, userId: true, modelProvider: true },
-  });
-  if (!bot) return { error: "Bot not found." };
-  const resolved = await resolveRoutineEvents(deps, bot, input.userId, parsed.on);
-  if ("error" in resolved) return resolved;
-  const refusal = await inboundRoutineModelRefusal(
-    deps.prisma,
-    input,
-    input.modelProvider ?? bot.modelProvider,
-  );
-  return refusal ? { error: refusal } : resolved;
-}
-
-/**
- * The store the bot's webhook key is made in for events that need one: none when they need none,
- * or why there is none. Read only, so a preview answers the same as the save.
- */
-function webhookKeyStore(
-  deps: Pick<ScheduleToolDeps, "secretStore">,
-  events: RoutineEvents,
-): { store?: NonNullable<ScheduleToolDeps["secretStore"]> } | { error: string } {
-  if (!events.webhookEnabled && !events.githubEnabled) return {};
-  if (!deps.secretStore) return { error: "Webhook keys are not available on this server." };
-  return { store: deps.secretStore };
-}
-
-/** Make the bot's webhook key if a webhook or Git event needs one and it has none yet. */
-async function ensureWebhookKey(
-  deps: Pick<ScheduleToolDeps, "prisma" | "secretStore">,
-  input: { spaceId: string; botId: string; userId: string },
-  events: RoutineEvents,
-): Promise<string | undefined> {
-  const key = webhookKeyStore(deps, events);
-  if ("error" in key) return key.error;
-  if (!key.store) return undefined;
-  // The result is the key; dropped here, so it never reaches the run, its result or a log.
-  await storeBotWebhookKey(
-    { prisma: deps.prisma, secretStore: key.store },
-    { id: input.botId, spaceId: input.spaceId, userId: input.userId },
-    {
-      operationId: "schedule.webhookKey",
-      traceId: "schedule.webhookKey",
-      spaceId: input.spaceId,
-      userId: input.userId,
-      botId: input.botId,
-      signal: new AbortController().signal,
-    },
-    { replace: false },
-  );
-  return undefined;
-}
 
 /** What a created or changed routine's events tell the bot. */
 export function eventsResult(events: Parameters<typeof routineEventsView>[0]) {

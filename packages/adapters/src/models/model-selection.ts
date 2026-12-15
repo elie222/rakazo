@@ -10,21 +10,13 @@ import {
 } from "@rakazo/contracts";
 import { MODEL_UNPRICED_FOR_CREDITS_ERROR } from "@rakazo/core";
 import type { Prisma, PrismaClient, ValidatedCliConnection } from "@rakazo/db";
-import {
-  chooseModelCredential,
-  findModelCredential,
-  findModelCredentialById,
-  GUEST_ROLE,
-  modelCredentialProviderFilter,
-  organizationForMember,
-} from "@rakazo/db";
+import { chooseModelCredential, findModelCredential, findModelCredentialById } from "@rakazo/db";
 import {
   assertPersonalCliAvailable,
   connectablePersonalCli,
   hasOwnerCliProfiles,
 } from "../cli-models/personal-cli-connections.js";
 import { approvedModelCreditOffering, modelCreditOfferings } from "../model-credits/offerings.js";
-import { availableModelCreditOfferings } from "../model-credits/routing.js";
 import type { ModelCredentialAuthKind } from "../runtime/pi/models/pi-catalog-availability.js";
 import {
   catalogModelAvailableForAuth,
@@ -52,11 +44,11 @@ import {
 } from "../runtime/pi/models/pi-models.js";
 import { CHATGPT_OAUTH_PROVIDER } from "../runtime/pi/models/pi-oauth.js";
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "../runtime/pi/models/pi-openai-compatible-provider.js";
-import { resolveDeploymentModel } from "./deployment-model.js";
 import {
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
 } from "./endpoints/openai-compatible-url.js";
+import { hasHostedModelCredits } from "./hosted-model-credits.js";
 import type { modelCredentialDto } from "./model-connect.js";
 import { compatibleModelThinkingLevels } from "./model-connect.js";
 import { readModelCredential } from "./model-credential-read.js";
@@ -72,6 +64,8 @@ import type { StoredModelSecret } from "./model-secret.js";
 import { parseModelSecret } from "./model-secret.js";
 import { connectionModelSettings } from "./model-settings.js";
 import { catalogKnowsModel, modelAcceptsImageInput } from "./model-vision.js";
+
+import type { ModelChoice } from "./run-model-pin.js";
 
 export type ModelCredential = Awaited<ReturnType<typeof findModelCredential>>;
 
@@ -1322,72 +1316,9 @@ export async function validateCompatibleModel(
   return enabled?.includes(modelId.trim()) ? undefined : UNKNOWN_PROVIDER_MODEL;
 }
 
-export type ModelChoice = {
-  modelProvider: string | null;
-  modelId: string | null;
-  thinkingLevel: string | null;
-  /** The bot's preferred connection for its model. */
-  modelCredentialId?: string | null;
-};
-
-/**
- * The model a queued run will use. `modelPinned` is the choice captured when the
- * run was created. Model columns written later only record the attempt, so a
- * routine that follows its bot still follows the bot after a resume.
- */
-export function runModelChoice(
-  run: ModelChoice & { modelPinned?: boolean },
-  bot: ModelChoice,
-): ModelChoice {
-  if (run.modelPinned && run.modelProvider && usableModelId(run.modelId)) {
-    return {
-      modelProvider: run.modelProvider,
-      modelId: run.modelId,
-      thinkingLevel: run.thinkingLevel,
-    };
-  }
-  return {
-    modelProvider: bot.modelProvider,
-    modelId: bot.modelId,
-    thinkingLevel: bot.thinkingLevel,
-    ...(bot.modelCredentialId ? { modelCredentialId: bot.modelCredentialId } : {}),
-  };
-}
-
-/** The model columns a routine's run starts with; empty when it follows the bot. */
-export function routineRunModelPin(routine: ModelChoice): {
-  modelProvider?: string;
-  modelId?: string;
-  thinkingLevel?: string | null;
-  modelPinned?: true;
-} {
-  if (!routine.modelProvider || !routine.modelId) return {};
-  return {
-    modelProvider: routine.modelProvider,
-    modelId: routine.modelId,
-    thinkingLevel: routine.thinkingLevel,
-    modelPinned: true,
-  };
-}
-
-/** Only an explicit choice survives a background job, never an attempted model or login. */
-export async function completionModelPin(
-  tx: Prisma.TransactionClient,
-  {
-    spaceId,
-    userId,
-    botId,
-    threadId,
-  }: { spaceId: string; userId: string; botId: string; threadId: string },
-  runId: string | null,
-) {
-  if (!runId) return {};
-  const origin = await tx.run.findFirst({
-    where: { id: runId, spaceId, userId, botId, threadId, modelPinned: true },
-    select: { modelProvider: true, modelId: true, thinkingLevel: true },
-  });
-  return origin ? routineRunModelPin(origin) : {};
-}
+export { hasHostedModelCredits, validateCreditOfferingChoice } from "./hosted-model-credits.js";
+export type { ModelChoice } from "./run-model-pin.js";
+export { completionModelPin, routineRunModelPin, runModelChoice } from "./run-model-pin.js";
 
 /** Why a pinned model cannot run on the credential that was found for it. */
 export function pinnedModelCredentialError(
@@ -1413,66 +1344,4 @@ export function pinnedModelCredentialError(
     return UNKNOWN_PROVIDER_MODEL;
   }
   return undefined;
-}
-
-/**
- * A server key is available only to a funded organization and only for its configured provider.
- * A personal connection takes precedence over hosted credits in every funding mode.
- */
-export async function hasHostedModelCredits(
-  prisma: Prisma.TransactionClient,
-  scope: { userId: string; spaceId: string },
-  provider: string,
-  allowPersonal = false,
-): Promise<boolean> {
-  const deployment = resolveDeploymentModel();
-  if (
-    !deployment.configured ||
-    (modelCreditOfferings()
-      ? !modelCreditOfferings()!.offerings.some((entry) => entry.provider === provider)
-      : deployment.provider !== provider)
-  )
-    return false;
-  const space = await prisma.space.findFirst({
-    where: {
-      id: scope.spaceId,
-      organization: { members: { some: { userId: scope.userId, role: { not: GUEST_ROLE } } } },
-    },
-    select: {
-      organization: { select: { modelCredits: { select: { mode: true, balanceMicros: true } } } },
-    },
-  });
-  // A guest in someone's shared Space is paid for by their own organization.
-  const guestPayer = space ? null : await organizationForMember(prisma, scope);
-  const credits = space
-    ? space.organization.modelCredits
-    : guestPayer
-      ? await prisma.modelCreditAccount.findUnique({
-          where: { organizationId: guestPayer.organizationId },
-          select: { mode: true, balanceMicros: true },
-        })
-      : null;
-  if (credits?.mode !== "credits" && (!credits || credits.balanceMicros <= 0n)) return false;
-  if (allowPersonal) return true;
-  return !(await prisma.userModelCredential.findFirst({
-    where: { userId: scope.userId, provider: modelCredentialProviderFilter(provider) },
-    select: { id: true },
-  }));
-}
-
-/** A saved credit route must still name the exact approved offering, even if BYOK exists. */
-export async function validateCreditOfferingChoice(
-  prisma: PrismaClient,
-  secrets: Pick<SecretStore, "load">,
-  scope: { userId: string; spaceId: string },
-  provider: string,
-  modelId: string,
-  offeringId: string,
-  reads?: CatalogReads,
-) {
-  return (
-    approvedModelCreditOffering(provider, modelId)?.id === offeringId &&
-    (await hasHostedModelCredits(prisma, scope, provider, true)) &&
-    (await availableModelCreditOfferings(prisma, secrets, { offeringId, reads })).length > 0
-  );
 }

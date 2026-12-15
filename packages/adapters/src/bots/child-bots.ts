@@ -309,10 +309,8 @@ export async function archiveSpawnedBot(
     take: 2,
   });
 
-  if (input.botId && matches.length === 0) {
-    return { error: "That bot is not in this space. Refusing to archive." };
-  }
-  if (!input.botId && matches.length === 0) {
+  if (matches.length === 0) {
+    if (input.botId) return { error: "That bot is not in this space. Refusing to archive." };
     return { error: `This space has no bot named "${confirmName}". Refusing to archive.` };
   }
   if (!input.botId && matches.length > 1) {

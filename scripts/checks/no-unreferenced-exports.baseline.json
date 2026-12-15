@@ -521,8 +521,6 @@
   "packages/adapters/src/runtime/pi/models/pi-local-provider-id.ts:LOCAL_PROMPT_CACHE_ENV",
   "packages/adapters/src/runtime/pi/models/pi-local-provider.ts:LOCAL_REASONING_MODELS_ENV",
   "packages/adapters/src/runtime/pi/models/pi-local-provider.ts:localVisionModelIds",
-  "packages/adapters/src/runtime/pi/models/pi-oauth.ts:PiOAuthComplete",
-  "packages/adapters/src/runtime/pi/models/pi-oauth.ts:PiOAuthFinish",
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts:SUBSCRIPTION_SIGN_IN_PROVIDERS",
   "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts:OpenAiCompatibleConnectInput",
   "packages/adapters/src/runtime/pi/models/pi-openai-compatible-provider.ts:OpenAiCompatibleModelsResponse",
