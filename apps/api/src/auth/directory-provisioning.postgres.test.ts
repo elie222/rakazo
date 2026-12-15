@@ -5,7 +5,13 @@ import { join } from "node:path";
 import type { TransactionalEmailProvider } from "@rakazo/adapter-kit";
 import { FakeSandboxProvider } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, bootstrapUserSpace, createRepos, reserveBotEmailSend } from "@rakazo/db";
+import {
+  asSystem,
+  bootstrapUserSpace,
+  createRepos,
+  enrollOrganizationMember,
+  reserveBotEmailSend,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AppHandles } from "../app.js";
 import { createApp } from "../app.js";
@@ -231,6 +237,59 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     }
   });
 
+  it("can retry the first sign-in after enrollment rolls back", async () => {
+    const email = "retry-enrollment@example.test";
+    const userId = randomUUID();
+    await system.user.create({ data: { id: userId, name: "Retry", email, emailVerified: true } });
+    const input = {
+      userId,
+      email,
+      organizationId: enrollmentOrganizationId,
+      source: "oidc" as const,
+    };
+    const failure = new Error("audit unavailable");
+    await expect(
+      enrollOrganizationMember(system, {
+        ...input,
+        recordAudit: async () => {
+          throw failure;
+        },
+      }),
+    ).rejects.toThrow(failure);
+    expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
+    const retry = () => enrollOrganizationMember(system, { ...input, recordAudit: async () => {} });
+    const concurrent = await Promise.all([retry(), retry()]);
+    expect(concurrent.filter(Boolean)).toHaveLength(1);
+    expect(await system.spaceMember.count({ where: { userId } })).toBe(2);
+  });
+
+  it("leaves a live invitation for the directory user to accept with its assigned role", async () => {
+    const email = "invited@example.test";
+    const owner = await accountOf("team-owner@example.test");
+    const invitation = await system.invitation.create({
+      data: {
+        id: randomUUID(),
+        organizationId: enrollmentOrganizationId,
+        inviterId: owner.id,
+        email,
+        role: "admin",
+        status: "pending",
+        expiresAt: new Date(Date.now() + 86400000),
+      },
+    });
+    expect((await scim("POST", "/Users", userResource(email, "invited"))).status).toBe(201);
+    expect((await signInWithCode(email)).status).toBe(200);
+    const user = await accountOf(email);
+    expect(
+      await system.member.count({
+        where: { organizationId: enrollmentOrganizationId, userId: user.id },
+      }),
+    ).toBe(0);
+    expect(
+      await system.invitation.findUniqueOrThrow({ where: { id: invitation.id } }),
+    ).toMatchObject({ status: "pending", role: "admin" });
+  });
+
   it("does not undo a removal on later sign-ins", async () => {
     const address = "removed@example.test";
     expect((await scim("POST", "/Users", userResource(address, "removed"))).status).toBe(201);
@@ -238,6 +297,15 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     const { id: userId } = await accountOf(address);
     const where = { organizationId: enrollmentOrganizationId, userId };
     expect(await system.member.deleteMany({ where })).toEqual({ count: 1 });
+    // A delayed callback already passed the outer first-session check before removal.
+    await expect(
+      enrollOrganizationMember(system, {
+        ...where,
+        email: address,
+        source: "scim",
+        recordAudit: async () => {},
+      }),
+    ).resolves.toBe(false);
     expect((await signInWithCode(address)).status).toBe(200);
     expect(await system.member.count({ where })).toBe(0);
   });

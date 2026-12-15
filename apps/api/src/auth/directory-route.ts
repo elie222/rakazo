@@ -80,11 +80,12 @@ export function organizationEnrollment(
         });
         if (joined) {
           void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
-          await bestEffort(
+          void bestEffort(
             "seat count after enrollment",
             billing?.syncSeats(enrollmentOrganizationId),
           );
         }
+        return Boolean(joined);
       }
     : undefined;
 }

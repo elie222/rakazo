@@ -6,6 +6,13 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError } from "better-auth/api";
 
+/** True when the directory provisioned the personal workspace and team membership together. */
+export type DirectoryEnrollment = (input: {
+  userId: string;
+  email: string;
+  source: "oidc" | "scim";
+}) => Promise<boolean>;
+
 /**
  * The directory's word on an account, inside a SCIM request that may still fail: on or off,
  * and whether that changed it. An account kept off is reported again, so a retried request

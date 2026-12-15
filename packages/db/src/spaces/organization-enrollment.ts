@@ -1,5 +1,6 @@
 import { emailMatchesAllowedDomains } from "@rakazo/core";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
+import { bootstrapUserSpace } from "../account/bootstrap-user.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
@@ -26,26 +27,22 @@ export async function enrollOrganizationMember(
       async (tx) => {
         const domains = await lockOrganizationJoin(tx, organizationId, input);
         if (!domains || !emailMatchesAllowedDomains(email, domains)) return false;
-        const user = await tx.user.findUnique({
-          where: { id: userId },
-          select: { email: true, emailVerified: true, deactivatedAt: true },
-        });
-        if (!user?.emailVerified || user.deactivatedAt || user.email !== email) return false;
+        // A second sign-in can have passed the session hook before the first one committed.
+        // Read again after the membership lock, even if an admin has since removed the person.
+        if (await tx.spaceMember.findFirst({ where: { userId }, select: { id: true } }))
+          return false;
+        const [user] = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "user" WHERE id = ${userId} AND email = ${email}
+            AND "emailVerified" AND "deactivatedAt" IS NULL FOR SHARE
+        `;
+        if (!user) return false;
         if (source === "scim") {
-          const provisioned = await tx.scimUser.findMany({
-            where: {
-              userId,
-              active: true,
-              connectionId: "directory",
-            },
-            select: { primaryEmail: true },
-          });
-          if (
-            !provisioned.some(
-              (entry) => normalizeEmail(entry.primaryEmail) === normalizeEmail(email),
-            )
-          )
-            return false;
+          const [provisioned] = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM scim_users WHERE "userId" = ${userId} AND active
+              AND "connectionId" = 'directory' AND lower(trim("primaryEmail")) = ${normalizeEmail(email)}
+            FOR SHARE
+          `;
+          if (!provisioned) return false;
         }
         if (
           await tx.member.findUnique({
@@ -54,20 +51,32 @@ export async function enrollOrganizationMember(
           })
         )
           return false;
-        await addOrganizationMember(tx, organizationId, input, "member");
-        await tx.invitation.updateMany({
-          where: { organizationId, email: normalizeEmail(email), status: "pending" },
-          data: { status: "canceled" },
-        });
+        // Leave a live invitation and its chosen role for the recipient to accept.
+        if (
+          await tx.invitation.findFirst({
+            where: {
+              organizationId,
+              email: normalizeEmail(email),
+              status: "pending",
+              expiresAt: { gt: new Date() },
+            },
+            select: { id: true },
+          })
+        )
+          return false;
+        // First sign-in is gated by workspace membership. Roll both writes back together
+        // so failed enrollment can retry without re-enrolling people after removal.
+        await bootstrapUserSpace(tx, { id: userId });
+        const joined = await addOrganizationMember(tx, organizationId, input, "member");
         await input.recordAudit(tx, {
           action: "organization.member.joined",
           actor: { type: "system", label: source },
           organizationId,
           target: { type: "user", id: userId },
         });
-        return true;
+        return joined;
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 }

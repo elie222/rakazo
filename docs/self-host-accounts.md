@@ -75,7 +75,8 @@ It requires a verified email and either an OIDC sign-in or an active SCIM record
 account and email. SCIM provisioning alone grants no membership. A missing or deleting team,
 an unverified address or a domain mismatch leaves the person out. Invite them manually later.
 
-The person joins as a member with a private space. Share other spaces separately. The audit
+A valid pending invitation takes precedence. The recipient accepts it to join with the invited role.
+Otherwise the person joins as a member with a private space. Share other spaces separately. The audit
 log records `organization.member.joined`. Existing accounts keep their roles. Subsequent
 sign-ins do not restore removed members. Disabling enrollment does not remove anyone.
 
