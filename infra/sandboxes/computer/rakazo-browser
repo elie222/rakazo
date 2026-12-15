@@ -409,7 +409,7 @@ if [ -d "$ACTUAL_PROFILE" ]; then
     # The optional launcher's PID and debugger flags are visible before Chromium
     # starts listening. Give cold starts the screen setup budget.
     forward_seconds=1
-    if [ "$BIN" = "$optional/active/chromium" ] && [ -z "$lock_pid" ]; then
+    if [ "$BIN" = "$optional/active/chromium" ] && [ -z "$lock_pid" ] && [ -z "${RAKAZO_BROWSER_CONTROL_OPEN:-}" ]; then
       forward_seconds=20
     fi
     skip_value=0
@@ -429,6 +429,7 @@ if [ -d "$ACTUAL_PROFILE" ]; then
   fi
 fi
 
+unset RAKAZO_BROWSER_CONTROL_OPEN
 # Chromium's singleton hand-off hangs with the image's NSS wrapper loaded.
 # Match the per-screen launcher: preserve other space- or colon-separated preload entries.
 if [ -n "${LD_PRELOAD:-}" ]; then

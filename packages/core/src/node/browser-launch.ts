@@ -15,7 +15,7 @@ export const assignedBrowserProfiles = [
 /** The profile is already shell-quoted and the port comes from the assigned screen. */
 export function browserExecLines(profile: string, debugPort: number | string) {
   return [
-    "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)",
+    "browser=$(command -v rakazo-browser || command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser) || browser=",
     `optional="${optionalBrowserCache}"`,
     'if [[ -O "$optional" && ! -L "$optional" && -x "$optional/active/chromium" ]]; then',
     // Self-hosters can pin image wrappers that resolve Chromium by name across releases.

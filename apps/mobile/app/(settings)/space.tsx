@@ -47,10 +47,11 @@ export default function SpaceSettings() {
   );
   const computerSize = computerSizeQuery.data;
   const browserRead = rpcQuery("spaceSettings/browser", undefined, space);
-  const { data: browser, refetch: refetchBrowser } = useQuery(
-    { ...browserRead, enabled: isSpace },
-    queryClient,
-  );
+  const {
+    data: browser,
+    error: browserError,
+    refetch: refetchBrowser,
+  } = useQuery({ ...browserRead, enabled: isSpace }, queryClient);
   const changeBrowser = useSave({
     target,
     stale: [browserRead.queryKey],
@@ -189,6 +190,16 @@ export default function SpaceSettings() {
             value={picker.current}
             disabled={changeBrowser.pending}
             onChange={picker.onChange}
+          />
+        </SettingsGroup>
+      ) : browser === undefined && browserError ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            title={t`Computer browser`}
+            value={t`Retry`}
+            detail={errorText(browserError, t`Could not load`)}
+            onPress={() => void refetchBrowser()}
           />
         </SettingsGroup>
       ) : null}

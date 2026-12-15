@@ -22,19 +22,19 @@ def browser_options(locale):
 
 
 def remember_profile(directory):
-    # Chromium changes Local State when it opens the optional profile. Save the
-    # previous directory once, until the bundled browser consumes it on return.
+    # A standalone launch may change the bundled browser's profile without
+    # going through screen readiness. Prefer its latest recorded directory.
     directory.mkdir(parents=True, exist_ok=True)
     marker = directory / ".rakazo-return-profile"
-    if marker.exists():
-        return
     try:
         state = json.loads((directory / "Local State").read_text())
         name = state["profile"]["last_used"]
     except (OSError, ValueError, KeyError, TypeError):
-        name = "Default"
+        name = None
     if not isinstance(name, str) or not name or name in ("Camouwolf", ".", "..") or any(c in name for c in "/\r\n"):
         name = "Default"
+    else:
+        marker.unlink(missing_ok=True)
     try:
         with marker.open("x") as output:
             print(name, file=output)

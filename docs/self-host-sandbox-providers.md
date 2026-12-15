@@ -151,7 +151,9 @@ start. Each browser keeps separate sign-ins.
 
 Only computers in opted-in spaces download Camouwolf. The installer runs as the computer user
 and caches the browser under `/var/tmp`, outside workspace backups. Changing back to Default
-keeps the cache. A replacement machine, an empty cache or an updated recipe needs a new download.
+keeps the cache. Interrupted downloads resume on the same disk. Hosts that delete the guest
+on stop must finish setup in one start (up to three minutes). A replacement machine, an
+empty cache or an updated recipe needs a new download.
 The installer requires Linux amd64 or arm64, Python 3, an executable cache directory, access
 to GitHub releases with HTTP range support and access to PyPI. It uses system fonts.
 Camouwolf is experimental. Security updates require updating the pinned recipe, and websites

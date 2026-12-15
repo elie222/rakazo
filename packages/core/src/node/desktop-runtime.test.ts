@@ -695,6 +695,14 @@ describe("shared Linux desktop lifecycle", () => {
       expect(legacy.status, legacy.stderr).toBe(0);
       expect(readFileSync(rawArgs, "utf8")).toBe(readFileSync(wrapperArgs, "utf8"));
 
+      const standalone = spawnSync(launcher, ["https://example.test"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 5000,
+        env: { PATH: root },
+      });
+      expect(standalone.status, standalone.stderr).toBe(0);
+      expect(readFileSync(rawArgs, "utf8")).toContain("--restore-last-session");
       rmSync(active, { recursive: true });
       // A process exiting before its debugger opens must not consume the saved profile.
       mkdirSync(profile, { recursive: true });

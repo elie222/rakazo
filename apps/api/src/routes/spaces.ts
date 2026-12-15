@@ -73,6 +73,16 @@ async function asMemberOf<T>(
   return runAsTenant({ spaceId, userId: actor.userId }, fn);
 }
 
+class ComputerBrowserUnavailableError extends ClientError {
+  constructor() {
+    super(
+      "BAD_REQUEST",
+      "Browser unavailable on this computer provider",
+      "COMPUTER_BROWSER_UNAVAILABLE",
+    );
+  }
+}
+
 export function spacesRoutes(ctx: RouterContext) {
   const { deps, repos, groupRepos, authed } = ctx;
   async function browserChoices(actor: Actor) {
@@ -118,7 +128,7 @@ export function spacesRoutes(ctx: RouterContext) {
           input.browser &&
           !(await browserChoices(actor)).some((choice) => choice.id === input.browser)
         )
-          throw new ClientError("BAD_REQUEST", "Browser unavailable on this computer provider");
+          throw new ComputerBrowserUnavailableError();
         await deps.prisma.space.update({
           where: { id: actor.spaceId },
           data: { computerBrowser: input.browser },

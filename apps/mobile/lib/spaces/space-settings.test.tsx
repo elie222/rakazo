@@ -267,6 +267,25 @@ it("follows the account until a setting is customized, then opens the same scree
   expect(control("Customize Models")?.checked).toBe(false);
 });
 
+it("recovers the browser picker after a failed initial read", async () => {
+  const base = state.rpc.getMockImplementation()!;
+  state.browser = "camouwolf";
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
+    if (proc === "spaceSettings/browser") throw new Error("offline");
+    return base(proc, input);
+  });
+  queryClient.clear();
+  await render();
+  const row = container.querySelector<HTMLButtonElement>(
+    '[data-row="Computer browser: Retry"] button',
+  );
+  expect(row).toBeTruthy();
+  state.rpc.mockImplementation(base);
+  await press(row!);
+  await act(flush);
+  expect(container.textContent).toContain("Camouwolf");
+});
+
 it("changes and resets the browser in the open Space even when another is selected", async () => {
   state.browser = null;
   queryClient.clear();
