@@ -18,6 +18,21 @@ function isSubscription(request: IncomingMessage) {
   return path === "/rpc/notifications/subscribe" || path === "/rpc/threads/subscribe";
 }
 
+function prepareForDrain(response: ServerResponse) {
+  if (response.headersSent) return;
+  response.shouldKeepAlive = false;
+  if (!isSubscription(response.req)) return;
+
+  // Node has no headers-sent event. Only intercept subscriptions still authorizing at shutdown.
+  const writeHead = response.writeHead;
+  response.writeHead = (...args) => {
+    response.writeHead = writeHead;
+    Reflect.apply(writeHead, response, args);
+    if (response.statusCode === 200) response.destroy();
+    return response;
+  };
+}
+
 export function trackConnections(server: Server) {
   const sockets = new Set<Duplex>();
   const streams = new Set<Duplex>();
@@ -35,15 +50,19 @@ export function trackConnections(server: Server) {
     streams.add(socket);
     if (draining) socket.destroy();
   });
-  server.on("request", (request: IncomingMessage, response: ServerResponse) => {
+  server.prependListener("request", (request: IncomingMessage, response: ServerResponse) => {
     if (isStream(request) && !isSubscription(request)) {
       streams.add(request.socket);
       if (draining) request.socket.destroy();
       return;
     }
-    if (draining) response.shouldKeepAlive = false;
+    if (draining) prepareForDrain(response);
     pending.add(response);
-    response.once("close", () => pending.delete(response));
+    response.once("close", () => {
+      pending.delete(response);
+      // server.close() only reaps sockets that were idle when the drain started.
+      if (draining && response.writableFinished) server.closeIdleConnections();
+    });
   });
 
   return async (graceMs: number, deploy?: AbortSignal) => {
@@ -77,7 +96,7 @@ export function trackConnections(server: Server) {
       );
       response.once("close", () => clearTimeout(timer));
     });
-    for (const response of pending) if (!response.headersSent) response.shouldKeepAlive = false;
+    for (const response of pending) prepareForDrain(response);
     const grace = setTimeout(() => {
       for (const socket of sockets) socket.destroy();
     }, graceMs);

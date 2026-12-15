@@ -75,32 +75,57 @@ describe("trackConnections", () => {
     await drained;
   });
 
-  it.each(["deploy", "rollback"])("drains wildcard RPC subscriptions on %s", async (mode) => {
-    const responses: ServerResponse[] = [];
+  it("closes a subscription that finishes authorization after the drain starts", async () => {
+    let authorize: (() => void) | undefined;
     const { port, drain } = await start((_req, res) => {
-      res.writeHead(200, { "content-type": "text/event-stream" });
-      res.write("data: hello\n\n");
-      responses.push(res);
+      authorize = () => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write("data: hello\n\n");
+      };
     });
-    const clients = Promise.allSettled([
-      get(port, "*/*", "/rpc/notifications/subscribe"),
-      get(port, "*/*", "/rpc/threads/subscribe?cursor=1"),
-    ]);
-    await vi.waitFor(() => expect(responses).toHaveLength(2));
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const deploy = new AbortController();
-      const drained = drain(20_000, deploy.signal);
-      expect(responses.filter((res) => res.destroyed)).toHaveLength(1);
-      if (mode === "rollback") deploy.abort();
-      else vi.advanceTimersByTime(10_000);
-      expect(responses.every((res) => res.destroyed)).toBe(true);
-      await drained;
-      await clients;
-    } finally {
-      vi.useRealTimers();
-    }
+    const client = get(port, "*/*", "/rpc/threads/subscribe");
+    await vi.waitFor(() => expect(authorize).toBeDefined());
+    const drained = drain(20_000, new AbortController().signal);
+    authorize?.();
+    await expect(client).rejects.toThrow();
+    await drained;
   });
+
+  it.each(["deploy", "rollback", "natural end"])(
+    "drains wildcard RPC subscriptions on %s",
+    async (mode) => {
+      const responses: ServerResponse[] = [];
+      const { port, drain } = await start((_req, res) => {
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write("data: hello\n\n");
+        responses.push(res);
+      });
+      const clients = Promise.allSettled([
+        get(port, "*/*", "/rpc/notifications/subscribe"),
+        get(port, "*/*", "/rpc/threads/subscribe?cursor=1"),
+      ]);
+      await vi.waitFor(() => expect(responses).toHaveLength(2));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const deploy = new AbortController();
+        const drained = drain(20_000, deploy.signal);
+        expect(responses.filter((res) => res.destroyed)).toHaveLength(1);
+        if (mode === "natural end") {
+          responses.find((res) => !res.destroyed)?.end("data: done\n\n");
+          expect(await clients).toContainEqual({
+            status: "fulfilled",
+            value: { status: 200, body: "data: hello\n\ndata: done\n\n" },
+          });
+        } else if (mode === "rollback") deploy.abort();
+        else vi.advanceTimersByTime(10_000);
+        expect(responses.every((res) => res.destroyed)).toBe(true);
+        await drained;
+        await clients;
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("cuts off requests still running when the grace period ends", async () => {
     let arrived = 0;
