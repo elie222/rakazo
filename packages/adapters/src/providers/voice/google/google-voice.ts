@@ -27,8 +27,8 @@ import { googleTranscribePrompt } from "./google-voice.prompt.js";
 
 const GOOGLE_VOICE_PROVIDER_ID = "google";
 const API = "https://generativelanguage.googleapis.com/v1beta";
-const TTS_MODEL = "gemini-2.5-flash-preview-tts";
-const STT_MODEL = "gemini-2.5-flash";
+const TTS_MODEL = "gemini-3.1-flash-tts-preview";
+const STT_MODEL = "gemini-3.5-flash-lite";
 const PROVIDER = "Google Gemini";
 
 const GOOGLE_VOICES: VoiceInfo[] = [

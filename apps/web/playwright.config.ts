@@ -25,6 +25,7 @@ const prSmokeSpecs = [
   "chat/composer-overlap.spec.ts",
   "chat/composer-slash.spec.ts",
   "chat/group-chats.spec.ts",
+  "chat/mixed-arabic.spec.ts",
   "chat/peer-messages.spec.ts",
   "chat/stop-by-message.spec.ts",
   "computers/computer-boot-leave.spec.ts",
