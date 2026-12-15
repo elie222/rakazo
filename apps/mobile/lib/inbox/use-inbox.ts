@@ -5,7 +5,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { currentApiBase, rpc, selectedSpaceId } from "../api/api";
+import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
 import { selectInitialSpace } from "../api/api-server";
 import type {
   MobileBot,
@@ -103,6 +103,7 @@ export function useInbox(
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
     const organization = organizationSwitchEpoch();
+    const selection = currentSpaceSelectionGeneration();
     const sameSession = () =>
       generation === currentSessionGeneration() &&
       organization === organizationSwitchEpoch() &&
@@ -113,6 +114,7 @@ export function useInbox(
     try {
       const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
       if (!isCurrent()) return;
+      const sameSelection = selection === currentSpaceSelectionGeneration();
       if (!(await selectInitialSpace(nextMe.spaceId))) {
         throw new Error(t`Could not save the default space`);
       }
@@ -143,7 +145,7 @@ export function useInbox(
           })
           .catch(() => undefined);
       }
-      if (navigation.current.id === selectedSpaceId()) publishHomeBots(navigation);
+      if (sameSelection && navigation.current.id === selectedSpaceId()) publishHomeBots(navigation);
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
       setGroups((current) => retainInboxValue(current, navigation.current.groups));

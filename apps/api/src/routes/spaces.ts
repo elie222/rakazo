@@ -550,6 +550,7 @@ async function memberSpaceNavigation(
     },
     select: {
       spaceId: true,
+      organizationId: true,
       role: true,
       space: {
         select: {
@@ -659,6 +660,7 @@ async function memberSpaceNavigation(
         hasContent: spacesWithContent.has(membership.spaceId),
         shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),
+        inHomeOrganization: membership.organizationId === organizationId,
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,
         canDelete:

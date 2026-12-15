@@ -11,8 +11,21 @@ const widgets =
       )
     : null;
 
+const inboxSpaces = new Set<string>();
+
 export function publishHomeBots(navigation: MobileSpaceNavigation | null) {
-  widgets?.setHomeBots?.(
-    navigation && !sessionOnlyInMemory() ? JSON.stringify(homeBots(navigation)) : null,
-  );
+  if (!widgets?.setHomeBots) return;
+  inboxSpaces.clear();
+  if (!navigation || sessionOnlyInMemory()) {
+    widgets.setHomeBots(null);
+    return;
+  }
+  for (const space of navigation.spaces) {
+    if (space.inHomeOrganization) inboxSpaces.add(space.id);
+  }
+  widgets.setHomeBots(JSON.stringify(homeBots(navigation)));
+}
+
+export function invalidateHomeBotsForSpace(spaceId: string | null) {
+  if (!spaceId || !inboxSpaces.has(spaceId)) publishHomeBots(null);
 }

@@ -79,7 +79,7 @@ import { loadComposerModelPickerPreference } from "../lib/composer/composer-mode
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
 import { bootstrapI18n, i18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
 import { clearLastBot } from "../lib/inbox/last-bot";
-import { publishHomeBots } from "../lib/inbox/publish-home-bots";
+import { invalidateHomeBotsForSpace, publishHomeBots } from "../lib/inbox/publish-home-bots";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
 import { ThreadDockHeightContext } from "../lib/layout/content-bottom-inset";
 import { InboxBesideContext } from "../lib/layout/side-insets";
@@ -370,9 +370,14 @@ function LayoutContent() {
     if (Platform.OS !== "ios") return;
     let active = true;
     const unsubscribeOrganization = subscribeOrganizationSwitch(() => publishHomeBots(null));
-    const unsubscribeSpace = subscribeSpaceSelection(() =>
-      invalidateWatchChat("space", selectedSpaceId() ?? ""),
-    );
+    let previousSpace = selectedSpaceId();
+    const unsubscribeSpace = subscribeSpaceSelection(() => {
+      const space = selectedSpaceId();
+      // Restoring the initial selection on launch is not a switch.
+      if (previousSpace) invalidateHomeBotsForSpace(space);
+      previousSpace = space;
+      invalidateWatchChat("space", space ?? "");
+    });
     const unsubscribe = subscribeSessionGeneration(() => {
       invalidateWatchChat("sessionUnavailable");
       const generation = currentSessionGeneration();
