@@ -114,6 +114,27 @@ describe("peer exchanges", () => {
     },
   );
 
+  it("keeps a notice with an approval card on its own line", () => {
+    const first = received("m1", "status");
+    const notice = received("m2", "status");
+    const block = notice.blocks[0];
+    if (block?.kind !== "bot_message_received") throw new Error("expected a received block");
+    block.approval = {
+      botId: "peer",
+      runId: "run-peer",
+      userId: "user-1",
+      messageId: "card",
+      title: "Run a command",
+      actions: [{ id: "allow", label: "Allow once" }],
+      status: "pending",
+    };
+    const { lines, lineOf } = peerExchangeLines(
+      foldPeerReplies([first, notice], { includePeerReceipts: true }),
+    );
+    expect([...lines.keys()]).toEqual(["m1"]);
+    expect(lineOf.has("m2")).toBe(false);
+  });
+
   it.each([undefined, "request", "question"] as const)(
     "folds replies to %s wakes and counts unreturned text",
     (intent) => {
