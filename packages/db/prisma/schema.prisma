@@ -3196,6 +3196,8 @@ model McpServer {
   space         Space?            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   userId        String?
   user          User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Recorded at creation by mcp_inventory_origin. A server's home Space can move.
+  inventoryOrganizationId String?
   organizationId String?
   organization  Organization?     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   slug          String

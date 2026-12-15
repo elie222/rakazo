@@ -376,6 +376,19 @@ describe("organization members", () => {
     expect(organizations.integrations).toHaveBeenCalledWith("space-work");
     expect(container.textContent).toContain("Slack");
     expect(container.querySelectorAll("li button")).toHaveLength(0);
+
+    organizations.list.mockResolvedValue(organization(5, "member"));
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await act(flush);
+    expect(container.textContent).not.toContain("Slack");
+    organizations.list.mockResolvedValue(organization(5, "admin"));
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await act(flush);
+    expect(button("Integrations")).toBeTruthy();
   });
 
   it("lists members, invites by email and copies the link when no email went out", async () => {

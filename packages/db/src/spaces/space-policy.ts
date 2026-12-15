@@ -85,17 +85,22 @@ async function allowedMcpServerWhere(
   };
 }
 
-/** The MCP servers a member's agents can use in this Space, as its policy allows. */
-export async function usableMcpServerIn(
-  db: PolicyDb,
-  scope: SpaceRef,
-): Promise<Prisma.McpServerWhereInput> {
+/** For cleanup and detecting temporary policy blocks only. New work requires usableMcpServerIn. */
+export async function enabledMcpServerIn(db: PolicyDb, scope: SpaceRef) {
+  return {
+    enabled: true,
+    ...personalOrOrganizationItemIn(scope),
+    AND: [await allowedMcpServerWhere(db, scope.spaceId)],
+  };
+}
+
+export function organizationMcpServerWhere(spaceId: string): Prisma.McpServerWhereInput {
   const personal = (plugin: boolean) => ({
     user: {
       members: {
         some: {
           organization: {
-            spaces: { some: { id: scope.spaceId } },
+            spaces: { some: { id: spaceId } },
             allowPersonalMcp: true,
             ...(plugin ? { allowPersonalPlugins: true } : {}),
           },
@@ -104,19 +109,21 @@ export async function usableMcpServerIn(
     },
   });
   return {
-    enabled: true,
-    ...personalOrOrganizationItemIn(scope),
-    AND: [
-      await allowedMcpServerWhere(db, scope.spaceId),
-      {
-        OR: [
-          { organizationId: { not: null } },
-          { installId: null, ...personal(false) },
-          personal(true),
-        ],
-      },
+    OR: [
+      { organizationId: { not: null } },
+      { installId: null, ...personal(false) },
+      personal(true),
     ],
   };
+}
+
+/** The MCP servers a member's agents can use in this Space, as its policy allows. */
+export async function usableMcpServerIn(
+  db: PolicyDb,
+  scope: SpaceRef,
+): Promise<Prisma.McpServerWhereInput> {
+  const enabled = await enabledMcpServerIn(db, scope);
+  return { ...enabled, AND: [...enabled.AND, organizationMcpServerWhere(scope.spaceId)] };
 }
 
 /** The app connections the Space's policy lets its runs use. */
@@ -263,15 +270,24 @@ export function mcpServerToolKeys(server: { id: string; installId: string | null
 export async function assertPersonalToolAllowed(
   db: Pick<PrismaClient, "space">,
   spaceId: string,
-  kind: "mcp" | "plugin" | "api" | "graphql",
+  kind: "mcp" | "plugin" | "pluginSkills" | "api" | "graphql",
 ) {
   const policy = await organizationPolicyForSpace(db, spaceId);
   if ((kind === "mcp" || kind === "plugin") && !policy.allowPersonalMcp)
     throw new ToolNotAllowedError("Your organization only allows shared MCP servers.");
-  if (kind === "plugin" && !policy.allowPersonalPlugins)
+  if ((kind === "plugin" || kind === "pluginSkills") && !policy.allowPersonalPlugins)
     throw new ToolNotAllowedError("Your organization only allows shared plugins.");
   if ((kind === "api" || kind === "graphql") && !policy.allowCustomApis)
     throw new ToolNotAllowedError("Your organization does not allow custom API connections.");
+}
+
+export async function assertMcpOrganizationPolicy(
+  db: Pick<PrismaClient, "space">,
+  ref: SpaceRef,
+  server: { installId: string | null; organizationId: string | null },
+) {
+  if (!server.organizationId)
+    await assertPersonalToolAllowed(db, ref.spaceId, server.installId ? "plugin" : "mcp");
 }
 
 export async function assertMcpConnectionAllowed(
@@ -279,8 +295,7 @@ export async function assertMcpConnectionAllowed(
   ref: SpaceRef,
   server: { id: string; installId: string | null; organizationId: string | null },
 ) {
-  if (!server.organizationId)
-    await assertPersonalToolAllowed(db, ref.spaceId, server.installId ? "plugin" : "mcp");
+  await assertMcpOrganizationPolicy(db, ref, server);
   await assertToolAllowed(db, ref, mcpServerToolKeys(server));
 }
 
@@ -311,8 +326,7 @@ export async function allowSignedInMcpServer(
     select: { id: true, installId: true, organizationId: true },
   });
   if (!server) return;
-  if (!server.organizationId)
-    await assertPersonalToolAllowed(tx, ref.spaceId, server.installId ? "plugin" : "mcp");
+  await assertMcpOrganizationPolicy(tx, ref, server);
   await allowConnectedTool(tx, ref, mcpServerToolKeys(server));
 }
 

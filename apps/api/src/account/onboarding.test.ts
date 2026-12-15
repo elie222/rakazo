@@ -161,6 +161,8 @@ it("marks an mcp_preset card connected only once the preset endpoint is connecte
   const { deps, actor, tx } = fixture([]);
   const installs: { source: string; secretId: string | null }[] = [];
   Object.assign(deps.prisma, {
+    space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp: true } }) },
+    spacePolicy: { findUnique: async () => null },
     capabilityInstall: { findMany: vi.fn(async () => installs) },
     mcpServer: { findMany: vi.fn(async () => []) },
   });

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { canManageOrganizationMembers } from "@rakazo/core";
-import { integrationSummary } from "@rakazo/i18n/integration-summary";
+import { integrationSummary, inventoryNote } from "@rakazo/i18n/integration-summary";
 import { useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../../components/settings/settings-group";
@@ -52,13 +52,7 @@ export default function OrganizationIntegrations() {
       ) : inventory.isPending ? (
         <ActivityIndicator />
       ) : (
-        <SettingsGroup
-          footer={
-            inventory.data.length
-              ? t`Counts reflect saved connections and enabled MCP servers. Provider status is not checked.`
-              : undefined
-          }
-        >
+        <SettingsGroup footer={inventoryNote()}>
           {inventory.data.length ? (
             inventory.data.map((row) => (
               <SettingsRow key={row.name ?? row.kind} {...integrationSummary(row)} />

@@ -665,6 +665,9 @@ describe("plugin RPC boundary", () => {
       digest,
       config: { parts: ["connector"], mcpServers: updated?.config.mcpServers },
     } as never);
+    prisma.space.findUniqueOrThrow = async () => ({
+      organization: { allowPersonalPlugins: true, allowPersonalMcp: false },
+    });
     const withSkills = await setPluginParts(
       { ...deps, inspectOAuth: inspectOAuthRequirements, removeServers: vi.fn() },
       actor,

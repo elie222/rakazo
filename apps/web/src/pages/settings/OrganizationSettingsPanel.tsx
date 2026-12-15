@@ -139,6 +139,15 @@ function OrganizationSettings({
     onBusyChange?.(pending);
   }, [pending, onBusyChange]);
 
+  const manager = canManageOrganizationMembers(organization);
+  useEffect(() => {
+    if (
+      !manager &&
+      (page === "integrations" || page === "vault" || page === "models" || page === "policies")
+    )
+      onPageChange("main");
+  }, [manager, page, onPageChange]);
+
   function save() {
     const trimmed = draft.trim();
     if (pending) return;
@@ -159,7 +168,7 @@ function OrganizationSettings({
       />
     );
 
-  if (page === "policies" && organization.policy && canManageOrganizationMembers(organization))
+  if (page === "policies" && organization.policy && manager)
     return (
       <PolicySettings
         policy={organization.policy}
@@ -176,21 +185,21 @@ function OrganizationSettings({
       />
     );
 
-  if (page === "integrations" && canManageOrganizationMembers(organization))
+  if (page === "integrations" && manager)
     return (
       <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
         <OrganizationIntegrations onBack={() => onPageChange("main")} />
       </SpaceRpcProvider>
     );
 
-  if (page === "vault" && canManageOrganizationMembers(organization))
+  if (page === "vault" && manager)
     return (
       <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
         <OrganizationVaultSettings onBack={() => onPageChange("main")} />
       </SpaceRpcProvider>
     );
 
-  if (page === "models" && canManageOrganizationMembers(organization))
+  if (page === "models" && manager)
     return (
       <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
         <OrganizationModelsSettings onBack={() => onPageChange("main")} />
@@ -198,7 +207,7 @@ function OrganizationSettings({
     );
 
   // Alone in it, its owner is offered to invite someone instead of a count of one.
-  const inviteFirst = organization.memberCount === 1 && canManageOrganizationMembers(organization);
+  const inviteFirst = organization.memberCount === 1 && manager;
   return (
     <div className="space-y-8" data-testid="organization-settings">
       <SettingsGroup>
@@ -242,28 +251,28 @@ function OrganizationSettings({
             {inviteFirst ? <Trans>Invite people</Trans> : organization.memberCount}
           </span>
         </SettingsListRow>
-        {organization.policy && canManageOrganizationMembers(organization) && (
+        {organization.policy && manager && (
           <SettingsListRow
             label={<Trans>Policies</Trans>}
             onClick={() => onPageChange("policies")}
             className="px-4 last:rounded-b-xl"
           />
         )}
-        {canManageOrganizationMembers(organization) && (
+        {manager && (
           <SettingsListRow
             label={<Trans>Models</Trans>}
             onClick={() => onPageChange("models")}
             className="px-4 last:rounded-b-xl"
           />
         )}
-        {canManageOrganizationMembers(organization) && (
+        {manager && (
           <SettingsListRow
             label={<Trans>Integrations</Trans>}
             onClick={() => onPageChange("integrations")}
             className="px-4 last:rounded-b-xl"
           />
         )}
-        {canManageOrganizationMembers(organization) && (
+        {manager && (
           <SettingsListRow
             label={<Trans>Shared logins</Trans>}
             onClick={() => onPageChange("vault")}

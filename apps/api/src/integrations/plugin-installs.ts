@@ -20,13 +20,13 @@ import {
   allowConnectedTool,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
+  assertPersonalToolAllowed,
   assertToolAllowed,
   isUniqueViolation,
   JsonObject,
   lockOwner,
   managedOrganizationId,
   NameTakenError,
-  organizationPolicyForSpace,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
   readJsonColumn,
@@ -382,11 +382,11 @@ async function requirePluginPartsAllowed(
   parts: readonly PluginPart[],
 ) {
   if (organizationId) return;
-  const policy = await organizationPolicyForSpace(db, actor.spaceId);
-  if (!policy.allowPersonalPlugins)
-    throw new ClientError("FORBIDDEN", "Your organization disabled personal plugins.");
-  if (parts.includes("connector") && !policy.allowPersonalMcp)
-    throw new ClientError("FORBIDDEN", "Your organization disabled personal MCP servers.");
+  await assertPersonalToolAllowed(
+    db,
+    actor.spaceId,
+    parts.includes("connector") ? "plugin" : "pluginSkills",
+  );
 }
 
 export async function installPlugin(
@@ -544,7 +544,7 @@ export async function setPluginParts(
   const removing = current.filter((part) => !input.parts.includes(part));
   // Keep removal available when a policy has changed.
   if (adding.length)
-    await requirePluginPartsAllowed(deps.prisma, actor, existing.organizationId, input.parts);
+    await requirePluginPartsAllowed(deps.prisma, actor, existing.organizationId, adding);
   const plugin = adding.length
     ? await loadPlugin(deps, pinnedSource(existing), existing.digest, signal)
     : null;
@@ -557,7 +557,7 @@ export async function setPluginParts(
       const save = async (tx: Prisma.TransactionClient) => {
         await lockPluginInstalls(tx, actor, existing.organizationId);
         if (adding.length)
-          await requirePluginPartsAllowed(tx, actor, existing.organizationId, parts);
+          await requirePluginPartsAllowed(tx, actor, existing.organizationId, added);
         await lockOrganizationEndpoints(tx, existing.organizationId, servers);
         const managedId = existing.organizationId
           ? await requireManagedOrganizationId(tx, actor)

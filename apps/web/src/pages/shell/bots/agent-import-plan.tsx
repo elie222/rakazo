@@ -134,6 +134,7 @@ export function AgentImportPlanReview({
       invalid_skill: t`Not a valid skill`,
       builtin: t`Built-in`,
       unsupported: t`Not supported in Rakazo`,
+      organization_policy: t`Blocked by your organization`,
       connected: t`Already connected`,
       invalid_file: t`Could not read these files`,
       default: defaultNote,

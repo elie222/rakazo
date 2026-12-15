@@ -1,0 +1,92 @@
+-- Reuse the manager's user-scoped organization subscription across all their Spaces.
+-- NOTIFY delivers only after commit and coalesces identical envelopes in a transaction.
+CREATE FUNCTION signal_integration_inventory(team text) RETURNS void
+LANGUAGE sql STRICT SET search_path = pg_catalog, public, pg_temp AS $$
+  SELECT pg_notify('rakazo_events', json_build_object(
+    'topic', 'organization-changes:' || "userId", 'payload', ''
+  )::text)
+  FROM "member"
+  WHERE "organizationId" = team AND role ~ '(^|,)\s*(owner|admin)\s*(,|$)';
+$$;
+
+-- Match personal items to the same current, non-guest membership as the inventory.
+-- A server moved outside its original organization must not signal the destination.
+CREATE FUNCTION signal_integration_item() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+  before_active boolean;
+  after_active boolean;
+  origin text;
+  renamed boolean := false;
+BEGIN
+  IF TG_TABLE_NAME = 'mcp_servers' THEN
+    before_active := OLD.enabled;
+    after_active := NEW.enabled;
+    origin := coalesce(OLD."inventoryOrganizationId", NEW."inventoryOrganizationId");
+    IF origin IS NULL AND coalesce(OLD."organizationId", NEW."organizationId") IS NULL THEN
+      RETURN NULL;
+    END IF;
+  ELSE
+    renamed := OLD.provider IS DISTINCT FROM NEW.provider;
+    before_active := OLD.status = 'connected';
+    after_active := NEW.status = 'connected';
+  END IF;
+
+  IF NOT (coalesce(before_active, false) OR coalesce(after_active, false)) THEN
+    RETURN NULL;
+  END IF;
+  IF NOT renamed AND (before_active, OLD."organizationId", OLD."spaceId", OLD."userId")
+      IS NOT DISTINCT FROM (after_active, NEW."organizationId", NEW."spaceId", NEW."userId") THEN
+    RETURN NULL;
+  END IF;
+
+  PERFORM signal_integration_inventory(team) FROM (
+    SELECT OLD."organizationId" AS team WHERE before_active
+    UNION
+    SELECT NEW."organizationId" WHERE after_active
+    UNION
+    SELECT sm."organizationId" FROM space_members sm
+    JOIN "member" m USING ("organizationId", "userId")
+    JOIN spaces s ON s.id = sm."spaceId"
+    WHERE s."deletingAt" IS NULL AND m.role <> 'guest'
+      AND (origin IS NULL OR sm."organizationId" = origin)
+      AND ((before_active AND sm."spaceId" = OLD."spaceId" AND sm."userId" = OLD."userId")
+        OR (after_active AND sm."spaceId" = NEW."spaceId" AND sm."userId" = NEW."userId"))
+  ) affected;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER inventory_app_change
+AFTER INSERT OR DELETE OR UPDATE OF status, provider, "organizationId", "spaceId", "userId"
+ON connections FOR EACH ROW EXECUTE FUNCTION signal_integration_item();
+CREATE TRIGGER inventory_server_change
+AFTER INSERT OR DELETE OR UPDATE OF enabled, "organizationId", "spaceId", "userId"
+ON mcp_servers FOR EACH ROW EXECUTE FUNCTION signal_integration_item();
+
+-- Membership can change in bulk. Notify the managers once per affected organization.
+CREATE FUNCTION signal_inventory_membership() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM signal_integration_inventory(team)
+  FROM (SELECT DISTINCT "organizationId" AS team FROM changed_members) affected;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER inventory_member_added AFTER INSERT ON space_members
+REFERENCING NEW TABLE AS changed_members FOR EACH STATEMENT EXECUTE FUNCTION signal_inventory_membership();
+CREATE TRIGGER inventory_member_removed AFTER DELETE ON space_members
+REFERENCING OLD TABLE AS changed_members FOR EACH STATEMENT EXECUTE FUNCTION signal_inventory_membership();
+
+CREATE FUNCTION signal_inventory_space() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM signal_integration_inventory(NEW."organizationId");
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER inventory_space_deletion AFTER UPDATE OF "deletingAt" ON spaces FOR EACH ROW
+WHEN ((OLD."deletingAt" IS NULL) <> (NEW."deletingAt" IS NULL))
+EXECUTE FUNCTION signal_inventory_space();

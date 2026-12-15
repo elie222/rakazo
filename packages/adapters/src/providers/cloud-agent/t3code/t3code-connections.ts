@@ -1,7 +1,7 @@
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { usableMcpServerIn } from "@rakazo/db";
+import { enabledMcpServerIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   CloudAgentActor,
@@ -94,7 +94,12 @@ export class T3CodeConnections implements UserCloudAgents {
   ): Promise<CloudAgentConnection | null> {
     if (!key.startsWith(USER_CLOUD_AGENT_KEY_PREFIX)) return null;
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length), ...(await this.usable(actor)) },
+      // Existing agents retain status and cleanup. Both launch and reply recheck current policy.
+      where: {
+        id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length),
+        endpoint: { not: null },
+        ...(await enabledMcpServerIn(this.prisma, actor)),
+      },
     });
     if (
       actor.botIds &&

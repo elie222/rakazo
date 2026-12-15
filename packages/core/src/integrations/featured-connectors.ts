@@ -41,15 +41,14 @@ function normalizeConnectorKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
+export const FEATURED_CONNECTOR_KEYS = new Map(
+  FEATURED_CONNECTOR_IDS.flatMap((id) =>
+    FEATURED_ALIASES[id].map((alias) => [normalizeConnectorKey(alias), id] as const),
+  ),
+);
+
 export function matchFeaturedConnectorId(value: string): FeaturedConnectorId | null {
-  const normalized = normalizeConnectorKey(value);
-  if (!normalized) return null;
-  for (const id of FEATURED_CONNECTOR_IDS) {
-    if (FEATURED_ALIASES[id].some((alias) => normalizeConnectorKey(alias) === normalized)) {
-      return id;
-    }
-  }
-  return null;
+  return FEATURED_CONNECTOR_KEYS.get(normalizeConnectorKey(value)) ?? null;
 }
 
 export function featuredConnectorProvidersMatch(left: string, right: string): boolean {

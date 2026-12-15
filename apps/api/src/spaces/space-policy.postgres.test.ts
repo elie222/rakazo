@@ -4,9 +4,12 @@ import { RPCHandler } from "@orpc/server/fetch";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import {
   EncryptedSecretStore,
+  McpEventClient,
   McpOAuthBroker,
+  mcpPresetCatalogItems,
   previewPluginInstall,
   spawnBot,
+  T3CodeConnections,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { SPACE_ALLOWED_TOOLS_MAX } from "@rakazo/contracts";
@@ -457,13 +460,61 @@ describePostgres("Space policies (PostgreSQL)", () => {
         }),
       );
     await expect(visible(member)).resolves.toEqual([{ slug: "wiki" }]);
+    await system.capabilityInstall.create({
+      data: {
+        kind: "mcp",
+        name: "Files",
+        source: "https://files.example.test/mcp",
+        spaceId,
+        userId: owner.userId,
+      },
+    });
+    const catalog = () =>
+      runAsTenant(owner, () =>
+        mcpPresetCatalogItems(
+          prisma,
+          owner,
+          ["notes", "wiki", "files", "calendar"].map((id) => ({
+            id,
+            name: id,
+            url: `https://${id}.example.test/mcp`,
+            noAuth: true,
+          })),
+        ),
+      );
+    await expect(catalog()).resolves.toMatchObject([{ slug: "wiki", connected: true }]);
     await expect(visible(owner)).resolves.toEqual([{ slug: "wiki" }]);
     expect((await call(owner, "mcp/oauth/begin", { serverId: personalId })).status).toBe(403);
+    const bot = await system.bot.create({
+      data: { userId: owner.userId, spaceId, name: "Reader", color: "#000000" },
+    });
+    expect(
+      (await call(owner, "mcp/assignments/approve", { botId: bot.id, serverId: personalId }))
+        .status,
+    ).toBe(403);
+    expect(await system.botMcpServer.count({ where: { botId: bot.id } })).toBe(0);
+    expect(
+      (
+        await call(owner, "mcp/servers/update", {
+          id: personalId,
+          config: { ...config, secret: "fake-token" },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await system.mcpServer.findUniqueOrThrow({ where: { id: personalId } })).secretId,
+    ).toBeNull();
     const restricted = { ...strict, allowedTools: [`mcp:${personalId}`] };
     expect((await call(owner, "spacePolicy/save", restricted)).status).toBe(200);
     await expect(visible(owner)).resolves.toEqual([]);
     await set("allowPersonalMcp", true);
     await expect(visible(owner)).resolves.toEqual([{ slug: "notes" }]);
+    await expect(catalog()).resolves.toMatchObject([
+      { slug: "notes", connected: true },
+      { slug: "wiki", connected: false },
+      { slug: "files", connected: false },
+      { slug: "calendar", connected: false },
+    ]);
     const installed = await system.capabilityInstall.create({
       data: {
         kind: "api",
@@ -484,6 +535,59 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect(await connected()).toBe(1);
     await set("allowCustomApis", false);
     expect(await connected()).toBe(0);
+  });
+
+  it("keeps cleanup available and pauses event polling while personal MCP is blocked", async () => {
+    const { owner, spaceId, organizationId } = await team();
+    const userId = owner.userId;
+    const bot = await system.bot.create({
+      data: { spaceId, userId, name: "Watcher", color: "#000000" },
+    });
+    const scope = { spaceId, userId, botId: bot.id };
+    const server = await system.mcpServer.create({
+      data: {
+        spaceId,
+        userId,
+        slug: "agent",
+        name: "Agent",
+        transport: "streamable_http",
+        endpoint: "https://agent.example.test/mcp",
+        allBots: true,
+      },
+    });
+    const oauth = deps.mcpOAuth!;
+    const events = new McpEventClient(prisma, deps.secrets, oauth, {
+      fetch: async () => {
+        throw new Error("A blocked server must not be contacted.");
+      },
+      resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+    });
+    const cloud = new T3CodeConnections(prisma, {
+      providerFor: (row, actor) =>
+        oauth.providerFor(row, actor, {
+          material: { oauth: { tokens: { access_token: "fake-token", token_type: "Bearer" } } },
+        }),
+    });
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowPersonalMcp: false },
+    });
+    await runAsTenant(owner, async () => {
+      const key = `mcp:${server.id}`;
+      expect((await cloud.forKey(key, owner))?.baseUrl).toBe(server.endpoint);
+      expect(await cloud.forKey(key, { ...owner, botIds: [bot.id] })).toBeNull();
+      expect(await events.servers(scope)).toEqual([]);
+      await expect(events.types(scope, server.id)).rejects.toMatchObject({ retryable: true });
+    });
+    await system.organization.update({
+      where: { id: organizationId },
+      data: { allowPersonalMcp: true },
+    });
+    await runAsTenant(owner, async () => {
+      expect(await events.servers(scope)).toHaveLength(1);
+      await prisma.mcpServer.update({ where: { id: server.id }, data: { enabled: false } });
+      await expect(events.types(scope, server.id)).rejects.toMatchObject({ retryable: false });
+    });
   });
 
   it("leaves a connected tool the Space doesn't allow out of its runs", async () => {

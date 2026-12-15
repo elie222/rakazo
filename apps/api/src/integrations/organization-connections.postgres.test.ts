@@ -171,7 +171,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
       await prisma.connection.createMany({
         data: [
           { ...app, spaceId: main, userId: user("member") },
-          { ...app, spaceId: second, userId: user("member") },
+          { ...app, spaceId: second, userId: user("member"), provider: "SlackBot" },
           { ...app, spaceId: main, userId: user("guest") },
           { ...app, spaceId: main, userId: user("member"), provider: "private@example.test" },
           { ...app, spaceId: second, userId: user("member"), provider: "another-private-app" },
@@ -180,6 +180,11 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
           { ...app, organizationId: other, provider: "gmail" },
         ],
       });
+      // Moving a server's home cannot expose its owner in the destination inventory.
+      const moved = await prisma.mcpServer.create({
+        data: { ...server, spaceId: outside, userId: user("owner"), slug: "moved" },
+      });
+      await prisma.mcpServer.update({ where: { id: moved.id }, data: { spaceId: main } });
       await prisma.mcpServer.createMany({
         data: [
           { ...server, spaceId: second, userId: user("member") },
@@ -208,7 +213,9 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
           },
         });
         await prisma.mcpServer.deleteMany({
-          where: { OR: [{ organizationId: { in: [team, other] } }, { spaceId: second }] },
+          where: {
+            OR: [{ organizationId: { in: [team, other] } }, { spaceId: { in: [main, second] } }],
+          },
         });
       });
     }

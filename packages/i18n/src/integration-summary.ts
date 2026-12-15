@@ -16,3 +16,7 @@ export function integrationSummary({
     : null;
   return { title, detail: [personal, organization].filter(Boolean).join(", ") };
 }
+
+export function inventoryNote() {
+  return t`Counts use saved connection status and enabled MCP servers. Personal servers with unknown origins are excluded.`;
+}
