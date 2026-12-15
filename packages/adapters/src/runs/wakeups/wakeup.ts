@@ -122,8 +122,8 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
          where not exists (
            select 1 from graphile_worker._private_jobs where key = $3
              and coalesce(payload->>'scheduledFor', payload->'payload'->>'scheduledFor') = $4
-             and attempts < max_attempts
-             and (locked_at is null or $5::timestamptz is null or locked_at > $5::timestamptz)
+             and ((locked_at is null and attempts < max_attempts)
+               or (locked_at is not null and ($5::timestamptz is null or locked_at > $5::timestamptz)))
          )`,
         JSON.stringify(wrapJobPayload(job.payload)),
         job.availableAt?.toISOString() ?? null,

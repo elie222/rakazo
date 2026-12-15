@@ -390,6 +390,26 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
+  it("skips a routine repair while the same occurrence is running", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const pending = deferred();
+    const wake = vi.fn(() => pending.promise);
+    await queue.start({ ...handlers(), "routine.wakeup": wake });
+    const job = routineWakeupJob("running", new Date());
+    try {
+      await queue.enqueue(job);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+      await queue.enqueue({ ...job, keepExisting: true });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledOnce();
+    } finally {
+      pending.resolve();
+      await queue.close();
+    }
+  });
+
   it("runs the repaired routine at its new time even when a later timer exists", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();

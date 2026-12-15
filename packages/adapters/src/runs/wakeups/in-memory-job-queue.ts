@@ -85,19 +85,24 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     const stored = toQueuedJob(job);
     if (this.closed) throw new Error("Background job publisher is closed");
     if (this.stopped) throw new Error("Background job publisher is stopped");
-    // Keep a keyed job only while attempts remain. An exhausted row stays
-    // queued in Graphile and would never run again under unsafe_dedupe.
     const existing = this.existingJob(stored.replaceKey);
-    if (job.keepExisting && existing && existing.attempts < existing.maxAttempts) {
-      if (job.name !== "routine.wakeup") return;
-      const { payload } = unwrapJobPayload(existing.payload);
-      if (
-        payload &&
-        typeof payload === "object" &&
-        "scheduledFor" in payload &&
-        payload.scheduledFor === job.payload.scheduledFor
-      )
-        return;
+    if (job.keepExisting) {
+      const pending = existing && existing.attempts < existing.maxAttempts;
+      if (job.name === "routine.wakeup") {
+        const matches = (candidate: QueuedJob) => {
+          if (candidate.replaceKey !== job.replaceKey || candidate.name !== job.name) return false;
+          const { payload } = unwrapJobPayload(candidate.payload);
+          return (
+            payload &&
+            typeof payload === "object" &&
+            "scheduledFor" in payload &&
+            payload.scheduledFor === job.payload.scheduledFor
+          );
+        };
+        // Dispatch removes the keyed timer before the routine advances its schedule.
+        if (pending && matches(existing)) return;
+        for (const running of this.running) if (matches(running)) return;
+      } else if (pending) return;
     }
     if (!existing) this.places += 1;
     stored.place = existing?.place ?? this.places;

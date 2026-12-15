@@ -637,7 +637,22 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       expect(repaired?.runAt).toEqual(due);
       await repair();
       expect(await keyedRow(key)).toEqual(repaired);
+      await testPool().query(
+        "update graphile_worker._private_jobs set attempts = max_attempts, locked_at = now(), locked_by = $1 where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await jobState(key))?.locked_at).toBeInstanceOf(Date);
+      await testPool().query(
+        "update graphile_worker._private_jobs set locked_at = null, locked_by = null where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await keyedRow(key))?.attempts).toBe(0);
     } finally {
+      await testPool().query("delete from graphile_worker._private_jobs where locked_by = $1", [
+        key,
+      ]);
       await publisher.cancel(key);
       await publisher.close();
       await db.prisma.$disconnect();
