@@ -14,6 +14,7 @@ import { Button, Spinner } from "@rakazo/ui-web";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ComputerMaintenanceActions } from "../../../components/computers/ComputerMaintenanceActions";
+import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
@@ -488,6 +489,15 @@ export function useComputerControls({
   const allowanceUsed = computer?.state !== "running" && isComputerAllowanceUsed(computerFailure);
   const busyBotName =
     !running && refusedBootBotId === computer?.botId ? computer?.busyBotName : null;
+  // A force restart replaces the machine, so the screen starts over like an explicit reconnect.
+  const afterComputerRestart = async () => {
+    if (!computerBot) return;
+    setScreenLoadError(null);
+    setScreenUrlLoadedBotId(null);
+    screenAwaitsRetry.current = false;
+    resetScreenReconnect();
+    await refreshComputerFor(computerBot.id);
+  };
   const computerScreenError = computerFailure ? (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 text-center text-body">
       {screenFailure ? (
@@ -545,6 +555,13 @@ export function useComputerControls({
           }}
         />
       ) : null}
+      {computerBot && computer && !allowanceUsed ? (
+        <ComputerRestartButton
+          botId={computerBot.id}
+          computer={computer}
+          onChanged={afterComputerRestart}
+        />
+      ) : null}
     </div>
   ) : busyBotName ? (
     <p role="status" className="px-6 text-center text-body text-muted-foreground">
@@ -557,6 +574,13 @@ export function useComputerControls({
       <span className="flex flex-col items-center gap-3">
         <Spinner aria-hidden className="size-5 motion-reduce:animate-none" />
         {t`Booting live desktop…`}
+        {computerBot && computer ? (
+          <ComputerRestartButton
+            botId={computerBot.id}
+            computer={computer}
+            onChanged={afterComputerRestart}
+          />
+        ) : null}
       </span>
     ) : null;
   const computerPreviewScreen =

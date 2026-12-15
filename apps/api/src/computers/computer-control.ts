@@ -33,6 +33,7 @@ import { COMPUTER_CONTROL_ALREADY_HELD } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   ClientError,
+  computerUsingRuns,
   controlAfterPause,
   RELEASED_CONTROL,
   stoppedComputer,
@@ -621,4 +622,23 @@ export async function takeComputerControl(
   }
   scheduleComputerSleep(deps.jobs, computerId);
   return { leaseId, expiresAt: expiresAt.toISOString() };
+}
+
+/** The first active run of another bot using this computer, when there is one. */
+export async function otherActiveRunOnComputer(
+  prisma: PrismaClient,
+  computerId: string,
+  exceptBotId: string,
+) {
+  return prisma.run.findFirst({
+    where: {
+      botId: { not: exceptBotId },
+      status: { in: [...ACTIVE_RUN_STATUSES] },
+      bot: { computerId },
+      // A private chat's run works on its member's own computer, never a shared one.
+      thread: { memberUserId: null },
+      ...computerUsingRuns(),
+    },
+    select: { id: true },
+  });
 }
