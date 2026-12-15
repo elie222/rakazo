@@ -2413,15 +2413,22 @@ describe("Team Computer wake", () => {
     },
   );
 
-  it("resets the browser when a paused computer resumes under its existing reference", async () => {
-    const harness = wakeHarness("running", undefined, {}, { hasOptionalBrowser: true });
-    harness.sandbox.isRunning = async () => false;
-    await boot(harness);
-    expect(
-      harness.execute.mock.calls.filter(([, request]) => request.outsideWorkspace),
-    ).toHaveLength(1);
-    expect(activation(harness)?.hasOptionalBrowser).toBe(false);
-  });
+  it.each([true, false])(
+    "resets the browser when a paused computer resumes under its existing reference (probe failed: %s)",
+    async (failed) => {
+      const harness = wakeHarness("running", undefined, {}, { hasOptionalBrowser: true });
+      harness.sandbox.isRunning = async () => {
+        if (failed) throw new Error("unavailable");
+        return false;
+      };
+      harness.sandbox.isStopped = async () => true;
+      await boot(harness);
+      expect(
+        harness.execute.mock.calls.filter(([, request]) => request.outsideWorkspace),
+      ).toHaveLength(1);
+      expect(activation(harness)?.hasOptionalBrowser).toBe(false);
+    },
+  );
 
   it("retries browser setup after a provider resumed a supposedly running computer", async () => {
     const harness = wakeHarness(

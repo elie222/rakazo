@@ -63,7 +63,6 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
 const OPTIONAL_BROWSERS: KnownSandboxKind[] = [
   "boat",
   "boxd",
-  "createos",
   "daytona",
   "digitalocean",
   "docker",

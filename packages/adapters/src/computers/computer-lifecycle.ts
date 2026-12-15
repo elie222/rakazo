@@ -220,6 +220,10 @@ export async function provisionComputer(
     const running = await confirmedRunning(deps.sandbox, ref, context);
     providerReadyMs += performance.now() - checking;
     observedStopped = running === false;
+    if (running === undefined && (browser || existing.hasOptionalBrowser)) {
+      // Check before connect can wake the guest. A failed probe alone cannot authorize closing live tabs.
+      observedStopped = (await deps.sandbox.isStopped?.(ref, context)) === true;
+    }
     if (running) {
       context.signal.throwIfAborted();
       const runningSince = existing.runningSince ?? new Date();

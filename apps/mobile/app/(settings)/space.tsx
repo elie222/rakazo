@@ -47,7 +47,10 @@ export default function SpaceSettings() {
   );
   const computerSize = computerSizeQuery.data;
   const browserRead = rpcQuery("spaceSettings/browser", undefined, space);
-  const browser = useQuery({ ...browserRead, enabled: isSpace }, queryClient).data;
+  const { data: browser, refetch: refetchBrowser } = useQuery(
+    { ...browserRead, enabled: isSpace },
+    queryClient,
+  );
   const changeBrowser = useSave({
     target,
     stale: [browserRead.queryKey],
@@ -87,7 +90,8 @@ export default function SpaceSettings() {
       if (!isSpace) return;
       void refetch();
       void refetchComputerSize();
-    }, [isSpace, refetch, refetchComputerSize]),
+      void refetchBrowser();
+    }, [isSpace, refetch, refetchComputerSize, refetchBrowser]),
   );
 
   if (!isSpace) return null;

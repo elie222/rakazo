@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -32,18 +32,39 @@ RELEASES = {
 }
 
 
-def download(url, output, digest, byte_range=None):
-    headers = {"Range": "bytes=" + byte_range} if byte_range else {}
-    request = urllib.request.Request(url, headers=headers)
+def download(url, path, digest, start=0, end=None):
+    # A retry keeps only the recipe's downloads. Recheck every byte before using it.
     checksum = hashlib.sha256()
-    with urllib.request.urlopen(request, timeout=60) as response:
-        if byte_range and response.status != 206:
-            raise RuntimeError("Browser download requires HTTP range support")
-        while chunk := response.read(1024 * 1024):
-            output.write(chunk)
+    with path.open("a+b") as output:
+        if end and output.tell() > end:
+            output.truncate(end)  # Remove the sparse gap and ZIP directory from a previous attempt.
+        output.seek(0)
+        while chunk := output.read(1024 * 1024):
             checksum.update(chunk)
-    if checksum.hexdigest() != digest:
-        raise RuntimeError("Browser download did not match the pinned checksum")
+        if checksum.hexdigest() == digest:
+            return
+        offset = output.tell()
+        if end and offset == end:
+            output.truncate(0)
+            checksum = hashlib.sha256()
+            offset = 0
+        headers = {}
+        if start or end or offset:
+            headers["Range"] = f"bytes={start + offset}-{end - 1 if end else ''}"
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+                if headers and response.status != 206:
+                    raise RuntimeError("Browser download requires HTTP range support")
+                while chunk := response.read(1024 * 1024):
+                    output.write(chunk)
+                    checksum.update(chunk)
+        except urllib.error.HTTPError as error:
+            if error.code == 416:
+                output.truncate(0)
+            raise
+        if checksum.hexdigest() != digest:
+            output.truncate(0)
+            raise RuntimeError("Browser download did not match the pinned checksum")
 
 
 def install(root):
@@ -52,10 +73,13 @@ def install(root):
     arch = "arm64" if machine == "aarch64" else machine
     name = f"camouwolf-{VERSION}"
     url = f"https://github.com/CamouBrowser/camouwolf/releases/download/v{VERSION}/{name}-lin.{arch}.zip"
-    with tempfile.TemporaryFile(dir=root) as archive:
-        download(url, archive, first, f"0-{end - 1}")
+    cache = root.with_suffix(".downloads")
+    cache.mkdir(exist_ok=True)
+    download(url, cache / "browser.zip", first, end=end)
+    download(url, cache / "directory", last, start=start)
+    with (cache / "browser.zip").open("r+b") as archive, (cache / "directory").open("rb") as tail:
         archive.seek(start)
-        download(url, archive, last, f"{start}-")
+        shutil.copyfileobj(tail, archive)
         with zipfile.ZipFile(archive) as package:
             for item in package.infolist():
                 if not item.filename.startswith((name + "/fonts/", name + "/fontconfig/")):
@@ -68,17 +92,16 @@ def install(root):
     if not uv:
         target = f"uv-{machine}-unknown-linux-gnu"
         url = f"https://github.com/astral-sh/uv/releases/download/0.12.19/{target}.tar.gz"
-        with tempfile.TemporaryFile(dir=root) as archive:
-            download(url, archive, uv_hash)
-            archive.seek(0)
-            with tarfile.open(fileobj=archive) as package, (root / "uv").open("wb") as binary:
-                shutil.copyfileobj(package.extractfile(target + "/uv"), binary)
+        download(url, cache / "uv.tar.gz", uv_hash)
+        with tarfile.open(cache / "uv.tar.gz") as package, (root / "uv").open("wb") as binary:
+            shutil.copyfileobj(package.extractfile(target + "/uv"), binary)
         uv = root / "uv"
         uv.chmod(0o755)
+    os.environ["UV_CACHE_DIR"] = str(cache / "uv-cache")
     os.environ["UV_PYTHON_INSTALL_DIR"] = str(root / "python")
-    subprocess.run([uv, "venv", "--no-cache", "--python", ">=3.12,<3.14", root / "env"], check=True)
+    subprocess.run([uv, "venv", "--python", ">=3.12,<3.14", root / "env"], check=True)
     python = root / "env/bin/python"
-    subprocess.run([uv, "pip", "install", "--python", python, "--no-cache", "--no-deps", "--require-hashes", "--only-binary=:all:",
+    subprocess.run([uv, "pip", "install", "--python", python, "--no-deps", "--require-hashes", "--only-binary=:all:",
                     "-r", root / "requirements.txt"], check=True)
     # The complete dependency list is pinned. Both launch libraries import orjson,
     # whose native releases have unpatched advisories. Use stdlib JSON in this venv.
@@ -89,6 +112,7 @@ def install(root):
     for driver in root.glob("env/lib/python*/site-packages/playwright/driver"):
         shutil.rmtree(driver)
     (root / "uv").unlink(missing_ok=True)
+    shutil.rmtree(cache)
     (root / "launch").write_text(f'#!/bin/sh\nexec "{python}" -I "{root}/launch.py" "$@"\n')
     (root / "launch").chmod(0o755)
 

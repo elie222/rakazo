@@ -282,6 +282,14 @@ it("changes and resets the browser in the open Space even when another is select
     await act(flush);
     expect(state.rpc).toHaveBeenCalledWith("spaceSettings/setBrowser", { browser }, spaceContext);
   }
+  state.browser = undefined;
+  state.focusCount += 1;
+  await render();
+  expect(
+    [...container.querySelectorAll("[data-menu]")].some((option) =>
+      option.textContent?.startsWith("Camouwolf"),
+    ),
+  ).toBe(false);
 });
 
 it("sizes the Space's computers like the account's until a size is chosen for it", async () => {

@@ -76,14 +76,21 @@ async function asMemberOf<T>(
 export function spacesRoutes(ctx: RouterContext) {
   const { deps, repos, groupRepos, authed } = ctx;
   async function browserChoices(actor: Actor) {
+    // Private computers always use the deployment provider. Only the Team Computer can override it.
+    const choicesFor = async (homeKey?: string) => {
+      const kind = (await deps.sandbox.provisionKind?.(homeKey)) ?? deps.sandbox.describe().id;
+      return sandboxKindCapabilities(kind).browsers ?? [];
+    };
+    const primary = await choicesFor();
+    if (primary === linuxComputerBrowsers) return primary;
     const userId = await teamComputerUserId(deps.prisma, actor);
     const computer = await deps.prisma.computer.findUnique({
       where: { scopeKey: computerScopeKey({ mode: "team", spaceId: actor.spaceId, userId }) },
       select: { homeKey: true },
     });
-    const kind =
-      (await deps.sandbox.provisionKind?.(computer?.homeKey)) ?? deps.sandbox.describe().id;
-    return sandboxKindCapabilities(kind).browsers ?? [];
+    if (!computer) return primary;
+    const team = await choicesFor(computer.homeKey);
+    return [...primary, ...team.filter(({ id }) => !primary.some((choice) => choice.id === id))];
   }
   return {
     spaceSettings: {
