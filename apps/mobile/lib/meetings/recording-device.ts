@@ -152,7 +152,12 @@ export function mobileMeetingDevice(spaceId?: MeetingBot["spaceId"]): MeetingDev
       if (!spaceId) throw new Error("Missing meeting destination");
       const context = await captureApiRequestContext(spaceId);
       if (!current()) throw new Error("Session changed");
-      return transcribeClip({ base64: bytesToBase64(wav), mimeType: "audio/wav" }, signal, context);
+      return transcribeClip(
+        { base64: bytesToBase64(wav), mimeType: "audio/wav" },
+        signal,
+        context,
+        { prompt: false },
+      );
     },
     async download(recording) {
       const { shareAsync } = await import("expo-sharing");

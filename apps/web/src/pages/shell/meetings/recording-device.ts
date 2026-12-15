@@ -3,11 +3,12 @@ import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meetin
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
-import { ClientError } from "@rakazo/core";
+import { ClientError, requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { beginMeetingCapture } from "../../../lib/calls/call-activity";
 import { readTranscriptionBody, transcriptionLanguage } from "../../../lib/calls/dictation";
 import { bytesToBase64, float32ToPcm16AtTargetRate } from "../../../lib/calls/live-voice-client";
+import { claimMeetingMicrophone } from "../../../lib/calls/meeting-microphone";
 import { ensureVoiceConsent, invalidateVoiceConsent } from "../../../lib/calls/voice-consent";
 import { downloadBlob } from "../../../lib/pages/artifact-open";
 import { withSpaceHeaders } from "../../../lib/query/rpc";
@@ -101,6 +102,8 @@ export function browserMeetingDevice(
     },
     async capture(signal, recording, interrupted) {
       beginMeetingCapture(interrupted, signal);
+      await claimMeetingMicrophone(signal, interrupted);
+      signal.throwIfAborted();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       let context: AudioContext | undefined;
       const release = () => {
@@ -125,7 +128,12 @@ export function browserMeetingDevice(
       };
       source.connect(processor);
       processor.connect(context.destination);
-      await context.resume();
+      const startup = requestDeadline(5000, "Meeting audio did not start", signal);
+      try {
+        await withAbort(context.resume(), startup.signal);
+      } finally {
+        startup.dispose();
+      }
     },
     async transcribe(wav, signal) {
       if (!spaceId) throw new Error("Missing meeting destination");

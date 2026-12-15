@@ -659,6 +659,7 @@ export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
   scope?: SettingsScope,
   signal?: AbortSignal,
+  prompt = true,
 ): Promise<void> {
   signal?.throwIfAborted();
   await ensureAiDataConsent({
@@ -671,6 +672,8 @@ export async function ensureVoiceConsent(
       ),
     prompt: (recipient) => {
       signal?.throwIfAborted();
+      // Automatic meeting batches can expire in the background. Native alerts cannot be withdrawn.
+      if (!prompt) return Promise.resolve(false);
       return withAbort(promptAiConsent(recipient), signal);
     },
     allow: (input) => {

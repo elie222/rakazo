@@ -162,6 +162,24 @@ describe("mobile speech", () => {
     },
   );
 
+  it("pauses automatic meeting batches without opening a native alert", async () => {
+    vi.mocked(rpc).mockResolvedValueOnce({
+      scope: "account-space",
+      version: "2026-09-14",
+      recipients: [{ key: "speech", name: "Speech", use: "voice", detail: "", allowed: false }],
+    } as never);
+    await expect(
+      ensureVoiceConsent(
+        await captureApiRequestContext(),
+        undefined,
+        new AbortController().signal,
+        false,
+      ),
+    ).rejects.toBeDefined();
+    expect(promptAiConsent).not.toHaveBeenCalled();
+    expect(allowPromptedAiConsent).not.toHaveBeenCalled();
+  });
+
   it("lets another caller proceed while a canceled voice prompt is still open", async () => {
     vi.mocked(rpc).mockResolvedValue({
       scope: "account-space",

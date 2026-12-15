@@ -46,10 +46,14 @@ internal class MeetingCapture(
     var used = 0
     try {
       while (running) {
-        val count = recorder.read(block, used, minOf(block.size - used, 1920))
+        val count = try {
+          recorder.read(block, used, minOf(block.size - used, 1920))
+        } catch (_: IllegalStateException) {
+          AudioRecord.ERROR_INVALID_OPERATION
+        }
         if (count <= 0) {
           if (used > 0) write(index, block, used)
-          check(!running)
+          if (running) failed()
           return
         }
         used += count
