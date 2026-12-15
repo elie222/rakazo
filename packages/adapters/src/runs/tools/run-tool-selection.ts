@@ -13,6 +13,7 @@ import {
 } from "@rakazo/core";
 import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
@@ -220,6 +221,8 @@ export function selectBuiltinToolsForRun(options: {
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
+  /** True when the active computer provider supports ephemeral dev sandboxes. */
+  devSandboxesAvailable?: boolean;
   graphicalToolsAllowed: boolean;
   computerScreenshotAllowed?: boolean;
   /** Page browser tools need a graphical computer (Chrome), not model vision. */
@@ -281,6 +284,9 @@ export function selectBuiltinToolsForRun(options: {
   // Claiming is offered only in the owner's own chat, so once the bot claims an address there it
   // can read the mail that follows, such as a sign-up code, in the same run.
   const emailClaimOffered = Boolean(options.emailClaimable) && ownChatRun;
+  // A run nobody is watching is offered them too; its writes wait for the owner's approval.
+  const fleetToolsOffered =
+    Boolean(options.fleetManagement) && (ownerStartedRun || approvalCardExpires(options.trigger));
   const emailMailbox = Boolean(options.emailInbox) || emailClaimOffered;
   const screenshotAllowed =
     options.computerScreenshotAllowed &&
@@ -317,12 +323,11 @@ export function selectBuiltinToolsForRun(options: {
     (tool) =>
       !disabled.has(tool.name) &&
       (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
+      ((ownerStartedRun && options.devSandboxesAvailable === true) ||
+        tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
-      // A run nobody is watching is offered them too; its writes wait for the owner's approval.
-      (!FLEET_TOOL_NAMES_SET.has(tool.name) ||
-        (Boolean(options.fleetManagement) &&
-          (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
+      (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
       (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
       // Its card waits for the person talking to the bot; a routine or webhook has nobody to answer.
       ((ownerStartedRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||
@@ -340,6 +345,12 @@ export function selectBuiltinToolsForRun(options: {
       // from spawn_bot, and its reply starts a run that offers message_bot.
       (options.hasTeammates !== false || tool.name !== "message_bot") &&
       (options.hasGroups === true || tool.name !== "post_to_group") &&
+      // Outside a group a handoff names one of the bot's groups, so it needs a group the bot is in
+      // or can create.
+      (Boolean(options.groupId) ||
+        options.hasGroups === true ||
+        fleetToolsOffered ||
+        tool.name !== "handoff_to_bot") &&
       (!options.privateChat || !PRIVATE_CHAT_HIDDEN_TOOLS.has(tool.name)) &&
       (options.privateChat || tool.name !== "suggest_team_learning") &&
       (options.ticketBoardEnabled ||
@@ -385,6 +396,7 @@ export function selectBuiltinToolsForRun(options: {
             "task_catalog",
             "board_tickets",
             "workspace_calendar",
+            DEV_SANDBOX_TOOL,
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
@@ -468,6 +480,7 @@ export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "read_file",
   "write_file",
   "shell",
+  DEV_SANDBOX_TOOL,
   "attach_file",
   "render_plot",
   "request_takeover",

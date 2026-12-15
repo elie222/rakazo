@@ -3,16 +3,20 @@ import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
 import { Gift, Menu, Video } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
+import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { MessagePinsMenu } from "./message-pins";
 
-const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
+const MeetingsDialog = lazyOverlay(() =>
+  import("../meetings/meetings-dialog").then((module) => module.default),
+);
 
 /** The floating header over the transcript: navigation, the chat's name, meetings and invite. */
 export function ChatHeader({
@@ -123,7 +127,8 @@ function MeetingsControl({ botId }: { botId: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const returningToCalendar =
     routeBotId === botId && searchParams.get(MEETING_CALENDAR_RETURN_PARAM) === "1";
-  const [view, setView] = useState<"closed" | "meetings" | "calendar">(
+  const [view, setView] = usePreloadRecoveryState<"closed" | "meetings" | "calendar">(
+    `meetings:${botId}`,
     returningToCalendar ? "calendar" : "closed",
   );
   useEffect(() => {

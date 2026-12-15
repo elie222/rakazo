@@ -401,9 +401,10 @@ function toAgentTool(
     // sequential. Remember also needs this to avoid competing revision writes, request_secret
     // so a sibling request cannot start after one pauses for its card and share its answer, and the
     // page and desktop tools so a page action is gated against the page it will act on, never one
-    // a sibling is about to change.
+    // a sibling is about to change. A handoff passes on files and work its siblings may still write.
     ...(SCHEDULE_TOOL_NAMES.has(tool.name) ||
     tool.name === "remember" ||
+    tool.name === "handoff_to_bot" ||
     tool.name === "request_secret" ||
     PAGE_CHANGING_TOOL_NAMES.has(tool.name)
       ? { executionMode: "sequential" as const }

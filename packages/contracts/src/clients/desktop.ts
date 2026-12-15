@@ -1,5 +1,10 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
 import type { AppIcon } from "./app-icons.js";
+import type {
+  RakazoDesktopPointAsk,
+  RakazoDesktopPointAskPrefs,
+  RakazoDesktopPointAskSettings,
+} from "./desktop-point-ask.js";
 import type { RakazoDesktopPhoneAccess } from "./phone-pairing.js";
 
 /**
@@ -204,8 +209,26 @@ export interface RakazoDesktop {
     /** Relying parties this build is associated with for system passkeys (macOS); others fail. */
     rpIds: () => Promise<string[]>;
   };
+  pointAsk?: RakazoDesktopPointAsk;
+  pointAskSettings?: {
+    get: () => Promise<RakazoDesktopPointAskSettings>;
+    set: (prefs: RakazoDesktopPointAskPrefs) => Promise<RakazoDesktopPointAskSettings | null>;
+  };
   /** Absent on older desktop releases or remote servers; manages explicit phone access for This computer. */
   phoneAccess?: RakazoDesktopPhoneAccess;
+  /** macOS builds that can get notifications while closed. Absent elsewhere and on older releases. */
+  push?: {
+    /** The token for this app's server to push to; null when this build cannot get one. */
+    token: () => Promise<string | null>;
+    /** The chat a notification click opened the app for, once. */
+    takeOpened: () => Promise<{
+      botId: string;
+      threadId: string;
+      spaceId?: string;
+      groupId?: string;
+      externalConversationId?: string;
+    } | null>;
+  };
   /** Absent on older desktop releases. */
   server?: {
     /** Opens the desktop setup window to pick another Rakazo server. */
@@ -295,6 +318,8 @@ export interface RakazoDesktop {
      * cannot swap the one-time code the return carries for a session.
      */
     prepare: () => Promise<RakazoDesktopSsoAttempt>;
+    /** Older desktop builds only signal completion after the session exchange. */
+    onCallback?: (listener: (nonce: string) => void) => () => void;
     /** Opens the provider's sign-in in the default browser for a prepared attempt. The result arrives through `onComplete`. */
     open: (authorizationUrl: string, nonce: string) => Promise<void>;
     /** Ends the attempt, so a return that arrives afterwards is ignored. */

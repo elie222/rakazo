@@ -175,6 +175,7 @@ export function useModelConnectionForm({
 
   function updateApiKey(nextApiKey: string) {
     setApiKey(nextApiKey);
+    setError(null);
     if (!matchedEndpoint?.publicModels && nextApiKey.trim() !== apiKey.trim()) {
       resetOpenAiCompatibleProbe();
     }

@@ -125,7 +125,7 @@ vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }))
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("expo-file-system", () => ({ File: class {} }));
-const idlePlayback = vi.hoisted(() => ({ status: "idle" }));
+const idlePlayback = vi.hoisted((): { status: string; callId?: string } => ({ status: "idle" }));
 vi.mock("../../lib/voice/voice", () => ({
   subscribeVoicePlayback: () => () => undefined,
   getVoicePlaybackState: () => idlePlayback,
@@ -242,6 +242,30 @@ describe("CallCard background lifetime", () => {
       await act(async () => {
         await saveSpeechRate(1);
       });
+    }
+  });
+
+  it("hides VoicePlayerBar while a voice call owns playback", async () => {
+    idlePlayback.status = "playing";
+    idlePlayback.callId = "call-1";
+    try {
+      await act(async () => {
+        startCall({ botId: "bot-1", botName: "Ada" }, deps);
+        root.render(
+          <>
+            <CallCard />
+            <VoicePlayerBar />
+          </>,
+        );
+      });
+      // Only CallCard's speed button renders; the duplicate VoicePlayerBar is hidden.
+      expect(
+        container.querySelectorAll<HTMLButtonElement>('[aria-label="Playback speed: 1×"]'),
+      ).toHaveLength(1);
+      expect(container.querySelector('[aria-label="Stop"]')).toBeNull();
+    } finally {
+      idlePlayback.status = "idle";
+      delete idlePlayback.callId;
     }
   });
 

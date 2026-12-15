@@ -5,6 +5,7 @@ import {
   createAgentDesktopHostScreen,
   SCREEN_DRIVER_BLOCKED_MESSAGE,
 } from "./agent-desktop-host-screen.js";
+import type { HostScreenAction } from "./host-screen.js";
 import { HOST_SCREEN_MAX_ELEMENTS, HostScreenError } from "./host-screen.js";
 
 const scope = { botId: "bot-1", signal: new AbortController().signal };
@@ -211,7 +212,7 @@ describe("agent-desktop host screen", () => {
     ]);
   });
 
-  it("refuses gestures that would take the pointer or keyboard, and says what works instead", async () => {
+  it("rejects unsupported actions before starting the batch", async () => {
     const { screen, acted } = cli();
     await screen.observe(scope, "notepad");
     for (const [action, message] of [
@@ -220,9 +221,12 @@ describe("agent-desktop host screen", () => {
       [{ kind: "click", element: 1, button: "right" }, "double and right clicks"],
       [{ kind: "type", text: "Hello", element: 1 }, "Use set with the field's whole new text"],
       [{ kind: "key", key: "a", element: 1 }, "Leave out element"],
+      [{ kind: "key", key: "a\0b" }, "NUL"],
+      [{ kind: "set", element: 1, value: "a\0b" }, "NUL"],
+      [{ kind: "menu", path: ["File", "Sa\0ve"] }, "NUL"],
       [{ kind: "scroll", direction: "down", x: 5, y: 5 }, "scroll an element number"],
-    ] as const) {
-      const result = await screen.act(scope, "notepad", [action]);
+    ] satisfies [HostScreenAction, string][]) {
+      const result = await screen.act(scope, "notepad", [{ kind: "click", element: 1 }, action]);
       expect(result).toMatchObject({ completed: 0, error: expect.stringContaining(message) });
     }
     expect(acted()).toEqual([]);

@@ -4074,9 +4074,30 @@ td:last-child .pricing-hint__tip {
     width: 100%;
   }
 
-  .card-grid-3,
-  .card-grid-4 {
+  .card-grid-3 {
     grid-template-columns: 1fr;
+  }
+
+  .card-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 28px;
+  }
+
+  .roster-card {
+    border-radius: 16px;
+    padding: 16px;
+  }
+
+  .roster-card h3 {
+    margin-top: 10px;
+    font-size: 14.5px;
+  }
+
+  .roster-card p {
+    margin-top: 4px;
+    font-size: 13px;
+    line-height: 1.45;
   }
 
   .testimonial-card {

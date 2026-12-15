@@ -43,6 +43,14 @@ describe("parseAdminArgs", () => {
     });
   });
 
+  it("reads plugin review with optional --no-notify on reject only", () => {
+    expect(parseAdminArgs(["plugin", "review", "sub_1", "approve"])).toMatchObject({ json: false });
+    expect(
+      parseAdminArgs(["plugin", "review", "sub_1", "reject", "--no-notify", "Duplicate"]),
+    ).toMatchObject({ json: false });
+    expect(parseAdminArgs(["plugin", "review", "sub_1", "approve", "--no-notify"])).toBeNull();
+  });
+
   it.each([
     [[]],
     [["bot"]],

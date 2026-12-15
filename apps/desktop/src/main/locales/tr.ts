@@ -259,4 +259,22 @@ export const TR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} bildirim gösterebilsin mi?",
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
+  "Can't read this part of the screen.": "Ekranın bu kısmı okunamıyor.",
+  "Can't tell which window is on top here.":
+    "Burada hangi pencerenin en üstte olduğu anlaşılamıyor.",
+  "Password fields can't be picked.": "Parola alanları seçilemez.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Bu masaüstünde seçim kullanılamıyor. Seçmeden sormak için Enter'a basın.",
+  "Point and Ask": "Göster ve sor",
+  "Region of {app}": "{app} bölgesi",
+  Screen: "Ekran",
+  "Screen region": "Ekran bölgesi",
+  "This looks like a password or key, so it can't be picked.":
+    "Bu bir parola veya anahtar gibi görünüyor, bu yüzden seçilemez.",
+  "This window is private, so it can't be picked.": "Bu pencere özel, bu yüzden seçilemez.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Bir bölge seçmek için Sistem Ayarları > Gizlilik ve Güvenlik > Ekran Kaydı'nda Rakazo'ya izin verin.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Seçmek için Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik'te Rakazo'ya izin verin.",
+  "Turn on accessibility support to pick.": "Seçmek için erişilebilirlik desteğini açın.",
 };
