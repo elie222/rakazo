@@ -138,8 +138,8 @@ export async function pinSidebarPage(
   await requireSpaceMembership(prisma, actor);
 
   const created = await prisma.$transaction(async (tx) => {
-    const [page] = await tx.$queryRaw<Array<{ id: string; pinnedAt: Date | null }>>`
-      SELECT "id", "pinnedAt" FROM "pages"
+    const [page] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "pages"
       WHERE "id" = ${pageId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
       FOR UPDATE
     `;
@@ -149,10 +149,6 @@ export async function pinSidebarPage(
       where: { userId_pageId: { userId: actor.userId, pageId: page.id } },
       select: pinSelect,
     });
-    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-    if (page.pinnedAt === null) {
-      await tx.page.update({ where: { id: page.id }, data: { pinnedAt: new Date() } });
-    }
     if (existing) return existing;
     const count = await tx.sidebarPin.count({
       where: { spaceId: actor.spaceId, userId: actor.userId },
@@ -277,12 +273,7 @@ export async function unpinSidebarPage(
     const deleted = await tx.sidebarPin.deleteMany({
       where: { spaceId: actor.spaceId, userId: actor.userId, pageId },
     });
-    // compat-shim(after v0.28.0): v0.28.0 reads pinned pages from Page.pinnedAt.
-    const cleared = await tx.page.updateMany({
-      where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId, pinnedAt: { not: null } },
-      data: { pinnedAt: null },
-    });
-    return deleted.count > 0 || cleared.count > 0;
+    return deleted.count > 0;
   });
   if (removed) await publishPinsChanged(prisma, events, actor, pageId);
   return { ok: true };

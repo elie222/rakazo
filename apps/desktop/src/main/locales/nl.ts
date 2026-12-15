@@ -147,8 +147,6 @@ export const NL_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Dat adres is niet bereikbaar.",
   "A connection attempt is already running.": "Er loopt al een verbindingspoging.",
   "Could not open that server. {detail}": "Die server kon niet worden geopend. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Kon niet opnieuw verbinden met de bewaarde server. {detail}",
   "The server page did not become ready.": "De serverpagina werd niet gereed.",
   "Page failed to load.": "De pagina kon niet worden geladen.",
   "Renderer stopped ({reason}).": "De renderer is gestopt ({reason}).",
@@ -266,4 +264,27 @@ export const NL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} toestaan meldingen te tonen?",
   "{name} was removed.": "{name} is verwijderd.",
   "Move to Trash": "Verplaats naar prullenmand",
+  "Can't read this part of the screen.": "Dit deel van het scherm kan niet worden gelezen.",
+  "Can't tell which window is on top here.": "Hier is niet te zien welk venster bovenaan ligt.",
+  "Password fields can't be picked.": "Wachtwoordvelden kunnen niet worden gekozen.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Kiezen is niet beschikbaar op dit bureaublad. Druk op Enter om te vragen zonder te kiezen.",
+  "Point and Ask": "Aanwijzen en vragen",
+  "Region of {app}": "Gebied van {app}",
+  Screen: "Scherm",
+  "Screen region": "Schermgebied",
+  "This looks like a password or key, so it can't be picked.":
+    "Dit lijkt op een wachtwoord of sleutel en kan daarom niet worden gekozen.",
+  "This window is private, so it can't be picked.":
+    "Dit venster is privé en kan daarom niet worden gekozen.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Sta Rakazo toe in Systeeminstellingen > Privacy en beveiliging > Schermopname om een gebied te kiezen.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Sta Rakazo toe in Systeeminstellingen > Privacy en beveiliging > Toegankelijkheid om te kiezen.",
+  "Turn on accessibility support to pick.":
+    "Zet ondersteuning voor toegankelijkheid aan om te kiezen.",
+  "Can’t reach Rakazo Cloud": "Kan Rakazo Cloud niet bereiken",
+  "Can’t reach {host}": "Kan {host} niet bereiken",
+  "Reconnecting…": "Opnieuw verbinden…",
+  "Switch server": "Server wisselen",
 };

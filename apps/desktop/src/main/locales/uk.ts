@@ -145,8 +145,6 @@ export const UK_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Не вдалося зв'язатися з цією адресою.",
   "A connection attempt is already running.": "Уже триває спроба з'єднання.",
   "Could not open that server. {detail}": "Не вдалося відкрити цей сервер. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Не вдалося повторно з'єднатися зі збереженим сервером. {detail}",
   "The server page did not become ready.": "Сторінка сервера не стала готовою.",
   "Page failed to load.": "Не вдалося завантажити сторінку.",
   "Renderer stopped ({reason}).": "Рендерер зупинився ({reason}).",
@@ -260,4 +258,26 @@ export const UK_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Дозволити {name} показувати сповіщення?",
   "{name} was removed.": "{name} видалено.",
   "Move to Trash": "Перемістити в кошик",
+  "Can't read this part of the screen.": "Не вдається прочитати цю частину екрана.",
+  "Can't tell which window is on top here.": "Не вдається визначити, яке вікно тут зверху.",
+  "Password fields can't be picked.": "Поля паролів вибрати не можна.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Вибір недоступний на цьому робочому столі. Натисніть Enter, щоб запитати без вибору.",
+  "Point and Ask": "Вказати й запитати",
+  "Region of {app}": "Область {app}",
+  Screen: "Екран",
+  "Screen region": "Область екрана",
+  "This looks like a password or key, so it can't be picked.":
+    "Схоже на пароль або ключ, тому це не можна вибрати.",
+  "This window is private, so it can't be picked.":
+    "Це вікно приватне, тому його не можна вибрати.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Щоб вибрати область, дозвольте Rakazo в Системні параметри > Приватність і безпека > Запис екрана.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Щоб вибирати, дозвольте Rakazo в Системні параметри > Приватність і безпека > Доступність.",
+  "Turn on accessibility support to pick.": "Увімкніть підтримку доступності, щоб вибирати.",
+  "Can’t reach Rakazo Cloud": "Не вдається підключитися до Rakazo Cloud",
+  "Can’t reach {host}": "Не вдається підключитися до {host}",
+  "Reconnecting…": "Повторне підключення…",
+  "Switch server": "Змінити сервер",
 };

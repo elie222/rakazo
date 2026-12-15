@@ -103,6 +103,7 @@ private struct WatchChats: View {
   @State private var needsReload = false
   @State private var canTranscribe: Bool?
   /// The chat a complication opened, waiting for the list that has it.
+  @State private var pictureBatch = UUID()
   @State private var voiceTarget: WatchChat?
   @State private var listen = false
 
@@ -138,7 +139,7 @@ private struct WatchChats: View {
       .navigationDestination(for: WatchChatRow.ID.self) { id in
         if let scope, let row = chats.first(where: { $0.id == id }) {
           WatchConversation(
-            connection: connection, row: row, scope: scope, canTranscribe: canTranscribe != false,
+            connection: connection, row: row, scope: scope, fallbackVoice: canTranscribe,
             listen: $listen
           ) {
             path = []
@@ -177,7 +178,7 @@ private struct WatchChats: View {
 
   private var sections: [[WatchChatRow]] {
     chats.reduce(into: []) { sections, row in
-      if let last = sections.last?.last, last.space == row.space { sections[sections.count - 1].append(row) }
+      if let last = sections.last?.last, last.chat.spaceId == row.chat.spaceId { sections[sections.count - 1].append(row) }
       else { sections.append([row]) }
     }
   }
@@ -215,16 +216,19 @@ private struct WatchChats: View {
 
   /// Sharp pictures for the face, fetched once per picture for the most recent bots that have one.
   /// The watch cannot tell which bots its faces show, and a picture costs one small message.
-  private func loadFacePictures(_ bots: [WatchBot], scope: UUID) async {
+  private func loadFacePictures(_ bots: [WatchBot], scope: UUID, batch: UUID) async {
+    guard batch == pictureBatch, self.scope == scope else { return }
     let pictured = bots.filter { $0.picture != nil }.prefix(16)
     WatchShelf.keepFacePictures(of: Set(pictured.map(\.id)))
     var changed = false
     for bot in pictured {
+      guard batch == pictureBatch, self.scope == scope else { return }
       let id = bot.id
       guard let key = bot.picture, WatchShelf.facePicture(id, key: key) == nil,
-        let reply = try? await connection.request(WatchRequest(action: .picture, scope: scope, bot: id)),
+        let reply = try? await connection.request(WatchRequest(action: .picture, scope: scope, bot: id, pictureKey: key)),
         let picture = reply.picture
       else { continue }
+      guard batch == pictureBatch, self.scope == scope else { return }
       changed = WatchShelf.saveFacePicture(picture, id: id, key: key) || changed
     }
     if changed { WidgetCenter.shared.reloadTimelines(ofKind: WatchShelf.complicationKind) }
@@ -255,7 +259,9 @@ private struct WatchChats: View {
       failure = nil
       saveShelf(reply.bots ?? [], rows: chats)
       openVoiceTarget()
-      if let scope { Task { await loadFacePictures(reply.bots ?? [], scope: scope) } }
+      let batch = UUID()
+      pictureBatch = batch
+      if let scope { Task { await loadFacePictures(reply.bots ?? [], scope: scope, batch: batch) } }
       // A tap during a load that asked for another bot or none asks again. A bot that is gone
       // opens nothing, and a later load must not start listening by itself.
       if voiceTarget != nil && voiceTarget != requested { Task { await load() } }
@@ -266,7 +272,10 @@ private struct WatchChats: View {
       scope = nil
       failure = error as? WatchFailure ?? .unavailable
       // Signed out: the face stops offering the account's bots. Each load replaces them otherwise.
-      if failure == .signIn { saveShelf([], rows: []) }
+      if failure == .signIn {
+        saveShelf([], rows: [])
+        WatchShelf.keepFacePictures(of: [])
+      }
     }
   }
 }
@@ -325,7 +334,8 @@ private struct WatchConversation: View {
   let connection: WatchConnection
   let row: WatchChatRow
   let scope: UUID
-  let canTranscribe: Bool
+  let fallbackVoice: Bool?
+  @State private var canTranscribe: Bool?
   /// Set when a complication or shortcut opened the chat to speak a message.
   @Binding var listen: Bool
   let reloadChats: () async -> Void
@@ -376,7 +386,7 @@ private struct WatchConversation: View {
             TextField("Message", text: $draft)
               .onSubmit { startSend() }
               .focused($typing)
-            if canTranscribe {
+            if canTranscribe == true {
               Button("Speak", systemImage: "mic.fill") { recording = true }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.bordered)
@@ -407,10 +417,10 @@ private struct WatchConversation: View {
       sendAfterWork = false
       startSend()
     }
-    .onChange(of: listen, initial: true) {
-      guard listen else { return }
+    .onChange(of: listen && canTranscribe != nil, initial: true) {
+      guard listen, canTranscribe != nil else { return }
       listen = false
-      if canTranscribe { recording = true } else { typing = true }
+      if canTranscribe == true { recording = true } else { typing = true }
     }
     .sheet(isPresented: $recording) {
       WatchVoiceSheet { audio in
@@ -468,8 +478,11 @@ private struct WatchConversation: View {
   private func read() async {
     let identity = connection.identityRevision
     do {
-      let reply = try await connection.request(WatchRequest(action: .thread, scope: scope, chat: chat))
+      let reply = try await connection.request(WatchRequest(
+        action: .thread, scope: scope, chat: chat, includeVoiceStatus: canTranscribe == nil)
+      )
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
+      canTranscribe = reply.transcribe ?? canTranscribe ?? fallbackVoice ?? true
       messages = reply.messages ?? []
       botWorking = reply.botWorking == true
       failure = nil

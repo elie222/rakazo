@@ -1,10 +1,13 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { McpServer, MessageBlock } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
   appConnectedInput,
   appConnectRequest,
   appConnectState,
+  errorCode,
+  findOAuthSetupServer,
   mcpPresetForBlock,
   mcpPresetFormState,
   mcpPresetInstallInput,
@@ -25,6 +28,7 @@ import { openExternalUrl } from "../../lib/platform/open-url";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { McpOAuthClientSetup } from "../integrations/mcp-oauth-client-setup";
 import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
 import { ThreadCard } from "./ThreadCard";
@@ -99,6 +103,7 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
+  const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [slowWaiting, setSlowWaiting] = useState(false);
   const connectionAttempt = useRef<AbortController | null>(null);
@@ -164,22 +169,41 @@ export function AppConnectCard({
             return false;
           }
           if (presetAuthMode === "oauth") {
-            const started = await send("mcp/servers/connect", {
-              name: preset.name,
-              endpoint,
-              client: "mobile",
-              botId,
-            });
-            if (controller.signal.aborted) return false;
-            const result = await finishMcpSignIn(send, started.signIn);
-            if (controller.signal.aborted) return false;
-            if (result === "connected" || result === "already_connected") {
-              return await completeCard();
+            try {
+              const started = await send("mcp/servers/connect", {
+                name: preset.name,
+                endpoint,
+                client: "mobile",
+                botId,
+              });
+              if (controller.signal.aborted) return false;
+              const result = await finishMcpSignIn(send, started.signIn);
+              if (controller.signal.aborted) return false;
+              if (result === "connected" || result === "already_connected") {
+                return await completeCard();
+              }
+              if (result === "authorization_not_requested") {
+                throw new Error(t`This server did not request browser authorization.`);
+              }
+              return false;
+            } catch (oauthError) {
+              if (
+                !controller.signal.aborted &&
+                errorCode(oauthError) === MCP_OAUTH_CLIENT_REQUIRED
+              ) {
+                const servers =
+                  (await bestEffort(
+                    "load MCP servers for OAuth setup",
+                    send("mcp/servers/list", undefined),
+                  )) ?? [];
+                const server = findOAuthSetupServer(servers, endpoint);
+                if (server && !controller.signal.aborted) {
+                  setOauthSetupServer(server);
+                  return false;
+                }
+              }
+              throw oauthError;
             }
-            if (result === "authorization_not_requested") {
-              throw new Error(t`This server did not request browser authorization.`);
-            }
-            return false;
           }
           await send(
             "capabilities/install",
@@ -227,6 +251,19 @@ export function AppConnectCard({
     },
   });
 
+  const finishOAuthSetup = useSave({
+    save: async (_: undefined, send) => {
+      if (!threadId) return;
+      setOauthSetupServer(null);
+      setLocalStatus("connected");
+      void refreshRpcQueries("connections/list");
+      await bestEffort(
+        "notify connected app",
+        send("onboarding/appConnected", appConnectedInput(botId, threadId, block, messageId)),
+      );
+    },
+  });
+
   const busy = connect.pending && !slowWaiting;
   const view = appConnectPresentation({ ...block, status }, busy);
 
@@ -256,7 +293,12 @@ export function AppConnectCard({
             {block.organizationConnectionId ? t`Organization` : view.description}
           </Text>
         </View>
-        {view.showAuthorize && !needsForm && !readOnly && threadId && canAuthorize ? (
+        {view.showAuthorize &&
+        !needsForm &&
+        !oauthSetupServer &&
+        !readOnly &&
+        threadId &&
+        canAuthorize ? (
           <NativeActionButton
             label={block.organizationConnectionId && !busy ? t`Reconnect` : view.actionLabel}
             accessibilityLabel={
@@ -306,7 +348,20 @@ export function AppConnectCard({
           </View>
         </View>
       ) : null}
-      {view.showAuthorize && needsForm && !readOnly && threadId && canAuthorize ? (
+      {view.showAuthorize && oauthSetupServer && !readOnly && threadId && canAuthorize ? (
+        <McpOAuthClientSetup
+          server={oauthSetupServer}
+          stale={[["rpc", "mcp/servers/list"]]}
+          onDone={() => finishOAuthSetup.run(undefined)}
+          onCancel={() => setOauthSetupServer(null)}
+        />
+      ) : null}
+      {view.showAuthorize &&
+      needsForm &&
+      !oauthSetupServer &&
+      !readOnly &&
+      threadId &&
+      canAuthorize ? (
         <View style={styles.tokenForm}>
           {needsUrl ? (
             <TextInput

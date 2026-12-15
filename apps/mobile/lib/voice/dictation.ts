@@ -227,13 +227,6 @@ export async function listen(opts: {
     transientError: false,
   };
   active = session;
-  opts.signal?.addEventListener(
-    "abort",
-    () => {
-      if (active === session) stop();
-    },
-    { once: true },
-  );
   session.subs = [
     recognizer.addListener("result", (event) => onResult(session, event)),
     recognizer.addListener("end", () => onEnd(session)),
@@ -247,6 +240,14 @@ export async function listen(opts: {
       armGrace(session);
     }),
   ];
+  if (opts.signal) {
+    const signal = opts.signal;
+    const onAbort = () => {
+      if (active === session) stop();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    session.subs.push({ remove: () => signal.removeEventListener("abort", onAbort) });
+  }
   if (opts.onLevel) {
     // The recognizer reports -2 to 10, where anything under 0 is inaudible.
     session.subs.push(

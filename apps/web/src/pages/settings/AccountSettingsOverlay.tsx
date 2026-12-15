@@ -68,9 +68,11 @@ import { remoteImagesPreference } from "../../lib/preferences/remote-images-pref
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
+import { PointAskSettings } from "./PointAskSettings";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -144,7 +146,6 @@ export function GeneralSettingsPanels({
   const localeRequestRef = useRef(0);
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
-  const botStyleLabelId = useId();
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
@@ -197,6 +198,10 @@ export function GeneralSettingsPanels({
   }
 
   const deviceTimezone = localTimezone();
+  const botStyle = useSave({
+    save: async (next: BotAvatarSet) => onBotAvatarSetChange?.(next),
+    failed: t`Couldn't update bot style`,
+  });
   const timezoneSave = useSave({
     save: async (next: string, client) => {
       await onTimezoneChange?.(next, client);
@@ -311,34 +316,16 @@ export function GeneralSettingsPanels({
         <SettingsRow label={<Trans>Appearance</Trans>} control={<AppearancePicker />} />
         {onBotAvatarSetChange ? (
           <SettingsRow
-            label={
-              <span id={botStyleLabelId}>
-                <Trans>Bot style</Trans>
-              </span>
-            }
+            label={<Trans>Bot style</Trans>}
             control={
-              <ToggleGroup
-                aria-labelledby={botStyleLabelId}
-                data-testid="bot-style-select"
-                value={botAvatarSet ? [botAvatarSet] : []}
-                onValueChange={([next]) => {
-                  if (!next || next === botAvatarSet || next === "custom") return;
-                  onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
-                    toast.error(t`Couldn't update bot style`),
-                  );
-                }}
-                spacing={1}
-                variant="segmented"
-                className="grid min-w-0 auto-cols-fr grid-flow-col"
+              <AvatarPackPicker
+                label={t`Bot style`}
+                value={botStyle.pending ? botStyle.input : botAvatarSet}
+                disabled={botStyle.pending}
+                onChange={(next) => botStyle.run(next)}
               >
-                <ToggleGroupItem value="organic">
-                  <Trans>Original</Trans>
-                </ToggleGroupItem>
-                <ToggleGroupItem value="rakazo">
-                  <Trans>Rakazo</Trans>
-                </ToggleGroupItem>
                 {onOpenBot ? <CustomAvatarsOption onOpenBot={onOpenBot} /> : null}
-              </ToggleGroup>
+              </AvatarPackPicker>
             }
           />
         ) : null}
@@ -463,6 +450,8 @@ export function GeneralSettingsPanels({
           />
         </SettingsGroup>
       ) : null}
+
+      <PointAskSettings />
 
       <TrustedLinkSitesSettings />
 

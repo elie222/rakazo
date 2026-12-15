@@ -46,7 +46,7 @@ enum WatchShelf {
     guard let folder = pictureFolder else { return }
     let manager = FileManager.default
     for name in (try? manager.contentsOfDirectory(atPath: folder.path())) ?? []
-    where !ids.contains { name.hasPrefix("\($0)-") } {
+    where !ids.contains(where: { name.hasPrefix("\($0)-") }) {
       try? manager.removeItem(at: folder.appending(path: name))
     }
   }

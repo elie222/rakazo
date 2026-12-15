@@ -1250,6 +1250,7 @@ describe("export.bot", () => {
         findMany: vi.fn().mockResolvedValue([{ id: "member-chat", memberBotId: "bot-1" }]),
         findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "member-chat" }),
       },
+      $queryRaw: vi.fn().mockResolvedValue([]),
       memoryDocument: { findMany: vi.fn().mockResolvedValue([]) },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
       message: { findMany: vi.fn().mockResolvedValue([]) },

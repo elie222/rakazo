@@ -204,7 +204,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     // A recording's earlier parts only wait for the last one, which checks the account.
     if request.action == .transcribe, let part = request.part, part + 1 < request.parts ?? 0 {
       guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
-        let chat = request.chat, chats.contains(chat)
+        listedChat(request) != nil
       else { throw WatchFailure.reload }
       _ = try receive(request)
       return WatchReply()
@@ -213,13 +213,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     try verify(session, revision: revision)
 
     if request.action == .chats {
-      async let voice: WatchVoiceStatus = session.rpc(
-        "voice/status", [:], spaceId: session.selectedSpaceId, timeout: 8)
       let list: WatchSpace = try await session.rpc(
         "spaces/list", [:], spaceId: session.selectedSpaceId, timeout: 8)
-      let spaces = await everySpace(list, session: session)
-      // Unknown when the status cannot be read: the watch still offers to listen.
-      let transcribe = (try? await voice)?.transcribe
+      let spaces = [list.current] + list.spaces.filter { $0.id != list.current.id }
       try verify(session, revision: revision)
       if scopedSession.map({ sameSession($0, session) }) != true {
         scope = UUID()
@@ -263,7 +259,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
           entry.color.flatMap { $0.hasPrefix("data:image/") ? (entry.id, $0) : nil }
         },
         uniquingKeysWith: { first, _ in first })
-      let bots = listedBots.map { _, entry, _, space in
+      var bots = listedBots.map { _, entry, _, space in
         WatchBot(
           id: entry.id, name: String(entry.name.prefix(60)),
           color: entry.color.flatMap { watchColor($0) ?? cachedAvatar(entry.id, $0)?.color },
@@ -274,9 +270,10 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       // A watch message carries about 64 KB: drop pictures, then the oldest chats, to fit.
       let encoder = JSONEncoder()
       while let data = try? encoder.encode(WatchReply(scope: scope, chats: rows, bots: bots)),
-        data.count > 60_000, !rows.isEmpty
+        data.count > 60_000
       {
         if let index = rows.lastIndex(where: { $0.avatar != nil }) { rows[index].avatar = nil }
+        else if bots.count > 1 && rows.count <= 1 { bots.removeLast() }
         else if let index = rows.lastIndex(where: { $0.id != pinned?.1.id }) { rows.remove(at: index) }
         else { break }
       }
@@ -286,30 +283,33 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         (order[$0.element.chat.spaceId ?? ""] ?? 0, $0.offset) < (order[$1.element.chat.spaceId ?? ""] ?? 0, $1.offset)
       }.map(\.element)
       chats = rows.map(\.chat)
-      return WatchReply(scope: scope, chats: rows, bots: bots, transcribe: transcribe)
+      return WatchReply(scope: scope, chats: rows, bots: bots)
     }
 
     if request.action == .picture {
       guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
-        let bot = request.bot, let value = pictures[bot]
+        let bot = request.bot, let value = pictures[bot], request.pictureKey == pictureKey(value)
       else { throw WatchFailure.reload }
       return WatchReply(picture: facePicture(value))
     }
 
     guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
-      let chat = request.chat, chats.contains(chat), let spaceId = chat.spaceId
+      let chat = listedChat(request), let spaceId = chat.spaceId
     else { throw WatchFailure.reload }
     let target = [chat.kind.targetKey: chat.id]
 
     if request.action == .thread {
+      async let voice: WatchVoiceStatus? = request.includeVoiceStatus == true
+        ? try? session.rpc("voice/status", [:], spaceId: spaceId, timeout: 8) : nil
       let thread = try await readThread(target, session: session, spaceId: spaceId)
+      let transcribe = await voice?.transcribe
       try verify(session, revision: revision)
       cursors[chat.id] = thread.cursor
       return WatchReply(
         messages: thread.watchMessages(for: userId),
         botWorking: thread.activeRuns?.contains {
           ["queued", "leased", "running"].contains($0.status)
-        } == true)
+        } == true, transcribe: transcribe)
     }
 
     if request.action == .transcribe {
@@ -369,26 +369,13 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     return WatchReply()
   }
 
-  /// The Space the iPhone shows, then the account's other Spaces in the iPhone's order, each with
-  /// its chats. A Space that cannot be read now is left out rather than failing the whole list.
-  private func everySpace(_ list: WatchSpace, session: RakazoSession) async -> [WatchSpace.Current] {
-    let others = list.spaces.filter { $0.id != list.current.id }.prefix(Self.spaceLimit - 1)
-    var read: [String: WatchSpace.Current] = [:]
-    await withTaskGroup(of: WatchSpace.Current?.self) { group in
-      for other in others {
-        group.addTask {
-          let other: WatchSpace? = try? await session.rpc(
-            "spaces/list", [:], spaceId: other.id, timeout: 8)
-          return other?.current
-        }
-      }
-      for await space in group { if let space { read[space.id] = space } }
+  /// Older watches omit the Space. Always route through the current account's roster.
+  private func listedChat(_ request: WatchRequest) -> WatchChat? {
+    guard let chat = request.chat else { return nil }
+    return chats.first {
+      $0.kind == chat.kind && $0.id == chat.id && (chat.spaceId == nil || chat.spaceId == $0.spaceId)
     }
-    return [list.current] + others.compactMap { read[$0.id] }
   }
-
-  /// Enough for the Spaces one person uses, without one watch request fanning out unbounded.
-  private static let spaceLimit = 12
 
   /// Events after which the watch's copy of a chat is out of date.
   private static let changes: Set<String> = [
@@ -572,9 +559,6 @@ private struct WatchSpace: Decodable {
     let bots: [Chat]
     let groups: [Chat]
   }
-  struct Summary: Decodable {
-    let id: String
-  }
   struct Chat: Decodable {
     let id: String
     let name: String
@@ -584,5 +568,5 @@ private struct WatchSpace: Decodable {
     let archivedAt: String?
   }
   let current: Current
-  let spaces: [Summary]
+  let spaces: [Current]
 }

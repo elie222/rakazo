@@ -39,6 +39,7 @@ while IFS= read -r file; do
       packages/chat-ui/src/native-test-stubs.tsx | \
       packages/chat-ui/src/enriched-markdown-test-stub.tsx | \
       packages/testkit/src/expo-secure-store.ts | \
+      apps/desktop/src/electron-test-stub.ts | \
       apps/mobile/lib/navigation/expo-router-test-stub.tsx) all_packages=true ;;
     docs/* | apps/www/*) unit_site=true ;;
     # Packaged CLI README and checked-in example skills are real build/test inputs, not prose-only.

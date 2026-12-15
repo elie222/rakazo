@@ -14,9 +14,10 @@ system may process speech online. The bot still receives the transcript.
 Your server may supply a default voice connection. To use your own, open **Settings → Voice**,
 pick a **Provider** and add its **API key**:
 
-- **ElevenLabs**, **OpenAI**, **Fish Audio** and **xAI** can speak and transcribe. If xAI is
-  connected in **Models**, with a SuperGrok or X Premium sign-in or a key, leave the **API key**
-  empty to use that connection.
+- **OpenAI**, **Google Gemini**, and **xAI** support live speech-to-speech calls on web and desktop
+  as well as TTS and transcription. If you already connected the provider in **Models**, leave the
+  **API key** empty to reuse that connection.
+- **ElevenLabs** and **Fish Audio** can speak and transcribe.
 - **OpenRouter** speaks and transcribes with models from many providers. If OpenRouter is
   connected in **Models**, leave the **API key** empty to use that connection. **Speech model**
   suggests the models OpenRouter lists, and each model has its own voices. A model that returns
@@ -59,9 +60,13 @@ On Mac and supported browsers, calls can use speech recognition and an installed
 your language. Otherwise, **Start voice chat** opens Voice settings. Windows and Linux
 desktop apps need a provider that can transcribe.
 
-**This computer** enables in-app calls by default. On web or desktop connected to a
-[separately managed server](./self-host-models.md#calls), the server must enable calls
-for the waveform to appear.
+In-app calls are enabled by default. On a
+[separately managed server](./self-host-models.md#live-voice-chat-and-calls), the waveform stays
+hidden only if the operator sets `PHONE_CALLS_ENABLED=false`.
+
+With **OpenAI**, **Google Gemini**, or **xAI** connected, web and desktop calls stream live
+speech-to-speech audio with low-latency barge-in and delegate tool or integration requests to your
+bot automatically. Other providers and mobile use turn-based speech recognition and synthesis.
 
 During a call you can
 **Mute**, open the **Transcript**, minimize the call and keep using the app, or **Hang up**. The

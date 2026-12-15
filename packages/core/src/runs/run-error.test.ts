@@ -457,6 +457,7 @@ describe("normalizeRunError", () => {
       '403 {"type":"error","error":{"type":"api_error","message":"Upstream request failed: Model access is disabled"}}',
       '403 {"error":{"message":"The gateway requires a valid credit card on file to service requests."}}',
       "AccessDeniedException: example.model-v1 is not available for this account.",
+      `400: {"type":"server_error","message":"Model example-free isn't included in Example Pro."}`,
       google({
         code: 403,
         message: "Permission denied: this project cannot use the requested model.",

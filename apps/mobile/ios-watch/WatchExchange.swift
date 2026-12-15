@@ -45,6 +45,7 @@ struct WatchRequest: Codable {
   let action: Action
   var scope: UUID?
   var chat: WatchChat?
+  var includeVoiceStatus: Bool?
   var text: String?
   var nonce: UUID?
   var messageId: String?
@@ -55,6 +56,7 @@ struct WatchRequest: Codable {
   var parts: Int?
   /// For `picture`: the bot whose picture a complication shows.
   var bot: String?
+  var pictureKey: String?
 }
 
 struct WatchReply: Codable {

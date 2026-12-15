@@ -155,7 +155,9 @@ failed_workflows() {
 # "Authorization required to deploy.", so it never gates a PR here.
 commit_statuses() {
   get_list "repos/$1/commits/$2/status" .statuses |
-    jq '[.[] | select(.context | startswith("Vercel") | not) | {context, state}]'
+    jq --arg pr "$3" '[.[] | select(.context | startswith("Vercel") | not)
+      | select((.context | test("^PR metadata #[0-9]+$") | not) or .context == ("PR metadata #" + $pr))
+      | {context, state, target_url}]'
 }
 
 # The checks the base branch requires, as a JSON array, or empty when none are
@@ -176,9 +178,11 @@ required_checks() {
 pending_count() {
   jq -n --argjson req "${REQUIRED:-[]}" --argjson runs "$1" --argjson statuses "$2" \
     --argjson workflows "$3" --argjson all "$ALL_CHECKS" --argjson web "$WEB_E2E" \
-    --arg web_check "$WEB_E2E_CHECK" '
+    --arg web_check "$WEB_E2E_CHECK" --arg metadata_check "PR metadata #$4" '
     ($all == 1 or ($req | length == 0)) as $all_pending
-    | ($req + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
+    | (if ($req | index("ci / Tests / Checks")) or any($statuses[]; .context == $metadata_check)
+       then [$metadata_check] else [] end) as $metadata
+    | ($req + $metadata + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
     | ([$watched[] as $c
        | ([$runs[] | select(.name == $c)]) as $r
        | ([$statuses[] | select(.context == $c)]) as $s
@@ -479,13 +483,13 @@ digest() {
 
   local runs statuses workflows wf_failed pending failed
   runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-  statuses=$(commit_statuses "$repo" "$head") || die "could not read commit statuses"
+  statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
   workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
   wf_failed=$(failed_workflows "$runs" "$workflows")
 
   # Legacy commit statuses gate a PR exactly like check runs do, so they have to
   # reach the verdict rather than only being printed.
-  pending=$(pending_count "$runs" "$statuses" "$workflows")
+  pending=$(pending_count "$runs" "$statuses" "$workflows" "$pr")
   failed=$(( $(jq '[.[] | select(.conclusion != null and (.conclusion | test("^(success|neutral|skipped)$") | not))] | length' <<<"$runs") +
              $(jq '[.[] | select(.state | test("^(failure|error)$"))] | length' <<<"$statuses") +
              $(jq length <<<"$wf_failed") ))
@@ -494,7 +498,7 @@ digest() {
     else ([.[].conclusion // "pending"] | group_by(.) | map("\(length) \(.[0])") | join(" · ")) end)
     + ([$wf[] | select(.status != "completed") | .status]
        | group_by(.) | map(" · \(length) workflow \(.[0])") | join(""))' <<<"$runs"
-  jq -r '.[] | select(.state != "success") | "STATUS \(.context) \(.state)"' <<<"$statuses"
+  jq -r '.[] | select(.state != "success") | "STATUS \(.context) \(.state)" + (if .target_url then " " + .target_url else "" end)' <<<"$statuses"
   jq -r '.[] | "FAIL workflow \(.name) [\(.conclusion)]\n     \(.html_url)"' <<<"$wf_failed"
 
   # Report the failed step and skipped successors without inferring whether
@@ -625,7 +629,7 @@ main() {
       # Re-read each poll (free while unchanged) in case the PR was retargeted.
       required_checks "$repo" "$(jq -r .base.ref <<<"$pull")"
       runs=$(check_runs "$repo" "$head") || die "could not read check runs"
-      statuses=$(commit_statuses "$repo" "$head") || die "could not read commit statuses"
+      statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
       workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
       # Wake as soon as there is something to act on, rather than when the slowest
       # check settles: a check that newly failed, or a finding not yet shown.
@@ -639,7 +643,7 @@ main() {
       if [ -n "$(comm -13 <(sort -u "$seen" 2>/dev/null) <(jq -r '.[].key' <<<"$OPEN" | sort -u))" ]; then
         break
       fi
-      if [ "$(pending_count "$runs" "$statuses" "$workflows")" = "0" ] \
+      if [ "$(pending_count "$runs" "$statuses" "$workflows" "$pr")" = "0" ] \
         && [ -z "$(pending_reviewer "$head" "$pull" "$runs")" ]; then
         # Nothing outstanding. Wait a few polls before believing a PR that has
         # reported nothing at all, in case checks are still registering.

@@ -55,6 +55,14 @@ describePostgres("Space policies (PostgreSQL)", () => {
   let system: PrismaClient;
   let handler: RPCHandler<Record<string, unknown>>;
   let deps: RouterDeps;
+  const media = {
+    id: "test",
+    capabilities: { images: true, video: false, offline: true },
+    prices: { imageMicros: 0, videoMicros: 0 },
+    generateImage: vi.fn(),
+    generateVideo: vi.fn(),
+    pollVideo: vi.fn(),
+  };
   const users: string[] = [];
   const organizations: string[] = [];
 
@@ -135,6 +143,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     const secrets = new EncryptedSecretStore("fake-space-policy-test-encryption-key");
     deps = {
       prisma,
+      mediaGeneration: media,
       secrets,
       mcpOAuth: new McpOAuthBroker(prisma, secrets),
       pluginRepoFetcher: pluginFetcher,
@@ -167,6 +176,43 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await system.user.deleteMany({ where: { id: { in: users } } });
     await prisma.$disconnect();
     await db.pool.end();
+  });
+
+  it("checks designer eligibility at creation and reuses the bot on retry", async () => {
+    const { spaceId, owner, member } = await team();
+    await call(owner, "spacePolicy/save", strict);
+    expect((await call(member, "botAvatars/generation")).json).toEqual({
+      available: true,
+      canCreateDesigner: false,
+    });
+    const input = { requestId: randomUUID() };
+    const create = (actor: Actor) => call(actor, "botAvatars/createDesigner", input);
+    const spawnKey = `avatar-designer:${owner.userId}:${input.requestId}`;
+    expect((await call(owner, "bots/create", { name: "Helper", spawnKey })).status).toBe(400);
+    expect((await create(member)).status).toBe(403);
+    media.capabilities.images = false;
+    try {
+      expect((await create(owner)).status).toBe(400);
+    } finally {
+      media.capabilities.images = true;
+    }
+    expect(await system.bot.count({ where: { spaceId } })).toBe(0);
+    const first = await create(owner);
+    expect(first.status).toBe(200);
+    media.capabilities.images = false;
+    try {
+      expect((await create(owner)).json.id).toBe(first.json.id);
+      expect((await create(member)).status).toBe(400);
+      expect(
+        (await call(owner, "botAvatars/createDesigner", { requestId: randomUUID() })).status,
+      ).toBe(400);
+    } finally {
+      media.capabilities.images = true;
+    }
+    expect(await system.bot.count({ where: { spaceId } })).toBe(1);
+    // Earlier Exact clients serialize a no-input RPC as an empty object.
+    expect((await call(owner, "botAvatars/createDesigner", {})).status).toBe(200);
+    expect(media.generateImage).not.toHaveBeenCalled();
   });
 
   it("lets only an owner change the policy, which everyone in the Space reads", async () => {
