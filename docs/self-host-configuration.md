@@ -39,6 +39,7 @@ All of these are optional:
 RAKAZO_EXTRA_AUTH_ORIGINS=   # extra origins allowed to sign in and call the API; see below
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
+AUTH_ENROLLMENT_ORGANIZATION_ID= # optional team for new SSO or SCIM accounts, see self-host-accounts.md
 SCIM_BEARER_TOKEN=        # lets your identity provider add and remove accounts; see self-host-accounts.md
 SANDBOX_PROVIDER=docker   # none, docker, e2b, novita, daytona, createos, boat, boxd, instabox, digitalocean, wuying, incus, exe, local-vm, kubernetes, railway; desktop runs commands on this host; keep fake only for pnpm test. Each provider's own keys are in .env.example.
 AGENT_RUNTIME=pi          # Keep scripted only for pnpm test.

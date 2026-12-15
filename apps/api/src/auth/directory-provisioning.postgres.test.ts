@@ -19,6 +19,7 @@ const USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
 const PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
 describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
+  const enrollmentOrganizationId = randomUUID();
   let handles: AppHandles;
   let system: PrismaClient;
   let dataDir: string;
@@ -50,9 +51,36 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       authUrl: webOrigin,
       authSecret,
       scimBearerToken: token,
+      enrollmentOrganizationId,
       email,
     });
     system = asSystem(handles.prisma);
+    const owner = await system.user.create({
+      data: {
+        id: randomUUID(),
+        name: "Team owner",
+        email: "team-owner@example.test",
+        emailVerified: true,
+      },
+    });
+    await system.organization.create({
+      data: {
+        id: enrollmentOrganizationId,
+        slug: enrollmentOrganizationId,
+        name: "Team",
+        createdAt: new Date(),
+        allowedDomains: ["example.test"],
+      },
+    });
+    await system.space.create({
+      data: {
+        id: enrollmentOrganizationId,
+        organizationId: enrollmentOrganizationId,
+        name: "Private",
+        isDefault: true,
+        createdByUserId: owner.id,
+      },
+    });
   });
   afterAll(async () => {
     await handles?.stop();
@@ -189,6 +217,31 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     },
   );
 
+  it("keeps ordinary accounts and out-of-domain directory users out of the team", async () => {
+    const outside = "outside@other.test";
+    expect((await scim("POST", "/Users", userResource(outside, "outside"))).status).toBe(201);
+    for (const address of [outside, "ordinary@example.test"]) {
+      expect((await signInWithCode(address)).status).toBe(200);
+      const user = await accountOf(address);
+      expect(
+        await system.member.count({
+          where: { organizationId: enrollmentOrganizationId, userId: user.id },
+        }),
+      ).toBe(0);
+    }
+  });
+
+  it("does not undo a removal on later sign-ins", async () => {
+    const address = "removed@example.test";
+    expect((await scim("POST", "/Users", userResource(address, "removed"))).status).toBe(201);
+    expect((await signInWithCode(address)).status).toBe(200);
+    const { id: userId } = await accountOf(address);
+    const where = { organizationId: enrollmentOrganizationId, userId };
+    expect(await system.member.deleteMany({ where })).toEqual({ count: 1 });
+    expect((await signInWithCode(address)).status).toBe(200);
+    expect(await system.member.count({ where })).toBe(0);
+  });
+
   it("provisions a person, turns them off with a full replace, and back on with a patch", async () => {
     const address = "ada@example.test";
     const created = await scim("POST", "/Users", userResource(address, "directory-ada"));
@@ -210,6 +263,22 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     // The directory admits Ada even though nobody invited her; she signs in with an emailed code.
     const signedIn = await signInWithCode(address);
     expect(signedIn.status).toBe(200);
+    const team = { organizationId: enrollmentOrganizationId, userId: ada.id };
+    expect(await system.member.findMany({ where: team, select: { role: true } })).toEqual([
+      { role: "member" },
+    ]);
+    const spaces = await system.spaceMember.findMany({ where: team });
+    expect(spaces).toHaveLength(1);
+    expect(spaces[0]?.spaceId).not.toBe(enrollmentOrganizationId);
+    expect(
+      await system.auditEvent.count({
+        where: {
+          organizationId: enrollmentOrganizationId,
+          action: "organization.member.joined",
+          targetId: ada.id,
+        },
+      }),
+    ).toBe(1);
     const cookie = cookieOf(signedIn);
     expect(await (await auth("/get-session", undefined, cookie)).json()).toMatchObject({
       user: { id: ada.id },

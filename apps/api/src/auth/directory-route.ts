@@ -1,13 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { DirectoryAccountChange } from "@rakazo/auth";
+import type { AuthEnv, DirectoryAccountChange } from "@rakazo/auth";
 import { CLIENT_IP_HEADER, createDirectory } from "@rakazo/auth";
 import type { PrismaClient } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { enrollOrganizationMember, recordAuditEventInTransaction } from "@rakazo/db";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import type { AccountStatusDeps } from "../account/account-status.js";
 import { settleDirectoryChange } from "../account/account-status.js";
 import type { AppEnv } from "../env.js";
 import { requestClientIp, withClientIp } from "../http/client-ip.js";
+import type { RouterDeps } from "../router.js";
 import { authLibraryLogger, withAuthLibraryFailures } from "./auth-library-failures.js";
 
 /** SCIM provisioning from the identity provider; undefined when no bearer token is configured. */
@@ -63,4 +65,26 @@ export async function scimDirectory(
       });
     },
   };
+}
+
+export function organizationEnrollment(
+  enrollmentOrganizationId: string | undefined,
+  { prisma, events, billing }: Pick<RouterDeps, "prisma" | "events" | "billing">,
+): AuthEnv["enrollMember"] {
+  return enrollmentOrganizationId
+    ? async (input) => {
+        const joined = await enrollOrganizationMember(prisma, {
+          ...input,
+          organizationId: enrollmentOrganizationId,
+          recordAudit: recordAuditEventInTransaction,
+        });
+        if (joined) {
+          void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
+          await bestEffort(
+            "seat count after enrollment",
+            billing?.syncSeats(enrollmentOrganizationId),
+          );
+        }
+      }
+    : undefined;
 }
