@@ -132,7 +132,6 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "无法连接该地址。",
   "A connection attempt is already running.": "已有连接尝试正在进行。",
   "Could not open that server. {detail}": "无法打开该服务器。{detail}",
-  "Could not reconnect to the saved server. {detail}": "无法重新连接已保存的服务器。{detail}",
   "The server page did not become ready.": "服务器页面未能就绪。",
   "Page failed to load.": "页面加载失败。",
   "Renderer stopped ({reason}).": "渲染进程已停止（{reason}）。",
@@ -260,4 +259,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "要进行选择，请在“系统设置 > 隐私与安全性 > 辅助功能”中允许 Rakazo。",
   "Turn on accessibility support to pick.": "请打开辅助功能支持以进行选择。",
+  "Can’t reach Rakazo Cloud": "无法连接到 Rakazo Cloud",
+  "Can’t reach {host}": "无法连接到 {host}",
+  "Reconnecting…": "正在重新连接…",
+  "Switch server": "切换服务器",
 };
