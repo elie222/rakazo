@@ -15,6 +15,7 @@ import {
   mcpStdioRefusal,
   recordMcpServerHealth,
   removeMcpServersInTransaction,
+  writeMcpServerHealth,
 } from "@rakazo/adapters";
 import type {
   Actor,
@@ -614,15 +615,19 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     const organizationId = await deps.prisma.$transaction(async (tx) => {
       const organizationId = await lockManagedOrganization(tx, actor);
       if (!organizationId) throw new OrganizationAdminRequiredError();
-      const result = await tx.mcpServer.updateMany({
+      const [server] = await tx.mcpServer.updateManyAndReturn({
+        select: { healthStatus: true },
         where: { id: input.id, organizationId, revision: input.expectedRevision },
         data: {
           organizationTools: input.tools === null ? Prisma.DbNull : [...new Set(input.tools)],
           revision: { increment: 1 },
         },
       });
-      if (!result.count)
+      if (!server)
         throw new ClientError("CONFLICT", "This server changed. Reopen it to edit tool access.");
+      // The in-flight install can only publish its result against the previous revision.
+      if (server.healthStatus === "installing")
+        await writeMcpServerHealth(tx, { id: input.id }, { status: "unknown" });
       return organizationId;
     });
     signalCapabilitiesChange(deps.prisma, deps.events, actor.spaceId, organizationId);

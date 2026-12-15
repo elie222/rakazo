@@ -135,9 +135,12 @@ describe.skipIf(!enabled)("MCP server health (PostgreSQL)", () => {
     });
     await set(people.admin, ["search"]);
     await expect(set(people.owner, null)).rejects.toMatchObject({ code: "CONFLICT" });
-    expect((await sharedRow()).organizationTools).toEqual(["search"]);
+    expect(await sharedRow()).toMatchObject({ organizationTools: ["search"], healthStatus: "ok" });
+    await runAsSystem("start an MCP install before editing access", () =>
+      writeMcpServerHealth(prisma, { id: sharedId }, { status: "installing" }),
+    );
     await set(people.owner, [], revision + 1);
-    expect((await sharedRow()).organizationTools).toEqual([]);
+    expect(await sharedRow()).toMatchObject({ organizationTools: [], healthStatus: "unknown" });
     await set(people.admin, null, revision + 2);
     expect((await sharedRow()).organizationTools).toBeNull();
   });

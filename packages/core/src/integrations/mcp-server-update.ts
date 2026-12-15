@@ -1,4 +1,5 @@
 import type { McpServer, McpServerAccountInput, McpServerConfigInput } from "@rakazo/contracts";
+import { McpToolNamesSchema } from "@rakazo/contracts";
 import { appToolLabel } from "../messages/events.js";
 import type { AppPermissionTool } from "../runs/approval/approval-rule-settings.js";
 
@@ -252,7 +253,10 @@ export function mcpToolAccess(server: McpServer, tools: AppPermissionTool[], dra
   const saved = server.organizationTools;
   const edit = draft ?? { all: saved === null, names: saved ?? [] };
   // Probes can be offline or partial. Every saved grant remains visible and revocable.
-  const names = new Set([...tools.map((tool) => tool.name), ...(saved ?? []), ...edit.names]);
+  const grantable = tools
+    .map((tool) => tool.name)
+    .filter((name) => McpToolNamesSchema.element.safeParse(name).success);
+  const names = new Set([...grantable, ...(saved ?? []), ...edit.names]);
   const labels = new Map<string, number>();
   const choices = Array.from(names, (name) => {
     const label = appToolLabel(name, server.slug);

@@ -122,7 +122,10 @@ it("keeps unlisted grants revocable and distinguishes tools with the same displa
     revision: 3,
     organizationTools: ["tracker_delete_item"],
   } as McpServer;
-  const catalog = [{ name: "delete_item", description: "Delete", approvalKey: "delete" }];
+  const catalog = [
+    { name: "delete_item", description: "Delete", approvalKey: "delete" },
+    { name: "x".repeat(201), description: "Cannot be saved as an individual grant" },
+  ];
   const access = mcpToolAccess(server, catalog);
   expect(access.personal).toEqual([]);
   // A member without the manager-only selection must not see cached permission choices.
