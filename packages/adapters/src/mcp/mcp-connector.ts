@@ -668,6 +668,12 @@ export class McpConnector implements ConnectorProvider {
       // settlement checks that identity before clearing the installing status.
       this.sessions.clearProbeHealth(server.id);
     }
+    // A probe can time out before it reaches listTools. The next discovery needs a
+    // server response to replace the failed health observation on a surviving session.
+    if (update.status === "error") {
+      const live = this.sessions.get(key);
+      if (live?.revision === server.revision) live.session.invalidateToolList();
+    }
     return update;
   }
 

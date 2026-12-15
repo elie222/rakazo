@@ -3889,6 +3889,50 @@ describe("MCP connector tool list cache", () => {
     }
   });
 
+  it("refreshes health after a shared probe times out while checking credentials", async () => {
+    const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
+    vi.stubGlobal("fetch", mcpFetch(state));
+    const server = { ...SERVER, secretId: "credential" };
+    const health: string[] = [];
+    const prisma = {
+      mcpServer: {
+        ...NO_SHARED_SERVERS,
+        updateMany: async ({ data }: { data: { healthStatus: string } }) => {
+          health.push(data.healthStatus);
+          return { count: 1 };
+        },
+      },
+      spacePolicy: { findUnique: async () => null },
+      botMcpServer: { findMany: async () => [{ ...ASSIGNMENT, server }] },
+      secret: { findFirst: async () => ({ id: server.secretId, ciphertext: "ref" }) },
+    };
+    const load = vi.fn(async () => "{}");
+    const connector = new McpConnector(prisma as never, { load } as never, {
+      network: TEST_NETWORK,
+    });
+    try {
+      await connector.discoverTools(context);
+      const controller = new AbortController();
+      load.mockImplementationOnce(async () => {
+        controller.abort(new DOMException("Timed out", "TimeoutError"));
+        return "{}";
+      });
+      const probe = await connector.probe(server as never, {
+        spaceId: "w1",
+        userId: "u1",
+        signal: controller.signal,
+      });
+      expect(probe.status).toBe("error");
+      expect(state.lists).toBe(1);
+      await connector.discoverTools(context);
+      expect(state.initializations).toBe(1);
+      expect(state.lists).toBe(2);
+      expect(health).toEqual(["ok", "error", "ok"]);
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("refreshes discovery after a probe times out on an open session", async () => {
     const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
     const connector = cachedConnector(state);

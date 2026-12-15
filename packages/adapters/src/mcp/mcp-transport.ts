@@ -157,6 +157,19 @@ export const MAX_AUTHORIZATION_URL_LENGTH = 8_192;
 // completed requests alive once the signal is no longer used.
 const requestSignalOwners = new WeakMap<AbortSignal, Request>();
 
+export function mcpRequestSignal(
+  input: Request | URL | string,
+  init?: RequestInit,
+  lifetime?: AbortSignal,
+) {
+  const request = input instanceof Request ? input : undefined;
+  const caller = init?.signal === undefined ? request?.signal : init.signal;
+  const forwarded = lifetime ? combineSignals(lifetime, caller ?? undefined) : caller;
+  if (request && caller === request.signal && forwarded)
+    requestSignalOwners.set(forwarded, request);
+  return forwarded;
+}
+
 function validateUrl(raw: string | URL, policy: McpUrlPolicy = {}): URL {
   const url = new URL(raw.toString());
   const max = policy.maxUrlLength ?? DEFAULT_MAX_URL_LENGTH;
@@ -243,7 +256,6 @@ export function secureFetch(
       : base(url, init);
   };
   const request = async (input: Request | URL | string, init?: RequestInit): Promise<Response> => {
-    if (input instanceof Request) requestSignalOwners.set(input.signal, input);
     const source = new Request(input, init);
     // OAuth challenges and rediscovery can supply new URLs. Only the explicitly
     // configured local resource origin (including port) may bypass remote policy.
@@ -286,12 +298,7 @@ export function secureFetch(
       redirect: "manual",
       // Request's derived signal can lose its abort link when the temporary
       // Request is collected. Forward the caller's signal for the whole SSE body.
-      signal:
-        init?.signal !== undefined
-          ? init.signal
-          : input instanceof Request
-            ? input.signal
-            : undefined,
+      signal: mcpRequestSignal(input, init),
     } satisfies RequestInit;
     const response = localHttp
       ? await localFetch(url, requestInit)
@@ -591,7 +598,7 @@ export class McpSession {
     }
   }
 
-  private invalidateToolList(): void {
+  invalidateToolList(): void {
     this.toolList = undefined;
     this.toolListVersion += 1;
   }

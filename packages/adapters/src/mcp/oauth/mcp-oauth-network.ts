@@ -22,7 +22,7 @@ import type { OAuthRejection } from "../mcp-oauth-rejection.js";
 import { formatOAuthRejection, readOAuthRejection } from "../mcp-oauth-rejection.js";
 import { oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
 import type { FailedOAuthRequest } from "../mcp-server-health.js";
-import { secureFetch, withEndpointOriginFallback } from "../mcp-transport.js";
+import { mcpRequestSignal, secureFetch, withEndpointOriginFallback } from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import type { OAuthMaterial } from "./mcp-oauth-material.js";
 import type { StoredMcpOAuthProvider } from "./mcp-oauth-provider.js";
@@ -95,11 +95,9 @@ export function oauthFetch(
   const recordingFetch: typeof fetch = async (input, init) => {
     lastFailedRequest = undefined;
     try {
-      const caller =
-        init?.signal === undefined && input instanceof Request ? input.signal : init?.signal;
       const response = await fallbackFetch(input, {
         ...init,
-        signal: combineSignals(lifetime.signal, caller ?? undefined),
+        signal: mcpRequestSignal(input, init, lifetime.signal),
       });
       lastAnswerFailed = !response.ok;
       lastRejection = undefined;
