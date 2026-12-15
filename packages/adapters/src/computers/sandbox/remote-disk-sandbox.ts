@@ -164,6 +164,12 @@ export class RemoteDiskSandbox implements SandboxProvider {
   readonly isRunning?: SandboxProvider["isRunning"];
   readonly isStopped?: SandboxProvider["isStopped"];
   readonly deleteMachine?: SandboxProvider["deleteMachine"];
+  readonly resolveDevSandboxConnection?: SandboxProvider["resolveDevSandboxConnection"];
+  readonly createDevSandbox?: SandboxProvider["createDevSandbox"];
+  readonly execDevSandbox?: SandboxProvider["execDevSandbox"];
+  readonly deleteDevSandbox?: SandboxProvider["deleteDevSandbox"];
+  readonly saveDevTemplate?: SandboxProvider["saveDevTemplate"];
+  readonly deleteDevTemplate?: SandboxProvider["deleteDevTemplate"];
 
   constructor(
     private readonly inner: SandboxProvider,
@@ -191,6 +197,26 @@ export class RemoteDiskSandbox implements SandboxProvider {
     }
     if (inner.deleteMachine) {
       this.deleteMachine = (machine, signal) => inner.deleteMachine!(machine, signal);
+    }
+    if (inner.resolveDevSandboxConnection) {
+      this.resolveDevSandboxConnection = (userId) => inner.resolveDevSandboxConnection!(userId);
+    }
+    if (inner.createDevSandbox) {
+      this.createDevSandbox = (request, context) => inner.createDevSandbox!(request, context);
+    }
+    if (inner.execDevSandbox) {
+      this.execDevSandbox = (sandbox, request, context) =>
+        inner.execDevSandbox!(sandbox, request, context);
+    }
+    if (inner.deleteDevSandbox) {
+      this.deleteDevSandbox = (sandbox, signal) => inner.deleteDevSandbox!(sandbox, signal);
+    }
+    if (inner.saveDevTemplate) {
+      this.saveDevTemplate = (sandbox, templateRef, context) =>
+        inner.saveDevTemplate!(sandbox, templateRef, context);
+    }
+    if (inner.deleteDevTemplate) {
+      this.deleteDevTemplate = (template, signal) => inner.deleteDevTemplate!(template, signal);
     }
   }
 

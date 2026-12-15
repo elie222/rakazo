@@ -412,4 +412,50 @@ describe("built-in MCP presets", () => {
     ]);
     expect(stored[0]?.blocks[0]).toMatchObject({ connectorId: "composio", provider: "github" });
   });
+
+  it("explains inline OAuth client setup and the Composio alternative when no default client is configured", async () => {
+    const gmailPreset: McpSourcePreset = {
+      id: "gmail",
+      name: "Gmail",
+      description: "Read, draft, and send email",
+      url: "https://gmailmcp.googleapis.com/mcp/v1",
+      signIn: true,
+    };
+    const composioPreset: McpSourcePreset = {
+      id: "composio",
+      name: "Composio",
+      description: "Use hundreds of apps through one connection",
+      url: "https://connect.composio.dev/mcp",
+      signIn: true,
+    };
+
+    const withoutDefault = presetFixture();
+    const res = await connectApp(
+      { ...withoutDefault.deps, hasDefaultMcpOAuthClient: async () => false },
+      [],
+      withoutDefault.context,
+      withoutDefault.target,
+      "gmail",
+      "e-gmail-1",
+      [gmailPreset, composioPreset],
+    );
+    expect(res).toMatchObject({ status: "pending" });
+    expect("message" in res && res.message).toContain("OAuth client ID and secret");
+    expect("message" in res && res.message).toContain("Composio");
+
+    const withDefault = presetFixture();
+    const resDefault = await connectApp(
+      { ...withDefault.deps, hasDefaultMcpOAuthClient: async () => true },
+      [],
+      withDefault.context,
+      { ...withDefault.target, id: "run-2" },
+      "gmail",
+      "e-gmail-2",
+      [gmailPreset, composioPreset],
+    );
+    expect(resDefault).toMatchObject({
+      status: "pending",
+      message: "Connection card shown. Wait for the user to connect the app.",
+    });
+  });
 });

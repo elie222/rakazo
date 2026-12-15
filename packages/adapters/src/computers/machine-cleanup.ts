@@ -57,19 +57,27 @@ async function deleteUnlessKept(
   // once its computer has left "booting" without storing the machine it never will. A start that
   // died stays "booting" until the computer is started again, so its machine waits here and the
   // last try reports it.
-  const holders = await runAsSystem("check whether a computer keeps a provider machine", () =>
-    deps.prisma.computer.findMany({
-      where: {
-        OR: [
-          { kind: provider, providerRef: machineId },
-          ...(homeKey ? [{ homeKey, state: "booting" }] : []),
-        ],
-      },
-      select: { state: true },
-    }),
+  const [holders, devHolder] = await runAsSystem(
+    "check whether a computer or dev sandbox keeps a provider machine",
+    () =>
+      Promise.all([
+        deps.prisma.computer.findMany({
+          where: {
+            OR: [
+              { kind: provider, providerRef: machineId },
+              ...(homeKey ? [{ homeKey, state: "booting" }] : []),
+            ],
+          },
+          select: { state: true },
+        }),
+        deps.prisma.devSandbox?.findFirst({
+          where: { kind: provider, providerRef: machineId, state: { not: "deleted" } },
+          select: { id: true },
+        }) ?? null,
+      ]),
   );
   if (holders.some((holder) => holder.state === "booting")) throw new Error(STARTING);
-  if (holders.length > 0) return;
+  if (holders.length > 0 || devHolder) return;
   if (!deps.sandbox.deleteMachine)
     throw new Error("This computer provider cannot delete a machine by its id");
   await deps.sandbox.deleteMachine(machine, AbortSignal.timeout(ATTEMPT_MS));

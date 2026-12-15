@@ -13,7 +13,7 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 
 ## UI
 
-- Use the `ui-design` skill for any UI work. Admin-only UI lives only on `/admin` pages.
+- Use the `ui-design` skill for any UI work.
 - Start by asking what can be removed. Show advanced capability only when relevant; no explainer text that repeats the interface. Minimal never means unexplained: a newcomer can tell what each control acts on, a picker carries a label, one job uses one kind of control, and no raw id reaches the screen. Order lists by what matters most to users.
 - On mobile use native controls (Expo UI SwiftUI, native header items, menus, alerts, pickers, switches) wherever they exist.
 
@@ -26,7 +26,6 @@ Rules a check cannot hold. `pnpm checks`, `pnpm lint`, typecheck and the PR meta
 - A refusal the caller caused is a domain error extending `ClientError` from `@rakazo/core`; let it propagate.
 - Treat auth, secrets, sandbox boundaries, host commands and integrations as security-sensitive.
 - Model-facing text lives in `*.prompt.ts` and `*.tool-definition.ts` (`docs/prompts.md`). A prompt change is a general improvement, concise, and adds nothing per-run to the cached prefix. Say in the PR whether you ran an eval (`pnpm test:evals:compare`).
-- Judge natural-language output with an LLM and a versioned rubric, never keywords.
 
 ## Code and tests
 

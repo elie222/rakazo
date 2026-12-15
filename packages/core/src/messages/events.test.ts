@@ -136,6 +136,18 @@ describe("response streaming preference", () => {
 });
 
 describe("reduceLiveMessageBlocks", () => {
+  it("keeps earlier snapshots intact when a reset merges a pending tool into existing steps", () => {
+    const prior: MessageBlock[] = [
+      { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
+      { kind: "progress", text: "Checking", pendingToolNames: ["shell"] },
+    ];
+    const before = structuredClone(prior);
+    expect(reduceLiveMessageBlocks(prior, { type: "progress", payload: { reset: true } })).toEqual([
+      { kind: "steps", steps: [{ label: "Shell", count: 2 }] },
+    ]);
+    expect(prior).toEqual(before);
+  });
+
   it("preserves structured live activity markers", () => {
     expect(
       reduceLiveMessageBlocks([], {
@@ -1227,6 +1239,34 @@ describe("sanitizeUtf16ForJson", () => {
         "meta\uFFFD": "ok",
         "meta\uFFFD#2": "also",
       },
+    });
+
+    expect(
+      sanitizeJsonValue({
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uD83D"]: "a",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uDE00"]: "b",
+        "meta\uFFFD#2": "c",
+      }),
+    ).toEqual({
+      "meta\uFFFD": "a",
+      "meta\uFFFD#2": "b",
+      "meta\uFFFD#2#2": "c",
+    });
+
+    expect(
+      sanitizeJsonValue({
+        "meta\uFFFD#2": "c",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uD83D"]: "a",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uDE00"]: "b",
+      }),
+    ).toEqual({
+      "meta\uFFFD#2": "c",
+      "meta\uFFFD": "a",
+      "meta\uFFFD#3": "b",
     });
   });
 });

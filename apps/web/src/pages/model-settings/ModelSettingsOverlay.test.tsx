@@ -303,6 +303,8 @@ async function renderSettings(
   embedded = true,
   queryClient = testQueryClient(),
   scope: "account" | "space" = "account",
+  initialProvider?: string | null,
+  onClearInitialProvider?: () => void,
 ) {
   const container = document.createElement("div");
   document.body.append(container);
@@ -310,7 +312,13 @@ async function renderSettings(
   const render = () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <ModelSettingsOverlay embedded={embedded} scope={scope} onClose={() => undefined} />
+        <ModelSettingsOverlay
+          embedded={embedded}
+          scope={scope}
+          initialProvider={initialProvider}
+          onClearInitialProvider={onClearInitialProvider}
+          onClose={() => undefined}
+        />
       </QueryClientProvider>,
     );
   await act(async () => {
@@ -823,6 +831,25 @@ it("connects the main model from the empty default row as the space default", as
   }
 });
 
+it("clears a refused key's message once a new key is typed", async () => {
+  models.connect.mockRejectedValueOnce(new Error("Incorrect API key provided"));
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    needsModel: true,
+  });
+  const view = await renderSettings();
+  try {
+    await pick("Connect a model", "DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    expect(view.container.textContent).toContain("Incorrect API key provided");
+    await typeInto(keyField(view.container), "sk-fixture-right");
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("shows a Space only its own role lists and makes a new connection its main model there", async () => {
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
@@ -1249,6 +1276,46 @@ it("hides a credential in a refused save's message", async () => {
     await click(buttons(view.container, "Save")[0]);
     expect(view.container.textContent).toContain("Incorrect API key provided: •••. Check the key.");
     expect(view.container.textContent).not.toContain("example-1234");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("leaves a refused save's message behind with its provider page", async () => {
+  models.connect.mockRejectedValue(new Error("In use by Helper"));
+  const view = await renderCompatible({
+    ...compatibleCredential,
+    enabledModelIds: ["model-a", "model-b"],
+  });
+  try {
+    await act(async () => {
+      modelCheckbox(view.container, "model-b").click();
+    });
+    await click(buttons(view.container, "Save")[0]);
+    expect(view.container.textContent).toContain("In use by Helper");
+    await click(view.container.querySelector('button[aria-label="Back"]'));
+    expect(view.container.textContent).not.toContain("In use by Helper");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("leaves a refused key's message behind with a connection form closed while it saves", async () => {
+  const finishSave = deferred<unknown>();
+  models.connect.mockImplementationOnce(() => finishSave.promise);
+  const view = await renderSettings();
+  try {
+    await click(buttons(view.container, "Add provider")[0]);
+    await choose("DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    await click(
+      view.container.querySelector('[data-testid="model-connection"] button[aria-label="Close"]'),
+    );
+    await act(async () => {
+      finishSave.reject(new Error("Incorrect API key provided"));
+    });
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
   } finally {
     await view.unmount();
   }
@@ -2175,6 +2242,50 @@ it("probes, verifies, and connects a personal local CLI provider without asking 
         enabledModelIds: ["gemini-3-pro", "gemini-3-flash"],
       }),
     );
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("ModelSettingsOverlay opens directly on an initial local CLI provider", async () => {
+  models.list.mockResolvedValue([
+    {
+      provider: "antigravity-cli",
+      providerName: "Gemini (Antigravity CLI)",
+      id: "antigravity-cli",
+      label: "Gemini (Antigravity CLI)",
+      billing: "Uses your local Antigravity CLI sign-in and Google plan. Rakazo does not pay.",
+      auth: "cli",
+      authHint: "Gemini plan (local CLI)",
+      subscription: true,
+      placeholder: true,
+      images: true,
+      cliSetup: {
+        signInCommand: 'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+      },
+    },
+  ]);
+  models.probeCli.mockRejectedValueOnce(new Error("Antigravity is not signed in."));
+
+  const onClearInitialProvider = vi.fn();
+  const view = await renderSettings(
+    true,
+    testQueryClient(),
+    "account",
+    "antigravity-cli",
+    onClearInitialProvider,
+  );
+  try {
+    await act(flush);
+    expect(models.probeCli).toHaveBeenCalledWith(
+      { provider: "antigravity-cli" },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(view.container.textContent).toContain("Connect Gemini (Antigravity CLI)");
+    expect(view.container.textContent).toContain(
+      'agy acp --gemini-dir "$HOME/.rakazo-antigravity" --login',
+    );
+    expect(onClearInitialProvider).toHaveBeenCalledOnce();
   } finally {
     await view.unmount();
   }

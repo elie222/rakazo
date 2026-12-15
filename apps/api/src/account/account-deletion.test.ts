@@ -107,7 +107,7 @@ describe("deleteOrganization lease", () => {
     const cleanup = deferred();
     vi.mocked(deleteClaimedSpace).mockImplementation(async () => {
       spacesLeft = 0;
-      return { artifactKeys: ["blob-1"], pageShareSecrets: [] };
+      return { artifactKeys: ["blob-1"], pageShareSecrets: [], devSandboxTemplates: [] };
     });
     const remove = vi.fn(() => cleanup.promise);
 
@@ -140,7 +140,7 @@ describe("deleteOrganization lease", () => {
       expect(resolve).toHaveBeenCalledWith("space-1");
       configured = false;
       spacesLeft = 0;
-      return { artifactKeys: [], pageShareSecrets: [] };
+      return { artifactKeys: [], pageShareSecrets: [], devSandboxTemplates: [] };
     });
 
     await deleteOrganization(deps({ memoryProviders }), "user-1", "org-1");
