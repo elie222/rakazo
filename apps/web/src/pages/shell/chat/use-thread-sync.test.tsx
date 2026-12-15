@@ -559,6 +559,7 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
   // at the bottom during the fetch must not.
   expect(scroller.scrollTop).toBe(900);
   act(() => root.unmount());
+  expect(queryClient.setQueryData).toHaveBeenCalledWith(["thread"], snapshot);
 });
 
 it.each(["history reset", "different bot", "different group", "viewport replacement"])(
@@ -916,13 +917,22 @@ it.each([false, true])(
   async (inGroup) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const input = syncInput({ inGroup, get: vi.fn(), commitSnapshot: vi.fn() });
+    const messages = vi.fn(async () => ({ threadId: "thread-1", messages: [], olderCursor: null }));
+    input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
+    let controls!: ReturnType<typeof useThreadSync>;
     function Probe() {
-      useThreadSync(input);
+      controls = useThreadSync(input);
       return null;
     }
     const root = createRoot(document.createElement("div"));
     await act(async () => root.render(createElement(Probe)));
     input.thread.expandedHistoryThread.current = "thread-1";
+    input.thread.pinnedAroundRef.current = {
+      threadId: "thread-1",
+      messageId: "search-hit",
+      messages: [],
+      olderCursor: 5,
+    };
     input.thread.snapshotRef.current = {
       threadId: "thread-1",
       ...(inGroup ? { groupId: "group-1" } : { botId: "bot-1" }),
@@ -931,6 +941,10 @@ it.each([false, true])(
       run: null,
       olderCursor: 5,
     };
+    input.thread.snapshot = input.thread.snapshotRef.current;
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () => void (await controls.loadOlder()));
+    expect(messages).toHaveBeenCalledOnce();
     act(() => root.unmount());
     expect(queryClient.setQueryData).not.toHaveBeenCalled();
   },

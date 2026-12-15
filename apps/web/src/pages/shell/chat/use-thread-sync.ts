@@ -179,8 +179,7 @@ export function useThreadSync({
 
   function cacheLatestThread(threadKey: ReturnType<typeof cachedThreadKey>, value: ThreadSnapshot) {
     // A search window carries the latest cursor even when it omits the latest messages.
-    // Keep expanded history local so a matching head cannot validate that window on reopen.
-    if (expandedHistoryThread.current === value.threadId) return;
+    if (pinnedAroundRef.current?.threadId === value.threadId) return;
     queryClient.setQueryData(threadKey, value);
     noteThreadCached(threadKey);
   }
@@ -376,7 +375,7 @@ export function useThreadSync({
       loadingOlder
     )
       return;
-    pinnedAroundRef.current = null;
+    // Prepending older messages to a search window still leaves its newer messages missing.
     const scrollElement = messageScroll.current;
     // Hold the first visible row steady: a plain height delta would also count
     // content appended at the bottom while the older page was loading.
