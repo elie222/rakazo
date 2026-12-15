@@ -35,6 +35,7 @@ import type {
   ConfigureBrowserEgress,
   ControlLeaseRef,
   DevSandboxProviderMethods,
+  LocalComputerSizing,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -183,6 +184,8 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        */
       timezone?: string;
       language?: string;
+      /** Validated sizing for providers whose kind capabilities declare `localResources`. */
+      localResources?: LocalComputerSizing;
     },
     context: AdapterContext,
   ): Promise<ComputerRef>;

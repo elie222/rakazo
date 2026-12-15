@@ -27,6 +27,7 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { ComputerAwake } from "../../../components/computers/ComputerAwake";
 import { ComputerHomeVersions } from "../../../components/computers/ComputerHomeVersions";
+import { BotLocalComputerResources } from "../../../components/computers/LocalComputerResources";
 import { ErrorBoundary, lazyOverlay, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import { PagesList } from "../../../components/pages/PagesList";
 import { botProfilePatch } from "../../../lib/bots/bot-profile-patch";
@@ -570,6 +571,11 @@ export function BotSettings({
 
   const canEdit = bot.canEdit ?? true;
   const canManageAccess = bot.canManageAccess ?? false;
+  // Local resources belong to this bot only once its dedicated computer is saved, not while the
+  // Own computer switch is still changing.
+  const savedComputerMode = (JSON.parse(savedAdvanced) as ReturnType<typeof advancedValues>)[2];
+  const showLocalResources =
+    settingsOpen && canEdit && computerMode === "dedicated" && savedComputerMode === "dedicated";
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
@@ -776,6 +782,7 @@ export function BotSettings({
                 disabled={saving || !canEdit || bot.access === "selected"}
                 onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
               />
+              {showLocalResources ? <BotLocalComputerResources botId={bot.id} /> : null}
               {/* Read only once the settings are open: listing versions reads object storage. */}
               {settingsOpen && canEdit ? <ComputerAwake botId={bot.id} /> : null}
               {settingsOpen ? <ComputerHomeVersions botId={bot.id} /> : null}

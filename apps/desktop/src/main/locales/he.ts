@@ -335,4 +335,9 @@ export const HE_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "לא ניתן להתחבר אל {host}",
   "Reconnecting…": "מתחבר מחדש…",
   "Switch server": "החלפת שרת",
+
+  // Local runtime
+  "Restart local runtime?": "להפעיל מחדש את סביבת ההרצה המקומית?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "עצור תחילה את המחשבים המקומיים. הפעלה מחדש מפסיקה משימות פעילות ואת השרת המקומי.",
 };

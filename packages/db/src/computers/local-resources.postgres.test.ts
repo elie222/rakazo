@@ -1,0 +1,335 @@
+import type { LocalComputerResources } from "@rakazo/contracts";
+import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { PrismaClient } from "../database/client.js";
+import { createDb, Prisma } from "../database/client.js";
+import { asSystem, runAsTenant } from "../database/row-security.js";
+import { readLocalComputerResources } from "./local-resources.js";
+
+// Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
+// `pnpm test:integration` provides after `pnpm db:migrate`.
+const runtimeUrl = process.env.DATABASE_URL;
+const migrationUrl = process.env.DATABASE_MIGRATION_URL;
+const describePostgres =
+  process.env.VERIFY_DATABASE && runtimeUrl && migrationUrl && runtimeUrl !== migrationUrl
+    ? describe
+    : describe.skip;
+
+describePostgres("local computer resources (PostgreSQL)", () => {
+  const suffix = `${process.pid}-${Date.now()}`;
+  const id = (name: string) => `local-resources-${name}-${suffix}`;
+  const organizationId = id("org");
+  const spaceA = id("space-a");
+  const spaceB = id("space-b");
+  const userA = id("user-a");
+  const userB = id("user-b");
+  const teamComputer = id("computer-team");
+  const dedicatedComputer = id("computer-dedicated");
+  const archivedComputer = id("computer-archived");
+  const memberComputer = id("computer-member");
+  const foreignComputer = id("computer-foreign");
+  const dedicatedBot = id("bot-dedicated");
+  const archivedBot = id("bot-archived");
+  const privateBot = id("bot-private");
+  const foreignBot = id("bot-foreign");
+  const globalDefaults: LocalComputerResources = {
+    memoryGb: 4,
+    cpus: 4,
+    screenTimeoutSeconds: 120,
+    autoRecovery: false,
+  };
+  const dedicatedOverride: LocalComputerResources = {
+    memoryGb: 8,
+    cpus: 8,
+    screenTimeoutSeconds: 60,
+    autoRecovery: true,
+  };
+  const ignoredOverride: LocalComputerResources = {
+    memoryGb: 6,
+    cpus: 2,
+    screenTimeoutSeconds: 15,
+    autoRecovery: false,
+  };
+  const foreignOverride: LocalComputerResources = {
+    memoryGb: 6,
+    cpus: 4,
+    screenTimeoutSeconds: 30,
+    autoRecovery: true,
+  };
+  const inherited = {
+    defaults: globalDefaults,
+    override: null,
+    effective: globalDefaults,
+    configured: true,
+  };
+  const overridden = {
+    defaults: globalDefaults,
+    override: dedicatedOverride,
+    effective: dedicatedOverride,
+    configured: true,
+  };
+  const builtIn = {
+    defaults: DEFAULT_LOCAL_COMPUTER_RESOURCES,
+    override: null,
+    effective: DEFAULT_LOCAL_COMPUTER_RESOURCES,
+    configured: false,
+  };
+  const tenantA = { spaceId: spaceA, userId: userA };
+  const tenantB = { spaceId: spaceB, userId: userB };
+  let owner: ReturnType<typeof createDb>;
+  let app: ReturnType<typeof createDb>;
+  let system: PrismaClient;
+  let prisma: PrismaClient;
+  let previousSettings: { localResources: Prisma.JsonValue | null } | null = null;
+
+  const read = (tenant: typeof tenantA, computerId: string, scope: string) =>
+    runAsTenant(tenant, () => readLocalComputerResources(prisma, { id: computerId, scope }));
+  const computer = (
+    name: string,
+    spaceId: string,
+    userId: string,
+    scope: string,
+    scopeKey: string,
+  ) => ({
+    id: id(`computer-${name}`),
+    spaceId,
+    userId,
+    scope,
+    scopeKey,
+    homeKey: id(`home-${name}`),
+    kind: "local-vm",
+  });
+  const bot = (
+    name: string,
+    spaceId: string,
+    userId: string,
+    computerId: string,
+    localResources: LocalComputerResources,
+    extra: { archivedAt?: Date; conversationMode?: string } = {},
+  ) => ({
+    id: id(`bot-${name}`),
+    spaceId,
+    userId,
+    name,
+    color: "#000000",
+    computerId,
+    localResources,
+    ...extra,
+  });
+
+  beforeAll(async () => {
+    owner = createDb(migrationUrl!);
+    app = createDb(runtimeUrl!, { poolMax: 4 });
+    system = asSystem(owner.prisma);
+    prisma = app.prisma;
+    previousSettings = await system.deploymentSettings.findUnique({
+      where: { id: "default" },
+      select: { localResources: true },
+    });
+    await system.deploymentSettings.upsert({
+      where: { id: "default" },
+      create: { id: "default", localResources: globalDefaults },
+      update: { localResources: globalDefaults },
+    });
+    await system.organization.create({
+      data: {
+        id: organizationId,
+        name: "Local resources",
+        slug: organizationId,
+        createdAt: new Date(),
+      },
+    });
+    await system.space.createMany({
+      data: [
+        { id: spaceA, organizationId, name: "A" },
+        { id: spaceB, organizationId, name: "B" },
+      ],
+    });
+    await system.user.createMany({
+      data: [
+        { id: userA, name: "A", email: `${userA}@rakazo.test`, emailVerified: true },
+        { id: userB, name: "B", email: `${userB}@rakazo.test`, emailVerified: true },
+      ],
+    });
+    await system.computer.createMany({
+      data: [
+        computer("team", spaceA, userA, "team", `team:${spaceA}:${userA}`),
+        computer("dedicated", spaceA, userA, "dedicated", `bot:${dedicatedBot}`),
+        computer("archived", spaceA, userA, "dedicated", `bot:${archivedBot}`),
+        computer("member", spaceA, userA, "member", `member:${privateBot}:${userA}`),
+        computer("foreign", spaceB, userB, "dedicated", `bot:${foreignBot}`),
+      ],
+    });
+    await system.bot.createMany({
+      data: [
+        bot("team", spaceA, userA, teamComputer, ignoredOverride),
+        bot("dedicated", spaceA, userA, dedicatedComputer, dedicatedOverride),
+        bot("archived", spaceA, userA, archivedComputer, ignoredOverride, {
+          archivedAt: new Date(),
+        }),
+        bot("private", spaceA, userA, teamComputer, ignoredOverride, {
+          conversationMode: "private",
+        }),
+        bot("foreign", spaceB, userB, foreignComputer, foreignOverride),
+      ],
+    });
+    await system.computer.update({
+      where: { id: memberComputer },
+      data: { memberBotId: privateBot },
+    });
+  });
+
+  afterAll(async () => {
+    if (!owner) return;
+    await system.organization.deleteMany({ where: { id: organizationId } });
+    await system.user.deleteMany({ where: { id: { in: [userA, userB] } } });
+    if (previousSettings) {
+      const value = previousSettings.localResources;
+      await system.deploymentSettings.update({
+        where: { id: "default" },
+        data: {
+          localResources: value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue),
+        },
+      });
+    } else {
+      await system.deploymentSettings.deleteMany({ where: { id: "default" } });
+    }
+    await owner.prisma.$disconnect();
+    await owner.pool.end();
+    await app.prisma.$disconnect();
+    await app.pool.end();
+  });
+
+  it("gives Team and member computers the deployment defaults even after a private bot is shared", async () => {
+    await expect(read(tenantA, teamComputer, "team")).resolves.toEqual(inherited);
+    await expect(read(tenantA, memberComputer, "member")).resolves.toEqual(inherited);
+    await system.bot.update({
+      where: { id: privateBot },
+      data: { conversationMode: "shared" },
+    });
+    try {
+      await expect(read(tenantA, memberComputer, "member")).resolves.toEqual(inherited);
+    } finally {
+      await system.bot.update({
+        where: { id: privateBot },
+        data: { conversationMode: "private" },
+      });
+    }
+  });
+
+  it("applies only an active dedicated bot's override, within its own Space", async () => {
+    await expect(read(tenantA, dedicatedComputer, "dedicated")).resolves.toEqual(overridden);
+    await expect(read(tenantA, archivedComputer, "dedicated")).resolves.toEqual(inherited);
+    await expect(read(tenantB, dedicatedComputer, "dedicated")).resolves.toEqual(inherited);
+    await expect(read(tenantA, foreignComputer, "dedicated")).resolves.toEqual(inherited);
+    await expect(read(tenantB, foreignComputer, "dedicated")).resolves.toEqual({
+      defaults: globalDefaults,
+      override: foreignOverride,
+      effective: foreignOverride,
+      configured: true,
+    });
+  });
+
+  it("drops a bot's override once it moves from its own computer back to Team", async () => {
+    await system.bot.update({
+      where: { id: dedicatedBot },
+      data: { computerId: teamComputer },
+    });
+    try {
+      await expect(read(tenantA, dedicatedComputer, "dedicated")).resolves.toEqual(inherited);
+      await expect(read(tenantA, teamComputer, "team")).resolves.toEqual(inherited);
+    } finally {
+      await system.bot.update({
+        where: { id: dedicatedBot },
+        data: { computerId: dedicatedComputer },
+      });
+    }
+  });
+
+  it("uses built-in defaults when deployment settings are missing or cleared", async () => {
+    await system.deploymentSettings.deleteMany({ where: { id: "default" } });
+    try {
+      await expect(read(tenantA, teamComputer, "team")).resolves.toEqual(builtIn);
+      await expect(read(tenantA, dedicatedComputer, "dedicated")).resolves.toEqual({
+        defaults: DEFAULT_LOCAL_COMPUTER_RESOURCES,
+        override: dedicatedOverride,
+        effective: dedicatedOverride,
+        configured: true,
+      });
+    } finally {
+      await system.deploymentSettings.create({
+        data: { id: "default", localResources: globalDefaults },
+      });
+    }
+    await system.deploymentSettings.update({
+      where: { id: "default" },
+      data: { localResources: Prisma.DbNull },
+    });
+    try {
+      await expect(read(tenantA, teamComputer, "team")).resolves.toEqual(builtIn);
+    } finally {
+      await system.deploymentSettings.update({
+        where: { id: "default" },
+        data: { localResources: globalDefaults },
+      });
+    }
+  });
+
+  it("ignores malformed stored defaults and bot overrides", async () => {
+    const setStored = async (
+      table: "deployment_settings" | "bots",
+      rowId: string,
+      value: unknown,
+    ) => {
+      const json = JSON.stringify(value);
+      if (table === "deployment_settings") {
+        await system.$executeRaw`
+          UPDATE "deployment_settings" SET "localResources" = ${json}::jsonb WHERE id = 'default'`;
+      } else {
+        await system.$executeRaw`
+          UPDATE "bots" SET "localResources" = ${json}::jsonb WHERE id = ${rowId}`;
+      }
+    };
+    const invalidValues: unknown[] = [
+      "secret-value",
+      [globalDefaults],
+      { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30 },
+      { ...dedicatedOverride, extra: true },
+      { ...dedicatedOverride, memoryGb: 3 },
+      { ...dedicatedOverride, cpus: 3 },
+      { ...dedicatedOverride, screenTimeoutSeconds: 45 },
+      { ...dedicatedOverride, autoRecovery: "yes" },
+    ];
+    try {
+      for (const invalid of invalidValues) {
+        await setStored("deployment_settings", "default", invalid);
+        await setStored("bots", dedicatedBot, invalid);
+        await expect(read(tenantA, dedicatedComputer, "dedicated")).resolves.toEqual({
+          defaults: DEFAULT_LOCAL_COMPUTER_RESOURCES,
+          override: null,
+          effective: DEFAULT_LOCAL_COMPUTER_RESOURCES,
+          configured: false,
+        });
+      }
+      await system.deploymentSettings.update({
+        where: { id: "default" },
+        data: { localResources: globalDefaults },
+      });
+      await expect(read(tenantA, dedicatedComputer, "dedicated")).resolves.toEqual({
+        defaults: globalDefaults,
+        override: null,
+        effective: globalDefaults,
+        configured: true,
+      });
+    } finally {
+      await system.deploymentSettings.update({
+        where: { id: "default" },
+        data: { localResources: globalDefaults },
+      });
+      await system.bot.update({
+        where: { id: dedicatedBot },
+        data: { localResources: dedicatedOverride },
+      });
+    }
+  });
+});

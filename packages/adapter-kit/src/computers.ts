@@ -1,4 +1,10 @@
-import type { ComputerBrowser, ComputerSize, DevSandboxSize, SandboxKind } from "@rakazo/contracts";
+import type {
+  ComputerBrowser,
+  ComputerSize,
+  DevSandboxSize,
+  LocalComputerResources,
+  SandboxKind,
+} from "@rakazo/contracts";
 import type { AdapterContext } from "./types.js";
 
 export interface BrowserEgressRoute {
@@ -68,11 +74,8 @@ export interface WorkspaceExportLimits {
   maxFiles: number;
 }
 
-/** Storage counted against a cap the provider enforces and `df` in the computer does not show. */
-export interface StorageCap {
-  usedBytes: bigint;
-  limitBytes: bigint;
-}
+/** Validated memory and CPU sizing for a computer provider that declares `localResources`. */
+export type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
 export interface ComputerRef {
   id: string;
@@ -265,6 +268,8 @@ export interface SandboxKindCapabilities {
   unavailable?: boolean;
   /** The provider supports ephemeral dev sandboxes and reusable snapshot templates. */
   devSandboxes?: boolean;
+  /** The provider accepts validated per-computer memory and CPU sizing at provision. */
+  localResources?: boolean;
 }
 
 /** Explicit provider account binding for a dev sandbox or template. */

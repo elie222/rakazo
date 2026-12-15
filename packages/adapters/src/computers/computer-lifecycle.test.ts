@@ -17,6 +17,7 @@ import {
   SandboxSizeUnavailableError,
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
+import type { LocalComputerResources } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -71,6 +72,95 @@ function jobQueue() {
     cancel: vi.fn().mockResolvedValue(undefined),
     cancelIn,
   } as unknown as JobPublisher & { cancelIn: typeof cancelIn };
+}
+
+function localComputerHarness(
+  options: {
+    kind?: ComputerRef["kind"];
+    storedKind?: string;
+    deployment?: LocalComputerResources;
+    bot?: LocalComputerResources;
+    provision?: ReturnType<typeof vi.fn>;
+    prepare?: ReturnType<typeof vi.fn>;
+  } = {},
+) {
+  const kind = options.kind ?? "local-vm";
+  const row = {
+    id: "computer-1",
+    homeKey: "bot-1",
+    providerRef: "rakazo-new",
+    kind: options.storedKind ?? kind,
+    scope: "dedicated",
+    state: "stopped",
+    updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+    autoRecoveredAt: null,
+    homeRevisionAt: null,
+    restorePending: false,
+    maintenanceId: null,
+    controlHolder: "none",
+    controlLeaseId: null,
+  };
+  const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const prisma = transactional({
+    computer: {
+      findUniqueOrThrow: vi.fn().mockResolvedValue(row),
+      updateMany,
+    },
+    computerRun: {
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    deploymentSettings: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue(options.deployment ? { localResources: options.deployment } : null),
+    },
+    bot: {
+      findFirst: vi
+        .fn()
+        .mockResolvedValue(options.bot ? { id: "bot-1", localResources: options.bot } : null),
+    },
+  });
+  const ref: ComputerRef = {
+    id: "computer-1",
+    botId: "bot-1",
+    kind,
+    providerRef: row.providerRef,
+  };
+  const provision = options.provision ?? vi.fn().mockResolvedValue(ref);
+  const prepare = options.prepare ?? vi.fn().mockResolvedValue(undefined);
+  const destroy = vi.fn().mockResolvedValue(undefined);
+  const stop = vi.fn().mockResolvedValue(undefined);
+  const sandbox = {
+    describe: () => ({ id: kind }),
+    provision,
+    prepare,
+    importWorkspace: vi.fn(),
+    destroy,
+    stop,
+    releaseScreen: vi.fn().mockResolvedValue(undefined),
+  } as unknown as SandboxProvider;
+  return { prisma, sandbox, provision, destroy, updateMany };
+}
+
+async function runLocalProvision(harness: ReturnType<typeof localComputerHarness>) {
+  const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-local-computer-"));
+  try {
+    return await provisionComputer(
+      {
+        prisma: harness.prisma,
+        sandbox: harness.sandbox,
+        home: new LocalAgentHomeStore(dataDir),
+        jobs: jobQueue(),
+        events: {} as ThreadEvents,
+        dataDir,
+      },
+      "computer-1",
+      context,
+    );
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
 }
 
 const context = {
@@ -138,6 +228,104 @@ describe("computer provisioning", () => {
       await rm(dataDir, { recursive: true, force: true });
     }
   });
+
+  it("passes configured local resources only when the provision kind declares them", async () => {
+    const resources = {
+      memoryGb: 6,
+      cpus: 4,
+      screenTimeoutSeconds: 30,
+      autoRecovery: true,
+    } as const;
+
+    const configured = localComputerHarness({ deployment: resources });
+    await runLocalProvision(configured);
+    expect(configured.provision.mock.calls[0]?.[0].localResources).toEqual({
+      memoryGb: 6,
+      cpus: 4,
+    });
+
+    const overridden = localComputerHarness({
+      deployment: { ...resources, memoryGb: 2, cpus: 2 },
+      bot: { ...resources, memoryGb: 8, cpus: 1 },
+    });
+    await runLocalProvision(overridden);
+    expect(overridden.provision.mock.calls[0]?.[0].localResources).toEqual({
+      memoryGb: 8,
+      cpus: 1,
+    });
+
+    const unconfigured = localComputerHarness();
+    await runLocalProvision(unconfigured);
+    expect(unconfigured.provision.mock.calls[0]?.[0]).not.toHaveProperty("localResources");
+
+    // When provisionKind is absent, the provisioned kind comes from describe(), not the row.
+    const describedLocal = localComputerHarness({
+      storedKind: "fake",
+      kind: "local-vm",
+      deployment: resources,
+    });
+    await runLocalProvision(describedLocal);
+    expect(describedLocal.provision.mock.calls[0]?.[0].localResources).toEqual({
+      memoryGb: 6,
+      cpus: 4,
+    });
+
+    const storedLocal = localComputerHarness({ storedKind: "local-vm", kind: "fake" });
+    await runLocalProvision(storedLocal);
+    expect(storedLocal.provision.mock.calls[0]?.[0]).not.toHaveProperty("localResources");
+    expect(storedLocal.prisma.deploymentSettings.findUnique).not.toHaveBeenCalled();
+    expect(storedLocal.prisma.bot.findFirst).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "auto recovery is %s for a damaged local computer",
+    async (autoRecovery) => {
+      const ref: ComputerRef = {
+        id: "computer-1",
+        botId: "bot-1",
+        kind: "local-vm",
+        providerRef: "rakazo-new",
+        fresh: true,
+      };
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 2, cpus: 2, screenTimeoutSeconds: 30, autoRecovery },
+        provision: vi
+          .fn()
+          .mockResolvedValueOnce(ref)
+          .mockResolvedValue({ ...ref, fresh: false }),
+        prepare: vi
+          .fn()
+          .mockRejectedValueOnce(new SandboxDamagedError())
+          .mockResolvedValue(undefined),
+      });
+
+      if (autoRecovery) {
+        await expect(runLocalProvision(harness)).resolves.toMatchObject({
+          providerRef: "rakazo-new",
+        });
+        expect(harness.provision).toHaveBeenCalledTimes(2);
+        expect(harness.updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ state: "running" }),
+          }),
+        );
+      } else {
+        await expect(runLocalProvision(harness)).rejects.toBeInstanceOf(SandboxDamagedError);
+        expect(harness.provision).toHaveBeenCalledOnce();
+        expect(harness.destroy).toHaveBeenCalledOnce();
+        expect(harness.updateMany).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ state: "quarantined", restorePending: true }),
+          }),
+        );
+        expect(
+          harness.updateMany.mock.calls.some(
+            ([args]) => (args as { data?: { autoRecoveredAt?: unknown } }).data?.autoRecoveredAt,
+          ),
+        ).toBe(false);
+      }
+    },
+  );
 
   it("starts a computer in its owner's time zone and language, or the provider's defaults", async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-owner-locale-"));

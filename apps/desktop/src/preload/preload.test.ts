@@ -162,6 +162,27 @@ describe("desktop preload bridge", () => {
     ]);
   });
 
+  it("bridges local computer resources and restart through the computer channels", async () => {
+    const { invoke, exposeInMainWorld } = runPreload("preload.cjs");
+    const [, bridge] = exposeInMainWorld.mock.calls[0] as [string, RakazoDesktop];
+    const resources = {
+      memoryGb: 4,
+      cpus: 2,
+      screenTimeoutSeconds: 60,
+      autoRecovery: false,
+    } as const;
+    await bridge.computer!.localResources!({ resources });
+    await bridge.computer!.localResources!({ resources: null });
+    await bridge.computer!.localResources!({});
+    await bridge.computer!.restartLocalRuntime!();
+    expect(invoke.mock.calls).toEqual([
+      ["desktop.computer.localResources", { resources }],
+      ["desktop.computer.localResources", { resources: null }],
+      ["desktop.computer.localResources", {}],
+      ["desktop.computer.restartLocalRuntime"],
+    ]);
+  });
+
   it("forwards captured MCP codes without leaking the IPC event to the renderer", async () => {
     const listeners = new Map<string, (event: unknown, callback: unknown) => void>();
     const on = vi.fn((channel: string, handler: (event: unknown, callback: unknown) => void) => {

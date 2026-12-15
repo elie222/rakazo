@@ -1,13 +1,5 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
-import type { MacMessagesOperation } from "../mac-messages/mac-messages.js";
-import type {
-  CalendarOperation,
-  CalendarResponse,
-} from "../personal-calendar/personal-calendar.js";
-import type { ContactsOperation } from "../personal-contacts/personal-contacts.js";
-import type { LocationOperation } from "../personal-location/personal-location.js";
-import type { MailOperation } from "../personal-mail/personal-mail.js";
-import type { NotesOperation } from "../personal-notes/personal-notes.js";
+import type { LocalComputerResources } from "../computers/local-resources.js";
 import type { AppIcon } from "./app-icons.js";
 import type {
   RakazoDesktopPointAsk,
@@ -209,6 +201,25 @@ export interface RakazoDesktop {
     managesHostChoice?: boolean;
     requestAccess: () => Promise<boolean>;
     revokeAccess: () => Promise<void>;
+    /**
+     * Reads or writes the local computer resource defaults through native main's private
+     * capability: `{}` reads, `{ resources }` saves and `{ resources: null }` resets. Null when
+     * the app-managed native local instance does not support local resources, from a remote
+     * server's window, or on older desktop releases. Never carries the local settings token.
+     */
+    localResources?: (input: { resources?: LocalComputerResources | null }) => Promise<{
+      defaults: LocalComputerResources;
+      inheritedCount: number;
+      overriddenMemoryGb: number;
+      hostMemoryGb: number;
+    } | null>;
+    /**
+     * Confirms natively in the managed local window, then restarts the app-managed native local
+     * stack: its server, bots, database and app-owned computer runtime. Refused while local
+     * computers, unrelated containers or another runtime use it, from any other window or stack,
+     * and absent on older desktop releases.
+     */
+    restartLocalRuntime?: () => Promise<void>;
     onConfigure: (listener: () => void) => () => void;
   };
   /** Optional for compatibility with older desktop releases. */

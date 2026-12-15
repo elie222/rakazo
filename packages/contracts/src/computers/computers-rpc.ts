@@ -17,6 +17,7 @@ import {
   ComputerUpdateSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
+import { LocalComputerResourcesSchema } from "./local-resources.js";
 
 const repairTarget = botId.extend({ expectedComputerId: Id.optional() });
 const restartTarget = botId.extend({ expectedComputerId: Id });
@@ -140,6 +141,19 @@ export const computersRpc = {
         }),
       )
       .output(ComputerScreenSchema),
+    /** Local computer resources for a bot's dedicated computer; null when unavailable. */
+    localResources: oc.input(botId).output(
+      z
+        .object({
+          defaults: LocalComputerResourcesSchema,
+          override: LocalComputerResourcesSchema.nullable(),
+        })
+        .nullable(),
+    ),
+    /** Saves this bot's local resources; null returns it to the deployment defaults. */
+    setLocalResources: oc
+      .input(botId.extend({ resources: LocalComputerResourcesSchema.nullable() }))
+      .output(z.object({ ok: z.literal(true) })),
     /** A still of the screen as an image data URL, or null when the computer is not running. */
     preview: oc
       .input(

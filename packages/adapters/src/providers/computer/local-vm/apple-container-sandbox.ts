@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type {
   AdapterContext,
   ComputerRef,
+  LocalComputerSizing,
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
@@ -111,6 +112,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       homePath: string;
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
+      localResources?: LocalComputerSizing;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -136,7 +138,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     const name = `rakazo-${randomUUID()}`;
     try {
       await this.cliRun(["network", "create", name], signal);
-      await this.cliRun(this.runArgs(name, request.botId), signal, {
+      await this.cliRun(this.runArgs(name, request.botId, request.localResources), signal, {
         timeoutMs: CREATE_TIMEOUT_MS,
       });
       await this.lockDown(name, signal);
@@ -149,7 +151,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
   }
 
   /** The `container run` argv: a VM of its own on its own network, running as the image user. */
-  runArgs(name: string, botId: string): string[] {
+  runArgs(name: string, botId: string, localResources?: LocalComputerSizing): string[] {
     const environment = { ...COMPUTER_CACHE_ENV, VNC_RESOLUTION: "1280x800" };
     return [
       "run",
@@ -161,9 +163,9 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       "--label",
       `${BOT_ID_LABEL}=${botId}`,
       "--cpus",
-      this.cpus,
+      localResources ? String(localResources.cpus) : this.cpus,
       "--memory",
-      this.memory,
+      localResources ? `${localResources.memoryGb}g` : this.memory,
       "--shm-size",
       "1g",
       "--uid",

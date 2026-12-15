@@ -338,4 +338,9 @@ export const VI_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "Không thể kết nối tới {host}",
   "Reconnecting…": "Đang kết nối lại…",
   "Switch server": "Đổi máy chủ",
+
+  // Local runtime
+  "Restart local runtime?": "Khởi động lại runtime cục bộ?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Hãy dừng các máy tính cục bộ trước. Khởi động lại sẽ làm gián đoạn các tác vụ đang chạy và máy chủ cục bộ.",
 };

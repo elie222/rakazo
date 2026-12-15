@@ -88,7 +88,7 @@ const IN_GUEST_REMOTE_DISK: string[] = [
 const UNAVAILABLE: string[] = ["none"];
 const SYSTEMD_ON_RESUME: string[] = ["boat"];
 const DEV_SANDBOXES: string[] = ["boat", "fake"];
-const FORCE_RESTART: string[] = ["boat", "daytona", "docker", "fake"];
+const LOCAL_RESOURCES: string[] = ["local-vm"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
@@ -139,6 +139,7 @@ describe("sandbox kind capabilities", () => {
       ...(UNAVAILABLE.includes(kind) ? { unavailable: true } : {}),
       ...(SYSTEMD_ON_RESUME.includes(kind) ? { systemdOnResume: true } : {}),
       ...(DEV_SANDBOXES.includes(kind) ? { devSandboxes: true } : {}),
+      ...(LOCAL_RESOURCES.includes(kind) ? { localResources: true } : {}),
     });
   });
 
@@ -167,5 +168,6 @@ describe("sandbox kind capabilities", () => {
       IN_GUEST_REMOTE_DISK,
     );
     expect(sandboxKindsWhere((entry) => entry.unavailable === true)).toEqual(UNAVAILABLE);
+    expect(sandboxKindsWhere((entry) => entry.localResources === true)).toEqual(LOCAL_RESOURCES);
   });
 });
