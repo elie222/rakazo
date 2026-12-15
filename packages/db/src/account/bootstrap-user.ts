@@ -3,14 +3,40 @@ import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
+import { contentEncryptionOf } from "../encryption/content-encryption.js";
 
 type OrganizationClient = Pick<
   PrismaClient,
-  "organization" | "member" | "space" | "spaceMember" | "memoryDocument" | "notificationPreference"
+  | "organization"
+  | "member"
+  | "space"
+  | "spaceMember"
+  | "spaceKey"
+  | "memoryDocument"
+  | "notificationPreference"
 >;
 
 function newId(): string {
   return randomBytes(16).toString("hex");
+}
+
+export async function seedSpaceMemory(
+  db: Pick<PrismaClient, "memoryDocument" | "spaceKey">,
+  input: { spaceId: string; userId: string; content: string },
+  newSpace: boolean,
+) {
+  const write = () =>
+    db.memoryDocument.createMany({
+      data: { ...input, scope: "user", path: "MEMORY.md" },
+      skipDuplicates: true,
+    });
+  const ring = contentEncryptionOf(db)?.ring;
+  if (!newSpace || !ring?.encryptWrites) return write();
+  return ring.withInitialKey(
+    input.spaceId,
+    (data) => db.spaceKey.createMany({ data, skipDuplicates: true }),
+    write,
+  );
 }
 
 /**
@@ -36,7 +62,7 @@ export async function createOrganizationWithDefaultSpace(
     data: { id: newId(), organizationId: orgId, userId, role: "owner", createdAt: new Date() },
     skipDuplicates: true,
   });
-  await prisma.space.createMany({
+  const space = await prisma.space.createMany({
     data: {
       id: orgId,
       organizationId: orgId,
@@ -62,16 +88,15 @@ export async function createOrganizationWithDefaultSpace(
     where: { spaceId: orgId, userId, scope: "user", path: "MEMORY.md" },
   });
   if (!hasMemory) {
-    await prisma.memoryDocument.createMany({
-      data: {
+    await seedSpaceMemory(
+      prisma,
+      {
         spaceId: orgId,
         userId,
-        scope: "user",
-        path: "MEMORY.md",
         content: "# Space memory\n\nPreferences and context kept within this space live here.\n",
       },
-      skipDuplicates: true,
-    });
+      space.count > 0,
+    );
   }
   await prisma.notificationPreference.createMany({
     data: { spaceId: orgId, userId },

@@ -116,6 +116,15 @@ describePostgres("billing service (PostgreSQL)", () => {
       cancelUrl: `${webOrigin}/app`,
     });
 
+    // Checkout can activate and finish counting before a concurrent join commits.
+    // The joining API may exit before its immediate reconciliation.
+    const remove = await addTemporaryMember();
+    try {
+      expect(await seatBackup()).toEqual({ due: false });
+    } finally {
+      await remove();
+    }
+
     emulator.completeCheckout(customerId);
     await billing.syncForActor(owner);
     await expect(billing.status(owner)).resolves.toMatchObject({
