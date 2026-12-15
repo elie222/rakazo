@@ -70,10 +70,14 @@ Text recognition can miss secrets. Avoid sensitive windows.
 
 Ask where a control is to hear directions. When a provider streams partial transcripts, Rakazo
 can highlight a uniquely named control as you speak. Partial transcripts never trigger clicks.
-You can ask it to click, scroll or fill a field. A direct “Click Green” request for a unique
-button can execute immediately when the provider ties the final transcript to the current request.
-For providers without that link, spoken clicks require confirmation. Other clicks and field
-edits require **Allow once**. If the view is filtered or incomplete, or a target has no unique name,
+You can ask it to click, scroll or fill a field. Say “Click Green” or “Click the Green button”
+to click a uniquely named button. Rakazo matches the name against the current window and
+can click as soon as the provider identifies the final transcript for that request. It doesn’t
+wait for the voice model to suggest the same click. A pause can end your command, so say
+the whole request together. Typed commands work the same way after you press Enter.
+Other clicks, including ones with labels such as “Send” or “Delete”, and field edits require
+**Allow once**. Spoken clicks also need confirmation if the provider can’t identify the current turn.
+If the view is filtered or incomplete, or a target has no unique name,
 Rakazo can guide you but won’t click or edit it. Review the target and any replacement text first. If microphone
 access is unavailable, type requests and read replies in the panel. Speak again to interrupt, type a
 request and press Enter, or choose **Stop** to end the session. Interrupting cannot undo actions

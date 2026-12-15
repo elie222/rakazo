@@ -122,7 +122,14 @@ export function createHostComputerRunner(options: {
         const error = screenTargetError(input.actions);
         if (error) throw new InvalidScreenTargetError(error);
         yield await screen().act(
-          { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },
+          {
+            ...scope,
+            snapshot: input.snapshot,
+            liveGrant: input.liveGrant,
+            ...(input.liveGrant && input.snapshot && input.skipRefresh
+              ? { skipRefresh: true }
+              : {}),
+          },
           input.app,
           input.actions,
         );

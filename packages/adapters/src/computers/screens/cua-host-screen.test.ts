@@ -101,6 +101,23 @@ describe("Cua host screen", () => {
     await screen.close();
   });
 
+  it("avoids unused screenshots and a second window read for a direct live click", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    const live = { ...scope, live: true, pid: 41 };
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    expect(calls.at(-1)).toEqual([
+      "get_window_state",
+      expect.objectContaining({ include_screenshot: false }),
+    ]);
+    expect(
+      await screen.act({ ...live, snapshot, skipRefresh: true }, textEdit.bundle_id, [
+        { kind: "click", element: 1 },
+      ]),
+    ).toEqual({ completed: 1 });
+    expect(calls.at(-1)?.[0]).toBe("click");
+    await screen.close();
+  });
+
   it("reports driver and local truncation separately from the displayed text", async () => {
     const state = { ...windowState.structuredContent, truncated: false, tree_markdown: "Open" };
     const { screen } = driver({

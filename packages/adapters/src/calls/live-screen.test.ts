@@ -211,8 +211,9 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
   await session.tool({ ...click, element: 2 });
   await session.tool({ ...click, revision: 0 });
   session.transcript("Click the green button.");
-  const action = session.tool(click);
   await dispatch.promise;
+  expect(await session.tool({ ...click, label: "Other" })).toBeUndefined();
+  const action = session.tool({ ...click, label: "Green" });
   await session.tool(click);
   finish.resolve();
   expect(JSON.parse((await action)!)).toMatchObject({ completed: 1, view: { revision: 2 } });
@@ -225,9 +226,65 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
       botId: "bot",
       app: "Notes",
       snapshot: "private-token",
+      skipRefresh: true,
       actions: [{ kind: "click", element: 1 }],
     },
   ]);
+});
+
+it("joins a model click that arrives between the preview and the final transcript", async () => {
+  const { session, context, requests, approval, dispatch, finish } = fixture();
+  session.begin();
+  await context.promise;
+  await session.preview("Click Green");
+  const result = session.tool(click, true);
+  expect(approval).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+  session.transcript("Click Green.");
+  await dispatch.promise;
+  finish.resolve();
+  expect(JSON.parse((await result)!)).toMatchObject({ completed: 1 });
+  expect(requests).toHaveLength(2);
+});
+
+it("never upgrades a rejected model click when the final transcript arrives late", async () => {
+  const { session, context, approval, requests } = fixture();
+  session.begin();
+  await context.promise;
+  const result = session.tool(click);
+  session.decide(approval.mock.calls[0]![0].id, false);
+  await result;
+  session.transcript("Click Green");
+  await session.tool({ kind: "highlight", revision: 1, label: "Green" });
+  expect(requests).toHaveLength(1);
+});
+
+it.each(["Clicking Green.", "Click Green then stop.", "Click Delete."])(
+  "keeps confirmation for %s",
+  async (text) => {
+    const { session, context, view, approval, requests } = fixture();
+    if (text.includes("Delete")) view.tree = '- [1] AXButton "Delete"';
+    session.begin();
+    await context.promise;
+    session.transcript(text);
+    const action = session.tool(click);
+    session.decide(approval.mock.calls[0]![0].id, false);
+    await action;
+    expect(requests).toHaveLength(1);
+  },
+);
+
+it("dispatches a final command when the initial read finishes, even without a model call", async () => {
+  const { session, dispatch, finish, requests, view } = fixture();
+  view.tree = '- [7] AXButton "Next page"';
+  session.begin();
+  session.transcript("Click Next page.");
+  await dispatch.promise;
+  finish.resolve();
+  expect(requests.at(-1)).toMatchObject({
+    actions: [{ kind: "click", element: 7 }],
+    skipRefresh: true,
+  });
 });
 
 it.each(["stop", "interrupt"])(
