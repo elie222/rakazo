@@ -29,6 +29,20 @@ utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
 rejected `speak` through `onError` itself — check a speak with an unknown voice
 identifier calls `onError`.
 
+## `expo-sharing@58.0.23.patch`
+
+Mobile share picker: dismissing the sheet cleared every staged file in the app
+group, including ones Rakazo had already imported or was still reading. The app
+releases each staged file itself once it has imported or discarded it, so the
+blanket `removeAll()` deleted files another share still needed — the next share
+opened empty or with a half-spent payload. The patch leaves the individual
+cleanup in place and stops the module from clearing the whole payload on
+dismiss. Drop when expo-sharing offers the per-file cleanup the app already does,
+or stops clearing the app group when its sheet closes — re-verify by sharing a
+file, dismissing the sheet, then sharing a second file.
+
+Introduced in #6635.
+
 ## `fflate@0.8.3.patch`
 
 Streaming `Deflate` (which `ZipDeflate` uses for account exports): on the first
