@@ -39,9 +39,7 @@ import {
   listApprovalRules,
   PRIVATE_CHAT_COMPUTER_OFF,
   parseComputerMode,
-  personalOrOrganizationItemIn,
   reportJsonColumnOnce,
-  usableMcpServerIn,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../computers/computer-idle.js";
@@ -77,6 +75,9 @@ import {
 } from "./routine-watch.prompt.js";
 import { resolveWatchArgs } from "./routine-watch-args.js";
 import {
+  blockedMcpWatch,
+  pinWatchRoute,
+  StaleWatch,
   TRANSFERRED_WATCH_ERROR,
   transferredToolWatch,
   watchBinding,
@@ -219,6 +220,7 @@ export async function checkRoutineWatch(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   now: Date = new Date(),
+  scheduledAt?: Date,
 ): Promise<RoutineWatchOutcome> {
   const watch = parseRoutineWatch(routine.watch);
   if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
@@ -236,7 +238,7 @@ export async function checkRoutineWatch(
     watch.kind === "http"
       ? await readHttp(deps, watch, routine.id)
       : watch.kind === "tool"
-        ? await readTool(deps, routine, watch, now)
+        ? await readTool(deps, routine, watch, now, scheduledAt)
         : await readComputer(deps, routine, watch);
   const outcome: RoutineWatchOutcome = compareReading(previous, reading, now, filter);
   if (reading.routeKey) outcome.state.routeKey = reading.routeKey;
@@ -566,43 +568,24 @@ async function run(
   return { stdout, stderr, code };
 }
 
-// A personal server wins slug collisions. If policy hides it, a saved name must
-// never send the watch's arguments to the shared server that takes its place.
-async function blockedMcpWatch(prisma: PrismaClient, routine: RoutineWatchTarget, tool: string) {
-  if (!tool.startsWith("mcp__")) return false;
-  const { botId, spaceId, userId } = routine;
-  const blocked = await prisma.mcpServer.findMany({
-    where: {
-      AND: [
-        personalOrOrganizationItemIn(routine),
-        { OR: [{ allBots: true }, { assignments: { some: { botId, spaceId, userId } } }] },
-      ],
-      enabled: true,
-      NOT: await usableMcpServerIn(prisma, routine),
-    },
-    select: { slug: true },
-  });
-  // The replacement action cannot identify the original separator. Both a slug
-  // and an action can contain "__", so every matching hidden prefix matters.
-  return blocked.some(({ slug }) => tool.startsWith(`mcp__${slug}__`));
-}
-
 async function readTool(
   deps: RoutineWatchDeps,
   routine: RoutineWatchTarget,
   watch: RoutineWatch,
   now: Date,
+  scheduledAt?: Date,
 ): Promise<Reading & WatchBinding> {
   if (transferredToolWatch(routine.watch)) throw new RoutineWatchError(TRANSFERRED_WATCH_ERROR);
   const connector = deps.connector;
   if (!connector) throw new RoutineWatchError("No integrations are available to check.");
   const ctx = await toolContext(deps.prisma, routine);
   const toolName = watch.tool ?? "";
-  const { installId: previousId, routeKey } = watchBinding(routine);
+  const { installId: previousId, installName, routeKey } = watchBinding(routine);
+  const action = installName ?? toolName;
   const { installedWatchName } = await import("../integrations/installed-api-tools.js");
   const lookupName = routeKey
     ? toolName
-    : await installedWatchName(deps.prisma, routine, toolName, previousId);
+    : await installedWatchName(deps.prisma, routine, action, previousId);
   if (lookupName === null) throw new RoutineWatchRetry();
   let tools: Awaited<ReturnType<ConnectorProvider["discoverTools"]>>;
   try {
@@ -618,12 +601,13 @@ async function readTool(
   const args = resolveWatchArgs(watch.args ?? {}, now, routine.timezone);
   const tool = routeKey
     ? tools.find((item) => watchRouteKey(item.route) === routeKey)
-    : tools.find(
-        (candidate) =>
-          (candidate.name === toolName || candidate.name === lookupName) &&
-          (!previousId ||
-            (candidate.route?.connectorId === "installed" &&
-              candidate.route.resourceId === previousId)),
+    : tools.find((candidate) =>
+        previousId
+          ? candidate.route?.connectorId === "installed" &&
+            candidate.route.resourceId === previousId &&
+            ((!installName && candidate.name === toolName) ||
+              [action, lookupName].includes(candidate.providerName ?? candidate.name))
+          : candidate.name === toolName,
       );
   const call = { tool: tool?.name ?? lookupName, args, executionId: ctx.operationId };
   let resolved: Awaited<ReturnType<NonNullable<ConnectorProvider["resolveCall"]>>>;
@@ -672,6 +656,14 @@ async function readTool(
     })) as ActionApprovalRule[],
   });
   if (refusal) throw new RoutineWatchError(refusal);
+  if (scheduledAt && !previousId && !routeKey && (installId || currentKey)) {
+    await pinWatchRoute(
+      deps.prisma,
+      routine,
+      scheduledAt,
+      installId ? { installId, installName: resolved.tool.providerName } : { routeKey: currentKey },
+    );
+  }
   let data: unknown;
   let failure: string | null = null;
   try {
@@ -748,8 +740,9 @@ export async function tickRoutineWatch(
     if (!watch) throw new RoutineWatchError("The change trigger's settings are not valid.");
     if (target.sharedComputerOff && (watch.kind === "files" || watch.kind === "command"))
       throw new RoutineWatchError(PRIVATE_CHAT_COMPUTER_OFF);
-    outcome = await checkRoutineWatch(deps, routine, now);
+    outcome = await checkRoutineWatch(deps, routine, now, scheduledAt);
   } catch (error) {
+    if (error instanceof StaleWatch) return { run: false };
     const corruptState =
       (watch?.kind === "mcp" || watch?.kind === "tool") && error instanceof JsonColumnMismatchError;
     if (
@@ -977,7 +970,7 @@ export async function validateRoutineWatch(
   if (!tool.route) return;
   if (tool.route.connectorId === "installed") {
     if (!tool.route.resourceId) throw new RoutineWatchError("The installation is unavailable.");
-    return { installId: tool.route.resourceId };
+    return { installId: tool.route.resourceId, installName: tool.providerName };
   }
   return { routeKey: watchRouteKey(tool.route) };
 }

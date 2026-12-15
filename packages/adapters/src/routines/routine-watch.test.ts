@@ -804,6 +804,29 @@ describe("tickRoutineWatch", () => {
     expect(tick.nextRunAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
   });
 
+  it("pins an unbound watch before a failed first call and refuses a replacement on retry", async () => {
+    const { deps, routine, updateMany } = setup({ error: "temporary failure" });
+    const tool = (resourceId: string) => ({
+      name: "brain_changed",
+      description: "Read",
+      inputSchema: {},
+      readOnly: true,
+      route: { connectorId: "installed", resourceId, toolName: "brain_changed" },
+    });
+    const connector = deps.connector!;
+    vi.mocked(connector.discoverTools)
+      .mockResolvedValueOnce([tool("first")])
+      .mockResolvedValue([tool("second")]);
+    await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(updateMany).toHaveBeenCalledBefore(vi.mocked(connector.execute));
+    const [{ data }] = updateMany.mock.calls[0] as unknown as [
+      { data: { watch: typeof routine.watch } },
+    ];
+    expect(data.watch).toMatchObject({ installId: "first" });
+    await tickRoutineWatch(deps, { ...routine, watch: data.watch }, target, scheduledAt);
+    expect(connector.execute).toHaveBeenCalledOnce();
+  });
+
   it("checks a failed tool once more, then pauses the routine and has the bot say why", async () => {
     const { deps, routine: base, updateMany, messages } = setup({ error: "401 unauthorized" });
     const lastReading = { fingerprint: "last-known", entries: { "task-1": "open" } };
@@ -2131,6 +2154,25 @@ describe("watch tool guard", () => {
     ).rejects.toThrow(/new owner/);
     expect(deps.connector!.discoverTools).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pinned installation when the registry drops its collision prefix", async () => {
+    const { deps, routine, execute } = setupTool({ name: "list_items", readOnly: true }, {});
+    const watch = { ...routine.watch, tool: "installed.list_items" };
+    const discover = vi.mocked(deps.connector!.discoverTools);
+    discover.mockResolvedValueOnce([
+      {
+        name: watch.tool,
+        providerName: "list_items",
+        description: "Read",
+        inputSchema: {},
+        readOnly: true,
+        route: { connectorId: "installed", resourceId: "original", toolName: "list_items" },
+      },
+    ]);
+    const binding = await validateRoutineWatch(deps, RoutineWatchSchema.parse(watch), routine);
+    await checkRoutineWatch(deps, { ...routine, watch: { ...watch, ...binding } });
+    expect(execute).toHaveBeenCalledOnce();
   });
 
   it("never sends the first watch check to a replacement installation", async () => {

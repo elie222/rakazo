@@ -629,7 +629,7 @@ async function departSpace(
             UPDATE routines
             SET "userId" = ${ownerId}, active = false, "nextRunAt" = NULL,
                 watch = CASE WHEN watch->>'kind' = 'tool'
-                  THEN (watch - 'installId') || jsonb_build_object('routeKey', ${TRANSFERRED_WATCH_ROUTE}::text)
+                  THEN (watch - 'installId' - 'installName') || jsonb_build_object('routeKey', ${TRANSFERRED_WATCH_ROUTE}::text)
                   ELSE watch END,
                 "watchState" = NULL, "accountFailures" = 0, "resumeOnRestore" = false, "updatedAt" = now()
             WHERE "spaceId" = ${spaceId} AND "userId" = ${userId} AND "memberUserId" IS NULL

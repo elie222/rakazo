@@ -201,6 +201,7 @@ export const TRANSFERRED_WATCH_ROUTE = "transferred";
 export const WatchBindingSchema = z.object({
   // A display name can be reassigned when policy hides an installation.
   installId: z.string().optional(),
+  installName: z.string().optional(),
   routeKey: z.string().optional(),
 });
 export type WatchBinding = z.infer<typeof WatchBindingSchema>;
