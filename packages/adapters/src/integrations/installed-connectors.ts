@@ -126,7 +126,7 @@ const ApiOperationSchema = z.object({
     .optional(),
 });
 
-const ApiConfigSchema = z.object({
+export const ApiConfigSchema = z.object({
   auth: AuthSchema,
   headers: PublicHeadersSchema,
   operations: z.array(ApiOperationSchema).min(1).max(100),

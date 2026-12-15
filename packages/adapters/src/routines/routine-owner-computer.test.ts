@@ -1,4 +1,5 @@
 import type { SkillRecord } from "@rakazo/core";
+import { expandSkillReferencesInPrompt } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
@@ -32,7 +33,6 @@ describe("routineRunUsesOwnerComputer", () => {
     userId: "user-1",
     botId: "bot-1",
     taskId: "task-1",
-    spaceId: "space-1",
     threadId: "thread-1",
   };
   const routine = {
@@ -43,15 +43,8 @@ describe("routineRunUsesOwnerComputer", () => {
     computerPromptHash: routineComputerFingerprint(prompt, []),
     bot: { userId: "user-1" },
   };
-  const prisma = (
-    row: object | null,
-    taskPrompt = prompt,
-    eventRoutines = 0,
-    skills: SkillRecord[] = [],
-  ) =>
+  const prisma = (row: object | null, taskPrompt = prompt, eventRoutines = 0) =>
     ({
-      space: { findFirst: async () => null },
-      agentSkill: { findMany: async () => skills },
       routine: {
         findUnique: async () => row,
         findMany: async () => Array.from({ length: eventRoutines }, () => ({ botId: "bot-1" })),
@@ -68,16 +61,14 @@ describe("routineRunUsesOwnerComputer", () => {
     expect(await routineRunUsesOwnerComputer(prisma(routine), run)).toBe(true);
   });
 
-  it("refuses once a skill newly matches, as the run's text then differs", async () => {
-    const report = skill("report", "Upload.");
+  it("refuses a previously expanded task whose text differs from the approved prompt", async () => {
+    const fired = expandSkillReferencesInPrompt("Send the @report", [skill("report", "Upload.")]);
     const approved = {
       ...routine,
       computerPromptHash: routineComputerFingerprint("Send the @report", []),
     };
     expect(await routineRunUsesOwnerComputer(prisma(approved, "Send the @report"), run)).toBe(true);
-    expect(
-      await routineRunUsesOwnerComputer(prisma(approved, "Send the @report", 0, [report]), run),
-    ).toBe(false);
+    expect(await routineRunUsesOwnerComputer(prisma(approved, fired), run)).toBe(false);
   });
 
   it("refuses while the bot has a routine that outside events start, and logs why", async () => {

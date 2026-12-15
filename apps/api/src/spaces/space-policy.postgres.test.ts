@@ -3,11 +3,15 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import {
+  checkRoutineWatch,
   EncryptedSecretStore,
+  InstalledConnectorProvider,
   McpEventClient,
   McpOAuthBroker,
   mcpPresetCatalogItems,
   previewPluginInstall,
+  RoutineWatchRetry,
+  RoutineWatchToolFailure,
   spawnBot,
   T3CodeConnections,
 } from "@rakazo/adapters";
@@ -493,17 +497,17 @@ describePostgres("Space policies (PostgreSQL)", () => {
         .status,
     ).toBe(403);
     expect(await system.botMcpServer.count({ where: { botId: bot.id } })).toBe(0);
-    expect(
-      (
-        await call(owner, "mcp/servers/update", {
-          id: personalId,
-          config: { ...config, secret: "fake-token" },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await system.mcpServer.findUniqueOrThrow({ where: { id: personalId } })).secretId,
-    ).toBeNull();
+    for (const change of [{ secret: "fake-token" }, { endpoint: "https://new.example.test/mcp" }]) {
+      const result = await call(owner, "mcp/servers/update", {
+        id: personalId,
+        config: { ...config, ...change },
+      });
+      expect(result.status).toBe(403);
+    }
+    expect(await system.mcpServer.findUniqueOrThrow({ where: { id: personalId } })).toMatchObject({
+      secretId: null,
+      endpoint: config.endpoint,
+    });
     const restricted = { ...strict, allowedTools: [`mcp:${personalId}`] };
     expect((await call(owner, "spacePolicy/save", restricted)).status).toBe(200);
     await expect(visible(owner)).resolves.toEqual([]);
@@ -535,6 +539,66 @@ describePostgres("Space policies (PostgreSQL)", () => {
     expect(await connected()).toBe(1);
     await set("allowCustomApis", false);
     expect(await connected()).toBe(0);
+  });
+
+  it.each(["api", "graphql"])("defers a blocked %s watch until access returns", async (kind) => {
+    const { owner, spaceId, organizationId } = await team();
+    const userId = owner.userId;
+    const operation =
+      kind === "api"
+        ? { id: "list", name: "list_notes", method: "GET", path: "/notes" }
+        : { id: "read_email", operationType: "query", fieldName: "messages" };
+    const install = await system.capabilityInstall.create({
+      data: {
+        spaceId,
+        userId,
+        kind,
+        name: "Notes",
+        source: "https://notes.example.test",
+        config: { auth: { type: "none" }, operations: [{ ...operation, readOnly: true }] },
+      },
+    });
+    const fetch = vi.fn(async () => Response.json({ data: { messages: [] } }));
+    const connector = new InstalledConnectorProvider(prisma, deps.secrets, {
+      ...deps.remoteConnectors,
+      fetch,
+    });
+    const tool = kind === "api" ? "list_notes" : `installed__${install.id}__read_email`;
+    const check = () =>
+      runAsTenant(owner, () =>
+        checkRoutineWatch(
+          {
+            prisma,
+            connector,
+            jobs: deps.jobs,
+            events: deps.events,
+            sandbox: deps.sandbox,
+            home: deps.home,
+          },
+          {
+            id: "watch",
+            botId: "bot",
+            spaceId,
+            userId,
+            watch: { kind: "tool", tool },
+            watchState: null,
+          },
+        ),
+      );
+    const allow = (allowCustomApis: boolean) =>
+      system.organization.update({
+        where: { id: organizationId },
+        data: { allowCustomApis },
+      });
+    await allow(false);
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    expect(fetch).not.toHaveBeenCalled();
+    await allow(true);
+    await expect(check()).resolves.toMatchObject({ changed: false });
+    expect(fetch).toHaveBeenCalledOnce();
+    await allow(false);
+    await system.capabilityInstall.delete({ where: { id: install.id } });
+    await expect(check()).rejects.toBeInstanceOf(RoutineWatchToolFailure);
   });
 
   it("keeps cleanup available and pauses event polling while personal MCP is blocked", async () => {

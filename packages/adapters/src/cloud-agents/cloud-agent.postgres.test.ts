@@ -1182,6 +1182,38 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await h.wakes()).toHaveLength(1);
     });
 
+    it("defers a blocked launch replay and recovers the original agent for cancellation", async () => {
+      const { h, actor, t3, tool, launch, poll } = await connected();
+      const server = await connectServer(actor, { allBots: true });
+      const allow = (allBots: boolean) =>
+        runAsSystem("test fixture", () =>
+          prisma.mcpServer.update({ where: { id: server.id }, data: { allBots } }),
+        );
+      const id = await launch();
+      t3.loseNextResponse = true;
+      await poll(id);
+      const [remoteId] = t3.threads.keys();
+      expect(remoteId).toBeDefined();
+      await allow(false);
+      await tool("cancel", { id });
+      const calls = t3.calls.length;
+      await poll(id);
+      expect(t3.calls).toHaveLength(calls);
+      expect(await h.state(id)).toMatchObject({
+        status: "running",
+        remoteId: null,
+        cancelRequested: true,
+        nextPollAt: expect.any(Date),
+      });
+      await allow(true);
+      await poll(id);
+      expect((await h.state(id)).remoteId).toBe(remoteId);
+      expect(t3.threads.size).toBe(1);
+      await poll(id);
+      await poll(id);
+      expect(await h.state(id)).toMatchObject({ status: "cancelled", nextPollAt: null });
+    });
+
     it("keeps status and cancellation usable after revocation without a deployment provider", async () => {
       const { h, actor, deps, launch, poll } = await connected();
       const server = await connectServer(actor, { allBots: true });
