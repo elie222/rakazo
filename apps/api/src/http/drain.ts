@@ -1,5 +1,6 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
+import { PHONE_CALL_ROUTES } from "@rakazo/adapters";
 
 /**
  * Asks a replaced API to stop taking requests and let the chat turns it is running end, for up
@@ -29,8 +30,9 @@ export function trackConnections(server: Server) {
     sockets.add(socket);
     socket.once("close", () => forget(socket));
   });
-  server.on("upgrade", (_request, socket: Duplex) => {
-    streams.add(socket);
+  server.on("upgrade", (request, socket: Duplex) => {
+    // Give the call bridge the ordinary grace period to flush and redirect its provider.
+    if (request.url?.split("?", 1)[0] !== PHONE_CALL_ROUTES.media) streams.add(socket);
     if (draining) socket.destroy();
   });
   server.on("request", (request: IncomingMessage, response: ServerResponse) => {

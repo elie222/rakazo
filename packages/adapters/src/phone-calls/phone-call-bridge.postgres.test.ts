@@ -263,6 +263,21 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
   });
 
+  it("completes an agent retry immediately after a lost hangup acknowledgement", async () => {
+    const { bridge, calls, telephony, externalId, started } = await connect();
+    const session = await started();
+    const request = calls.requestHangup.bind(calls);
+    vi.spyOn(calls, "requestHangup").mockImplementationOnce(async (...args) => {
+      await request(...args);
+      throw new Error("lost acknowledgement");
+    });
+    session.emit({ type: "tool_call", callId: "first", name: "end_call", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    session.emit({ type: "tool_call", callId: "retry", name: "end_call", arguments: "{}" });
+    await bridge.drain();
+    expect(telephony.calls.get(externalId)?.status).toBe("completed");
+  });
+
   it("retries an unconfirmed agent hangup instead of reconnecting the call", async () => {
     const { bridge, calls, telephony, callId, externalId, started } = await connect();
     const session = await started();
@@ -434,7 +449,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
   });
 
   it("batches lines behind an active append before redirecting the stream", async () => {
-    const { run, bridge, calls, callId, started } = await connect();
+    const { run, bridge, calls, callId, socket, started } = await connect();
     const session = await started();
     const entered = deferred();
     const release = deferred();
@@ -458,6 +473,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     session.emit({ type: "transcript", speaker: "party", text: "At seven?" });
     const draining = bridge.drain();
     await vi.waitFor(() => expect(session.closed).toBe(true));
+    socket.close();
     await append(
       writes.mock.calls[0]![0],
       [{ speaker: "user", atMs: 60000, text: "By a window" }],

@@ -455,7 +455,12 @@ export class PhoneCallService {
       "endReason" in call &&
       call.endReason === "ended_by_user"
     ) {
-      return this.completeHangup(callId, externalId, call.endReason);
+      // The ID is durable. completeHangup schedules its own retry on failure.
+      await bestEffort(
+        "hang up during placement",
+        this.completeHangup(callId, externalId, call.endReason),
+      );
+      return;
     }
     if (!call || call.status === "ended") {
       await bestEffort(
@@ -605,6 +610,7 @@ export class PhoneCallService {
       endedAt?: Date;
       /** False when the bot already learns the result some other way. */
       wake?: boolean;
+      unplaced?: boolean;
     },
   ): Promise<void> {
     const result = await runAsSystem("finish a phone call", () =>
@@ -627,6 +633,7 @@ export class PhoneCallService {
             botId: true,
             threadId: true,
             toLabel: true,
+            externalId: true,
             status: true,
             endReason: true,
             outcome: true,
@@ -635,6 +642,8 @@ export class PhoneCallService {
           },
         });
         if (!call || call.status === "ended") return null;
+        // Placement may have published an ID since recovery read the call.
+        if (input.unplaced && call.externalId) return { recheck: true };
         const given = input.outcome && sliceWellFormed(input.outcome, 2000);
         const outcome = given || call.outcome || undefined;
         const endedAt = input.endedAt ?? new Date();
@@ -683,6 +692,7 @@ export class PhoneCallService {
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
     if (!result) return;
+    if ("recheck" in result) return this.recover(callId);
     if (result.card) {
       void bestEffort(
         "notify a phone call card change",
@@ -773,7 +783,7 @@ export class PhoneCallService {
             status: { not: "ended" },
             ...("actor" in input
               ? { userId: input.actor.userId, spaceId: input.actor.spaceId }
-              : { endReason: null }),
+              : { OR: [{ endReason: null }, { endReason: "completed" }] }),
           },
           data: { endReason: "actor" in input ? "ended_by_user" : "completed" },
           select: { externalId: true },
@@ -897,7 +907,7 @@ export class PhoneCallService {
       if (call.externalId) {
         await this.deps.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000));
       }
-      await this.finish(callId, { reason: call.endReason });
+      await this.finish(callId, { reason: call.endReason, unplaced: !call.externalId });
       return;
     }
     // A holder still renewing pushed this job forward; one that ran anyway leaves it alone.
@@ -906,7 +916,7 @@ export class PhoneCallService {
       return;
     }
     if (!call.externalId) {
-      await this.finish(callId, { reason: "failed" });
+      await this.finish(callId, { reason: "failed", unplaced: true });
       return;
     }
     const live = await this.deps.telephony.getCall(call.externalId, AbortSignal.timeout(15_000));

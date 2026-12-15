@@ -197,6 +197,40 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(await row(callId)).toMatchObject({ status: "ended", endReason: "ended_by_user" });
   });
 
+  it("keeps a published call recoverable when its first hangup fails", async () => {
+    const { calls, telephony } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const { externalId } = await row(callId);
+    await fixture(() =>
+      db.prisma.phoneCall.update({ where: { id: callId }, data: { externalId: null } }),
+    );
+    await calls.end(run, callId);
+    const hangUp = vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("offline"));
+    await calls.started(callId, externalId!);
+    expect(hangUp).toHaveBeenCalledOnce();
+    expect((await row(callId)).status).not.toBe("ended");
+    // Recovery read the empty ID before the publisher committed.
+    await calls.finish(callId, { reason: "ended_by_user", unplaced: true });
+    expect(telephony.calls.get(externalId!)?.status).toBe("completed");
+    expect((await row(callId)).status).toBe("ended");
+  });
+
+  it("orders delayed ringing guidance ahead of speech without reordering user delivery", async () => {
+    const { calls } = service();
+    const run = await seed();
+    const id = await placed(calls, run);
+    const call = { id, threadId: run.threadId };
+    await withLease(db.prisma, phoneCallLeaseKey(id), { ttlMs: PHONE_CALL_LEASE_MS }, (lease) =>
+      calls.addLines(call, [{ speaker: "agent", text: "Hello", atMs: 100 }], lease),
+    );
+    await calls.addLines(call, [{ speaker: "user", text: "Ask first", atMs: 0 }], "user");
+    expect((await calls.transcript(run, id)).lines.map((line) => line.text)).toEqual([
+      "Ask first",
+      "Hello",
+    ]);
+  });
+
   it("retries a user hangup without reporting completion before confirmation", async () => {
     const { calls, telephony, jobs } = service();
     const run = await seed();

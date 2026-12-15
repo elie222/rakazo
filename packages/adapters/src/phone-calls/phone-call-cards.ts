@@ -117,9 +117,11 @@ export async function appendPhoneCallLines(
     // A user message can commit while the bridge buffers earlier speech. Preserve
     // user delivery order because the bridge consumes those messages by count.
     let index = next.length;
-    if (line.speaker !== "user") {
-      while (index && next[index - 1]!.speaker === "user" && next[index - 1]!.atMs > line.atMs)
-        index--;
+    while (index) {
+      const previous = next[index - 1]!;
+      if ((previous.speaker === "user") === (line.speaker === "user") || previous.atMs <= line.atMs)
+        break;
+      index--;
     }
     next.splice(index, 0, line);
   }

@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
-import { createServer, request } from "node:http";
+import { createServer, IncomingMessage, request } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
+import { PHONE_CALL_ROUTES } from "@rakazo/adapters";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RUN_DRAIN_SIGNAL, trackConnections } from "./drain.js";
 
@@ -56,6 +58,26 @@ describe("trackConnections", () => {
     release();
     await expect(slow).resolves.toEqual({ status: 200, body: "done" });
     await drained;
+  });
+
+  it("leaves media sockets to the phone bridge while closing other upgrades", async () => {
+    const server = createServer();
+    const drain = trackConnections(server);
+    function upgrade(path: string) {
+      const socket = new Socket();
+      const req = new IncomingMessage(socket);
+      req.url = path;
+      server.emit("connection", socket);
+      server.emit("upgrade", req, socket, Buffer.alloc(0));
+      return socket;
+    }
+    const call = upgrade(PHONE_CALL_ROUTES.media);
+    const other = upgrade("/other");
+    const closed = drain(5_000);
+    expect(other.destroyed).toBe(true);
+    expect(call.destroyed).toBe(false);
+    call.destroy();
+    await closed;
   });
 
   it("cuts off requests still running when the grace period ends", async () => {

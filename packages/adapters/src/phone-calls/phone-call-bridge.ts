@@ -231,7 +231,7 @@ export class PhoneCallBridge {
         },
       );
       // The lease is released by now, so the process the call moves to can take it.
-      if (handOver && !mediaEnded.aborted && (await this.handOver(call.id))) return;
+      if (handOver && !stopped.aborted && (await this.handOver(call.id))) return;
       await this.deps.service.wakeAfterMedia(call.id, call.threadId);
     } catch (error) {
       // The provider hung up mid-call: the status callback settles it.
