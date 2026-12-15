@@ -261,6 +261,13 @@ describe("moving space keys to a key manager", () => {
     });
     try {
       const deadline = aws().wrapTimeoutMs;
+      const invalid = contentKeyProviderFromEnv({
+        ...kmsEnv,
+        MASTER_KEY_PROVIDER: "aws-kms",
+        ENCRYPTION_MASTER_KEYS: "malformed",
+      });
+      expect(invalid?.wrapTimeoutMs).toBe(deadline);
+      expect(() => invalid?.activeKeyId()).toThrow();
       expect(spaceCreationOptions(prisma, 1, 15_000).timeout).toBe(15_000 + deadline);
       expect(spaceCreationOptions(prisma, 2).timeout).toBe(5_000 + 2 * deadline);
     } finally {
