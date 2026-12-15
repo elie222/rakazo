@@ -3074,9 +3074,13 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
-  it.each(["the server's own error", "a cancelled run"] as const)(
-    "keeps a healthy session after a call fails with %s",
-    async (scenario) => {
+  it.each([
+    ["the server's own error", 1],
+    ["a cancelled run", 1],
+    ["a cancelled run and a disconnect", 2],
+  ] as const)(
+    "reuses only a healthy session after a call fails with %s",
+    async (scenario, initializations) => {
       const state = {
         failNext: false,
         initializations: 0,
@@ -3108,15 +3112,20 @@ describe("MCP connector session cache", () => {
       expect(state.initializations).toBe(1);
 
       const run = new AbortController();
-      if (scenario === "a cancelled run") state.holdCalls = true;
+      const callTool = vi.spyOn(McpSession.prototype, "callTool");
+      if (scenario !== "the server's own error") state.holdCalls = true;
       else state.rpcError = true;
       const failed: unknown[] = [];
       const failing = (async () => {
         for await (const event of connector.execute(call, contextWith(run.signal)))
           failed.push(event);
       })();
-      if (scenario === "a cancelled run") {
+      if (state.holdCalls) {
         await vi.waitFor(() => expect(state.calls).toEqual(["echo"]));
+        if (scenario === "a cancelled run and a disconnect") {
+          const session = callTool.mock.contexts[0] as McpSession;
+          await session.client.close();
+        }
         run.abort(new Error("Run cancelled"));
       }
       await failing;
@@ -3128,7 +3137,7 @@ describe("MCP connector session cache", () => {
       for await (const event of connector.execute(call, contextWith(new AbortController().signal)))
         events.push(event);
       expect(events).toMatchObject([{ type: "result" }]);
-      expect(state.initializations).toBe(1);
+      expect(state.initializations).toBe(initializations);
 
       await connector.close();
     },

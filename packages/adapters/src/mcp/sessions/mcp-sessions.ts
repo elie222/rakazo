@@ -298,7 +298,9 @@ export class McpSessions {
 
   // A rotation can leave a healthy replacement in the cache before the caller handles the error.
   async evictOnFailure(sessionKey: string, error: unknown, signal: AbortSignal): Promise<void> {
-    if (!signal.aborted && !(error instanceof McpSecretChangedError)) await this.evict(sessionKey);
+    if (error instanceof McpSecretChangedError) return;
+    if (signal.aborted && this.sessions.get(sessionKey)?.session.open) return;
+    await this.evict(sessionKey);
   }
 
   private readCurrentSecretPointer(server: McpServer, context: AdapterContext) {
