@@ -172,7 +172,7 @@ export function checkScreenSnapshot(
 ) {
   scope.signal.throwIfAborted();
   if (scope.snapshot && scope.snapshot !== screenSnapshot(windowId, snapshot))
-    throw new HostScreenError("The window changed. Observe it again before acting.");
+    throw new HostScreenError("The window changed.");
 }
 
 const omittedRows = "Some rows were cut off. Observe again with a query to find the rest.";

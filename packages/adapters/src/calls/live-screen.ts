@@ -23,7 +23,7 @@ import type {
   HostScreenObservation,
 } from "../computers/screens/host-screen.js";
 import { screenTreeTruncated } from "../computers/screens/host-screen.js";
-import { approvedScreenApp, lastDeviceValue } from "../runs/tools/run-tools-user-computer.js";
+import { lastDeviceValue, screenApprovalId } from "../runs/tools/run-tools-user-computer.js";
 import { SCREEN_REPLIES } from "./live-voice.prompt.js";
 
 export class LiveScreenDenied extends ClientError {
@@ -65,15 +65,16 @@ const command = z.discriminatedUnion("kind", [
   }),
 ]);
 
-export async function authorizeLiveScreen(
+export async function liveScreenApprovalId(
   prisma: PrismaClient,
   devices: UserDeviceGateway,
   actor: Actor,
   botId: string,
   target: LiveScreenTarget,
+  approvalId?: string,
 ) {
   const { app, deviceId } = target;
-  if (!app || userComputerAppName(app) !== app || !deviceId || deviceId.length > 64) return false;
+  if (!app || userComputerAppName(app) !== app || !deviceId || deviceId.length > 64) return;
   const [bot, device, pairedSince, rules] = await Promise.all([
     prisma.bot.findFirst({
       where: {
@@ -95,15 +96,13 @@ export async function authorizeLiveScreen(
     !hasScreenControl(device.platform) ||
     !pairedSince
   )
-    return false;
+    return;
   const resolved = resolveActionApprovalForTools({
     tools: [...USER_COMPUTER_SCREEN_TOOLS].map((name) => ({ name })),
     rules: rules as ActionApprovalRule[],
   });
-  return (
-    resolved.decision !== "deny" &&
-    (await approvedScreenApp(prisma, actor, pairedSince, app.toLowerCase())) === "allow"
-  );
+  if (resolved.decision === "deny") return;
+  return screenApprovalId(prisma, actor, pairedSince, app.toLowerCase(), approvalId);
 }
 
 /** One app, one caller turn, and one consumable view. Speech invalidates the previous turn. */

@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { boundedHostScreenTree } from "../computers/screens/host-screen.js";
-import { authorizeLiveScreen, liveScreenSession } from "./live-screen.js";
+import { liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 
 const actor = {
   userId: "owner",
@@ -21,6 +21,10 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   const target = { app: "Notes", deviceId: device.deviceId, liveGrant: "grant" };
   const rules: { effect: string; matchKind: string; matchValue: string }[] = [];
   let owner = "owner";
+  let revoked = false;
+  const findMany = vi.fn(async ({ where }: { where: { id?: string } }) =>
+    revoked && where.id === "grant" ? [] : [{ id: "grant", request: { app: "Notes" } }],
+  );
   const prisma = {
     bot: {
       findFirst: async ({ where }: { where: { userId: string; conversationMode: string } }) =>
@@ -28,18 +32,23 @@ it("requires the caller's private bot, a matching app grant and no block on eith
     },
     spaceSettingOverride: { findUnique: async () => null },
     userActionApprovalRule: { findMany: async () => rules },
-    externalEffect: { findMany: async () => [{ id: "grant", request: { app: "Notes" } }] },
+    externalEffect: { findMany },
   } as unknown as PrismaClient;
-  const check = () => authorizeLiveScreen(prisma, devices, actor, "bot", target);
-  expect(await check()).toBe(true);
+  const check = (id?: string) => liveScreenApprovalId(prisma, devices, actor, "bot", target, id);
+  const id = await check();
+  expect(id).toBe("grant");
+  revoked = true;
+  expect(await check(id)).toBeUndefined();
+  expect(findMany).toHaveBeenCalledTimes(2);
+  revoked = false;
   target.app = "Mail";
-  expect(await check()).toBe(false);
+  expect(await check()).toBeUndefined();
   target.app = "Notes";
   owner = "other";
-  expect(await check()).toBe(false);
+  expect(await check()).toBeUndefined();
   owner = "owner";
   rules.push({ effect: "deny", matchKind: "tool", matchValue: "user_computer_act" });
-  expect(await check()).toBe(false);
+  expect(await check()).toBeUndefined();
 });
 
 function fixture(shareImages = false) {

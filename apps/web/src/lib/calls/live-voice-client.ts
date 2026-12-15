@@ -300,7 +300,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     }
 
     try {
-      audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
+      audioCtx ??= new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
       if (audioCtx.state === "suspended") {
         // Bound resume() so browsers requiring a fresh gesture do not wedge call startup.
         await Promise.race([
@@ -356,15 +356,20 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       case "ready":
         if (options.screen && !msg.screen)
           return teardown({ error: "Live control is unavailable on this server." });
-        void startCapture().then((ok) => {
-          if (closed || (!ok && !options.screen)) return;
-          if (!ok && !audioCtx && typeof AudioContext !== "undefined") {
-            try {
-              audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
-            } catch {
-              /* Text replies remain available. */
-            }
+        if (options.screen) {
+          // Playback and typing are independent of the microphone permission prompt.
+          try {
+            audioCtx = new AudioContext({ sampleRate: VOICE_LIVE_SAMPLE_RATE });
+          } catch {
+            options.onMicError("Audio playback is unavailable.");
           }
+          ready = true;
+          options.onReady();
+          if (audioCtx) void startCapture();
+          return;
+        }
+        void startCapture().then((ok) => {
+          if (!ok || closed) return;
           ready = true;
           options.onReady();
         });

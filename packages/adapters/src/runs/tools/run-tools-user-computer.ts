@@ -107,7 +107,7 @@ export async function userComputerGate(
   }
   const app = userComputerAppName(args.app).toLowerCase();
   if (!app) return "ask";
-  return approvedScreenApp(deps.prisma, run, pairedSince, app);
+  return (await screenApprovalId(deps.prisma, run, pairedSince, app)) ? "allow" : "ask";
 }
 
 function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedSince: Date) {
@@ -119,32 +119,34 @@ function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedS
   };
 }
 
-export async function approvedScreenApp(
+export async function screenApprovalId(
   prisma: RunContext["deps"]["prisma"],
   run: { userId: string; spaceId: string },
   pairedSince: Date,
   app: string,
-): Promise<"allow" | "ask"> {
+  approvalId?: string,
+): Promise<string | undefined> {
   const where = computerApprovalWhere(run, pairedSince);
   // Every screen action records an effect, so page through them rather than cap the search.
   let cursor: string | undefined;
   for (;;) {
     const page = await prisma.externalEffect.findMany({
-      where: { ...where, kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] } },
+      where: {
+        ...where,
+        ...(approvalId ? { id: approvalId } : {}),
+        kind: { in: [...USER_COMPUTER_SCREEN_TOOLS] },
+      },
       select: { id: true, request: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: SCREEN_APPROVAL_PAGE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
-    if (
-      page.some(
-        (effect) =>
-          userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
-          app,
-      )
-    )
-      return "allow";
-    if (page.length < SCREEN_APPROVAL_PAGE) return "ask";
+    const match = page.find(
+      (effect) =>
+        userComputerAppName((effect.request as { app?: unknown } | null)?.app).toLowerCase() ===
+        app,
+    );
+    if (match || approvalId || page.length < SCREEN_APPROVAL_PAGE) return match?.id;
     cursor = page.at(-1)!.id;
   }
 }

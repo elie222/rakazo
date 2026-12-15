@@ -23,7 +23,7 @@ import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import type { UserDeviceGateway } from "../computers/host/user-device-protocol.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { authorizeLiveScreen, LiveScreenDenied, liveScreenSession } from "./live-screen.js";
+import { LiveScreenDenied, liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 import {
   LIVE_VOICE_TOOL_REPLIES,
   liveVoiceInstructions,
@@ -545,13 +545,24 @@ export class LiveVoiceBridge {
           }
           selecting = true;
           const target = parsed.target;
+          // Pin the matching row, never its decision. Recheck revocation without scanning history per frame.
+          let approvalId: string | undefined;
           const authorize = async () => {
-            const [thread, allowed] = await Promise.all([
+            const [thread, grant] = await Promise.all([
               this.deps.resolveBotThread(actor, setup.bot.id),
-              authorizeLiveScreen(this.deps.prisma, devices, actor, setup.bot.id, target),
+              liveScreenApprovalId(
+                this.deps.prisma,
+                devices,
+                actor,
+                setup.bot.id,
+                target,
+                approvalId,
+              ),
               this.deps.assertCanSend?.(actor, setup.bot.id),
             ]);
-            return allowed && thread?.threadId === setup.threadId;
+            if (!grant || thread?.threadId !== setup.threadId) return false;
+            approvalId = grant;
+            return true;
           };
           const session = providerSession;
           void runAsTenant(actor, async () => {
