@@ -142,11 +142,19 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
     sdp: "offer-sdp",
     session: {
       model: "gpt-live-1.1-codex",
-      instructions: "Hand work over.\n\nIt is Tuesday.",
+      instructions: "Hand work over.",
       audio: { output: { voice: "maple" } },
       delegation: { type: "client" },
     },
   });
+  await until(() => received.length > 0);
+  expect(received).toEqual([
+    {
+      type: "session.context.append",
+      channel: "commentary",
+      content: [{ type: "input_text", text: "It is Tuesday." }],
+    },
+  ]);
   expect(audio.accept).toHaveBeenCalledWith("answer-sdp");
   expect(side!.url).toBe("/v1/live/rtc_u1_abc-9");
   for (const { headers } of [call!, side!]) {
@@ -208,7 +216,7 @@ it("hands a spoken request over, and marks the line that reads its result out", 
     channel,
     content: [{ type: "input_text", text: words }],
   });
-  expect(received).toEqual([
+  expect(sent("delegation.context.append")).toEqual([
     append("commentary", "Still working."),
     append("speakable", "To był piątek."),
   ]);
@@ -254,9 +262,10 @@ it("sends a long result in pieces the service accepts, without splitting a lette
   const session = await open();
   const result = `${"zażółć gęślą jaźń ".repeat(40)}🙂`;
   session.toolResult("d1", result, true);
-  await until(() => received.map(textOf).join("") === result);
-  expect(received.length).toBeGreaterThan(1);
-  for (const message of received) {
+  const pieces = () => sent("delegation.context.append");
+  await until(() => pieces().map(textOf).join("") === result);
+  expect(pieces().length).toBeGreaterThan(1);
+  for (const message of pieces()) {
     expect(Buffer.byteLength(textOf(message))).toBeLessThanOrEqual(500);
   }
 });
