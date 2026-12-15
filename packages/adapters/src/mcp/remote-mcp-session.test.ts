@@ -112,6 +112,50 @@ function scopedCall(
 }
 
 describe("run-scoped remote MCP sessions", () => {
+  it("binds a session to the headers supplied before credential rotation", async () => {
+    const pool = new RemoteMcpSessionCache();
+    const server = statefulServer();
+    const headers = { Authorization: "Bearer first" };
+    const call = () =>
+      callRemoteMcpTool(
+        {
+          endpoint: ENDPOINT,
+          fetch: server.fetch as unknown as typeof globalThis.fetch,
+          resolveHostname: publicResolver,
+          sessionScope: "run-1 srv",
+          sessionPool: pool,
+          headers,
+        },
+        "do_work",
+        {},
+      );
+    try {
+      const first = call();
+      headers.Authorization = "Bearer second";
+      await first;
+      expect(new Headers(server.fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(
+        "Bearer first",
+      );
+      await call();
+      await call();
+      expect(server.toolCalls.map((call) => call.session)).toEqual([
+        "session-1",
+        "session-2",
+        "session-2",
+      ]);
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("does not open a new session if shutdown starts during lookup", async () => {
+    const pool = new RemoteMcpSessionCache();
+    const server = statefulServer();
+    const pending = scopedCall(pool, "run-1 srv", server);
+    await Promise.all([pool.close(), expect(pending).rejects.toThrow(/closed/)]);
+    expect(server.initializations()).toBe(0);
+  });
+
   it("bounds each operation with a fresh timeout and closes the session it timed out on", async () => {
     let hangNext = true;
     const server = mcpServer(({ message, respond }) => {

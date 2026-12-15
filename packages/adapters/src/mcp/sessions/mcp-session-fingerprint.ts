@@ -1,8 +1,14 @@
-import { createHmac, generateKeySync } from "node:crypto";
+// Sign only for these process-local caches. The key cannot be exported or persisted.
+let key: Promise<CryptoKey> | undefined;
+function sessionKey() {
+  key ??= crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  return key;
+}
 
-// Both session caches are process-local. Never persist a reusable digest of credentials.
-const key = generateKeySync("hmac", { length: 256 });
+export async function mcpSessionFingerprint(value: string): Promise<ArrayBuffer> {
+  return crypto.subtle.sign("HMAC", await sessionKey(), Buffer.from(value));
+}
 
-export function mcpSessionFingerprint(value: string): Buffer {
-  return createHmac("sha256", key).update(value).digest();
+export async function matchesMcpSession(signature: ArrayBuffer, value: string): Promise<boolean> {
+  return crypto.subtle.verify("HMAC", await sessionKey(), signature, Buffer.from(value));
 }

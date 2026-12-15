@@ -369,6 +369,7 @@ type ScopedMcpSession = {
  * belongs to the process: a run that resumes elsewhere just opens a new session. */
 export class RemoteMcpSessionCache {
   private readonly sessions = new Map<string, ScopedMcpSession>();
+  private closed = false;
   private readonly connecting = new Map<string, Promise<ScopedMcpSession>>();
   /** Sessions already dropped from reuse whose last call is still running; the
    * last of those calls closes them, so a sibling failure never cuts off a
@@ -388,7 +389,9 @@ export class RemoteMcpSessionCache {
     deadlineMs: number | null = MCP_TIMEOUT_MS,
     request: { sendsSessionId?: boolean } = {},
   ): Promise<T> {
-    const key = remoteMcpSessionKey(options);
+    // Sign and send the same snapshot even if the caller rotates its headers while we wait.
+    options = { ...options, headers: { ...options.headers } };
+    const key = await remoteMcpSessionKey(options);
     for (let attempt = 0; ; attempt += 1) {
       const session = await this.sessionFor(key, options);
       session.inFlight += 1;
@@ -446,6 +449,7 @@ export class RemoteMcpSessionCache {
 
   /** Close every session; for shutdown. */
   async close(): Promise<void> {
+    this.closed = true;
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
     await Promise.allSettled([...this.connecting.values()]);
@@ -480,6 +484,7 @@ export class RemoteMcpSessionCache {
   }
 
   private async sessionFor(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
+    if (this.closed) throw new Error("MCP session cache has closed");
     const existing = this.sessions.get(key);
     if (existing && !existing.closed) {
       existing.lastUsedAt = this.now();
@@ -562,13 +567,17 @@ export class RemoteMcpSessionCache {
 /** Identity of a reusable session: the run-scope plus everything that decided
  * how the session was opened, so rotated credentials or a changed policy never
  * reuse a session opened as someone or somewhere else. */
-function remoteMcpSessionKey(options: RemoteMcpOptions & { sessionScope: string }): string {
+async function remoteMcpSessionKey(
+  options: RemoteMcpOptions & { sessionScope: string },
+): Promise<string> {
   return JSON.stringify([
     options.sessionScope,
     options.endpoint,
     options.allowPrivateEndpoint === true,
     options.elicitation === true,
-    mcpSessionFingerprint(JSON.stringify(options.headers ?? {})).toString("hex"),
+    options.headers && Object.keys(options.headers).length > 0
+      ? Buffer.from(await mcpSessionFingerprint(JSON.stringify(options.headers))).toString("hex")
+      : null,
   ]);
 }
 

@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +12,7 @@ import {
 } from "@rakazo/contracts";
 import type { McpServer, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { personalOrOrganizationItemIn, serverSecretIn } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
 import { closeMcpResource } from "../mcp-close.js";
 import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
@@ -42,13 +41,19 @@ import {
   McpConnectFailure,
   McpSecretChangedError,
 } from "./mcp-connection-errors.js";
-import { mcpSessionFingerprint } from "./mcp-session-fingerprint.js";
+import { matchesMcpSession, mcpSessionFingerprint } from "./mcp-session-fingerprint.js";
+
+// The OAuth persistence callback is synchronous. Adopt a fresh promise immediately
+// so an older read cannot validate a new credential, even when the bytes match.
+function signCredential(value: string) {
+  return bestEffort("sign cached MCP credentials", mcpSessionFingerprint(value));
+}
 
 export type SessionEntry = {
   session: McpSession;
   revision: number;
   material: OAuthMaterial;
-  signature?: Buffer;
+  signature?: ReturnType<typeof signCredential>;
   ref?: string;
   recordId?: string;
   /** For a process holding a renewable access token: when to replace it. */
@@ -401,12 +406,14 @@ export class McpSessions {
       else if (existing.ref && server.secretId) {
         // A concurrent refresh can replace either the session or its credentials.
         const checked = existing.signature;
-        let plaintext: string | undefined;
+        let valid = true;
         try {
-          plaintext = await this.secrets.load(existing.ref, {
+          const plaintext = await this.secrets.load(existing.ref, {
             recordId: existing.recordId ?? server.secretId,
             signal: context.signal,
           });
+          const signature = await checked;
+          valid = signature !== undefined && (await matchesMcpSession(signature, plaintext));
         } catch (error) {
           context.signal.throwIfAborted();
           if (!(error instanceof SecretStoreUnavailableError)) {
@@ -420,12 +427,7 @@ export class McpSessions {
         }
         // A refresh can replace credentials in place. Retry from the current database pointer.
         if (existing.signature !== checked) throw new McpSecretChangedError();
-        if (
-          this.sessions.get(sessionKey) === existing &&
-          plaintext !== undefined &&
-          (!checked || !timingSafeEqual(checked, mcpSessionFingerprint(plaintext)))
-        )
-          await this.evict(sessionKey);
+        if (!valid && this.sessions.get(sessionKey) === existing) await this.evict(sessionKey);
       }
       // A fresh read can detect rotation and synchronously evict this entry.
       if (this.sessions.get(sessionKey) === existing) return existing.session;
@@ -525,13 +527,17 @@ export class McpSessions {
   async connectSession(
     server: McpServer,
     context: AdapterContext,
-    onRef: (ref: string | undefined, recordId: string | undefined, signature?: Buffer) => void,
+    onRef: (
+      ref: string | undefined,
+      recordId: string | undefined,
+      signature?: ReturnType<typeof signCredential>,
+    ) => void,
     options?: { recordHealth?: boolean },
   ): Promise<{
     session: McpSession;
     material: OAuthMaterial;
     ref?: string;
-    signature?: Buffer;
+    signature?: ReturnType<typeof signCredential>;
     recordId?: string;
     accessTokenExpiresAt?: number;
     credentialDir?: string;
@@ -572,7 +578,7 @@ export class McpSessions {
             signal: context.signal,
           })
         : undefined;
-      let signature = plaintext === undefined ? undefined : mcpSessionFingerprint(plaintext);
+      let signature = plaintext === undefined ? undefined : signCredential(plaintext);
       material = plaintext === undefined ? {} : (JSON.parse(plaintext) as OAuthMaterial);
       const loaded = { material, ...(secret ? { secretId: secret.id } : {}) };
       // Rows saved before arguments moved into the secret still hold them in plaintext.
@@ -582,7 +588,7 @@ export class McpSessions {
       const onPersisted = (record?: { id: string; ref: string; material: OAuthMaterial }) => {
         ref = record?.ref;
         recordId = record?.id;
-        signature = record ? mcpSessionFingerprint(JSON.stringify(record.material)) : undefined;
+        signature = record ? signCredential(JSON.stringify(record.material)) : undefined;
         onRef(ref, recordId, signature);
       };
       let accessTokenExpiresAtMs: number | undefined;
