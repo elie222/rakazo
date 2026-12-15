@@ -359,15 +359,16 @@ function Home({
   const snoozeNow = useSnoozeClock(
     inboxSpaces.flatMap((space) => [...space.bots, ...space.groups]),
   );
-  const { reordering, canReorder, enterReorder, exitReorder, commitReorder } = useBotReorder({
-    currentSpaceId: me?.spaceId,
-    spaces: inboxSpaces,
-    now: snoozeNow,
-    disabled: Boolean(onShareSelect || activityMode),
-    setBots,
-    setSpaces,
-    loadBots,
-  });
+  const { reordering, canReorder, reorderSpaces, enterReorder, exitReorder, commitReorder } =
+    useBotReorder({
+      currentSpaceId: me?.spaceId,
+      baseBots: bots,
+      baseSpaces: spaces,
+      displaySpaces: inboxSpaces,
+      now: snoozeNow,
+      disabled: Boolean(onShareSelect || activityMode),
+      loadBots,
+    });
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
   // renderer, so a new preview doesn't re-render every row.
   const [keptSections, setKeptSections] = useState<Pick<InboxSpace, "id" | "botSections">[]>([]);
@@ -873,7 +874,7 @@ function Home({
           <View style={styles.listArea}>
             {reordering ? (
               <BotReorderList
-                spaces={inboxSpaces}
+                spaces={reorderSpaces}
                 now={snoozeNow}
                 columnInsets={columnInsets}
                 topBar={nativeHeader ? 0 : topBarRoom}

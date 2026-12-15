@@ -28,7 +28,7 @@ type ReorderBounds = {
   maxIndex: number;
 };
 
-export type BotReorderResult<T extends MobileBot | SpaceBot = MobileBot | SpaceBot> = {
+type BotReorderResult<T extends MobileBot | SpaceBot = MobileBot | SpaceBot> = {
   bots: T[];
   botIds: string[];
   expectedBotIds: string[];
@@ -37,14 +37,18 @@ export type BotReorderResult<T extends MobileBot | SpaceBot = MobileBot | SpaceB
   nextSectionId: string | null;
 };
 
-/** True when a space has at least two bots or a bot that can move between sections. */
+function canChangeSection(bot: MobileBot | SpaceBot): boolean {
+  return !("canEdit" in bot) || bot.canEdit !== false;
+}
+
+/** True when a space has at least two bots or an editable bot that can move between sections. */
 export function canReorderSpace(
   space: Pick<InboxSpace, "bots" | "botSections">,
   now = Date.now(),
 ): boolean {
   const active = space.bots.filter((bot) => !chatSnoozed(bot, now));
   if (active.length >= 2) return true;
-  return active.some((bot) => !bot.pinned) && space.botSections.length > 0;
+  return active.some((bot) => !bot.pinned && canChangeSection(bot)) && space.botSections.length > 0;
 }
 
 /**
@@ -123,8 +127,8 @@ export function buildReorderEntries(
 
 /**
  * Valid target index range for dragging `entries[fromIndex]`.
- * Pinned bots stay inside their space's Pinned group; unpinned bots can cross sections within
- * their space but cannot cross into Pinned or another space.
+ * Pinned bots stay inside their space's Pinned group; read-only bots stay inside their current
+ * section; editable unpinned bots can cross sections within their space.
  */
 export function reorderBoundsForIndex(
   entries: readonly ReorderEntry[],
@@ -133,12 +137,17 @@ export function reorderBoundsForIndex(
   const entry = entries[fromIndex];
   if (entry?.kind !== "bot") return null;
 
-  if (entry.pinned) {
+  if (entry.pinned || !canChangeSection(entry.bot)) {
     let minIndex = fromIndex;
     let maxIndex = fromIndex;
     while (minIndex > 0) {
       const prev = entries[minIndex - 1];
-      if (prev?.kind === "bot" && prev.spaceId === entry.spaceId && prev.pinned) {
+      if (
+        prev?.kind === "bot" &&
+        prev.spaceId === entry.spaceId &&
+        prev.pinned === entry.pinned &&
+        prev.sectionId === entry.sectionId
+      ) {
         minIndex -= 1;
       } else {
         break;
@@ -146,7 +155,12 @@ export function reorderBoundsForIndex(
     }
     while (maxIndex < entries.length - 1) {
       const next = entries[maxIndex + 1];
-      if (next?.kind === "bot" && next.spaceId === entry.spaceId && next.pinned) {
+      if (
+        next?.kind === "bot" &&
+        next.spaceId === entry.spaceId &&
+        next.pinned === entry.pinned &&
+        next.sectionId === entry.sectionId
+      ) {
         maxIndex += 1;
       } else {
         break;

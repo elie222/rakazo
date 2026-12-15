@@ -163,4 +163,36 @@ describe("bot-reorder", () => {
     expect(reorderBoundsForIndex(entries, 1)).toEqual({ minIndex: 1, maxIndex: 2 });
     expect(reorderBoundsForIndex(entries, 4)).toEqual({ minIndex: 4, maxIndex: 5 });
   });
+
+  it("clamps read-only bots to their current section while allowing same-section reorder", () => {
+    const space = makeSpace({
+      botSections: [makeSection("sec-1", "Work", 0), makeSection("sec-2", "Home", 1)],
+      bots: [
+        makeBot("w1", { sectionId: "sec-1", canEdit: false }),
+        makeBot("w2", { sectionId: "sec-1", canEdit: false }),
+        makeBot("h1", { sectionId: "sec-2", canEdit: true }),
+      ],
+    });
+    const entries = buildReorderEntries([space]);
+    // Entries: sec-1 heading (0), w1 (1), w2 (2), sec-2 heading (3), h1 (4), unassigned heading (5)
+    expect(reorderBoundsForIndex(entries, 1)).toEqual({ minIndex: 1, maxIndex: 2 });
+    expect(reorderBoundsForIndex(entries, 4)).toEqual({ minIndex: 1, maxIndex: 5 });
+    expect(
+      canReorderSpace(
+        makeSpace({
+          botSections: [makeSection("sec-1", "Work", 0)],
+          bots: [makeBot("only", { canEdit: false })],
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps hidden base bots (e.g. in-flight archives) in place when applying reorder", () => {
+    const baseBots = [makeBot("a"), makeBot("archiving"), makeBot("b")];
+    const displaySpace = makeSpace({ bots: [makeBot("a"), makeBot("b")] });
+    const entries = buildReorderEntries([displaySpace]);
+    const result = applyBotReorder(entries, baseBots, 0, 1);
+    expect(result?.botIds).toEqual(["b", "archiving", "a"]);
+    expect(result?.expectedBotIds).toEqual(["a", "archiving", "b"]);
+  });
 });
