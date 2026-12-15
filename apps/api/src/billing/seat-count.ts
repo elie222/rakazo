@@ -24,12 +24,14 @@ export function createSeatReconciliation(
     if (!seatPlan(account)) return;
     // The previous writer can still be updating the provider even if our stored
     // quantity looks correct. Compare only after it has refreshed the snapshot.
-    await withSeatLease(prisma, account.organizationId, async () => {
+    await withSeatLease(prisma, account.organizationId, async (assertCurrent) => {
       const current = await prisma.billingAccount.findUnique({ where });
       if (!seatPlan(current) || current.customerId !== account.customerId) return;
       const seats = await organizationSeatCount(prisma, current.organizationId);
       if (current.seats === seats) return;
-      await provider.updateSeats(current.customerId, seats);
+      await assertCurrent();
+      await provider.updateSeats(current.customerId, seats, assertCurrent);
+      await assertCurrent();
       await pull(current.customerId);
     });
   };

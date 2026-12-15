@@ -143,6 +143,23 @@ describePostgres("billing service (PostgreSQL)", () => {
     await expect(billing.portal(member)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
+  it("refuses a stale seat writer after a provider lookup outlives the lease", async () => {
+    const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+    const update = emulator.updateSeats.bind(emulator);
+    const writes = vi
+      .spyOn(emulator, "updateSeats")
+      .mockImplementationOnce(async (id, seats, beforeWrite) => {
+        await prisma.$executeRaw`UPDATE leases SET "expiresAt" = 'epoch' WHERE key = ${`billing-seats:${organizationId}`}`;
+        await update(id, seats, beforeWrite);
+      });
+    try {
+      await expect(billing.syncSeats(organizationId)).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(1);
+    } finally {
+      writes.mockRestore();
+    }
+  });
+
   it("pushes member count changes to the subscription", async () => {
     await billing.syncSeats(organizationId);
     const account = await billingAccountForOrganization(prisma, organizationId);
@@ -161,11 +178,13 @@ describePostgres("billing service (PostgreSQL)", () => {
     const updating = deferred<void>();
     const resume = deferred<void>();
     const update = emulator.updateSeats.bind(emulator);
-    const writes = vi.spyOn(emulator, "updateSeats").mockImplementationOnce(async (id, seats) => {
-      updating.resolve();
-      await resume.promise;
-      await update(id, seats);
-    });
+    const writes = vi
+      .spyOn(emulator, "updateSeats")
+      .mockImplementationOnce(async (id, seats, beforeWrite) => {
+        updating.resolve();
+        await resume.promise;
+        await update(id, seats, beforeWrite);
+      });
     const join = billing.syncSeats(organizationId);
     try {
       await updating.promise;
@@ -173,7 +192,7 @@ describePostgres("billing service (PostgreSQL)", () => {
       const removal = billing.syncSeats(organizationId);
       resume.resolve();
       await Promise.all([join, removal]);
-      expect(writes.mock.calls).toEqual([
+      expect(writes.mock.calls.map(([id, seats]) => [id, seats])).toEqual([
         [customerId, 3],
         [customerId, 2],
       ]);
