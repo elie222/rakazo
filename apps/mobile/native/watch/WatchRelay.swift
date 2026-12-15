@@ -325,11 +325,11 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       do {
         changed = try await wait.value
       } catch MessageBotError.signedOut {
-        // The thread read checks account identity separately from Space access.
-        changed = true
+        _ = try await session.currentUserId()
+        throw WatchFailure.reload
       } catch MessageBotError.rejected(let status, _) where status == 403 || status == 404 {
-        // Recheck access through the normal thread read, which refreshes the roster on denial.
-        changed = true
+        // Archived chats may still be readable but no longer have a live feed.
+        throw WatchFailure.reload
       }
       try verify(session, revision: revision)
       return WatchReply(changed: changed ? true : nil)
@@ -343,7 +343,12 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
     switch request.action {
     case .send:
-      try await session.requireConsent(target, spaceId: spaceId, timeout: 8)
+      do {
+        try await session.requireConsent(target, spaceId: spaceId, timeout: 8)
+      } catch MessageBotError.signedOut {
+        _ = try await session.currentUserId()
+        throw WatchFailure.reload
+      }
       try verify(session, revision: revision)
       input["text"] = text
       try await write("threads/send", input, session: session, spaceId: spaceId, failure: .sendUnconfirmed)
@@ -521,7 +526,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     do {
       let _: WatchAcknowledgement = try await session.rpc(procedure, input, spaceId: spaceId, timeout: 8)
     } catch MessageBotError.signedOut {
-      throw WatchFailure.signIn
+      _ = try await session.currentUserId()
+      throw WatchFailure.reload
     } catch MessageBotError.rejected {
       throw failure == .sendUnconfirmed ? WatchFailure.sendRejected : WatchFailure.rejected
     } catch {
