@@ -10,7 +10,7 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import type { PhoneCallLine } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { abortableDelay, retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
   LeaseHeldError,
@@ -59,6 +59,8 @@ const LEASE_RETRY_MS = 500;
 const TAKE_LEASE_ATTEMPTS = 1 + Math.ceil((EARLY_EVENTS * 20) / LEASE_RETRY_MS);
 /** Lets the call agent's goodbye play out before the line drops. */
 const GOODBYE_MS = 2_500;
+// The redirect response can precede the final media frames and stream stop.
+const REDIRECT_TAIL_MS = 500;
 
 type MediaListener = (event: PhoneMediaEvent) => void;
 /** Starts or stops handing the socket's media events to `listener`; held ones go first. */
@@ -204,7 +206,11 @@ export class PhoneCallBridge {
       socket.close(1008, "unknown call");
       return;
     }
-    if (call.status === "ended") {
+    if (call.status === "ended" && call.wakePending) {
+      // A replacement stream may already have buffered speech while the old lease deferred
+      // the wake. Freeze input before taking the lease, just as for a late terminal callback.
+      input.stopMedia();
+    } else if (call.status === "ended") {
       // Ended, for example by the user, before the far end answered: nobody should stay on.
       await bestEffort(
         "hang up an ended call",
@@ -220,7 +226,12 @@ export class PhoneCallBridge {
     let media: Promise<boolean> | undefined;
     // The process handing the call over may still be letting go of it.
     try {
-      if (mediaEnded.aborted) return;
+      // HTTP drain may close an upgrade while its token is being verified. An explicit
+      // provider stop still wins, but a verified call can transfer without its old socket.
+      if (mediaEnded.aborted && (!this.draining || stopped.aborted)) {
+        if (call.wakePending) await this.deps.service.wakeAfterMedia(call.id, call.threadId);
+        return;
+      }
       const redirected = await retry(
         () =>
           withLease(
@@ -242,7 +253,7 @@ export class PhoneCallBridge {
           attempts: TAKE_LEASE_ATTEMPTS,
           delayMs: LEASE_RETRY_MS,
           retryable: (error) => error instanceof LeaseHeldError,
-          signal: mediaEnded,
+          signal: mediaEnded.aborted ? stopped : mediaEnded,
         },
       );
       if (redirected) return;
@@ -342,7 +353,7 @@ export class PhoneCallBridge {
     };
     // A stream that arrives during drain moves on before it costs a voice session.
     if (this.draining && !stopped.aborted) {
-      if (!signal.aborted && socket.readyState === socket.OPEN && (await redirect())) return true;
+      if (await redirect()) return true;
       if (socket.readyState === socket.OPEN) socket.close(1000, "done");
       return false;
     }
@@ -674,7 +685,10 @@ export class PhoneCallBridge {
       await Promise.allSettled(toolCalls);
       // Keep receiving speech until the provider switches streams. The new bridge buffers
       // its opening audio while this lease protects the final transcript writes.
-      if (lifecycle.phase === "handover") redirected = await redirect();
+      if (lifecycle.phase === "handover") {
+        redirected = await redirect();
+        if (redirected) await abortableDelay(REDIRECT_TAIL_MS, signal);
+      }
       listen(undefined);
       await closeSession();
       // Closing can deliver final lines. Keep the lease until the next owner can read them.

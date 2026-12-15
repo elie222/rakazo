@@ -51,10 +51,14 @@ class FakeSession implements RealtimeVoiceSession {
   closed = false;
   finishInput?: () => Promise<void>;
 
-  constructor(readonly request: Omit<RealtimeVoiceSessionRequest, "apiKey">) {}
+  constructor(
+    readonly request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
+    private readonly heard: () => void,
+  ) {}
 
   appendAudio(payload: string) {
     this.audio.push(payload);
+    this.heard();
   }
 
   instruct(text: string) {
@@ -86,6 +90,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const { externalId } = await db.row(callId);
     const dialed = telephony.calls.get(externalId!)!;
     const sessions: FakeSession[] = [];
+    const firstAudio = deferred();
     const makeBridge = () =>
       new PhoneCallBridge({
         prisma: db.prisma,
@@ -94,7 +99,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
         service: calls,
         openRealtime: async (_owner, request) => {
           await beforeOpen?.();
-          const session = new FakeSession(request);
+          const session = new FakeSession(request, () => firstAudio.resolve());
           sessions.push(session);
           return session;
         },
@@ -115,7 +120,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
     async function started() {
       start();
       socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
-      await vi.waitFor(() => expect(sessions[0]?.audio).toEqual([GREETING]));
+      await firstAudio.promise;
+      expect(sessions[0]?.audio).toEqual([GREETING]);
       return sessions[0]!;
     }
     return {
@@ -546,6 +552,15 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(sessions[0]?.audio).toEqual([GREETING]);
   });
 
+  it("transfers a verified call if HTTP drain closed its socket during the initial lookup", async () => {
+    const { bridge, socket, start, telephony, externalId, sessions } = await connect();
+    start();
+    socket.close(1006);
+    await bridge.drain();
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+    expect(sessions).toHaveLength(0);
+  });
+
   it("refuses a late start after the bridge has drained", async () => {
     const { bridge, socket, start, authenticated } = await connect();
     await bridge.drain();
@@ -636,42 +651,49 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(lines[0]).not.toHaveProperty("batchId");
   });
 
-  it("buffers the replacement stream until the previous session commits its last words", async () => {
-    const { bridge, makeBridge, telephony, externalId, started, sessions } = await connect();
-    const session = await started();
-    const release = deferred();
-    const finishing = deferred();
-    session.finishInput = async () => {
-      finishing.resolve();
-      await release.promise;
-      session.emit({ type: "transcript", speaker: "party", text: "Last before transfer" });
-    };
-    const draining = bridge.drain();
-    const next = makeBridge();
-    const socket = new FakeSocket();
-    const authenticated = deferred();
-    try {
-      await finishing.promise;
-      const target = telephony.calls.get(externalId)?.redirects[0];
-      expect(target).toBeDefined();
-      next.accept(socket as unknown as WebSocket, () => authenticated.resolve());
-      socket.receive({
-        event: "start",
-        start: { streamSid: STREAM, callSid: externalId, customParameters: target?.parameters },
-      });
-      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
-      await authenticated.promise;
-      expect(sessions).toHaveLength(1);
-      release.resolve();
-      await draining;
-      await vi.waitFor(() => expect(sessions[1]?.audio).toEqual([GREETING]), { timeout: 3000 });
-      expect(sessions[1]?.request.instructions).toContain("Last before transfer");
-    } finally {
-      release.resolve();
-      socket.receive({ event: "stop" });
-      await Promise.all([draining, next.drain()]);
-    }
-  });
+  it.each([false, true])(
+    "buffers replacement speech through the previous lease (ended before lookup: %s)",
+    async (ended) => {
+      const { bridge, makeBridge, telephony, externalId, started, sessions, calls, callId } =
+        await connect();
+      const session = await started();
+      const release = deferred();
+      const finishing = deferred();
+      session.finishInput = async () => {
+        finishing.resolve();
+        await release.promise;
+        session.emit({ type: "transcript", speaker: "party", text: "Last before transfer" });
+      };
+      const draining = bridge.drain();
+      const next = makeBridge();
+      const socket = new FakeSocket();
+      const authenticated = deferred();
+      try {
+        await finishing.promise;
+        const target = telephony.calls.get(externalId)?.redirects[0];
+        expect(target).toBeDefined();
+        if (ended) await calls.observe({ externalId, status: "completed" });
+        next.accept(socket as unknown as WebSocket, () => authenticated.resolve());
+        socket.receive({
+          event: "start",
+          start: { streamSid: STREAM, callSid: externalId, customParameters: target?.parameters },
+        });
+        socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+        await authenticated.promise;
+        expect(sessions).toHaveLength(1);
+        release.resolve();
+        await draining;
+        await vi.waitFor(() => expect(sessions[1]?.audio).toEqual([GREETING]), { timeout: 3000 });
+        expect(sessions[1]?.request.instructions).toContain("Last before transfer");
+        if (ended)
+          await vi.waitFor(async () => expect((await db.row(callId)).wakePending).toBe(false));
+      } finally {
+        release.resolve();
+        socket.receive({ event: "stop" });
+        await Promise.all([draining, next.drain()]);
+      }
+    },
+  );
 
   it("keeps the lease through the final transcript batch after redirect", async () => {
     const { run, bridge, calls, callId, socket, started } = await connect();
@@ -687,18 +709,23 @@ postgres("phone call bridge (PostgreSQL)", () => {
         return append(call, lines, source);
       });
     const redirect = calls.redirect.bind(calls);
+    const redirected = deferred();
     vi.spyOn(calls, "redirect").mockImplementation(async (...args) => {
       socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
-      return redirect(...args);
+      const result = await redirect(...args);
+      redirected.resolve();
+      return result;
     });
     session.emit({ type: "transcript", speaker: "party", text: "Hello" });
     await entered.promise;
     session.emit({ type: "transcript", speaker: "agent", text: "A table for two?" });
     session.emit({ type: "transcript", speaker: "party", text: "At seven?" });
     const draining = bridge.drain();
-    await vi.waitFor(() => expect(session.closed).toBe(true));
+    await redirected.promise;
+    await flush();
     socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
     socket.close();
+    await vi.waitFor(() => expect(session.closed).toBe(true));
     await append(
       writes.mock.calls[0]![0],
       [{ speaker: "user", atMs: 60000, text: "By a window" }],
@@ -707,7 +734,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     release.resolve();
     await draining;
     expect(writes).toHaveBeenCalledTimes(2);
-    expect(session.audio).toEqual([GREETING, GREETING]);
+    expect(session.audio).toEqual([GREETING, GREETING, GREETING]);
     expect((await calls.transcript(run, callId)).lines.map((line) => line.text)).toEqual([
       "Hello",
       "A table for two?",
