@@ -82,14 +82,13 @@ struct HomeBot: Decodable, Identifiable {
     chatLink(spaceId: spaceId, botId: id)?.appending(queryItems: [URLQueryItem(name: "widget", value: "1")])
   }
 
-  static func load(ids: [String]? = nil) -> [HomeBot]? {
+  static func load() -> [HomeBot]? {
     guard let bundle = Bundle.main.bundleIdentifier,
       let defaults = UserDefaults(suiteName: "group.\(bundle.dropLast(".widgets".count))"),
       let json = defaults.string(forKey: "homeBots"),
       let bots = try? JSONDecoder().decode([HomeBot].self, from: Data(json.utf8))
     else { return nil }
-    guard let ids else { return bots }
-    return ids.compactMap { id in bots.first { $0.id == id } }
+    return bots
   }
 
   static let examples = [
@@ -110,20 +109,21 @@ struct HomeBot: Decodable, Identifiable {
 
 struct HomeBotsEntry: TimelineEntry {
   let date: Date
-  let bots: [HomeBot]
+  let bots: [HomeBot?]
   let unread: Int
   let missingPicks: Bool
 
-  init(bots: [HomeBot], automatic: Bool = true, date: Date = .now) {
+  init(bots: [HomeBot?], automatic: Bool = true, date: Date = .now) {
     self.date = date
-    missingPicks = !automatic && bots.isEmpty
-    let awake = bots.filter { !$0.snoozed(at: date) }
-    self.bots = Array((automatic ? awake : bots).prefix(6))
+    let available = bots.compactMap { $0 }
+    missingPicks = !automatic && available.isEmpty
+    let awake = available.filter { !$0.snoozed(at: date) }
+    self.bots = automatic ? Array(awake.prefix(6)) : bots
     unread = awake.filter(\.unread).count
   }
 
-  static func timeline(bots: [HomeBot], automatic: Bool, now: Date = .now) -> Timeline<HomeBotsEntry> {
-    let wakes = Set(bots.compactMap(\.wake).filter { $0 > now }).sorted()
+  static func timeline(bots: [HomeBot?], automatic: Bool, now: Date = .now) -> Timeline<HomeBotsEntry> {
+    let wakes = Set(bots.compactMap { $0?.wake }.filter { $0 > now }).sorted()
     // Bound the work for large inboxes while covering multiple wakes without a provider reload.
     let scheduled = wakes.prefix(32)
     let entries = ([now] + scheduled).map { HomeBotsEntry(bots: bots, automatic: automatic, date: $0) }
@@ -147,24 +147,26 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
     return HomeBotsEntry.timeline(bots: selection.bots, automatic: selection.automatic)
   }
 
-  private func selection(_ configuration: HomeBotsIntent, family: WidgetFamily) -> (bots: [HomeBot], automatic: Bool) {
+  private func selection(_ configuration: HomeBotsIntent, family: WidgetFamily) -> (bots: [HomeBot?], automatic: Bool) {
     // Resizing can leave a longer selection saved by the previous family.
     let limit = family == .systemSmall ? 1 : family == .systemMedium ? 3 : 6
     let ids = configuration.bots?.prefix(limit).map(\.id) ?? []
-    guard let bots = HomeBot.load(ids: ids.isEmpty ? nil : ids) else { return ([], true) }
-    return (bots, ids.isEmpty)
+    guard let bots = HomeBot.load() else { return ([], true) }
+    if ids.isEmpty { return (bots, true) }
+    // Preserve the configured position even when a chat is no longer available.
+    return (ids.map { id in bots.first { $0.id == id } }, false)
   }
 }
 
 struct HomeBotsView: View {
   @Environment(\.widgetFamily) private var family
-  let bots: [HomeBot]
+  let bots: [HomeBot?]
   let unread: Int
   let date: Date
   let missingPicks: Bool
 
   var body: some View {
-    if let first = bots.first {
+    if let first = bots.compactMap({ $0 }).first {
       if family == .systemSmall {
         VStack(alignment: .leading, spacing: 4) {
           avatar(first, size: 54)
@@ -204,10 +206,10 @@ struct HomeBotsView: View {
     }
   }
 
-  private func row(_ bots: ArraySlice<HomeBot>) -> some View {
+  private func row(_ bots: ArraySlice<HomeBot?>) -> some View {
     HStack(spacing: 6) {
-      ForEach(bots) { bot in
-        if let link = bot.link {
+      ForEach(bots.indices, id: \.self) { index in
+        if let bot = bots[index], let link = bot.link {
           Link(destination: link) {
             VStack(spacing: 4) {
               detail(bot)
@@ -223,6 +225,14 @@ struct HomeBotsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
           }
+        } else {
+          VStack(spacing: 6) {
+            Image(systemName: "person.crop.circle.badge.questionmark").font(.title)
+            Text("Unavailable bot").font(.footnote).multilineTextAlignment(.center)
+          }
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .accessibilityHint("Edit the widget to choose another bot")
         }
       }
     }

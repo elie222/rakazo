@@ -116,8 +116,8 @@ export function useInbox(
       const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
       if (!isCurrent()) return;
       if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) {
-        // Auth recovery cleared a stale selection. Read both replies again without its header.
-        if (isCurrent() && !selectedSpaceId() && selection !== currentSpaceSelectionGeneration())
+        // Selecting the same space changes its generation without reconnecting the roster stream.
+        if (isCurrent() && selection !== currentSpaceSelectionGeneration())
           void coalescerRef.current?.invalidate();
         return;
       }
