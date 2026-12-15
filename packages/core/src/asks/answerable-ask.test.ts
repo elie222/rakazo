@@ -47,6 +47,29 @@ describe("pendingAskRequests", () => {
     ]);
     expect(pendingAskRequests(null, "me")).toEqual([]);
   });
+
+  it("keeps a tool question's literal text", () => {
+    const snapshot = {
+      activeRuns: [{ id: "working", status: "running", userId: "me" }],
+      messages: [
+        {
+          id: "form",
+          runId: "working",
+          blocks: [
+            {
+              kind: "tool_question",
+              status: "pending",
+              question: { message: "Choose <default> or\n  <custom> **now**" },
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(pendingAskRequests(snapshot, "me")).toEqual([
+      { messageId: "form", text: "Choose <default> or <custom> **now**" },
+    ]);
+  });
 });
 
 describe("answerableAskMessageIds", () => {

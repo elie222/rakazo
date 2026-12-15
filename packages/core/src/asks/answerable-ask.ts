@@ -68,10 +68,13 @@ export function pendingAskRequests(
         (candidate.kind === "ask" && candidate.status !== "answered") ||
         (candidate.kind === "tool_question" && candidate.status === "pending"),
     );
+    if (block?.kind === "ask") {
+      return [{ messageId: message.id, text: plainTextFromMarkdown(block.text ?? "") }];
+    }
+    // A tool question's message is literal text, as its card shows it, not Markdown.
     const question = block?.question;
-    const text =
-      block?.kind === "ask" ? block.text : typeof question === "object" ? question.message : "";
-    return [{ messageId: message.id, text: plainTextFromMarkdown(text ?? "") }];
+    const literal = typeof question === "object" ? (question.message ?? "") : "";
+    return [{ messageId: message.id, text: literal.replace(/\s+/g, " ").trim() }];
   });
 }
 
