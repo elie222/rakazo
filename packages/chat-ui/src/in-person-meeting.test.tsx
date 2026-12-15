@@ -531,3 +531,38 @@ it("cleans up a stop during metadata creation before opening the microphone", as
   expect(capture).not.toHaveBeenCalled();
   expect(f.meeting.phase).toBe("ready");
 });
+
+it.each(["claim pending", "create failed", "cleanup failed"])(
+  "allows another recording after startup ends with %s",
+  async (reason) => {
+    const f = fixture();
+    const release = vi.fn();
+    const gate = deferred();
+    f.storage.claim = async () => {
+      if (reason === "claim pending") await gate.promise;
+      return release;
+    };
+    const create = f.storage.create;
+    f.storage.create = async () => {
+      await gate.promise;
+      if (reason === "create failed") throw new Error("Disk full");
+    };
+    f.storage.remove = async () => {
+      throw new Error("Cleanup failed");
+    };
+    await f.mount();
+    await act(async () => {
+      const opening = f.meeting.open();
+      await flush();
+      if (reason !== "create failed") f.meeting.stop();
+      gate.resolve();
+      await opening;
+    });
+    expect(release).toHaveBeenCalledOnce();
+    expect(f.meeting.phase).toBe("ready");
+    if (reason !== "claim pending") expect(f.meeting.problem).toBe("storage");
+    f.storage.create = create;
+    await act(() => f.meeting.open());
+    expect(f.meeting.phase).toBe("recording");
+  },
+);

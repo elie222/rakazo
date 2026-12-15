@@ -76,7 +76,7 @@ export function useInPersonMeeting(
   const session = useRef<LocalRecording | undefined>(undefined);
   const release = useRef<(() => void) | undefined>(undefined);
   const capture = useRef<AbortController | undefined>(undefined);
-  const fileTask = useRef<Promise<void> | undefined>(undefined);
+  const fileTask = useRef<Promise<unknown> | undefined>(undefined);
   const [fileBusy, setFileBusy] = useState(false);
 
   useEffect(() => {
@@ -174,69 +174,60 @@ export function useInPersonMeeting(
       if (session.current === current) setPhase("stopped");
       return;
     }
-    if (controller.signal.aborted) return;
-    let created = false;
+    function abandonStart() {
+      if (session.current !== current) return;
+      capture.current = undefined;
+      release.current?.();
+      release.current = undefined;
+      session.current = undefined;
+      setPhase("ready");
+    }
+    if (controller.signal.aborted) return abandonStart();
+    // Keep storage and the recording lock alive until an interrupted start is cleaned up.
+    const creating = (async () => {
+      await storage.create(record);
+      if (!controller.signal.aborted) return true;
+      await storage.remove(record.id);
+      return false;
+    })();
+    fileTask.current = creating;
     try {
-      // Keep storage and the recording lock alive until an interrupted start is cleaned up.
-      const creating = storage.create(record).then(async () => {
-        if (controller.signal.aborted) await storage.remove(record.id);
-        else created = true;
-      });
-      fileTask.current = creating;
-      try {
-        await creating;
-      } catch (error) {
-        if (controller.signal.aborted && session.current === current) setProblem("storage");
-        throw error;
-      } finally {
-        if (fileTask.current === creating) fileTask.current = undefined;
-      }
-      if (!created) {
-        if (session.current === current) {
-          release.current?.();
-          release.current = undefined;
-          session.current = undefined;
-          setPhase("ready");
-        }
-        return;
-      }
-      if (controller.signal.aborted) return;
-      setRecords((old) => [record, ...old]);
+      if (!(await creating)) return abandonStart();
+    } catch {
+      if (session.current === current) setProblem("storage");
+      return abandonStart();
+    } finally {
+      if (fileTask.current === creating) fileTask.current = undefined;
+    }
+    if (session.current !== current) return;
+    setRecords((old) => [record, ...old]);
+    if (controller.signal.aborted) return;
+    try {
       await device.capture(controller.signal, current, interrupt);
       if (!controller.signal.aborted) setPhase("recording");
     } catch (error) {
       if (controller.signal.aborted) return;
       // Failed permission and busy starts create metadata before the first sample.
-      if (created) {
-        capture.current = undefined;
-        controller.abort();
-        setPhase("saving");
-        await current.close();
-        if (session.current !== current) return;
-        try {
-          if (!(await storage.sizes(record.id)).length) {
-            await storage.remove(record.id);
-            setRecords((old) => old.filter((item) => item.id !== record.id));
-          }
-        } catch {
-          setProblem("storage");
-          setPhase("stopped");
-          return;
+      capture.current = undefined;
+      controller.abort();
+      setPhase("saving");
+      await current.close();
+      if (session.current !== current) return;
+      try {
+        if (!(await storage.sizes(record.id)).length) {
+          await storage.remove(record.id);
+          setRecords((old) => old.filter((item) => item.id !== record.id));
         }
-        if (session.current !== current) return;
-        release.current?.();
-        release.current = undefined;
-        session.current = undefined;
-        setPhase("ready");
+      } catch {
+        setProblem("storage");
+        setPhase("stopped");
+        return;
       }
+      if (session.current !== current) return;
+      abandonStart();
       setProblem(
-        error instanceof ClientError && error.code === "MICROPHONE_BUSY"
-          ? "busy"
-          : created
-            ? "microphone"
-            : "storage",
+        error instanceof ClientError && error.code === "MICROPHONE_BUSY" ? "busy" : "microphone",
       );
-      stop();
     }
   }
 

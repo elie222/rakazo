@@ -114,7 +114,7 @@ export function transcriptionPaused({
     : i18n._({ id: "Transcription paused" });
 }
 
-export function recordingStatus(state: {
+type RecordingStatus = {
   destinationChanged: boolean;
   audienceUnknown: boolean;
   phase: "loading" | "ready" | "starting" | "recording" | "saving" | "stopped";
@@ -126,7 +126,18 @@ export function recordingStatus(state: {
   multipart: boolean;
   text: string;
   complete: boolean;
-}) {
+};
+
+export function recordingStatus(state: RecordingStatus) {
+  const status = captureStatus(state);
+  if (state.phase !== "stopped" || state.storageFailed || state.problem === "storage")
+    return status;
+  const warning = sendWarning(state);
+  if (!warning) return status;
+  return state.problem ? [status, warning].join(" ") : warning;
+}
+
+function captureStatus(state: RecordingStatus) {
   const values = { duration: state.duration };
   if (state.storageFailed || state.problem === "storage")
     return i18n._({
@@ -180,15 +191,6 @@ export function recordingStatus(state: {
           values,
         })
       : i18n._({ id: "Waiting for microphone audio…", message: "Waiting for microphone audio…" });
-  if (state.destinationChanged || state.audienceUnknown)
-    return i18n._({
-      id: "The original chat could not be verified. Your recording is saved here and cannot be sent.",
-    });
-  if (state.multipart)
-    return i18n._({
-      id: "This transcript will be sent in multiple messages.",
-      message: "This transcript will be sent in multiple messages.",
-    });
   if (!state.savedMs) return i18n._({ id: "No audio recorded.", message: "No audio recorded." });
   if (state.complete && !state.text)
     return i18n._({
@@ -200,4 +202,16 @@ export function recordingStatus(state: {
     message: "{duration} saved on this device",
     values,
   });
+}
+
+function sendWarning(state: RecordingStatus) {
+  if (state.destinationChanged || state.audienceUnknown)
+    return i18n._({
+      id: "The original chat could not be verified. Your recording is saved here and cannot be sent.",
+    });
+  if (state.multipart)
+    return i18n._({
+      id: "This transcript will be sent in multiple messages.",
+      message: "This transcript will be sent in multiple messages.",
+    });
 }
