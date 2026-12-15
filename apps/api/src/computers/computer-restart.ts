@@ -68,7 +68,10 @@ export async function restartComputer(
       // The bot may have moved off this computer since the read above; never stop a machine
       // it no longer serves, even if the caller named it correctly at dialog-open time.
       AND: [computerServesBot(bot.id)],
-      ...(bootClaim ? { updatedAt: bot.computer.updatedAt } : {}),
+      // Fence every claim on the read stamp: a restart or boot that completed meanwhile moved
+      // it (even when it resumed the same machine and lease), and this stale request must
+      // refuse instead of stopping that fresh session.
+      updatedAt: bot.computer.updatedAt,
       executionLeases: {
         none: { botId: { not: bot.id }, expiresAt: { gt: now } },
       },
@@ -91,6 +94,7 @@ export async function restartComputer(
   // claimed, so a failed restart never leaves an orphaned "suspending" claim blocking boots.
   let paused = false;
   let gone = false;
+  let stopAborted = false;
   try {
     await expireComputerExecutionLeases(deps.prisma, {
       computerId: bot.computer.id,
@@ -99,7 +103,16 @@ export async function restartComputer(
     if (bot.computer.providerRef) {
       try {
         const ctx = computerContext(actor, bot.id, "stop");
-        const stopSignal = deadlineSignal(60_000, ctx.signal);
+        // Outlasts providers' own stall handling (an archiving stop force-stops itself after
+        // ~90s): aborting earlier would strand the replacement boot behind a late stop.
+        const stopSignal = deadlineSignal(120_000, ctx.signal);
+        stopSignal.addEventListener(
+          "abort",
+          () => {
+            stopAborted = true;
+          },
+          { once: true },
+        );
         const outcome = await withAbort(
           deps.sandbox.stop(
             toComputerRef(bot.computer),
@@ -136,13 +149,18 @@ export async function restartComputer(
     if (stopped.count !== 1) return computerStatus(deps, actor, bot.id);
     await recordComputerRunEnd(deps.prisma, bot.computer, gone || paused ? "gone" : "stopped");
   } catch (error) {
-    await bestEffort(
-      "restore computer state after a refused restart stop",
-      deps.prisma.computer.updateMany({
-        where: { id: bot.computer.id, state: "suspending" },
-        data: { state: bot.computer.state, updatedAt: bot.computer.updatedAt },
-      }),
-    );
+    // An aborted stop may still land provider-side after we stop waiting (some providers
+    // ignore the signal), so the suspending claim stays: a new boot waits on it instead of
+    // racing the late stop, and it goes stale for reclaim like any abandoned claim.
+    if (!stopAborted) {
+      await bestEffort(
+        "restore computer state after a refused restart stop",
+        deps.prisma.computer.updateMany({
+          where: { id: bot.computer.id, state: "suspending" },
+          data: { state: bot.computer.state, updatedAt: bot.computer.updatedAt },
+        }),
+      );
+    }
     throw error;
   }
   // Cleanup of the old lease must not strand a stopped computer: the replacement boot

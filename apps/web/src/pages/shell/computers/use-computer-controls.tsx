@@ -493,11 +493,12 @@ export function useComputerControls({
   // Any boot still in flight is superseded: its late failure must not mask the new screen.
   const afterComputerRestart = async () => {
     if (!computerBot) return;
-    computerBootEpoch.current += 1;
     if (activeBotId.current !== computerBot.id) {
       await refreshComputerFor(computerBot.id);
       return;
     }
+    computerBootEpoch.current += 1;
+    setBootingBotId(null);
     setComputerError(null);
     setComputerErrorFromScreen(false);
     setScreenLoadError(null);
