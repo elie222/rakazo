@@ -3,7 +3,6 @@ import type { Actor } from "@rakazo/contracts";
 import type { LiveScreenTarget, ScreenApproval } from "@rakazo/contracts/voice-live";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
-  abortableDelay,
   ClientError,
   deadlineSignal,
   newClientId,
@@ -128,35 +127,6 @@ const command = z.discriminatedUnion("kind", [
   }),
 ]);
 
-function explicitButton(text: string, tree: string) {
-  const request = text
-    .trim()
-    .replace(/[.!?]+$/, "")
-    .toLowerCase();
-  const rows = controlRows(tree);
-  const matches = rows.filter(({ label }) => {
-    const name = label?.toLowerCase();
-    return name && (request === `click ${name}` || request === `click the ${name} button`);
-  });
-  const button = matches[0];
-  if (!button || matches.length !== 1 || button.role.toLowerCase() !== "button") return;
-  const { label, element: index } = button;
-  if (
-    !label?.trim() ||
-    !element.safeParse(index).success ||
-    /\b(send|delete|remove|erase|buy|purchase|pay|share|publish|submit|transfer|confirm|allow|approve)\b/i.test(
-      label,
-    ) ||
-    rows.some(
-      (row) =>
-        row !== button &&
-        (row.element === index || row.label?.trim().toLowerCase() === label.trim().toLowerCase()),
-    )
-  )
-    return;
-  return { element: index, label };
-}
-
 export async function liveScreenApprovalId(
   prisma: PrismaClient,
   devices: UserDeviceGateway,
@@ -233,16 +203,7 @@ export function liveScreenSession(input: {
   let pending: Promise<string | undefined> | undefined;
   let decision: { id: string; finish: (allow: boolean) => void } | undefined;
   let refreshed = false;
-  let direct:
-    | {
-        revision: number;
-        element: number;
-        label: string;
-        result: Promise<string | undefined>;
-        claimed: boolean;
-      }
-    | undefined;
-  let initialView = false;
+  let requestText = "";
   let watching: AbortController | undefined;
 
   function confirm(control: string, value: string | undefined, turn: AbortSignal) {
@@ -264,7 +225,6 @@ export function liveScreenSession(input: {
   let started = 0;
   let acted = false;
   let partial = "";
-  let awaitingTranscript = new AbortController();
   let previewed = false;
 
   type Operation = z.infer<typeof command> | "refresh" | { kind: "highlight"; label: string };
@@ -366,7 +326,7 @@ export function liveScreenSession(input: {
   }
 
   async function requestWindow<T>(request: HostComputerRequest, signal: AbortSignal) {
-    // An action can include a follow-up read. Never replay it if the desktop fails to respond.
+    // An action includes a follow-up read. Never replay it if the desktop fails to respond.
     // A search can need both a locator and a compact snapshot, plus the device round trip.
     const search = request.method === "screenObserve" && request.query;
     const deadline = requestDeadline(
@@ -401,7 +361,6 @@ export function liveScreenSession(input: {
       }
       return JSON.stringify({ error: SCREEN_REPLIES.outdated, revision, app, tree: cached.tree });
     }
-    initialView = false;
     const snapshot = view?.snapshot;
     watching?.abort();
     view = undefined;
@@ -424,13 +383,7 @@ export function liveScreenSession(input: {
         });
       }
       const result = await requestWindow<HostScreenActResult>(
-        {
-          ...request,
-          method: "screenAct",
-          snapshot,
-          actions: [action],
-          ...(direct ? { skipRefresh: true } : {}),
-        },
+        { ...request, method: "screenAct", snapshot, actions: [action] },
         signal,
       );
       if (first && result.completed > 0)
@@ -547,33 +500,18 @@ export function liveScreenSession(input: {
     };
   }
 
-  // Only a final command for one unique button in the original, complete view can race the model.
-  function transcript(text: string) {
-    awaitingTranscript.abort();
-    if (!current || input.signal.aborted || busy || acted || direct) return;
-    if (pending) {
-      const turn = current;
-      void pending.then(() => {
-        if (current === turn) transcript(text);
-      });
-      return;
-    }
-    if (!initialView || !view?.treeComplete) return;
-    const button = explicitButton(text, view.tree);
-    if (!button) return;
-    const { element: index, label } = button;
-    const signal = AbortSignal.any([current.signal, input.signal]);
-    const result = run({ kind: "click", element: index }, signal);
-    direct = { revision, element: index, label, result, claimed: false };
-  }
-
   return {
     openAudio,
     preview,
     decide(id: string, allow: boolean) {
       if (decision?.id === id) decision.finish(allow);
     },
-    transcript,
+    transcript(text: string) {
+      requestText = text
+        .trim()
+        .replace(/[.!?]+$/, "")
+        .toLowerCase();
+    },
     begin(afterView?: () => void) {
       current?.abort();
       current = new AbortController();
@@ -582,10 +520,8 @@ export function liveScreenSession(input: {
       busy = false;
       acted = false;
       refreshed = false;
-      direct = undefined;
-      initialView = false;
+      requestText = "";
       partial = "";
-      awaitingTranscript = new AbortController();
       previewed = false;
       started = performance.now();
       pending = run({ kind: "observe" }, signal);
@@ -594,7 +530,6 @@ export function liveScreenSession(input: {
         pending = undefined;
         if (text === undefined) return;
         if (view && !busy) {
-          initialView = true;
           input.context(text);
           preview("");
         } else if (!view)
@@ -615,35 +550,6 @@ export function liveScreenSession(input: {
         if (!currentResponse) return;
         const result = await pending;
         return signal.aborted ? undefined : result;
-      }
-      // Some models request a click just before the final transcript. Give that transcript
-      // a chance to authorize it before showing a confirmation. A partial never authorizes.
-      if (
-        currentResponse &&
-        raw.kind === "click" &&
-        partial &&
-        !awaitingTranscript.signal.aborted
-      ) {
-        await abortableDelay(500, AbortSignal.any([signal, awaitingTranscript.signal]));
-        if (signal.aborted || busy) return;
-      }
-      if (direct && raw.kind !== "observe") {
-        const click = command.safeParse(raw).data;
-        if (
-          direct.claimed ||
-          requested !== direct.revision ||
-          click?.kind !== "click" ||
-          click.element !== direct.element ||
-          (click.label !== undefined && click.label !== direct.label)
-        )
-          return;
-        direct.claimed = true;
-        const result = await direct.result;
-        return signal.aborted ? undefined : result;
-      }
-      if (direct) {
-        await direct.result;
-        if (signal.aborted || busy) return;
       }
       if (!view?.snapshot) {
         const read = observe.safeParse(raw);
@@ -693,9 +599,24 @@ export function liveScreenSession(input: {
               return SCREEN_REPLIES.ambiguous;
             if (action.kind === "click" && action.label !== undefined && action.label !== label)
               return SCREEN_REPLIES.stale;
-            // A late transcript must not override a decision already shown to the caller.
-            initialView = false;
-            if (!(await confirm(label, action.kind === "set" ? action.value : undefined, signal)))
+            const matchesRequest = (row: typeof control) => {
+              const name = row.label?.toLowerCase();
+              return (
+                name &&
+                (requestText === `click ${name}` || requestText === `click the ${name} button`)
+              );
+            };
+            // A final, explicit command for a unique button is itself authorization for one click.
+            const direct =
+              action.kind === "click" &&
+              !acted &&
+              control.role.toLowerCase() === "button" &&
+              matchesRequest(control) &&
+              rows.filter(matchesRequest).length === 1;
+            if (
+              !direct &&
+              !(await confirm(label, action.kind === "set" ? action.value : undefined, signal))
+            )
               return signal.aborted ? undefined : SCREEN_REPLIES.declined;
             if (signal.aborted) return;
           }

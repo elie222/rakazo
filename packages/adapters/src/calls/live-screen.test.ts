@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
@@ -199,6 +199,51 @@ it("rejects an oversized desktop tree before caching it or starting images", asy
 
 const click = { kind: "click", element: 1, revision: 1 };
 
+it("waits for the model and approval to open the earlier of two meetings, then uses the new view", async () => {
+  const { session, context, requests, approval, view, finish, dispatch } = fixture();
+  view.tree = [
+    '- [1] AXButton "Design review at 3 PM"',
+    '- [2] AXButton "Project check-in at 10 AM"',
+    '- [3] AXButton "New meeting"',
+  ].join("\n");
+  session.begin();
+  await context.promise;
+  session.transcript("Open my first meeting of the day.");
+  expect(requests).toHaveLength(1);
+  const proposed = { ...click, element: 2 };
+  await session.tool({ ...proposed, label: "Design review at 3 PM" }, true);
+  expect(approval).not.toHaveBeenCalled();
+  const action = session.tool({ ...proposed, label: "Project check-in at 10 AM" }, true);
+  const confirmation = approval.mock.calls[0]![0];
+  expect(confirmation.control).toBe("Project check-in at 10 AM");
+  expect(requests).toHaveLength(1);
+  session.decide(confirmation.id, true);
+  await dispatch.promise;
+  expect(requests.at(-1)).toMatchObject({ actions: [{ kind: "click", element: 2 }] });
+  view.tree = '- [2] AXButton "Join meeting"';
+  view.snapshot = "meeting-details";
+  finish.resolve();
+  expect(JSON.parse((await action)!)).toMatchObject({
+    completed: 1,
+    view: { revision: 2, tree: view.tree },
+  });
+  await session.tool(proposed, true);
+  expect(requests).toHaveLength(2);
+});
+
+it("never chooses between identical attachment buttons from a transcript alone", async () => {
+  const { session, context, view, requests, approval, highlight } = fixture();
+  view.tree = '- [1] AXButton "Download"\n- [2] AXButton "Download"';
+  session.begin();
+  await context.promise;
+  await session.preview("Click Download");
+  session.transcript("Click Download.");
+  await session.tool({ ...click, label: "Download" }, true);
+  expect(highlight).not.toHaveBeenCalled();
+  expect(approval).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+});
+
 it("prefetches on speech, sends only the tree and dispatches one action per current view", async () => {
   const { session, context, requests, dispatch, finish } = fixture();
   session.begin();
@@ -211,9 +256,10 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
   await session.tool({ ...click, element: 2 });
   await session.tool({ ...click, revision: 0 });
   session.transcript("Click the green button.");
+  await flush();
+  expect(requests).toHaveLength(1);
+  const action = session.tool(click);
   await dispatch.promise;
-  expect(await session.tool({ ...click, label: "Other" })).toBeUndefined();
-  const action = session.tool({ ...click, label: "Green" });
   await session.tool(click);
   finish.resolve();
   expect(JSON.parse((await action)!)).toMatchObject({ completed: 1, view: { revision: 2 } });
@@ -226,65 +272,9 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
       botId: "bot",
       app: "Notes",
       snapshot: "private-token",
-      skipRefresh: true,
       actions: [{ kind: "click", element: 1 }],
     },
   ]);
-});
-
-it("joins a model click that arrives between the preview and the final transcript", async () => {
-  const { session, context, requests, approval, dispatch, finish } = fixture();
-  session.begin();
-  await context.promise;
-  await session.preview("Click Green");
-  const result = session.tool(click, true);
-  expect(approval).not.toHaveBeenCalled();
-  expect(requests).toHaveLength(1);
-  session.transcript("Click Green.");
-  await dispatch.promise;
-  finish.resolve();
-  expect(JSON.parse((await result)!)).toMatchObject({ completed: 1 });
-  expect(requests).toHaveLength(2);
-});
-
-it("never upgrades a rejected model click when the final transcript arrives late", async () => {
-  const { session, context, approval, requests } = fixture();
-  session.begin();
-  await context.promise;
-  const result = session.tool(click);
-  session.decide(approval.mock.calls[0]![0].id, false);
-  await result;
-  session.transcript("Click Green");
-  await session.tool({ kind: "highlight", revision: 1, label: "Green" });
-  expect(requests).toHaveLength(1);
-});
-
-it.each(["Clicking Green.", "Click Green then stop.", "Click Delete."])(
-  "keeps confirmation for %s",
-  async (text) => {
-    const { session, context, view, approval, requests } = fixture();
-    if (text.includes("Delete")) view.tree = '- [1] AXButton "Delete"';
-    session.begin();
-    await context.promise;
-    session.transcript(text);
-    const action = session.tool(click);
-    session.decide(approval.mock.calls[0]![0].id, false);
-    await action;
-    expect(requests).toHaveLength(1);
-  },
-);
-
-it("dispatches a final command when the initial read finishes, even without a model call", async () => {
-  const { session, dispatch, finish, requests, view } = fixture();
-  view.tree = '- [7] AXButton "Next page"';
-  session.begin();
-  session.transcript("Click Next page.");
-  await dispatch.promise;
-  finish.resolve();
-  expect(requests.at(-1)).toMatchObject({
-    actions: [{ kind: "click", element: 7 }],
-    skipRefresh: true,
-  });
 });
 
 it.each(["stop", "interrupt"])(

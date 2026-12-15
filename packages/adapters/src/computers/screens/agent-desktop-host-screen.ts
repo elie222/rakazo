@@ -497,7 +497,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         },
         async (signal) =>
           observeTarget(await target(app, signal, scope.pid), signal, undefined, live),
-        scope.skipRefresh ? "skip" : live ? "live" : "normal",
+        live,
       );
     },
     async close() {

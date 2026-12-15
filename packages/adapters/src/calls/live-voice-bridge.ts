@@ -623,10 +623,10 @@ export class LiveVoiceBridge {
           providerSession?.interrupt?.();
           screen.begin(() => {
             if (!providerSession?.appendText?.(parsed.text, true)) return;
-            screen?.transcript(parsed.text);
             persistTranscript("user", parsed.text);
             sendClient({ type: "text_accepted", text: parsed.text });
           });
+          screen.transcript(parsed.text);
           return;
         }
         if (

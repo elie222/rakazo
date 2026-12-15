@@ -104,7 +104,6 @@ export const hostScreenMethods = {
     app,
     liveGrant: z.string().min(1).max(64).optional(),
     snapshot: z.string().min(1).max(512).optional(),
-    skipRefresh: z.literal(true).optional(),
     actions: z.array(hostScreenAction).min(1).max(HOST_SCREEN_MAX_ACTIONS),
   },
 };
@@ -138,7 +137,6 @@ export type HostScreenScope = {
   signal: AbortSignal;
   live?: boolean;
   liveGrant?: string;
-  skipRefresh?: boolean;
   pid?: number;
   snapshot?: string;
 };
@@ -207,7 +205,7 @@ export function boundedHostScreenTree(tree: string, truncated: boolean) {
 }
 
 /**
- * Runs actions in order until one is refused, then optionally reads the window. Actions stay
+ * Runs actions in order until one is refused, then looks at the window. Actions that ran stay
  * counted even when that look fails, so the bot never repeats them blindly.
  */
 export async function actThenObserve(
@@ -215,7 +213,7 @@ export async function actThenObserve(
   actions: readonly HostScreenAction[],
   perform: (action: HostScreenAction) => Promise<void>,
   observe: (signal: AbortSignal) => Promise<HostScreenObservation>,
-  refresh: "normal" | "live" | "skip",
+  live = false,
 ): Promise<HostScreenActResult> {
   const started = performance.now();
   let completed = 0;
@@ -232,21 +230,16 @@ export async function actThenObserve(
     completed += 1;
   }
   // A live session can request a fresh view while talking if the app is still drawing.
-  if (refresh === "normal") await sleep(300, undefined, { signal });
+  if (!live) await sleep(300, undefined, { signal });
   signal.throwIfAborted();
   // A slow refresh must not obscure an action the driver already acknowledged.
   // Reserve half a second for transport within the bridge's action deadline.
   const remaining = LIVE_SCREEN_ACTION_MS - 500 - (performance.now() - started);
   const result = { completed, ...(error ? { error } : {}) };
-  if (refresh === "skip" || (refresh === "live" && remaining <= 0)) return result;
-  const deadline =
-    refresh === "live"
-      ? requestDeadline(
-          Math.min(remaining, LIVE_SCREEN_READ_MS),
-          "Window refresh timed out.",
-          signal,
-        )
-      : undefined;
+  if (live && remaining <= 0) return result;
+  const deadline = live
+    ? requestDeadline(Math.min(remaining, LIVE_SCREEN_READ_MS), "Window refresh timed out.", signal)
+    : undefined;
   try {
     const observation = deadline
       ? await withAbort(observe(deadline.signal), deadline.signal)

@@ -447,7 +447,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
           if (result.canWatch) watched.set(found.windowId, { app, pid: found.pid });
           return result;
         },
-        scope.skipRefresh ? "skip" : scope.snapshot ? "live" : "normal",
+        Boolean(scope.snapshot),
       );
     },
     async close() {

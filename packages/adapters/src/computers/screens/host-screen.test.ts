@@ -173,7 +173,7 @@ it("returns a completed click even when the live refresh ignores cancellation", 
         reading.resolve(signal);
         return stalled.promise;
       },
-      "live",
+      true,
     );
     const signal = await reading.promise;
     await vi.advanceTimersByTimeAsync(LIVE_SCREEN_ACTION_MS - 2000 - 1);
