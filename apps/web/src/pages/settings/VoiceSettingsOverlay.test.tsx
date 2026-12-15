@@ -1594,6 +1594,14 @@ it("follows cloud and personal defaults from another client and can reactivate t
       ),
     );
     expect(selects(container)[0]?.textContent).toContain("Cloud default");
+    speak.mockClear();
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Hear a sample"]')?.click(),
+    );
+    expect(speak).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ scope: "account" }),
+    );
     voice.status.mockResolvedValue(personal);
     await act(async () => spaceChanged("preferences", client));
     expect(selects(container)[0]?.textContent).toContain("ElevenLabs");

@@ -76,7 +76,7 @@ describe("device voice preference", () => {
     expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
   });
 
-  it("checks eligibility without migrating and keeps confirmation pending after a failed switch", async () => {
+  it("checks eligibility without migrating until an explicit choice is saved", async () => {
     const { DEVICE_VOICE_KEY, needsDeviceVoiceConfirmation, saveDeviceVoiceEnabled } = await import(
       "./device-voice"
     );
@@ -85,8 +85,6 @@ describe("device voice preference", () => {
     expect(store.has(DEVICE_VOICE_KEY)).toBe(false);
     await saveDeviceVoiceEnabled(false);
     expect(await needsDeviceVoiceConfirmation()).toBe(false);
-    await saveDeviceVoiceEnabled(true, "restore");
-    expect(await needsDeviceVoiceConfirmation()).toBe(true);
   });
 
   it("retires an already migrated automatic choice after confirming device voice", async () => {

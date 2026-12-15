@@ -22,6 +22,7 @@ import {
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { includedVoiceOption } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { isCancelledError } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -53,11 +54,7 @@ import { native, useThemedStyles } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 import type { SettingsTarget } from "../../lib/query/settings-target";
 import { settingsRpc, settingsTarget } from "../../lib/query/settings-target";
-import {
-  loadDeviceVoiceEnabled,
-  needsDeviceVoiceConfirmation,
-  saveDeviceVoiceEnabled,
-} from "../../lib/voice/device-voice";
+import { loadDeviceVoiceEnabled, saveDeviceVoiceEnabled } from "../../lib/voice/device-voice";
 import { speakText } from "../../lib/voice/voice";
 import { createVoiceStyles } from "../../lib/voice/voice-settings-styles";
 
@@ -317,13 +314,12 @@ export default function VoiceSettings() {
     if (saved && next) await playCallCue("start").catch(() => undefined);
   }
 
-  async function saveDeviceVoice(next: boolean, intent?: "restore"): Promise<boolean> {
+  async function saveDeviceVoice(next: boolean): Promise<boolean> {
     setPhoneSaveFailed(false);
     deviceVoiceSaveInFlight.current = true;
     deviceVoiceRevision.current++;
     try {
-      if (intent) await saveDeviceVoiceEnabled(next, intent);
-      else await saveDeviceVoiceEnabled(next);
+      await saveDeviceVoiceEnabled(next);
       setDeviceVoice(next);
       return true;
     } catch (err) {
@@ -360,7 +356,6 @@ export default function VoiceSettings() {
     if (nextProvider === INCLUDED_VOICE && transcriptionOnly) return;
     if (pending !== null || !deviceVoiceReady) return;
     setPhoneSaveFailed(false);
-    const wasDeviceVoice = deviceVoice;
     loadRevision.current++;
     setPending("voice");
     setError(null);
@@ -368,9 +363,6 @@ export default function VoiceSettings() {
     try {
       const cred = credentials.find((entry) => entry.provider === nextProvider);
       const browsing = nextProvider !== INCLUDED_VOICE && !cred?.voiceId;
-      const activate = deviceSettings && !browsing;
-      const unconfirmed = activate && (await needsDeviceVoiceConfirmation());
-      if (activate && !(await saveDeviceVoice(false))) return;
       const selection = voiceProviderSelection(nextProvider, status, cred, scope);
       if (selection) {
         try {
@@ -378,13 +370,11 @@ export default function VoiceSettings() {
           setStatus(saved);
           await writeSaved(queryClient, voiceReads(target).status.queryKey, () => saved);
         } catch (err) {
-          if (unconfirmed) {
-            if (!(await saveDeviceVoice(wasDeviceVoice, "restore"))) return;
-          } else if (wasDeviceVoice && !(await saveDeviceVoice(true))) return;
           setError(errorText(err, t`Could not save that voice`));
           return;
         }
-      }
+        if (deviceSettings) await applyAccountVoice();
+      } else if (deviceSettings && !browsing && !(await saveDeviceVoice(false))) return;
       setSetupProvider(browsing ? nextProvider : null);
       selectedProvider.current = nextProvider;
       setProvider(nextProvider);
@@ -622,9 +612,11 @@ export default function VoiceSettings() {
   }
 
   const providerChoices = [
-    ...(status?.included
-      ? [{ key: INCLUDED_VOICE, label: t`Cloud default`, disabled: transcriptionOnly }]
-      : []),
+    ...includedVoiceOption(status).map(({ value, label }) => ({
+      key: value,
+      label,
+      disabled: transcriptionOnly,
+    })),
     ...catalog.map((entry) => ({ key: entry.id, label: entry.name })),
     ...(deviceSettings ? [{ key: DEVICE_CHOICE, label: t`This device` }] : []),
   ];

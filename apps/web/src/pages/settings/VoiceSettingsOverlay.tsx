@@ -24,6 +24,7 @@ import {
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { includedVoiceOption } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -555,6 +556,18 @@ export function VoiceSettingsOverlay({
     }
   }
 
+  const sampleButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={pending === "test" ? t`Playing…` : t`Hear a sample`}
+      disabled={busy || !status?.ready || call !== null}
+      onClick={() => void testVoice()}
+    >
+      {pending === "test" ? <Spinner /> : <Play />}
+    </Button>
+  );
+
   const content = (
     <div className="space-y-4">
       {loading && !catalog.length ? (
@@ -580,9 +593,7 @@ export function VoiceSettingsOverlay({
                     value={provider}
                     disabled={busy || signingIn}
                     options={[
-                      ...(status?.included
-                        ? [{ value: INCLUDED_VOICE, label: t`Cloud default` }]
-                        : []),
+                      ...includedVoiceOption(status),
                       ...catalog.map((entry) => ({
                         value: entry.id,
                         label: credentials.some((cred) => cred.provider === entry.id)
@@ -592,6 +603,9 @@ export function VoiceSettingsOverlay({
                     ]}
                     onValueChange={(next) => void chooseProvider(next)}
                   />
+                  {provider === INCLUDED_VOICE && status?.included === "active" && status.ready
+                    ? sampleButton
+                    : null}
                   {selected && managesConnection && credential ? (
                     <Button
                       variant="secondary"
@@ -862,15 +876,7 @@ export function VoiceSettingsOverlay({
                       />
                     )}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={pending === "test" ? t`Playing…` : t`Hear a sample`}
-                    disabled={busy || !status?.ready || call !== null}
-                    onClick={() => void testVoice()}
-                  >
-                    {pending === "test" ? <Spinner /> : <Play />}
-                  </Button>
+                  {sampleButton}
                 </>
               }
             />

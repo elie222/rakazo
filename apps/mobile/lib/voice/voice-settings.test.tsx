@@ -12,7 +12,6 @@ import { queryClient } from "../query/query";
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   load: vi.fn(),
-  needsConfirmation: vi.fn(async () => false),
   save: vi.fn(),
   params: {} as { spaceId?: string },
   held: null as Promise<void> | null,
@@ -36,7 +35,6 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("./device-voice", () => ({
   loadDeviceVoiceEnabled: state.load,
-  needsDeviceVoiceConfirmation: state.needsConfirmation,
   saveDeviceVoiceEnabled: state.save,
 }));
 vi.mock("../calls/call-sounds", () => ({
@@ -203,7 +201,6 @@ beforeEach(() => {
   queryClient.clear();
   activeProvider = "fish-audio";
   state.load.mockReset().mockResolvedValue(true);
-  state.needsConfirmation.mockReset().mockResolvedValue(false);
   state.save.mockReset().mockResolvedValue(undefined);
   state.held = null;
   state.push.mockReset();
@@ -386,15 +383,15 @@ it("disables provider rows until the saved device preference has loaded", async 
   selected("This device");
 });
 
-it("saves device voice off before activating a connected provider's saved voice", async () => {
+it("leaves the device preference untouched until the account voice is saved", async () => {
   await render();
   const finish = deferred();
-  state.save.mockReturnValue(finish.promise);
+  state.held = finish.promise;
   await click("Other provider");
-  expect(state.save).toHaveBeenCalledWith(false);
-  expect(state.rpc).not.toHaveBeenCalledWith("voice/setVoice", expect.anything());
+  expect(state.save).not.toHaveBeenCalled();
   expect(button("Fish Audio").disabled).toBe(true);
   await act(async () => finish.resolve());
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(false);
   expect(state.rpc).toHaveBeenCalledWith("voice/setVoice", {
     provider: "other",
     voiceId: "other-voice",
@@ -413,21 +410,15 @@ it("keeps the device selected if saving its preference fails", async () => {
   selected("This device");
   unselected("Other provider");
   expect(container.querySelector("input")).toBeNull();
-  expect(state.rpc).not.toHaveBeenCalledWith("voice/setVoice", expect.anything());
-  expect(container.textContent).toContain("Could not save that preference");
-  await click("Fish Audio");
-  selected("Fish Audio");
+  expect(container.textContent).toContain("This phone still uses its own voice");
+  await click("Retry");
+  selected("Other provider");
+  expect(state.rpc.mock.calls.filter(([proc]) => proc === "voice/setVoice")).toHaveLength(1);
 });
 
-it.each([
-  [true, false],
-  [false, false],
-  [true, true],
-  [false, true],
-])(
-  "restores the previous preference after activation fails (device: %s, unconfirmed: %s)",
-  async (device, unconfirmed) => {
-    state.needsConfirmation.mockResolvedValueOnce(unconfirmed);
+it.each([true, false])(
+  "leaves the previous preference untouched after activation fails (device: %s)",
+  async (device) => {
     state.load.mockResolvedValue(device);
     await render();
     const original = state.rpc.getMockImplementation()!;
@@ -439,8 +430,7 @@ it.each([
     await click("Other provider");
     unselected("Other provider");
     expect(container.textContent).toContain("Could not save that voice");
-    if (unconfirmed) expect(state.save.mock.calls).toEqual([[false], [device, "restore"]]);
-    else expect(state.save.mock.calls).toEqual(device ? [[false], [true]] : [[false]]);
+    expect(state.save).not.toHaveBeenCalled();
     if (device) {
       selected("This device");
       await click("Fish Audio");
@@ -465,7 +455,6 @@ it.each(["Fish Audio", "New provider"])(
 );
 
 it("keeps an unconfirmed device preference until provider setup succeeds", async () => {
-  state.needsConfirmation.mockResolvedValue(true);
   const original = state.rpc.getMockImplementation()!;
   state.rpc.mockImplementation((proc: string, args?: { provider: string }) =>
     proc === "voice/connect" ? { provider: "new", voiceId: "new-voice" } : original(proc, args),

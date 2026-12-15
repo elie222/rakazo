@@ -53,7 +53,7 @@ export const voiceSources: Pick<
       loaded: true,
       customized: true,
       ready: status.ready,
-      defaultProvider: status.provider ?? "",
+      defaultProvider: status.included === "active" ? "" : (status.provider ?? ""),
       providers: [...catalog, ...unavailable].map((entry) => {
         const credential = credentials.find((item) => item.provider === entry.id);
         const { modelConnections, modelSignIn, serverEndpoint, minKeyLength } = voiceConnectionForm(

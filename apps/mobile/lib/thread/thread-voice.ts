@@ -7,6 +7,7 @@ import {
   resolvePersonaColorDef,
   speechFromBlocks,
 } from "@rakazo/core";
+import { cloudDefaultLabel } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import type { RefObject } from "react";
@@ -241,7 +242,7 @@ export function useThreadVoiceCall({
       selectedSpaceId() === spaceId;
     try {
       const confirmation = await bestEffort("read voice choice", needsDeviceVoiceConfirmation());
-      // An unreadable preference cannot authorize hosted speech, even if storage recovers mid-call.
+      // An unreadable preference cannot authorize hosted reply playback, even if storage recovers mid-call.
       const deviceOnly = confirmation === undefined;
       if (confirmation) {
         const status = await bestEffort("check for included live voice", loadVoiceStatus());
@@ -252,7 +253,7 @@ export function useThreadVoiceCall({
               t`Choose a voice for calls`,
               t`Cloud default offers better voice quality. This device speaks replies locally, but call audio may still be sent for transcription.`,
               [
-                { text: t`Cloud default`, onPress: () => resolve(false) },
+                { text: cloudDefaultLabel(), onPress: () => resolve(false) },
                 { text: t`This device`, onPress: () => resolve(true) },
                 { text: t`Cancel`, style: "cancel", onPress: () => resolve(null) },
               ],
@@ -272,9 +273,7 @@ export function useThreadVoiceCall({
             autoLanguage,
             loadDeviceVoiceEnabled: deviceOnly ? async () => true : loadDeviceVoiceEnabled,
             dictationAvailable,
-            loadVoiceStatus: deviceOnly
-              ? async () => ({ ready: false, transcribe: false })
-              : loadVoiceStatus,
+            loadVoiceStatus,
           }),
           loadCallCallerName(() => rpc("me")),
           loadCallGreetingEnabled().catch(() => true),

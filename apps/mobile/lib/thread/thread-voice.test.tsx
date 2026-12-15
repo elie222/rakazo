@@ -9,6 +9,7 @@ import { rpc } from "../api/api";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import { blockText } from "../api/mobile-types";
 import { clearSessionToken, currentSessionGeneration, saveSessionToken } from "../api/session";
+import { saveCallAutoLanguage } from "../calls/call-language-preference";
 import type { CallState } from "../calls/call-session";
 import { getSnapshot as getCallSnapshot, startCall } from "../calls/call-session";
 import { loadCallGreetingEnabled } from "../calls/call-sounds";
@@ -206,6 +207,26 @@ describe("useThreadVoiceCall hand-over", () => {
     expect(loadDeviceVoiceEnabled).not.toHaveBeenCalled();
     expect(saveDeviceVoiceEnabled).not.toHaveBeenCalled();
     expect(vi.mocked(rpc).mock.calls.some(([method]) => method === "voice/status")).toBe(false);
+  });
+
+  it("keeps automatic transcription available with local replies when storage is locked", async () => {
+    vi.mocked(needsDeviceVoiceConfirmation).mockRejectedValueOnce(new Error("Locked"));
+    vi.mocked(rpc).mockImplementation((async (proc: string) => {
+      if (proc !== "voice/status") throw new Error("Unauthorized");
+      return { ready: true, transcribe: true, realtime: true, included: "active" };
+    }) as typeof rpc);
+    await saveCallAutoLanguage(true);
+    try {
+      render("riley");
+      await startVoiceCall?.();
+      await flush();
+      expect(startCall).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceOnly: true, realtime: false, transcribe: true }),
+      );
+    } finally {
+      await saveCallAutoLanguage(false);
+      vi.mocked(rpc).mockReset().mockRejectedValue(new Error("Unauthorized"));
+    }
   });
 
   it("ignores a chooser answer after leaving and reopening the same chat", async () => {

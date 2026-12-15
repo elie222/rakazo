@@ -49,12 +49,9 @@ export async function needsDeviceVoiceConfirmation(): Promise<boolean> {
   return (await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) === "1";
 }
 
-export function saveDeviceVoiceEnabled(
-  on: boolean,
-  intent: "choose" | "restore" = "choose",
-): Promise<void> {
+export function saveDeviceVoiceEnabled(on: boolean): Promise<void> {
   choices += 1;
-  const saved = intent === "restore" ? write(on ? "1" : "0") : write(on ? "device" : "cloud");
+  const saved = write(on ? "device" : "cloud");
   const settled = lastWrite;
   choiceSaving = settled;
   void settled.then(() => {
