@@ -50,6 +50,9 @@ export const routinesRpc = {
           .object({
             routineId: Id,
             name: z.string().min(1).optional(),
+            // No length cap here, as with name above: the editor resends the stored prompt and
+            // schedules on every save, so a routine saved before the create caps existed must
+            // still rename or toggle without rewriting its instruction in the same save.
             prompt: z.string().min(1).optional(),
             crons: z.array(z.string().min(1)).optional(),
             timezone: TimeZoneSchema.optional(),

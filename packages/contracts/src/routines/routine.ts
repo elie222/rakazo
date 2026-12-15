@@ -258,13 +258,22 @@ export const RoutineSchema = z.object({
 export type Routine = z.infer<typeof RoutineSchema>;
 
 export const ROUTINE_NAME_MAX_LENGTH = 80;
+/** The longest routine instruction; it enters the model context on every run. */
+export const ROUTINE_PROMPT_MAX_LENGTH = 100_000;
+/** The most schedules one routine may carry. */
+export const ROUTINE_CRONS_MAX = 20;
+/** The longest single cron expression. */
+export const ROUTINE_CRON_MAX_LENGTH = 128;
 
 export const CreateRoutineInput = z
   .object({
     botId: Id,
     name: z.string().min(1).max(ROUTINE_NAME_MAX_LENGTH),
-    prompt: z.string().min(1),
-    crons: z.array(z.string().min(1)).default([]),
+    prompt: z.string().min(1).max(ROUTINE_PROMPT_MAX_LENGTH),
+    crons: z
+      .array(z.string().min(1).max(ROUTINE_CRON_MAX_LENGTH))
+      .max(ROUTINE_CRONS_MAX)
+      .default([]),
     timezone: TimeZoneSchema.default("UTC"),
     notify: z.boolean().default(true),
     inChat: z.boolean().default(false),

@@ -11,7 +11,11 @@ import {
   reviewMemorySuggestion,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
-import { isDeletableMemoryDocument, MEMORY_INDEX_PATH } from "@rakazo/contracts";
+import {
+  isDeletableMemoryDocument,
+  MEMORY_DOCUMENT_CONTENT_MAX_LENGTH,
+  MEMORY_INDEX_PATH,
+} from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
@@ -111,7 +115,13 @@ export function memoryRoutes(ctx: RouterContext) {
   async function editableMemoryDocument(
     actor: Actor,
     documentId: string,
-  ): Promise<{ id: string; scope: "bot" | "user" | "member"; botId: string | null; path: string }> {
+  ): Promise<{
+    id: string;
+    scope: "bot" | "user" | "member";
+    botId: string | null;
+    path: string;
+    content: string;
+  }> {
     const doc = await deps.prisma.memoryDocument.findFirst({
       where: { id: documentId, spaceId: actor.spaceId },
       include: {
@@ -193,6 +203,20 @@ export function memoryRoutes(ctx: RouterContext) {
       }),
       update: authed.memory.update.handler(async ({ context, input }) => {
         const doc = await editableMemoryDocument(context.actor, input.documentId);
+        // The schema accepts up to an absolute ceiling so an oversized imported note can still
+        // be opened and shrunk. Growth past the normal cap is refused here, where the saved
+        // document is known: a document already over the cap may only shrink toward it.
+        if (input.content.length > MEMORY_DOCUMENT_CONTENT_MAX_LENGTH) {
+          if (
+            doc.content.length <= MEMORY_DOCUMENT_CONTENT_MAX_LENGTH ||
+            input.content.length > doc.content.length
+          ) {
+            throw new ClientError(
+              "VALIDATION",
+              `This note is over the save limit. Shorten it and save again.`,
+            );
+          }
+        }
         const updated = await deps.memory
           .commit(
             {

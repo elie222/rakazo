@@ -22,7 +22,12 @@ import {
 } from "./external-conversations.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
-import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
+import {
+  ChatAlertSchema,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+  ThreadMessagePageSchema,
+  ThreadSnapshotSchema,
+} from "./thread.js";
 import { PinnedMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
@@ -35,7 +40,7 @@ import {
 const answerFields = {
   runId: Id,
   messageId: Id,
-  answer: z.string(),
+  answer: z.string().max(THREAD_MESSAGE_TEXT_MAX_LENGTH),
   /** Carries the call id for an answer spoken during a call. */
   clientNonce: z.string().min(1).max(200).optional(),
   /** A login card's answer, one per requested field; `answer` is then empty. */
@@ -150,7 +155,7 @@ export const threadsRpc = {
     followUp: oc
       .input(
         threadTarget.safeExtend({
-          text: z.string().min(1),
+          text: z.string().min(1).max(THREAD_MESSAGE_TEXT_MAX_LENGTH),
           /** Carries the call id, so a turn taken mid-run stays in the call's card. */
           clientNonce: z.string().min(1).max(200).optional(),
           /** The chat the call is in; refused when the bot's chat for this person moved. */
