@@ -40,7 +40,7 @@ it("records the reviewed recipient on the captured Space and settings copy befor
   expect(pendingVoiceConsent()?.recipient).toEqual(recipient);
   pendingVoiceConsent()!.finish(true);
   await Promise.all([first, second]);
-  expect(api.client).toHaveBeenCalledWith("space-a");
+  expect(api.client).toHaveBeenCalledWith("space-a", undefined);
   expect(api.status).toHaveBeenCalledWith(
     { uses: ["voice"], settingsScope: "account" },
     { signal: undefined },

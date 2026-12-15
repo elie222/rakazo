@@ -333,6 +333,32 @@ it("allows local capture without claiming a stale thread is private", async () =
   expect(f.send).not.toHaveBeenCalled();
 });
 
+it("keeps a pending deletion from releasing the next recording", async () => {
+  const f = fixture();
+  const pending = deferred();
+  const release = vi.fn();
+  f.storage.claim = async () => release;
+  f.storage.remove = () => pending.promise;
+  await f.mount();
+  await act(() => f.meeting.open());
+  await act(async () => f.meeting.stop());
+  await act(async () => {
+    void f.meeting.back(true);
+    await flush();
+    await f.meeting.back();
+    await f.meeting.open();
+  });
+  expect(f.meeting.fileBusy).toBe(true);
+  expect(release).not.toHaveBeenCalled();
+  await act(async () => pending.resolve());
+  expect(release).toHaveBeenCalledOnce();
+  await act(() => f.meeting.open());
+  await f.speak(second);
+  await act(async () => f.meeting.stop());
+  expect(f.meeting.phase).toBe("stopped");
+  expect(f.meeting.savedMs).toBe(1000);
+});
+
 it("retains the recording lock until a detached export finishes", async () => {
   const f = fixture();
   const release = vi.fn();

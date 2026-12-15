@@ -1,17 +1,15 @@
-import { t } from "@lingui/core/macro";
 import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meeting";
-import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
 import { ClientError, requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { beginMeetingCapture } from "../../../lib/calls/call-activity";
-import { readTranscriptionBody, transcriptionLanguage } from "../../../lib/calls/dictation";
-import { bytesToBase64, float32ToPcm16AtTargetRate } from "../../../lib/calls/live-voice-client";
+import { sessionChangedUnderPage } from "../../../lib/calls/call-session";
+import { transcribeAudio, transcriptionLanguage } from "../../../lib/calls/dictation";
+import { float32ToPcm16AtTargetRate } from "../../../lib/calls/live-voice-client";
 import { claimMeetingMicrophone } from "../../../lib/calls/meeting-microphone";
-import { ensureVoiceConsent, invalidateVoiceConsent } from "../../../lib/calls/voice-consent";
+import { ensureVoiceConsent } from "../../../lib/calls/voice-consent";
 import { downloadBlob } from "../../../lib/pages/artifact-open";
-import { withSpaceHeaders } from "../../../lib/query/rpc";
 
 function database() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -136,28 +134,16 @@ export function browserMeetingDevice(
       }
     },
     async transcribe(wav, signal) {
-      if (!spaceId) throw new Error("Missing meeting destination");
-      await ensureVoiceConsent(spaceId, undefined, signal);
-      const response = await fetch("/api/voice/transcribe", {
-        method: "POST",
-        credentials: "include",
+      if (!userId || !spaceId || sessionChangedUnderPage()) throw new Error("Session changed");
+      await ensureVoiceConsent(spaceId, undefined, signal, userId);
+      if (sessionChangedUnderPage()) throw new Error("Session changed");
+      return transcribeAudio(wav, {
+        spaceId,
+        expectedUserId: userId,
+        mimeType: "audio/wav",
+        language: transcriptionLanguage(),
         signal,
-        headers: withSpaceHeaders({ "content-type": "application/json" }, spaceId),
-        body: JSON.stringify({
-          audioBase64: bytesToBase64(wav),
-          mimeType: "audio/wav",
-          language: transcriptionLanguage(),
-        }),
       });
-      const body = await readTranscriptionBody(response, signal);
-      if (!response.ok || typeof body.text !== "string") {
-        if (body.code === "AI_CONSENT_REQUIRED") {
-          invalidateVoiceConsent();
-          throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, body.code);
-        }
-        throw new Error(t`Could not transcribe that recording.`);
-      }
-      return body.text;
     },
     async download(recording) {
       const parts: BlobPart[] = [];

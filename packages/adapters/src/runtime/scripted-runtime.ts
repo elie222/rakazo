@@ -49,21 +49,21 @@ export class ScriptedAgentRuntime implements AgentRuntime {
         throw new Error(scriptedFailure(request.prompt));
       }
       // Only a continuation takes steering as its task. Resumed attempts reclaim the same rows.
-      const steering = (await request.claimSteering?.([])) ?? [];
+      const steering = ((await request.claimSteering?.([])) ?? []).map(
+        (item) => item.historyText ?? item.text,
+      );
       const steeredPrompt =
         request.prompt.includes(STEERING_CONTINUATION_PROMPT) && steering.length
-          ? steering.map((item) => item.historyText ?? item.text).join("\n")
+          ? steering.filter((text) => !containsMeetingTranscript(text)).join("\n") || steering[0]
           : undefined;
       const prompt = steeredPrompt ?? request.prompt;
-      // A run hangs on its own words: a peer's wake on the peer's text, a reply without the
-      // message it quotes.
+      // Timed work uses the peer’s own words and excludes quoted replies.
       const hangMs =
         referenceOnly || containsMeetingTranscript(prompt)
           ? undefined
           : hangDuration(peerMessage(prompt)?.text ?? prompt.replace(REPLY_CONTEXT, ""));
       if (hangMs !== undefined) {
-        // Long-running work happens on the computer, which starts it like any real run would;
-        // a background helper has none and works with what it was given.
+        // Background helpers have no computer to start for long-running work.
         if (!prompt.startsWith(BACKGROUND_HELPER_TASK_CUE)) {
           yield {
             type: "tool",

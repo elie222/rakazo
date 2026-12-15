@@ -345,6 +345,28 @@ describeWithDatabase("structured @ mention targets", () => {
     });
   });
 
+  it("refuses meeting audio and chat requests when the browser has replaced the recording owner", async () => {
+    const cookie = await signup(app, `replacement-${stamp}@rakazo.test`, "Replacement");
+    const headers = {
+      cookie,
+      origin: "http://127.0.0.1:5173",
+      "content-type": "application/json",
+      "x-rakazo-expected-user-id": "original-user",
+    };
+    const audio = await app.request("/api/voice/transcribe", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ audioBase64: "AAAA", mimeType: "audio/wav" }),
+    });
+    expect(audio.status).toBe(401);
+    const account = await app.request("/rpc/me", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ json: {} }),
+    });
+    expect(account.status).toBe(401);
+  });
+
   it("keeps recorded speech inside the meeting boundary in the bot task", async () => {
     const cookie = await signup(app, `meeting-${stamp}@rakazo.test`, "Meeting Owner");
     const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {

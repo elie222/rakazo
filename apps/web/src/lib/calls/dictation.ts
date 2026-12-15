@@ -1,6 +1,9 @@
 import { t } from "@lingui/core/macro";
+import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import {
+  bytesToBase64,
+  ClientError,
   cancelResponseBody,
   combineTranscript,
   isAbortError,
@@ -680,39 +683,20 @@ export class Dictation {
       await ensureVoiceConsent(spaceId, undefined, abort.signal);
       if (this.token !== mine) return;
       timer = setTimeout(() => abort.abort(new Error(timedOutMessage)), VOICE_RESPONSE_TIMEOUT_MS);
-      const audioBase64 = await blobToBase64(blob);
+      const audio = new Uint8Array(await blob.arrayBuffer());
       if (this.token !== mine) return;
-      const res = await withAbort(
-        fetch("/api/voice/transcribe", {
-          method: "POST",
-          headers: withSpaceHeaders({ "content-type": "application/json" }, spaceId),
-          credentials: "include",
-          body: JSON.stringify({
-            audioBase64,
-            mimeType: blob.type,
-            language: autoLanguage
-              ? undefined
-              : (this.deviceLanguage?.split("-")[0]?.toLowerCase() ?? transcriptionLanguage()),
-            callId: requestCallId,
-          }),
-          signal: abort.signal,
-        }),
-        abort.signal,
-      );
-      if (this.token !== mine) {
-        cancelResponseBody(res);
-        return;
-      }
-      const body = await readTranscriptionBody(res, abort.signal);
+      const text = await transcribeAudio(audio, {
+        spaceId,
+        mimeType: blob.type,
+        language: autoLanguage
+          ? undefined
+          : (this.deviceLanguage?.split("-")[0]?.toLowerCase() ?? transcriptionLanguage()),
+        callId: requestCallId,
+        signal: abort.signal,
+      });
       if (this.token !== mine) return;
-      if (!res.ok) {
-        if (body.code === "AI_CONSENT_REQUIRED") invalidateVoiceConsent();
-        this.failListening(mine, voiceAccountErrorText(body) ?? body.error ?? couldNotTranscribe);
-        return;
-      }
       // The recorder captures fresh audio, so matching words are intentional repetitions.
       const prefix = normalizedTranscript(this.snapshot.transcript);
-      const text = body.text ?? "";
       this.finish(
         prefix ? [prefix, normalizedTranscript(text)].filter(Boolean).join(" ") : text,
         mine,
@@ -767,20 +751,55 @@ export class Dictation {
   }
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-export function readTranscriptionBody(response: Response, signal: AbortSignal) {
-  return readJsonObjectWithin<{ text?: string; error?: string; code?: string }>(response, {
-    maxBytes: MAX_TRANSCRIPTION_RESPONSE_BYTES,
-    tooLargeMessage: t`Transcription response is too large.`,
+export async function transcribeAudio(
+  audio: Uint8Array,
+  {
+    spaceId,
+    expectedUserId,
     signal,
-  });
+    ...clip
+  }: {
+    spaceId: string | null;
+    expectedUserId?: string;
+    signal: AbortSignal;
+    mimeType: string;
+    language?: string;
+    callId?: string;
+  },
+) {
+  signal.throwIfAborted();
+  const response = await withAbort(
+    fetch("/api/voice/transcribe", {
+      method: "POST",
+      headers: withSpaceHeaders({ "content-type": "application/json" }, spaceId, expectedUserId),
+      credentials: "include",
+      body: JSON.stringify({ audioBase64: bytesToBase64(audio), ...clip }),
+      signal,
+    }),
+    signal,
+  );
+  if (signal.aborted) {
+    cancelResponseBody(response);
+    signal.throwIfAborted();
+  }
+  const body = await readJsonObjectWithin<{ text?: string; error?: string; code?: string }>(
+    response,
+    {
+      maxBytes: MAX_TRANSCRIPTION_RESPONSE_BYTES,
+      tooLargeMessage: t`Transcription response is too large.`,
+      signal,
+    },
+  );
+  if (!response.ok || typeof body.text !== "string") {
+    if (body.code === "AI_CONSENT_REQUIRED") {
+      invalidateVoiceConsent();
+      throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, body.code);
+    }
+    throw new Error(
+      voiceAccountErrorText(body) ?? body.error ?? t`Could not transcribe that recording.`,
+    );
+  }
+  return body.text;
 }
 
 export const dictation = new Dictation();

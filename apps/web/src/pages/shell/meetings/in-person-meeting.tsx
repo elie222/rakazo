@@ -32,7 +32,8 @@ export function InPersonMeeting({
   const spaceId = bot?.spaceId;
   const device = useMemo(() => browserMeetingDevice(user, spaceId), [user, spaceId]);
   const send = useSave({
-    save: (message: MeetingMessage, rpc) => rpc.threads.send(message),
+    save: (message: MeetingMessage, rpc) =>
+      rpc.threads.send(message, { context: { expectedUserId: user ?? "", spaceId } }),
     onSaved: onClose,
     closesScreen: true,
   });
@@ -43,11 +44,11 @@ export function InPersonMeeting({
     if (transcript.current && m.active)
       transcript.current.scrollTop = transcript.current.scrollHeight;
   }, [m.text, m.active]);
-  useEventListener(m.active || m.exporting ? window : null, "beforeunload", (event) =>
+  useEventListener(m.active || m.fileBusy ? window : null, "beforeunload", (event) =>
     event.preventDefault(),
   );
   useEventListener(m.active ? window : null, "pagehide", m.interrupt);
-  const busy = send.pending || m.exporting;
+  const busy = send.pending || m.fileBusy;
   const status = recordingStatus(m);
   return (
     <OverlayDialog

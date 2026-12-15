@@ -7,6 +7,7 @@ import {
   dictation as composerDictation,
   Dictation,
   MAX_ENDPOINT_RECORDING_MS,
+  transcribeAudio,
   transcriptionLanguage,
   webSpeechAvailable,
   webSpeechNeedsServerFallback,
@@ -2319,6 +2320,28 @@ describe("Dictation web speech", () => {
     instances[1]?.onerror?.({ error: "network" });
     expect(offline.state.error).toBe("Dictation failed: network");
     expect(started).not.toHaveBeenCalled();
+  });
+});
+
+it("binds the audio upload to the recording owner and Space even after a selection change", async () => {
+  const fetch = vi.fn(async (_path: string, _init: RequestInit) =>
+    Response.json({ text: "Notes" }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("window", { localStorage: { getItem: () => "new-space" } });
+  await transcribeAudio(new Uint8Array([0, 255, 128]), {
+    spaceId: "original-space",
+    expectedUserId: "original-user",
+    signal: new AbortController().signal,
+    mimeType: "audio/wav",
+  });
+  const init = fetch.mock.calls[0]![1];
+  const headers = new Headers(init.headers);
+  expect(headers.get("x-rakazo-expected-user-id")).toBe("original-user");
+  expect(headers.get("x-rakazo-space-id")).toBe("original-space");
+  expect(JSON.parse(String(init.body))).toMatchObject({
+    audioBase64: "AP+A",
+    mimeType: "audio/wav",
   });
 });
 

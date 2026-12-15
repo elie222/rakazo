@@ -36,30 +36,27 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
   const foreground = useAppForeground();
   const m = useInPersonMeeting(bot, device, send.run, foreground);
   const [signIn, setSignIn] = useState<() => void>();
-  const allowRemoval = usePreventRemove(
-    (m.active || m.exporting) && !signIn,
-    ({ data, repeat }) => {
-      const payload = data.action.payload;
-      if (payload && "name" in payload && payload.name === "sign-in") {
-        m.interrupt();
-        setSignIn(() => repeat);
-        allowRemoval();
-        return;
-      }
-      if (m.phase === "recording")
-        Alert.alert(t`Stop recording?`, undefined, [
-          { text: t`Keep recording`, style: "cancel" },
-          { text: t`Stop and save`, onPress: () => m.stop() },
-        ]);
-    },
-  );
+  const allowRemoval = usePreventRemove((m.active || m.fileBusy) && !signIn, ({ data, repeat }) => {
+    const payload = data.action.payload;
+    if (payload && "name" in payload && payload.name === "sign-in") {
+      m.interrupt();
+      setSignIn(() => repeat);
+      allowRemoval();
+      return;
+    }
+    if (m.phase === "recording")
+      Alert.alert(t`Stop recording?`, undefined, [
+        { text: t`Keep recording`, style: "cancel" },
+        { text: t`Stop and save`, onPress: () => m.stop() },
+      ]);
+  });
   useEffect(() => {
     signIn?.();
   }, [signIn]);
   useEffect(() => {
     if (!focused || call) m.interrupt();
   }, [focused, call]);
-  const busy = send.pending || m.exporting;
+  const busy = send.pending || m.fileBusy;
   const status = recordingStatus(m);
   return (
     <>
@@ -139,7 +136,7 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
             <NativeActionButton
               label={t`Send transcript`}
               busy={send.pending}
-              disabled={m.exporting}
+              disabled={m.fileBusy}
               onPress={m.submit}
             />
           ) : null}

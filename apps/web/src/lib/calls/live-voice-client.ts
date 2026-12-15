@@ -1,5 +1,6 @@
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
 import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
+import { bytesToBase64 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { speechRate } from "./speech-rate-preference.js";
 
@@ -82,12 +83,6 @@ interface LiveVoiceClientOptions {
   onTranscript: (speaker: "user" | "bot", text: string) => void;
   onClosed: (reason?: { error?: string; farewell?: string; beforeReady: boolean }) => void;
   onMicError: (message: string) => void;
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
-  return btoa(binary);
 }
 
 function base64ToInt16(base64: string): Int16Array {

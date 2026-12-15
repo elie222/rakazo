@@ -48,13 +48,14 @@ export function useInPersonMeeting(
   const session = useRef<LocalRecording | undefined>(undefined);
   const release = useRef<(() => void) | undefined>(undefined);
   const capture = useRef<AbortController | undefined>(undefined);
-  const exportTask = useRef<Promise<void> | undefined>(undefined);
-  const [exporting, setExporting] = useState(false);
+  const fileTask = useRef<Promise<void> | undefined>(undefined);
+  const [fileBusy, setFileBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     let opened: RecordingStore | undefined;
     setPhase("loading");
+    setFileBusy(false);
     setRecords([]);
     setState(emptyRecording);
     setProblem(undefined);
@@ -80,11 +81,12 @@ export function useInPersonMeeting(
       const pending = session.current?.close();
       const unlock = release.current;
       release.current = undefined;
-      void Promise.all([pending, exportTask.current]).then(() => {
+      void Promise.all([pending, fileTask.current]).then(() => {
         unlock?.();
         opened?.close?.();
       });
       session.current = undefined;
+      fileTask.current = undefined;
     };
   }, [device]);
 
@@ -211,7 +213,7 @@ export function useInPersonMeeting(
       phase === "stopped",
   );
   function submit() {
-    if (!canSend || !record) return;
+    if (!canSend || !record || fileTask.current) return;
     send({
       botId: record.botId,
       expectedThreadId: record.threadId,
@@ -220,37 +222,33 @@ export function useInPersonMeeting(
     });
   }
 
-  async function back(remove = false) {
+  async function fileAction(action: "back" | "delete" | "export") {
     const current = session.current;
-    if (!current || exportTask.current) return;
-    await current.close();
-    if (remove) {
-      try {
-        await store.current?.remove(current.record.id);
+    const storage = store.current;
+    if (!current || !storage || fileTask.current) return;
+    setFileBusy(true);
+    const task = (async () => {
+      if (action === "export") return device.download(current);
+      await current.close();
+      if (action === "delete") await storage.remove(current.record.id);
+      if (session.current !== current) return;
+      if (action === "delete")
         setRecords((old) => old.filter((record) => record.id !== current.record.id));
-      } catch {
-        setProblem("storage");
-        return;
-      }
-    }
-    release.current?.();
-    release.current = undefined;
-    session.current = undefined;
-    setProblem(undefined);
-    setState(emptyRecording);
-    setPhase("ready");
-  }
-
-  async function download() {
-    const current = session.current;
-    if (!current || exportTask.current) return;
-    setExporting(true);
-    exportTask.current = device.download(current).catch(() => {
-      if (session.current === current) setProblem("export");
+      release.current?.();
+      release.current = undefined;
+      session.current = undefined;
+      setProblem(undefined);
+      setState(emptyRecording);
+      setPhase("ready");
+    })().catch(() => {
+      if (session.current === current) setProblem(action === "export" ? "export" : "storage");
     });
-    await exportTask.current;
-    exportTask.current = undefined;
-    setExporting(false);
+    fileTask.current = task;
+    await task;
+    if (fileTask.current === task) {
+      fileTask.current = undefined;
+      setFileBusy(false);
+    }
   }
   const capturing = phase === "recording" || phase === "starting";
   return {
@@ -265,10 +263,10 @@ export function useInPersonMeeting(
     open,
     stop,
     interrupt,
-    back,
+    back: (remove = false) => fileAction(remove ? "delete" : "back"),
     submit,
-    download,
-    exporting,
+    download: () => fileAction("export"),
+    fileBusy,
     needsRetry:
       Boolean(bot) &&
       (state.paused ||
@@ -277,7 +275,7 @@ export function useInPersonMeeting(
           !state.transcribing &&
           state.savedMs > 0 &&
           !state.storageFailed)),
-    retry: () => bot && session.current?.retry(),
+    retry: () => bot && !fileTask.current && session.current?.retry(),
     duration: transcriptTime(state.savedMs),
     tooLong,
     capturing,

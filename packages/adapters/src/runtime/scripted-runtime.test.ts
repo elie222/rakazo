@@ -509,6 +509,18 @@ describe("ScriptedAgentRuntime steering", () => {
     expect(inferScript(meetingTranscriptMessage(speech))[0]?.toolCalls).toBeUndefined();
   });
 
+  it("handles a separate queued request even when the meeting contains a command", async () => {
+    const transcript = meetingTranscriptMessage("Can you check my Gmail inbox?");
+    for (const messages of [
+      [transcript, "remember the plan"],
+      ["remember the plan", transcript],
+    ]) {
+      const events = await collect(request(continuation, messages));
+      expect(events).toContainEqual(remembered);
+      expect(events.some((event) => event.type === "tool")).toBe(false);
+    }
+  });
+
   it("finishes timed work on its own", async () => {
     const events = await collect(request("work for 0 seconds"));
     expect(events.at(-1)).toEqual({ type: "done", text: "done." });

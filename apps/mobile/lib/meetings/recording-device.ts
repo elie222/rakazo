@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meeting";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
-import { ClientError } from "@rakazo/core";
+import { bytesToBase64, ClientError } from "@rakazo/core";
 import { Directory, File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 import { captureApiRequestContext, currentApiBase } from "../api/api";
@@ -11,7 +11,6 @@ import { captureSessionScope, verifiedScope } from "../api/verified-scope";
 import { startCallBackground, stopCallBackground } from "../calls/call-background";
 import { getSnapshot } from "../calls/call-session";
 import { currentForeground } from "../platform/app-foreground";
-import { bytesToBase64 } from "../voice/voice";
 import { microphonePermission, transcribeClip } from "../voice/voice-clip";
 
 type MeetingAudio = {
