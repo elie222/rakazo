@@ -25,7 +25,7 @@ prepare() {
   fi
   for locale in $locales; do
     node "$gaps" list "$locale" |
-      jq -c 'map({key, english, notes}) | select(length > 0) | _nwise(60)' |
+      jq -c 'map({key, english, notes}) as $gaps | range(0; length; 60) | $gaps[.:. + 60]' |
       awk -v dir="$work/batches" -v locale="$locale" '{ print > (dir "/" locale "." NR ".json") }'
   done
   if [[ -n $(ls -A "$work/batches") ]]; then needed=true; else needed=false; fi
