@@ -189,14 +189,17 @@ describe("Zipbox computer backend", () => {
     expect(emulator.boxes.get(computer.id)!.status).toBe("running");
   });
 
-  it("kills a cancelled command by id", async () => {
+  it("kills a cancelled command by id, keeping what it printed", async () => {
     const { emulator, provider, computer } = await started();
     emulator.hangs = (command) => command.includes("infinity");
+    emulator.prints = (command) => (command.includes("infinity") ? ["progress\n"] : []);
     const controller = new AbortController();
     const finished = run(provider, computer, 60_000, { ...ctx, signal: controller.signal });
     await new Promise((resolve) => setTimeout(resolve, 20));
     controller.abort();
-    expect((await finished).at(-1)).toEqual({ type: "exit", code: 130 });
+    const events = await finished;
+    expect(events).toContainEqual({ type: "stdout", data: "progress\n" });
+    expect(events.at(-1)).toEqual({ type: "exit", code: 130 });
     expect(emulator.killed).toHaveLength(1);
     expect(emulator.requests.some((entry) => entry.startsWith("pause "))).toBe(false);
   });

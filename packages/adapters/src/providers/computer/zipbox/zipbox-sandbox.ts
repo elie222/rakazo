@@ -429,7 +429,7 @@ async function runCommand(
     // The box ends a command whose stream disconnected; one that had started is also killed by
     // id, so it is stopped before this returns.
     if (commandId !== undefined) await stopCommand(box, commandId, pause);
-    return ABORTED;
+    return { ...ABORTED, stdout, stderr: stderr + ABORTED.stderr };
   }
 }
 
