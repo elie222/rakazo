@@ -91,6 +91,7 @@ export interface FallbackStreamState {
    */
   retriesEmptyReply?(): boolean;
   requiresImageInput(): boolean;
+  onRetrying?(active: boolean): void;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   onContextLimit(contextWindow: number): void;
   /**
@@ -254,6 +255,12 @@ export function fallbackAwareModelStream(
   options: ModelsSimpleStreamOptions | undefined,
 ): AssistantMessageEventStream {
   const output = new AssistantMessageEventStream();
+  let retrying = false;
+  const setRetrying = (active: boolean) => {
+    if (retrying === active) return;
+    retrying = active;
+    state.onRetrying?.(active);
+  };
   let lastPartial: AssistantMessage | undefined;
   const signal = options?.signal ? AbortSignal.any([state.signal, options.signal]) : state.signal;
   // Once a signature is rejected, requests omit those thinking blocks. Backup fit
@@ -446,6 +453,7 @@ export function fallbackAwareModelStream(
       }
       try {
         for await (const event of stream) {
+          if (event.type !== "start" && event.type !== "error") setRetrying(false);
           if (event.type === "error") paceSlot?.release();
           if (event.type === "done")
             paceSlot?.settle(event.message.usage.input + event.message.usage.cacheRead);
@@ -642,6 +650,15 @@ export function fallbackAwareModelStream(
                 // Ordinary failures and backoff share the remaining retry window.
                 if (delay !== undefined && Date.now() - startedAt + delay < timeoutMs) {
                   retries += 1;
+                  getLogger().info("model.retry_scheduled", {
+                    runId: state.request.runId,
+                    provider: target.config.provider,
+                    model: target.config.id,
+                    status,
+                    retry: retries,
+                    delayMs: delay,
+                  });
+                  setRetrying(true);
                   await abortableDelay(delay, signal);
                   if (failIfAborted(target)) return;
                   if (Date.now() - startedAt < timeoutMs) {
@@ -860,6 +877,8 @@ export function fallbackAwareModelStream(
     const target = state.getActive();
     finishWithThrownError(target, new Error("Model request was aborted"));
   };
-  void run().catch((error: unknown) => finishWithThrownError(state.getActive(), error));
+  void run()
+    .catch((error: unknown) => finishWithThrownError(state.getActive(), error))
+    .finally(() => setRetrying(false));
   return output;
 }

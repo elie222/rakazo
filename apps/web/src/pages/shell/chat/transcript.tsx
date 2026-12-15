@@ -348,7 +348,7 @@ export const Transcript = memo(function Transcript({
     : items;
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
-  const activityLine = liveActivityLine(messages);
+  const activityLine = liveActivityLine(messages, t`Retrying the model request…`);
   const workingLabel =
     activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{

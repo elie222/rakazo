@@ -856,6 +856,22 @@ describe("Pi runtime transient model retries", () => {
     expect(input.executeTool).not.toHaveBeenCalled();
   });
 
+  it("clears the retry status before the recovered reply streams", async () => {
+    providerState.stream
+      .mockImplementationOnce(() =>
+        stream(primary, message(primary, [], "error", "503 unavailable")),
+      )
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Done." }], "stop")),
+      );
+    const events = await run(request());
+    expect(events.filter((event) => event.type === "progress" || event.type === "text")).toEqual([
+      { type: "progress", activity: true, text: expect.any(String) },
+      { type: "progress", activity: true, text: "" },
+      { type: "text", text: "Done." },
+    ]);
+  });
+
   it("waits for each bounded backoff before retrying", async () => {
     vi.useFakeTimers();
     const { abortableDelay } = await vi.importActual<typeof Core>("@rakazo/core");
@@ -863,7 +879,8 @@ describe("Pi runtime transient model retries", () => {
     providerState.stream.mockImplementation(() =>
       stream(primary, message(primary, [], "error", "429 rate limit")),
     );
-    const outcome = run(request()).catch((error: unknown) => error);
+    const events: AgentRuntimeEvent[] = [];
+    const outcome = run(request(), events).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(0);
     expect(providerState.stream).toHaveBeenCalledTimes(1);
     for (const [index, delay] of [2_000, 8_000, 20_000].entries()) {
@@ -873,6 +890,10 @@ describe("Pi runtime transient model retries", () => {
       expect(providerState.stream).toHaveBeenCalledTimes(index + 2);
     }
     expect(await outcome).toEqual(expect.objectContaining({ message: "429 rate limit" }));
+    expect(events.filter((event) => event.type === "progress")).toEqual([
+      { type: "progress", activity: true, text: expect.any(String) },
+      { type: "progress", activity: true, text: "" },
+    ]);
     expect(vi.getTimerCount()).toBe(0);
   });
 

@@ -8,14 +8,19 @@ import type {
 } from "@rakazo/contracts";
 import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps } from "react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
-import { ComposerModelPicker } from "./composer-model-picker";
 import type { useComposerActions } from "./use-composer-actions";
+
+const ComposerModelPicker = lazy(() =>
+  import("./composer-model-picker").then(({ ComposerModelPicker }) => ({
+    default: ComposerModelPicker,
+  })),
+);
 
 type ComposerProps = ComponentProps<typeof Composer>;
 
@@ -118,14 +123,16 @@ export function ChatComposerArea({
         sendColors={sendColors}
         modelPicker={
           modelPicker && active && !inGroup && !point ? (
-            <ComposerModelPicker
-              bot={active}
-              disabled={recordingSkill}
-              {...modelPicker}
-              onConnect={() => openSettings("models")}
-              onConnectProvider={(provider) => openSettings("models", null, provider)}
-              onSaved={onBotSaved}
-            />
+            <Suspense fallback={null}>
+              <ComposerModelPicker
+                bot={active}
+                disabled={recordingSkill}
+                {...modelPicker}
+                onConnect={() => openSettings("models")}
+                onConnectProvider={(provider) => openSettings("models", null, provider)}
+                onSaved={onBotSaved}
+              />
+            </Suspense>
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}

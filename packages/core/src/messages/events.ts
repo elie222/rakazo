@@ -381,6 +381,14 @@ function applyLiveUpdate(
     blocks = blocks.filter((block) => block.kind !== "text" && block.kind !== "progress");
     if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
   }
+  // A live status is a standalone line. It never includes or replaces earlier reply text.
+  if (update.type === "progress" && update.payload?.activity === true && !reset) {
+    if (tail && !tail.activity) pushText(blocks, tail.text);
+    if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+    const text = progressMessageText(update.payload);
+    if (text) blocks.push({ kind: "progress", text, activity: true });
+    return blocks;
+  }
   const previous = reset ? undefined : tail;
   let tailText = previous?.text ?? "";
   if (update.type === "progress") {
@@ -427,13 +435,17 @@ export function liveMessageComposing(blocks: readonly MessageBlock[]): boolean {
   );
 }
 
+export const MODEL_RETRY_ACTIVITY = "Retrying the model request…";
+
 /** The tool status line the newest live message is showing ("Searching the web: …"), if any. */
 export function liveActivityLine(
   messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
+  retryLabel = MODEL_RETRY_ACTIVITY,
 ): string | undefined {
   const live = messages.findLast((message) => message.id.startsWith("progress:"));
   const tail = live?.blocks.at(-1);
-  return (tail?.kind === "progress" && tail.activity && tail.text.trim()) || undefined;
+  if (tail?.kind !== "progress" || !tail.activity) return undefined;
+  return tail.text === MODEL_RETRY_ACTIVITY ? retryLabel : tail.text.trim() || undefined;
 }
 
 export type ToolStepOutcome = "succeeded" | "failed" | "stopped";

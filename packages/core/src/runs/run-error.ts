@@ -326,8 +326,8 @@ export type RunErrorRecovery = "connection" | "model" | "plan";
 
 /**
  * Whether a failed reply the server allows to run again should offer that. A failure with a fix
- * offers only the fix, since the same reply would fail the same way. A garbled or empty answer
- * is the exception and offers both.
+ * offers only the fix, since the same reply would fail the same way. An unusable answer or an overloaded
+ * provider can recover on retry or with another model.
  */
 export function runErrorOffersRetry(error: { recovery?: RunErrorRecovery; retryMayHelp?: true }) {
   return !error.recovery || error.retryMayHelp === true;
@@ -354,7 +354,7 @@ export function normalizeRunError(
   summary: string;
   details: string;
   recovery?: RunErrorRecovery;
-  /** The answer was garbled or empty, which the same model often gets right the second time. */
+  /** Retrying the same model may work even when another recovery action is offered. */
   retryMayHelp?: true;
   resetAt?: number;
   kind?: RunErrorKind;
@@ -522,6 +522,7 @@ export function normalizeRunError(
   let kind: RunErrorKind | undefined;
   let period: "none" | "daily" | "weekly" | "monthly" | undefined;
   let recovery: RunErrorRecovery | undefined;
+  let retryMayHelp = false;
   let summary = translate("The model provider returned an error.");
   const financialQuota =
     /insufficient[_ ](?:quota|balance)|(?<![a-z])current[_ ]quota|credits?|funds|spend|budget|billing|openrouter_key_limit/i.test(
@@ -668,6 +669,8 @@ export function normalizeRunError(
     status === 529 ||
     /overload|over capacity|temporarily unavailable|service unavailable/i.test(signals)
   ) {
+    recovery = "model";
+    retryMayHelp = true;
     summary = translate("{provider} is overloaded right now. Try again in a moment.", { provider });
   } else if (
     // The provider SDKs report a refused or unresolvable host as a bare "Connection error.".
@@ -711,6 +714,7 @@ export function normalizeRunError(
     ...(kind ? { kind } : {}),
     ...(period ? { period } : {}),
     ...(recovery ? { recovery } : {}),
+    ...(retryMayHelp ? { retryMayHelp: true as const } : {}),
     ...(resetAt ? { resetAt } : {}),
     ...(status !== undefined ? { status } : {}),
     providerMessage: message,

@@ -9,7 +9,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
-import { MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
+import { MODEL_IMAGE_INPUT_ERROR, MODEL_RETRY_ACTIVITY } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
@@ -358,6 +358,13 @@ export class PiAgentRuntime implements AgentRuntime {
           selfRecoveries: 0,
           cutReplies: new WeakMap(),
           retriesEmptyReply: output.wouldEndEmpty,
+          onRetrying: (active) => {
+            queue.push({
+              type: "progress",
+              activity: true,
+              text: active ? MODEL_RETRY_ACTIVITY : "",
+            });
+          },
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;

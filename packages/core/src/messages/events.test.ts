@@ -16,6 +16,7 @@ import {
   humanizeToolName,
   isRunTerminalEvent,
   liveActivityLine,
+  MODEL_RETRY_ACTIVITY,
   normalizeResponseStreamingPreference,
   noteLastToolStep,
   projectMessages,
@@ -155,6 +156,27 @@ describe("reduceLiveMessageBlocks", () => {
         payload: { text: "Using browser", activity: true },
       }),
     ).toEqual([{ kind: "progress", text: "Using browser", activity: true }]);
+  });
+
+  it("shows a retry after prior narration and clears it without changing the reply", () => {
+    const prior: MessageBlock[] = [
+      { kind: "progress", text: "The first part is ready.", pendingToolNames: ["shell"] },
+    ];
+    const retry = reduceLiveMessageBlocks(prior, {
+      type: "progress",
+      payload: { text: MODEL_RETRY_ACTIVITY, activity: true },
+    });
+    expect(liveActivityLine([{ id: "progress:run", blocks: retry }], "Localized retry")).toBe(
+      "Localized retry",
+    );
+    const cleared = reduceLiveMessageBlocks(retry, {
+      type: "progress",
+      payload: { text: "", activity: true },
+    });
+    expect(cleared).toEqual([
+      { kind: "text", text: "The first part is ready." },
+      { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
+    ]);
   });
 
   it("replaces punctuated activity text with its tool step", () => {
