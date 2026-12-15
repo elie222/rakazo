@@ -1,4 +1,4 @@
-import { phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
+import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import { LeaseLostError, withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -103,15 +103,29 @@ postgres("phone calls (PostgreSQL)", () => {
     const call = { id, threadId: run.threadId };
     const connectedAt = new Date("2026-01-01T00:00:00Z");
     await calls.answered(call, connectedAt);
-    await calls.setStatus(call, "on_hold");
+    const stale = await withLease(
+      db.prisma,
+      phoneCallLeaseKey(id),
+      { ttlMs: PHONE_CALL_LEASE_MS },
+      async (lease) => {
+        await calls.setStatus(call, "on_hold", lease);
+        return lease;
+      },
+    );
+    await expect(calls.setStatus(call, "connected", stale)).rejects.toBeInstanceOf(LeaseLostError);
     await calls.answered(call);
     expect((await row(id)).status).toBe("on_hold");
     expect((await card(run, id))?.status).toBe("on_hold");
 
-    await Promise.all([
-      calls.finish(id, { reason: "completed", endedAt: new Date(connectedAt.getTime() + 12_000) }),
-      calls.setStatus(call, "connected"),
-    ]);
+    await withLease(db.prisma, phoneCallLeaseKey(id), { ttlMs: PHONE_CALL_LEASE_MS }, (lease) =>
+      Promise.all([
+        calls.finish(id, {
+          reason: "completed",
+          endedAt: new Date(connectedAt.getTime() + 12_000),
+        }),
+        calls.setStatus(call, "connected", lease),
+      ]),
+    );
     expect((await row(id)).status).toBe("ended");
     expect(await card(run, id)).toMatchObject({ status: "ended", durationSeconds: 12 });
     expect(await calls.readForBot(run, id)).toMatchObject({ durationSeconds: 12 });
@@ -179,11 +193,18 @@ postgres("phone calls (PostgreSQL)", () => {
       async (lease) => {
         await calls.observe({ externalId: externalId!, status: "completed" });
         expect(await wakes(run)).toHaveLength(0);
-        expect(jobs.cancelIn).not.toHaveBeenCalled();
+        expect(jobs.enqueueIn).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            name: "phone_call.wake",
+            payload: { callId, threadId: run.threadId },
+            replaceKey: phoneCallWakeJobKey(callId),
+          }),
+        );
         return lease;
       },
     );
-    await Promise.all([calls.recover(callId), calls.recover(callId)]);
+    await Promise.all([calls.wakeAfterMedia(callId, run.threadId), calls.recover(callId)]);
     await expect(
       calls.addLines(
         { id: callId, threadId: run.threadId },
@@ -192,7 +213,7 @@ postgres("phone calls (PostgreSQL)", () => {
       ),
     ).rejects.toBeInstanceOf(LeaseLostError);
     expect(await wakes(run)).toHaveLength(1);
-    expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallRecoverJobKey(callId));
+    expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallWakeJobKey(callId));
   });
 
   it("settles a call the provider never accepted as failed", async () => {

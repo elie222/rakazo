@@ -29,6 +29,8 @@ export interface BackgroundJobPayloads {
    * process, or settle it when the call already ended.
    */
   "phone_call.recover": { callId: string };
+  /** Older workers acknowledge recovery for ended calls, so only wake-aware workers may claim this. */
+  "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {
@@ -297,6 +299,7 @@ const payloadSchemas = {
     releaseAnswerKey: z.uuid().optional(),
   }),
   "phone_call.recover": z.object({ callId: z.uuid() }),
+  "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
@@ -672,6 +675,23 @@ export function phoneCallRecoverJob(callId: string, availableAt: Date): Backgrou
     payload: { callId },
     availableAt,
     replaceKey: phoneCallRecoverJobKey(callId),
+  };
+}
+
+export function phoneCallWakeJobKey(callId: string): string {
+  return `phone_call.wake:${callId}`;
+}
+
+export function phoneCallWakeJob(
+  callId: string,
+  threadId: string,
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "phone_call.wake",
+    payload: { callId, threadId },
+    availableAt,
+    replaceKey: phoneCallWakeJobKey(callId),
   };
 }
 

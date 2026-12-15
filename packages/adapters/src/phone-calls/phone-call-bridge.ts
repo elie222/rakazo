@@ -345,7 +345,7 @@ export class PhoneCallBridge {
     let statusWrite = Promise.resolve();
     const setStatus = (status: "connected" | "on_hold") => {
       statusWrite = statusWrite.then(async () => {
-        await bestEffort("update a call's status", service.setStatus(call, status));
+        await bestEffort("update a call's status", service.setStatus(call, status, lease));
       });
       return statusWrite;
     };
@@ -445,7 +445,7 @@ export class PhoneCallBridge {
           stop();
           // The lease defers the bot wake until cleanup flushes the final transcript.
           // Neither the caller nor the card needs to wait for voice shutdown.
-          await Promise.all([
+          const [finished] = await Promise.allSettled([
             service.finish(call.id, { reason: "completed", outcome, endedAt }),
             call.externalId &&
               bestEffort(
@@ -454,6 +454,7 @@ export class PhoneCallBridge {
               ),
             closeSession(),
           ]);
+          if (finished.status === "rejected") throw finished.reason;
           return;
         }
         default:

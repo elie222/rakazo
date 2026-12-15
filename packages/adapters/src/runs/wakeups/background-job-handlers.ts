@@ -445,6 +445,10 @@ export function createBackgroundJobHandlers(deps: {
       },
     ),
     // A paused Space still settles a call already on the line.
+    "phone_call.wake": async ({ callId, threadId }) => {
+      if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
+      await deps.phoneCalls.wakeAfterMedia(callId, threadId);
+    },
     "phone_call.recover": async ({ callId }) => {
       // Fails, so the job is retried, rather than dropping a live call this worker cannot see.
       if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");

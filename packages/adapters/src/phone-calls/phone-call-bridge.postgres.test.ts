@@ -4,7 +4,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -201,10 +201,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const session = await started();
     const release = deferred();
     const setStatus = calls.setStatus.bind(calls);
-    const writes = vi.spyOn(calls, "setStatus").mockImplementationOnce(async (call, status) => {
-      await release.promise;
-      await setStatus(call, status);
-    });
+    const writes = vi
+      .spyOn(calls, "setStatus")
+      .mockImplementationOnce(async (call, status, lease) => {
+        await release.promise;
+        await setStatus(call, status, lease);
+      });
     session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
     session.emit({ type: "audio", payload: GREETING });
     expect(socket.sent).toEqual([twilioMediaCodec.clear(STREAM)]);
@@ -217,6 +219,25 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
     expect((await db.row(callId)).status).toBe("connected");
     expect((await db.card(run, callId))?.status).toBe("connected");
+  });
+
+  it("keeps the bridge open for provider hangup when settling the card fails", async () => {
+    const { bridge, calls, telephony, socket, started } = await connect();
+    const session = await started();
+    const release = deferred();
+    vi.spyOn(calls, "finish").mockRejectedValueOnce(new Error("failed to settle"));
+    const hangUp = vi.spyOn(telephony, "hangUp").mockReturnValueOnce(release.promise);
+    session.emit({ type: "tool_call", callId: "finish", name: "end_call", arguments: "{}" });
+    const draining = bridge.drain();
+    try {
+      await vi.waitFor(() => expect(hangUp).toHaveBeenCalledOnce());
+      await flush();
+      expect(socket.closedWith).toBeUndefined();
+    } finally {
+      release.resolve();
+      await draining;
+    }
+    expect(socket.closedWith).toBe(1000);
   });
 
   it("hangs up with the call agent's outcome", async () => {

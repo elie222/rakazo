@@ -6,7 +6,12 @@ import type {
   RealtimeFanout,
   TelephonyProvider,
 } from "@rakazo/adapter-kit";
-import { phoneCallRecoverJob, phoneCallRecoverJobKey } from "@rakazo/adapter-kit";
+import {
+  phoneCallRecoverJob,
+  phoneCallRecoverJobKey,
+  phoneCallWakeJob,
+  phoneCallWakeJobKey,
+} from "@rakazo/adapter-kit";
 import type {
   MessageBlock,
   PhoneCallEndReason,
@@ -19,6 +24,7 @@ import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from
 import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertLeaseHeld,
   createThreadMessageInTransaction,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -515,8 +521,9 @@ export class PhoneCallService {
   async setStatus(
     call: { id: string; threadId: string },
     status: "connected" | "on_hold",
+    lease: HeldLease,
   ): Promise<void> {
-    await this.transition(call, status === "connected" ? "on_hold" : "connected", status);
+    await this.transition(call, status === "connected" ? "on_hold" : "connected", status, lease);
   }
 
   /** A late answer must never undo a hold or reset the connection time. */
@@ -528,7 +535,7 @@ export class PhoneCallService {
     call: { id: string; threadId: string },
     from: "dialing" | "connected" | "on_hold",
     status: "connected" | "on_hold",
-    connectedAt?: Date,
+    source: Date | HeldLease,
   ): Promise<void> {
     const card = await runAsSystem("update a call's status", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -536,9 +543,10 @@ export class PhoneCallService {
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
         const moved = await tx.phoneCall.updateMany({
           where: { id: call.id, threadId: call.threadId, status: from },
-          data: { status, connectedAt },
+          data: { status, connectedAt: source instanceof Date ? source : undefined },
         });
         if (!moved.count) return null;
+        if (!(source instanceof Date)) await assertLeaseHeld(tx, source);
         return changePhoneCallCard(tx, call, (block) =>
           block.status === status ? null : { ...block, status },
         );
@@ -676,9 +684,12 @@ export class PhoneCallService {
             endedAt,
           },
         });
+        await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
         if (wakePending)
-          await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
-        else await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
+          await this.deps.jobs.enqueueIn(
+            tx,
+            phoneCallWakeJob(callId, call.threadId, phoneCallRecoverAt()),
+          );
         // The card ends with the call, so it never shows a live call that is over.
         const card = await changePhoneCallCard(tx, call, (block) => {
           const { question: _question, ...rest } = block;
@@ -725,7 +736,10 @@ export class PhoneCallService {
         });
         if (!call?.endReason) return;
         if (await leaseLive(tx, phoneCallLeaseKey(callId))) {
-          await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+          await this.deps.jobs.enqueueIn(
+            tx,
+            phoneCallWakeJob(callId, threadId, phoneCallRecoverAt()),
+          );
           return;
         }
         const claimed = await tx.phoneCall.updateMany({
@@ -733,7 +747,7 @@ export class PhoneCallService {
           data: { wakePending: false },
         });
         if (!claimed.count) return;
-        await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
+        await this.deps.jobs.cancelIn(tx, phoneCallWakeJobKey(callId));
         return createCallWake(tx, call, call.endReason);
       }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
