@@ -199,6 +199,7 @@ export const RoutineWatchStateSchema = RoutineWatchStateBase;
 export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
   // A display name can be reassigned when policy hides an installation.
   installId: z.string().optional(),
+  routeKey: z.string().optional(),
   mcp: z
     .object({
       revision: z.number().int(),
