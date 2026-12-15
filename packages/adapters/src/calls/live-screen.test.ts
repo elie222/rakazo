@@ -316,6 +316,31 @@ it("stops forwarding microphone audio on a policy change before the next screen 
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
+it("stops forwarding audio without reporting an app denial when renewal times out", async () => {
+  vi.useFakeTimers();
+  const { session, devices, controller, refused, finish } = fixture();
+  const send = vi.fn();
+  try {
+    devices.request = async function* <T>() {
+      yield true as T;
+    };
+    const audio = await session.openAudio({ subscribe: async () => async () => {} }, send);
+    devices.request = async function* <T>() {
+      await finish.promise;
+      yield true as T;
+    };
+    await vi.advanceTimersByTimeAsync(1100);
+    audio("pending");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(send).not.toHaveBeenCalled();
+    expect(refused).toHaveBeenCalledWith(expect.objectContaining({ code: "SERVICE_UNAVAILABLE" }));
+  } finally {
+    finish.resolve();
+    controller.abort();
+    vi.useRealTimers();
+  }
+});
+
 it("holds audio in order during renewal and checks the desktop even without a policy signal", async () => {
   vi.useFakeTimers();
   const { session, devices, controller, refused } = fixture();
@@ -360,7 +385,9 @@ it("searches a truncated view with a bounded query", async () => {
   view.treeComplete = false;
   session.begin();
   await context.promise;
+  view.treeComplete = true; // A filtered result cannot prove uniqueness even when marked complete.
   await session.tool({ kind: "observe", revision: 1, query: "  Green " });
+  expect(await session.tool({ ...click, revision: 2 })).toMatch(/ambiguous/i);
   expect(requests.at(-1)).toMatchObject({ method: "screenObserve", query: "Green" });
 });
 
@@ -439,18 +466,16 @@ it("retires a window stream before switching to the post-action view", async () 
 });
 
 it.each([false, undefined])(
-  "requires approval unless the driver confirms completeness (%s)",
+  "withholds clicks and edits if the driver cannot establish uniqueness (%s)",
   async (complete) => {
     const { session, view, context, approval, requests } = fixture();
     view.treeComplete = complete;
     session.begin();
     session.transcript("Click Green");
     await context.promise;
-    const result = session.tool(click);
-    const decision = approval.mock.calls[0]?.[0];
-    expect(decision.control).toBe("Green");
-    session.decide(decision.id, false);
-    await result;
+    await session.tool(click);
+    await session.tool({ ...click, kind: "set", value: "Draft" });
+    expect(approval).not.toHaveBeenCalled();
     expect(requests).toHaveLength(1);
   },
 );

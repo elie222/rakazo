@@ -261,8 +261,9 @@ export function liveScreenSession(input: {
     }
   }
 
-  function describe(raw: HostScreenObservation, signal: AbortSignal) {
+  function describe(raw: HostScreenObservation, signal: AbortSignal, query?: string) {
     const observation = liveView.parse(raw);
+    if (query) observation.treeComplete = false;
     const { tree } = observation;
     const { selection } = input.target;
     if (looksLikeCredential(tree) || (selection && looksLikeCredential(selection))) {
@@ -365,7 +366,7 @@ export function liveScreenSession(input: {
       );
       if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
       await requireAccess(signal);
-      return JSON.stringify(describe(observation, signal));
+      return JSON.stringify(describe(observation, signal, action.query));
     } else if (snapshot) {
       const first = !acted;
       if (first) {
@@ -461,7 +462,11 @@ export function liveScreenSession(input: {
     }
     function recheck() {
       void refresh().catch((error: unknown) => {
-        if (!signal.aborted) input.refused(refusal(error) ?? new LiveScreenDenied());
+        if (!signal.aborted)
+          input.refused(
+            refusal(error) ??
+              new ClientError("SERVICE_UNAVAILABLE", "Screen control is unavailable."),
+          );
       });
     }
     const unsubscribe = await realtime.subscribe(
@@ -576,6 +581,7 @@ export function liveScreenSession(input: {
           if (action.kind !== "scroll") {
             const label = control.label;
             if (
+              view.treeComplete !== true ||
               !label?.trim() ||
               rows.some(
                 (row) =>
@@ -594,7 +600,6 @@ export function liveScreenSession(input: {
             const direct =
               action.kind === "click" &&
               !acted &&
-              view.treeComplete === true &&
               control.role.toLowerCase() === "button" &&
               matchesRequest(control) &&
               rows.filter(matchesRequest).length === 1;

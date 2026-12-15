@@ -154,7 +154,7 @@ export function openGoogleRealtimeSession(
           return;
         }
 
-        if (msg.toolCall?.functionCalls) {
+        if (!awaitingCorrection && msg.toolCall?.functionCalls) {
           flushTranscript("party");
           for (const call of msg.toolCall.functionCalls) {
             if (!call.id || !call.name) continue;

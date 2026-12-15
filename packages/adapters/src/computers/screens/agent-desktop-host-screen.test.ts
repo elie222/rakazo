@@ -263,6 +263,16 @@ describe("agent-desktop host screen", () => {
     expect(acted()).toEqual([]);
   });
 
+  it("does not turn an approved live edit into a selection", async () => {
+    const { screen, acted } = cli({ "set-value": () => refused("ACTION_NOT_SUPPORTED") });
+    const view = await screen.observe({ ...scope, live: true }, "Notepad");
+    const result = await screen.act({ ...scope, snapshot: view.snapshot }, "Notepad", [
+      { kind: "set", element: 1, value: "UTF-8" },
+    ]);
+    expect(result.completed).toBe(0);
+    expect(acted()).toEqual([["set-value", "--", "@s0000000a:e1", "UTF-8"]]);
+  });
+
   it("picks a pop-up's choice by name when it takes no value", async () => {
     const { screen, acted } = cli({ "set-value": () => refused("ACTION_NOT_SUPPORTED") });
     await screen.observe(scope, "notepad");

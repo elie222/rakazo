@@ -73,7 +73,7 @@ can highlight a uniquely named control as you speak. Partial transcripts never t
 You can ask it to click, scroll or fill a field. A direct “Click Green” request for a unique
 button can execute immediately when the provider ties the final transcript to the current request.
 For providers without that link, spoken clicks require confirmation. Other clicks and field
-edits require **Allow once**. If a target has no name or shares its name with another control,
+edits require **Allow once**. If the view is filtered or incomplete, or a target has no unique name,
 Rakazo can guide you but won’t click or edit it. Review the target and any replacement text first. If microphone
 access is unavailable, type requests and read replies in the panel. Speak again to interrupt, type a
 request and press Enter, or choose **Stop** to end the session. Interrupting cannot undo actions

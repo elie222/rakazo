@@ -388,7 +388,12 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     return `@${snapshot}:e${element}`;
   }
 
-  async function perform(found: Target, action: HostScreenAction, signal: AbortSignal) {
+  async function perform(
+    found: Target,
+    action: HostScreenAction,
+    signal: AbortSignal,
+    live: boolean,
+  ) {
     const run = (...args: string[]) => call(found.name, args, signal);
     switch (action.kind) {
       case "click":
@@ -401,6 +406,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         } catch (error) {
           // A pop-up or list takes its choice by name rather than as a value.
           if (
+            live ||
             !(error instanceof AgentDesktopError) ||
             error.code !== "ACTION_NOT_SUPPORTED" ||
             !error.notDelivered
@@ -479,6 +485,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     async act(scope, app, actions) {
       const error = windowsScreenActionError(actions);
       if (error) return { completed: 0, error };
+      const live = Boolean(scope.live || scope.snapshot || scope.liveGrant);
       // Find the window again each time: the last action may have closed it or opened another.
       return actThenObserve(
         scope.signal,
@@ -486,16 +493,11 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         async (action) => {
           const found = await target(app, scope.signal, scope.pid);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
-          await perform(found, action, scope.signal);
+          await perform(found, action, scope.signal, live);
         },
         async () =>
-          observeTarget(
-            await target(app, scope.signal, scope.pid),
-            scope.signal,
-            undefined,
-            Boolean(scope.snapshot),
-          ),
-        Boolean(scope.snapshot),
+          observeTarget(await target(app, scope.signal, scope.pid), scope.signal, undefined, live),
+        live,
       );
     },
     async close() {
