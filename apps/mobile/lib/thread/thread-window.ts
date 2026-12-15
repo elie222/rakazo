@@ -89,7 +89,7 @@ export async function applyThreadMessageJump(
     (!target.botId || jump.activeBotId.current === target.botId);
   let scope: SavedChatsScope | null;
   try {
-    scope = await liveSavedChatsScope();
+    scope = await liveSavedChatsScope(signal);
   } catch (err) {
     if (!isCurrent()) return;
     jump.jumpAnchor.current.release();

@@ -135,7 +135,8 @@ Rakazo integrations. Use separate network controls for web access and commands o
 Owners and admins can open **Settings → Organization → Integrations** to see how many
 members have saved connections and how many connections the organization shares.
 The inventory uses the last saved status without contacting providers. A provider-side
-revocation appears when the saved connection is updated.
+revocation appears when the saved connection is updated. Pausing a Space keeps its saved
+connections in the inventory.
 
 Each person counts once per row. **Other apps** groups unrecognized providers without
 showing private names. **MCP servers** includes enabled personal servers and installed MCP

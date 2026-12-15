@@ -22,11 +22,11 @@ import { Search, SlidersHorizontal } from "lucide-react";
 import type { ReactNode, Ref, UIEvent } from "react";
 import { Suspense, useEffect, useState } from "react";
 import { FeedbackDialog } from "../../../components/account/FeedbackDialog";
-import { OnboardingChecklist } from "../../../components/account/OnboardingChecklist";
 import { PasskeyOffer } from "../../../components/account/PasskeyOffer";
 import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
+import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
 import {
   addAccount,
   fetchSwitchableAccounts,
@@ -34,6 +34,7 @@ import {
 } from "../../../lib/auth/account-switching";
 import { useSignOut } from "../../../lib/auth/sign-out";
 import { desktopBridge } from "../../../lib/platform/desktop";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { BotsSidebarDensity } from "../../../lib/preferences/bots-sidebar-density-pref";
 import type { SpaceQueries } from "../../../lib/query/query";
 import { useQueryUserId } from "../../../lib/query/query";
@@ -51,6 +52,10 @@ import { SidebarFooter } from "./sidebar-footer";
 import { SidebarHeader } from "./sidebar-header";
 import { SidebarPins } from "./sidebar-pins";
 import type { SidebarSearch } from "./use-sidebar-search";
+
+const OnboardingChecklist = lazyComponent(() =>
+  import("../../../components/account/OnboardingChecklist").then((m) => m.OnboardingChecklist),
+);
 
 /** Focuses the search box once it renders, its text selected so typing replaces it. */
 export function focusSidebarSearch() {
@@ -368,24 +373,28 @@ export function ShellSidebar({
             {archived}
           </div>
           <div className={mini ? "hidden" : "flex flex-col gap-2"}>
-            <OnboardingChecklist
-              onWriteMessage={() => setMobileOpen(false)}
-              onOpenIntegrations={() => {
-                setMobileOpen(false);
-                openIntegrations();
-              }}
-              onOpenRoutines={() => {
-                setMobileOpen(false);
-                if (window.location.pathname.includes("/groups/") && bots[0]) {
-                  navigate(`/app/${bots[0].id}`);
-                }
-                setPanel("routines");
-              }}
-              onCreateBot={() => {
-                setMobileOpen(false);
-                setCreateBotOpen(true);
-              }}
-            />
+            <ErrorBoundary fallback={<SectionLoadFailed />}>
+              <Suspense>
+                <OnboardingChecklist
+                  onWriteMessage={() => setMobileOpen(false)}
+                  onOpenIntegrations={() => {
+                    setMobileOpen(false);
+                    openIntegrations();
+                  }}
+                  onOpenRoutines={() => {
+                    setMobileOpen(false);
+                    if (window.location.pathname.includes("/groups/") && bots[0]) {
+                      navigate(`/app/${bots[0].id}`);
+                    }
+                    setPanel("routines");
+                  }}
+                  onCreateBot={() => {
+                    setMobileOpen(false);
+                    setCreateBotOpen(true);
+                  }}
+                />
+              </Suspense>
+            </ErrorBoundary>
             <PasskeyOffer />
           </div>
           <ShellSidebarFooter

@@ -31,6 +31,20 @@ export function spaceAvailabilityGeneration() {
   return generation;
 }
 
+export async function readWhenSpaceAvailable<T>(read: () => Promise<T>, signal: AbortSignal) {
+  for (;;) {
+    signal.throwIfAborted();
+    const seen = generation;
+    try {
+      return await read();
+    } catch (error) {
+      const resume = waitForSpaceChange(error, seen, signal);
+      if (!resume) throw error;
+      await resume;
+    }
+  }
+}
+
 export function waitForSpaceChange(error: unknown, seen: number, signal: AbortSignal) {
   if (errorCode(error) !== "SPACE_PAUSED") return undefined;
   return new Promise<void>((resolve) => {

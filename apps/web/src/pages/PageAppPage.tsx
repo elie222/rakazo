@@ -4,7 +4,7 @@ import {
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
 } from "@rakazo/contracts";
-import { followStream, signalSpaceAvailabilityChange } from "@rakazo/core";
+import { followStream, readWhenSpaceAvailable, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -75,7 +75,11 @@ function PageApp({
     [subscribe],
   );
   const read = queries.pages.get.queryOptions({ input: { pageId } });
-  const page = useQuery({ ...read, refetchOnWindowFocus: "always" });
+  const page = useQuery({
+    ...read,
+    queryFn: (context) => readWhenSpaceAvailable(async () => read.queryFn(context), context.signal),
+    refetchOnWindowFocus: "always",
+  });
   const data = page.data;
   const savedState = data?.readerState;
   const rpc = useSpaceRpc();

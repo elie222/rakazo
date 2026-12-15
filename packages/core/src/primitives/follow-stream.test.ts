@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { deferred } from "./async.test-support.js";
-import { followStream, signalSpaceAvailabilityChange } from "./follow-stream.js";
+import {
+  followStream,
+  readWhenSpaceAvailable,
+  signalSpaceAvailabilityChange,
+} from "./follow-stream.js";
 
 // Retry waits are jittered; pin them to their unjittered values.
 beforeEach(() => {
@@ -151,4 +155,18 @@ it("waits for an organization change after a pause and stops on a real refusal",
   } finally {
     stop();
   }
+});
+
+it("retries a paused read when resume raced the response and stops waiting on abort", async () => {
+  const controller = new AbortController();
+  const read = vi.fn(async () => {
+    if (read.mock.calls.length === 1) signalSpaceAvailabilityChange();
+    throw { code: "SPACE_PAUSED" };
+  });
+  const pending = readWhenSpaceAvailable(read, controller.signal);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  signalSpaceAvailabilityChange();
+  expect(read).toHaveBeenCalledTimes(2);
 });
