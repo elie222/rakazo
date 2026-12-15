@@ -31,6 +31,7 @@ it("accepts typed control while microphone permission is pending and releases a 
     },
   );
   const onUpdate = vi.fn();
+  const onTextAccepted = vi.fn();
   const client = startLiveVoiceSession({
     callId: "call",
     botId: "bot",
@@ -38,6 +39,7 @@ it("accepts typed control while microphone permission is pending and releases a 
     isActive: () => true,
     isMuted: () => false,
     onUpdate,
+    onTextAccepted,
     onFallback: vi.fn(),
     onEnd: vi.fn(),
   });
@@ -53,6 +55,9 @@ it("accepts typed control while microphone permission is pending and releases a 
     type: "text",
     text: "Show me the toolbar",
   });
+  expect(onTextAccepted).not.toHaveBeenCalled();
+  receive({ type: "text_accepted", text: "Show me the toolbar" });
+  expect(onTextAccepted).toHaveBeenCalledExactlyOnceWith("Show me the toolbar");
   client.close();
   const stop = vi.fn();
   grant.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);

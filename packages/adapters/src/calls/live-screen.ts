@@ -6,7 +6,9 @@ import {
   deadlineSignal,
   newClientId,
   redactSecrets,
+  requestDeadline,
   resolveActionApprovalForTools,
+  withAbort,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { listApprovalRules, runAsTenant } from "@rakazo/db";
@@ -245,18 +247,26 @@ export function liveScreenSession(input: {
     await requireAccess(signal);
     const request = { botId, app, liveGrant: input.target.liveGrant };
     if (action.kind === "observe") {
-      const observation = await lastDeviceValue(
-        devices.request<HostScreenObservation>(
-          actor.userId,
-          { ...request, method: "screenObserve" },
-          signal,
-          deviceId,
-        ),
-      );
-      signal.throwIfAborted();
-      if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
-      await requireAccess(signal);
-      return JSON.stringify(describe(observation, signal));
+      const read = requestDeadline(1500, "Live window read timed out.", signal);
+      try {
+        const observation = await withAbort(
+          lastDeviceValue(
+            devices.request<HostScreenObservation>(
+              actor.userId,
+              { ...request, method: "screenObserve" },
+              read.signal,
+              deviceId,
+            ),
+          ),
+          read.signal,
+        );
+        read.signal.throwIfAborted();
+        if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
+        await requireAccess(signal);
+        return JSON.stringify(describe(observation, signal));
+      } finally {
+        read.dispose();
+      }
     } else if (snapshot) {
       const first = !acted;
       if (first) {
@@ -381,6 +391,15 @@ export function liveScreenSession(input: {
           const control = matches[0];
           if (!control || matches.length !== 1) return SCREEN_REPLIES.stale;
           if (action.kind !== "scroll") {
+            const label = control.label;
+            if (
+              !label?.trim() ||
+              rows.some(
+                (row) =>
+                  row !== control && row.label?.trim().toLowerCase() === label.trim().toLowerCase(),
+              )
+            )
+              return SCREEN_REPLIES.ambiguous;
             const matchesRequest = (row: typeof control) => {
               const name = row.label?.toLowerCase();
               return (
@@ -398,11 +417,7 @@ export function liveScreenSession(input: {
               rows.filter(matchesRequest).length === 1;
             if (
               !direct &&
-              !(await confirm(
-                control.label || control.role,
-                action.kind === "set" ? action.value : undefined,
-                signal,
-              ))
+              !(await confirm(label, action.kind === "set" ? action.value : undefined, signal))
             )
               return signal.aborted ? undefined : SCREEN_REPLIES.declined;
             if (signal.aborted) return;

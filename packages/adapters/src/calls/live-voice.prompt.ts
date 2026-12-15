@@ -50,6 +50,7 @@ export const SCREEN_REPLIES = {
   highlight:
     "Requested a highlight if the label is unique and visible. Describe its location aloud.",
   unavailable: "Screen unavailable. Do not retry an action whose outcome is unknown.",
+  ambiguous: "No action taken. The target is unnamed or ambiguous. Guide the user instead.",
   declined: "The user did not approve. Stop.",
   outdated: "No action taken. Use this current view to complete the request.",
   stale: "Observe again before acting. Wait for any pending action.",

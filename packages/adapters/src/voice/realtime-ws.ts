@@ -379,12 +379,12 @@ export function openOpenAiStyleRealtimeSession(
         handle.send({ type: "response.create" });
       },
       toolResult: (callId, output, respond) => {
+        if (config.screen && !pendingCalls.delete(callId)) return;
         handle.send({
           type: "conversation.item.create",
           item: { type: "function_call_output", call_id: callId, output },
         });
         if (config.screen) {
-          if (!pendingCalls.delete(callId)) return;
           needsResponse ||= respond;
           if (pendingCalls.size || !needsResponse) return;
           needsResponse = false;

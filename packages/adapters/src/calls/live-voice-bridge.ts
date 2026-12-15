@@ -235,7 +235,7 @@ export class LiveVoiceBridge {
     let durationTimer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
     let hasUserSpoken = false;
-    let lastTyped = -Infinity;
+    let nextTyped = -Infinity;
     let selecting = false;
     let screen: ReturnType<typeof liveScreenSession> | undefined;
     let transcriptChain = Promise.resolve();
@@ -615,10 +615,11 @@ export class LiveVoiceBridge {
           parsed.text.trim() &&
           parsed.text.length <= 2000
         ) {
-          // Bound screen reads and transcript writes independently of audio traffic.
+          // Allow a quick correction, then limit sustained reads and writes to four per second.
           const now = performance.now();
-          if (now - lastTyped < 250) return;
-          lastTyped = now;
+          if (nextTyped > now + 250) return;
+          nextTyped = Math.max(now, nextTyped) + 250;
+          sendClient({ type: "text_accepted", text: parsed.text });
           hasUserSpoken = true;
           providerSession?.interrupt?.();
           persistTranscript("user", parsed.text);

@@ -67,7 +67,8 @@ Ask where a control is to hear directions. When a provider streams partial trans
 can highlight a uniquely named control as you speak. Partial transcripts never trigger clicks.
 You can ask it to click, scroll or fill a field. A direct “Click Green” request for a unique
 button can execute immediately when the final transcript is available. Other clicks and field
-edits require **Allow once**. Review the target and any replacement text first. If microphone
+edits require **Allow once**. If a target has no name or shares its name with another control,
+Rakazo can guide you but won’t click or edit it. Review the target and any replacement text first. If microphone
 access is unavailable, type requests and read replies in the panel. Speak again to interrupt, type a
 request and press Enter, or choose **Stop** to end the session. Interrupting cannot undo actions
 the app already received. Live control uses accessibility information, so controls drawn only as

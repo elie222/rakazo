@@ -377,3 +377,47 @@ it("warns against retrying uncertain actions without passing driver text to the 
   expect(result.error).toMatch(/do not retry/i);
   expect(result.error).not.toContain("private diagnostic");
 });
+
+it.each(["- [1] AXButton", '- [1] AXButton "Delete"\n- [2] AXButton "delete"'])(
+  "withholds approval for an indistinguishable target in %s",
+  async (tree) => {
+    const { session, context, view, requests, approval } = fixture();
+    view.tree = tree;
+    session.begin();
+    await context.promise;
+    expect(await session.tool(click)).toBeTruthy();
+    expect(approval).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+  },
+);
+
+it("releases typed input if a desktop ignores cancellation and discards its late view", async () => {
+  vi.useFakeTimers();
+  const { session, devices, finish, view, context, approval } = fixture();
+  const reading = deferred<AbortSignal>();
+  devices.request = async function* <T>(
+    _owner: string,
+    _request: HostComputerRequest,
+    signal: AbortSignal,
+  ) {
+    reading.resolve(signal);
+    await finish.promise;
+    yield view as T;
+  };
+  const send = vi.fn();
+  try {
+    session.begin(send);
+    const signal = await reading.promise;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(signal.aborted).toBe(true);
+    expect(send).toHaveBeenCalledOnce();
+    expect(JSON.parse(await context.promise)).not.toHaveProperty("tree");
+    finish.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await session.tool(click)).toBeUndefined();
+    expect(approval).not.toHaveBeenCalled();
+  } finally {
+    finish.resolve();
+    vi.useRealTimers();
+  }
+});

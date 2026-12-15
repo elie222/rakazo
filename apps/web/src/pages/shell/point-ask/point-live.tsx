@@ -40,6 +40,7 @@ export function PointLive({
   const [muted, setMuted] = useState(false);
   const client = useRef<LiveVoiceClient | null>(null);
   const active = useRef(false);
+  const draft = useRef<HTMLInputElement>(null);
 
   function stop() {
     if (active.current) void shareWindow(false);
@@ -79,6 +80,10 @@ export function PointLive({
         spaceId,
         callId: newClientId(),
         screen: { app: targetApp, selection, deviceId, liveGrant, alternateApp },
+        onTextAccepted: (text) => {
+          const input = draft.current;
+          if (input?.value.trim() === text) input.value = "";
+        },
         onApproval: setApproval,
         onHighlight,
         isActive: () => active.current,
@@ -179,14 +184,12 @@ export function PointLive({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                const form = event.currentTarget;
-                const text = String(new FormData(form).get("request") ?? "").trim();
+                const text = draft.current?.value.trim();
                 if (text) client.current?.sendText(text);
-                form.reset();
               }}
             >
               <Input
-                name="request"
+                ref={draft}
                 maxLength={2000}
                 placeholder={t`Type a request`}
                 aria-label={t`Type a request`}

@@ -48,6 +48,7 @@ export type LiveVoiceClientMessage =
 
 export type LiveVoiceServerMessage =
   | { type: "select_screen" }
+  | { type: "text_accepted"; text: string }
   | { type: "approval"; action?: ScreenApproval }
   | { type: "highlight"; label: string; window?: string }
   /** Live session is ready to receive and play audio. */

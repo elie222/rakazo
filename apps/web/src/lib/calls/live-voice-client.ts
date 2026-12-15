@@ -21,6 +21,7 @@ export interface LiveVoiceClient {
 
 interface LiveVoiceSessionHost {
   screen?: LiveScreenTarget;
+  onTextAccepted?: (text: string) => void;
   onApproval?: (action?: ScreenApproval) => void;
   onHighlight?: (label: string, window?: string) => void;
   botId: string;
@@ -46,6 +47,7 @@ interface LiveVoiceSessionHost {
 export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClient {
   return openLiveVoiceClient({
     screen: host.screen,
+    onTextAccepted: host.onTextAccepted,
     onApproval: host.onApproval,
     onHighlight: host.onHighlight,
     botId: host.botId,
@@ -86,6 +88,7 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
 
 interface LiveVoiceClientOptions {
   screen?: LiveScreenTarget;
+  onTextAccepted?: (text: string) => void;
   onApproval?: (action?: ScreenApproval) => void;
   onHighlight?: (label: string, window?: string) => void;
   botId: string;
@@ -349,6 +352,9 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     switch (msg.type) {
       case "select_screen":
         if (options.screen) send({ type: "screen", target: options.screen });
+        return;
+      case "text_accepted":
+        options.onTextAccepted?.(msg.text);
         return;
       case "approval":
         options.onApproval?.(msg.action);

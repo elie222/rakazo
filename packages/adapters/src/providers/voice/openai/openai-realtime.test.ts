@@ -192,6 +192,7 @@ describe("OpenAI realtime session", () => {
     send("response.output_audio.delta", "old");
     await until(() => events.length === 1);
     session.interrupt?.();
+    session.toolResult("interrupted", "obsolete view", true);
     session.appendText?.("Replace", true);
     await nextMessage("response.create");
     expect(received.slice(1).map((e) => e.type)).toEqual([
