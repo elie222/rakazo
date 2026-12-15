@@ -16,6 +16,8 @@ export function useChatRead({
   active,
   groupId,
   activeGroup,
+  hidden,
+  snoozeNow,
   setBots,
   setGroups,
 }: {
@@ -23,6 +25,8 @@ export function useChatRead({
   active: Bot | undefined;
   groupId: string | undefined;
   activeGroup: Group | undefined;
+  hidden?: boolean;
+  snoozeNow: number;
   setBots: Dispatch<SetStateAction<Bot[]>>;
   setGroups: Dispatch<SetStateAction<Group[]>>;
 }) {
@@ -37,7 +41,8 @@ export function useChatRead({
   const [readBoundary, setReadBoundary] = useState<ReadBoundary | null>(null);
   // A chat's markRead calls run one at a time so the request that opened it answers first.
   const [readInOrder] = useState(createChatQueues);
-  const openChat = groupId ? `group:${groupId}` : active ? `bot:${active.id}` : null;
+  const selectedChat = groupId ? `group:${groupId}` : active ? `bot:${active.id}` : null;
+  const openChat = hidden ? null : selectedChat;
   if (readVisit.current.chat !== openChat) {
     readVisit.current = { chat: openChat, visit: readVisit.current.visit + 1 };
   }
@@ -104,7 +109,7 @@ export function useChatRead({
   // otherwise the auto-read below would undo the action on the next window focus.
   const markBotReadIfVisible = useCallback(
     (id: string) => {
-      if (manuallyUnread.current.has(id)) return;
+      if (!readVisit.current.chat || manuallyUnread.current.has(id)) return;
       if (document.visibilityState === "visible" && document.hasFocus()) {
         const visit = readVisit.current.visit;
         void markBotRead(
@@ -123,6 +128,7 @@ export function useChatRead({
   const markGroupReadIfVisible = useCallback(
     (groupId: string) => {
       if (
+        !readVisit.current.chat ||
         document.visibilityState !== "visible" ||
         !document.hasFocus() ||
         readVisibleGroups.current.has(groupId) ||
@@ -167,12 +173,20 @@ export function useChatRead({
     [markGroupReadIfVisible],
   );
 
+  const chat = active ?? activeGroup;
+  const woke = chat && chatWoke(chat, snoozeNow);
+  useEffect(() => {
+    if (!woke) return;
+    if (groupId) markGroupReadOnReply(groupId);
+    else if (active) markBotReadIfVisible(active.id);
+  }, [woke]);
+
   useEffect(() => {
     if (!active) return;
     // Opening a bot clears the manual unread flag so it can auto-read again.
     manuallyUnread.current.delete(active.id);
     markBotReadIfVisible(active.id);
-  }, [active?.id, markBotReadIfVisible]);
+  }, [active?.id, openChat, markBotReadIfVisible]);
   const markVisibleBotRead = () => {
     if (active) markBotReadIfVisible(active.id);
   };

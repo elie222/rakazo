@@ -108,7 +108,7 @@ export function CollectionCalendarView({
                       onClick={() => onSelectRecord(record)}
                       className="truncate rounded-md bg-muted px-1.5 py-0.5 text-start text-caption font-medium text-foreground transition-colors hover:bg-accent"
                     >
-                      {collectionRecordTitle(fields, record)}
+                      {collectionRecordTitle(fields, record, t`Untitled`)}
                     </button>
                   ))}
                   {dayRecords.length > 3 ? (

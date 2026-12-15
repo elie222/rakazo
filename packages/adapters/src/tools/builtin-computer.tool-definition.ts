@@ -57,6 +57,13 @@ export const computerTools: ConnectorTool[] = [
           type: "boolean",
           description: "Edit the attached pictures; the first is the one to change.",
         },
+        images: {
+          type: "array",
+          description:
+            "Pictures to edit instead, each a chat file's artifactId or a path on your computer; the first is the one to change.",
+          items: { type: "string", minLength: 1 },
+          maxItems: 4,
+        },
       },
       required: ["prompt"],
     },

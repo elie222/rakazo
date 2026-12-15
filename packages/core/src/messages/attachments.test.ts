@@ -42,6 +42,19 @@ describe("attachment helpers", () => {
     ).toBe("[products: Kettle with lid: $32 (Shop West); Mug]");
   });
 
+  it("shows a handoff as its own words, with no ids for a bot to copy", () => {
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "handoff",
+          fromBotId: "bot_writer",
+          toBotId: "bot_critic",
+          text: "@Critic, review it.",
+        },
+      ]),
+    ).toBe("@Critic, review it.");
+  });
+
   it("keeps the stored feedback receipt in both history formats", () => {
     const receipt = {
       kind: "feedback_receipt",

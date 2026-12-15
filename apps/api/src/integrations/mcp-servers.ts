@@ -14,7 +14,7 @@ import {
   mcpServerHealthDto,
   mcpStdioRefusal,
   recordMcpServerHealth,
-  removeMcpServerInTransaction,
+  removeMcpServersInTransaction,
 } from "@rakazo/adapters";
 import type { Actor, McpServer, McpServerConfigInput, SpaceAvailability } from "@rakazo/contracts";
 import {
@@ -23,7 +23,7 @@ import {
   McpServerSchema,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
-import { ClientError, mcpAppLogo } from "@rakazo/core";
+import { ClientError, mcpAppLogo, mcpPresetLogo } from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
@@ -106,7 +106,7 @@ export function mcpServerDto(
     description: row.description,
     transport: normalizeMcpTransport(row.transport),
     endpoint: row.endpoint,
-    logo: mcpAppLogo(row.endpoint),
+    logo: mcpAppLogo(row.endpoint) ?? mcpPresetLogo(row.endpoint) ?? null,
     command: row.command,
     hasArgs: row.hasArgs || legacyMcpArgs(row.args).length > 0,
     envKeys,
@@ -528,7 +528,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,
-    removeMcpServerInTransaction,
+    removeMcpServersInTransaction,
     prepareMcpServer,
     insertMcpServer,
     announceMcpServer,

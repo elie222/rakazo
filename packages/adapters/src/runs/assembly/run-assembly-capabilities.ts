@@ -822,6 +822,16 @@ export async function selectRunTools(
       teamChatCapabilities: await teamChatRunCapabilities(deps, run, conversationThread),
       memoryArchiveAvailable: parts.turnContext.memoryArchiveAvailable,
       computerAvailable,
+      devSandboxesAvailable:
+        computerAvailable &&
+        Boolean(
+          deps.sandbox.resolveDevSandboxConnection
+            ? await bestEffort(
+                "dev-sandbox.resolve_connection",
+                deps.sandbox.resolveDevSandboxConnection(run.userId),
+              )
+            : null,
+        ),
       graphicalToolsAllowed,
       computerScreenshotAllowed:
         computerScreenshotAllowed &&

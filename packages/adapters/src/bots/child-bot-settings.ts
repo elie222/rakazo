@@ -261,7 +261,7 @@ export async function updateChildBot(
       color: args.color,
       artifactId: args.artifact_id,
       sourceImageArtifactIds: [],
-      loadArtifact: spaceImageLoader(deps, run.spaceId, context),
+      loadArtifact: spaceImageLoader(deps, run.spaceId, context, run.userId),
     });
     if ("error" in avatar) return avatar;
     patch.color = avatar.color;

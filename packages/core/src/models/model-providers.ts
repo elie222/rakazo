@@ -392,8 +392,12 @@ export function connectionForModelChoice<C extends CredentialModelRef>(
 export function connectedModelChoices(
   credentials: readonly CredentialModelRef[],
   catalog: readonly CatalogModelRef[],
-  /** List a provider's models once per connection when it has several, as a bot can pin one. */
-  options: { byConnection?: boolean } = {},
+  options: {
+    /** Bots can pin a specific connection when a provider has several. */
+    byConnection?: boolean;
+    /** Routine pins require a connection even when the deployment offers the model. */
+    connectedOnly?: boolean;
+  } = {},
 ): ConnectedModelChoice[] {
   const choices: ConnectedModelChoice[] = [];
   const seen = new Set<string>();
@@ -479,6 +483,7 @@ export function connectedModelChoices(
       label: withConnectionName(choice.modelLabel ?? choice.modelId, providerLabel),
     };
   });
+  if (options.connectedOnly) return connected;
   return [
     ...connected,
     ...catalogChoices(catalog.filter((entry) => entry.managed && !entry.placeholder)).filter(

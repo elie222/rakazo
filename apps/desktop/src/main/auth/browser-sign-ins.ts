@@ -1,7 +1,9 @@
-import type { App } from "electron";
+import type { App, WebContents } from "electron";
 import { net } from "electron";
+import { serverUrlsForSender } from "../desktop-state.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { createBrowserAuthHandlers } from "./browser-auth.js";
+import { createMcpBrowserAuthHandlers } from "./mcp-browser-auth.js";
 import { createSsoHandlers, sessionExchange } from "./sso-browser.js";
 
 /**
@@ -13,18 +15,28 @@ import { createSsoHandlers, sessionExchange } from "./sso-browser.js";
 export function registerBrowserSignIns(
   app: Pick<App, "on">,
   openExternal: (url: string) => Promise<unknown>,
-): { onSsoReturn: ReturnType<typeof createSsoHandlers>["complete"] } {
-  const browserAuth = createBrowserAuthHandlers(openExternal);
+  reveal: (sender: WebContents) => void,
+  serverOrigins: (sender: WebContents) => Iterable<string> = serverUrlsForSender,
+): {
+  onSsoReturn: ReturnType<typeof createSsoHandlers>["complete"];
+  onMcpOAuthReturn: ReturnType<typeof createMcpBrowserAuthHandlers>["complete"];
+} {
+  const browserAuth = createBrowserAuthHandlers(openExternal, reveal);
   handleIpc("desktop.oauth.open", browserAuth.open);
   handleIpc("desktop.oauth.cancel", browserAuth.cancel);
   app.on("before-quit", browserAuth.cancelAll);
+  const mcpBrowserAuth = createMcpBrowserAuthHandlers(openExternal, reveal, serverOrigins);
+  handleIpc("desktop.mcpBrowser.open", mcpBrowserAuth.open);
+  handleIpc("desktop.mcpBrowser.cancel", mcpBrowserAuth.cancel);
+  app.on("before-quit", mcpBrowserAuth.cancelAll);
   const sso = createSsoHandlers(
     openExternal,
     sessionExchange((input, init) => net.fetch(input, init)),
+    reveal,
   );
   handleIpc("desktop.sso.prepare", sso.prepare);
   handleIpc("desktop.sso.open", sso.open);
   handleIpc("desktop.sso.cancel", sso.cancel);
   app.on("before-quit", sso.cancelAll);
-  return { onSsoReturn: sso.complete };
+  return { onSsoReturn: sso.complete, onMcpOAuthReturn: mcpBrowserAuth.complete };
 }

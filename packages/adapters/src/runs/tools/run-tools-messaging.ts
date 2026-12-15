@@ -3,7 +3,6 @@ import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
 import {
   BOT_MESSAGE_MAX_LENGTH,
   BOT_MESSAGE_TOO_LONG,
-  isBackgroundRunTrigger,
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
@@ -30,6 +29,7 @@ import {
   flushProgress,
   publishInterimMessage,
   publishMidTurnNarration,
+  publishNarrationBeforeAsk,
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
 import {
@@ -259,9 +259,11 @@ export const messagingTools: ToolHandlers = {
       ctx.source.messagingChannelRun ||
       thread.groupId ||
       ctx.source.voiceCall ||
-      isBackgroundRunTrigger(run.trigger)
+      !ctx.source.ownerStartedRun
     ) {
-      return call.finish({ error: "Calls require a one-to-one chat." });
+      return call.finish({
+        error: "Calls require a user-initiated chat or routine in a one-to-one conversation.",
+      });
     }
     return call.finish(
       await requestUserCall(deps, run, {
@@ -451,6 +453,9 @@ export const messagingTools: ToolHandlers = {
     if ("error" in stored) return call.finish({ error: stored.error });
     const delivered = deliveredMessage(ctx, args.message, stored.sharedPaths);
     if ("error" in delivered) return call.finish({ error: delivered.error });
+    // A handoff in its own group ends the turn with no reply, so the stage's result is posted
+    // first, where the next member reads it.
+    if (groupId === thread.groupId) await publishNarrationBeforeAsk(ctx);
     const result = await handoffToGroupBot(deps, run, groupId, {
       bot_id: stored.recipientId ?? (args.bot_id ? String(args.bot_id) : undefined),
       confirm_name: stored.recipientId

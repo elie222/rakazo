@@ -32,6 +32,19 @@ test("counts source files above 1,000 lines", () => {
   }
 });
 
+test("a grandfathered file can shrink but cannot grow back", () => {
+  const file = "src/old.ts";
+  const found = (lines) => new Map([[file, countFileLines("line\n".repeat(lines), file)]]);
+  const baseline = tighten({ [file]: 500 }, found(1200));
+  assert.deepEqual(baseline, { [file]: 200 });
+  assert.deepEqual(violations(baseline, found(1200)), []);
+  const offenders = violations(baseline, found(1201));
+  assert.equal(offenders.length, 1);
+  const rule = rules.find((rule) => rule.name === "max-file-lines");
+  assert.equal(report(rule, offenders).split("\n").length, 3);
+  assert.deepEqual(tighten(baseline, found(1000)), {});
+});
+
 test("flags a signal join that passes a timeout made earlier in the file", () => {
   const text = [
     "const timeout = AbortSignal.timeout(1000);",

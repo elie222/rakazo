@@ -5,6 +5,7 @@ export const NL_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Toegang tot lokale computer intrekken",
   "Change Rakazo Server…": "Rakazo-server wijzigen…",
   "Switch Server": "Server wisselen",
+  "Open Server in New Window": "Server in nieuw venster openen",
   "Add Server…": "Server toevoegen…",
   "Hide {name}": "Verberg {name}",
   "Hide Others": "Verberg andere",
@@ -190,6 +191,8 @@ export const NL_MESSAGES: Record<string, string> = {
     "De Rakazo-services zijn niet gestart. Bekijk de uitvoer hieronder en probeer het opnieuw.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "De stack is gestart, maar de web-app reageerde niet. Probeer het opnieuw en bekijk de uitvoer hieronder.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Controleer of het .env-bestand van de lokale stack van de desktopapp leesbaar en niet groter dan 4 MiB is. Probeer het daarna opnieuw.",
   "Could not prepare the local stack. Retry.":
     "De lokale stack kon niet worden voorbereid. Probeer het opnieuw.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -263,4 +266,23 @@ export const NL_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} toestaan meldingen te tonen?",
   "{name} was removed.": "{name} is verwijderd.",
   "Move to Trash": "Verplaats naar prullenmand",
+  "Can't read this part of the screen.": "Dit deel van het scherm kan niet worden gelezen.",
+  "Can't tell which window is on top here.": "Hier is niet te zien welk venster bovenaan ligt.",
+  "Password fields can't be picked.": "Wachtwoordvelden kunnen niet worden gekozen.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Kiezen is niet beschikbaar op dit bureaublad. Druk op Enter om te vragen zonder te kiezen.",
+  "Point and Ask": "Aanwijzen en vragen",
+  "Region of {app}": "Gebied van {app}",
+  Screen: "Scherm",
+  "Screen region": "Schermgebied",
+  "This looks like a password or key, so it can't be picked.":
+    "Dit lijkt op een wachtwoord of sleutel en kan daarom niet worden gekozen.",
+  "This window is private, so it can't be picked.":
+    "Dit venster is privé en kan daarom niet worden gekozen.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Sta Rakazo toe in Systeeminstellingen > Privacy en beveiliging > Schermopname om een gebied te kiezen.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Sta Rakazo toe in Systeeminstellingen > Privacy en beveiliging > Toegankelijkheid om te kiezen.",
+  "Turn on accessibility support to pick.":
+    "Zet ondersteuning voor toegankelijkheid aan om te kiezen.",
 };

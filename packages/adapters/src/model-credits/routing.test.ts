@@ -231,8 +231,15 @@ it("reports invalid operator secrets without logging credential values", async (
   installLogger(createLogger({ service: "test", sinks: [sink] }));
   try {
     expect(await availableModelCreditOfferings(deps.prisma as never, deps.secrets)).toEqual([]);
-    expect(sink.events).toHaveLength(1);
+    expect(sink.events).toHaveLength(2);
     expect(sink.events[0]).toMatchObject({
+      message: "model.credential.read",
+      "model.record_id": "operator-secret",
+      "model.read_purpose": "credits",
+      "model.read_success": true,
+    });
+    expect(JSON.stringify(sink.events)).not.toContain("fake-sealed");
+    expect(sink.events[1]).toMatchObject({
       level: "warn",
       message: "approved model credit connection has an invalid stored secret",
     });

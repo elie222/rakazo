@@ -201,8 +201,15 @@ export async function botsRunOwnModels(deps: RouterDeps, actor: Actor, botIds: s
     where: { id: { in: botIds }, spaceId: actor.spaceId },
     select: { modelProvider: true, modelId: true, modelCredentialId: true, thinkingLevel: true },
   });
+  const choices = new Map(
+    bots.map((bot) => [
+      JSON.stringify([bot.modelProvider, bot.modelId, bot.modelCredentialId]),
+      bot,
+    ]),
+  );
+  const reads = new Map<string, Promise<unknown>>();
   const credentials = await Promise.all(
-    bots.map(async (bot) => {
+    [...choices.values()].map(async (bot) => {
       const overrideCredential = bot.modelProvider
         ? await findConnectedModelCredential(
             deps.prisma,
@@ -210,7 +217,7 @@ export async function botsRunOwnModels(deps: RouterDeps, actor: Actor, botIds: s
             actor,
             bot.modelProvider,
             bot.modelId,
-            { preferredCredentialId: bot.modelCredentialId },
+            { preferredCredentialId: bot.modelCredentialId, reads },
           )
         : null;
       return selectConfiguredModel({ override: bot, overrideCredential, main: null, defaults: {} })

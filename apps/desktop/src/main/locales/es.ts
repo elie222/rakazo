@@ -6,6 +6,7 @@ export const ES_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Revocar el acceso a la computadora local",
   "Change Rakazo Server…": "Cambiar servidor de Rakazo…",
   "Switch Server": "Cambiar de servidor",
+  "Open Server in New Window": "Abrir servidor en una ventana nueva",
   "Add Server…": "Añadir servidor…",
   "Hide {name}": "Ocultar {name}",
   "Hide Others": "Ocultar otros",
@@ -204,6 +205,8 @@ export const ES_MESSAGES: Record<string, string> = {
     "Los servicios de Rakazo no se iniciaron. Revisa la salida de abajo y vuelve a intentarlo.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "El stack se inició, pero la app web no respondió. Vuelve a intentarlo y revisa la salida de abajo.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Comprueba que se pueda leer el archivo .env del stack local de la aplicación de escritorio y que no supere los 4 MiB. Luego vuelve a intentarlo.",
   "Could not prepare the local stack. Retry.":
     "No se pudo preparar el stack local. Vuelve a intentarlo.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -276,4 +279,23 @@ export const ES_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "¿Permitir que {name} muestre notificaciones?",
   "{name} was removed.": "{name} se eliminó.",
   "Move to Trash": "Trasladar a la papelera",
+  "Can't read this part of the screen.": "No se puede leer esta parte de la pantalla.",
+  "Can't tell which window is on top here.": "No se puede saber qué ventana está delante aquí.",
+  "Password fields can't be picked.": "Los campos de contraseña no se pueden seleccionar.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "No se puede seleccionar en este escritorio. Pulsa Intro para preguntar sin seleccionar.",
+  "Point and Ask": "Señalar y preguntar",
+  "Region of {app}": "Región de {app}",
+  Screen: "Pantalla",
+  "Screen region": "Región de la pantalla",
+  "This looks like a password or key, so it can't be picked.":
+    "Parece una contraseña o clave, así que no se puede seleccionar.",
+  "This window is private, so it can't be picked.":
+    "Esta ventana es privada, así que no se puede seleccionar.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Para seleccionar una región, permite Rakazo en Ajustes del Sistema > Privacidad y seguridad > Grabación de pantalla.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Para seleccionar, permite Rakazo en Ajustes del Sistema > Privacidad y seguridad > Accesibilidad.",
+  "Turn on accessibility support to pick.":
+    "Activa la compatibilidad con accesibilidad para seleccionar.",
 };

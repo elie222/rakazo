@@ -9,6 +9,7 @@ import {
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
+  windowsScreenActionError,
 } from "./host-screen.js";
 
 /** The JSON envelope every agent-desktop command prints. */
@@ -364,20 +365,8 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     const run = (...args: string[]) => call(found.name, args, signal);
     switch (action.kind) {
       case "click":
-        if (action.element === undefined)
-          throw new HostScreenError(
-            "On Windows, click an element number; clicking a point would move the user's pointer.",
-          );
-        if (action.double || action.button === "right")
-          throw new HostScreenError(
-            "On Windows, double and right clicks would move the user's pointer. Click the element, or use set or menu instead.",
-          );
-        await run("click", "--", ref(found, action.element));
+        await run("click", "--", ref(found, action.element!));
         return;
-      case "type":
-        throw new HostScreenError(
-          "On Windows, type would take over the user's keyboard. Use set with the field's whole new text instead.",
-        );
       case "set": {
         const element = ref(found, action.element);
         try {
@@ -395,20 +384,12 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         return;
       }
       case "key": {
-        if (action.element !== undefined)
-          throw new HostScreenError(
-            "On Windows, keys go to whichever element has focus. Leave out element, or use set or click instead.",
-          );
         const key = action.key.length === 1 ? action.key.toLowerCase() : action.key;
         const modifiers = [...new Set((action.modifiers ?? []).map((name) => MODIFIERS[name]))];
         await run("press", "--window-id", found.windowId, "--", [...modifiers, key].join("+"));
         return;
       }
       case "scroll": {
-        if (action.element === undefined && action.x !== undefined)
-          throw new HostScreenError(
-            "On Windows, scroll an element number; scrolling at a point would move the user's pointer.",
-          );
         const area =
           action.element !== undefined
             ? ref(found, action.element)
@@ -463,7 +444,9 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     async observe(scope, app, observeOptions) {
       return observeTarget(await target(app, scope.signal), scope.signal, observeOptions?.query);
     },
-    act(scope, app, actions) {
+    async act(scope, app, actions) {
+      const error = windowsScreenActionError(actions);
+      if (error) return { completed: 0, error };
       // Find the window again each time: the last action may have closed it or opened another.
       return actThenObserve(
         scope.signal,

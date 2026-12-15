@@ -44,7 +44,7 @@ test("a page opens on its own window, ready to install as an app", async ({ page
 
   const [app] = await Promise.all([
     page.waitForEvent("popup"),
-    page.getByRole("button", { name: "Install app" }).click(),
+    page.getByRole("button", { name: "Install as app" }).click(),
   ]);
   expect(appUrl).toMatch(/\/page\/[^/?]+\?space=[^&]+$/);
   const launch = new URL(appUrl!);

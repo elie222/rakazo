@@ -152,6 +152,11 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
         ) : null}
       </div>
 
+      {call.microphoneError ? (
+        <p role="alert" className="mb-4 text-center text-body" dir="auto">
+          {call.microphoneError}
+        </p>
+      ) : null}
       {call.transcriptOpen ? (
         <div className="mb-4 flex flex-col gap-1.5 border-t border-border pt-2.5 text-body leading-[1.45]">
           {call.exchanges.slice(-TRANSCRIPT_LINES).map((exchange, index) => (

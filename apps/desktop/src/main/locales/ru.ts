@@ -5,6 +5,7 @@ export const RU_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Отозвать доступ к локальному компьютеру",
   "Change Rakazo Server…": "Сменить сервер Rakazo…",
   "Switch Server": "Сменить сервер",
+  "Open Server in New Window": "Открыть сервер в новом окне",
   "Add Server…": "Добавить сервер…",
   "Hide {name}": "Скрыть {name}",
   "Hide Others": "Скрыть остальные",
@@ -190,6 +191,8 @@ export const RU_MESSAGES: Record<string, string> = {
     "Службы Rakazo не запустились. Посмотрите вывод ниже и повторите попытку.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Стек запущен, но веб-приложение не ответило. Повторите попытку и посмотрите вывод ниже.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Проверьте, что файл .env локального стека настольного приложения доступен для чтения и его размер не превышает 4 МиБ. Затем повторите попытку.",
   "Could not prepare the local stack. Retry.":
     "Не удалось подготовить локальный стек. Повторите попытку.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -262,4 +265,22 @@ export const RU_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Разрешить {name} показывать уведомления?",
   "{name} was removed.": "{name} удалено.",
   "Move to Trash": "Переместить в Корзину",
+  "Can't read this part of the screen.": "Не удаётся прочитать эту часть экрана.",
+  "Can't tell which window is on top here.": "Не удаётся определить, какое окно здесь сверху.",
+  "Password fields can't be picked.": "Поля паролей выбрать нельзя.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Выбор недоступен на этом рабочем столе. Нажмите Enter, чтобы спросить без выбора.",
+  "Point and Ask": "Указать и спросить",
+  "Region of {app}": "Область {app}",
+  Screen: "Экран",
+  "Screen region": "Область экрана",
+  "This looks like a password or key, so it can't be picked.":
+    "Похоже на пароль или ключ, поэтому это нельзя выбрать.",
+  "This window is private, so it can't be picked.": "Это окно личное, поэтому его нельзя выбрать.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Чтобы выбрать область, разрешите Rakazo в Системные настройки > Конфиденциальность и безопасность > Запись экрана.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Чтобы выбирать, разрешите Rakazo в Системные настройки > Конфиденциальность и безопасность > Универсальный доступ.",
+  "Turn on accessibility support to pick.":
+    "Включите поддержку специальных возможностей, чтобы выбирать.",
 };

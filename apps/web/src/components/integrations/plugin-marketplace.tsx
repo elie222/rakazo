@@ -1,5 +1,4 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { useLinkFavicon } from "@rakazo/chat-ui/web";
 import type {
   CapabilityInstall,
   McpServer,
@@ -51,6 +50,7 @@ import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ErrorNotice } from "../ErrorNotice";
+import { AppLogo } from "./AppLogo";
 import { McpOAuthClientSetup } from "./McpOAuthClientSetup";
 import { AvailabilityControl, reachesOtherSpaces, useOwnSpaces } from "./space-availability";
 import { useCatalogIconVisibility } from "./use-catalog-icon-visibility";
@@ -110,38 +110,27 @@ export function PluginLogo({
   defer?: boolean;
 }) {
   const { ready, placeholderRef } = useCatalogIconVisibility(defer && Boolean(logo || site));
-  const [logoFailed, setLogoFailed] = useState(false);
-  const useLogo = Boolean(logo) && !logoFailed;
-  const favicon = useLinkFavicon(ready && !useLogo ? (site ?? "") : "");
-  const src = ready ? (useLogo ? logo : favicon.icon) : null;
-  const box = large ? "h-14 w-14 rounded-2xl text-heading2" : "h-10 w-10 rounded-xl text-body";
   const CategoryIcon =
     fallbackIcon === "skill"
       ? category && category in SKILL_CATEGORY_ICONS
         ? SKILL_CATEGORY_ICONS[category as keyof typeof SKILL_CATEGORY_ICONS]
         : Sparkles
       : null;
-  return src ? (
-    <img
-      src={src}
-      alt=""
-      loading={defer ? "eager" : "lazy"}
-      decoding="async"
-      onError={() => (useLogo ? setLogoFailed(true) : favicon.unusable())}
-      className={`${box} shrink-0 border border-border/60 bg-favicon-plate object-contain p-1.5`}
+  return (
+    <AppLogo
+      name={name}
+      logo={logo}
+      site={site}
+      large={large}
+      defer={defer}
+      ready={ready}
+      placeholderRef={placeholderRef}
+      fallback={
+        CategoryIcon ? (
+          <CategoryIcon size={large ? 24 : 18} className="text-muted-foreground" />
+        ) : undefined
+      }
     />
-  ) : (
-    <div
-      ref={placeholderRef}
-      aria-hidden="true"
-      className={`${box} grid shrink-0 place-items-center bg-accent font-semibold text-foreground`}
-    >
-      {CategoryIcon ? (
-        <CategoryIcon size={large ? 24 : 18} className="text-muted-foreground" />
-      ) : (
-        Array.from(name)[0]?.toUpperCase()
-      )}
-    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
-import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
+import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
@@ -53,6 +53,8 @@ async function follow(signal: AbortSignal) {
         connection.signal,
         (kind) => {
           if (connection.signal.aborted) return;
+          if (affectsAvatarGeneration(kind))
+            void refreshRpcQueriesAfterInFlight("botAvatars/generation");
           if (kind === "capabilities") refreshCapabilities();
           if (kind === "runs") {
             invalidateWatchChat();

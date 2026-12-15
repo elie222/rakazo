@@ -5,6 +5,7 @@ import {
   assertModelProviderAllowed,
   buildModelConnectPlaintext,
   CHATGPT_OAUTH_PROVIDER,
+  cliThinkingLevels,
   codexLiveListsModel,
   compatibleEndpointPreset,
   compatibleThinkingLevels,
@@ -16,11 +17,13 @@ import {
   listPiCatalog,
   liveCatalogEntry,
   modelCredentialDto,
+  modelDisplay,
   parseModelSecret,
   prepareAllowedThinkingLevels as prepareModelThinkingLevels,
   probeOpenAiCompatibleModelDetails,
   probePersonalCliModels,
   providerCatalogCache,
+  readModelCredential,
   releaseRoutineBackoffs,
   resolveCodexOAuthDefaultModel,
   updateStoredModelSecret,
@@ -189,7 +192,9 @@ export async function prepareModelCredential(
           input.plaintext,
           defaultModel,
         ).allowed
-      : await allowedThinkingLevels(deps, actor, input.provider, defaultModel);
+      : parsedSecret.kind === "cli"
+        ? cliThinkingLevels(parsedSecret, defaultModel)
+        : await allowedThinkingLevels(deps, actor, input.provider, defaultModel);
   const stored = await deps.secrets.put(input.plaintext, {
     operationId: "cred",
     traceId: "cred",
@@ -259,12 +264,14 @@ async function writeModelCredential(
       throw new ORPCError("CONFLICT", { message: "Model credentials changed; retry." });
   }
   throwIfAborted(input.signal);
+  const savedSecret = parseModelSecret(input.plaintext);
   const secret = await tx.secret.create({
     data: {
       id: stored.id,
       userId: actor.userId,
       spaceId: null,
       kind: "model",
+      modelDisplay: modelDisplay(savedSecret, stored.ciphertext),
       ciphertext: stored.ciphertext,
     },
   });
@@ -307,7 +314,6 @@ async function writeModelCredential(
   const target = await modelRoleTarget(tx, actor, input.scope);
   const mainRole = await getModelRole(tx, target, "main");
   const runsMain = mainRole.primary?.credentialId === credential.id;
-  const savedSecret = parseModelSecret(input.plaintext);
   const repairingDroppedCliMain = isRepairingDroppedCliMain(
     mainRole.primary,
     credential.id,
@@ -454,7 +460,14 @@ export async function prepareModelReconnectSettings(
   if (row) {
     try {
       settings = keptModelSettings(
-        parseModelSecret(await deps.secrets.load(row.ciphertext, credential.secretId)),
+        parseModelSecret(
+          await readModelCredential(
+            deps.secrets,
+            row.ciphertext,
+            credential.secretId,
+            "connection",
+          ),
+        ),
       );
     } catch (error) {
       // An outage must not replace settings it could not read; a corrupt copy has none to keep.
@@ -544,7 +557,12 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         expectedSecret = { id: credential.secretId, ciphertext: secret?.ciphertext ?? null };
         if (secret) {
           try {
-            previousPlaintext = await deps.secrets.load(secret.ciphertext, credential.secretId);
+            previousPlaintext = await readModelCredential(
+              deps.secrets,
+              secret.ciphertext,
+              credential.secretId,
+              "connection",
+            );
             attempted.push(savedConnectionCredentials(previousPlaintext));
           } catch (error) {
             // Explicit key replacement must still succeed when the prior ciphertext is
@@ -577,6 +595,11 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
         }
         resolvedModelId = requested ?? probed.defaultModelId ?? offeredIds[0];
         resolvedLabel = input.label ?? cliInfo.connection.displayName;
+        const cliModelThinkingLevels = Object.fromEntries(
+          probed.models
+            .filter((model) => model.thinkingLevels !== undefined)
+            .map((model) => [model.id, model.thinkingLevels!]),
+        );
         plaintext = buildModelConnectPlaintext(
           {
             ...input,
@@ -585,7 +608,7 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
             enabledModelIds: offeredIds,
           },
           previousPlaintext,
-          options,
+          { ...options, cliModelThinkingLevels },
         );
       } else {
         plaintext = buildModelConnectPlaintext(input, previousPlaintext, options);

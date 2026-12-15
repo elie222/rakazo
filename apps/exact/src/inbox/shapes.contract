@@ -94,6 +94,7 @@ shape Signals
   meetings: number
   meetingCalendar: number
   organizations: number
+  avatarGeneration: number
   preferences: number
   memory: number
   pages: number

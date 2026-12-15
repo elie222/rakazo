@@ -5,6 +5,7 @@ export const JA_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ローカルコンピュータへのアクセスを取り消す",
   "Change Rakazo Server…": "Rakazoサーバを変更…",
   "Switch Server": "サーバを切り替え",
+  "Open Server in New Window": "サーバーを新しいウィンドウで開く",
   "Add Server…": "サーバを追加…",
   "Hide {name}": "{name}を非表示",
   "Hide Others": "ほかを非表示",
@@ -191,6 +192,8 @@ export const JA_MESSAGES: Record<string, string> = {
     "Rakazoのサービスが起動しませんでした。下の出力を確認してから再試行してください。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "スタックは起動しましたが、Webアプリが応答しませんでした。再試行して、下の出力を確認してください。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "デスクトップアプリのローカルスタックの .env ファイルが読み取り可能で、サイズが 4 MiB 以下であることを確認してから、再試行してください。",
   "Could not prepare the local stack. Retry.":
     "ローカルスタックを準備できませんでした。再試行してください。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -263,4 +266,22 @@ export const JA_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name}に通知の表示を許可しますか？",
   "{name} was removed.": "{name}は削除されました。",
   "Move to Trash": "ゴミ箱に入れる",
+  "Can't read this part of the screen.": "画面のこの部分は読み取れません。",
+  "Can't tell which window is on top here.": "ここでどのウインドウが最前面か判断できません。",
+  "Password fields can't be picked.": "パスワード欄は選択できません。",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "このデスクトップでは選択できません。選択せずに質問するには Enter キーを押してください。",
+  "Point and Ask": "指して質問",
+  "Region of {app}": "{app} の領域",
+  Screen: "画面",
+  "Screen region": "画面の領域",
+  "This looks like a password or key, so it can't be picked.":
+    "パスワードまたはキーのようなので選択できません。",
+  "This window is private, so it can't be picked.": "このウインドウは非公開のため選択できません。",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "領域を選択するには、システム設定 > プライバシーとセキュリティ > 画面収録 で Rakazo を許可してください。",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "選択するには、システム設定 > プライバシーとセキュリティ > アクセシビリティ で Rakazo を許可してください。",
+  "Turn on accessibility support to pick.":
+    "選択するには、アクセシビリティのサポートをオンにしてください。",
 };
