@@ -84,7 +84,11 @@ it.each([
         : launch;
     const prisma = {
       $queryRaw: vi.fn().mockResolvedValueOnce([launch]).mockResolvedValue([]),
-      message: { findMany: async () => (outsideWindow ? rows.slice(0, 1) : rows) },
+      message: {
+        findMany: async () => (outsideWindow ? rows.slice(0, 1) : rows),
+        findFirst: async ({ where }: { where: { id: string } }) =>
+          rows.find((row) => row.id === where.id) ?? null,
+      },
       steeringMessage: { findMany: async () => [] },
     } as unknown as PrismaClient;
     const { messages, firstSiblingSeq } = await loadRunHistory(
@@ -98,6 +102,7 @@ it.each([
         inboundSources: await inboundHistorySources(prisma, run),
       },
     );
+    expect(firstSiblingSeq).toBe(2);
     const { compactedHistory, threadContext } = await readThreadHistory(
       { deps: { prisma }, run } as unknown as ReadHistoryInput[0],
       {

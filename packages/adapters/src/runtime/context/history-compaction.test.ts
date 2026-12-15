@@ -750,6 +750,7 @@ describe("compactHistory", () => {
       const aggregate = vi.fn(async () => ({ _count: 1, _min: { seq: 12 } }));
       Object.assign(harness.prisma.message, {
         findUnique: async () => ({ clientNonce: "delivery-group:first:2" }),
+        findFirst: async () => ({ seq: 12 }),
         aggregate,
       });
       await compactHistory(harness.deps, "thread-1", "user-1", "source");
