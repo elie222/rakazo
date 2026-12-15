@@ -7,7 +7,12 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
 import { ClientError, stoppedComputer } from "@rakazo/core";
-import { expireComputerExecutionLeases, IsolationError, recordComputerRunEnd } from "@rakazo/db";
+import {
+  computerServesBot,
+  expireComputerExecutionLeases,
+  IsolationError,
+  recordComputerRunEnd,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
@@ -60,6 +65,9 @@ export async function restartComputer(
       maintenanceId: null,
       controlHolder: bot.computer.controlHolder,
       controlLeaseId,
+      // The bot may have moved off this computer since the read above; never stop a machine
+      // it no longer serves, even if the caller named it correctly at dialog-open time.
+      AND: [computerServesBot(bot.id)],
       ...(bootClaim ? { updatedAt: bot.computer.updatedAt } : {}),
       executionLeases: {
         none: { botId: { not: bot.id }, expiresAt: { gt: now } },
@@ -78,22 +86,20 @@ export async function restartComputer(
     });
     throw new ClientError("CONFLICT", "Other Team bots are still using this computer");
   }
-  await expireComputerExecutionLeases(deps.prisma, {
-    computerId: bot.computer.id,
-    botId: bot.id,
-  });
-  // No checkpoint: a guest that cannot answer cannot save, and discarding its unsaved
-  // work is what forcing means. The last saved home is what the fresh boot restores.
+  // The whole teardown is one rollback unit: any failure before the boot restores the row it
+  // claimed, so a failed restart never leaves an orphaned "suspending" claim blocking boots.
   let paused = false;
   try {
+    await expireComputerExecutionLeases(deps.prisma, {
+      computerId: bot.computer.id,
+      botId: bot.id,
+    });
     if (bot.computer.providerRef) {
       try {
         const outcome = await deps.sandbox.stop(
           toComputerRef(bot.computer),
           computerContext(actor, bot.id, "stop"),
-          {
-            discardUnsaved: true,
-          },
+          { discardUnsaved: true },
         );
         paused = outcome === "paused";
       } catch (error) {
@@ -101,6 +107,21 @@ export async function restartComputer(
         if (!isSandboxGoneError(error)) throw error;
       }
     }
+    const stopped = await deps.prisma.computer.updateMany({
+      where: {
+        id: bot.computer.id,
+        state: "suspending",
+        providerRef: bot.computer.providerRef,
+        kind: bot.computer.kind,
+        controlLeaseId,
+      },
+      data:
+        paused && bot.computer.providerRef
+          ? stoppedComputer({ machine: "kept", control: "release" })
+          : stoppedComputer({ machine: "gone", control: "release" }),
+    });
+    if (stopped.count !== 1) return computerStatus(deps, actor, bot.id);
+    await recordComputerRunEnd(deps.prisma, bot.computer, "gone");
   } catch (error) {
     await bestEffort(
       "restore computer state after a refused restart stop",
@@ -111,22 +132,15 @@ export async function restartComputer(
     );
     throw error;
   }
-  const stopped = await deps.prisma.computer.updateMany({
-    where: {
-      id: bot.computer.id,
-      state: "suspending",
-      providerRef: bot.computer.providerRef,
-      kind: bot.computer.kind,
-      controlLeaseId,
-    },
-    data:
-      paused && bot.computer.providerRef
-        ? stoppedComputer({ machine: "kept", control: "release" })
-        : stoppedComputer({ machine: "gone", control: "release" }),
-  });
-  if (stopped.count !== 1) return computerStatus(deps, actor, bot.id);
-  await recordComputerRunEnd(deps.prisma, bot.computer, "gone");
-  await endTeachingWithLease(deps, actor.spaceId, controlLeaseId);
-  await deps.jobs.cancel(computerControlExpireJobKey(bot.computer.id, controlLeaseId ?? undefined));
+  // Cleanup of the old lease must not strand a stopped computer: the replacement boot
+  // proceeds even if recording cleanup or the job queue refuses.
+  await bestEffort(
+    "end teaching after computer restart",
+    endTeachingWithLease(deps, actor.spaceId, controlLeaseId),
+  );
+  await bestEffort(
+    "cancel computer control expiry after restart",
+    deps.jobs.cancel(computerControlExpireJobKey(bot.computer.id, controlLeaseId ?? undefined)),
+  );
   return bootNow();
 }

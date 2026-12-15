@@ -21,14 +21,19 @@ export function ComputerRestartButton({
   onChanged: () => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
+  // The computer the user agreed to restart, captured when the dialog opens: a background
+  // status refresh must not retarget the confirmation at a replacement computer.
+  const [target, setTarget] = useState<{ botId: string; expectedComputerId?: string } | null>(null);
   const { t } = useLingui();
   const restart = useSave({
     save: async (_input, rpc) => {
+      if (!target) return;
       await rpc.computer.restart({
-        botId,
-        ...(computer?.computerId ? { expectedComputerId: computer.computerId } : {}),
+        botId: target.botId,
+        ...(target.expectedComputerId ? { expectedComputerId: target.expectedComputerId } : {}),
       });
       setConfirming(false);
+      setTarget(null);
       await onChanged();
     },
   });
@@ -53,6 +58,10 @@ export function ComputerRestartButton({
         size="sm"
         disabled={pending}
         onClick={() => {
+          setTarget({
+            botId,
+            ...(computer.computerId ? { expectedComputerId: computer.computerId } : {}),
+          });
           restart.reset();
           setConfirming(true);
         }}
@@ -61,7 +70,10 @@ export function ComputerRestartButton({
       </Button>
       <ConfirmDialog
         open={confirming}
-        onCancel={() => setConfirming(false)}
+        onCancel={() => {
+          setConfirming(false);
+          setTarget(null);
+        }}
         title={<Trans>Force restart computer?</Trans>}
         description={
           <Trans>
