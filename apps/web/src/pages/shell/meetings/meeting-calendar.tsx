@@ -62,6 +62,7 @@ export function MeetingCalendar({
   const connect = useRef<AbortController>(undefined);
   useEffect(() => () => connect.current?.abort(), []);
   const save = useSave({
+    sensitive: true,
     stale: [read.queryKey, queries.meetings.list.queryKey({ input: { botId } })],
     save: async (input: Action, rpc) => {
       switch (input.action) {

@@ -181,6 +181,9 @@ export class CalDavClient {
       );
 
       for (const { href, props } of rows) {
+        // A 207 can carry a failed property lookup for only one collection.
+        if (!("resourcetype" in props))
+          throw new CalDavProtocolError("Incomplete calendar discovery.");
         const types = asNode(props.resourcetype);
         if (!types || !("calendar" in types)) continue;
         const components = asArray(asNode(props["supported-calendar-component-set"])?.comp);
@@ -221,9 +224,10 @@ export class CalDavClient {
   </c:filter>
 </c:calendar-query>`;
     const rows = multistatus(await this.request(url, "REPORT", 1, body, signal, MAX_REPORT_BYTES));
-    return rows.flatMap(({ href, props }) => {
+    return rows.map(({ href, props }) => {
       const data = text(props["calendar-data"]);
-      return data ? [{ url: new URL(href, url).href, data }] : [];
+      if (!data) throw new CalDavProtocolError("Incomplete calendar report.");
+      return { url: new URL(href, url).href, data };
     });
   }
 

@@ -184,6 +184,11 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
           return decoded?.kind !== "object" || decoded.objectUrl.startsWith(prefix);
         });
       };
+      // Keep results from completed calendars. Unread collections cannot confirm deletions.
+      if (!window.budget.remaining) {
+        onIncomplete();
+        continue;
+      }
       try {
         objects = await client.events(calendar.url, window, signal);
         read = true;
@@ -209,10 +214,7 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
         )) {
           yield this.toEvent(calendarId, calendar.url, object.url, occurrence);
         }
-        if (!window.budget.remaining) {
-          // Abort reconciliation before a partial list can cancel unseen bookings.
-          throw new CalDavProtocolError("Calendar recurrence scan limit reached.");
-        }
+        if (!window.budget.remaining) break;
       }
     }
     if (failed && !read) throw new CalDavProtocolError("Could not read any event calendars.");

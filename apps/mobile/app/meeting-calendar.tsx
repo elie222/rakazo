@@ -51,6 +51,7 @@ export default function MeetingCalendarScreen() {
     focused && Boolean(botId),
   );
   const save = useSave({
+    sensitive: true,
     stale: [read.queryKey, rpcQuery("meetings/list", { botId }).queryKey],
     save: async (action: Action, send) => {
       switch (action.kind) {

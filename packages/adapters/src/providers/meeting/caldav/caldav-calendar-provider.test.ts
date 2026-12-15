@@ -239,30 +239,65 @@ describe("CalDavCalendarProvider", () => {
     expect(fetch.mock.calls[3]?.[0].pathname).toBe("/dav/user/");
   });
 
-  it("returns healthy calendars and reports that missing events are uncertain", async () => {
+  it("rejects a partial roster instead of treating a failed collection as removed", async () => {
     const { provider, calendarId, fetch } = await connected();
-    const serve = fetch.getMockImplementation()!;
-    fetch.mockImplementation(async (url, init) =>
-      url.href === personal ? new Response(null, { status: 403 }) : serve(url, init),
+    fetch.mockResolvedValueOnce(
+      new Response(
+        multistatus(
+          response(work, "<d:resourcetype><c:calendar/></d:resourcetype>"),
+          response(personal, "<d:resourcetype/>").replace("200 OK", "503 Service Unavailable"),
+        ),
+        { status: 207 },
+      ),
     );
-    const missing: ((id: string) => boolean)[] = [];
-    const events = [];
-    for await (const event of provider.listEvents(
-      calendarId,
-      {
-        onIncomplete: (affected) => missing.push(affected),
-      },
-      signal,
-    ))
-      events.push(event);
-    expect(events.some((event) => event.title === "Review")).toBe(true);
-    expect(missing).toHaveLength(1);
-    expect(missing[0]!(events[0]!.id)).toBe(false);
-    const encoded = Buffer.from(JSON.stringify([personal + "away.ics", null])).toString(
-      "base64url",
-    );
-    expect(missing[0]!(`${calendarId}.o.${encoded}`)).toBe(true);
+    await expect(list(provider, calendarId)).rejects.toThrow("Incomplete calendar discovery");
   });
+
+  it.each(["failed report", "scan limit"])(
+    "keeps healthy calendars after a %s",
+    async (failure) => {
+      const { provider, calendarId, fetch } = await connected();
+      const serve = fetch.getMockImplementation()!;
+      fetch.mockImplementation(async (url, init) => {
+        if (url.href !== personal) return serve(url, init);
+        if (failure === "failed report") return new Response(null, { status: 403 });
+        const series = ics(
+          "BEGIN:VEVENT",
+          "UID:long",
+          "DTSTART:19000101T120000Z",
+          "DTEND:19000101T123000Z",
+          "RRULE:FREQ=DAILY",
+          "END:VEVENT",
+        );
+        return new Response(
+          multistatus(
+            response(
+              "/123/calendars/personal/long.ics",
+              `<c:calendar-data>${escapeXml(series)}</c:calendar-data>`,
+            ),
+          ),
+          { status: 207 },
+        );
+      });
+      const missing: ((id: string) => boolean)[] = [];
+      const events = [];
+      for await (const event of provider.listEvents(
+        calendarId,
+        {
+          onIncomplete: (affected) => missing.push(affected),
+        },
+        signal,
+      ))
+        events.push(event);
+      expect(events.some((event) => event.title === "Review")).toBe(true);
+      expect(missing).toHaveLength(1);
+      expect(missing[0]!(events[0]!.id)).toBe(false);
+      const encoded = Buffer.from(JSON.stringify([personal + "away.ics", null])).toString(
+        "base64url",
+      );
+      expect(missing[0]!(`${calendarId}.o.${encoded}`)).toBe(true);
+    },
+  );
 
   it("keeps credentials on the configured origin during discovery", async () => {
     const { provider, fetch, requests } = setup();

@@ -419,6 +419,16 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         accountCiphertext: account.ref,
       },
     });
+    await old.meetingCalendarBooking.create({
+      data: {
+        connectionId: calendarId,
+        eventId: "upcoming",
+        sessionId: randomUUID(),
+        startsAt: new Date(Date.now() + 86400000),
+        linked: true,
+        configDigest: "fixture",
+      },
+    });
     const wallet = await sourceSecrets.put(`${SECRET}-wallet`, context, {
       recordId: `payment-wallet:${ids.a}`,
     });
@@ -727,6 +737,10 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(await store.load(calendar.accountCiphertext!, `meeting-calendar:${calendarId}`)).toBe(
       "calendar-fixture",
     );
+    const booking = await prisma.meetingCalendarBooking.findFirstOrThrow({
+      where: { connectionId: calendarId },
+    });
+    expect(booking.linked).toBe(false);
     const wallet = await prisma.paymentWallet.findFirstOrThrow({ where: { userId: ids.a } });
     expect(await store.load(wallet.ciphertext, `payment-wallet:${ids.a}`)).toBe(`${SECRET}-wallet`);
     const install = await prisma.messagingInstallation.findUniqueOrThrow({
