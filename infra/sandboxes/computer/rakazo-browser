@@ -190,7 +190,7 @@ profile_browser_pid() {
 # The profile scan above is capped at 0.4s. The spawn poll is those two bounds plus
 # a little shell, so a forward that fails after the scan is still reported.
 open_live_browser_url() {
-  timeout "$forward_seconds.6" /usr/bin/python3 -I - "$forward_seconds" "$@" <<'PY'
+  timeout "$1.6" /usr/bin/python3 -I - "$@" <<'PY'
 import json
 import os
 import sys
@@ -422,7 +422,7 @@ if [ -d "$ACTUAL_PROFILE" ]; then
         --user-data-dir) skip_value=1 ;;
         --*) ;;
         "") ;;
-        *) open_live_browser_url "$live_pid" "$ACTUAL_PROFILE" "$arg" || exit 1 ;;
+        *) open_live_browser_url "$forward_seconds" "$live_pid" "$ACTUAL_PROFILE" "$arg" || exit 1 ;;
       esac
     done
     exit 0
