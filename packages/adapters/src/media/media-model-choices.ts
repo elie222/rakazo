@@ -111,7 +111,7 @@ export async function mediaModelsView(
 ): Promise<MediaModelsView> {
   const [connections, orgMain, main, image, video] = await Promise.all([
     mediaConnections(prisma, target.userId),
-    hasOrganizationMainModel(prisma, target),
+    target.scope === "space" ? hasOrganizationMainModel(prisma, target) : Promise.resolve(false),
     getModelRole(prisma, target, "main"),
     getModelRole(prisma, target, "image"),
     getModelRole(prisma, target, "video"),

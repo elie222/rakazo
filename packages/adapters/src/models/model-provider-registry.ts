@@ -112,8 +112,8 @@ export interface ModelProviderDefinition {
   media?: {
     images?: MediaModelList;
     video?: MediaModelList;
-    /** True when the connection's main chat model itself generates images (e.g. via a built-in tool). */
-    usesMainModel?: true;
+    /** True when this main chat model itself generates images (e.g. via a built-in tool). */
+    supportsMainModel?: (modelId: string) => boolean;
     /** A model left out is the list's default. */
     create(connection: {
       apiKey: string;
@@ -176,7 +176,8 @@ export const modelProviders = {
     planLimits: chatGptPlanLimitsProvider,
     media: {
       images: openAICodexImages,
-      usesMainModel: true,
+      supportsMainModel: (modelId) =>
+        OPENAI_CODEX_IMAGE_MODELS.some((model) => model.id === modelId),
       create: ({ apiKey, accountId, imageModel }) =>
         new OpenAICodexMediaGenerationProvider({
           accessToken: apiKey,
