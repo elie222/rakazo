@@ -54,12 +54,20 @@ describe("visibleProductChangelogEntries", () => {
 });
 
 describe("mergeDismissedChangelogIds", () => {
-  it("appends only new ids while preserving order", () => {
+  it("appends only new known ids while preserving order and capping length", () => {
     expect(mergeDismissedChangelogIds(["a", "b"], ["b", "c", "a", "d"])).toEqual([
       "a",
       "b",
       "c",
       "d",
     ]);
+    expect(mergeDismissedChangelogIds(["a"], ["b", "unknown"], new Set(["a", "b"]))).toEqual([
+      "a",
+      "b",
+    ]);
+    const existing = Array.from({ length: 200 }, (_, i) => `id-${i}`);
+    const merged = mergeDismissedChangelogIds(existing, ["new-id"]);
+    expect(merged).toHaveLength(200);
+    expect(merged.at(-1)).toBe("new-id");
   });
 });

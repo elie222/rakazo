@@ -32,6 +32,7 @@ import {
   ClientError,
   callRequestClientNonce,
   mergeDismissedChangelogIds,
+  PRODUCT_CHANGELOG,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -316,7 +317,11 @@ export function accountRoutes(ctx: RouterContext) {
             >`SELECT "labs", "dismissedChangelogIds" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
             const nextLabs = updatingLabs ? computeNextLabs(row?.labs ?? []) : undefined;
             const nextDismissed = dismissChangelogIds
-              ? mergeDismissedChangelogIds(row?.dismissedChangelogIds ?? [], dismissChangelogIds)
+              ? mergeDismissedChangelogIds(
+                  row?.dismissedChangelogIds ?? [],
+                  dismissChangelogIds,
+                  new Set(PRODUCT_CHANGELOG.map((entry) => entry.id)),
+                )
               : undefined;
             await tx.user.update({
               where: { id: userId },

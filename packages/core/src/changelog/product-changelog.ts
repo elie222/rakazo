@@ -233,18 +233,24 @@ export function visibleProductChangelogEntries({
     .slice(0, maxCount);
 }
 
-/** Merges newly dismissed changelog ids into the stored list without duplicates. */
+const MAX_DISMISSED_CHANGELOG_IDS = 200;
+
+/** Merges newly dismissed changelog ids into the stored list, dropping unknown ids and capping size. */
 export function mergeDismissedChangelogIds(
   existing: readonly string[],
   added: readonly string[],
+  knownIds?: ReadonlySet<string>,
 ): string[] {
   const seen = new Set(existing);
   const next = [...existing];
   for (const id of added) {
+    if (knownIds && !knownIds.has(id)) continue;
     if (!seen.has(id)) {
       seen.add(id);
       next.push(id);
     }
   }
-  return next;
+  return next.length > MAX_DISMISSED_CHANGELOG_IDS
+    ? next.slice(next.length - MAX_DISMISSED_CHANGELOG_IDS)
+    : next;
 }
