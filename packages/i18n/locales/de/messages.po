@@ -2562,14 +2562,14 @@ msgstr "Basic Auth"
 msgid "Basic auth ({username})"
 msgstr "Basic Auth ({username})"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Beanie"
+msgstr "Mütze"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Beanie"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Beanie"
-msgstr "Mütze"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -7911,14 +7911,14 @@ msgstr "Fertig."
 msgid "Finishing MCP connection…"
 msgstr "MCP-Verbindung wird abgeschlossen…"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Flower"
+msgstr "Blume"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Flower"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Flower"
-msgstr "Blume"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
@@ -8292,14 +8292,14 @@ msgstr "Header"
 msgid "Heading after sign-in"
 msgstr "Überschrift nach der Anmeldung"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Headphones"
+msgstr "Kopfhörer"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headphones"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Headphones"
-msgstr "Kopfhörer"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -11481,14 +11481,14 @@ msgstr "Organisationsoptionen"
 msgid "Organization settings"
 msgstr "Organisationseinstellungen"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Original"
+msgstr "Original"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Original"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Original"
-msgstr "Original"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -14944,14 +14944,14 @@ msgstr "Ausgabenlimit"
 msgid "Split view"
 msgstr "Geteilte Ansicht"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "Spross"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Sprout"
-msgstr "Spross"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/AccountAccess.tsx

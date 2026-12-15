@@ -2562,12 +2562,12 @@ msgstr "Basic auth"
 msgid "Basic auth ({username})"
 msgstr "Basic auth ({username})"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/avatar-messages.ts
+#: packages/i18n/src/app-icon.ts
 msgid "Beanie"
 msgstr "Beanie"
 
-#: packages/i18n/src/app-icon.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Beanie"
 msgstr "Beanie"
 
@@ -7911,12 +7911,12 @@ msgstr "Finished."
 msgid "Finishing MCP connection…"
 msgstr "Finishing MCP connection…"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/avatar-messages.ts
+#: packages/i18n/src/app-icon.ts
 msgid "Flower"
 msgstr "Flower"
 
-#: packages/i18n/src/app-icon.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Flower"
 msgstr "Flower"
 
@@ -8292,12 +8292,12 @@ msgstr "Headers"
 msgid "Heading after sign-in"
 msgstr "Heading after sign-in"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/avatar-messages.ts
+#: packages/i18n/src/app-icon.ts
 msgid "Headphones"
 msgstr "Headphones"
 
-#: packages/i18n/src/app-icon.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Headphones"
 msgstr "Headphones"
 
@@ -11481,12 +11481,12 @@ msgstr "Organization options"
 msgid "Organization settings"
 msgstr "Organization settings"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/avatar-messages.ts
+#: packages/i18n/src/app-icon.ts
 msgid "Original"
 msgstr "Original"
 
-#: packages/i18n/src/app-icon.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Original"
 msgstr "Original"
 
@@ -14944,12 +14944,12 @@ msgstr "Spending limit"
 msgid "Split view"
 msgstr "Split view"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/avatar-messages.ts
+#: packages/i18n/src/app-icon.ts
 msgid "Sprout"
 msgstr "Sprout"
 
-#: packages/i18n/src/app-icon.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr "Sprout"
 

@@ -2556,14 +2556,14 @@ msgstr "Autentikasi dasar"
 msgid "Basic auth ({username})"
 msgstr "Autentikasi dasar ({username})"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Beanie"
+msgstr "Kupluk"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Beanie"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Beanie"
-msgstr "Kupluk"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -7905,14 +7905,14 @@ msgstr "Selesai."
 msgid "Finishing MCP connection…"
 msgstr "Menyelesaikan koneksi MCP…"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Flower"
+msgstr "Bunga"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Flower"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Flower"
-msgstr "Bunga"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
@@ -8286,14 +8286,14 @@ msgstr "Header"
 msgid "Heading after sign-in"
 msgstr "Judul setelah masuk"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Headphones"
+msgstr "Headphone"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headphones"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Headphones"
-msgstr "Headphone"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -11475,14 +11475,14 @@ msgstr "Opsi organisasi"
 msgid "Organization settings"
 msgstr "Pengaturan organisasi"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Original"
+msgstr "Asli"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Original"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Original"
-msgstr "Asli"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -14938,14 +14938,14 @@ msgstr "Batas pengeluaran"
 msgid "Split view"
 msgstr "Tampilan terbagi"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "Tunas"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Sprout"
-msgstr "Tunas"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/AccountAccess.tsx

@@ -2562,14 +2562,14 @@ msgstr "기본 인증"
 msgid "Basic auth ({username})"
 msgstr "기본 인증({username})"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Beanie"
+msgstr "비니"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Beanie"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Beanie"
-msgstr "비니"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -7911,14 +7911,14 @@ msgstr "완료되었습니다."
 msgid "Finishing MCP connection…"
 msgstr "MCP 연결을 마무리하는 중…"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Flower"
+msgstr "꽃"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Flower"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Flower"
-msgstr "꽃"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
@@ -8292,14 +8292,14 @@ msgstr "헤더"
 msgid "Heading after sign-in"
 msgstr "로그인 후 제목"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Headphones"
+msgstr "헤드폰"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headphones"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Headphones"
-msgstr "헤드폰"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -11481,14 +11481,14 @@ msgstr "조직 옵션"
 msgid "Organization settings"
 msgstr "조직 설정"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Original"
+msgstr "원본"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Original"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Original"
-msgstr "원본"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -14944,14 +14944,14 @@ msgstr "지출 한도"
 msgid "Split view"
 msgstr "분할 보기"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "새싹"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Sprout"
-msgstr "새싹"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/AccountAccess.tsx

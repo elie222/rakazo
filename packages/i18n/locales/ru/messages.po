@@ -2562,14 +2562,14 @@ msgstr "Basic-аутентификация"
 msgid "Basic auth ({username})"
 msgstr "Basic-аутентификация ({username})"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Beanie"
+msgstr "Шапка"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Beanie"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Beanie"
-msgstr "Шапка"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
@@ -7911,14 +7911,14 @@ msgstr "Завершено."
 msgid "Finishing MCP connection…"
 msgstr "Завершение подключения MCP…"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Flower"
+msgstr "Цветок"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Flower"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Flower"
-msgstr "Цветок"
 
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
@@ -8292,14 +8292,14 @@ msgstr "Заголовки"
 msgid "Heading after sign-in"
 msgstr "Заголовок после входа"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Headphones"
+msgstr "Наушники"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Headphones"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Headphones"
-msgstr "Наушники"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -11481,14 +11481,14 @@ msgstr "Параметры организации"
 msgid "Organization settings"
 msgstr "Настройки организации"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Original"
+msgstr "Оригинальный"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Original"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Original"
-msgstr "Оригинальный"
 
 #: apps/mobile/components/thread/reply-line.tsx
 #: apps/web/src/pages/shell/chat/chat-context.tsx
@@ -14944,14 +14944,14 @@ msgstr "Лимит расходов"
 msgid "Split view"
 msgstr "Раздельный вид"
 
+#: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "Росток"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr ""
-
-#: packages/i18n/src/app-icon.ts
-msgid "Sprout"
-msgstr "Росток"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/AccountAccess.tsx
