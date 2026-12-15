@@ -8,18 +8,18 @@ import type {
 } from "@rakazo/contracts";
 import { chatThreadKey, messageAuthorName, shownBotThreadId } from "@rakazo/core";
 import type { ComponentProps } from "react";
-import { lazy, Suspense, useEffect } from "react";
+import { Suspense, useEffect } from "react";
+import { ErrorBoundary } from "../../../components/ErrorBoundary";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
 import type { useComposerActions } from "./use-composer-actions";
 
-const ComposerModelPicker = lazy(() =>
-  import("./composer-model-picker").then(({ ComposerModelPicker }) => ({
-    default: ComposerModelPicker,
-  })),
+const ComposerModelPicker = lazyComponent(() =>
+  import("./composer-model-picker").then(({ ComposerModelPicker }) => ComposerModelPicker),
 );
 
 type ComposerProps = ComponentProps<typeof Composer>;
@@ -123,16 +123,18 @@ export function ChatComposerArea({
         sendColors={sendColors}
         modelPicker={
           modelPicker && active && !inGroup && !point ? (
-            <Suspense fallback={null}>
-              <ComposerModelPicker
-                bot={active}
-                disabled={recordingSkill}
-                {...modelPicker}
-                onConnect={() => openSettings("models")}
-                onConnectProvider={(provider) => openSettings("models", null, provider)}
-                onSaved={onBotSaved}
-              />
-            </Suspense>
+            <ErrorBoundary fallback={null}>
+              <Suspense fallback={null}>
+                <ComposerModelPicker
+                  bot={active}
+                  disabled={recordingSkill}
+                  {...modelPicker}
+                  onConnect={() => openSettings("models")}
+                  onConnectProvider={(provider) => openSettings("models", null, provider)}
+                  onSaved={onBotSaved}
+                />
+              </Suspense>
+            </ErrorBoundary>
           ) : undefined
         }
         activeName={inGroup ? (activeGroup?.name ?? activeSnapshot?.groupName) : active?.name}

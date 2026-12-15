@@ -67,7 +67,7 @@ export async function createReplyState(
     workingNotes: [],
     textSinceLastStep: "",
     narrationSoFar: "",
-    narrationStatusShowing: false,
+    narrationStatus: undefined,
     pendingToolNames: [],
     toolCalls: [],
     toolOutcomes: new Map(),
@@ -338,7 +338,7 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
     (canPublishDurableNarration(ctx) || (beforeConnectCard && narrationBecomesMessages(ctx)))
   ) {
     reply.workingNotes.length = 0;
-    reply.narrationStatusShowing = false;
+    reply.narrationStatus = undefined;
     await publishInterimMessage(ctx, text);
     return undefined;
   }
@@ -373,7 +373,7 @@ export async function publishNarrationBeforeAsk(ctx: RunContext) {
   reply.messageSegments = extracted.remaining;
   reply.currentTextSegment = "";
   reply.workingNotes.length = 0;
-  reply.narrationStatusShowing = false;
+  reply.narrationStatus = undefined;
   reply.assembled = "";
   reply.hasStreamedText = false;
   reply.pendingProgress = "";
@@ -394,13 +394,13 @@ export async function showNarrationStatus(ctx: RunContext, note: string | undefi
     isBackgroundRunTrigger(run.trigger)
   )
     return;
-  ctx.state.reply.narrationStatusShowing = true;
+  ctx.state.reply.narrationStatus = narrationStatusLine(note);
   await deps.events.append({
     spaceId: run.spaceId,
     threadId: thread.id,
     botId: bot.id,
     type: "thread.progress",
     runId,
-    payload: { reset: true, text: narrationStatusLine(note), activity: true },
+    payload: { reset: true, text: ctx.state.reply.narrationStatus, activity: true },
   });
 }

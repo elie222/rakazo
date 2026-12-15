@@ -321,6 +321,7 @@ export function fallbackAwareModelStream(
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
     await state.onSwitch(next);
+    if (!signalAborted()) setRetrying(true);
     return true;
   };
   const run = async () => {
@@ -464,6 +465,7 @@ export function fallbackAwareModelStream(
             const { status, requestLimit, pausedEndpoint } = providerRejection(
               event.error.errorMessage ?? "",
             );
+            const providerError = { error: event.error, status };
             const requestTooLarge = requestLimit !== undefined;
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);
@@ -615,7 +617,7 @@ export function fallbackAwareModelStream(
               !signalAborted() &&
               state.isProviderFailure(event.error) &&
               (requiresDifferentModel ||
-                isRetryableProviderUnavailable(event.error) ||
+                isRetryableProviderUnavailable(providerError) ||
                 isModelCredentialRejected(event.error))
             ) {
               const reason = terminalEvent.error.errorMessage ?? "Model request failed.";
@@ -633,7 +635,7 @@ export function fallbackAwareModelStream(
               }
               // A paused endpoint or a request that cannot fit needs a different model.
               // Other failures retry the same model only when they are transient.
-              if (!requiresDifferentModel && isTransientModelError(event.error)) {
+              if (!requiresDifferentModel && isTransientModelError(providerError)) {
                 firstRetryableError ??= event;
                 const idle = event.error.errorMessage === MODEL_STREAM_IDLE_TIMEOUT_MESSAGE;
                 const delay = idle
@@ -681,7 +683,7 @@ export function fallbackAwareModelStream(
               event.reason === "error" &&
               !signalAborted() &&
               state.selfRecoveries < MAX_SELF_RECOVERIES_PER_RUN &&
-              isTransientModelError(event.error)
+              isTransientModelError(providerError)
             ) {
               // End the call with the text the user already sees; the runtime asks for the rest.
               // The terminal message can hold text that never arrived as a delta.

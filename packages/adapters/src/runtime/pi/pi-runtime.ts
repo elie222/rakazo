@@ -362,6 +362,7 @@ export class PiAgentRuntime implements AgentRuntime {
             queue.push({
               type: "progress",
               activity: true,
+              modelRetry: true,
               text: active ? MODEL_RETRY_ACTIVITY : "",
             });
           },

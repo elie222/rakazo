@@ -1111,6 +1111,8 @@ describe("notes that can't be posted as messages", () => {
         { type: "text", text: "Checking the totals." },
         { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
         { type: "progress", text: "Reading totals.csv", activity: true },
+        { type: "progress", text: "Retrying", activity: true, modelRetry: true },
+        { type: "progress", text: "", activity: true, modelRetry: true },
         { type: "text", text: "They match." },
         { type: "done", text: "Checking the totals.They match." },
       ],
@@ -1118,7 +1120,11 @@ describe("notes that can't be posted as messages", () => {
     const lines = progress(append)
       .filter((event) => event.type === "thread.progress")
       .map((event) => event.payload as { text?: string; activity?: boolean });
-    expect(lines.some((line) => line.text === "Reading totals.csv")).toBe(false);
+    expect(lines.filter((line) => line.activity).map((line) => line.text)).toEqual([
+      "Checking the totals.",
+      "Retrying",
+      "Checking the totals.",
+    ]);
     expect(lines.at(-1)).toMatchObject({ text: "They match." });
   });
 

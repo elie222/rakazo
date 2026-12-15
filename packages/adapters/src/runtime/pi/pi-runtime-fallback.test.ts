@@ -10,6 +10,7 @@ import type {
 import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import type { AgentRunRequest, AgentRuntimeEvent, ModelCallObserver } from "@rakazo/adapter-kit";
+import { TransientModelError } from "@rakazo/adapter-kit";
 import type * as Core from "@rakazo/core";
 import {
   MODEL_CONTEXT_TOO_SMALL_ERROR,
@@ -633,6 +634,21 @@ describe("Pi runtime transient model retries", () => {
     expect(providerState.delay).not.toHaveBeenCalled();
   });
 
+  it("keeps a nested overload retryable after automatic retries run out", async () => {
+    const failure = JSON.stringify({
+      error: {
+        code: 503,
+        message: "This model is currently experiencing high demand. Please try again later.",
+        status: "UNAVAILABLE",
+      },
+    });
+    providerState.stream.mockImplementation(() =>
+      stream(primary, message(primary, [], "error", failure)),
+    );
+    await expect(run(request())).rejects.toBeInstanceOf(TransientModelError);
+    expect(providerState.stream).toHaveBeenCalledTimes(4);
+  });
+
   it("exhausts three retries without a backup and preserves the first provider error", async () => {
     providerState.stream
       .mockImplementationOnce(() => stream(primary, message(primary, [], "error", "terminated")))
@@ -818,7 +834,7 @@ describe("Pi runtime transient model retries", () => {
       expect(JSON.stringify(assistantEntries)).not.toContain("dropped-call");
       expect(
         events.filter((event) => event.type === "progress" && event.text && event.activity),
-      ).toHaveLength(1);
+      ).toMatchObject([{ modelRetry: true }, { activity: true }]);
     },
   );
 
@@ -866,8 +882,8 @@ describe("Pi runtime transient model retries", () => {
       );
     const events = await run(request());
     expect(events.filter((event) => event.type === "progress" || event.type === "text")).toEqual([
-      { type: "progress", activity: true, text: expect.any(String) },
-      { type: "progress", activity: true, text: "" },
+      { type: "progress", activity: true, modelRetry: true, text: expect.any(String) },
+      { type: "progress", activity: true, modelRetry: true, text: "" },
       { type: "text", text: "Done." },
     ]);
   });
@@ -891,8 +907,8 @@ describe("Pi runtime transient model retries", () => {
     }
     expect(await outcome).toEqual(expect.objectContaining({ message: "429 rate limit" }));
     expect(events.filter((event) => event.type === "progress")).toEqual([
-      { type: "progress", activity: true, text: expect.any(String) },
-      { type: "progress", activity: true, text: "" },
+      { type: "progress", activity: true, modelRetry: true, text: expect.any(String) },
+      { type: "progress", activity: true, modelRetry: true, text: "" },
     ]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -1541,7 +1557,10 @@ describe("Pi runtime ordered model fallback", () => {
     const events = await run(input);
 
     expect(input.onModelChange).toHaveBeenCalledExactlyOnceWith(backupA.provider, backupA.id);
-    expect(events.filter((event) => event.type === "progress")).toEqual([]);
+    expect(events.filter((event) => event.type === "progress")).toMatchObject([
+      { modelRetry: true, text: expect.stringMatching(/.+/) },
+      { modelRetry: true, text: "" },
+    ]);
   });
 
   it("prunes new screenshots using the active backup image limit", async () => {
