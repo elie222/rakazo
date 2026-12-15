@@ -306,6 +306,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   user_device_connections: { skip: DEVICE },
   device_grants: { skip: DEVICE },
   device_invocations: { skip: QUEUED, ...leftWith(IN_SPACES) },
+  cli_profile_cleanups: { skip: "pending profile deletions must run on the source" },
   scim_connection_bindings: { skip: INSTALL },
   scim_identity_tombstones: { skip: INSTALL, count: OWN },
   scim_subjects: { skip: INSTALL, count: OWN },

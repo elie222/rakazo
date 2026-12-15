@@ -210,8 +210,10 @@ describe("shared role editor", () => {
     await click(
       [...main!.querySelectorAll("button")].find((button) => button.textContent === "Retry"),
     );
-    expect(computer?.textContent).not.toContain("Request timed out");
-    expect(trigger("Change Computer model")?.disabled).toBe(false);
+    await vi.waitFor(() => {
+      expect(computer?.textContent).not.toContain("Request timed out");
+      expect(trigger("Change Computer model")?.disabled).toBe(false);
+    });
   });
 
   it("selects an approval model through an existing connection and removes it back to the default", async () => {
