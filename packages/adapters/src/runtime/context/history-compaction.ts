@@ -243,17 +243,38 @@ export async function compactHistory(
   ) {
     return;
   }
+  const sourceScope = {
+    threadId,
+    botId,
+    spaceId: thread.spaceId,
+    userId: requesterId ?? thread.userId,
+    status: "completed" as const,
+  };
   let deliveryStart: number | undefined;
+  let completedAt: Date | null = null;
+  async function continueBacklog(nextMessageSeq: number, cursor: number | null) {
+    if (
+      !shouldEnqueueCompaction(nextMessageSeq, cursor, HISTORY_WINDOW_SIZE, COMPACTION_BATCH_SIZE)
+    )
+      return;
+    let nextRunId = sourceRunId;
+    if (deliveryStart != null && (cursor ?? NOTHING_COMPACTED) + 1 >= deliveryStart) {
+      // Split turns keep pending work. A newer delivery may have completed while
+      // this one was queued. Revalidate its own delivery boundary in the next job.
+      if (!completedAt) return;
+      const later = await deps.prisma.run.findFirst({
+        where: { ...sourceScope, completedAt: { gt: completedAt } },
+        orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+        select: { id: true },
+      });
+      if (!later) return;
+      nextRunId = later.id;
+    }
+    await deps.jobs.enqueue(historyCompactJob(threadId, requesterId, nextRunId));
+  }
   if (sourceRunId) {
     const source = await deps.prisma.run.findFirst({
-      where: {
-        id: sourceRunId,
-        threadId,
-        botId,
-        spaceId: thread.spaceId,
-        userId: requesterId ?? thread.userId,
-        status: "completed",
-      },
+      where: { ...sourceScope, id: sourceRunId },
       select: {
         id: true,
         threadId: true,
@@ -261,6 +282,7 @@ export async function compactHistory(
         userId: true,
         spaceId: true,
         trigger: true,
+        completedAt: true,
         sourceMessageId: true,
       },
     });
@@ -292,7 +314,10 @@ export async function compactHistory(
         });
         if (roots._count !== inboundDelivery.roots.length || roots._min.seq == null) return;
         deliveryStart = roots._min.seq;
-        if ((thread.historyCompactedUpToSeq ?? NOTHING_COMPACTED) >= deliveryStart) return;
+        completedAt = source.completedAt;
+        if ((thread.historyCompactedUpToSeq ?? NOTHING_COMPACTED) + 1 >= deliveryStart) {
+          return continueBacklog(thread.nextMessageSeq, thread.historyCompactedUpToSeq);
+        }
       }
     }
   }
@@ -677,15 +702,5 @@ export async function compactHistory(
   // Drain a pre-existing backlog at queue speed rather than one batch per completed run, which
   // for a thread that accumulated thousands of messages before semantic memory was enabled would
   // otherwise leave most of that history in neither the verbatim window nor the external store.
-  if (
-    (deliveryStart == null || lastSeq + 1 < deliveryStart) &&
-    shouldEnqueueCompaction(
-      latest.nextMessageSeq,
-      latest.historyCompactedUpToSeq,
-      HISTORY_WINDOW_SIZE,
-      COMPACTION_BATCH_SIZE,
-    )
-  ) {
-    await deps.jobs.enqueue(historyCompactJob(threadId, requesterId, sourceRunId));
-  }
+  await continueBacklog(latest.nextMessageSeq, latest.historyCompactedUpToSeq);
 }

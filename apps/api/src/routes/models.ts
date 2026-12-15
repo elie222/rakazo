@@ -567,6 +567,7 @@ export function modelsRoutes(ctx: RouterContext) {
                             claimCliProfileId: login.profileId,
                             completeCliSignIn,
                             modelId,
+                            thinkingLevel: input.thinkingLevel,
                             label: input.label ?? cli?.connection.displayName,
                             supportsImages: cli?.descriptor.acceptsImages,
                             makeDefault: input.makeDefault,

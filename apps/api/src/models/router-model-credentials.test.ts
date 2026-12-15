@@ -640,7 +640,10 @@ describe("model credential persistence", () => {
         persist.mockRejectedValue(new ClientError("BAD_REQUEST", message));
       else {
         Object.assign(deps, { jobs: { cancelIn: vi.fn() } });
-        Object.assign(tx, { $queryRaw: async () => [], routine: { findFirst: async () => null } });
+        Object.assign(tx, {
+          $queryRaw: async () => [],
+          routine: { findFirst: async () => null, findMany: async () => [] },
+        });
         publishSpaceChange.mockImplementationOnce(() => {
           throw new Error("offline");
         });
@@ -657,7 +660,8 @@ describe("model credential persistence", () => {
         await call(handler, "models/beginOAuth", {
           provider,
           credentialId,
-          makeDefault: outcome === "refused",
+          makeDefault: outcome === "refused" || outcome === "saved",
+          thinkingLevel: "high",
         });
         const save = await begin.mock.calls[0]![0].cliLogin(vi.fn(), new AbortController().signal);
         if (outcome === "superseded") {
@@ -671,6 +675,9 @@ describe("model credential persistence", () => {
         } else {
           const complete = vi.fn();
           const saved = await save(complete);
+          expect(tx.userModelPreference.upsert).toHaveBeenCalledWith(
+            expect.objectContaining({ update: { modelId: "model", thinkingLevel: "high" } }),
+          );
           expect(adapters.parseModelSecret(persist.mock.calls[0]![2].plaintext)).toMatchObject({
             modelThinkingLevels: { model: ["low", "high"] },
           });

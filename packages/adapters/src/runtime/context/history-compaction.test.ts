@@ -770,6 +770,49 @@ describe("compactHistory", () => {
     },
   );
 
+  it("continues a split backlog with the later completed delivery of the same member", async () => {
+    const harness = compactionHarness({ deploymentModelKey: "key", nextMessageSeq: 250 });
+    const source = {
+      id: "source",
+      trigger: "webhook",
+      threadId: "thread-1",
+      sourceMessageId: "second",
+      completedAt: new Date(1000),
+    };
+    const later = { ...source, id: "later", sourceMessageId: "next", completedAt: new Date(2000) };
+    harness.prisma.run.findFirst
+      .mockResolvedValueOnce(source)
+      .mockResolvedValueOnce(later)
+      .mockResolvedValueOnce(later)
+      .mockResolvedValueOnce(null as never);
+    Object.assign(harness.prisma, { steeringMessage: { findMany: async () => [] } });
+    let start = 12;
+    Object.assign(harness.prisma.message, {
+      findUnique: async () => ({ clientNonce: "delivery-group:first:2" }),
+      findFirst: async () => ({ seq: start }),
+      aggregate: async () => ({ _count: 1, _min: { seq: start } }),
+    });
+    await compactHistory(harness.deps, "thread-1", "user-1", "source");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(11);
+    expect(harness.prisma.run.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          threadId: "thread-1",
+          userId: "user-1",
+          status: "completed",
+          completedAt: { gt: source.completedAt },
+        }),
+      }),
+    );
+    expect(harness.jobs.enqueue).toHaveBeenCalledWith(
+      historyCompactJob("thread-1", "user-1", "later"),
+    );
+    start = 40;
+    await compactHistory(harness.deps, "thread-1", "user-1", "later");
+    expect(harness.thread.historyCompactedUpToSeq).toBe(39);
+    expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
   it.each([null, 0])("keeps a sibling out of the summary and its cursor (%s)", async (cursor) => {
     const harness = compactionHarness({
       deploymentModelKey: "key",
