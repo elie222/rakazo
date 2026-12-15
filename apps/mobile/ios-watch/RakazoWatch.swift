@@ -461,13 +461,22 @@ private struct WatchConversation: View {
     // The phone's active Space may differ, so follow the visible chat even while idle.
     .task(id: waits > 0 && failure == nil && connection.reachable && phase == .active ? waits : nil) {
       guard waits > 0, failure == nil, connection.reachable, phase == .active else { return }
-      do {
-        let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
-        guard !Task.isCancelled else { return }
-        if reply.changed == true { await refresh() } else { waits += 1 }
-      } catch {
-        // Stop rather than retry; the message asks for a refresh.
-        if !Task.isCancelled { failure = error as? WatchFailure ?? .unavailable }
+      for delay in [1, 2, 4, 0] {
+        do {
+          let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
+          guard !Task.isCancelled else { return }
+          if reply.changed == true { await refresh() } else { waits += 1 }
+          return
+        } catch {
+          guard !Task.isCancelled else { return }
+          let reason = error as? WatchFailure ?? .unavailable
+          guard reason == .unavailable, delay > 0 else {
+            failure = reason
+            return
+          }
+          // The feed replays from the last read after a server restart.
+          do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+        }
       }
     }
   }

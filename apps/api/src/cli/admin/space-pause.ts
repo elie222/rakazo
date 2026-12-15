@@ -52,6 +52,7 @@ async function pauseSpace(context: AdminContext, spaceId: string): Promise<Admin
   const events = createThreadEvents(context.prisma, context.realtime);
   const stopped = await cancelPausedSpaceRuns(context.prisma, events, space.id);
   await events.publishSpaceChange?.(space.id, "runs");
+  if (changed) await events.publishRosterChange?.({ spaceIds: [space.id] });
   const { activeRuns, workersStopBy } = await settling(context, space.id);
   const paused = changed ? "Paused" : "Already paused";
   return {
@@ -78,7 +79,9 @@ async function resumeSpace(context: AdminContext, spaceId: string): Promise<Admi
   const changed = await setSpacePaused(context.prisma, space.id, false);
   const audited = !changed || (await record("space.resumed", space));
   await queueSteeringAfterResume(context.prisma, space.id);
-  await createThreadEvents(context.prisma, context.realtime).publishSpaceChange?.(space.id, "runs");
+  const events = createThreadEvents(context.prisma, context.realtime);
+  await events.publishSpaceChange?.(space.id, "runs");
+  if (changed) await events.publishRosterChange?.({ spaceIds: [space.id] });
   return {
     text: [
       `${changed ? "Resumed" : "Not paused:"} ${space.name} (${space.id}).`,

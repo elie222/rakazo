@@ -220,9 +220,6 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       return WatchReply(picture: facePicture(value))
     }
 
-    let userId = try await session.currentUserId()
-    try verify(session, revision: revision)
-
     if request.action == .chats {
       // Older watches only understand the voice status on the roster.
       async let voice: WatchVoiceStatus? = request.includeVoiceStatus != false
@@ -311,6 +308,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     if request.action == .thread {
       async let voice: WatchVoiceStatus? = request.includeVoiceStatus == true
         ? try? session.rpc("voice/status", [:], spaceId: spaceId, timeout: 8) : nil
+      let userId = try await session.currentUserId()
+      try verify(session, revision: revision)
       let thread = try await readThread(target, session: session, spaceId: spaceId)
       let transcribe = await voice?.transcribe
       try verify(session, revision: revision)
@@ -365,6 +364,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     case .answer:
       // Re-read the live card, so stale or forged commands cannot answer hidden fields,
       // change standing permissions, or approve a request the Watch could not display in full.
+      let userId = try await session.currentUserId()
+      try verify(session, revision: revision)
       let thread = try await readThread(target, session: session, spaceId: spaceId)
       guard let message = thread.messages.first(where: { $0.id == request.messageId }),
         let runId = message.runId, thread.ownsPendingAsk(message, userId: userId),
@@ -392,7 +393,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// Events after which the watch's copy of a chat is out of date.
   private static let changes: Set<String> = [
     "thread.message.created", "thread.message.updated", "thread.cleared", "thread.ask", "run.waiting_input",
-    "run.completed", "run.failed", "run.cancelled", "computer.takeover.requested",
+    "routine.fired", "run.started", "run.completed", "run.failed", "run.cancelled", "computer.takeover.requested",
   ]
 
   private func readThread(
