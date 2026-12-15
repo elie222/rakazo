@@ -59,6 +59,7 @@ import {
 } from "../spaces/organization-changes.js";
 import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.js";
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
+import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
 import {
   followIncomingCallSignals,
@@ -129,11 +130,7 @@ export interface ThreadEvents {
   notifyIncomingCalls?(userId: string): Promise<void>;
   followIncomingCalls?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
   publishChatAlert?(userId: string, alert: ChatAlert): Promise<void>;
-  followChatAlerts?(
-    userId: string,
-    spaceId: string,
-    signal?: AbortSignal,
-  ): AsyncGenerator<ChatAlert>;
+  followChatAlerts?: ChatAlerts["follow"];
   publishRosterChange?(change: RosterChange): Promise<void>;
   followRosterChanges?(userId: string, signal?: AbortSignal): AsyncGenerator<void>;
   followSpaceRosterChanges?(

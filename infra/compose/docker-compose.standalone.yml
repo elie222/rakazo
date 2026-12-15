@@ -76,6 +76,7 @@ services:
     user: root
     security_opt:
       - no-new-privileges:true
+      - label=disable
     pids_limit: 256
     mem_limit: 512m
     environment:

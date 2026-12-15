@@ -998,8 +998,7 @@ msgstr "@{0}, {details}"
 msgid "@{name}"
 msgstr "@{name}"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**12 new since 8:00**\n"
 "\n"
 "**Reply needed**\n"
@@ -1021,8 +1020,7 @@ msgstr "**12 הודעות חדשות מאז 8:00**\n"
 "\n"
 "**עדיפות נמוכה**: 7 ניוזלטרים והתראות"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**2 pull requests are waiting on you**\n"
 "\n"
 "**#482 Add retry to webhook delivery**\n"
@@ -1044,8 +1042,7 @@ msgstr "**2 pull requests ממתינים לך**\n"
 "**#479 תיקון פענוח תאריכים בדוחות**\n"
 "נראה טוב. סקירה מוצעת: אישור."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**This week**\n"
 "\n"
 "**Open-source AI agents**\n"
@@ -1067,8 +1064,7 @@ msgstr "**השבוע**\n"
 "\n"
 "אין חדש בנושא מחזור סוללות."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**Thursday**\n"
 "\n"
 "**Calendar**\n"
@@ -1196,8 +1192,7 @@ msgstr "נדרש מנוי כדי להשתמש ב-Rakazo."
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "לוח שנה אחד לרשומות עם תאריך, לרוטינות ולפגישות"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "A weekly digest of what changed on topics you follow"
 msgstr "סיכום שבועי של מה שהשתנה בנושאים שבמעקב שלך"
 
@@ -1229,6 +1224,11 @@ msgstr "סוד מפתח הגישה"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Access token (optional)"
 msgstr "טוקן גישה (אופציונלי)"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Accessory"
+msgstr "אביזר"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
@@ -2271,6 +2271,11 @@ msgstr "תוצר"
 msgid "Artifacts"
 msgstr "תוצרים"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Artist"
+msgstr "אמן"
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2347,7 +2352,7 @@ msgid "Attach as file"
 msgstr "צירוף כקובץ"
 
 #: apps/mobile/components/composer/thread-composer.tsx
-#: apps/web/src/pages/shell/composer/composer.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Attach file"
 msgstr "צירוף קובץ"
 
@@ -2445,6 +2450,11 @@ msgstr "זמין עבור"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Available to shell commands as {commandVariable}"
 msgstr "זמין לפקודות shell בתור {commandVariable}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Avatar"
+msgstr "אווטאר"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -2556,6 +2566,11 @@ msgstr "Basic auth ({username})"
 msgid "Beanie"
 msgstr "כובע גרב"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Beanie"
+msgstr "כובע גרב"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
 msgstr "Bearer"
@@ -2595,6 +2610,15 @@ msgstr "כתובת לחיוב"
 msgid "Billing period"
 msgstr "תקופת חיוב"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Bind it in your desktop"
+msgstr "קישור בסביבת שולחן העבודה"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Birds"
+msgstr "ציפורים"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Block"
@@ -2616,6 +2640,11 @@ msgstr "חסום"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Board"
 msgstr "לוח"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Book"
+msgstr "ספר"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -2720,6 +2749,10 @@ msgstr "סגנון בוט"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Bot templates"
 msgstr "תבניות בוטים"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Bot to ask"
+msgstr "הבוט לשאלה"
 
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Bot's model"
@@ -2857,6 +2890,11 @@ msgstr "הכפתור “{button}” · נקרא מהדף, לא נבדק"
 msgid "Cached"
 msgstr "במטמון"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Calendar"
+msgstr "לוח שנה"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
@@ -2948,6 +2986,11 @@ msgstr "שיחות דורשות תמלול"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Calls, dictation, and replies read aloud."
 msgstr "שיחות, הכתבה ותשובות בהקראה."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Camera"
+msgstr "מצלמה"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Camera"
@@ -3073,6 +3116,7 @@ msgstr "לא ניתן לקרוא תמונות"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3177,6 +3221,10 @@ msgstr "עותק"
 msgid "Cc:"
 msgstr "עותק:"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Change"
+msgstr "שינוי"
+
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
 msgid "Change {0}"
@@ -3232,6 +3280,11 @@ msgstr "משנה…"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
 msgstr "ערוץ"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Chart"
+msgstr "תרשים"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -3622,6 +3675,7 @@ msgstr "סוד לקוח (אופציונלי)"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "סגירה"
@@ -3735,6 +3789,11 @@ msgstr "קוד"
 msgid "Code from {host}"
 msgstr "הקוד מ-{host}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Coffee"
+msgstr "קפה"
+
 #. placeholder {0}: headerName(group)
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Collapse {0}"
@@ -3768,6 +3827,7 @@ msgstr "מרווח"
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Command"
 msgstr "פקודה"
 
@@ -6061,6 +6121,7 @@ msgstr "לא ניתן לשלוח את ההודעה"
 msgid "Couldn't send reply"
 msgstr "לא ניתן לשלוח את התשובה"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
 msgstr "לא ניתן היה להתחיל ביצירת אווטארים"
@@ -6104,6 +6165,10 @@ msgstr "לא ניתן לעדכן את אזור הזמן"
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 msgid "Couldn't update your wallet"
 msgstr "לא ניתן לעדכן את הארנק"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn't use that shortcut. Another app may have it."
+msgstr "לא ניתן להשתמש בקיצור הזה. ייתכן שאפליקציה אחרת כבר משתמשת בו."
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -6348,7 +6413,7 @@ msgstr "סיסמה נוכחית"
 msgid "Current plan"
 msgstr "התוכנית הנוכחית"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+#: apps/web/src/pages/shell/bots/avatar-pack-picker.tsx
 msgid "Custom"
 msgstr "מותאם אישית"
 
@@ -6368,6 +6433,10 @@ msgstr "שרת מותאם"
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server {host}"
 msgstr "שרת מותאם {host}"
+
+#: apps/mobile/components/bots/avatar-pack-picker.tsx
+msgid "Custom…"
+msgstr "מותאם אישית…"
 
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -7015,6 +7084,11 @@ msgstr "נסגר. אפשר להתחבר מחדש בכל עת מהגדרות MCP.
 msgid "Display name"
 msgstr "שם תצוגה"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "DJ"
+msgstr "DJ"
+
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Docs"
 msgstr "תיעוד"
@@ -7023,6 +7097,10 @@ msgstr "תיעוד"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "המסמך השתנה. יש לפתוח אותו מחדש כדי לערוך את הגרסה העדכנית."
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Doing some reading"
+msgstr "קורא קצת"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -7267,6 +7345,10 @@ msgstr "ההודעה נשלחה"
 msgid "Email setup guide"
 msgstr "מדריך להגדרת אימייל"
 
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Email submitter"
+msgstr "שליחת אימייל למגיש"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Email us"
@@ -7410,6 +7492,11 @@ msgstr "פריט"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
 msgstr "כותרת הפריט"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Envelope"
+msgstr "מעטפה"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7828,6 +7915,11 @@ msgstr "משלים את חיבור ה-MCP…"
 msgid "Flower"
 msgstr "פרח"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Flower"
+msgstr "פרח"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "מעבר להודעה"
@@ -7897,7 +7989,7 @@ msgstr "חבר, X, חיפוש…"
 msgid "From"
 msgstr "מתאריך"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "מ-{0}"
@@ -7925,6 +8017,11 @@ msgstr "שם מלא"
 msgid "Fullscreen"
 msgstr "מסך מלא"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gardener"
+msgstr "גנן"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -7949,6 +8046,14 @@ msgstr "כללי"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate"
 msgstr "יצירה"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Generate a matching set"
+msgstr "יצירת סט תואם"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate a portrait"
+msgstr "יצירת דיוקן"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -7997,6 +8102,11 @@ msgstr "הורדת האפליקציה לנייד"
 msgid "Getting ready"
 msgstr "מתכונן"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gift"
+msgstr "מתנה"
+
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -8018,6 +8128,11 @@ msgstr "הקצאת כתובת אימייל לבוט"
 msgid "Give a friend {weeks} weeks free"
 msgstr "תנו לחבר {weeks} שבועות בחינם"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Globe"
+msgstr "גלובוס"
+
 #: apps/web/src/pages/NotFound.tsx
 msgid "Go home"
 msgstr "לדף הבית"
@@ -8037,6 +8152,11 @@ msgstr "הענקה"
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Granting…"
 msgstr "מעניק…"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Graphic"
+msgstr "גרפי"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "GraphQL endpoint"
@@ -8175,6 +8295,16 @@ msgstr "כותרת אחרי ההתחברות"
 #: packages/i18n/src/app-icon.ts
 msgid "Headphones"
 msgstr "אוזניות"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headphones"
+msgstr "אוזניות"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headwear"
+msgstr "כיסוי ראש"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -8389,6 +8519,10 @@ msgstr "ערכת סמלים"
 msgid "If something goes wrong"
 msgstr "אם משהו משתבש"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
+msgstr "אם הקיצור לא עובד ב-Wayland, יש להגדיר את סביבת שולחן העבודה כך שתריץ את הפקודה הזו. ב-GNOME, יש להוסיף אותה תחת הגדרות ← מקלדת ← קיצורים מותאמים אישית."
+
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
 msgstr "אם המחשב הזה לא מחובר כשהרצה מתחילה, הבוט גולש מהענן."
@@ -8531,8 +8665,7 @@ msgstr "דואר נכנס"
 msgid "Inbox & email"
 msgstr "תיבת דואר נכנס ואימייל"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Inbox triage"
 msgstr "מיון דואר נכנס"
 
@@ -8868,6 +9001,10 @@ msgstr "שם המפתח"
 msgid "Key options"
 msgstr "אפשרויות המפתח"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Keyboard shortcut"
+msgstr "קיצור מקלדת"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Keyboard shortcuts"
@@ -8911,6 +9048,11 @@ msgstr "Labs"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "שפה"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Laptop"
+msgstr "מחשב נייד"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Large"
@@ -9319,6 +9461,11 @@ msgstr "נמוך"
 msgid "Made by bots"
 msgstr "נוצרו על ידי בוטים"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Magnifying glass"
+msgstr "זכוכית מגדלת"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -9488,6 +9635,11 @@ msgstr "טבלת Markdown"
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Marketing"
 msgstr "שיווק"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Matte"
+msgstr "מט"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Max"
@@ -9767,6 +9919,11 @@ msgstr "הודעות"
 msgid "Microphone failed"
 msgstr "המיקרופון נכשל"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Minimal"
+msgstr "מינימלי"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Minimal"
 msgstr "מינימלי"
@@ -9930,6 +10087,7 @@ msgstr "תוכנית חודשית"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "More"
 msgstr "עוד"
 
@@ -9951,8 +10109,7 @@ msgstr "עוד אפליקציות"
 msgid "More providers"
 msgstr "ספקים נוספים"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Morning briefing"
 msgstr "תדריך בוקר"
 
@@ -10384,6 +10541,11 @@ msgstr "בשבוע הבא"
 msgid "No"
 msgstr "לא"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No accessory"
+msgstr "ללא אביזר"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "לא הוגדרו שירותי AI."
@@ -10465,6 +10627,11 @@ msgstr "אין שיחות"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No CRM lists yet"
 msgstr "אין עדיין רשימות CRM"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No headwear"
+msgstr "ללא כיסוי ראש"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10677,6 +10844,11 @@ msgstr "אין נתוני שימוש לבחירה הזו."
 #: packages/i18n/src/vault.ts
 msgid "No website and password columns found."
 msgstr "לא נמצאו עמודות של אתר וסיסמה."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "None"
+msgstr "ללא"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -11171,6 +11343,10 @@ msgstr "פתיחה בחלון מלא"
 msgid "Open in new window"
 msgstr "פתיחה בחלון חדש"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Open in Rakazo"
+msgstr "פתיחה ב-Rakazo"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "פתיחת הקישור"
@@ -11305,11 +11481,12 @@ msgstr "אפשרויות הארגון"
 msgid "Organization settings"
 msgstr "הגדרות הארגון"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: packages/i18n/src/app-icon.ts
+msgid "Original"
+msgstr "מקורי"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Original"
 msgstr "מקורי"
 
@@ -11356,6 +11533,11 @@ msgstr "מודל אחר…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "אזל מהמלאי"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Outfit"
+msgstr "תלבושת"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11751,6 +11933,11 @@ msgstr "יש לבחור אירוע MCP"
 msgid "Pick an MCP server"
 msgstr "יש לבחור שרת MCP"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Pilot"
+msgstr "טייס"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
@@ -11852,6 +12039,14 @@ msgstr "הגשות תוספים"
 msgid "Plugins"
 msgstr "תוספים"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Point and Ask"
+msgstr "הצבעה ושאלה"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a bot with private chats."
+msgstr "„הצבעה ושאלה” דורשת בוט עם צ׳אטים פרטיים."
+
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "יש להפנות את המקור ל-webhook החדש"
@@ -11875,8 +12070,7 @@ msgstr "פרסום הודעה בצ׳אט כשבדיקה לא מוצאת שינו
 msgid "Post comment"
 msgstr "פרסום תגובה"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "PR reviewer"
 msgstr "סוקר PR"
 
@@ -11888,6 +12082,14 @@ msgstr "העדפות"
 #: packages/i18n/src/meeting-status.ts
 msgid "Preparing transcript…"
 msgstr "מכין תמליל…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press keys…"
+msgstr "הקשה על מקשים…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press the new shortcut, or Esc to cancel"
+msgstr "יש להקיש את הקיצור החדש, או Esc לביטול"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12110,6 +12312,10 @@ msgstr "Pull request"
 msgid "Put your bots to work"
 msgstr "שימו את הבוטים שלכם לעבודה"
 
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Putting it together"
+msgstr "מרכיב את התשובה"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
 msgstr "קוד QR לפתיחת {app}"
@@ -12141,12 +12347,13 @@ msgstr "ציטוט הבחירה"
 msgid "Quotes"
 msgstr "ציטוטים"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rain hat"
+msgstr "כובע גשם"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Rakazo"
 msgstr "Rakazo"
 
@@ -12161,6 +12368,11 @@ msgstr "Rakazo זמין לאירוח עצמי בחינם. אם ברצונך לת
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
 msgstr "rakazo-shared ומזהים שמתחילים ב-bot- שמורים ל-Rakazo."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Ranger"
+msgstr "פקח"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
@@ -12322,6 +12534,11 @@ msgstr "חיבור מחדש לא ישחזר את בחירת המודל הראש�
 #: packages/i18n/src/model-disconnect.ts
 msgid "Reconnecting will not restore the main model choice that uses this connection."
 msgstr "חיבור מחדש לא ישחזר את בחירת המודל הראשי שמשתמשת בחיבור הזה."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Record"
+msgstr "תקליט"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -13099,8 +13316,7 @@ msgstr "סקירת הדף"
 msgid "Reviewer notes"
 msgstr "הערות הבודק"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Reviews pull requests waiting on you"
 msgstr "סוקר pull requests שממתינים לך"
 
@@ -13131,6 +13347,11 @@ msgstr "בוטל"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Right"
 msgstr "ימינה"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rocket"
+msgstr "טיל"
 
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -13276,6 +13497,11 @@ msgstr "פועל בחשבון {0} שלך."
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "רץ כשהבוט הזה מקבל הודעה מאומתת מהספק הזה."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Sailor"
+msgstr "מלח"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -14148,6 +14374,10 @@ msgstr "משתף את השם, התיאור, ההוראות, הרוטינות ו�
 msgid "Short texts"
 msgstr "הודעות קצרות"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut keys"
+msgstr "מקשי קיצור"
+
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14185,6 +14415,14 @@ msgstr "הצגת בוטים"
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
 msgstr "הצגת הצ׳אטים"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the menu bar"
+msgstr "הצגה בשורת התפריטים"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the tray menu"
+msgstr "הצגה בתפריט מגש המערכת"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Show key"
@@ -14615,8 +14853,7 @@ msgstr "מוין לפי {column}, בסדר עולה"
 msgid "Sorted by {column}, descending"
 msgstr "מוין לפי {column}, בסדר יורד"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Sorts new email and drafts the replies"
 msgstr "ממיין אימיילים חדשים ומנסח טיוטות לתשובות"
 
@@ -14708,6 +14945,11 @@ msgid "Split view"
 msgstr "תצוגה מפוצלת"
 
 #: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "נבט"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr "נבט"
 
@@ -15083,6 +15325,10 @@ msgstr "טבלה"
 msgid "Take control"
 msgstr "השתלטות"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Talk hands-free"
+msgstr "דיבור ללא ידיים"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
 msgstr "יש להקיש על הפעלה תוך 10 דקות, או לשלוח את {code} אל {address}."
@@ -15411,6 +15657,14 @@ msgstr "לא ניתן לקרוא את ההגדרות השמורות. יש להס
 msgid "They get {weeks} weeks free."
 msgstr "הם מקבלים {weeks} שבועות בחינם."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to one bot."
+msgstr "אפשר לשלוח פריטים שנבחרו על המסך לבוט אחד בלבד."
+
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to your own chat with a bot."
+msgstr "אפשר לשלוח פריטים שנבחרו על המסך רק לצ׳אט הפרטי שלך עם בוט."
+
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/chat-model.tsx
@@ -15441,6 +15695,7 @@ msgstr "חשיבה: {thinkingLabel} ({name})"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "חושב…"
 
@@ -15560,6 +15815,10 @@ msgstr "פעולה זו מוחקת את כל {0} הגרסאות של התוצר.
 msgid "This deletes all {count} versions of this artifact. This can't be undone."
 msgstr "הפעולה תמחק את כל {count} הגרסאות של התוצר הזה. אי אפשר לבטל אותה."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "This desktop didn't take the shortcut. Add it in your system settings."
+msgstr "סביבת שולחן העבודה לא קיבלה את הקיצור. יש להוסיף אותו בהגדרות המערכת."
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "This device"
 msgstr "המכשיר הזה"
@@ -15567,6 +15826,14 @@ msgstr "המכשיר הזה"
 #: apps/web/src/components/pages/PageReviewHost.tsx
 msgid "This draft isn't available"
 msgstr "הטיוטה הזו אינה זמינה"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "This draft will be lost if you reload the page."
+msgstr "הטיוטה הזו תאבד אם הדף ייטען מחדש."
+
+#: apps/mobile/app/(settings)/general.tsx
+msgid "This draft will be lost if you restart the app."
+msgstr "הטיוטה הזו תאבד אם האפליקציה תופעל מחדש."
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
@@ -15892,7 +16159,7 @@ msgstr "כותרת"
 msgid "To"
 msgstr "עד"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "עד {0}"
@@ -15945,6 +16212,10 @@ msgstr "מחר"
 msgid "Too large to export: {tooLarge}."
 msgstr "גדול מדי לייצוא: {tooLarge}."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Too many attachments. Remove one and try again."
+msgstr "יותר מדי קבצים מצורפים. יש להסיר אחד ולנסות שוב."
+
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "יותר מדי ניסיונות. כדאי לנסות שוב בעוד כמה דקות."
@@ -15990,8 +16261,7 @@ msgstr "כלים"
 msgid "Tools for your bot."
 msgstr "כלים לבוט שלך."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
 msgstr "מעקב נושאים"
 
@@ -17107,6 +17377,11 @@ msgstr "לבטל את כל ההרשאות?"
 msgid "Without {names}"
 msgstr "בלי {names}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Wizard hat"
+msgstr "כובע קוסם"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Woke"
@@ -17128,9 +17403,18 @@ msgstr "עבודה"
 msgid "Working"
 msgstr "בעבודה"
 
+#. placeholder {0}: phrase[1]
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working in {0}"
+msgstr "עובד ב-{0}"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Working instructions"
 msgstr "הוראות עבודה"
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working on your computer"
+msgstr "עובד במחשב שלך"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -17327,8 +17611,7 @@ msgstr "הדיסק של המחשב כמעט מלא. פנה מקום על ידי 
 msgid "Your data"
 msgstr "הנתונים שלך"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Your day at a glance, every weekday morning"
 msgstr "היום שלך במבט אחד, בכל בוקר של יום עבודה"
 

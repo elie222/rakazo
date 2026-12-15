@@ -647,6 +647,22 @@ describe("pr-digest", () => {
       expect(result.stdout).toContain("VERDICT failures");
     });
 
+    it("ignores sibling metadata on the same commit and links the watched failure", () => {
+      const sibling = { context: "PR metadata #12", state: "failure" };
+      const run = "https://github.com/example/project/actions/runs/123";
+      const own = { context: "PR metadata #1", state: "failure", target_url: run };
+      const passed = runDigest({ statuses: [[sibling, { ...own, state: "success" }]] });
+      expect(passed.stdout).toContain("VERDICT green");
+      const failed = runDigest(
+        { statuses: [[], [sibling], [sibling, own]], check: running },
+        "--watch",
+        "1",
+      );
+      expect(failed.stdout).toContain("VERDICT failures");
+      expect(failed.stdout).toContain(`STATUS PR metadata #1 failure ${run}`);
+      expect(failed.stdout).not.toContain(sibling.context);
+    });
+
     const deployAuth = {
       context: "Vercel",
       state: "failure",
@@ -680,6 +696,20 @@ describe("pr-digest", () => {
         "1",
       );
       expect(result.stdout).toContain("VERDICT green");
+    });
+
+    it("waits for metadata to register even when the required size checks finish first", () => {
+      const name = "ci / Tests / Checks";
+      const check = { ...running, name, status: "completed", conclusion: "success" };
+      const sibling = { context: "PR metadata #12", state: "success" };
+      const result = runDigest({ required: [name], check, statuses: [[sibling]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("waits for pending metadata alongside static required checks", () => {
+      const status = { context: "PR metadata #1", state: "pending" };
+      const result = runDigest({ required: ["tests"], statuses: [[status]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
     });
 
     it("waits for the requested Web E2E result even before it registers", () => {

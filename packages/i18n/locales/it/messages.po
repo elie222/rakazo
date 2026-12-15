@@ -992,8 +992,7 @@ msgstr "@{0}, {details}"
 msgid "@{name}"
 msgstr "@{name}"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**12 new since 8:00**\n"
 "\n"
 "**Reply needed**\n"
@@ -1015,8 +1014,7 @@ msgstr "**12 nuovi dalle 8:00**\n"
 "\n"
 "**Bassa priorità**: 7 newsletter e notifiche"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**2 pull requests are waiting on you**\n"
 "\n"
 "**#482 Add retry to webhook delivery**\n"
@@ -1038,8 +1036,7 @@ msgstr "**2 pull request in attesa di una tua azione**\n"
 "**#479 Correggi l'analisi delle date nei report**\n"
 "Sembra a posto. Revisione consigliata: approva."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**This week**\n"
 "\n"
 "**Open-source AI agents**\n"
@@ -1061,8 +1058,7 @@ msgstr "**Questa settimana**\n"
 "\n"
 "Nessuna novità sul riciclo delle batterie."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "**Thursday**\n"
 "\n"
 "**Calendar**\n"
@@ -1190,8 +1186,7 @@ msgstr "È necessario un abbonamento per usare Rakazo."
 msgid "A unified calendar of dated records, routines, and meetings"
 msgstr "Un calendario unico per record con una data, routine e riunioni"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "A weekly digest of what changed on topics you follow"
 msgstr "Un riepilogo settimanale delle novità sugli argomenti che segui"
 
@@ -1223,6 +1218,11 @@ msgstr "Chiave segreta di accesso"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Access token (optional)"
 msgstr "Token di accesso (facoltativo)"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Accessory"
+msgstr "Accessorio"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/paywall.tsx
@@ -2265,6 +2265,11 @@ msgstr "Artefatto"
 msgid "Artifacts"
 msgstr "Artefatti"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Artist"
+msgstr "Artista"
+
 #: apps/mobile/components/integrations/tool-permissions.tsx
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2341,7 +2346,7 @@ msgid "Attach as file"
 msgstr "Allega come file"
 
 #: apps/mobile/components/composer/thread-composer.tsx
-#: apps/web/src/pages/shell/composer/composer.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Attach file"
 msgstr "Allega file"
 
@@ -2439,6 +2444,11 @@ msgstr "Disponibile per"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Available to shell commands as {commandVariable}"
 msgstr "Disponibile per i comandi shell come {commandVariable}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Avatar"
+msgstr "Avatar"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -2550,6 +2560,11 @@ msgstr "Autenticazione Basic ({username})"
 msgid "Beanie"
 msgstr "Berretto"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Beanie"
+msgstr "Berretto"
+
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "Bearer"
 msgstr "Bearer"
@@ -2589,6 +2604,15 @@ msgstr "Indirizzo di fatturazione"
 msgid "Billing period"
 msgstr "Periodo di fatturazione"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Bind it in your desktop"
+msgstr "Associala nel tuo desktop"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Birds"
+msgstr "Uccelli"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Block"
@@ -2610,6 +2634,11 @@ msgstr "Bloccato"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Board"
 msgstr "Bacheca"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Book"
+msgstr "Libro"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -2714,6 +2743,10 @@ msgstr "Stile del bot"
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Bot templates"
 msgstr "Modelli di bot"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Bot to ask"
+msgstr "Bot a cui chiedere"
 
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Bot's model"
@@ -2851,6 +2884,11 @@ msgstr "Pulsante “{button}” · letto dalla pagina, non verificato"
 msgid "Cached"
 msgstr "In cache"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Calendar"
+msgstr "Calendario"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/calendar/index.tsx
@@ -2942,6 +2980,11 @@ msgstr "Le chiamate richiedono la trascrizione"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Calls, dictation, and replies read aloud."
 msgstr "Chiamate, dettatura e risposte lette ad alta voce."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Camera"
+msgstr "Fotocamera"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "Camera"
@@ -3067,6 +3110,7 @@ msgstr "Non può leggere le immagini"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3171,6 +3215,10 @@ msgstr "Cc"
 msgid "Cc:"
 msgstr "Cc:"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Change"
+msgstr "Cambia"
+
 #. placeholder {0}: titles[role]
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
 msgid "Change {0}"
@@ -3226,6 +3274,11 @@ msgstr "Modifica in corso…"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "channel"
 msgstr "canale"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Chart"
+msgstr "Grafico"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Chart failed to render: {error}"
@@ -3616,6 +3669,7 @@ msgstr "Segreto client (facoltativo)"
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/chat-find-bar.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Close"
 msgstr "Chiudi"
@@ -3729,6 +3783,11 @@ msgstr "Codice"
 msgid "Code from {host}"
 msgstr "Codice da {host}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Coffee"
+msgstr "Caffè"
+
 #. placeholder {0}: headerName(group)
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Collapse {0}"
@@ -3762,6 +3821,7 @@ msgstr "Comoda"
 
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "Command"
 msgstr "Comando"
 
@@ -6055,6 +6115,7 @@ msgstr "Impossibile inviare l’email"
 msgid "Couldn't send reply"
 msgstr "Impossibile inviare la risposta"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
 msgstr "Impossibile avviare la generazione degli avatar"
@@ -6098,6 +6159,10 @@ msgstr "Impossibile aggiornare il tuo fuso orario"
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
 msgid "Couldn't update your wallet"
 msgstr "Impossibile aggiornare il tuo portafoglio"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Couldn't use that shortcut. Another app may have it."
+msgstr "Impossibile usare questa scorciatoia. Potrebbe usarla un’altra app."
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -6342,7 +6407,7 @@ msgstr "Password attuale"
 msgid "Current plan"
 msgstr "Piano attuale"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+#: apps/web/src/pages/shell/bots/avatar-pack-picker.tsx
 msgid "Custom"
 msgstr "Personalizzato"
 
@@ -6362,6 +6427,10 @@ msgstr "Server personalizzato"
 #: apps/mobile/app/sign-in.tsx
 msgid "Custom server {host}"
 msgstr "Server personalizzato {host}"
+
+#: apps/mobile/components/bots/avatar-pack-picker.tsx
+msgid "Custom…"
+msgstr "Personalizzato…"
 
 #: apps/mobile/app/new-space.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -7009,6 +7078,11 @@ msgstr "Ignorato. Puoi riconnetterti in qualsiasi momento dalle impostazioni MCP
 msgid "Display name"
 msgstr "Nome visualizzato"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "DJ"
+msgstr "DJ"
+
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Docs"
 msgstr "Documentazione"
@@ -7017,6 +7091,10 @@ msgstr "Documentazione"
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "Document changed. Reopen to edit the latest version."
 msgstr "Documento modificato. Riaprilo per modificare l'ultima versione."
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Doing some reading"
+msgstr "Sta leggendo"
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -7261,6 +7339,10 @@ msgstr "Email inviata"
 msgid "Email setup guide"
 msgstr "Guida alla configurazione email"
 
+#: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
+msgid "Email submitter"
+msgstr "Avvisa l’autore via email"
+
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
 msgid "Email us"
@@ -7404,6 +7486,11 @@ msgstr "Evento"
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Entry title"
 msgstr "Titolo dell’evento"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Envelope"
+msgstr "Busta"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
@@ -7822,6 +7909,11 @@ msgstr "Completamento connessione MCP…"
 msgid "Flower"
 msgstr "Fiore"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Flower"
+msgstr "Fiore"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Focus message"
 msgstr "Focus sul messaggio"
@@ -7891,7 +7983,7 @@ msgstr "Amico, X, ricerca…"
 msgid "From"
 msgstr "Da"
 
-#. placeholder {0}: filters.dateRange.from
+#. placeholder {0}: day(filters.dateRange.from)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "From {0}"
 msgstr "Da {0}"
@@ -7919,6 +8011,11 @@ msgstr "Nome completo"
 msgid "Fullscreen"
 msgstr "Schermo intero"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gardener"
+msgstr "Giardiniere"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
@@ -7943,6 +8040,14 @@ msgstr "Generale"
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate"
 msgstr "Genera"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Generate a matching set"
+msgstr "Genera un set coordinato"
+
+#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
+msgid "Generate a portrait"
+msgstr "Genera un ritratto"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -7991,6 +8096,11 @@ msgstr "Scarica l'app mobile"
 msgid "Getting ready"
 msgstr "Preparazione in corso"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Gift"
+msgstr "Regalo"
+
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
@@ -8012,6 +8122,11 @@ msgstr "Dai un indirizzo email a un bot"
 msgid "Give a friend {weeks} weeks free"
 msgstr "Regala a un amico {weeks} settimane gratis"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Globe"
+msgstr "Mappamondo"
+
 #: apps/web/src/pages/NotFound.tsx
 msgid "Go home"
 msgstr "Vai alla home"
@@ -8031,6 +8146,11 @@ msgstr "Concedi"
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Granting…"
 msgstr "Concessione…"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Graphic"
+msgstr "Grafico"
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "GraphQL endpoint"
@@ -8169,6 +8289,16 @@ msgstr "Titolo dopo l'accesso"
 #: packages/i18n/src/app-icon.ts
 msgid "Headphones"
 msgstr "Cuffie"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headphones"
+msgstr "Cuffie"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Headwear"
+msgstr "Copricapo"
 
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
@@ -8383,6 +8513,10 @@ msgstr "Set di icone"
 msgid "If something goes wrong"
 msgstr "Se qualcosa va storto"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
+msgstr "Se la scorciatoia non funziona su Wayland, fai eseguire questo comando al tuo desktop. Su GNOME, aggiungilo in Impostazioni, Tastiera, Scorciatoie personalizzate."
+
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "If this computer is offline when a run starts, the bot browses from the cloud."
 msgstr "Se questo computer è offline quando parte un'esecuzione, il bot naviga dal cloud."
@@ -8525,8 +8659,7 @@ msgstr "Posta in arrivo"
 msgid "Inbox & email"
 msgstr "Posta in arrivo ed e-mail"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Inbox triage"
 msgstr "Smistamento posta in arrivo"
 
@@ -8862,6 +8995,10 @@ msgstr "Nome chiave"
 msgid "Key options"
 msgstr "Opzioni chiave"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Keyboard shortcut"
+msgstr "Scorciatoia da tastiera"
+
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
 msgid "Keyboard shortcuts"
@@ -8905,6 +9042,11 @@ msgstr "Labs"
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Language"
 msgstr "Lingua"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Laptop"
+msgstr "Portatile"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Large"
@@ -9313,6 +9455,11 @@ msgstr "Basso"
 msgid "Made by bots"
 msgstr "Creato dai bot"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Magnifying glass"
+msgstr "Lente d’ingrandimento"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/(settings)/labs.tsx
 #: apps/mobile/app/mail/index.tsx
@@ -9482,6 +9629,11 @@ msgstr "Tabella Markdown"
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Marketing"
 msgstr "Marketing"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Matte"
+msgstr "Opaco"
 
 #: packages/i18n/src/thinking-level.ts
 msgid "Max"
@@ -9761,6 +9913,11 @@ msgstr "Messaggistica"
 msgid "Microphone failed"
 msgstr "Errore del microfono"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Minimal"
+msgstr "Minimal"
+
 #: packages/i18n/src/thinking-level.ts
 msgid "Minimal"
 msgstr "Minimale"
@@ -9924,6 +10081,7 @@ msgstr "Piano mensile"
 #: apps/web/src/pages/plugins/plugin-browse.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "More"
 msgstr "Altro"
 
@@ -9945,8 +10103,7 @@ msgstr "Altre app"
 msgid "More providers"
 msgstr "Altri provider"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Morning briefing"
 msgstr "Briefing mattutino"
 
@@ -10378,6 +10535,11 @@ msgstr "Settimana prossima"
 msgid "No"
 msgstr "No"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No accessory"
+msgstr "Nessun accessorio"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "No AI services configured."
 msgstr "Nessun servizio AI configurato."
@@ -10459,6 +10621,11 @@ msgstr "Nessuna conversazione"
 #: apps/web/src/pages/space/Collections.tsx
 msgid "No CRM lists yet"
 msgstr "Ancora nessun elenco CRM"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "No headwear"
+msgstr "Nessun copricapo"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10671,6 +10838,11 @@ msgstr "Nessun utilizzo per questa selezione."
 #: packages/i18n/src/vault.ts
 msgid "No website and password columns found."
 msgstr "Nessuna colonna per sito web e password trovata."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "None"
+msgstr "Nessuno"
 
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
@@ -11165,6 +11337,10 @@ msgstr "Apri a finestra intera"
 msgid "Open in new window"
 msgstr "Apri in una nuova finestra"
 
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Open in Rakazo"
+msgstr "Apri in Rakazo"
+
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Open link"
 msgstr "Apri link"
@@ -11299,11 +11475,12 @@ msgstr "Opzioni organizzazione"
 msgid "Organization settings"
 msgstr "Impostazioni organizzazione"
 
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: packages/i18n/src/app-icon.ts
+msgid "Original"
+msgstr "Originale"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Original"
 msgstr "Originale"
 
@@ -11350,6 +11527,11 @@ msgstr "Altro modello…"
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Out of stock"
 msgstr "Esaurito"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Outfit"
+msgstr "Abito"
 
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Output"
@@ -11745,6 +11927,11 @@ msgstr "Scegli un evento MCP"
 msgid "Pick an MCP server"
 msgstr "Scegli un server MCP"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Pilot"
+msgstr "Pilota"
+
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/media/image-markup.tsx
@@ -11846,6 +12033,14 @@ msgstr "Invii di plugin"
 msgid "Plugins"
 msgstr "Plugin"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Point and Ask"
+msgstr "Indica e chiedi"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Point and Ask needs a bot with private chats."
+msgstr "Indica e chiedi richiede un bot con chat private."
+
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "Indirizza la sua origine al nuovo Webhook"
@@ -11869,8 +12064,7 @@ msgstr "Invia un messaggio in chat quando un controllo non rileva modifiche. La 
 msgid "Post comment"
 msgstr "Pubblica commento"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "PR reviewer"
 msgstr "Revisore PR"
 
@@ -11882,6 +12076,14 @@ msgstr "Preferenze"
 #: packages/i18n/src/meeting-status.ts
 msgid "Preparing transcript…"
 msgstr "Preparazione trascrizione…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press keys…"
+msgstr "Premi i tasti…"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Press the new shortcut, or Esc to cancel"
+msgstr "Premi la nuova scorciatoia o Esc per annullare"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12104,6 +12306,10 @@ msgstr "Pull request"
 msgid "Put your bots to work"
 msgstr "Metti al lavoro i tuoi bot"
 
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Putting it together"
+msgstr "Sta mettendo tutto insieme"
+
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "QR code to open {app}"
 msgstr "Codice QR per aprire {app}"
@@ -12135,12 +12341,13 @@ msgstr "Cita selezione"
 msgid "Quotes"
 msgstr "Citazioni"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rain hat"
+msgstr "Cappello da pioggia"
+
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
-#: apps/mobile/app/(settings)/general.tsx
-#: apps/mobile/app/bot-settings.tsx
-#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
-#: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Rakazo"
 msgstr "Rakazo"
 
@@ -12155,6 +12362,11 @@ msgstr "Rakazo è gratuito da ospitare in proprio. Se vuoi supportarlo, gli abbo
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "rakazo-shared and IDs starting with bot- are reserved for Rakazo."
 msgstr "rakazo-shared e gli ID che iniziano con bot- sono riservati a Rakazo."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Ranger"
+msgstr "Ranger"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Rate Rakazo"
@@ -12316,6 +12528,11 @@ msgstr "La riconnessione non ripristinerà la scelta del modello principale né 
 #: packages/i18n/src/model-disconnect.ts
 msgid "Reconnecting will not restore the main model choice that uses this connection."
 msgstr "La riconnessione non ripristinerà la scelta del modello principale che usa questa connessione."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Record"
+msgstr "Disco in vinile"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
@@ -13093,8 +13310,7 @@ msgstr "Rivedi pagina"
 msgid "Reviewer notes"
 msgstr "Note del revisore"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Reviews pull requests waiting on you"
 msgstr "Esamina le pull request in attesa della tua revisione"
 
@@ -13125,6 +13341,11 @@ msgstr "Revocato"
 #: apps/mobile/components/computers/computer-keyboard-bar.tsx
 msgid "Right"
 msgstr "Destra"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Rocket"
+msgstr "Razzo"
 
 #. placeholder {0}: member.name
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -13270,6 +13491,11 @@ msgstr "Viene eseguito sul tuo account {0}."
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Runs when this bot receives a verified message from this provider."
 msgstr "Viene eseguito quando questo bot riceve un messaggio verificato da questo provider."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Sailor"
+msgstr "Marinaio"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
@@ -14142,6 +14368,10 @@ msgstr "Condivide nome, descrizione, istruzioni, routine e skill. Chat, memoria,
 msgid "Short texts"
 msgstr "Messaggi brevi"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Shortcut keys"
+msgstr "Tasti della scorciatoia"
+
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -14179,6 +14409,14 @@ msgstr "Mostra bot"
 #: apps/mobile/components/thread/header/chat-route-header.tsx
 msgid "Show chats"
 msgstr "Mostra chat"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the menu bar"
+msgstr "Mostra nella barra dei menu"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Show in the tray menu"
+msgstr "Mostra nell’area di notifica"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Show key"
@@ -14609,8 +14847,7 @@ msgstr "Ordinato per {column}, crescente"
 msgid "Sorted by {column}, descending"
 msgstr "Ordinato per {column}, decrescente"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Sorts new email and drafts the replies"
 msgstr "Ordina le nuove email e prepara le bozze di risposta"
 
@@ -14702,6 +14939,11 @@ msgid "Split view"
 msgstr "Vista divisa"
 
 #: packages/i18n/src/app-icon.ts
+msgid "Sprout"
+msgstr "Germoglio"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Sprout"
 msgstr "Germoglio"
 
@@ -15077,6 +15319,10 @@ msgstr "Tabella"
 msgid "Take control"
 msgstr "Prendi il controllo"
 
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Talk hands-free"
+msgstr "Parla a mani libere"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 msgid "Tap Start within 10 minutes, or send {code} to {address}."
 msgstr "Tocca Avvia entro 10 minuti, oppure invia {code} a {address}."
@@ -15405,6 +15651,14 @@ msgstr "Impossibile leggere queste impostazioni salvate. Rimuovilo e aggiungilo 
 msgid "They get {weeks} weeks free."
 msgstr "Ottengono {weeks} settimane gratis."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to one bot."
+msgstr "Gli elementi selezionati sullo schermo possono essere inviati a un solo bot."
+
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Things picked on screen can only be sent to your own chat with a bot."
+msgstr "Gli elementi selezionati sullo schermo possono essere inviati solo alla tua chat con un bot."
+
 #: apps/mobile/app/(settings)/model-settings.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/app/chat-model.tsx
@@ -15435,6 +15689,7 @@ msgstr "Ragionamento: {thinkingLabel} ({name})"
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
 msgid "Thinking…"
 msgstr "Sta pensando…"
 
@@ -15554,6 +15809,10 @@ msgstr "Questo elimina tutte le {0} versioni di questo artefatto. Questa azione 
 msgid "This deletes all {count} versions of this artifact. This can't be undone."
 msgstr "Questo elimina tutte le {count} versioni di questo artefatto. Questa azione non può essere annullata."
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "This desktop didn't take the shortcut. Add it in your system settings."
+msgstr "Questo desktop non ha accettato la scorciatoia. Aggiungila nelle impostazioni di sistema."
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "This device"
 msgstr "Questo dispositivo"
@@ -15561,6 +15820,14 @@ msgstr "Questo dispositivo"
 #: apps/web/src/components/pages/PageReviewHost.tsx
 msgid "This draft isn't available"
 msgstr "Questa bozza non è disponibile"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "This draft will be lost if you reload the page."
+msgstr "Questa bozza andrà persa se ricarichi la pagina."
+
+#: apps/mobile/app/(settings)/general.tsx
+msgid "This draft will be lost if you restart the app."
+msgstr "Questa bozza andrà persa se riavvii l’app."
 
 #: packages/i18n/src/user-error.ts
 msgid "This email already has an account. Sign in the way you did before, then link this sign-in method in settings."
@@ -15886,7 +16153,7 @@ msgstr "Titolo"
 msgid "To"
 msgstr "A"
 
-#. placeholder {0}: filters.dateRange.to
+#. placeholder {0}: day(filters.dateRange.to)
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "To {0}"
 msgstr "A {0}"
@@ -15939,6 +16206,10 @@ msgstr "Domani"
 msgid "Too large to export: {tooLarge}."
 msgstr "Troppo grande per l'esportazione: {tooLarge}."
 
+#: apps/web/src/pages/shell/point-ask/point-ask-send.ts
+msgid "Too many attachments. Remove one and try again."
+msgstr "Troppi allegati. Rimuovine uno e riprova."
+
 #: apps/mobile/lib/api/user-error.ts
 msgid "Too many attempts. Try again in a few minutes."
 msgstr "Troppi tentativi. Riprova tra qualche minuto."
@@ -15984,8 +16255,7 @@ msgstr "Strumenti"
 msgid "Tools for your bot."
 msgstr "Strumenti per il tuo bot."
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Topic watch"
 msgstr "Monitoraggio argomenti"
 
@@ -17101,6 +17371,11 @@ msgstr "Revocare tutte le autorizzazioni?"
 msgid "Without {names}"
 msgstr "Senza {names}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
+msgid "Wizard hat"
+msgstr "Cappello da mago"
+
 #: apps/mobile/components/inbox/inbox-rows.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid "Woke"
@@ -17122,9 +17397,18 @@ msgstr "Lavoro"
 msgid "Working"
 msgstr "In corso"
 
+#. placeholder {0}: phrase[1]
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working in {0}"
+msgstr "Al lavoro in {0}"
+
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Working instructions"
 msgstr "Istruzioni operative"
+
+#: apps/web/src/pages/shell/point-ask/point-working.tsx
+msgid "Working on your computer"
+msgstr "Al lavoro sul tuo computer"
 
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/sign-in.tsx
@@ -17321,8 +17605,7 @@ msgstr "Il disco del tuo computer è quasi pieno. Libera spazio rimuovendo i fil
 msgid "Your data"
 msgstr "I tuoi dati"
 
-#: apps/mobile/lib/bots/bot-template-copy.ts
-#: apps/web/src/components/bot-templates/bot-template-copy.ts
+#: packages/i18n/src/bot-template-copy.ts
 msgid "Your day at a glance, every weekday morning"
 msgstr "La tua giornata in un colpo d'occhio, ogni mattina nei giorni feriali"
 

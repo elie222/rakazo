@@ -46,7 +46,7 @@ Before starting, confirm:
   Local-path PVC sizes are requests, **not disk quotas**. Monitor actual filesystem space.
 
 The app and computer digests in the example are a matching published pair from
-revision `235018325032825a5e12f856c4ac0481c168aa5d`. They are a reproducible starting
+revision `4288e398707f98bfbcfbc80370cf66c2c575569a`. They are a reproducible starting
 point, not a promise of the latest release. When upgrading, select a matching pair,
 update every app image (including Jobs) and the computer image setting, and review
 release notes and migrations. PostgreSQL is pinned separately to version 18.

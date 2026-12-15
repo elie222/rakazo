@@ -14,7 +14,10 @@ import {
   OPENAI_COMPATIBLE_PROVIDER_ID,
   remainingVoiceDraftEdits,
   savedVoiceTranscriptionVocabulary,
+  selectVoiceProvider,
   voiceConnectionForm,
+  voiceConnectionInput,
+  voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -71,14 +74,6 @@ const voicesRead = (target: SettingsTarget, provider: string) =>
 const modelsRead = (target: SettingsTarget, provider: string) =>
   rpcQuery("voice/models", { provider, scope: target.scope }, targetSpace(target));
 
-function pickProvider(catalog: VoiceCatalogEntry[], status: VoiceStatus, preferred?: string) {
-  return (
-    [preferred, status.provider].find((id) => catalog.some((entry) => entry.id === id)) ??
-    catalog[0]?.id ??
-    ""
-  );
-}
-
 /** What this screen showed last in this space, so a revisit paints it before refreshing. */
 function cachedVoiceSettings(target: SettingsTarget) {
   const reads = voiceReads(target);
@@ -86,7 +81,7 @@ function cachedVoiceSettings(target: SettingsTarget) {
   const credentials = queryClient.getQueryData(reads.credentials.queryKey);
   const status = queryClient.getQueryData(reads.status.queryKey);
   if (!catalog || !credentials || !status) return null;
-  const provider = pickProvider(catalog, status);
+  const provider = selectVoiceProvider(catalog, status.provider);
   const credential = credentials.find((entry) => entry.provider === provider);
   const voices = credential ? queryClient.getQueryData(voicesRead(target, provider).queryKey) : [];
   return { catalog, credentials, status, provider, credential, voices: voices ?? [] };
@@ -126,17 +121,7 @@ export default function VoiceSettings() {
   // The provider whose API key form is unfolded below its model connection choices.
   const [keyFormProvider, setKeyFormProvider] = useState<string | null>(null);
   // The connection fields as last rendered, read when a connect finishes.
-  const connection = useRef({
-    speechModel,
-    baseUrl,
-    ttsModel,
-    sttModel,
-    transcriptionVocabulary,
-    sttBaseUrl,
-    apiKey,
-    sttApiKey,
-  });
-  connection.current = {
+  const draft = {
     speechModel,
     baseUrl,
     ttsModel,
@@ -146,6 +131,8 @@ export default function VoiceSettings() {
     apiKey,
     sttApiKey,
   };
+  const connection = useRef(draft);
+  connection.current = draft;
   // Fields typed into since the last load; an opening refresh keeps them only while their
   // provider stays selected.
   const edited = useRef(new Set<VoiceDraftField>());
@@ -192,7 +179,7 @@ export default function VoiceSettings() {
       ]);
       if (revision !== loadRevision.current) return;
       setLoadError(null);
-      const selected = pickProvider(nextCatalog, nextStatus, nextProvider);
+      const selected = selectVoiceProvider(nextCatalog, nextProvider, nextStatus.provider);
       if (selected !== selectedProvider.current) edited.current.clear();
       setCatalog(nextCatalog);
       setCredentials(nextCredentials);
@@ -397,7 +384,7 @@ export default function VoiceSettings() {
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
     credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
 
-  const selfHosted = selected?.id === OPENAI_COMPATIBLE_PROVIDER_ID;
+  const selfHosted = voiceUsesServerEndpoint(selected);
   const listsSpeechModels = Boolean(selected?.speechModels && credential);
   const speechModelChoices = modelList.provider === provider ? modelList.models : [];
   useEffect(() => {
@@ -417,7 +404,7 @@ export default function VoiceSettings() {
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
+    entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
     apiKey,
     baseUrl,
@@ -440,31 +427,14 @@ export default function VoiceSettings() {
     // What this connect carries; anything typed after this point was not saved.
     const sentApiKey = modelCredentialId ? "" : apiKey;
     const sentSttApiKey = sttApiKey;
-    const sent = connection.current;
+    const sent = draft;
     setPending("connect");
     setError(null);
     if (status) setLoadError(null);
     try {
       const connected = await rpc("voice/connect", {
-        provider: selected.id,
         scope,
-        apiKey: sentApiKey.trim(),
-        modelCredentialId,
-        // The server drops this voice when the address or speech model really changed.
-        voiceId: voiceId || undefined,
-        ...(selected.speechModel ? { speechModel: speechModel.trim() } : {}),
-        ...(selfHosted
-          ? {
-              baseUrl: baseUrl.trim(),
-              ttsModel: ttsModel.trim() || undefined,
-              sttModel: sttModel.trim() || undefined,
-              ...(selected.transcriptionVocabulary && edited.current.has("transcriptionVocabulary")
-                ? { transcriptionVocabulary }
-                : {}),
-              sttBaseUrl: sttBaseUrl.trim(),
-              sttApiKey: sentSttApiKey.trim(),
-            }
-          : {}),
+        ...voiceConnectionInput(selected, draft, edited.current, voiceId, modelCredentialId),
       });
       // The mutation has succeeded even if the following read cannot reach the server.
       loadRevision.current++;

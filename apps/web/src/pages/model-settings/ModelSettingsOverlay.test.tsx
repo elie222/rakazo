@@ -831,6 +831,25 @@ it("connects the main model from the empty default row as the space default", as
   }
 });
 
+it("clears a refused key's message once a new key is typed", async () => {
+  models.connect.mockRejectedValueOnce(new Error("Incorrect API key provided"));
+  vi.mocked(rpc.me).mockResolvedValue({
+    ...account("deepseek", "deepseek-chat"),
+    needsModel: true,
+  });
+  const view = await renderSettings();
+  try {
+    await pick("Connect a model", "DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    expect(view.container.textContent).toContain("Incorrect API key provided");
+    await typeInto(keyField(view.container), "sk-fixture-right");
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
+  } finally {
+    await view.unmount();
+  }
+});
+
 it("shows a Space only its own role lists and makes a new connection its main model there", async () => {
   vi.mocked(rpc.me).mockResolvedValue({
     ...account("deepseek", "deepseek-chat"),
@@ -1257,6 +1276,46 @@ it("hides a credential in a refused save's message", async () => {
     await click(buttons(view.container, "Save")[0]);
     expect(view.container.textContent).toContain("Incorrect API key provided: •••. Check the key.");
     expect(view.container.textContent).not.toContain("example-1234");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("leaves a refused save's message behind with its provider page", async () => {
+  models.connect.mockRejectedValue(new Error("In use by Helper"));
+  const view = await renderCompatible({
+    ...compatibleCredential,
+    enabledModelIds: ["model-a", "model-b"],
+  });
+  try {
+    await act(async () => {
+      modelCheckbox(view.container, "model-b").click();
+    });
+    await click(buttons(view.container, "Save")[0]);
+    expect(view.container.textContent).toContain("In use by Helper");
+    await click(view.container.querySelector('button[aria-label="Back"]'));
+    expect(view.container.textContent).not.toContain("In use by Helper");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("leaves a refused key's message behind with a connection form closed while it saves", async () => {
+  const finishSave = deferred<unknown>();
+  models.connect.mockImplementationOnce(() => finishSave.promise);
+  const view = await renderSettings();
+  try {
+    await click(buttons(view.container, "Add provider")[0]);
+    await choose("DeepSeek");
+    await typeInto(keyField(view.container), "sk-fixture-wrong");
+    await click(buttons(view.container, "Connect API key")[0]);
+    await click(
+      view.container.querySelector('[data-testid="model-connection"] button[aria-label="Close"]'),
+    );
+    await act(async () => {
+      finishSave.reject(new Error("Incorrect API key provided"));
+    });
+    expect(view.container.textContent).not.toContain("Incorrect API key provided");
   } finally {
     await view.unmount();
   }

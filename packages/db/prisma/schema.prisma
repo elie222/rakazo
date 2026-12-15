@@ -143,6 +143,7 @@ model User {
   pushRegistrations           PushRegistration[]
   callPushDevices             CallPushDevice[]
   workActivityTokens          WorkActivityToken[]
+  desktopPushDevices          DesktopPushDevice[]
   workActivityStartTokens     WorkActivityStartToken[]
   trustedLinkSites            TrustedLinkSite[]
   feedbackReports             FeedbackReport[]
@@ -240,6 +241,24 @@ model WorkActivityToken {
   @@map("work_activity_tokens")
 }
 
+/// Desktop notification registrations, one per token; the id is the token's digest.
+/// `liveUntil` is set while the app's own alert stream is open for `liveSpaceId`. The app shows
+/// those alerts itself, so a push for that Space would show the same alert twice.
+model DesktopPushDevice {
+  id String @id
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionId String
+  ciphertext String
+  liveSpaceId String?
+  liveSince DateTime?
+  liveUntil DateTime?
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, sessionId])
+  @@map("desktop_push_devices")
+}
+
 model WorkActivityStartToken {
   tokenDigest String @id
   userId String
@@ -249,6 +268,9 @@ model WorkActivityStartToken {
   ciphertext String
   /// The last card started on this phone, so each stretch of work starts at most one.
   startedAt DateTime?
+  /// A card started here by push whose token has not come back, so the server can neither update
+  /// nor end it; no other is started while it may still show.
+  unfollowedStartAt DateTime?
   createdAt DateTime @default(now())
 
   @@index([userId])
@@ -990,6 +1012,7 @@ model Space {
   pausedAt                    DateTime?
   /// The size this Space's computers start at, over their owners' own size. Null follows them.
   computerSize                String?
+  computerBrowser             String?
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]
@@ -2512,6 +2535,8 @@ model ComputerUpdate {
 }
 
 model Computer {
+  /// Set before an optional install so even an interrupted boot can switch back to Default.
+  hasOptionalBrowser Boolean @default(false)
   screenGeneration Int @default(0)
   id                      String                   @id @default(cuid())
   spaceId                 String
@@ -2534,6 +2559,8 @@ model Computer {
   homeStorageId           String?                  @unique
   homeStorageKey          String?
   homeStorageRevision     String?
+  /// Changes on each restore, even when the restored revision was previously current.
+  homeRestoreId           String?
   /// Remote disk storage (e.g. Archil): provider id, durable disk id, and the active mount
   /// session's revocation handle (never the mount secret itself).
   homeDiskProvider        String?

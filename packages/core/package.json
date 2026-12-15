@@ -75,6 +75,11 @@
       "development": "./src/agent-import/index.ts",
       "default": "./src/agent-import/index.ts"
     },
+    "./credentials": {
+      "types": "./src/agent-import/credentials.ts",
+      "development": "./src/agent-import/credentials.ts",
+      "default": "./src/agent-import/credentials.ts"
+    },
     "./agent-import-document": {
       "types": "./src/agent-import/document.ts",
       "development": "./src/agent-import/document.ts",
@@ -259,6 +264,11 @@
       "types": "./src/calls/voice-response.ts",
       "development": "./src/calls/voice-response.ts",
       "default": "./src/calls/voice-response.ts"
+    },
+    "./reconcile-prefetch": {
+      "types": "./src/threads/reconcile-prefetch.ts",
+      "development": "./src/threads/reconcile-prefetch.ts",
+      "default": "./src/threads/reconcile-prefetch.ts"
     },
     "./thread-cards": {
       "types": "./src/threads/thread-cards.ts",

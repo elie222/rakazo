@@ -6,6 +6,7 @@ import {
   localProvider,
   registerLocalProvider,
 } from "./pi-local-provider.js";
+import { localModelIds } from "./pi-local-provider-id.js";
 
 const ENV_KEYS = [
   "RAKAZO_LOCAL_MODELS",
@@ -14,6 +15,7 @@ const ENV_KEYS = [
   "RAKAZO_LOCAL_MAX_TOKENS",
   "RAKAZO_LOCAL_TOKENS_PER_MINUTE",
   "RAKAZO_LOCAL_REASONING_MODELS",
+  "RAKAZO_LOCAL_VISION_MODELS",
 ] as const;
 
 const saved = new Map<string, string | undefined>();
@@ -50,6 +52,24 @@ describe("local model provider", () => {
     expect(provider?.id).toBe(LOCAL_PROVIDER_ID);
     expect(provider?.getModels().map((model) => model.id)).toEqual(["qwen3:4b", "llama3.1:8b"]);
   });
+
+  it("keeps routing order, vision and unnamed models when the operator supplies names", () => {
+    setModels('[{"id":"chat:4b","name":" Fast, small "},{"id":"2"}]');
+    process.env.RAKAZO_LOCAL_VISION_MODELS = "chat:4b";
+    expect(localModelIds()).toEqual(["chat:4b", "2"]);
+    expect(localProvider()?.getModels()).toMatchObject([
+      { id: "chat:4b", name: "Fast, small", input: ["text", "image"] },
+      { id: "2", name: "2", input: ["text"] },
+    ]);
+  });
+
+  it.each(['[{"id":', '[{"id":" "}]', '[{"id":"chat","name":42}]'])(
+    "rejects invalid model lists without echoing their contents",
+    (value) => {
+      setModels(value);
+      expect(localProvider).toThrow(/RAKAZO_LOCAL_MODELS/);
+    },
+  );
 
   it("bills nothing, because the model runs on the operator's own hardware", () => {
     setModels("qwen3:4b");

@@ -643,7 +643,7 @@ export function ModelRoleSettings({
   );
 }
 
-function RowMenuButton({
+export function RowMenuButton({
   title,
   connection,
   actions,
@@ -736,7 +736,7 @@ export function RowMenu({
   );
 }
 
-const rowMenuStyles = StyleSheet.create({
+export const rowMenuStyles = StyleSheet.create({
   fullWidth: { width: "100%" },
   row: { flexDirection: "row", alignItems: "center" },
   content: { flex: 1 },

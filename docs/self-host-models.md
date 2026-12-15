@@ -102,6 +102,16 @@ RAKAZO_LOCAL_TOKENS_PER_MINUTE=200000
 RAKAZO_LOCAL_PROMPT_CACHE=off
 ```
 
+To show friendly names in model pickers and role settings, replace the comma-separated list
+with a single-quoted JSON array. Keep every model in the same order. Omit `name` to show its ID.
+
+```env
+RAKAZO_LOCAL_MODELS='[{"id":"qwen3:4b","name":"Qwen 3 4B"},{"id":"llama3.1:8b"},{"id":"qwen3-vl","name":"Qwen 3 Vision"}]'
+```
+
+Use the original IDs in all other settings. Restart the API and worker together after changing
+the list. Older versions require the comma-separated list, so restore it before rolling back.
+
 Set `RAKAZO_LOCAL_MODELS_API_KEY` when the server requires a key, such as LiteLLM, vLLM started
 with `--api-key`, or a company gateway. Every request to `RAKAZO_LOCAL_MODELS_URL` then sends it as
 `Authorization: Bearer`; unset, requests carry the placeholder `local`. Like the other deployment
