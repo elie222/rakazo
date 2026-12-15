@@ -75,14 +75,25 @@ export async function syncScheduledTranscriptSharing(
   });
 }
 
+async function lockActiveBot(tx: Prisma.TransactionClient, spaceId: string, botId: string) {
+  // Serialize with archive and deletion, even if the route checked access before either committed.
+  const [active] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId}
+        AND "archivedAt" IS NULL FOR SHARE
+    `;
+  if (!active) throw new ClientError("NOT_FOUND", "This bot is no longer available.");
+}
+
 export async function saveCalendarSelection(
   tx: Prisma.TransactionClient,
+  spaceId: string,
   connectionId: string,
   botId: string,
   event: MeetingCalendarEvent,
   action: MeetingCalendarAction,
   shareTranscript: boolean,
 ) {
+  await lockActiveBot(tx, spaceId, botId);
   const scope = action === "series" || action === "removeSeries" ? "series" : "event";
   const targetId = scope === "series" ? event.seriesId : event.id;
   if (!targetId) throw new ClientError("BAD_REQUEST", "This meeting does not repeat.");
@@ -161,12 +172,7 @@ export async function saveAutoJoin(
   const key = { connectionId, scope: "calendar", targetId: "*" };
   const where = { connectionId_scope_targetId: key };
   if (enabled) {
-    // Serialize with archive and deletion, even if the route checked access before either committed.
-    const [active] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId}
-        AND "archivedAt" IS NULL FOR SHARE
-    `;
-    if (!active) throw new ClientError("NOT_FOUND", "This bot is no longer available.");
+    await lockActiveBot(tx, spaceId, botId);
     const current = await tx.meetingCalendarRule.findUnique({ where });
     if (
       current?.botId &&

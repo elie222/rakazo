@@ -180,10 +180,16 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await expect(
         runAsTenant(first, () => service.setAutoJoin(first, otherBot, true)),
       ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+      await expect(
+        runAsTenant(first, () =>
+          service.updateSelection(first, otherBot, firstReview.id, "series"),
+        ),
+      ).rejects.toMatchObject({ kind: "NOT_FOUND" });
       await runAsTenant(first, () =>
         prisma.bot.update({ where: { id: otherBot }, data: { archivedAt: null } }),
       );
       expect((await listing(first)).autoJoin).toBe("off");
+      expect((await listing(first)).events[0]?.selection).toBe("none");
       // Rules have no bot foreign key. A stale series must yield to a new calendar owner.
       await runAsTenant(first, () => service.setAutoJoin(first, otherBot, true));
       await runAsTenant(first, () =>

@@ -205,7 +205,15 @@ export class MeetingCalendarService {
       // and concurrent selections cannot leave rules on a calendar just removed.
       if (!(await this.lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
-      await saveCalendarSelection(tx, connection.id, botId, event, action, shareTranscript);
+      await saveCalendarSelection(
+        tx,
+        actor.spaceId,
+        connection.id,
+        botId,
+        event,
+        action,
+        shareTranscript,
+      );
       await this.options.jobs.enqueueIn(tx, backup);
     });
     await bestEffort("reconcile meeting calendar", this.runNow(backup));
