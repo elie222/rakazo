@@ -51,6 +51,7 @@ import {
   newestVoiceCredentialOrder,
   Prisma,
   pageChangesScope,
+  personalModelIn,
   readEffectiveApprovalRules,
   removeApprovalRule,
   runAsSystem,
@@ -929,7 +930,10 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
         : deploymentChecker?.provider;
     const credential = requiredUserProvider
       ? await deps.prisma.userModelCredential.findFirst({
-          where: { userId: actor.userId, provider: requiredUserProvider },
+          where: {
+            ...personalModelIn(actor),
+            provider: requiredUserProvider,
+          },
           select: { id: true },
         })
       : null;

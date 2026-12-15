@@ -570,3 +570,10 @@ and mobile calls use turn-based speech recognition and text-to-speech.
   [Phone calls](./self-host-phone-calls.md).
 - For native mobile ringing and optional APNs VoIP configuration, see
   [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+
+## Restrict personal model connections
+
+Under **Settings → Organization → Policies**, turn off **Allow personal model connections**
+to keep personal keys out of this organization's spaces. Configure an organization or deployment
+model first. Personal connections remain saved for other organizations. This setting governs
+Rakazo model connections. Use network controls separately to restrict other outbound traffic.
