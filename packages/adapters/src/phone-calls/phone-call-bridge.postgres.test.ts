@@ -180,6 +180,23 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
   });
 
+  it("sends keypad digits only to the phone network", async () => {
+    const { run, bridge, calls, callId, socket, started } = await connect();
+    const session = await started();
+    session.emit({
+      type: "tool_call",
+      callId: "keys",
+      name: "press_keys",
+      arguments: JSON.stringify({ digits: "12 34#" }),
+    });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    expect(socket.sent).toContain(twilioMediaCodec.keys(STREAM, "1234#"));
+    const { lines } = await calls.transcript(run, callId);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.text).not.toMatch(/[0-9#]/);
+    await bridge.drain();
+  });
+
   it("hangs up with the call agent's outcome", async () => {
     const { run, bridge, telephony, callId, externalId, started } = await connect();
     const session = await started();

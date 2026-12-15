@@ -60,6 +60,7 @@ import {
   BaseSnapshotCache,
   computerSnapshotName,
 } from "../../../computers/computer-base-snapshot.js";
+import { ComputerPreparation } from "../../../computers/computer-preparation.js";
 import { writePortableFilesInBatches } from "../../../computers/computer-workspace.js";
 import {
   deleteUnreferencedMachine,
@@ -260,8 +261,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     },
   });
   private readonly pendingProvisions = new Map<string, Promise<ComputerRef>>();
-  private readonly prepared = new Set<string>();
-  private readonly preparations = new Map<string, Promise<void>>();
+  private readonly preparations = new ComputerPreparation("Boat workspace");
   private readonly baseSnapshot = new BaseSnapshotCache({
     provider: "boat",
     name: BOAT_COMPUTER_SNAPSHOT,
@@ -472,11 +472,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
   async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     const sandbox = this.target(computer);
     const { id } = sandbox;
-    if (this.prepared.has(id)) return;
-    const pending = this.preparations.get(id);
-    if (pending) return pending;
-    let preparation!: Promise<void>;
-    preparation = (async () => {
+    return this.preparations.prepare(id, async () => {
       await this.wake(sandbox, context.signal);
       const result = await this.runCommand(
         sandbox,
@@ -518,15 +514,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
           outcome: "install_failed",
           error: commandFailure(pageBrowser),
         });
-      if (this.preparations.get(id) !== preparation) {
-        throw new Error("Boat workspace preparation was invalidated during teardown");
-      }
-      this.prepared.add(id);
-    })().finally(() => {
-      if (this.preparations.get(id) === preparation) this.preparations.delete(id);
     });
-    this.preparations.set(id, preparation);
-    return preparation;
   }
 
   async *execute(
@@ -1276,7 +1264,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
     signal: AbortSignal,
   ): Promise<void> {
     // Preparation makes the private directory; repeat it for commands that skipped preparation.
-    if (!this.prepared.has(sandbox.id)) {
+    if (!this.preparations.isReady(sandbox.id)) {
       const result = await this.runCommand(
         sandbox,
         commandEnvDirectoryCommand(),
@@ -1691,7 +1679,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         : await this.waitForCommand(id, response.processId, timeoutMs + 10_000, signal);
       if (result.exitCode !== 0 && systemDamaged(result.stderr)) {
         // The next start checks it again rather than trust an earlier preparation.
-        this.prepared.delete(id);
+        if (this.preparations.isReady(id)) this.preparations.forget(id);
         await this.logDamaged(id);
         throw new SandboxDamagedError({ cause: new Error(commandFailure(result)) });
       }
@@ -1865,8 +1853,7 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
 
   private forget(id: string): void {
     this.pendingProvisions.delete(id);
-    this.prepared.delete(id);
-    this.preparations.delete(id);
+    this.preparations.forget(id);
   }
 }
 

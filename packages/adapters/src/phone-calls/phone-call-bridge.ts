@@ -342,7 +342,7 @@ export class PhoneCallBridge {
             return;
           }
           send(codec.keys(streamId, digits));
-          await record([{ speaker: "note", text: `Pressed ${digits}`, atMs: atMs() }]);
+          await record([{ speaker: "note", text: "Used the keypad", atMs: atMs() }]);
           reply(CALL_AGENT_TOOL_REPLIES.pressed, false);
           return;
         }
