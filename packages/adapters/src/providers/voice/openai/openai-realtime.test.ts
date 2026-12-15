@@ -250,6 +250,16 @@ describe("OpenAI realtime session", () => {
         }),
       );
     failReply("server_error");
+    for (const status of ["cancelled", "incomplete"])
+      server.send(
+        JSON.stringify({
+          type: "response.done",
+          response: {
+            status,
+            output: [{ type: "function_call", call_id: status, name: "end_call" }],
+          },
+        }),
+      );
     failReply("rate_limit_exceeded");
     server.send(JSON.stringify({ type: "response.output_audio.delta", delta: "AAEC" }));
     failReply("insufficient_quota");

@@ -318,6 +318,9 @@ export function openOpenAiStyleRealtimeSession(
               if (failure) handle.fail(failure);
               return;
             }
+            // A reply cut short, by the caller talking over it for example, never finished its calls.
+            const status = event.response?.status;
+            if (status && status !== "completed") return;
             for (const item of event.response?.output ?? []) {
               if (item.type !== "function_call" || !item.call_id || !item.name) continue;
               emit({
