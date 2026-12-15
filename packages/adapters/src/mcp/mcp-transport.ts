@@ -468,10 +468,9 @@ export class McpSession {
   private newClient(): Client {
     const client = createMcpClient(this.clientInfo, this.sdkOptions);
     if (this.clientOptions.elicitation) this.elicitation.install(client);
-    client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
-      this.toolList = undefined;
-      this.toolListVersion += 1;
-    });
+    client.setNotificationHandler(ToolListChangedNotificationSchema, () =>
+      this.invalidateToolList(),
+    );
     return client;
   }
 
@@ -592,14 +591,20 @@ export class McpSession {
     }
   }
 
-  /** `refresh` skips the cached list, e.g. to check the server is still reachable. */
+  private invalidateToolList(): void {
+    this.toolList = undefined;
+    this.toolListVersion += 1;
+  }
+
+  /** A failed probe must leave the next discovery free to refresh server health. */
   async listTools(options?: {
     signal?: AbortSignal;
     refresh?: boolean;
   }): Promise<ListToolsResult & { cached?: true }> {
     this.assertConnected();
+    if (options?.refresh) this.invalidateToolList();
     const cached = this.toolList;
-    if (cached && this.open && !options?.refresh && Date.now() < cached.freshUntil)
+    if (cached && this.open && Date.now() < cached.freshUntil)
       return { ...cached.result, cached: true };
     const version = this.toolListVersion;
     const { tools, ttlMs } = await listMcpTools(

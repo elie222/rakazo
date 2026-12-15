@@ -3889,6 +3889,31 @@ describe("MCP connector tool list cache", () => {
     }
   });
 
+  it("refreshes discovery after a probe times out on an open session", async () => {
+    const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
+    const connector = cachedConnector(state);
+    try {
+      await connector.discoverTools(context);
+      const controller = new AbortController();
+      const fetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async () => {
+        controller.abort(new DOMException("Timed out", "TimeoutError"));
+        throw controller.signal.reason;
+      });
+      const probe = await connector.probe(SERVER as never, {
+        spaceId: "w1",
+        userId: "u1",
+        signal: controller.signal,
+      });
+      expect(probe.status).toBe("error");
+      vi.stubGlobal("fetch", fetch);
+      await connector.discoverTools(context);
+      expect(state.lists).toBe(2);
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("lists again after the server announces tools/list_changed", async () => {
     const state: Parameters<typeof mcpFetch>[0] = {
       failNext: false,

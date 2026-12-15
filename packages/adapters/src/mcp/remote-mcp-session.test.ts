@@ -1,5 +1,5 @@
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   callRemoteMcpTool,
@@ -358,6 +358,34 @@ describe("run-scoped remote MCP sessions", () => {
     });
     expect(server.initializations()).toBe(2);
     await pool.close();
+  });
+
+  it("joins a terminating request already started by endRun during shutdown", async () => {
+    const server = statefulServer();
+    const pool = new RemoteMcpSessionCache();
+    const entered = deferred();
+    const release = deferred();
+    const fetch = server.fetch.getMockImplementation()!;
+    server.fetch.mockImplementation(async (input, init) => {
+      if (new Request(input, init).method === "DELETE") {
+        entered.resolve();
+        await release.promise;
+      }
+      return fetch(input, init);
+    });
+    await scopedCall(pool, "run-1 srv", server, undefined, "run-1");
+    pool.endRun("run-1");
+    await entered.promise;
+    const finished = vi.fn();
+    const shutdown = pool.close().then(finished);
+    try {
+      await flush();
+      expect(finished).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      await shutdown;
+    }
+    expect(server.deletes).toEqual(["session-1"]);
   });
 
   it("closes one run's sessions on endRun and leaves other runs open", async () => {

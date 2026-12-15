@@ -352,7 +352,7 @@ type ScopedMcpSession = {
   safeFetch: SafeRemoteFetch;
   lastUsedAt: number;
   inFlight: number;
-  closed: boolean;
+  closing?: Promise<void>;
   /** False in request mode, where tool requests carry no session id a server could expire. */
   sendsToolSessionId: () => boolean;
   /** The client's own transport closed, unlike a server's JSON-RPC error response. */
@@ -373,9 +373,7 @@ export class RemoteMcpSessionCache {
   // Keep only live calls. A run may end before signing, connecting or a replay finishes.
   private readonly calls = new Set<{ runId?: string; ended: boolean }>();
   private readonly connecting = new Map<string, Promise<ScopedMcpSession>>();
-  /** Sessions already dropped from reuse whose last call is still running; the
-   * last of those calls closes them, so a sibling failure never cuts off a
-   * response that may belong to a committed write. */
+  /** Keep dropped sessions visible to shutdown through their last response and teardown. */
   private readonly retiring = new Set<ScopedMcpSession>();
   private reaper?: ReturnType<typeof setInterval>;
 
@@ -409,7 +407,7 @@ export class RemoteMcpSessionCache {
         }
         options.signal?.throwIfAborted();
         // A sibling may have retired the shared connection before this caller resumed.
-        if (this.sessions.get(key) !== session || session.closed) continue;
+        if (this.sessions.get(key) !== session || session.closing) continue;
         session.inFlight += 1;
         const controller = new AbortController();
         const deadlineReason = new DOMException("Timed out", "TimeoutError");
@@ -448,8 +446,7 @@ export class RemoteMcpSessionCache {
           session.lastUsedAt = this.now();
           // The last call on a dropped session retires it in the background, so
           // the replay or the error above is never delayed by the closing DELETE.
-          if (session.inFlight === 0 && this.retiring.delete(session))
-            void closeMcpSession(session).catch(() => undefined);
+          if (session.inFlight === 0 && this.retiring.has(session)) void this.drop(session);
         }
       }
     } finally {
@@ -473,12 +470,8 @@ export class RemoteMcpSessionCache {
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
     await Promise.allSettled([...this.connecting.values()]);
-    for (let pass = 0; pass < 2; pass += 1) {
-      // A second sweep catches a session whose connect resolved during the first.
-      const sessions = [...this.sessions.values(), ...this.retiring];
-      this.sessions.clear();
-      await Promise.allSettled(sessions.map((session) => closeMcpSession(session)));
-    }
+    const sessions = [...this.sessions.values(), ...this.retiring];
+    await Promise.allSettled(sessions.map((session) => this.drop(session)));
   }
 
   /** Close sessions unused for `idleMs`. Returns how many were closed. */
@@ -506,7 +499,7 @@ export class RemoteMcpSessionCache {
   private async sessionFor(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
     if (this.closed) throw new Error("MCP session cache has closed");
     const existing = this.sessions.get(key);
-    if (existing && !existing.closed) {
+    if (existing && !existing.closing) {
       existing.lastUsedAt = this.now();
       return existing;
     }
@@ -540,7 +533,6 @@ export class RemoteMcpSessionCache {
       safeFetch,
       lastUsedAt: this.now(),
       inFlight: 0,
-      closed: false,
       connectionClosed: false,
       runId: options.sessionRunId,
     };
@@ -566,11 +558,13 @@ export class RemoteMcpSessionCache {
    * of them closes this one (the terminating DELETE, then teardown). */
   private async drop(session: ScopedMcpSession): Promise<void> {
     if (this.sessions.get(session.key) === session) this.sessions.delete(session.key);
-    if (session.inFlight > 0) {
-      this.retiring.add(session);
-      return;
-    }
-    await closeMcpSession(session).catch(() => undefined);
+    if (session.closing) return session.closing;
+    this.retiring.add(session);
+    if (session.inFlight > 0 && !this.closed) return;
+    session.closing = closeMcpSession(session)
+      .catch(() => undefined)
+      .finally(() => this.retiring.delete(session));
+    return session.closing;
   }
 
   private startReaper(): void {
@@ -584,8 +578,6 @@ export class RemoteMcpSessionCache {
 }
 
 async function closeMcpSession(session: ScopedMcpSession): Promise<void> {
-  if (session.closed) return;
-  session.closed = true;
   // Ask the server to drop the session (spec: HTTP DELETE with the session id)
   // before the client teardown aborts every pending request.
   await Promise.race([
