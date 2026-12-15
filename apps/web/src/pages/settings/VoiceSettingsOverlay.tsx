@@ -19,6 +19,7 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -325,7 +326,7 @@ export function VoiceSettingsOverlay({
     [voices, voiceId],
   );
 
-  const selfHosted = selected?.id === OPENAI_COMPATIBLE_PROVIDER_ID;
+  const selfHosted = voiceUsesServerEndpoint(selected);
   // A provider that lists its models lists each model's voices, so typing is the way out only
   // when a model names none.
   const typedVoice =
@@ -361,7 +362,7 @@ export function VoiceSettingsOverlay({
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
+    entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
     apiKey,
     baseUrl,

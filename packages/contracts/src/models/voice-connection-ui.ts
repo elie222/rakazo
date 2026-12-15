@@ -19,6 +19,11 @@ type VoiceConnectionDraft = Record<
   string
 > & { transcriptionVocabulary: string | undefined };
 
+/** Older catalogs omit the endpoint flag on the built-in server connection. */
+export function voiceUsesServerEndpoint(entry: VoiceCatalogEntry | undefined) {
+  return entry?.serverEndpoint ?? entry?.id === OPENAI_COMPATIBLE_PROVIDER_ID;
+}
+
 export function voiceConnectionInput(
   entry: VoiceCatalogEntry,
   draft: VoiceConnectionDraft,
@@ -33,7 +38,7 @@ export function voiceConnectionInput(
     // The server drops this voice when the address or speech model really changed.
     voiceId: voiceId || undefined,
     ...(entry.speechModel ? { speechModel: draft.speechModel.trim() } : {}),
-    ...(entry.id === OPENAI_COMPATIBLE_PROVIDER_ID
+    ...(voiceUsesServerEndpoint(entry)
       ? {
           baseUrl: draft.baseUrl.trim(),
           ttsModel: draft.ttsModel.trim() || undefined,

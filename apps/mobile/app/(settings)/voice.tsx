@@ -17,6 +17,7 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -383,7 +384,7 @@ export default function VoiceSettings() {
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
     credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
 
-  const selfHosted = selected?.id === OPENAI_COMPATIBLE_PROVIDER_ID;
+  const selfHosted = voiceUsesServerEndpoint(selected);
   const listsSpeechModels = Boolean(selected?.speechModels && credential);
   const speechModelChoices = modelList.provider === provider ? modelList.models : [];
   useEffect(() => {
@@ -403,7 +404,7 @@ export default function VoiceSettings() {
   const keyless = Boolean(selected?.keyless);
   const managesConnection = deviceSettings || !credential;
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
+    entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
     apiKey,
     baseUrl,
