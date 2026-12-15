@@ -846,8 +846,13 @@ export function createRuntimeContextPolicy(
      * that fixes a limit the appended transcript breaks (the model's window or image limit) or
      * when rebuildPaysOff; thinking from the first rewritten message on is then dropped.
      */
-    prepareContext(ctx: Context, model: Model<Api>, maxOutputTokens?: number): Context {
-      const reserve = maxOutputTokens ?? outputReserve(model);
+    prepareContext(
+      ctx: Context,
+      model: Model<Api>,
+      maxOutputTokens?: number,
+      transportTokens = 0,
+    ): Context {
+      const reserve = (maxOutputTokens ?? outputReserve(model)) + transportTokens;
       let built = rebuild(ctx, model, reserve);
       const head = createHash("sha256")
         .update(JSON.stringify([ctx.systemPrompt ?? "", ctx.tools ?? []]))

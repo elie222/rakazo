@@ -1,5 +1,5 @@
 import { Agent } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Context, TranscriptContext } from "@earendil-works/pi-ai";
 import type {
   AdapterContext,
   AgentRunRequest,
@@ -14,9 +14,14 @@ import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
 import { withAutomatedLabels } from "../../messaging/automated-messages.js";
 import { withCloudflareAuth } from "../../models/endpoints/cloudflare-ai-gateway.js";
+import { fileMediaReads } from "../../models/endpoints/file-media.js";
+import { withTurnMedia } from "../../models/endpoints/turn-media.js";
+import { responsesMediaMode, turnVideo } from "../../providers/media/openai/openai-turn-video.js";
 import { uniqueToolCallIdStream } from "../../runs/turn/tool-call-ids.js";
 import type { ComputerModeCheckpoint } from "../../runs/turn/turn-checkpoint.js";
 import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "../../runs/turn/turn-checkpoint.js";
+import { withFileMedia } from "../../tools/builtin-computer.tool-definition.js";
+import { imagePartCount, normalizedImageLimit } from "../context/context-pruning.js";
 import { ContextBudgetError } from "../context/context-selection.js";
 import type { RuntimeContextDecision } from "../context/runtime-context.js";
 import { createRuntimeContextPolicy, withLeadingUser } from "../context/runtime-context.js";
@@ -32,6 +37,7 @@ import {
 import { sanitizeError } from "./pi-runtime-errors.js";
 import type { FallbackStreamState } from "./pi-runtime-fallback.js";
 import { fallbackAwareModelStream } from "./pi-runtime-fallback.js";
+import { effectiveContextWindow } from "./pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "./pi-runtime-models.js";
 import {
   cardOutputCeiling,
@@ -56,6 +62,7 @@ import {
   restoreTurnModel,
   turnModelSelection,
 } from "./tools/pi-runtime-computer-mode.js";
+import { parametersFor } from "./tools/pi-runtime-tool-parameters.js";
 import type { ToolCallBudget, ToolHost } from "./tools/pi-runtime-tools.js";
 import {
   createQueue,
@@ -173,6 +180,7 @@ export class PiAgentRuntime implements AgentRuntime {
     signal.addEventListener("abort", stopThinking, { once: true });
 
     const work = withPiTelemetry(request, async (span) => {
+      let video: ReturnType<typeof turnVideo>;
       let trackedBudget: ToolCallBudget | undefined;
       let yielded = false;
       let handBackFailed = false;
@@ -218,7 +226,13 @@ export class PiAgentRuntime implements AgentRuntime {
           return;
         }
         const { models, model, apiKey } = selectedModel;
-        const toolDefs = request.tools;
+        const files =
+          !request.turnCheckpoint &&
+          request.allowFileMedia &&
+          responsesMediaMode(model, request.model.billing) === "function"
+            ? fileMediaReads(signal)
+            : undefined;
+        const toolDefs = files ? request.tools.map(withFileMedia) : request.tools;
         const completionModel = modelForCompletion(
           model,
           request.model.maxTokens,
@@ -253,7 +267,45 @@ export class PiAgentRuntime implements AgentRuntime {
               computer: turnModelSelection(computer.config),
             }
           : undefined;
+        const originalTarget = (target: RuntimeModelTarget) =>
+          mode === "main" &&
+          sameModelTarget(target.config, request.model) &&
+          target.config.baseUrl === request.model.baseUrl;
+        const plainRead =
+          files && request.tools.find((tool) => tool.name === "read_file" && !tool.route);
+        // A fallback can run in the same stream, before Pi rebuilds its tool list.
+        const targetContext = (
+          ctx: TranscriptContext,
+          target: RuntimeModelTarget,
+        ): TranscriptContext =>
+          !plainRead || originalTarget(target)
+            ? ctx
+            : {
+                ...ctx,
+                messages: ctx.messages.map((message) =>
+                  message.role === "system" && message.toolsAdded
+                    ? {
+                        ...message,
+                        toolsAdded: message.toolsAdded.map((tool) =>
+                          tool.name === plainRead.name
+                            ? {
+                                ...tool,
+                                description: plainRead.description,
+                                parameters: parametersFor(plainRead),
+                              }
+                            : tool,
+                        ),
+                      }
+                    : message,
+                ),
+              };
         const host: ToolHost = {
+          fileMedia: files
+            ? (id, args) =>
+                originalTarget(host.activeModel)
+                  ? (data, mime) => files.read(id, args, data, mime)
+                  : undefined
+            : undefined,
           queue,
           context,
           modelFetch: this.modelFetch,
@@ -291,6 +343,25 @@ export class PiAgentRuntime implements AgentRuntime {
           toolCallIds,
         } = prepared;
         let tools = allTools;
+        if (
+          !restored &&
+          request.loadTurnMedia &&
+          request.allowHostedVideo &&
+          model.api === "openai-responses"
+        ) {
+          video = turnVideo(request.model, model.baseUrl, signal, this.modelFetch);
+        }
+        const media =
+          !restored && (request.loadTurnMedia || files)
+            ? withTurnMedia(
+                request.loadTurnMedia ?? (async () => []),
+                prepared.userPrompt,
+                model,
+                request.model.billing,
+                video?.upload,
+                files,
+              )
+            : undefined;
         const thinkingLevel = thinkingLevelFor(model, request.model.thinkingLevel);
         let contextPolicy = createRuntimeContextPolicy(request, context, {
           credentialScope: apiKey,
@@ -308,9 +379,15 @@ export class PiAgentRuntime implements AgentRuntime {
           ctx: Context,
           target: RuntimeModelTarget,
           outputTokens?: number,
+          transportTokens = 0,
         ) => {
           try {
-            const prepared = contextPolicy.prepareContext(ctx, target.model, outputTokens);
+            const prepared = contextPolicy.prepareContext(
+              ctx,
+              target.model,
+              outputTokens,
+              transportTokens,
+            );
             // The checkpoint keeps what the policy chose; the opening turn is added to each call.
             sentContext = { context: prepared, sourceLength: ctx.messages.length };
             return withLeadingUser(prepared);
@@ -359,7 +436,8 @@ export class PiAgentRuntime implements AgentRuntime {
           cutReplies: new WeakMap(),
           retriesEmptyReply: output.wouldEndEmpty,
           requiresImageInput: () => prepared.hasCurrentImages,
-          stream: (target, ctx, options) => {
+          stream: (target, contextForTurn, options) => {
+            const ctx = targetContext(contextForTurn, target);
             let accepted = false;
             if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
@@ -372,40 +450,76 @@ export class PiAgentRuntime implements AgentRuntime {
                 withCloudflareAuth(target.config, options),
                 target.config.maxTokens,
                 () => target.credentials?.accessToken ?? target.apiKey,
-                (preparedOptions) => {
+                (preparedOptions, watchdog) => {
                   preparedOptions.signal?.throwIfAborted();
-                  return observedPiStream(
-                    target.models,
-                    target.model,
-                    prepareContext(ctx, target, preparedOptions.maxTokens),
-                    preparedOptions,
-                    (event) => queue.push(event),
-                    target.config.callObserver ?? this.modelCallObserver,
-                    {
-                      operationKind: request.usageOperationKind ?? "answer",
-                      userId: context?.userId,
-                      runId: request.runId,
-                      billing: target.config.billing,
-                    },
-                    {
-                      ...usageHooks,
-                      onProviderError: (message) => providerFailures.set(message.content, accepted),
-                      onRejectedRequest: (rejection, model) => {
-                        accepted = !rejection;
-                        if (rejection) {
-                          if (rejectedRequests.push(rejection) > MAX_REJECTED_REQUESTS)
-                            rejectedRequests.shift();
-                          return;
-                        }
-                        // That model recovered; another model's rejection still explains a failure.
-                        for (let index = rejectedRequests.length - 1; index >= 0; index -= 1) {
-                          const entry = rejectedRequests[index];
-                          if (entry?.provider === model.provider && entry.model === model.id)
-                            rejectedRequests.splice(index, 1);
-                        }
-                      },
-                    },
+                  const useMedia =
+                    media && originalTarget(target) && (request.loadTurnMedia || files?.pending);
+                  const window = effectiveContextWindow(
+                    target.config.contextWindow ?? target.model.contextWindow,
+                    request.contextBudgetTokens,
                   );
+                  let reserve = useMedia ? Math.min(65536, Math.floor(window / 3)) : 0;
+                  let prepared: Context;
+                  try {
+                    prepared = prepareContext(ctx, target, preparedOptions.maxTokens, reserve);
+                  } catch (error) {
+                    if (!reserve || !(error instanceof ContextBudgetError)) throw error;
+                    // A file-only turn is preferable to losing the user's entire prompt.
+                    reserve = 0;
+                    prepared = prepareContext(ctx, target, preparedOptions.maxTokens);
+                  }
+                  const start = (streamOptions: typeof preparedOptions) =>
+                    observedPiStream(
+                      target.models,
+                      target.model,
+                      prepared,
+                      streamOptions,
+                      (event) => queue.push(event),
+                      target.config.callObserver ?? this.modelCallObserver,
+                      {
+                        operationKind: request.usageOperationKind ?? "answer",
+                        userId: context?.userId,
+                        runId: request.runId,
+                        billing: target.config.billing,
+                      },
+                      {
+                        ...usageHooks,
+                        onProviderError: (message) =>
+                          providerFailures.set(message.content, accepted),
+                        onRejectedRequest: (rejection, model) => {
+                          accepted = !rejection;
+                          if (rejection) {
+                            if (rejectedRequests.push(rejection) > MAX_REJECTED_REQUESTS)
+                              rejectedRequests.shift();
+                            return;
+                          }
+                          // That model recovered; another model's rejection still explains a failure.
+                          for (let index = rejectedRequests.length - 1; index >= 0; index -= 1) {
+                            const entry = rejectedRequests[index];
+                            if (entry?.provider === model.provider && entry.model === model.id)
+                              rejectedRequests.splice(index, 1);
+                          }
+                        },
+                      },
+                    );
+                  if (!media || !originalTarget(target)) return start(preparedOptions);
+                  const limit = normalizedImageLimit(target.config.maxImagesPerPrompt);
+                  const slots =
+                    limit === undefined
+                      ? Infinity
+                      : Math.max(
+                          0,
+                          limit -
+                            prepared.messages.reduce(
+                              (sum, message) => sum + imagePartCount(message),
+                              0,
+                            ),
+                        );
+                  // No context tax on text-only rounds before a successful read. Still cap
+                  // sampling up front, so e.g. a two-image endpoint gets two frames, not zero.
+                  files?.constrain(useMedia ? reserve : Math.floor(window / 3), slots);
+                  if (!reserve && !files?.pending) return start(preparedOptions);
+                  return media(preparedOptions, start, watchdog, reserve, slots);
                 },
                 target.config.cacheCapabilities?.retentionMode,
               ),
@@ -423,7 +537,8 @@ export class PiAgentRuntime implements AgentRuntime {
           // A throwaway policy, so judging a backup leaves the active policy's sent transcript
           // alone. Cache use is recorded only on usage, which a throwaway never sees. The opening
           // turn is added as on each call, so the backup is judged on what it would be sent.
-          prepareForTarget: (target, ctx, outputTokens) => {
+          prepareForTarget: (target, contextForTurn, outputTokens) => {
+            const ctx = targetContext(contextForTurn, target);
             const policy = contextPolicyFor(target);
             const prepared = policy.prepareContext(ctx, target.model, outputTokens);
             return {
@@ -762,6 +877,7 @@ export class PiAgentRuntime implements AgentRuntime {
                 : attachRejectedRequests(new Error(message), rejectedRequestsOf(error) ?? []),
         );
       } finally {
+        await video?.dispose();
         stopThinking();
         signal.removeEventListener("abort", stopThinking);
         queue.close();

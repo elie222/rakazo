@@ -16,6 +16,36 @@ import {
   openAiToolParametersNeedNormalization,
 } from "../../../models/endpoints/openai-tool-parameters.js";
 import { SELECTED_SCHEMA_MAX_BYTES } from "../../../tools/lazy-tool-catalog.js";
+import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
+
+export function prepareShellArguments(
+  name: "shell" | "user_computer_shell",
+  raw: Record<string, unknown>,
+) {
+  return {
+    command: String(raw.command ?? ""),
+    ...(name === "user_computer_shell" && raw.computerId !== undefined
+      ? { computerId: raw.computerId }
+      : {}),
+    ...(raw.cwd ? { cwd: String(raw.cwd) } : {}),
+  };
+}
+
+export function prepareFileArguments(raw: Record<string, unknown>, allowMedia: boolean) {
+  const offset = positiveIntegerArg(raw.offset);
+  const limit = positiveIntegerArg(raw.limit);
+  return {
+    path: String(raw.path ?? ""),
+    ...(allowMedia &&
+      Object.fromEntries(
+        ["attachmentId", "start_seconds", "end_seconds", "media_mode"]
+          .filter((key) => raw[key] != null)
+          .map((key) => [key, raw[key]]),
+      )),
+    ...(offset !== undefined ? { offset } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
 
 export function parametersFor(tool: ConnectorTool) {
   const builtin = builtinParameters(tool);

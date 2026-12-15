@@ -51,6 +51,8 @@ export interface AgentToolExecutionResult {
 
 /** Hooks for a tool call that can report output before it returns. */
 export interface AgentToolExecutionObserver {
+  /** Ephemeral transport for this read_file call. Only its text receipt may be persisted. */
+  readMedia?: (data: Uint8Array, mimeType: string) => Promise<Record<string, unknown>>;
   /**
    * A shell command has already produced output and is still running.
    * Resolves with the final redacted result when the process exits.
@@ -225,6 +227,14 @@ export interface AgentRunRequest {
     transcript?: string;
   }>;
   currentTurnImages?: AgentInputImage[];
+  /** An explicit request to temporarily host one video on this model connection. */
+  allowHostedVideo?: boolean;
+  /** Same conversation eligibility as direct attachments, even on a text-only turn. */
+  allowFileMedia?: boolean;
+  /** Read original attachments only for a model that accepts their media types. */
+  loadTurnMedia?: (
+    mimeTypes: readonly string[],
+  ) => Promise<Array<{ mimeType: string; data: Uint8Array }>>;
   /** A confirmed image belongs to this run, including a resumed waiting-input reply. */
   currentRunRequiresImageInput?: boolean;
   /** Server verified legacy attachment bytes remain available to file tools. */

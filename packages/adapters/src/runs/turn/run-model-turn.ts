@@ -6,6 +6,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
+import { requestsVideoUpload, turnMediaLoader } from "../../storage/thread-artifacts.js";
 import { backgroundHelpersAllowed, HELPER_RUN_LIMITS } from "../../tasks/background-helpers.js";
 import { builtinAgentTools } from "../../tools/builtin.tool-definition.js";
 import { promptVersion } from "../assembly/prompt-version.js";
@@ -165,6 +166,11 @@ function modelTurnRequest(
     verbatimMcpServers,
   } = turn.fallbacks;
   const { ctx } = turn;
+  const allowFileMedia =
+    (run.trigger === "user" ||
+      (run.trigger === "messaging" && ownerStartedRun && !turn.records.messagingChannelRun)) &&
+    !turnCheckpoint &&
+    !turn.records.conversationThread.groupId;
   const { script, state } = turn.ctx;
   const { effects } = turn.ctx.state;
   // The scripted runtime interprets the prompt as fixture commands.
@@ -271,6 +277,9 @@ function modelTurnRequest(
       .join("\n\n"),
     history: runtimeHistory,
     currentTurnImages,
+    allowHostedVideo: ownerStartedRun && requestsVideoUpload(turnBlocks),
+    allowFileMedia,
+    loadTurnMedia: allowFileMedia ? turnMediaLoader(deps, turnBlocks, context) : undefined,
     currentRunRequiresImageInput,
     currentTurnImageFileFallback: Boolean(
       currentTurnImages?.length &&

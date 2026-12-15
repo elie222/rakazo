@@ -5,6 +5,7 @@ import type {
   AgentRunRequest,
   AgentRuntimeEvent,
   AgentToolCompletion,
+  AgentToolExecutionObserver,
   AgentToolExecutionResult,
   ConnectorTool,
   ModelCallObserver,
@@ -36,7 +37,6 @@ import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
 import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
-import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
 import {
@@ -49,7 +49,12 @@ import { clipToolResultText } from "../pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
-import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
+import {
+  parametersFor,
+  prepareFileArguments,
+  prepareFleetArguments,
+  prepareShellArguments,
+} from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
 import {
@@ -455,19 +460,8 @@ function toAgentTool(
           settle_ms: settleMsArg(raw.settle_ms),
         };
       }
-      if (tool.name === "list_files") return { path: String(raw.path ?? "") };
-      if (tool.name === "read_file") {
-        const offset = positiveIntegerArg(raw.offset);
-        const limit = positiveIntegerArg(raw.limit);
-        return {
-          path: String(raw.path ?? ""),
-          // Values that are not positive integers are dropped so one bad
-          // argument cannot fail the read; the executor revalidates.
-          ...(offset !== undefined ? { offset } : {}),
-          ...(limit !== undefined ? { limit } : {}),
-        };
-      }
-      if (tool.name === "open_path") {
+      if (tool.name === "read_file") return prepareFileArguments(raw, !!host.fileMedia);
+      if (tool.name === "list_files" || tool.name === "open_path") {
         return { path: String(raw.path ?? "") };
       }
       if (tool.name === "launch_app") {
@@ -477,14 +471,7 @@ function toAgentTool(
         };
       }
       if (tool.name === "shell" || tool.name === "user_computer_shell") {
-        return {
-          command: String(raw.command ?? ""),
-          ...(tool.name === "user_computer_shell" && raw.computerId !== undefined
-            ? { computerId: raw.computerId }
-            : {}),
-          // The executor chooses the default: the bot's folder, or the user's home.
-          ...(raw.cwd ? { cwd: String(raw.cwd) } : {}),
-        };
+        return prepareShellArguments(tool.name, raw);
       }
       if (tool.name === "run_subagent") {
         return {
@@ -708,6 +695,12 @@ function toAgentTool(
                   executionId,
                   tool.route,
                   {
+                    ...(tool.name === "read_file" &&
+                      !tool.route &&
+                      !host.agentNamespace &&
+                      host.fileMedia && {
+                        readMedia: host.fileMedia(toolCallId, args),
+                      }),
                     onShellStillRunning: (completion) => {
                       host.pendingShells.push(completion);
                     },
@@ -902,6 +895,10 @@ export interface ToolHost {
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
+  fileMedia?: (
+    id: string,
+    args: Record<string, unknown>,
+  ) => AgentToolExecutionObserver["readMedia"];
   pausePending: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */

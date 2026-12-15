@@ -44,6 +44,10 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
   --filter="@rakazo/api..." --filter="@rakazo/worker..." \
   --filter="@rakazo/web..." --filter="@rakazo/sandbox-supervisor..."
 
+FROM manifests AS media-sandbox
+COPY infra/compose/media-sandbox.c /tmp/media-sandbox.c
+RUN cc -O2 -Wall -Wextra -Werror -o /tmp/rakazo-media /tmp/media-sandbox.c
+
 FROM manifests AS build
 # Only what the image runs (api, worker, web, supervisor) and the root build tools, with
 # native binaries for this image's platform alone. Mobile, desktop and the marketing site
@@ -71,7 +75,7 @@ RUN /tmp/apt-security.sh
 # Node bundles its own CA roots, but agent CLIs the server starts (such as `agy`) verify TLS
 # against the system store, which the slim base image leaves empty.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
-  && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client fontconfig fonts-dejavu-core \
+  && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client fontconfig fonts-dejavu-core ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 # Managed stdio package installs need npm; the Node image bundles an older copy.
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force
@@ -82,6 +86,7 @@ WORKDIR /app
 # --link keeps each layer independent of the ones below, so an unchanged one is reused as is.
 COPY --link --from=deps /app /app
 COPY --link --from=build /app /app
+COPY --from=media-sandbox /tmp/rakazo-media /usr/local/bin/rakazo-media
 RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-temp /app/apps/web/asset-archive /run/ingress
 # Last root step, so a cached earlier layer cannot be the filesystem that ships.
 RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
@@ -94,4 +99,16 @@ EXPOSE 3100 5173 7091
 # deploy-main.sh sends it only to an API whose image names one.
 LABEL org.rakazo.run-drain-signal=SIGUSR2
 USER node
+# Check production decoder flags with synthetic input only. The build kernel may
+# lack Landlock; the runtime always requires the sandbox for real attachments.
+RUN clip="$(mktemp -d)" \
+  && ffmpeg -v error -f lavfi -i color=s=32x32:r=2:d=2 -itsoffset 0.5 -f lavfi -i sine=d=0.25 \
+    -c:v mpeg4 -threads 1 -c:a aac "$clip/input.mp4" \
+  && set -- -v error -max_alloc 67108864 -protocol_whitelist file -f mov -enable_drefs 0 -max_pixels 8388608 -threads 1 \
+  && ffprobe "$@" -show_entries stream=codec_type,width,height,avg_frame_rate:stream_side_data=rotation:format=duration -of json "$clip/input.mp4" \
+  && ffmpeg -nostdin "$@" -filter_threads 1 -ss 1 -i "$clip/input.mp4" -t 1 -threads 1 -map 0:v:0 \
+    -vf fps=1:start_time=0:round=up,scale=32:32 -frames:v 1 -c:v mjpeg -f image2pipe pipe:1 > "$clip/frame.jpg" \
+  && ffmpeg -nostdin "$@" -filter_threads 1 -ss 0 -i "$clip/input.mp4" -t 1 -threads 1 -map 0:a:0 \
+    -af aresample=24000:async=1:first_pts=0 -ac 1 -ar 24000 -f s16le pipe:1 > "$clip/audio.pcm" \
+  && test -s "$clip/frame.jpg" && test "$(wc -c < "$clip/audio.pcm")" -gt 30000 && rm -r "$clip"
 CMD ["pnpm", "--filter", "@rakazo/api", "start"]

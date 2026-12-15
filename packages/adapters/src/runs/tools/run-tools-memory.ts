@@ -117,17 +117,29 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     });
   }
   // Files the bot can now see are copied before its next computer tool.
-  ctx.computer.copyEarlierFiles(
-    response.messages.flatMap((message) =>
-      (message.attachments ?? []).map((file) => ({
-        kind: "file" as const,
-        artifactId: file.artifactId,
-        name: file.name,
-        mimeType: file.mimeType,
-        size: file.size,
-      })),
-    ),
+  const files = response.messages.flatMap((message) =>
+    (message.attachments ?? []).map((file) => ({
+      kind: "file" as const,
+      artifactId: file.artifactId,
+      name: file.name,
+      mimeType: file.mimeType,
+      size: file.size,
+    })),
   );
+  ctx.computer.copyEarlierFiles(files);
+  // Never promote cross-chat hits or linked-run artifacts into original-file grants.
+  const currentChat =
+    name === "search_history"
+      ? given.scope !== "my_chats"
+      : given.threadId === undefined || given.threadId === scope.threadId;
+  if (currentChat && !given.linkedRunId) {
+    for (const file of files) {
+      if (/^(audio|video)\//.test(file.mimeType)) {
+        ctx.computer.historicalMedia ??= new Map();
+        ctx.computer.historicalMedia.set(file.artifactId, file);
+      }
+    }
+  }
   return call.finish(redacted);
 }
 

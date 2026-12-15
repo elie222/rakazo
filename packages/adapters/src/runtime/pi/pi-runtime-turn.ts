@@ -104,6 +104,14 @@ export async function preparePiTurn(
     prompt = request.prompt,
   ) => withInitialSteering(prompt, initialSteering.map(text));
   const initialPrompt = promptWithSteering((item) => item.text);
+  // Only the person's messages go under their label; anyone else's is framed by origin.
+  const userPrompt = promptWithSteering(
+    (item) =>
+      item.origin === "user"
+        ? steeringText(item)
+        : midTaskMessageFromPrompt(steeringText(item), item.origin),
+    request.promptSpeaker ? speakerText(request.promptSpeaker, request.prompt) : request.prompt,
+  );
   const systemPrompt =
     restored?.systemPrompt ??
     (request.instructions ||
@@ -183,19 +191,7 @@ export async function preparePiTurn(
       ...initialSteering.flatMap((item) => item.images ?? []),
     ]);
     if (!restored) {
-      // Only the person's messages go under their label; anyone else's is framed by origin.
-      await agent.prompt(
-        promptWithSteering(
-          (item) =>
-            item.origin === "user"
-              ? steeringText(item)
-              : midTaskMessageFromPrompt(steeringText(item), item.origin),
-          request.promptSpeaker
-            ? speakerText(request.promptSpeaker, request.prompt)
-            : request.prompt,
-        ),
-        images?.length ? images : undefined,
-      );
+      await agent.prompt(userPrompt, images?.length ? images : undefined);
       return;
     }
     // Complete unresolved calls before another model choice. The executor
@@ -377,6 +373,7 @@ export async function preparePiTurn(
   }
   return {
     start,
+    userPrompt,
     toolsByAgentName,
     claimSteering,
     get hasCurrentImages() {

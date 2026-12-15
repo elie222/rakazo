@@ -120,6 +120,13 @@ cannot be read without it. Removing the stack's volumes deletes both.
 [Admin commands](#admin-commands) run through the same start step, which reads the generated
 secrets: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/admin.js …`.
 
+### Local audio and video reads
+
+The Compose image includes FFmpeg and the `rakazo-media` launcher. Local clip reads require
+a non-root process and a Linux host with Landlock ABI 3 or later and seccomp enabled.
+If the launcher cannot start, the original attachment stays available and the server logs
+`Media sandbox could not start`. Check the host kernel and container policy before retrying.
+
 ### Restricted networks / mirror downloads
 
 If the installer, Compose downloads, or image pulls are blocked, use the

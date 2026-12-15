@@ -2,6 +2,27 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { PURCHASE_CARD_FIELDS } from "@rakazo/contracts";
 import { BROWSER_ACT_KINDS } from "../browser/browser-tools.js";
 
+/** Expose media arguments only where the main model can consume the result. */
+export function withFileMedia(tool: ConnectorTool): ConnectorTool {
+  if (tool.name !== "read_file" || tool.route) return tool;
+  return {
+    ...tool,
+    description:
+      "Read text, an image or native audio/video from a workspace path (shared/... for shared work), OR read original media by attachmentId (artifactId from this chat's search_history/read_history this turn). MP3/WAV/OGG/M4A/MP4/MOV/3GP: default first 30s, max 60s per read; follow next_seconds. Only report what the returned media contains. For long text follow nextOffset.",
+    inputSchema: {
+      ...tool.inputSchema,
+      required: [],
+      properties: {
+        ...(tool.inputSchema.properties as Record<string, unknown>),
+        attachmentId: { type: "string" },
+        start_seconds: { type: "number", minimum: 0 },
+        end_seconds: { type: "number", exclusiveMinimum: 0 },
+        media_mode: { type: "string", enum: ["auto", "audio", "frames", "both"] },
+      },
+    },
+  };
+}
+
 const attachFileTool = {
   name: "attach_file",
   description:
