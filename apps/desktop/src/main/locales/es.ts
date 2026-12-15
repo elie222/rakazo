@@ -76,6 +76,11 @@ export const ES_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "No se pudo conectar con el servidor de actualizaciones.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "¿Permitir que tu proveedor de voz lea el contenido de {app} y controle la aplicación mientras hablas?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Recibirá tu audio y el texto de la ventana y podrá ver imágenes de toda la ventana de la aplicación.",
+  "Start live control": "Iniciar control en vivo",
   "Allow local computer access?": "¿Permitir el acceso a la computadora local?",
   "Allow bots to use this computer?": "¿Permitir que los bots usen esta computadora?",
   "Let a bot browse through this computer?":
@@ -159,8 +164,6 @@ export const ES_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "No se pudo acceder a esa dirección.",
   "A connection attempt is already running.": "Ya hay un intento de conexión en curso.",
   "Could not open that server. {detail}": "No se pudo abrir ese servidor. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "No se pudo volver a conectar con el servidor guardado. {detail}",
   "The server page did not become ready.": "La página del servidor no llegó a estar lista.",
   "Page failed to load.": "No se pudo cargar la página.",
   "Renderer stopped ({reason}).": "El renderizador se detuvo ({reason}).",
@@ -298,4 +301,8 @@ export const ES_MESSAGES: Record<string, string> = {
     "Para seleccionar, permite Rakazo en Ajustes del Sistema > Privacidad y seguridad > Accesibilidad.",
   "Turn on accessibility support to pick.":
     "Activa la compatibilidad con accesibilidad para seleccionar.",
+  "Can’t reach Rakazo Cloud": "No se puede conectar con Rakazo Cloud",
+  "Can’t reach {host}": "No se puede conectar con {host}",
+  "Reconnecting…": "Reconectando…",
+  "Switch server": "Cambiar servidor",
 };

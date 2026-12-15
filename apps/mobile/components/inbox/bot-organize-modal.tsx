@@ -48,6 +48,7 @@ export function BotOrganizeModal({
   onDeleteSection,
   snoozed,
   onSnooze,
+  onReorder,
 }: {
   bot: Pick<MobileBot, "name" | "pinned" | "sectionId"> &
     Partial<Pick<MobileBot, "notifyOnFinish">>;
@@ -61,6 +62,8 @@ export function BotOrganizeModal({
   snoozed?: boolean;
   /** An ISO wake time, or null to unsnooze. */
   onSnooze?: (until: string | null) => Promise<void>;
+  /** Closes the sheet and enters bot reorder mode. */
+  onReorder?: () => void;
 }) {
   const Sheet = useNativeSheet();
   const styles = useThemedStyles(createBotOrganizeStyles);
@@ -136,6 +139,20 @@ export function BotOrganizeModal({
         />
         <Text style={styles.actionLabel}>{bot.pinned ? t`Unpin` : t`Pin`}</Text>
       </Pressable>
+      {onReorder ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={saving}
+          onPress={() => {
+            onClose();
+            onReorder();
+          }}
+          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+        >
+          <NativeSymbol ios="arrow.up.arrow.down" android="swap-vertical-outline" size={18} />
+          <Text style={styles.actionLabel}>{t`Reorder`}</Text>
+        </Pressable>
+      ) : null}
       {typeof bot.notifyOnFinish === "boolean" ? (
         <Pressable
           accessibilityRole="button"

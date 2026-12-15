@@ -192,11 +192,16 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const knownInActive = Boolean(
       runId && prev.activeRuns?.some((candidate) => candidate.id === runId),
     );
+    const alreadyTerminal =
+      (knownInRun && prev.run && !isActive(prev.run.status as RunStatus)) ||
+      Boolean(runId && !knownInActive && prev.latestTerminal?.id === runId);
+    if (alreadyTerminal) return advanced();
     // Peer bot_message runs are omitted from snapshots while busy; the first wait
     // event is how an open thread learns they need ask/takeover UI.
     const needsInsert = Boolean(runId) && !knownInRun && !knownInActive;
     const changes = (candidate: LiveThreadRun) =>
-      candidate.status !== status || Boolean(userId && candidate.userId !== userId);
+      isActive(candidate.status as RunStatus) &&
+      (candidate.status !== status || Boolean(userId && candidate.userId !== userId));
     const runChanged = Boolean(knownInRun && prev.run && changes(prev.run));
     const activeRunChanged = Boolean(
       knownInActive &&
@@ -365,7 +370,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     return {
       ...prev,
       cursor,
-      messages: [...remaining, liveRow(prev, event, liveId, blocks)],
+      messages: blocks.length ? [...remaining, liveRow(prev, event, liveId, blocks)] : remaining,
     };
   }
   if (event.type === "agent.tool.completed") return advanced();

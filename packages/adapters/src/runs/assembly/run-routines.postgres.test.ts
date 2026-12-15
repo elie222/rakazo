@@ -14,7 +14,7 @@ import {
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { McpEventClient } from "../../mcp/events/event-client.js";
-import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
+import { McpOAuthBroker } from "../../mcp/oauth/mcp-oauth.js";
 import { deleteSpentRoutine } from "../../routines/routine-end.js";
 import { routineGroupThreadId } from "../../routines/routine-thread.js";
 import { createRunExecutor } from "../executor/executor.js";

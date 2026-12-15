@@ -64,6 +64,9 @@ export function requestSessions({ auth, prisma }: { auth: Auth; prisma: PrismaCl
     // The bearer plugin turns a signed `Authorization: Bearer` into the session cookie.
     const session = await readSession(request, disableRefresh);
     if (!session?.user) return null;
+    // A background request may outlive the browser account that started it.
+    const expectedUserId = request.headers.get("x-rakazo-expected-user-id");
+    if (expectedUserId !== null && expectedUserId !== session.user.id) return null;
     const membership = await actorFromMembership(
       requireMembershipStatus(prisma, session.user, spaceId, session.session),
     );

@@ -1,3 +1,4 @@
+import { containsMeetingTranscript } from "@rakazo/contracts";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
 import { ClientError } from "../primitives/client-error.js";
 import { formatForcedSkillPrompt } from "./agent-skill.prompt.js";
@@ -401,6 +402,7 @@ export function expandSkillReferencesInPrompt(
   prompt: string,
   skills: readonly SkillRecord[],
 ): string {
+  if (containsMeetingTranscript(prompt)) return prompt;
   const forced = extractForcedSkillName(prompt);
   if (forced) {
     const skill = findSkillByName(skills, forced.name);

@@ -138,6 +138,70 @@ describe("mobile speech", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(["status", "prompt"])(
+    "does not grant voice consent after cancellation during %s",
+    async (step) => {
+      const controller = new AbortController();
+      vi.mocked(rpc).mockImplementationOnce(async () => {
+        if (step === "status") controller.abort();
+        return {
+          scope: "account-space",
+          version: "2026-09-14",
+          recipients: [{ key: "speech", name: "Speech", use: "voice", detail: "", allowed: false }],
+        } as never;
+      });
+      vi.mocked(promptAiConsent).mockImplementation(async () => {
+        controller.abort();
+        return true;
+      });
+      await expect(
+        ensureVoiceConsent(await captureApiRequestContext(), undefined, controller.signal),
+      ).rejects.toBeDefined();
+      expect(promptAiConsent).toHaveBeenCalledTimes(step === "status" ? 0 : 1);
+      expect(allowPromptedAiConsent).not.toHaveBeenCalled();
+    },
+  );
+
+  it("pauses automatic meeting batches without opening a native alert", async () => {
+    vi.mocked(rpc).mockResolvedValueOnce({
+      scope: "account-space",
+      version: "2026-09-14",
+      recipients: [{ key: "speech", name: "Speech", use: "voice", detail: "", allowed: false }],
+    } as never);
+    await expect(
+      ensureVoiceConsent(
+        await captureApiRequestContext(),
+        undefined,
+        new AbortController().signal,
+        false,
+      ),
+    ).rejects.toBeDefined();
+    expect(promptAiConsent).not.toHaveBeenCalled();
+    expect(allowPromptedAiConsent).not.toHaveBeenCalled();
+  });
+
+  it("lets another caller proceed while a canceled voice prompt is still open", async () => {
+    vi.mocked(rpc).mockResolvedValue({
+      scope: "account-space",
+      version: "2026-09-14",
+      recipients: [{ key: "speech", name: "Speech", use: "voice", detail: "", allowed: false }],
+    } as never);
+    const abandoned = deferred<boolean>();
+    vi.mocked(promptAiConsent).mockReturnValueOnce(abandoned.promise).mockResolvedValueOnce(true);
+    const first = new AbortController();
+    const context = await captureApiRequestContext();
+    const stopped = ensureVoiceConsent(context, undefined, first.signal);
+    await flush();
+    const other = ensureVoiceConsent(context);
+    await flush();
+    first.abort();
+    await expect(stopped).rejects.toBeDefined();
+    await other;
+    abandoned.resolve(true);
+    await flush();
+    expect(allowPromptedAiConsent).toHaveBeenCalledOnce();
+  });
+
   it("saves an allowed voice prompt the way that tells the permissions screen", async () => {
     const recipient = { key: "speech", name: "Speech", use: "voice", detail: "", allowed: false };
     vi.mocked(rpc).mockResolvedValue({
@@ -157,6 +221,7 @@ describe("mobile speech", () => {
         settingsScope: "space",
       },
       requestContext,
+      undefined,
     );
   });
 
@@ -187,6 +252,7 @@ describe("mobile speech", () => {
         expect(allowPromptedAiConsent).toHaveBeenCalledWith(
           expect.objectContaining({ settingsScope: "account", keys: [recipient.key] }),
           expect.objectContaining({ apiBase: "https://support.example" }),
+          undefined,
         );
         expect(fetch).toHaveBeenCalledOnce();
       } else {
@@ -379,6 +445,21 @@ describe("hosted voice playback controls", () => {
 
     vi.mocked(rpc).mockResolvedValue({ ready: false, utterances: [] } as never);
     await expect(queueSpeech("Hello.", { owner })).resolves.toBe(false);
+  });
+
+  it("keeps both the greeting and streamed replies on device if storage recovers during the call", async () => {
+    vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) =>
+      key === DEVICE_VOICE_KEY ? "cloud" : null,
+    );
+    const spoken: string[] = [];
+    vi.mocked(Speech.speak).mockImplementation((text, options) => {
+      spoken.push(text);
+      options?.onDone?.();
+    });
+    const options = { deviceOnly: true, owner: createSpeechOwner(), callId: "call" };
+    await speakText("Hello.", options);
+    await queueSpeech("Welcome.", options);
+    expect(spoken).toEqual(["Hello.", "Welcome."]);
   });
 
   it("speaks a call's later text on this device once it is chosen mid-call", async () => {

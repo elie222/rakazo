@@ -290,7 +290,7 @@ function mergeMessagesBySeq<T extends MessageIdentity>(
   ];
 }
 
-function historyConnects(
+export function historyConnects(
   previous: readonly MessageIdentity[],
   recent: readonly MessageIdentity[],
 ): boolean {

@@ -21,6 +21,7 @@ import type { UnsentDisk } from "../thread/send/thread-feedback.js";
 import { configureUnsentSends } from "../thread/send/thread-feedback.js";
 import {
   captureApiRequestContext,
+  configureClientBuild,
   fetchAuthenticatedAccountJson,
   fetchMobileJson,
   isServerReachable,
@@ -1236,5 +1237,25 @@ describe("mobile API requests", () => {
     expect(fetchMock.mock.calls[0]![1].headers["x-rakazo-space-id"]).toBe("space-support");
     expect(String(fetchMock.mock.calls[1]![0])).toContain("/rpc/spaces/list");
     expect(fetchMock.mock.calls[1]![1].headers["x-rakazo-space-id"]).toBeUndefined();
+  });
+
+  it("cleans up the request when building auth headers fails", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    const failure = new Error("build headers unavailable");
+    configureClientBuild({
+      headers: () => {
+        throw failure;
+      },
+      onUpdateRequired: vi.fn(),
+    });
+    try {
+      await expect(rpc("bots/list", {}, { signal: controller.signal })).rejects.toBe(failure);
+      expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      configureClientBuild({ headers: () => ({}), onUpdateRequired: vi.fn() });
+    }
   });
 });
