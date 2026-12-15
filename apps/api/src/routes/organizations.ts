@@ -9,11 +9,11 @@ import {
   firstOrganizationSpace,
   forgetRevokedMember,
   GUEST_ROLE,
+  getOrganizationIntegrations,
   InvalidSpaceNameError,
   leaveOrganizationSpaces,
   listMemberOrganizations,
   listOrganizationMembers,
-  organizationIntegrations,
   previewOrganizationInvitation,
   recordAuditEvent,
   recordAuditEventInTransaction,
@@ -63,7 +63,7 @@ export function organizationsRoutes(ctx: RouterContext) {
     organizations: {
       integrations: authed.organizations.integrations.handler(({ context }) =>
         runAsSystem("summarize integration counts for an organization administrator", () =>
-          organizationIntegrations(deps.prisma, context.actor),
+          getOrganizationIntegrations(deps.prisma, context.actor),
         ),
       ),
       vault: organizationVaultRoutes(ctx),

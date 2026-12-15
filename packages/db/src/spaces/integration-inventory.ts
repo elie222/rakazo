@@ -15,7 +15,7 @@ function serviceName(provider: string) {
   return MCP_SOURCE_PRESETS.find((item) => item.id === provider.toLowerCase())?.name ?? null;
 }
 
-export async function organizationIntegrations(
+export async function getOrganizationIntegrations(
   db: PrismaClient,
   actor: { spaceId: string; userId: string },
 ) {
