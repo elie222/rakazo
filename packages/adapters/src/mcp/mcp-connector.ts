@@ -81,6 +81,7 @@ export {
 /** A probe's health plus, when the server answered, the tools it listed under their approval names. */
 export type McpServerProbe = McpServerHealthUpdate & {
   tools?: ReturnType<typeof mcpPermissionTools>;
+  observedAt?: Date;
 };
 
 /** After a failed discovery, runs skip the server for this long, doubling up to the max. */
@@ -677,7 +678,10 @@ export class McpConnector implements ConnectorProvider {
     recordHealth: boolean,
     probe: Promise<McpServerProbe>,
   ): Promise<McpServerProbe> {
-    const update = await probe;
+    const result = await probe;
+    // Timestamp manual failures before invalidation can trigger a newer discovery.
+    const update =
+      !recordHealth && result.status === "error" ? { ...result, observedAt: new Date() } : result;
     if (update.status === "unknown") {
       // Save marks stdio servers installing even when the package is already present.
       if (recordHealth && server.transport === "stdio")

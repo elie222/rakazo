@@ -343,20 +343,27 @@ describe("MCP server health", () => {
       expect(tested.health.checkedAt).not.toBeNull();
     });
 
-    it("keeps a discovery success recorded before a delayed manual failure is saved", async () => {
-      const h = harness({
-        probe: async () => {
-          Object.assign(h.row() as Row, {
-            healthStatus: "ok",
-            healthToolCount: 3,
-            healthCheckedAt: new Date(5),
-          });
-          return { status: "error", message: "timeout" };
-        },
-      });
-      const tested = await h.client.mcp.servers.test({ id: "server-1" });
-      expect(tested.health).toMatchObject({ status: "ok", toolCount: 3 });
-    });
+    it.each([
+      { failureAt: 4, expected: "ok" },
+      { failureAt: 6, expected: "error" },
+    ])(
+      "orders a manual failure at $failureAt against discovery at 5",
+      async ({ failureAt, expected }) => {
+        const h = harness({
+          probe: async () => {
+            Object.assign(h.row() as Row, {
+              healthStatus: "ok",
+              healthToolCount: 3,
+              healthCheckedAt: new Date(5),
+            });
+            return { status: "error", message: "timeout", observedAt: new Date(failureAt) };
+          },
+        });
+        const tested = await h.client.mcp.servers.test({ id: "server-1" });
+        expect(tested.health.status).toBe(expected);
+        expect(h.row()?.healthStatus).toBe(expected);
+      },
+    );
 
     it("preserves the previous observation when shutdown interrupts a manual probe", async () => {
       const h = harness({

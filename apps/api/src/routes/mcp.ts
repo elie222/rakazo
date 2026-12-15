@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import type { McpServerHealthUpdate } from "@rakazo/adapters";
+import type { McpServerHealthUpdate, McpServerProbe } from "@rakazo/adapters";
 import {
   McpOAuthClientRequiredError,
   persistPreparedSecret,
@@ -659,7 +659,7 @@ export function mcpRoutes(ctx: RouterContext) {
           if (!server) throw new IsolationError();
           await assertMcpServerAllowed(deps.prisma, actor, server.id);
           const oauth = await mcpOAuth.summaryFor(server, actor);
-          let healthUpdate: McpServerHealthUpdate | undefined;
+          let healthUpdate: McpServerProbe | undefined;
           if (!deps.mcp) {
             healthUpdate = {
               status: "error",
@@ -671,7 +671,7 @@ export function mcpRoutes(ctx: RouterContext) {
             const probe = await probeMcpServer(server, actor, { recordHealth: false, oauth });
             if (probe.status !== "unknown") healthUpdate = probe;
           }
-          const observedAt = new Date();
+          const observedAt = healthUpdate?.observedAt ?? new Date();
           // Management access may have changed during the probe. Hold it through the write.
           const finish = (update?: McpServerHealthUpdate) =>
             deps.prisma.$transaction(async (tx) => {
@@ -680,10 +680,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 : null;
               const scope = scopeFor(organizationId);
               if (update) {
-                // Discovery can restore health between a failed probe and this transaction.
-                const { revision, healthCheckedAt } = server;
-                const guard = update.status === "error" ? { healthCheckedAt } : {};
-                const where = { ...scope, revision, ...guard };
+                const where = { ...scope, revision: server.revision };
                 await writeMcpServerHealth(tx, where, update, observedAt);
               }
               const row = await tx.mcpServer.findFirst({ where: scope });
