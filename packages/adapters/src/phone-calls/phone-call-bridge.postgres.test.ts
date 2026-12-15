@@ -399,6 +399,26 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
   });
 
+  it("retries a final batch without duplicating lines after a lost acknowledgement", async () => {
+    const { run, bridge, calls, callId, started } = await connect();
+    const session = await started();
+    const append = calls.addLines.bind(calls);
+    const writes = vi
+      .spyOn(calls, "addLines")
+      .mockRejectedValueOnce(new Error("transaction rolled back"))
+      .mockImplementationOnce(async (...args) => {
+        await append(...args);
+        throw new Error("lost acknowledgement");
+      });
+    session.emit({ type: "transcript", speaker: "party", text: "Confirmed" });
+    session.emit({ type: "transcript", speaker: "agent", text: "Thank you" });
+    await bridge.drain();
+    expect(writes).toHaveBeenCalledTimes(3);
+    const { lines } = await calls.transcript(run, callId);
+    expect(lines.map((line) => line.text)).toEqual(["Confirmed", "Thank you"]);
+    expect(lines[0]).not.toHaveProperty("batchId");
+  });
+
   it("batches lines behind an active append before redirecting the stream", async () => {
     const { run, bridge, calls, callId, started } = await connect();
     const session = await started();

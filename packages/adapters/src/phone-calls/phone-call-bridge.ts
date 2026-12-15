@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type {
@@ -14,6 +15,7 @@ import { retry } from "@rakazo/core";
 import type { HeldLease, PrismaClient } from "@rakazo/db";
 import {
   LeaseHeldError,
+  LeaseLostError,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
@@ -338,9 +340,16 @@ export class PhoneCallBridge {
       pendingLines.push(line);
       if (pendingLines.length === 1) {
         writing = writing.then(async () => {
+          const batch = pendingLines.splice(0);
+          const batchId = randomUUID();
           await bestEffort(
             "record call transcript",
-            service.addLines(call, pendingLines.splice(0), lease),
+            retry(() => service.addLines(call, batch, lease, batchId), {
+              attempts: 3,
+              delayMs: 100,
+              retryable: (error) => !(error instanceof LeaseLostError),
+              signal: lease.signal,
+            }),
           );
         });
       }
@@ -434,7 +443,7 @@ export class PhoneCallBridge {
           const outcome = typeof args.outcome === "string" ? args.outcome : undefined;
           lifecycle.phase = "ending";
           try {
-            if (!(await service.requestHangup(call.id, { outcome }))) return stop();
+            if (!(await service.requestHangup(call.id, { outcome, lease }))) return stop();
           } catch (error) {
             if (!done.signal.aborted) {
               lifecycle.phase = "live";

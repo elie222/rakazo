@@ -6,13 +6,19 @@ import {
 import { readJsonColumn } from "@rakazo/db";
 import { z } from "zod";
 
-export function readPhoneCallLines(call: { id: string; transcript: unknown }): PhoneCallLine[] {
+const storedLine = PhoneCallLineSchema.extend({ batchId: z.string().optional() });
+
+export function readStoredPhoneCallLines(call: { id: string; transcript: unknown }) {
   return readJsonColumn(
-    z.array(PhoneCallLineSchema),
+    z.array(storedLine),
     call.transcript,
     { table: "phone_calls", column: "transcript", id: call.id },
     { fallback: [] },
   );
+}
+
+export function readPhoneCallLines(call: { id: string; transcript: unknown }): PhoneCallLine[] {
+  return readStoredPhoneCallLines(call).map(({ batchId: _batch, ...line }) => line);
 }
 
 export function readPhoneCallFacts(call: { id: string; facts: unknown }): PhoneCallFact[] {

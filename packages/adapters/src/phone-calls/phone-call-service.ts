@@ -528,9 +528,12 @@ export class PhoneCallService {
     call: { id: string; threadId: string },
     lines: PhoneCallLine[],
     source: HeldLease | "user",
+    batchId?: string,
   ): Promise<number> {
     const { length, added } = await runAsSystem("record call transcript lines", () =>
-      this.deps.prisma.$transaction((tx) => appendPhoneCallLines(tx, call.id, lines, source)),
+      this.deps.prisma.$transaction((tx) =>
+        appendPhoneCallLines(tx, call.id, lines, source, batchId),
+      ),
     );
     // Lines the call recorded as it ended still count, so the card can show them.
     await updatePhoneCallCard(
@@ -736,9 +739,23 @@ export class PhoneCallService {
   }
 
   /** Persist intent and backup together before acknowledging an agent or contacting the provider. */
-  async requestHangup(callId: string, input: { actor: PhoneCallActor } | { outcome?: string }) {
+  async requestHangup(
+    callId: string,
+    input: { actor: PhoneCallActor } | { lease: HeldLease; outcome?: string },
+  ) {
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
+        if ("lease" in input) {
+          await tx.$queryRaw`SELECT id FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
+          await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: input.lease.fence });
+          // A user may have requested hangup already. Keep their reason and the agent's summary.
+          if (input.outcome) {
+            await tx.phoneCall.updateMany({
+              where: { id: callId, status: { not: "ended" }, outcome: null },
+              data: { outcome: sliceWellFormed(input.outcome, 2000) },
+            });
+          }
+        }
         const [call] = await tx.phoneCall.updateManyAndReturn({
           where: {
             id: callId,
@@ -747,13 +764,7 @@ export class PhoneCallService {
               ? { userId: input.actor.userId, spaceId: input.actor.spaceId }
               : { endReason: null }),
           },
-          data:
-            "actor" in input
-              ? { endReason: "ended_by_user" }
-              : {
-                  endReason: "completed",
-                  outcome: input.outcome ? sliceWellFormed(input.outcome, 2000) : undefined,
-                },
+          data: { endReason: "actor" in input ? "ended_by_user" : "completed" },
           select: { externalId: true },
         });
         if (call) {
@@ -913,13 +924,17 @@ export class PhoneCallService {
   async redirect(callId: string, externalId: string): Promise<void> {
     const token = randomBytes(32).toString("base64url");
     const rotated = await runAsSystem("rotate a call's media token", () =>
-      this.deps.prisma.phoneCall.updateMany({
-        where: { id: callId, externalId, status: { not: "ended" }, endReason: null },
-        data: { streamTokenHash: hashToken(token) },
+      this.deps.prisma.$transaction(async (tx) => {
+        const result = await tx.phoneCall.updateMany({
+          where: { id: callId, externalId, status: { not: "ended" }, endReason: null },
+          data: { streamTokenHash: hashToken(token) },
+        });
+        if (result.count)
+          await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+        return result.count;
       }),
     );
-    if (!rotated.count) return;
-    await this.deps.jobs.enqueue(phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+    if (!rotated) return;
     await this.deps.telephony.redirectCall(
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },

@@ -214,6 +214,29 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId!)?.status).toBe("completed");
   });
 
+  it("rejects expired agents and preserves a live summary when the user ends first", async () => {
+    const { calls } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const key = phoneCallLeaseKey(callId);
+    const stale = await withLease(
+      db.prisma,
+      key,
+      { ttlMs: PHONE_CALL_LEASE_MS },
+      async (lease) => lease,
+    );
+    await expect(
+      calls.requestHangup(callId, { lease: stale, outcome: "Stale" }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+    expect((await row(callId)).endReason).toBeNull();
+    await withLease(db.prisma, key, { ttlMs: PHONE_CALL_LEASE_MS }, async (lease) => {
+      await calls.requestHangup(callId, { actor: run });
+      await calls.requestHangup(callId, { lease, outcome: "Confirmed" });
+    });
+    await calls.recover(callId);
+    expect(await row(callId)).toMatchObject({ endReason: "ended_by_user", outcome: "Confirmed" });
+  });
+
   it("ignores a late answer while hangup is pending", async () => {
     const { calls } = service();
     const run = await seed();
@@ -227,12 +250,23 @@ postgres("phone calls (PostgreSQL)", () => {
     });
   });
 
-  it("does not redirect when a hangup starts during the provider status check", async () => {
-    const { calls, telephony } = service();
+  it("keeps the current stream token when redirect recovery cannot be saved", async () => {
+    const { calls, jobs, telephony } = service();
     const callId = await placed(calls, await seed());
     const { externalId, streamTokenHash } = await row(callId);
+    jobs.enqueueIn.mockRejectedValueOnce(new Error("queue unavailable"));
+    await expect(calls.redirect(callId, externalId!)).rejects.toThrow("queue unavailable");
+    expect((await row(callId)).streamTokenHash).toBe(streamTokenHash);
+    expect(telephony.calls.get(externalId!)?.redirects).toHaveLength(0);
+  });
+
+  it("does not redirect when a hangup starts during the provider status check", async () => {
+    const { calls, telephony } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    const { externalId, streamTokenHash } = await row(callId);
     vi.spyOn(telephony, "getCall").mockImplementationOnce(async (id) => {
-      await calls.requestHangup(callId, {});
+      await calls.requestHangup(callId, { actor: run });
       return { externalId: id, status: "answered" };
     });
     await calls.recover(callId);
