@@ -231,6 +231,24 @@ postgres("phone calls (PostgreSQL)", () => {
     ]);
   });
 
+  it("counts the time until the provider confirms hangup", async () => {
+    const { calls, telephony } = service();
+    const run = await seed();
+    const id = await placed(calls, run);
+    const connectedAt = new Date();
+    await calls.answered({ id, threadId: run.threadId }, connectedAt);
+    vi.useFakeTimers({ toFake: ["Date"], now: connectedAt });
+    try {
+      vi.spyOn(telephony, "hangUp").mockImplementationOnce(async () => {
+        vi.setSystemTime(connectedAt.getTime() + 5000);
+      });
+      await calls.end(run, id);
+      expect((await card(run, id))?.durationSeconds).toBe(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("retries a user hangup without reporting completion before confirmation", async () => {
     const { calls, telephony, jobs } = service();
     const run = await seed();

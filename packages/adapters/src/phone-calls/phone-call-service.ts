@@ -755,6 +755,7 @@ export class PhoneCallService {
   /** The user hangs up a call from its card. */
   async end(actor: PhoneCallActor, callId: string): Promise<void> {
     const call = await this.requestHangup(callId, { actor });
+    if (call) void this.signal(callId);
     // When placement is still in flight, started() takes over and the backup remains armed.
     if (call?.externalId) await this.completeHangup(callId, call.externalId, "ended_by_user");
   }
@@ -802,10 +803,9 @@ export class PhoneCallService {
   }
 
   async completeHangup(callId: string, externalId: string, reason: "ended_by_user" | "completed") {
-    const endedAt = new Date();
     try {
       await this.deps.telephony.hangUp(externalId, AbortSignal.timeout(15_000));
-      await this.finish(callId, { reason, endedAt });
+      await this.finish(callId, { reason, endedAt: new Date() });
     } catch (error) {
       await bestEffort(
         "retry a phone hangup",
@@ -939,7 +939,7 @@ export class PhoneCallService {
   }
 
   /** Points the call's audio back at this deployment under a fresh token. */
-  async redirect(callId: string, externalId: string): Promise<boolean> {
+  async redirect(callId: string, externalId: string, stopped?: AbortSignal): Promise<boolean> {
     const token = randomBytes(32).toString("base64url");
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -949,10 +949,11 @@ export class PhoneCallService {
         });
         if (result.count)
           await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
+        stopped?.throwIfAborted();
         return result.count;
       }),
     );
-    if (!rotated) return false;
+    if (!rotated || stopped?.aborted) return false;
     await this.deps.telephony.redirectCall(
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },

@@ -410,6 +410,46 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(await wakes()).toBe(1);
   });
 
+  it.each([false, true])(
+    "delivers opening audio before a setup stop (socket closed: %s)",
+    async (closed) => {
+      const { bridge, sessions, socket, start } = await connect();
+      start();
+      socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+      socket.receive({ event: "stop" });
+      if (closed) socket.close(1000);
+      await vi.waitFor(() => expect(sessions[0]?.closed).toBe(true));
+      await bridge.drain();
+      expect(sessions[0]?.audio).toEqual([GREETING]);
+    },
+  );
+
+  it("refuses a late start after the bridge has drained", async () => {
+    const { bridge, socket, start, authenticated } = await connect();
+    await bridge.drain();
+    start();
+    expect(socket.closedWith).toBe(1001);
+    expect(authenticated).not.toHaveBeenCalled();
+  });
+
+  it("stops the agent as soon as a user hangup is pending", async () => {
+    const { bridge, calls, socket, run, callId, telephony, started } = await connect();
+    const session = await started();
+    const release = deferred();
+    vi.spyOn(telephony, "hangUp").mockReturnValueOnce(release.promise);
+    const ending = calls.end(run, callId);
+    try {
+      await vi.waitFor(() => expect(session.closed).toBe(true));
+      session.emit({ type: "audio", payload: GREETING });
+      expect(socket.sent).toHaveLength(0);
+      expect((await db.row(callId)).status).not.toBe("ended");
+    } finally {
+      release.resolve();
+      await ending;
+      await bridge.drain();
+    }
+  });
+
   it("honors a stop buffered during setup before handing over", async () => {
     const { bridge, telephony, externalId, socket, start } = await connect();
     start();
@@ -504,6 +544,21 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
     expect(socket.closedWith).toBe(1000);
     expect(wake).toHaveBeenCalledWith(callId, run.threadId);
+  });
+
+  it("cancels a redirect if media stops during token rotation", async () => {
+    const { bridge, calls, callId, socket, telephony, externalId, started } = await connect();
+    await started();
+    const before = await db.row(callId);
+    const redirect = calls.redirect.bind(calls);
+    vi.spyOn(calls, "redirect").mockImplementationOnce((...args) => {
+      const rotating = redirect(...args);
+      socket.receive({ event: "stop" });
+      return rotating;
+    });
+    await bridge.drain();
+    expect((await db.row(callId)).streamTokenHash).toBe(before.streamTokenHash);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
   });
 
   it("hands a call to another process on drain under a new token", async () => {
