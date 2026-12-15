@@ -89,6 +89,7 @@ export async function restartComputer(
   // The whole teardown is one rollback unit: any failure before the boot restores the row it
   // claimed, so a failed restart never leaves an orphaned "suspending" claim blocking boots.
   let paused = false;
+  let gone = false;
   try {
     await expireComputerExecutionLeases(deps.prisma, {
       computerId: bot.computer.id,
@@ -105,6 +106,7 @@ export async function restartComputer(
       } catch (error) {
         // The sandbox is already gone: nothing left to stop.
         if (!isSandboxGoneError(error)) throw error;
+        gone = true;
       }
     }
     const stopped = await deps.prisma.computer.updateMany({
@@ -115,13 +117,16 @@ export async function restartComputer(
         kind: bot.computer.kind,
         controlLeaseId,
       },
+      // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
+      // (paused, or archived like Boat), and the boot below resumes it with its latest disk
+      // instead of restoring the older saved home over files the stop just archived.
       data:
-        paused && bot.computer.providerRef
-          ? stoppedComputer({ machine: "kept", control: "release" })
-          : stoppedComputer({ machine: "gone", control: "release" }),
+        gone || !bot.computer.providerRef
+          ? stoppedComputer({ machine: "gone", control: "release" })
+          : stoppedComputer({ machine: "kept", control: "release" }),
     });
     if (stopped.count !== 1) return computerStatus(deps, actor, bot.id);
-    await recordComputerRunEnd(deps.prisma, bot.computer, "gone");
+    await recordComputerRunEnd(deps.prisma, bot.computer, gone || paused ? "gone" : "stopped");
   } catch (error) {
     await bestEffort(
       "restore computer state after a refused restart stop",

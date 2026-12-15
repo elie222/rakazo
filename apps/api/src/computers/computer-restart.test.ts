@@ -115,7 +115,7 @@ async function harness(
       screenProxySecret: "test-secret",
     },
   } as unknown as RouterDeps;
-  return { sandbox, provisioned, row, deps };
+  return { prisma, sandbox, provisioned, row, deps };
 }
 
 type Row = Awaited<ReturnType<typeof harness>>["row"];
@@ -147,7 +147,7 @@ async function restart(deps: RouterDeps) {
 }
 
 it("force-stops a running computer, then boots it again", async () => {
-  const { sandbox, provisioned, row, deps } = await harness({
+  const { prisma, sandbox, provisioned, row, deps } = await harness({
     state: "running",
     providerRef: null,
   });
@@ -157,6 +157,12 @@ it("force-stops a running computer, then boots it again", async () => {
   const response = await restart(deps);
   expect(response.status).toBe(200);
   expect(stop).toHaveBeenCalledOnce();
+  // A normal stop keeps the machine reference; only a provider-confirmed loss clears it.
+  const stoppedWrite = vi
+    .mocked(prisma.computer.updateMany)
+    .mock.calls.map((call) => call[0])
+    .find((call) => call.data?.state === "stopped");
+  expect(stoppedWrite?.data.providerRef).not.toBeNull();
   expect(provision).toHaveBeenCalled();
   expect(stop.mock.invocationCallOrder[0]!).toBeLessThan(provision.mock.invocationCallOrder[0]!);
   expect(row.state).toBe("running");
