@@ -19,7 +19,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   private var scopedSession: RakazoSession?
   private var chats: [WatchChat] = []
   /// The picture avatars of the listed bots, for the face's sharper copies.
-  private var pictures: [String: String] = [:]
+  private var pictures: [String: (value: String, key: String)] = [:]
   /// The recording the watch is sending in parts.
   private var upload: (id: UUID, next: Int, audio: Data)?
   /// Where each chat's last read left off, so a wait hears only what came after it.
@@ -215,9 +215,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     // The authenticated roster already supplied these bytes. Check the local session and key.
     if request.action == .picture {
       guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),
-        let bot = request.bot, let value = pictures[bot], request.pictureKey == pictureKey(value)
+        let bot = request.bot, let picture = pictures[bot], request.pictureKey == picture.key
       else { throw WatchFailure.reload }
-      return WatchReply(picture: facePicture(value))
+      return WatchReply(picture: facePicture(picture.value))
     }
 
     if request.action == .chats {
@@ -257,7 +257,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
             chat: WatchChat(kind: kind, id: entry.id, name: entry.name, spaceId: spaceId),
             preview: String(entry.preview?.prefix(100) ?? ""), updatedAt: entry.updatedAt, space: space)
           if let color = entry.color {
-            let picture = cachedAvatar(entry.id, color)
+            let picture = avatarBudget > 0 ? cachedAvatar(entry.id, color) : nil
             // A picture that does not fit shows as its main color.
             row.color = watchColor(color) ?? picture?.color
             if let avatar = picture?.data, avatar.count <= avatarBudget {
@@ -268,17 +268,22 @@ final class WatchRelay: NSObject, WCSessionDelegate {
           return row
         }
       let listedBots = sorted.filter { $0.0 == .bot }.prefix(100)
-      pictures = Dictionary(
-        listedBots.compactMap { _, entry, _, _ in
-          entry.color.flatMap { $0.hasPrefix("data:image/") ? (entry.id, $0) : nil }
-        },
-        uniquingKeysWith: { first, _ in first })
+      var updated: [String: (value: String, key: String)] = [:]
+      for (_, entry, _, _) in listedBots {
+        guard let value = entry.color, value.hasPrefix("data:image/") else { continue }
+        if let cached = pictures[entry.id], cached.value == value {
+          updated[entry.id] = cached
+        } else {
+          updated[entry.id] = (value, pictureKey(value))
+        }
+      }
+      pictures = updated
       var bots = listedBots.map { _, entry, _, space in
         WatchBot(
           id: entry.id, name: String(entry.name.prefix(60)),
-          color: entry.color.flatMap { watchColor($0) ?? cachedAvatar(entry.id, $0)?.color },
+          color: entry.color.flatMap { watchColor($0) ?? cachedColor(entry.id, $0) },
           space: space,
-          picture: pictures[entry.id].map(pictureKey))
+          picture: pictures[entry.id]?.key)
       }
       avatars = avatars.filter { id, _ in rows.contains { $0.id == id } || bots.contains { $0.id == id } }
       // A watch message carries about 64 KB: drop pictures, then the oldest chats, to fit.
@@ -467,6 +472,12 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     let picture = watchAvatar(value)
     avatars[id] = (source, picture)
     return picture
+  }
+
+  // Complication-only entries download their own picture. Reuse a row color if available.
+  private func cachedColor(_ id: String, _ value: String) -> String? {
+    guard let cached = avatars[id], cached.source == value.hashValue else { return nil }
+    return cached.picture?.color
   }
 
   private static let facePixels = 360
