@@ -9,7 +9,6 @@ import {
   FLEET_WRITE_TOOL_NAMES,
   GROUP_MEMBER_MAX,
   GROUP_MEMBER_MIN,
-  isAttachmentImageMimeType,
   ThinkingLevelSchema,
   TimeZoneSchema,
   UpdateGroupInput,
@@ -23,8 +22,8 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  artifactVisibilityFilters,
   assertCanChangeBot,
+  assertCanChangeLockedBot,
   commitBotUpdate,
   createGroupRepos,
   createRepos,
@@ -41,7 +40,11 @@ import {
 import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
-import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
+import {
+  attachedImageArtifactIds,
+  resolveUpdateBotAvatar,
+  spaceImageLoader,
+} from "../bots/bot-avatar.js";
 import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
@@ -1413,32 +1416,6 @@ function formatTime(date: Date, timezone: string): string {
   return `${local} ${timezone}`;
 }
 
-/** Reads an image artifact of the space as bytes, or null when it is missing or not an image. */
-export function spaceImageLoader(
-  deps: Pick<ExecutorDeps, "prisma" | "artifacts">,
-  spaceId: string,
-  context: AdapterContext,
-  userId?: string,
-) {
-  return async (id: string) => {
-    if (!deps.artifacts) return null;
-    const actorUserId = userId ?? context.userId;
-    const visibility = actorUserId
-      ? await artifactVisibilityFilters(deps.prisma, { spaceId, userId: actorUserId })
-      : [];
-    const row = await deps.prisma.artifact.findFirst({
-      where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
-      select: { mimeType: true, storageKey: true },
-    });
-    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
-    try {
-      return await deps.artifacts.get(row.storageKey, context);
-    } catch {
-      return null;
-    }
-  };
-}
-
 /** update_bot on the calling bot's own profile. */
 export async function updateOwnBotFromTool(
   deps: ExecutorDeps,
@@ -1479,18 +1456,24 @@ export async function updateOwnBotFromTool(
         "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
     };
   }
-  const updated = await deps.prisma.bot.update({
-    where: { id: bot.id },
-    data: patch,
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-    },
-  });
+  const updated = await deps.prisma
+    .$transaction(async (tx) => {
+      await assertCanChangeLockedBot(tx, run, bot.id);
+      return tx.bot.update({
+        where: { id: bot.id },
+        data: patch,
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          color: true,
+          notifyOnFinish: true,
+          dailyCheckIns: true,
+        },
+      });
+    })
+    .catch(repoRefusal);
+  if ("error" in updated) return updated;
   try {
     await deps.events.append({
       spaceId: run.spaceId,
