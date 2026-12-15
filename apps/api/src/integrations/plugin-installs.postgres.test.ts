@@ -11,7 +11,14 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { buildSkillMd, pollUntil } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { createDb, lockOwner, lockSpacePolicy, runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  createDb,
+  createOrganizationForUser,
+  lockOwner,
+  lockSpacePolicy,
+  runAsSystem,
+  runAsTenant,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
 import type { RouterDeps } from "../router.js";
@@ -822,6 +829,37 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       await client().capabilities.remove({ id: install.id });
     }),
   );
+
+  it("attributes a plugin connector to the organization that enabled it", async () => {
+    const other = await runAsSystem("create a second plugin organization", () =>
+      createOrganizationForUser(prisma, { userId: actor.userId, name: "Other" }),
+    );
+    const elsewhere = { ...actor, spaceId: other.defaultSpaceId };
+    const install = await runAsTenant(actor, async () =>
+      client().capabilities.install({
+        kind: "plugin",
+        ...(await input()),
+        pluginParts: ["skills"],
+      }),
+    );
+    try {
+      await runAsTenant(elsewhere, () =>
+        client(elsewhere).capabilities.pluginParts({
+          id: install.id,
+          parts: ["skills", "connector"],
+        }),
+      );
+      const row = await runAsSystem("check the plugin connector origin", () =>
+        prisma.mcpServer.findFirstOrThrow({ where: { installId: install.id } }),
+      );
+      expect(row).toMatchObject({ spaceId: actor.spaceId, inventoryOrganizationId: other.id });
+    } finally {
+      await runAsTenant(actor, () => client().capabilities.remove({ id: install.id }));
+      await runAsSystem("remove the second plugin organization", () =>
+        prisma.organization.delete({ where: { id: other.id } }),
+      );
+    }
+  });
 
   it(
     "adds and removes a plugin's connector and skills as separate parts",

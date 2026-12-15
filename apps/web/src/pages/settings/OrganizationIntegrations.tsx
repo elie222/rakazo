@@ -1,5 +1,9 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { integrationSummary, inventoryNote } from "@rakazo/i18n/integration-summary";
+import {
+  integrationSummary,
+  inventoryNote,
+  inventoryUnavailable,
+} from "@rakazo/i18n/integration-summary";
 import { Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Notice } from "../../components/Notice";
@@ -8,17 +12,26 @@ import { SettingsGroup } from "../../components/settings/SettingsRows";
 import { useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 
-export function OrganizationIntegrations({ onBack }: { onBack: () => void }) {
+export function OrganizationIntegrations({
+  available,
+  onBack,
+}: {
+  available: boolean;
+  onBack: () => void;
+}) {
   const { t } = useLingui();
   const inventory = useQuery({
     ...useSpaceQueries().organizations.integrations.queryOptions(),
     gcTime: 0,
+    enabled: available,
     refetchOnWindowFocus: "always",
   });
   return (
     <div className="space-y-4">
       <SettingsPageHeader title={t`Integrations`} onBack={onBack} />
-      {inventory.isPending ? (
+      {!available ? (
+        <p className="text-body text-muted-foreground">{inventoryUnavailable()}</p>
+      ) : inventory.isPending ? (
         <Spinner aria-label={t`Loading…`} />
       ) : inventory.isError ? (
         <Notice tone="error">{errorText(inventory.error)}</Notice>
@@ -42,7 +55,7 @@ export function OrganizationIntegrations({ onBack }: { onBack: () => void }) {
           <Trans>No integrations recorded</Trans>
         </p>
       )}
-      {inventory.isSuccess ? (
+      {available && inventory.isSuccess ? (
         <p className="text-body-sm text-muted-foreground">{inventoryNote()}</p>
       ) : null}
     </div>

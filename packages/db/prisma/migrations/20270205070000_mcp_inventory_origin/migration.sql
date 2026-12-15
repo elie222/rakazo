@@ -6,6 +6,10 @@ CREATE FUNCTION mcp_inventory_origin() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
+    -- Plugin connectors supply the enabling organization. Older writers leave it unknown.
+    IF TG_TABLE_NAME = 'mcp_servers' THEN
+      IF NEW."installId" IS NOT NULL THEN RETURN NEW; END IF;
+    END IF;
     SELECT "organizationId" INTO NEW."inventoryOrganizationId"
     FROM spaces WHERE id = NEW."spaceId" AND NEW."organizationId" IS NULL;
   ELSE

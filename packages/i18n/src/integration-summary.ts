@@ -17,6 +17,10 @@ export function integrationSummary({
   return { title, detail: [personal, organization].filter(Boolean).join(", ") };
 }
 
+export function inventoryUnavailable() {
+  return t`You need an active Space in this organization to view integrations.`;
+}
+
 export function inventoryNote() {
   return t`Counts use saved connection status and enabled MCP servers. Personal servers with unknown origins are excluded.`;
 }

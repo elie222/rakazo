@@ -709,8 +709,8 @@ export function createRouterContext(deps: RouterDeps) {
   const signedIn = os.middleware(async ({ context, next, path }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
-    // Listing their Spaces stays open, so a member can switch out of a paused one.
-    if (path.join(".") !== "spaces.list") {
+    // Keep both switcher lists available so members can leave a paused Space.
+    if (!["spaces.list", "organizations.list"].includes(path.join("."))) {
       if (context.spacePaused === true) throw new SpacePausedError();
       if (context.spacePaused === undefined) await assertSpaceNotPaused(deps.prisma, actor.spaceId);
     }

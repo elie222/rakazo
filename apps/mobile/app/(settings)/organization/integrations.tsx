@@ -1,6 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { canManageOrganizationMembers } from "@rakazo/core";
-import { integrationSummary, inventoryNote } from "@rakazo/i18n/integration-summary";
+import { canManageOrganizationMembers, organizationInventoryAvailable } from "@rakazo/core";
+import {
+  integrationSummary,
+  inventoryNote,
+  inventoryUnavailable,
+} from "@rakazo/i18n/integration-summary";
 import { useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, ScrollView, StyleSheet } from "react-native";
 import { SettingsGroup, SettingsRow } from "../../../components/settings/settings-group";
@@ -20,12 +24,13 @@ export default function OrganizationIntegrations() {
     ? organizations.data?.organizations.find((item) => item.id === organizationId)
     : activeOrganization(organizations.data);
   const allowed = !!organization && canManageOrganizationMembers(organization);
+  const available = allowed && organizationInventoryAvailable(organization);
   const inventory = useScreenQuery(
     {
       ...rpcQuery("organizations/integrations", undefined, organization?.defaultSpaceId),
       gcTime: 0,
     },
-    { enabled: allowed },
+    { enabled: available },
   );
   return (
     <ScrollView
@@ -40,9 +45,13 @@ export default function OrganizationIntegrations() {
         />
       ) : organizations.isPending ? (
         <ActivityIndicator />
-      ) : !allowed ? (
+      ) : !available ? (
         <SettingsGroup>
-          <SettingsRow title={t`Only owners and admins can view integrations.`} />
+          <SettingsRow
+            title={
+              allowed ? inventoryUnavailable() : t`Only owners and admins can view integrations.`
+            }
+          />
         </SettingsGroup>
       ) : inventory.isError ? (
         <LoadFailure

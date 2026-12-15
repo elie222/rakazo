@@ -156,7 +156,9 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
       try {
         await prisma.space.update({ where: { id: main }, data: { pausedAt: new Date() } });
         const { organizations } = router("admin", second);
-        const list = await organizations.list();
+        const paused = router("admin", main).organizations;
+        await expect(paused.integrations()).rejects.toMatchObject({ code: "SPACE_PAUSED" });
+        const list = await paused.list();
         expect(list.organizations.find((org) => org.id === team)?.defaultSpaceId).toBe(second);
         await expect(organizations.integrations()).resolves.toEqual([]);
         await prisma.space.update({ where: { id: second }, data: { deletingAt: new Date() } });

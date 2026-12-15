@@ -1,6 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { OrganizationPolicy } from "@rakazo/contracts";
-import { canDeleteOrganization, canManageOrganizationMembers } from "@rakazo/core";
+import {
+  canDeleteOrganization,
+  canManageOrganizationMembers,
+  organizationInventoryAvailable,
+} from "@rakazo/core";
 import { organizationPolicyRows } from "@rakazo/i18n/organization-policy";
 import {
   Button,
@@ -188,7 +192,10 @@ function OrganizationSettings({
   if (page === "integrations" && manager)
     return (
       <SpaceRpcProvider spaceId={organization.defaultSpaceId}>
-        <OrganizationIntegrations onBack={() => onPageChange("main")} />
+        <OrganizationIntegrations
+          available={organizationInventoryAvailable(organization)}
+          onBack={() => onPageChange("main")}
+        />
       </SpaceRpcProvider>
     );
 

@@ -2,6 +2,13 @@ import type { OrganizationList, SpaceMembers } from "@rakazo/contracts";
 
 type Organization = OrganizationList["organizations"][number];
 
+export function organizationInventoryAvailable(organization: Organization) {
+  return (
+    organization.spaceIds.includes(organization.defaultSpaceId) &&
+    !organization.pausedSpaceIds?.includes(organization.defaultSpaceId)
+  );
+}
+
 /** The Space last used in the organization on this device, else its default. */
 export function organizationLandingSpaceId(
   organization: Organization,

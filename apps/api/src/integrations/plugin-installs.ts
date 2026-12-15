@@ -234,7 +234,17 @@ async function addServerRows(
   prepared: PreparedServer[],
   shared: boolean,
 ) {
+  if (!prepared.length) return;
   const installId = install.id;
+  // An account-wide plugin can gain a connector outside its home organization.
+  const inventoryOrganizationId = install.organizationId
+    ? null
+    : (
+        await tx.space.findUniqueOrThrow({
+          where: { id: actor.spaceId },
+          select: { organizationId: true },
+        })
+      ).organizationId;
   for (const { server, stored, index, oauth } of prepared) {
     if (install.organizationId) await assertNotInOrganization(tx, actor, server.endpoint);
     if (stored)
@@ -256,6 +266,7 @@ async function addServerRows(
         userId: install.userId,
         allSpaces: install.allSpaces,
         installId,
+        inventoryOrganizationId,
         organizationId: install.organizationId,
         ...(install.organizationId ? { allBots: true } : {}),
         slug: `${plugin.name.slice(0, 48)}-${suffix}`,

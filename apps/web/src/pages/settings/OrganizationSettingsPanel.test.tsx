@@ -363,6 +363,20 @@ describe("organization members", () => {
     expect(button("Members3")).toBeTruthy();
   });
 
+  it("does not request inventory through a paused Space", async () => {
+    const data = organization(5, "admin");
+    organizations.list.mockResolvedValue({
+      ...data,
+      organizations: data.organizations.map((org) => ({ ...org, pausedSpaceIds: org.spaceIds })),
+    });
+    organizations.integrations.mockClear();
+    await render();
+    await act(async () => button("Integrations")!.click());
+    await act(flush);
+    expect(organizations.integrations).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("active Space");
+  });
+
   it("shows the admin a read-only summary of the selected organization", async () => {
     organizations.list.mockResolvedValue(organization(5, "admin"));
     organizations.integrations.mockResolvedValue([
