@@ -36,21 +36,10 @@ export class T3CodeConnections implements UserCloudAgents {
     > = {},
   ) {}
 
-  /** The actor's first connected environment available in the Space and to these agents. */
-  async forActor(
-    actor: CloudAgentActor & { botIds?: string[] },
-  ): Promise<CloudAgentConnection | null> {
-    const connections = await this.connections(actor);
-    return (
-      connections.find((c) => c.provider.describe().capabilities.launch) ?? connections[0] ?? null
-    );
-  }
-
-  async listForActor(actor: CloudAgentActor): Promise<CloudAgentConnection[]> {
-    return this.connections(actor);
-  }
-
-  private async connections({ botIds, ...actor }: CloudAgentActor & { botIds?: string[] }) {
+  async listForActor({
+    botIds,
+    ...actor
+  }: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection[]> {
     const servers = await this.prisma.mcpServer.findMany({
       where: {
         secretId: { not: null },

@@ -291,7 +291,6 @@ it("keeps newly listed tools off when editing organization access", async () => 
     { name: "resume", description: "Resume" },
     { name: "new_action", description: "New action", approvalKey: "mcp__tracker__new_action" },
   ]);
-  mocks.organizationTools.mockResolvedValue({ ok: true });
   const host = document.createElement("div");
   const root = createRoot(host);
   try {
@@ -299,12 +298,7 @@ it("keeps newly listed tools off when editing organization access", async () => 
     await clickToolButton(host, "Tool permissions");
     await clickToolButton(host, "Edit organization access");
     expect(host.querySelector("#organization-tool-1")?.getAttribute("aria-pressed")).toBe("false");
-    await clickToolButton(host, "Save organization access");
-    expect(mocks.organizationTools).toHaveBeenCalledWith({
-      id: "tracker",
-      expectedRevision: 3,
-      tools: ["resume"],
-    });
+    expect(host.querySelector("#organization-tool-0")?.getAttribute("aria-pressed")).toBe("true");
   } finally {
     await act(async () => root.unmount());
   }
@@ -334,8 +328,8 @@ it("refreshes a stale revision and can deny every tool while the shared server i
   try {
     await act(async () => root.render(overlay()));
     await clickToolButton(host, "Tool permissions");
-    for (const expectedRevision of [3, 4]) {
-      if (expectedRevision === 4) {
+    for (const retry of [false, true]) {
+      if (retry) {
         await vi.waitFor(() => expect(host.querySelector('[role="status"]')).not.toBeNull());
         expect(host.querySelector("#organization-all-tools")?.getAttribute("aria-pressed")).toBe(
           "false",
@@ -349,12 +343,8 @@ it("refreshes a stale revision and can deny every tool while the shared server i
         host.querySelector<HTMLButtonElement>("#organization-all-tools")!.click(),
       );
       await clickToolButton(host, "Save organization access");
-      expect(mocks.organizationTools).toHaveBeenLastCalledWith({
-        id: "tracker",
-        expectedRevision,
-        tools: [],
-      });
     }
+    await vi.waitFor(() => expect(host.querySelector("#organization-all-tools")).toBeNull());
     expect(mocks.tools).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

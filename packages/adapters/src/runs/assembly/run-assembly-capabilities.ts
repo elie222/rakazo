@@ -24,6 +24,7 @@ import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
+import { cloudAgentAccess } from "../../cloud-agents/cloud-agent-service.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
@@ -664,7 +665,7 @@ export async function resolveRunCapabilities(
         )
       )?.length,
   );
-  const cloudAgent = await cloudAgentPromise;
+  const { cloudAgent, cloudAgentEnabled } = cloudAgentAccess(await cloudAgentPromise);
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
   const cloudAgentCleanupEnabled = Boolean(
     !cloudAgent &&
@@ -712,6 +713,7 @@ export async function resolveRunCapabilities(
     userComputerConnected,
     phoneAppUsage,
     cloudAgent,
+    cloudAgentEnabled,
     cloudAgentCleanupEnabled,
   };
 }
@@ -752,7 +754,7 @@ export async function selectRunTools(
   const { connectedPlugins, semanticMemory } = parts.connected;
   const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
   const {
-    cloudAgent,
+    cloudAgentEnabled,
     cloudAgentCleanupEnabled,
     computerAvailable,
     computerScreenshotAllowed,
@@ -849,11 +851,7 @@ export async function selectRunTools(
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
       credentialProxy: credentialProxy?.displayName,
-      cloudAgentEnabled: cloudAgent
-        ? cloudAgent.provider.describe().capabilities.launch
-          ? true
-          : "reply"
-        : false,
+      cloudAgentEnabled,
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,

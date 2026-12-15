@@ -27,7 +27,7 @@ import {
   teamChatRunFromOwner,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
+import { cloudAgentsForActor } from "../../cloud-agents/cloud-agent-service.js";
 import { screenLeaseIdForRun } from "../../computers/computer-lifecycle.js";
 import {
   isLostPinnedModel,
@@ -579,11 +579,11 @@ export async function connectRun(
   // Awaited steps later: if one before it throws, a rejection here would stop the process.
   void bestEffort("tool discovery", discoveredPromise);
   // A connection that cannot be read now leaves the cloud-agent tools out of this turn only.
-  const cloudAgentPromise = cloudAgentForActor(executorDeps, {
+  const cloudAgentPromise = cloudAgentsForActor(executorDeps, {
     spaceId: run.spaceId,
     userId: run.userId,
     botIds: [bot.id],
-  }).catch(() => null);
+  }).catch(() => []);
   return {
     runAbortController,
     connectedPlugins,

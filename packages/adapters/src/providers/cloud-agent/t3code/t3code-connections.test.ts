@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { CloudAgentConnection } from "../../../cloud-agents/cloud-agent-factory.js";
 import { CloudAgentPermissionDenied } from "../../../cloud-agents/cloud-agent-factory.js";
 import {
-  cloudAgentForActor,
+  cloudAgentAccess,
+  cloudAgentsForActor,
   executeCloudAgentTool,
 } from "../../../cloud-agents/cloud-agent-service.js";
 import type { McpOAuthBroker } from "../../../mcp/mcp-oauth.js";
@@ -13,6 +14,19 @@ import { T3CodeConnections } from "./t3code-connections.js";
 import { T3_TOKEN, T3McpEmulator } from "./t3code-mcp-emulator.test-support.js";
 
 const actor = { spaceId: "space-1", userId: "user-1" };
+const deployment = {
+  key: "deployment",
+  spaceId: actor.spaceId,
+  provider: {
+    describe: () => ({ capabilities: { launch: true, reply: true, offline: false } }),
+  },
+} as unknown as CloudAgentConnection;
+async function preferred(
+  connections: T3CodeConnections,
+  target: typeof actor & { botIds?: string[] },
+) {
+  return cloudAgentAccess(await connections.listForActor(target)).cloudAgent;
+}
 const OPERATE = "orchestration:read orchestration:operate";
 const ctx: AdapterContext = {
   operationId: "operation",
@@ -120,12 +134,12 @@ describe("T3 Code environments connected as MCP servers", () => {
   it("accepts every representative protocol call against the real advertised schemas", async () => {
     const f = fakes([server("t3")]);
     const m = new T3McpEmulator();
-    // forActor checks every PROTOCOL call, including the unconstrained model selection.
+    // Discovery checks every PROTOCOL call, including the unconstrained model selection.
     const connections = new T3CodeConnections(f.prisma, f.oauth, {
       ...f.transport,
       fetch: m.fetch,
     });
-    expect(await connections.forActor(actor)).not.toBeNull();
+    expect(await preferred(connections, actor)).not.toBeNull();
     expect(m.listCalls).toBe(1);
   });
 
@@ -148,11 +162,10 @@ describe("T3 Code environments connected as MCP servers", () => {
       ...f.transport,
       fetch: m.fetch,
     });
-    expect((await connections.forActor(actor)) !== null).toBe(compatible);
+    expect((await preferred(connections, actor)) !== null).toBe(compatible);
   });
 
   it("rejects label-only and incompatible protocols and falls back to deployment", async () => {
-    const deployment = { key: "deployment", spaceId: actor.spaceId } as CloudAgentConnection;
     for (const mutate of [
       (m: T3McpEmulator) => {
         m.tools = [
@@ -216,7 +229,12 @@ describe("T3 Code environments connected as MCP servers", () => {
         fetch: m.fetch,
       });
       expect(
-        await cloudAgentForActor({ cloudAgent: deployment, userCloudAgents: connections }, actor),
+        cloudAgentAccess(
+          await cloudAgentsForActor(
+            { cloudAgent: deployment, userCloudAgents: connections },
+            actor,
+          ),
+        ).cloudAgent,
       ).toBe(deployment);
       expect((await connections.forKey("mcp:t3", actor))!.baseUrl).toBe(
         "https://t3.example.test/mcp",
@@ -233,8 +251,8 @@ describe("T3 Code environments connected as MCP servers", () => {
       fetch: m.fetch,
     });
     const [connection, concurrent] = await Promise.all([
-      connections.forActor(actor),
-      connections.forActor(actor),
+      preferred(connections, actor),
+      preferred(connections, actor),
     ]);
     expect(concurrent).not.toBeNull();
     const launched = await connection!.provider.launch(
@@ -245,15 +263,15 @@ describe("T3 Code environments connected as MCP servers", () => {
     expect(await connections.listForActor(actor)).toHaveLength(1);
     expect(m.listCalls).toBe(1);
     rows[0]!.token = m.token = "replacement";
-    expect(await connections.forActor(actor)).not.toBeNull();
+    expect(await preferred(connections, actor)).not.toBeNull();
     expect(m.listCalls).toBe(2);
     rows[0]!.revision = 2;
-    await connections.forActor(actor);
+    await preferred(connections, actor);
     expect(m.listCalls).toBe(3);
     const now = Date.now();
     const clock = vi.spyOn(Date, "now").mockReturnValue(now + 61_000);
     try {
-      await connections.forActor(actor);
+      await preferred(connections, actor);
       expect(m.listCalls).toBe(4);
     } finally {
       clock.mockRestore();
@@ -270,10 +288,10 @@ describe("T3 Code environments connected as MCP servers", () => {
       ...f.transport,
       fetch: m.fetch,
     });
-    expect(await connections.forActor(actor)).not.toBeNull();
+    expect(await preferred(connections, actor)).not.toBeNull();
     m.tools[2]!.inputSchema.properties.threadId = { $ref: "https://schemas.example.test/id" };
     const fresh = new T3CodeConnections(f.prisma, f.oauth, { ...f.transport, fetch: m.fetch });
-    expect(await fresh.forActor(actor)).toBeNull();
+    expect(await preferred(fresh, actor)).toBeNull();
   });
 
   it("bounds work across branching cyclic and acyclic schema alternatives", async () => {
@@ -296,7 +314,7 @@ describe("T3 Code environments connected as MCP servers", () => {
         ...f.transport,
         fetch: m.fetch,
       });
-      expect(await connections.forActor(actor)).toBeNull();
+      expect(await preferred(connections, actor)).toBeNull();
     }
   });
 
@@ -309,7 +327,7 @@ describe("T3 Code environments connected as MCP servers", () => {
       server("t3"),
     ];
     const { prisma, oauth, reads, transport } = fakes(rows);
-    const connection = await new T3CodeConnections(prisma, oauth, transport).forActor(actor);
+    const connection = await preferred(new T3CodeConnections(prisma, oauth, transport), actor);
     // The three candidates' stored logins are read together, not one after another.
     expect(reads.most).toBe(3);
     expect(connection).toMatchObject({
@@ -320,7 +338,7 @@ describe("T3 Code environments connected as MCP servers", () => {
     expect(connection!.key).not.toContain(T3_TOKEN);
     const none = fakes([server("other-tool", { name: "Docs" }), server("x", { token: undefined })]);
     expect(
-      await new T3CodeConnections(none.prisma, none.oauth, none.transport).forActor(actor),
+      await preferred(new T3CodeConnections(none.prisma, none.oauth, none.transport), actor),
     ).toBeNull();
   });
 
@@ -338,20 +356,20 @@ describe("T3 Code environments connected as MCP servers", () => {
     rows.find((row) => row.id === "base-url")!.resource = "https://base-url.example.test/mcp";
     const { prisma, oauth, transport } = fakes(rows);
     const connections = new T3CodeConnections(prisma, oauth, transport);
-    expect(await connections.forActor(actor)).toBeNull();
+    expect(await preferred(connections, actor)).toBeNull();
     // Agents already running there still reach it, and end as expired once it refuses them.
     expect((await connections.forKey("mcp:lapsed", actor))!.baseUrl).toBe(
       rows.find((row) => row.id === "lapsed")!.endpoint,
     );
     rows.push(server("t3", { expiresAt: Date.now() + 5 * 60_000 }));
-    expect((await connections.forActor(actor))!.key).toBe("mcp:t3");
+    expect((await preferred(connections, actor))!.key).toBe("mcp:t3");
   });
 
   it("keeps an agent's key across a reconnect and finds it again", async () => {
     const rows = [server("t3")];
     const { prisma, oauth, transport } = fakes(rows);
     const connections = new T3CodeConnections(prisma, oauth, transport);
-    const before = await connections.forActor(actor);
+    const before = await preferred(connections, actor);
     rows[0]!.token = "reconnected-token";
     const after = await connections.forKey(before!.key, actor);
     expect(after!.key).toBe(before!.key);
@@ -379,10 +397,10 @@ describe("T3 Code environments connected as MCP servers", () => {
       ...f.transport,
       fetch: m.fetch,
     });
-    const connection = (await connections.forActor(actor))!;
+    const connection = (await preferred(connections, actor))!;
     row.organizationTools = ["t3_thread_launch"];
     expect(await connections.listForActor(actor)).toEqual([]);
-    expect(await connections.forActor({ ...actor, botIds: ["bot-1"] })).toBeNull();
+    expect(await preferred(connections, { ...actor, botIds: ["bot-1"] })).toBeNull();
     await expect(connection.provider.get("thread-1", ctx)).rejects.toBeInstanceOf(
       CloudAgentRetryLater,
     );
@@ -403,7 +421,7 @@ describe("T3 Code environments connected as MCP servers", () => {
         return response;
       },
     });
-    const connection = (await connections.forActor({ ...actor, botIds: ["bot-1"] }))!;
+    const connection = (await preferred(connections, { ...actor, botIds: ["bot-1"] }))!;
     revoke = true;
     await expect(
       connection.provider.launch({ prompt: "Task", idempotencyKey: "first" }, ctx),
@@ -421,17 +439,28 @@ describe("T3 Code environments connected as MCP servers", () => {
     const f = fakes(rows);
     const userCloudAgents = new T3CodeConnections(f.prisma, f.oauth, f.transport);
     const bot = { ...actor, botIds: ["bot-1"] };
-    const connection = await cloudAgentForActor({ userCloudAgents }, bot);
+    const connection = await preferred(userCloudAgents, bot);
     expect(connection?.provider.describe().capabilities).toMatchObject({
       launch: false,
       reply: true,
     });
-    const deployment = { key: "deployment", spaceId: actor.spaceId } as CloudAgentConnection;
-    expect(await cloudAgentForActor({ userCloudAgents, cloudAgent: deployment }, bot)).toBe(
-      deployment,
+    expect(
+      cloudAgentAccess(await cloudAgentsForActor({ userCloudAgents, cloudAgent: deployment }, bot))
+        .cloudAgent,
+    ).toBe(deployment);
+    rows.push(
+      server("launch", {
+        organizationId: "org",
+        organizationTools: ["t3_thread_read", "t3_thread_launch"],
+      }),
     );
-    rows.push(server("launch"));
-    expect((await userCloudAgents.forActor(bot))?.key).toBe("mcp:launch");
+    const access = cloudAgentAccess(await userCloudAgents.listForActor(bot));
+    expect(access.cloudAgent?.key).toBe("mcp:launch");
+    expect(access.cloudAgentEnabled).toBe(true);
+    rows.shift();
+    expect(cloudAgentAccess(await userCloudAgents.listForActor(bot)).cloudAgentEnabled).toBe(
+      "launch",
+    );
   });
 
   it("uses only the approved tools needed for scratch launches, updates and cancellation", async () => {
@@ -446,7 +475,7 @@ describe("T3 Code environments connected as MCP servers", () => {
       fetch: m.fetch,
     });
     const bot = { ...actor, botIds: ["bot-1"] };
-    const connection = (await connections.forActor(bot))!;
+    const connection = (await preferred(connections, bot))!;
     const launched = await connection.provider.launch(
       { prompt: "Task", idempotencyKey: "first" },
       ctx,
@@ -485,11 +514,11 @@ describe("T3 Code environments connected as MCP servers", () => {
     });
     const f = fakes([row]);
     const connections = new T3CodeConnections(f.prisma, f.oauth, f.transport);
-    expect(await connections.forActor({ ...actor, botIds: ["bot-1"] })).toBeNull();
+    expect(await preferred(connections, { ...actor, botIds: ["bot-1"] })).toBeNull();
     expect(await connections.forKey("mcp:t3", { ...actor, botIds: ["bot-1"] })).toBeNull();
-    expect(await connections.forActor({ ...actor, botIds: ["bot-2"] })).not.toBeNull();
+    expect(await preferred(connections, { ...actor, botIds: ["bot-2"] })).not.toBeNull();
     row.assignments![0]!.allowAllTools = true;
-    expect(await connections.forActor({ ...actor, botIds: ["bot-1"] })).not.toBeNull();
+    expect(await preferred(connections, { ...actor, botIds: ["bot-1"] })).not.toBeNull();
     row.assignments![0]!.allowAllTools = false;
     row.assignments![0]!.allowedTools = [
       "t3_project_list",
@@ -500,7 +529,7 @@ describe("T3 Code environments connected as MCP servers", () => {
       "t3_queue",
       "orchestrator_capabilities",
     ];
-    expect(await connections.forActor({ ...actor, botIds: ["bot-1"] })).not.toBeNull();
+    expect(await preferred(connections, { ...actor, botIds: ["bot-1"] })).not.toBeNull();
   });
 
   it("rechecks assignment revocation before launches and follow-ups without preventing cleanup", async () => {
@@ -514,14 +543,14 @@ describe("T3 Code environments connected as MCP servers", () => {
       ...f.transport,
       fetch: m.fetch,
     });
-    const connection = (await connections.forActor({ ...actor, botIds: ["bot-1"] }))!;
+    const connection = (await preferred(connections, { ...actor, botIds: ["bot-1"] }))!;
     const launched = await connection.provider.launch(
       { prompt: "Task", idempotencyKey: "first" },
       ctx,
     );
     m.complete(launched.id);
     row.assignments = [];
-    expect(await connections.forActor({ ...actor, botIds: ["bot-1"] })).toBeNull();
+    expect(await preferred(connections, { ...actor, botIds: ["bot-1"] })).toBeNull();
     expect(await connections.forKey("mcp:t3", { ...actor, botIds: ["bot-1"] })).toBeNull();
     const recovered = (await connections.forKey("mcp:t3", actor))!;
     const mutations = m.calls.filter((call) =>
@@ -601,13 +630,13 @@ describe("T3 Code environments connected as MCP servers", () => {
       fetch: emulator.fetch,
       resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
     });
-    const connection = (await connections.forActor(actor))!;
+    const connection = (await preferred(connections, actor))!;
     emulator.token = "revoked";
     const error = await connection.provider.get("thread-1", ctx).catch((cause) => cause);
     expect((error as CloudAgentRequestRejected).reason).toBe("expired");
     expect(dropped).toEqual(["t3"]);
     // Without a token the server is no longer offered for new agents.
-    expect(await connections.forActor(actor)).toBeNull();
+    expect(await preferred(connections, actor)).toBeNull();
   });
 
   it("skips only the server whose permission read fails", async () => {
@@ -616,28 +645,24 @@ describe("T3 Code environments connected as MCP servers", () => {
       new Error("permission read failed"),
     );
     const connections = new T3CodeConnections(f.prisma, f.oauth, f.transport);
-    expect((await connections.forActor({ ...actor, botIds: ["bot-1"] }))?.key).toBe("mcp:t3");
+    expect((await preferred(connections, { ...actor, botIds: ["bot-1"] }))?.key).toBe("mcp:t3");
   });
 
   it("skips an unreadable server and keeps the deployment's provider when none can be read", async () => {
     const { prisma, oauth, transport } = fakes([server("broken"), server("t3")], ["broken"]);
     const connections = new T3CodeConnections(prisma, oauth, transport);
-    expect((await connections.forActor(actor))!.key).toBe("mcp:t3");
+    expect((await preferred(connections, actor))!.key).toBe("mcp:t3");
     expect((await connections.listForActor(actor)).map((entry) => entry.key)).toEqual(["mcp:t3"]);
-    const deployment = {
-      key: "deployment",
-      spaceId: actor.spaceId,
-      provider: { describe: () => ({ capabilities: { offline: false } }) },
-    } as unknown as CloudAgentConnection;
     const failing = {
-      forActor: async () => {
+      listForActor: async () => {
         throw new Error("database unavailable");
       },
       forKey: async () => null,
-      listForActor: async () => [],
     };
     expect(
-      await cloudAgentForActor({ cloudAgent: deployment, userCloudAgents: failing }, actor),
+      cloudAgentAccess(
+        await cloudAgentsForActor({ cloudAgent: deployment, userCloudAgents: failing }, actor),
+      ).cloudAgent,
     ).toBe(deployment);
   });
 });

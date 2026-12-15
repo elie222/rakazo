@@ -26,10 +26,15 @@ import { CursorCloudAgentEmulator } from "./cloud-agent-emulator.js";
 import type { CloudAgentConnection } from "./cloud-agent-factory.js";
 import { pollCloudAgent } from "./cloud-agent-poll.js";
 import {
-  cloudAgentForActor,
+  cloudAgentAccess,
+  cloudAgentsForActor,
   executeCloudAgentTool,
   reconcileCloudAgents,
 } from "./cloud-agent-service.js";
+
+async function cloudAgentForActor(...args: Parameters<typeof cloudAgentsForActor>) {
+  return cloudAgentAccess(await cloudAgentsForActor(...args)).cloudAgent;
+}
 
 const describePostgres =
   process.env.VERIFY_DATABASE && process.env.DATABASE_URL ? describe : describe.skip;
@@ -1003,7 +1008,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
 
     it("returns a retried launch's agent after new agents moved to the deployment's provider", async () => {
       const { h, actor, deps, forActor } = await connected();
-      const server = await connectServer(actor);
+      const server = await connectServer(actor, { organizationId: h.id, allBots: true });
       const operationId = randomUUID();
       const launch = (cloudAgent: CloudAgentConnection) =>
         runAsSystem("agent run tool call", () =>
@@ -1021,6 +1026,15 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       ).toMatchObject({
         providerKey: `mcp:${server.id}`,
       });
+      await asSystem(prisma).mcpServer.update({
+        where: { id: server.id },
+        data: { organizationTools: ["t3_thread_read", "t3_thread_send"] },
+      });
+      const replyOnly = await runAsSystem("agent run", () =>
+        cloudAgentForActor({ userCloudAgents: deps.userCloudAgents }, actor),
+      );
+      expect(replyOnly?.provider.describe().capabilities.launch).toBe(false);
+      expect(await launch(replyOnly!)).toMatchObject({ id: (first as { id: string }).id });
       // The run retries the call after the T3 Code grant lapsed: new agents use the deployment's.
       expect(await launch(h.connection)).toMatchObject({ id: (first as { id: string }).id });
     });
