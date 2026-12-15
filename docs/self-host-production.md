@@ -186,6 +186,16 @@ settings) in a root-owned `/etc/rakazo/deploy.env` readable by the deploy user. 
 a change to the launcher itself needs
 `sudo install -m 0755 infra/compose/deploy-launcher.sh /usr/local/sbin/rakazo-deploy-main`.
 
+### Interrupted concurrent index builds
+
+If a migration containing only `CREATE INDEX CONCURRENTLY` fails, first confirm the build
+has stopped in `pg_stat_progress_create_index`. Check the named index in `pg_index` and
+compare its definition with the migration. If it matches and `indisvalid` is true, mark
+the migration applied with Prisma `migrate resolve --applied <migration-name>`. If the
+build left an invalid index, drop that index with `DROP INDEX CONCURRENTLY` outside a
+transaction. Once the index is absent, use `migrate resolve --rolled-back <migration-name>`
+for the failed record and rerun the deploy. Never mark an invalid index applied.
+
 ## Docker computers on the production stack
 
 Layer `infra/compose/docker-compose.prod.docker.yml` after the base file in every Compose

@@ -2389,6 +2389,8 @@ model Connection {
 }
 
 model CapabilityInstall {
+  /// Personal MCP sources can change home Space. Keep their origin private to that organization.
+  inventoryOrganizationId String?
   id        String   @id @default(cuid())
   spaceId   String?
   space     Space?    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
@@ -2412,6 +2414,7 @@ model CapabilityInstall {
 
   @@index([organizationId])
   @@index([spaceId, userId])
+  @@index([inventoryOrganizationId])
   @@map("capability_installs")
 }
 
@@ -3213,6 +3216,8 @@ model McpServer {
   space         Space?            @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   userId        String?
   user          User?             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Recorded at creation by mcp_inventory_origin. A server's home Space can move.
+  inventoryOrganizationId String?
   organizationId String?
   organization  Organization?     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   slug          String
@@ -3259,6 +3264,7 @@ model McpServer {
   @@index([spaceId, userId])
   @@index([installId])
   @@index([accountOfId])
+  @@index([inventoryOrganizationId])
   @@map("mcp_servers")
 }
 

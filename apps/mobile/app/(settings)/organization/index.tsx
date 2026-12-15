@@ -163,6 +163,20 @@ export default function OrganizationSettings() {
               }
             />
           ) : null}
+          {canManageOrganizationMembers(current) ? (
+            <SettingsRow
+              key="integrations"
+              title={t`Integrations`}
+              accessibilityRole="button"
+              chevron="right"
+              onPress={() =>
+                router.push({
+                  pathname: "/organization/integrations",
+                  params: { organizationId: current.id },
+                })
+              }
+            />
+          ) : null}
         </SettingsGroup>
         {current.policy && canManageOrganizationMembers(current) ? (
           <SettingsGroup label={t`Policies`}>

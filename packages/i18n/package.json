@@ -20,6 +20,7 @@
     "./cron": "./src/cron.ts",
     "./image-skip": "./src/image-skip.ts",
     "./import-need": "./src/import-need.ts",
+    "./integration-summary": "./src/integration-summary.ts",
     "./identity-display": "./src/identity-display.ts",
     "./meeting": "./src/meeting.ts",
     "./meeting-status": "./src/meeting-status.ts",

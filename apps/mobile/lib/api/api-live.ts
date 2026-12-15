@@ -13,6 +13,8 @@ import {
   isUnreachableStatus,
   MAX_RPC_RESPONSE_BYTES,
   newClientId,
+  readBoundedJsonResponse,
+  requestDeadline,
 } from "@rakazo/core";
 import { identityLabels } from "@rakazo/i18n/identity-display";
 import {
@@ -135,11 +137,11 @@ export async function askPage(
  * interval the page declares, and heartbeats between. Ends when the stream does; a refusal throws.
  */
 export async function* pageSourceTicks(
-  page: { id: string; version: number },
+  page: { id: string; version: number; viewerSpaceId?: string },
   sourceId: string,
   signal: AbortSignal,
 ): AsyncGenerator<PageSourceTick> {
-  const context = await captureApiRequestContext();
+  const context = await captureApiRequestContext(page.viewerSpaceId);
   const queue: PageSourceTick[] = [];
   let wake: (() => void) | undefined;
   let ended = false;
@@ -218,8 +220,25 @@ async function subscribeRpcEvents<Event = ThreadEvent>(
   if (current()) noteServerReachable(!isUnreachableStatus(res.status));
   if (!res.ok || !res.body) {
     onClose();
-    cancelResponseBody(res);
-    throw httpError(`rpc ${procedure} failed (${res.status})`, res);
+    const refusal = (code?: string) =>
+      httpError(`rpc ${procedure} failed (${res.status})`, res, code);
+    if (res.status === 403 && res.body) {
+      const deadline = requestDeadline(IDLE_TIMEOUT_MS, "Subscription response timed out", signal);
+      try {
+        const body = await readBoundedJsonResponse<{ json?: { code?: unknown } }>(
+          res,
+          MAX_RPC_RESPONSE_BYTES,
+          deadline.signal,
+        ).catch((error: unknown) => {
+          if (deadline.signal.aborted) throw error;
+          throw refusal();
+        });
+        if (body?.json?.code === "SPACE_PAUSED") throw refusal(body.json.code);
+      } finally {
+        deadline.dispose();
+      }
+    } else cancelResponseBody(res);
+    throw refusal();
   }
   const reader = res.body.getReader();
   let finished = false;

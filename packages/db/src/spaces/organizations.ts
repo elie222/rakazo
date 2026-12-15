@@ -110,6 +110,7 @@ export async function listMemberOrganizations(
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
         spaceId: true,
+        space: { select: { pausedAt: true } },
         organizationId: true,
         role: true,
         member: { select: { role: true } },
@@ -134,29 +135,32 @@ export async function listMemberOrganizations(
     organizations: organizations.map((organization) => {
       const defaultSpaceId = organization.spaces[0]!.id;
       const own = memberships.filter((membership) => membership.organizationId === organization.id);
+      // Guest Spaces appear alongside those of the active organization.
+      const visible = memberships.filter((membership) =>
+        membership.member.role === GUEST_ROLE
+          ? organization.id === activeOrganizationId
+          : membership.organizationId === organization.id,
+      );
+      const available = own.filter((membership) => !membership.space.pausedAt);
+      const landing = available.length ? available : own;
       const role = organizationRole(organization.members[0]?.role ?? "member");
       return {
         id: organization.id,
         name: organization.name,
         // Another member's default Space is not theirs: they land in their own.
         defaultSpaceId:
-          own.find((membership) => membership.spaceId === defaultSpaceId)?.spaceId ??
-          own.find((membership) => isOwnerRole(membership.role))?.spaceId ??
-          own[0]?.spaceId ??
+          landing.find((membership) => membership.spaceId === defaultSpaceId)?.spaceId ??
+          landing.find((membership) => isOwnerRole(membership.role))?.spaceId ??
+          landing[0]?.spaceId ??
           defaultSpaceId,
         canManage: role === "owner",
         policy: role === "member" ? undefined : OrganizationPolicySchema.parse(organization),
         role,
         memberCount: memberCount.get(organization.id) ?? 0,
         hasUnread: unread.has(organization.id),
-        // Spaces shared with them as a guest show beside the active organization's, as in the
-        // sidebar.
-        spaceIds: memberships
-          .filter((membership) =>
-            membership.member.role === GUEST_ROLE
-              ? organization.id === activeOrganizationId
-              : membership.organizationId === organization.id,
-          )
+        spaceIds: visible.map((membership) => membership.spaceId),
+        pausedSpaceIds: visible
+          .filter((membership) => membership.space.pausedAt)
           .map((membership) => membership.spaceId),
       };
     }),

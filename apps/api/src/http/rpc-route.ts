@@ -1,4 +1,4 @@
-import { getRouter, isProcedure, onError } from "@orpc/server";
+import { getRouter, isProcedure, ORPCError, onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { databaseOutage } from "@rakazo/db";
 import { enrichLogContext } from "@rakazo/logging";
@@ -14,6 +14,26 @@ import {
 } from "../rpc-errors.js";
 import { clientBuildMiddleware, readDeployedWebBuild } from "./client-build.js";
 import { rpcBodyLimit } from "./request-body-limit.js";
+
+type StreamSession = { actor: { userId: string; spaceId: string }; spacePaused?: boolean };
+
+export function streamStillAuthorized(
+  previous: StreamSession,
+  current: StreamSession | null,
+  requestedSpace: string,
+) {
+  if (current?.actor.userId !== previous.actor.userId) return false;
+  // The server can choose another live landing Space when the previous one pauses.
+  // End the old subscription in either case, but let an implicit selection reconnect.
+  if (current.actor.spaceId !== previous.actor.spaceId) {
+    if (requestedSpace) return false;
+    throw new ORPCError("SERVICE_UNAVAILABLE");
+  }
+  // A pause changes available topics. Retry with fresh subscriptions instead
+  // of reporting a revoked session, which permanently stops followStream.
+  if (current.spacePaused !== previous.spacePaused) throw new ORPCError("SERVICE_UNAVAILABLE");
+  return true;
+}
 
 /** `/rpc/*`: every procedure, with the signed-in member it acts as. */
 export function mountRpcRoute(
@@ -58,7 +78,7 @@ export function mountRpcRoute(
     const requestedSpaceHeader = c.req.header("x-rakazo-space-id") ?? "";
     const recheckKey =
       actor && session?.sessionId
-        ? `${session.sessionId}:${requestedSpaceHeader}:${actor.spaceId}`
+        ? `${session.sessionId}:${requestedSpaceHeader}:${actor.spaceId}:${session.spacePaused}`
         : undefined;
     const { matched, response } = await rpc.handle(c.req.raw, {
       prefix: "/rpc",
@@ -83,8 +103,12 @@ export function mountRpcRoute(
             if (inFlight) return inFlight;
           }
           const check = (async () => {
-            const current = (await requestSession(c.req.raw, true))?.actor;
-            return Boolean(current?.userId === actor.userId && current.spaceId === actor.spaceId);
+            const current = await requestSession(c.req.raw, true);
+            return streamStillAuthorized(
+              { actor, spacePaused: session?.spacePaused },
+              current,
+              requestedSpaceHeader,
+            );
           })();
           if (recheckKey) {
             authRecheckInFlight.set(recheckKey, check);

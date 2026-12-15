@@ -745,7 +745,6 @@
   "packages/core/src/deployment/self-update.ts:RepoUrlResult",
   "packages/core/src/deployment/self-update.ts:RestartSupervisor",
   "packages/core/src/integrations/featured-connectors.ts:FEATURED_CONNECTOR_IDS",
-  "packages/core/src/integrations/featured-connectors.ts:FEATURED_CONNECTOR_LABELS",
   "packages/core/src/integrations/featured-connectors.ts:FeaturedConnectorId",
   "packages/core/src/integrations/featured-connectors.ts:FeaturedConnectorTile",
   "packages/core/src/integrations/mcp-app.ts:MCP_APP_MESSAGE_MAX_LENGTH",

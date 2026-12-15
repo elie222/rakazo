@@ -136,3 +136,19 @@ Space owners can further limit available tools but cannot override the organizat
 
 Previously connected tools remain saved for other organizations. These controls apply to
 Rakazo integrations. Use separate network controls for web access and commands on computers.
+
+## Organization inventory
+
+Owners and admins can open **Settings → Organization → Integrations** to see how many
+members have saved connections and how many connections the organization shares.
+The inventory uses the last saved status without contacting providers. A provider-side
+revocation appears when the saved connection is updated. Pausing a Space keeps its saved
+connections in the inventory.
+
+Each person counts once per row. **Other apps** groups unrecognized providers without
+showing private names. **MCP servers** includes enabled personal servers and installed MCP
+sources only when their current Space belongs to the organization where they were created.
+Plugin connectors count for the organization where a current member enabled them, even if
+the account-wide plugin lives in another organization. Older servers and sources with no recorded
+origin are omitted. Moving a server to another organization does not expose it there. Shared
+servers are counted separately.

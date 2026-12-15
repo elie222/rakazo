@@ -84,7 +84,7 @@ export function onRpcResponse(listener: (response: Response) => void): () => voi
 const link = new RPCLink<RpcClientContext>({
   url: () =>
     typeof window === "undefined" ? "http://127.0.0.1:5173/rpc" : `${window.location.origin}/rpc`,
-  fetch: async (input, init, options) => {
+  fetch: async (input, init, options, path) => {
     const request = new Request(input, init);
     const spaceId =
       options.context.spaceId === undefined ? selectedSpaceId() : options.context.spaceId;
@@ -108,8 +108,12 @@ const link = new RPCLink<RpcClientContext>({
     }
     // Server exceptions are reported by the API; do not report every HTTP failure twice.
     recheckSessionOnUnauthorized(response.status);
-    if (response.status === 401 && spaceId && spaceId === selectedSpaceId())
-      void leaveUnavailableSpace(spaceId);
+    if (response.status === 401 && spaceId) {
+      const selection = selectedSpaceId();
+      // The open roster also pins the landing Space when none was selected.
+      if (selection === spaceId || (selection === null && path.join("/") === "spaces/list"))
+        void leaveUnavailableSpace(spaceId, selection);
+    }
     for (const listener of responseListeners) listener(response);
     return response;
   },
@@ -132,7 +136,10 @@ let leavingSpace: Promise<void> | null = null;
  * spaces the user has in any organization; if the selected one is not among them, reload into
  * their default space.
  */
-export function leaveUnavailableSpace(spaceId: string): Promise<void> {
+export function leaveUnavailableSpace(
+  spaceId: string,
+  selection: string | null = spaceId,
+): Promise<void> {
   leavingSpace ??= (async () => {
     try {
       const { organizations } = await rpc.organizations.list(undefined, {
@@ -140,7 +147,7 @@ export function leaveUnavailableSpace(spaceId: string): Promise<void> {
       });
       if (
         organizations.some((organization) => organization.spaceIds.includes(spaceId)) ||
-        selectedSpaceId() !== spaceId
+        selectedSpaceId() !== selection
       )
         return;
       try {

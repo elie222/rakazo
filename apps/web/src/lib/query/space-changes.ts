@@ -23,6 +23,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "templateShares"],
   ],
   capabilities: [],
+  integrationInventory: [["organizations", "integrations"]],
   integrations: [
     ["connections", "catalog"],
     ["connections", "list"],

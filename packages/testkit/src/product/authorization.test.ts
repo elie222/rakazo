@@ -478,6 +478,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spaces/invites/accept", { token: "missing-token" }],
       ["spaces/invites/cancel", { spaceId: "missing-space" }],
       ["organizations/list"],
+      ["organizations/integrations"],
       [
         "organizations/setPolicy",
         { organizationId: "missing-organization", key: "allowGuests", allowed: false },
