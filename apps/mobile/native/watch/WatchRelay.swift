@@ -209,8 +209,12 @@ final class WatchRelay: NSObject, WCSessionDelegate {
     try verify(session, revision: revision)
 
     if request.action == .chats {
+      // Older watches only understand the voice status on the roster.
+      async let voice: WatchVoiceStatus? = request.includeVoiceStatus != false
+        ? try? session.rpc("voice/status", [:], spaceId: session.selectedSpaceId, timeout: 8) : nil
       let list: WatchSpace = try await session.rpc(
         "spaces/list", [:], spaceId: session.selectedSpaceId, timeout: 8)
+      let transcribe = await voice?.transcribe
       let spaces = [list.current] + list.spaces.filter { $0.id != list.current.id }
       try verify(session, revision: revision)
       if scopedSession.map({ sameSession($0, session) }) != true {
@@ -272,7 +276,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
         (order[$0.element.chat.spaceId ?? ""] ?? 0, $0.offset) < (order[$1.element.chat.spaceId ?? ""] ?? 0, $1.offset)
       }.map(\.element)
       chats = rows.map(\.chat)
-      return WatchReply(scope: scope, chats: rows, bots: bots)
+      return WatchReply(scope: scope, chats: rows, bots: bots, transcribe: transcribe)
     }
 
     guard let scope, request.scope == scope, let scopedSession, sameSession(scopedSession, session),

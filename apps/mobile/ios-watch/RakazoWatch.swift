@@ -104,7 +104,7 @@ private struct WatchChats: View {
   @State private var canTranscribe: Bool?
   /// The chat a complication opened, waiting for the list that has it.
   @State private var voiceTarget: WatchChat?
-  @State private var listen = false
+  @State private var listenFor: String?
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -139,7 +139,7 @@ private struct WatchChats: View {
         if let scope, let row = chats.first(where: { $0.id == id }) {
           WatchConversation(
             connection: connection, row: row, scope: scope, fallbackVoice: canTranscribe,
-            listen: $listen
+            listenFor: $listenFor
           ) {
             path = []
             await load()
@@ -152,6 +152,7 @@ private struct WatchChats: View {
       if connection.reachable && phase == .active { await load() }
       else if phase == .active && chats.isEmpty { failure = .unavailable }
     }
+    .onChange(of: path) { if path.isEmpty { listenFor = nil } }
     .onChange(of: connection.rosterRevision) {
       needsReload = true
     }
@@ -197,7 +198,7 @@ private struct WatchChats: View {
     else { return }
     voiceTarget = nil
     path = [row.id]
-    listen = true
+    listenFor = row.id
   }
 
   private func saveShelf(_ bots: [WatchBot], rows: [WatchChatRow]) {
@@ -214,6 +215,7 @@ private struct WatchChats: View {
 
   private func clearChats() {
     voiceTarget = nil
+    listenFor = nil
     path = []
     chats = []
     scope = nil
@@ -228,7 +230,7 @@ private struct WatchChats: View {
     defer { loading = false }
     do {
       // The relay keeps the chat a complication opened in the list, however old it is.
-      let reply = try await connection.request(WatchRequest(action: .chats, chat: voiceTarget))
+      let reply = try await connection.request(WatchRequest(action: .chats, chat: voiceTarget, includeVoiceStatus: false))
       guard phase == .active, !Task.isCancelled, identity == connection.identityRevision
       else { return }
       scope = reply.scope
@@ -309,7 +311,7 @@ private struct WatchConversation: View {
   let fallbackVoice: Bool?
   @State private var canTranscribe: Bool?
   /// Set when a complication or shortcut opened the chat to speak a message.
-  @Binding var listen: Bool
+  @Binding var listenFor: String?
   let reloadChats: () async -> Void
 
   @Environment(\.scenePhase) private var phase
@@ -389,9 +391,9 @@ private struct WatchConversation: View {
       sendAfterWork = false
       startSend()
     }
-    .onChange(of: listen && canTranscribe != nil, initial: true) {
-      guard listen, canTranscribe != nil else { return }
-      listen = false
+    .onChange(of: listenFor == chat.id && canTranscribe != nil, initial: true) {
+      guard listenFor == chat.id, canTranscribe != nil else { return }
+      listenFor = nil
       if canTranscribe == true { recording = true } else { typing = true }
     }
     .sheet(isPresented: $recording) {
@@ -412,14 +414,17 @@ private struct WatchConversation: View {
     .navigationTitle(chat.name)
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
-        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
+        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh(checkVoice: true) } }
           .labelStyle(.iconOnly)
           .disabled(working)
       }
     }
     .task(id: connection.reachable && phase == .active) {
-      if connection.reachable && phase == .active { await refresh() }
-      else if phase == .active { failure = .unavailable }
+      if connection.reachable && phase == .active { await refresh(checkVoice: true) }
+      else if phase == .active {
+        if listenFor == chat.id { listenFor = nil }
+        failure = .unavailable
+      }
     }
     // A suspended iPhone app cannot publish a revision, so ask it to wait for the reply.
     .task(id: botWorking && connection.reachable && phase == .active ? waits : nil) {
@@ -437,21 +442,21 @@ private struct WatchConversation: View {
 
   private static let composer = "composer"
 
-  private func refresh() async {
+  private func refresh(checkVoice: Bool = false) async {
     guard !working else {
       needsRefresh = true
       return
     }
     working = true
     defer { working = false }
-    await read()
+    await read(checkVoice: checkVoice)
   }
 
-  private func read() async {
+  private func read(checkVoice: Bool = false) async {
     let identity = connection.identityRevision
     do {
       let reply = try await connection.request(WatchRequest(
-        action: .thread, scope: scope, chat: chat, includeVoiceStatus: canTranscribe == nil)
+        action: .thread, scope: scope, chat: chat, includeVoiceStatus: checkVoice || canTranscribe == nil)
       )
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
       canTranscribe = reply.transcribe ?? canTranscribe ?? fallbackVoice ?? true
@@ -461,6 +466,7 @@ private struct WatchConversation: View {
       waits += 1
     } catch {
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
+      if listenFor == chat.id { listenFor = nil }
       let reason = error as? WatchFailure ?? .unavailable
       messages = []
       botWorking = false
