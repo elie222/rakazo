@@ -145,6 +145,14 @@ export async function openChatGptLiveSession(
   const onServerEvent = (event: LiveServerEvent, handle: RealtimeSocketHandle) => {
     switch (event.type) {
       case "session.started":
+        // Taken for what it knows about this call; in the instructions it is not.
+        for (const text of textPieces(delegation.context ?? "")) {
+          handle.send({
+            type: "session.context.append",
+            channel: "commentary",
+            content: [{ type: "input_text", text }],
+          });
+        }
         sessionReady = true;
         openWhenReady();
         return;
@@ -189,7 +197,7 @@ export async function openChatGptLiveSession(
         sdp: audio.offer,
         session: {
           model: MODEL,
-          instructions: [delegation.instructions, delegation.context].filter(Boolean).join("\n\n"),
+          instructions: delegation.instructions,
           audio: { output: { voice: openAIVoice(request.voiceId, CHATGPT_LIVE_VOICES, "cove") } },
           delegation: { type: "client" },
         },
