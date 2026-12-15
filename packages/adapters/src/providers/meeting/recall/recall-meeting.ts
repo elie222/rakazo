@@ -4,6 +4,7 @@ import { MeetingJoinRejected } from "@rakazo/adapter-kit";
 import type { MeetingAttendance, MeetingAttendee, MeetingTurn } from "@rakazo/contracts";
 import {
   cancelResponseBody,
+  meetingSafetyCapabilities,
   parseRetryAfter,
   pollUntil,
   ResponseBodyTooLargeError,
@@ -93,7 +94,9 @@ const SECOND = 1000;
 const MAX_DOWNLOAD_BYTES = 8 * 1024 * 1024;
 
 export function buildRecallBotConfig(input: MeetingJoinRequest) {
-  const liveVoice = Boolean(input.mediaUrl && input.liveVoice);
+  const caps = meetingSafetyCapabilities(input.safety);
+  const useCamera = Boolean(input.mediaUrl && caps.allowCamera);
+  const liveVoice = Boolean(useCamera && input.liveVoice && caps.allowVoice);
   const recordingNotice = "Rakazo is capturing audio to create a meeting transcript.";
   const liveNotice =
     " It also processes speech in real time with AI services and may reply aloud when addressed by name.";
@@ -101,13 +104,17 @@ export function buildRecallBotConfig(input: MeetingJoinRequest) {
     meeting_url: input.meetingUrl,
     bot_name: input.botName.slice(0, 100),
     metadata: { meetingSessionId: input.sessionId },
-    chat: {
-      on_bot_join: {
-        send_to: "everyone",
-        message: liveVoice ? recordingNotice + liveNotice : recordingNotice,
-      },
-    },
-    ...(input.mediaUrl
+    ...(caps.allowChat
+      ? {
+          chat: {
+            on_bot_join: {
+              send_to: "everyone",
+              message: liveVoice ? recordingNotice + liveNotice : recordingNotice,
+            },
+          },
+        }
+      : {}),
+    ...(useCamera
       ? {
           variant: { [input.platform]: "web_4_core" },
           output_media: { camera: { kind: "webpage", config: { url: input.mediaUrl } } },
@@ -313,6 +320,19 @@ export class RecallMeetingProvider implements MeetingProvider {
       signal,
     );
     return recallAttendance(people, events, options?.selfName);
+  }
+
+  async disableCamera(externalId: string, signal: AbortSignal) {
+    const response = await this.call(`bot/${id.parse(externalId)}/output_media/`, signal, "DELETE");
+    if (response.status === 404 || response.status === 400) {
+      cancelResponseBody(response);
+      return;
+    }
+    if (!response.ok) {
+      cancelResponseBody(response);
+      throw new Error(`Meeting provider could not disable camera (HTTP ${response.status})`);
+    }
+    cancelResponseBody(response);
   }
 
   async deleteRecording(recordingId: string, signal: AbortSignal) {

@@ -1,11 +1,27 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { canLeaveMeeting } from "@rakazo/contracts";
-import { meetingPlatformLabel, meetingStatusLabel, meetingTime } from "@rakazo/i18n/meeting";
-import { Button, Input } from "@rakazo/ui-web";
+import type { MeetingControlAction } from "@rakazo/i18n/meeting";
+import {
+  meetingControlActionLabel,
+  meetingControlActions,
+  meetingPlatformLabel,
+  meetingSafetyLabel,
+  meetingStatusLabel,
+  meetingTime,
+} from "@rakazo/i18n/meeting";
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Input,
+} from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, Ellipsis } from "lucide-react";
 import { useState } from "react";
 import { ErrorNotice } from "../../../components/ErrorNotice";
+import { Notice } from "../../../components/Notice";
 import { OverlayDialog } from "../../../components/OverlayDialog";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
@@ -25,6 +41,7 @@ export default function MeetingsDialog({
   const { t } = useLingui();
   const [selected, select] = useState<string>();
   const [url, setUrl] = useState("");
+  const [rejoinNotice, setRejoinNotice] = useState(false);
   const queries = useSpaceQueries();
   const read = queries.meetings.list.queryOptions({ input: { botId } });
   const list = useQuery(read);
@@ -32,17 +49,30 @@ export default function MeetingsDialog({
   const join = useSave({
     save: (url: string, rpc) => rpc.meetings.join({ botId, url, shareTranscript: true }),
     stale: [read.queryKey],
-    onSaved: () => setUrl(""),
+    onSaved: () => {
+      setUrl("");
+      setRejoinNotice(false);
+    },
   });
   const leave = useSave({
     save: (id: string, rpc) => rpc.meetings.leave({ id }),
     stale: [read.queryKey],
   });
-  const busy = join.pending || leave.pending;
+  const control = useSave<
+    { id: string; action: MeetingControlAction },
+    { requiresRejoin: boolean }
+  >({
+    save: (input, rpc) => rpc.meetings.control(input),
+    stale: [read.queryKey],
+    onSaved: (saved) => {
+      if (saved.requiresRejoin) setRejoinNotice(true);
+    },
+  });
+  const busy = join.pending || leave.pending || control.pending;
   const activeTranscript = list.error
     ? undefined
     : list.data?.meetings.find((meeting) => meeting.id === selected && meeting.transcriptAvailable);
-  const error = join.error ?? leave.error ?? list.error;
+  const error = join.error ?? leave.error ?? control.error ?? list.error;
   return (
     <OverlayDialog
       onClose={onClose}
@@ -119,6 +149,14 @@ export default function MeetingsDialog({
             </p>
           ) : null}
           {error ? <ErrorNotice error={errorDetails(error, t`Could not update meetings`)} /> : null}
+          {rejoinNotice ? (
+            <Notice tone="warning">
+              <Trans>
+                Trust confirmed. Interactivity cannot be re-enabled during a live call. Leave the
+                meeting and add the bot again to turn it back on.
+              </Trans>
+            </Notice>
+          ) : null}
           {!list.error && list.data?.meetings.length ? (
             <ul aria-label={t`Recent meetings`} className="divide-y border-t">
               {list.data.meetings.map((meeting) => {
@@ -126,6 +164,10 @@ export default function MeetingsDialog({
                 const canLeave = canLeaveMeeting(meeting.status);
                 const platform = meetingPlatformLabel(meeting.platform);
                 const time = canRead || !canLeave ? meetingTime(meeting.createdAt) : "";
+                const safetySummary = meetingSafetyLabel(meeting.safety);
+                const actions = canLeave
+                  ? meetingControlActions(meeting.status, meeting.safety)
+                  : [];
                 return (
                   <li key={meeting.id} className="flex items-center justify-between gap-3 py-3">
                     <div className="min-w-0">
@@ -138,6 +180,9 @@ export default function MeetingsDialog({
                           {meetingStatusLabel(meeting.status)}
                         </p>
                       )}
+                      {safetySummary ? (
+                        <p className="text-body-sm text-muted-foreground">{safetySummary}</p>
+                      ) : null}
                       {meeting.error ? (
                         <p className="text-body-sm text-destructive">{meeting.error}</p>
                       ) : null}
@@ -152,13 +197,36 @@ export default function MeetingsDialog({
                         <ChevronRight className="size-4 rtl:rotate-180" />
                       </Button>
                     ) : canLeave ? (
-                      <Button
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => leave.run(meeting.id)}
-                      >
-                        <Trans>Leave meeting</Trans>
-                      </Button>
+                      <div className="flex items-center gap-1.5">
+                        {actions.length > 0 ? (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              aria-label={t`Meeting actions`}
+                              disabled={busy}
+                              render={<Button variant="ghost" size="icon-sm" />}
+                            >
+                              <Ellipsis className="size-4" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-max">
+                              {actions.map((action) => (
+                                <DropdownMenuItem
+                                  key={action}
+                                  onClick={() => control.run({ id: meeting.id, action })}
+                                >
+                                  {meetingControlActionLabel(action)}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        ) : null}
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => leave.run(meeting.id)}
+                        >
+                          <Trans>Leave meeting</Trans>
+                        </Button>
+                      </div>
                     ) : null}
                   </li>
                 );

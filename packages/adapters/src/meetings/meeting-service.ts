@@ -8,18 +8,26 @@ import type {
   MeetingProvider,
 } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MeetingControlAction } from "@rakazo/contracts";
 import {
+  canLeaveMeeting,
   hasLeftMeeting,
   MEETING_LEFT_STATUSES,
   MeetingPlatformSchema,
   MeetingStatusSchema,
 } from "@rakazo/contracts";
-import { ClientError, deadlineSignal } from "@rakazo/core";
+import {
+  applyMeetingControlAction,
+  ClientError,
+  deadlineSignal,
+  initialMeetingSafety,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { meetingCalendarScope } from "./calendar/calendar-notifications.js";
 import { parseMeetingUrl } from "./meeting-link.js";
+import { readMeetingSessionSafety } from "./meeting-media-grant.js";
 import {
   meetingTranscriptArtifact,
   readMeetingAttendance,
@@ -72,6 +80,7 @@ export class MeetingService {
       events: ThreadEvents;
       spaceIds?: ReadonlySet<string>;
       buildJoin?: (input: MeetingJoinRequest) => Promise<MeetingJoinRequest> | MeetingJoinRequest;
+      onSessionUpdated?: (owner: Pick<Actor, "spaceId" | "userId">) => Promise<void>;
     },
   ) {
     this.providerId = deps.provider?.describe().id;
@@ -121,17 +130,78 @@ export class MeetingService {
         createdAt: row.createdAt.getTime(),
         transcriptAvailable: row.status === "ready",
         error: row.error ?? undefined,
+        safety: readMeetingSessionSafety(row.id, row.safety),
       })),
     };
   }
 
-  async join(actor: Actor, botId: string, input: string, shareTranscript = false) {
+  async control(actor: Actor, sessionId: string, action: MeetingControlAction) {
+    const { prisma, jobs } = this.deps;
+    // Lock the row so two controls at once each build on the other's change.
+    const changed = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM meeting_sessions
+        WHERE id = ${sessionId} AND "spaceId" = ${actor.spaceId} AND "userId" = ${actor.userId}
+        FOR UPDATE
+      `;
+      const row = await tx.meetingSession.findFirst({
+        where: { id: sessionId, spaceId: actor.spaceId, userId: actor.userId },
+        select: { id: true, status: true, safety: true, provider: true, scheduledFor: true },
+      });
+      if (!row) throw new ClientError("NOT_FOUND", "Meeting not found.");
+      const status = MeetingStatusSchema.parse(row.status);
+      const outcome = applyMeetingControlAction(
+        status,
+        readMeetingSessionSafety(row.id, row.safety),
+        action,
+      );
+      await tx.meetingSession.update({
+        where: { id: row.id },
+        data: { safety: outcome.safety },
+      });
+      // The saved setting is the promise, so a live camera change gets a durable retry.
+      const camera =
+        action === "turnOffCamera" &&
+        canLeaveMeeting(status) &&
+        row.provider === this.providerId &&
+        Boolean(this.deps.provider?.disableCamera);
+      if (camera)
+        await jobs.enqueueIn(tx, workJob(row.id, "camera", new Date(Date.now() + BACKUP_AFTER)));
+      return { outcome, status, camera, calendar: row.scheduledFor !== null };
+    });
+    await this.notify(actor.spaceId);
+    if (changed.calendar) {
+      await this.deps.events.publishSpaceChange?.(
+        meetingCalendarScope(actor.spaceId, actor.userId),
+        "meetingCalendar",
+      );
+    }
+    if (changed.camera) await this.attempt(sessionId, "camera");
+    if (changed.status === "scheduled" && this.deps.onSessionUpdated) {
+      await bestEffort(
+        "sync scheduled meeting after safety update",
+        this.deps.onSessionUpdated({ spaceId: actor.spaceId, userId: actor.userId }),
+      );
+    }
+    return changed.outcome;
+  }
+
+  async join(
+    actor: Actor,
+    botId: string,
+    input: string,
+    options: boolean | { shareTranscript?: boolean; source?: "user" | "routine" } = false,
+  ) {
+    const shareTranscript =
+      typeof options === "boolean" ? options : Boolean(options.shareTranscript);
+    const source = typeof options === "boolean" ? "user" : (options.source ?? "user");
     this.requireEnabled(actor.spaceId);
     const bot = await this.bot(actor, botId);
     const meeting = parseMeetingUrl(input);
     if (!this.provider().describe().capabilities.platforms.includes(meeting.platform)) {
       throw new ClientError("BAD_REQUEST", "This meeting platform is unavailable.");
     }
+    const safety = initialMeetingSafety({ actorEmail: actor.email }, { source });
     const { prisma, jobs } = this.deps;
     const activeKey = createHash("sha256")
       .update(JSON.stringify([actor.spaceId, bot.id, meeting.platform, meeting.key]))
@@ -168,6 +238,7 @@ export class MeetingService {
               platform: meeting.platform,
               provider: this.provider().describe().id,
               meetingUrl: meeting.url,
+              safety,
               shareTranscript,
               status: "joining",
               activeKey,
@@ -444,6 +515,9 @@ export class MeetingService {
             case "cleanup":
               await this.cleanupRecording(row, signal);
               break;
+            case "camera":
+              await this.disableCamera(row, signal);
+              break;
           }
         },
       ),
@@ -479,6 +553,7 @@ export class MeetingService {
       platform: MeetingPlatformSchema.parse(row.platform),
       botName: meetingBotName(bot.name),
       expiresAt: row.expiresAt,
+      safety: readMeetingSessionSafety(row.id, row.safety),
     };
     const { count } = await prisma.meetingSession.updateMany({
       // The per-session lease owns dispatch. Save when the create was sent so recovery knows
@@ -559,6 +634,20 @@ export class MeetingService {
       await jobs.enqueue(workJob(row.id, "reconcile", new Date(Date.now() + BACKUP_AFTER)));
     }
     await this.notify(row.spaceId);
+  }
+
+  private async disableCamera(row: Session, signal: AbortSignal) {
+    const disable = this.deps.provider?.disableCamera;
+    if (!disable || row.closedAt || !canLeaveMeeting(MeetingStatusSchema.parse(row.status))) return;
+    if (!readMeetingSessionSafety(row.id, row.safety)?.cameraOff) return;
+    if (!row.externalId) {
+      // A join sent before the change may still create the bot with its camera on.
+      if (row.requestedAt)
+        throw new Error("Waiting for the meeting bot before turning off its camera");
+      // The join has not been sent yet, and it carries the saved setting.
+      return;
+    }
+    await disable.call(this.deps.provider, row.externalId, signal);
   }
 
   private async reconcile(row: Session, signal: AbortSignal) {

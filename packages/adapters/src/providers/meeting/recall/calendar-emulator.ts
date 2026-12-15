@@ -28,7 +28,13 @@ interface FakeEvent {
     summary: string;
     recurringEventId?: string;
     status?: string;
-    attendees?: Array<{ self: boolean; responseStatus: string }>;
+    organizer?: { email?: string; self?: boolean };
+    attendees?: Array<{
+      email?: string;
+      self?: boolean;
+      organizer?: boolean;
+      responseStatus?: string;
+    }>;
   };
 }
 

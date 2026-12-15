@@ -4039,6 +4039,7 @@ model MeetingSession {
   transcript   String?   @db.Text
   /// Who the provider saw in the call (MeetingAttendance JSON), kept and deleted with the transcript.
   attendees    String?   @db.Text
+  safety       Json?
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
   error        String?

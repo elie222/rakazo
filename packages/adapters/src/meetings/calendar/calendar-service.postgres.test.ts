@@ -1,10 +1,21 @@
 import { randomUUID } from "node:crypto";
 import type { JobPublisher, MeetingJoinRequest } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
-import { createDb, leaveSpace, runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  createDb,
+  createThreadEvents,
+  leaveSpace,
+  Prisma,
+  runAsSystem,
+  runAsTenant,
+} from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { RecallCalendarEmulator } from "../../providers/meeting/recall/calendar-emulator.js";
-import { countSpaceMeetingsForDay, countSpaceMeetingsInPastDay } from "../meeting-service.js";
+import {
+  countSpaceMeetingsForDay,
+  countSpaceMeetingsInPastDay,
+  MeetingService,
+} from "../meeting-service.js";
 import { MeetingCalendarService } from "./calendar-service.js";
 
 const postgres =
@@ -611,6 +622,136 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         await prisma.organization.deleteMany({ where: { id: org } });
         await prisma.user.deleteMany({ where: { id: { in: [first.userId, second.userId] } } });
       });
+      await pool.end();
+    }
+  });
+
+  it("asks again when a booked meeting grows, and keeps the trust the user gave", async () => {
+    const { prisma, pool } = createDb(process.env.DATABASE_URL!);
+    const org = randomUUID();
+    const spaceId = randomUUID();
+    const botId = randomUUID();
+    const owner = { spaceId, userId: randomUUID() };
+    const actor = { ...owner, email: `${owner.userId}@rakazo.test`, isDeploymentOwner: false };
+    const now = new Date("2026-11-18T10:00:00Z");
+    const emulator = new RecallCalendarEmulator(now);
+    const resolved = async () => {};
+    const jobs: JobPublisher = {
+      enqueue: vi.fn(resolved),
+      enqueueIn: vi.fn(resolved),
+      enqueueManyIn: vi.fn(resolved),
+      cancel: vi.fn(resolved),
+      cancelIn: vi.fn(resolved),
+      close: vi.fn(resolved),
+    };
+    const buildJoin = vi.fn((input: MeetingJoinRequest) => Promise.resolve(input));
+    const service = new MeetingCalendarService({
+      prisma,
+      provider: emulator.provider,
+      jobs,
+      webOrigin: "https://rakazo.example.test",
+      oauthStateKey: "offline-fixture-key",
+      enabled: (space) => space === spaceId,
+      buildJoin,
+      publish: vi.fn(resolved),
+      now: () => now,
+    });
+    const meetings = new MeetingService({ prisma, jobs, events: createThreadEvents(prisma) });
+    try {
+      await runAsSystem("seed calendar trust fixture", async () => {
+        await prisma.organization.create({
+          data: { id: org, name: "Calendar trust", slug: org, createdAt: now },
+        });
+        await prisma.space.create({
+          data: { id: spaceId, name: "Calendar trust", organizationId: org },
+        });
+        await prisma.user.create({
+          data: { id: owner.userId, name: "Calendar fixture", email: actor.email },
+        });
+        await prisma.member.create({
+          data: {
+            id: randomUUID(),
+            organizationId: org,
+            userId: owner.userId,
+            role: "member",
+            createdAt: now,
+          },
+        });
+        await prisma.spaceMember.create({
+          data: {
+            id: randomUUID(),
+            organizationId: org,
+            spaceId,
+            userId: owner.userId,
+            role: "member",
+            createdAt: now,
+          },
+        });
+        await prisma.bot.create({
+          data: { id: botId, spaceId, userId: owner.userId, name: "Atlas", color: "ink" },
+        });
+      });
+      const start = await runAsTenant(owner, () =>
+        service.authorization.begin(owner, "web", { botId }),
+      );
+      await service.authorization.completeFromBrowser(
+        owner.userId,
+        start.state,
+        new URL(start.authorizationUrl).searchParams.get("code")!,
+      );
+      const connection = await runAsTenant(owner, () =>
+        prisma.meetingCalendarConnection.findFirstOrThrow({ where: owner }),
+      );
+      const event = (await runAsTenant(owner, () => service.upcoming(owner, botId))).events[0]!;
+      const own = { summary: "Planning", status: "confirmed", organizer: { self: true } };
+      emulator.revision(event.id, { raw: own });
+      await runAsTenant(owner, () => service.updateSelection(owner, botId, event.id, "once"));
+      const booked = async () =>
+        (await runAsTenant(owner, () => service.upcoming(owner, botId))).events.find(
+          ({ id }) => id === event.id,
+        )!;
+      const sessionId = (await booked()).sessionId!;
+      expect(sessionId).toBeTruthy();
+      expect((await booked()).safety).toMatchObject({ muted: false });
+
+      // Ten guests join the invite after it was booked.
+      const attendees = Array.from({ length: 10 }, (_, i) => ({ email: `guest${i}@example.com` }));
+      emulator.revision(event.id, { raw: { ...own, attendees } });
+      buildJoin.mockClear();
+      await service.sync(connection.id);
+      expect((await booked()).safety).toMatchObject({
+        muted: true,
+        awaitingTrustConfirmation: true,
+      });
+      expect(buildJoin).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          sessionId,
+          safety: expect.objectContaining({ muted: true, awaitingTrustConfirmation: true }),
+        }),
+      );
+      expect(emulator.scheduled(event.id)).toBeTruthy();
+
+      await runAsTenant(owner, () => meetings.control(actor, sessionId, "confirmTrust"));
+      buildJoin.mockClear();
+      await service.sync(connection.id);
+      expect((await booked()).safety).toMatchObject({ muted: false, trustConfirmed: true });
+      expect(buildJoin).toHaveBeenLastCalledWith(
+        expect.objectContaining({ safety: expect.objectContaining({ muted: false }) }),
+      );
+      buildJoin.mockClear();
+      await service.sync(connection.id);
+      expect(buildJoin).not.toHaveBeenCalled();
+
+      // A reservation saved before meeting controls existed gets the setting the provider has.
+      await runAsSystem("clear saved meeting safety", () =>
+        prisma.meetingSession.update({ where: { id: sessionId }, data: { safety: Prisma.DbNull } }),
+      );
+      await service.sync(connection.id);
+      expect((await booked()).safety).toMatchObject({
+        muted: true,
+        awaitingTrustConfirmation: true,
+      });
+    } finally {
       await pool.end();
     }
   });

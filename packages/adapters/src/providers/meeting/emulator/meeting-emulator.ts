@@ -62,6 +62,8 @@ export class MeetingEmulator implements MeetingProvider {
     };
   }
 
+  async disableCamera() {}
+
   async deleteRecording() {}
 
   verifyWebhook() {

@@ -1,5 +1,7 @@
+import { hasActiveMeetingSafety } from "@rakazo/core";
 import type { Message, Prisma, PrismaClient } from "@rakazo/db";
 import { mayBeChannelMessage } from "@rakazo/db";
+import { readMeetingSessionSafety } from "./meeting-media-grant.js";
 import {
   meetingAttendeesForModel,
   meetingTranscriptText,
@@ -18,6 +20,7 @@ const meetingSummary = {
   platform: true,
   closedAt: true,
   status: true,
+  safety: true,
   sharedArtifact: { select: { name: true } },
 } satisfies Prisma.MeetingSessionSelect;
 type MeetingChatThread = {
@@ -119,16 +122,18 @@ export async function readChatMeeting(
 ) {
   const meeting = await prisma.meetingSession.findFirst({
     where: { ...completedMeetings(chat), id, status: "ready" },
-    select: { id: true, transcript: true, attendees: true },
+    select: { id: true, transcript: true, attendees: true, safety: true },
   });
   if (meeting?.transcript == null) return null;
   const transcript = meetingTranscriptText(readMeetingTurns(meeting.id, meeting.transcript));
   const end = offset + 8_000;
-  // Only the first page, so reading on does not repeat the list.
+  // Only the first page, so reading on does not repeat attendees or safety modes.
   const attendance = offset === 0 ? readMeetingAttendance(meeting.id, meeting.attendees) : null;
+  const safety = offset === 0 ? readMeetingSessionSafety(meeting.id, meeting.safety) : undefined;
   return {
     transcript: transcript.slice(offset, end),
     next_offset: end < transcript.length ? end : null,
     ...(attendance && meetingAttendeesForModel(attendance)),
+    ...(hasActiveMeetingSafety(safety) && { safety }),
   };
 }

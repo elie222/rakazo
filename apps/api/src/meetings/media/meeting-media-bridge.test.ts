@@ -247,4 +247,29 @@ describe("meeting media bridge", () => {
       warn.mockRestore();
     }
   });
+
+  it("blocks live voice when muted and refuses camera page when cameraOff", async () => {
+    const { emulator, session, turn } = fixture();
+    emulator.session.safety = {
+      muted: true,
+      cameraOff: false,
+      awaitingTrustConfirmation: false,
+      initiatedByRoutine: false,
+      trustConfirmed: false,
+    };
+    expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: false });
+    expect((await turn()).status).toBe(401);
+
+    emulator.session.safety = {
+      muted: false,
+      cameraOff: true,
+      awaitingTrustConfirmation: false,
+      initiatedByRoutine: false,
+      trustConfirmed: false,
+    };
+    expect((await session()).status).toBe(401);
+    expect((await turn()).status).toBe(401);
+    expect(emulator.readinessChecks).toBe(0);
+    expect(emulator.received).toHaveLength(0);
+  });
 });

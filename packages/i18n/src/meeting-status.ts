@@ -37,3 +37,13 @@ export const meetingCalendarActionMessages = {
   skip: /* i18n */ { id: "Skip this meeting", message: "Skip this meeting" },
   removeSeries: /* i18n */ { id: "Stop joining this series", message: "Stop joining this series" },
 };
+
+export const meetingControlActionMessages = {
+  disableInteractivity: /* i18n */ {
+    id: "Disable interactivity",
+    message: "Disable interactivity",
+  },
+  enableInteractivity: /* i18n */ { id: "Enable interactivity", message: "Enable interactivity" },
+  turnOffCamera: /* i18n */ { id: "Turn Off Camera", message: "Turn Off Camera" },
+  confirmTrust: /* i18n */ { id: "Trust meeting", message: "Trust meeting" },
+};

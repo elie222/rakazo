@@ -1,10 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { showCalendarStatusRetry } from "@rakazo/core";
-import { meetingPlatformLabel, meetingStatusLabel, meetingTime } from "@rakazo/i18n/meeting";
+import type { MeetingControlAction } from "@rakazo/i18n/meeting";
+import {
+  meetingControlActionLabel,
+  meetingControlActions,
+  meetingPlatformLabel,
+  meetingSafetyLabel,
+  meetingStatusLabel,
+  meetingTime,
+} from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text } from "react-native";
 import { NativeActionButton } from "../components/native/native-action-button";
 import {
   SettingsGroup,
@@ -12,11 +20,13 @@ import {
   SettingsRow,
 } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
+import { RowMenu } from "../components/ui/row-menu";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
+import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
 import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
@@ -52,8 +62,23 @@ export default function MeetingsScreen() {
     save: (id: string, send) => send("meetings/leave", { id }),
     stale: [read.queryKey],
   });
-  const busy = join.pending || leave.pending;
-  const error = join.error ?? leave.error ?? list.error;
+  const control = useSave<
+    { id: string; action: MeetingControlAction },
+    { requiresRejoin: boolean }
+  >({
+    save: (input, send) => send("meetings/control", input),
+    stale: [read.queryKey],
+    onSaved: (saved) => {
+      if (saved.requiresRejoin) {
+        Alert.alert(
+          t`Trust confirmed`,
+          t`Interactivity cannot be re-enabled during a live call. Leave the meeting and add the bot again to turn it back on.`,
+        );
+      }
+    },
+  });
+  const busy = join.pending || leave.pending || control.pending;
+  const error = join.error ?? leave.error ?? control.error ?? list.error;
   const errorMessage = error ? errorText(error, t`Could not update meetings`) : "";
   useScreenHeader({ title: t`Meetings` });
 
@@ -113,15 +138,44 @@ export default function MeetingsScreen() {
             const canLeave = canLeaveMeeting(meeting.status);
             const time =
               canRead || !canLeave ? meetingTime(meeting.createdAt, dateLocale) : undefined;
-            return (
+            const safetySummary = meetingSafetyLabel(meeting.safety);
+            const baseDetail = canRead
+              ? time
+              : (meeting.error ?? meetingStatusLabel(meeting.status));
+            const detail =
+              baseDetail && safetySummary
+                ? `${baseDetail} (${safetySummary})`
+                : (baseDetail ?? safetySummary);
+            const actions = canLeave ? meetingControlActions(meeting.status, meeting.safety) : [];
+            const options = actions.map(meetingControlActionLabel);
+            const openActions = () => {
+              if (!actions.length) return;
+              showIOSActionSheet(
+                {
+                  title: meetingPlatformLabel(meeting.platform),
+                  options: [...options, t`Cancel`],
+                  cancelButtonIndex: options.length,
+                },
+                (index) => {
+                  const action = actions[index];
+                  if (action) control.run({ id: meeting.id, action });
+                },
+              );
+            };
+            // An Android alert shows at most three buttons, so its actions go in a menu.
+            const menu = Platform.OS === "android" && !canRead && actions.length > 0;
+            const pressable = canRead || actions.length > 0;
+            const row = (
               <SettingsRow
                 key={meeting.id}
                 title={meetingPlatformLabel(meeting.platform)}
-                detail={canRead ? time : (meeting.error ?? meetingStatusLabel(meeting.status))}
+                detail={detail}
                 value={canRead ? undefined : time}
                 chevron={canRead ? "right" : undefined}
-                accessibilityRole={canRead ? "button" : undefined}
-                accessibilityHint={canRead ? t`View transcript` : undefined}
+                accessibilityRole={pressable ? "button" : undefined}
+                accessibilityHint={
+                  canRead ? t`View transcript` : pressable ? t`Meeting actions` : undefined
+                }
                 onPress={
                   canRead
                     ? () =>
@@ -129,7 +183,9 @@ export default function MeetingsScreen() {
                           pathname: "/meeting-transcript",
                           params: { id: meeting.id, botId },
                         })
-                    : undefined
+                    : actions.length > 0 && !menu
+                      ? openActions
+                      : undefined
                 }
                 trailing={
                   canLeave ? (
@@ -143,6 +199,21 @@ export default function MeetingsScreen() {
                   ) : undefined
                 }
               />
+            );
+            return menu ? (
+              <RowMenu
+                key={meeting.id}
+                disabled={busy}
+                actions={actions.map((action, index) => ({ id: action, title: options[index]! }))}
+                onAction={(id) => {
+                  const action = actions.find((item) => item === id);
+                  if (action) control.run({ id: meeting.id, action });
+                }}
+              >
+                {row}
+              </RowMenu>
+            ) : (
+              row
             );
           })}
         </SettingsGroup>

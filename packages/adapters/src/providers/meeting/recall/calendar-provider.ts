@@ -35,8 +35,16 @@ const rawEvent = z
     summary: z.string().optional(),
     recurringEventId: z.string().optional(),
     status: z.string().optional(),
+    organizer: z.object({ email: z.string().optional(), self: z.boolean().optional() }).nullish(),
     attendees: z
-      .array(z.object({ self: z.boolean().optional(), responseStatus: z.string().optional() }))
+      .array(
+        z.object({
+          email: z.string().optional(),
+          self: z.boolean().optional(),
+          organizer: z.boolean().optional(),
+          responseStatus: z.string().optional(),
+        }),
+      )
       .optional(),
   })
   .nullish();
@@ -94,6 +102,13 @@ function toConnection(row: z.infer<typeof calendarSchema>): MeetingCalendarConne
 }
 
 function toEvent(row: z.output<typeof eventSchema>): MeetingCalendarEvent {
+  const organizerAttendee = row.raw?.attendees?.find((person) => person.organizer);
+  const organizerEmail =
+    row.raw?.organizer?.email?.trim() || organizerAttendee?.email?.trim() || null;
+  const organizerIsSelf = row.raw?.organizer?.self === true || Boolean(organizerAttendee?.self);
+  const attendeeEmails = (row.raw?.attendees ?? [])
+    .map((person) => person.email?.trim())
+    .filter((email): email is string => Boolean(email));
   return {
     id: row.id,
     calendarId: row.calendar_id,
@@ -106,6 +121,9 @@ function toEvent(row: z.output<typeof eventSchema>): MeetingCalendarEvent {
     declined:
       row.raw?.attendees?.some((person) => person.self && person.responseStatus === "declined") ??
       false,
+    ...(organizerEmail !== null && { organizerEmail }),
+    ...(organizerIsSelf && { organizerIsSelf: true }),
+    ...(attendeeEmails.length > 0 && { attendeeEmails }),
   };
 }
 

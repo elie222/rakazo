@@ -1,5 +1,6 @@
-import { expect, it } from "vitest";
-import { matchCalendarRule, meetingBookingKey } from "./calendar-rules.js";
+import type { PrismaClient } from "@rakazo/db";
+import { expect, it, vi } from "vitest";
+import { loadBookingSafety, matchCalendarRule, meetingBookingKey } from "./calendar-rules.js";
 
 it("uses an explicit skip or event selection before the recurring preference", () => {
   const rule = { targetId: "series-a", scope: "series", botId: "bot-a" };
@@ -19,4 +20,26 @@ it("deduplicates copies of an occurrence while isolating spaces, bots, and repea
   expect(
     meetingBookingKey("space-a", "bot-a", "conference-a", new Date("2026-11-25T10:00:00Z")),
   ).not.toBe(key);
+});
+
+it("offers meeting controls only on reservations the member owns", async () => {
+  const findMany = vi.fn(async () => [{ id: "session-own", safety: { muted: true } }]);
+  const prisma = { meetingSession: { findMany } } as unknown as PrismaClient;
+  const owner = { spaceId: "space-a", userId: "user-a" };
+  const safety = await loadBookingSafety(prisma, owner, [
+    { eventId: "event-own", sessionId: "session-own" },
+    // Another member booked this meeting first, so the reservation is theirs.
+    { eventId: "event-shared", sessionId: "session-shared" },
+  ]);
+  expect(findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { id: { in: ["session-own", "session-shared"] }, ...owner },
+    }),
+  );
+  expect([...safety.keys()]).toEqual(["event-own", "event-shared"]);
+  expect(safety.get("event-shared")).toEqual({});
+  expect(safety.get("event-own")).toMatchObject({
+    sessionId: "session-own",
+    safety: { muted: true, cameraOff: false },
+  });
 });

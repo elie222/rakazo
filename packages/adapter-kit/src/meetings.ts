@@ -1,6 +1,7 @@
 import type {
   MeetingAttendance,
   MeetingPlatform,
+  MeetingSessionSafety,
   MeetingStatus,
   MeetingTurn,
 } from "@rakazo/contracts";
@@ -15,6 +16,8 @@ export interface MeetingJoinRequest {
   mediaUrl?: string;
   /** The media page can process live speech and reply aloud. Disclose this on joining. */
   liveVoice?: boolean;
+  /** Enforced meeting safety state for this join. */
+  safety?: MeetingSessionSafety;
 }
 
 export interface MeetingObservation {
@@ -38,6 +41,8 @@ export interface MeetingProvider {
   find(sessionId: string, signal: AbortSignal): Promise<MeetingObservation | null>;
   get(externalId: string, signal: AbortSignal): Promise<MeetingObservation | null>;
   leave(externalId: string, signal: AbortSignal): Promise<MeetingObservation | undefined>;
+  /** Hides or stops camera output media for a live meeting participant, when supported. */
+  disableCamera?(externalId: string, signal: AbortSignal): Promise<void>;
   requestTranscript(
     recordingId: string,
     signal: AbortSignal,
