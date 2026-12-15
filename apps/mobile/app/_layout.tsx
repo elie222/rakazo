@@ -64,7 +64,6 @@ import {
   loadSessionToken,
   registerSessionDiskCache,
   sessionOnlyInMemory,
-  snapshotSessionToken,
   subscribeSessionGeneration,
 } from "../lib/api/session";
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
@@ -501,15 +500,12 @@ function LayoutContent() {
         // restart waits for the language to load rather than saving the default.
         // Notification restoration must not keep the native splash visible.
         const generation = currentSessionGeneration();
-        void snapshotSessionToken()
-          .then((session) => {
-            if (!session.ok || generation !== currentSessionGeneration()) return;
-            if (!session.value || sessionOnlyInMemory()) publishHomeBots(null);
-            return resumeLiveNotifications(
-              currentApiBase(),
-              session.value,
-              selectedSpaceId() ?? "",
-            );
+        void loadSessionToken()
+          .then((token) => {
+            if (generation !== currentSessionGeneration()) return;
+            if (!token || sessionOnlyInMemory()) publishHomeBots(null);
+            if (token)
+              return resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? "");
           })
           .catch(() => undefined);
       })

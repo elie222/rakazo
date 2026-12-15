@@ -1,8 +1,11 @@
-import { chatSnoozed, isRunWaitingOnUser, isRunWorking, logoAvatarTraits } from "@rakazo/core";
-import type { MobileSpaceNavigation } from "../api/mobile-types";
-import { mobileBotAvatarPresentation } from "../bots/bot-avatar";
+import type { SpaceNavigation } from "@rakazo/contracts";
+import { parseBotAvatarValue } from "@rakazo/contracts";
+import { resolvePersonaColorDef } from "../avatars/bot-avatar-colors.js";
+import { logoAvatarTraits } from "../avatars/logo-avatar-traits.js";
+import { isRunWaitingOnUser, isRunWorking } from "../runs/run-state.js";
+import { chatWakeTime } from "../threads/chat-snooze.js";
 
-export function homeBots({ current, spaces }: MobileSpaceNavigation, now: number) {
+export function homeBots({ current, spaces }: SpaceNavigation) {
   return [current, ...spaces.filter((space) => space.id !== current.id)]
     .flatMap((space) => space.bots.map((bot) => ({ bot, spaceId: space.id })))
     .sort(
@@ -12,7 +15,7 @@ export function homeBots({ current, spaces }: MobileSpaceNavigation, now: number
         b.updatedAt.localeCompare(a.updatedAt),
     )
     .map(({ bot, spaceId }) => {
-      const avatar = mobileBotAvatarPresentation(bot.color);
+      const avatar = parseBotAvatarValue(bot.color);
       return {
         id: bot.id,
         spaceId,
@@ -21,12 +24,12 @@ export function homeBots({ current, spaces }: MobileSpaceNavigation, now: number
           bot.avatarSet === "rakazo"
             ? logoAvatarTraits(bot.id, bot.color).color
             : avatar.kind === "shape" || avatar.kind === "color"
-              ? avatar.color
+              ? resolvePersonaColorDef("preview", avatar.color).hex
               : undefined,
         unread: bot.unread,
         working: isRunWorking(bot.status),
         waiting: isRunWaitingOnUser(bot.status),
-        snoozed: chatSnoozed(bot, now),
+        snoozedUntilMs: chatWakeTime(bot),
       };
     });
 }

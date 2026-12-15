@@ -5,7 +5,7 @@ import WidgetKit
 struct HomeBots: Widget {
   var body: some WidgetConfiguration {
     AppIntentConfiguration(kind: "HomeBots", intent: HomeBotsIntent.self, provider: HomeBotsProvider()) {
-      HomeBotsView(bots: $0.bots, unread: $0.unread)
+      HomeBotsView(bots: $0.bots, unread: $0.unread, date: $0.date)
         .containerBackground(.background, for: .widget)
     }
     .configurationDisplayName("Bots")
@@ -46,7 +46,11 @@ struct HomeBot: Decodable, Identifiable {
   let unread: Bool
   let working: Bool
   let waiting: Bool
-  var snoozed = false
+  var snoozedUntilMs: Double?
+
+  var wake: Date? { snoozedUntilMs.map { Date(timeIntervalSince1970: $0 / 1000) } }
+
+  func snoozed(at date: Date) -> Bool { (wake ?? .distantPast) > date }
 
   var link: URL? { chatLink(spaceId: spaceId, botId: id) }
 
@@ -77,13 +81,18 @@ struct HomeBot: Decodable, Identifiable {
 }
 
 struct HomeBotsEntry: TimelineEntry {
-  let date = Date()
+  let date: Date
   let bots: [HomeBot]
   let unread: Int
 
-  init(bots: [HomeBot]) {
-    self.bots = Array(bots.prefix(6))
-    unread = bots.filter { $0.unread && !$0.snoozed }.count
+  let nextWake: Date?
+
+  init(bots: [HomeBot], automatic: Bool = true, date: Date = .now) {
+    self.date = date
+    let awake = bots.filter { !$0.snoozed(at: date) }
+    self.bots = Array((automatic ? awake : bots).prefix(6))
+    unread = awake.filter(\.unread).count
+    nextWake = bots.compactMap(\.wake).filter { $0 > date }.min()
   }
 }
 
@@ -97,13 +106,14 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
   }
 
   func timeline(for configuration: HomeBotsIntent, in context: Context) async -> Timeline<HomeBotsEntry> {
-    Timeline(entries: [entry(configuration)], policy: .never)
+    let current = entry(configuration)
+    return Timeline(entries: [current], policy: current.nextWake.map { .after($0) } ?? .never)
   }
 
   private func entry(_ configuration: HomeBotsIntent) -> HomeBotsEntry {
     let ids = configuration.bots?.map(\.id) ?? []
-    let bots = ids.isEmpty ? HomeBot.load().filter { !$0.snoozed } : HomeBot.load(ids: ids)
-    return HomeBotsEntry(bots: bots)
+    let bots = HomeBot.load(ids: ids.isEmpty ? nil : ids)
+    return HomeBotsEntry(bots: bots, automatic: ids.isEmpty)
   }
 }
 
@@ -111,6 +121,7 @@ struct HomeBotsView: View {
   @Environment(\.widgetFamily) private var family
   let bots: [HomeBot]
   let unread: Int
+  let date: Date
 
   var body: some View {
     if let first = bots.first {
@@ -174,7 +185,7 @@ struct HomeBotsView: View {
 
   private func detail(_ bot: HomeBot) -> some View {
     Group {
-      if bot.snoozed { Text("Snoozed") }
+      if bot.snoozed(at: date) { Text("Snoozed") }
       else if bot.waiting { Text("Needs attention") }
       else if bot.working { Text("Working…") }
       else if bot.unread { Text("Unread") }
@@ -208,7 +219,7 @@ struct HomeBotsView: View {
       .clipShape(Circle())
       .accessibilityHidden(true)
       .overlay(alignment: .bottomTrailing) {
-        if !bot.snoozed && (bot.waiting || bot.unread || bot.working) {
+        if !bot.snoozed(at: date) && (bot.waiting || bot.unread || bot.working) {
           Image(systemName: bot.waiting ? "exclamationmark.circle.fill" : bot.working ? "ellipsis.circle.fill" : "circle.fill")
             .font(.system(size: bot.waiting || bot.working ? 14 : 9))
             .foregroundStyle(bot.waiting ? Color.orange : Color.blue)

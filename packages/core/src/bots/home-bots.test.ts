@@ -1,6 +1,6 @@
+import type { SpaceNavigation } from "@rakazo/contracts";
 import { expect, it } from "vitest";
-import type { MobileSpaceNavigation } from "../api/mobile-types";
-import { homeBots } from "./home-bots";
+import { homeBots } from "./home-bots.js";
 
 it("ranks pins across spaces while retaining snoozed choices without message text", () => {
   const bot = {
@@ -27,13 +27,11 @@ it("ranks pins across spaces while retaining snoozed choices without message tex
       ],
     },
   ];
-  const result = homeBots({ current, spaces } as MobileSpaceNavigation, Date.parse("2026-01-03"));
-  expect(result.filter((bot) => !bot.snoozed).map((bot) => bot.id)).toEqual([
-    "pin",
-    "unread",
-    "recent",
-  ]);
-  expect(result.find((bot) => bot.id === "quiet")).toMatchObject({ snoozed: true });
+  const result = homeBots({ current, spaces } as SpaceNavigation);
+  expect(result.map((bot) => bot.id)).toEqual(["quiet", "pin", "unread", "recent"]);
+  expect(result.find((bot) => bot.id === "quiet")).toMatchObject({
+    snoozedUntilMs: Date.parse("2026-01-05T00:00:00Z"),
+  });
   expect(result.find((bot) => bot.id === "pin")).toMatchObject({
     spaceId: "personal",
     waiting: true,
@@ -52,6 +50,6 @@ it("keeps an explicitly selectable chat beyond the first 200 recommendations", (
     status: "idle",
   }));
   const current = { id: "work", bots };
-  const navigation = { current, spaces: [current] } as MobileSpaceNavigation;
-  expect(homeBots(navigation, 0).at(-1)?.id).toBe("200");
+  const navigation = { current, spaces: [current] } as SpaceNavigation;
+  expect(homeBots(navigation).at(-1)?.id).toBe("200");
 });
