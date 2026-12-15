@@ -350,6 +350,48 @@ describe("pr-digest", () => {
       expect(result.stdout).not.toContain("\x07");
     });
 
+    it("shows Qodo advice without requiring a reply and keeps serious findings open", () => {
+      const rule = ["📘 Rule violation", "⚙ Maintainability"];
+      const advice = [
+        finding(1, "Move the helper", [...rule, "⭐ New"]),
+        finding(2, "Low impact", [...bug, "🟢 Low"]),
+        finding(3, "Minor regression", [...bug, "Medium"]),
+      ];
+      const quiet = runDigest({ conversation: [sticky(advice)] });
+      expect(quiet.status).toBe(0);
+      expect(quiet.stdout).toContain("advisory (qodo 1) Move the helper");
+      expect(quiet.stdout).toContain("advisory (qodo 3) Minor regression");
+
+      const mixed = runDigest({
+        conversation: [
+          sticky([
+            ...advice,
+            finding(4, "Exposes credentials", [...rule, "Security"]),
+            finding(5, "Drops writes", [...rule, "🔴 High"]),
+            finding(6, "Low severity in title only", ["Unknown"]),
+            finding(7, "Unexpected classification", [...rule, "Blocker"]),
+            finding(8, "Unrecognized impact", ["Medium", "Unknown"]),
+            finding(9, "Conflicting categories", [...rule, ...bug]),
+          ]),
+        ],
+      });
+      expect(mixed.status).toBe(11);
+      expect(mixed.stdout).toContain("6 open · 0 answered");
+      expect(mixed.stdout).toContain("Exposes credentials [");
+      expect(mixed.stdout).toContain("Drops writes [");
+      expect(mixed.stdout).toContain("Low severity in title only [");
+    });
+
+    it("shows advice without claiming a completed review when the commit marker is missing", () => {
+      const review = sticky([
+        finding(1, "Move the helper", ["📘 Rule violation", "⚙ Maintainability"]),
+      ]);
+      review.body = review.body.replace(/<!-- .*? -->/, "");
+      const result = runDigest({ conversation: [review] });
+      expect(result.stdout).toContain("advisory (qodo 1) Move the helper");
+      expect(result.stdout).toContain("VERDICT pending (Qodo review)");
+    });
+
     it("stops blocking on a finding your reply quotes, even after Qodo edits the comment", () => {
       const current = sticky([
         finding(1, "Don&#x27;t drop the key", bug),

@@ -338,6 +338,15 @@ findings() {
     def qodo_sha:
       [select(qodo_restarted | not) | qodo_current
        | scan("<!-- https://github\\.com/[^ ]+/commit/([0-9a-f]{7,40}) -->") | .[0]] | first;
+    # Use structured tags only. Unknown formats still require review.
+    def advisory:
+      (map(sub("^[^[:alnum:]]+"; "") | ascii_downcase) - ["new"]) as $tags
+      | ["low", "medium", "informational", "remediation recommended"] as $advice
+      | ($tags - $advice | unique) as $kind
+      | $kind == ["maintainability", "rule violation"]
+        or (($tags - $advice | length) < ($tags | length)
+            and ($kind - ["bug", "rule violation", "correctness", "reliability", "performance",
+                          "observability", "maintainability"] | length) == 0);
     def qodo_findings:
       [qodo_current | split("<summary>\\s+(?=\\d+\\.\\s)"; null) | .[1:][]
        | capture("^(?<n>\\d+)\\.\\s+(?<head>[\\s\\S]*?)</summary>(?<rest>[\\s\\S]*)")
@@ -346,6 +355,7 @@ findings() {
           title: (.head | sub("<code>[\\s\\S]*$"; "") | gsub("<[^>]+>"; "") | decode
                   | gsub("\\s+"; " ") | printable | sub("^ "; "") | sub(" $"; "")),
           closed: ((.head | test("<s>")) or ($tags | any(test("Resolved|Outdated")))),
+          advisory: ($tags | advisory),
           new: ($tags | any(test("New"))),
           category: ($tags | map(select(test("New") | not)) | join(", ")),
           detail: ((.rest | capture("<pre>(?<p>[\\s\\S]*?)</pre>").p) // "")}];'
@@ -397,7 +407,7 @@ findings() {
        | {key: \"\(.id):\(.updated_at)\", id, author: .user.login,
           path: \"(conversation)\", line: 0, body: (.body | clean)}]" <<<"$convo")
 
-  # A Qodo finding stays open until Qodo marks it resolved, or until *you* post
+  # A blocking Qodo finding stays open until Qodo marks it resolved, or until *you* post
   # a conversation comment that quotes the sticky permalink and the finding's
   # title. Its key is its title, not the comment's updated_at, so re-reviews
   # of a new head do not reopen findings already answered, while a finding
@@ -419,7 +429,7 @@ findings() {
   qodo_open=$(jq --argjson n "$BODY_CHARS" "
     $clean_def
     $qodo_def
-    [.[] | select(.answered | not)
+    [.[] | select(.answered or .advisory | not)
      | {key: \"q\(.id):\(.title)\", id, author, path: \"(qodo \(.n))\", line: 0,
         body: (\"\(.title) [\(.category)\(if .new then \", new\" else \"\" end)] \"
                + (.detail | gsub(\"\\n>\"; \"\\n\") | clean | decode))}]" <<<"$qodo")
@@ -531,9 +541,10 @@ digest() {
   if [ -n "$QODO_SHA" ]; then
     local at="head"
     [[ $head == "$QODO_SHA"* || $QODO_SHA == "$head"* ]] || at="${QODO_SHA:0:8}, not the head yet"
-    jq -r --arg at "$at" '"qodo reviewed \($at) · \([.[] | select(.answered | not)] | length) open · \([.[] | select(.answered)] | length) answered"
+    jq -r --arg at "$at" '"qodo reviewed \($at) · \([.[] | select(.answered or .advisory | not)] | length) open · \([.[] | select(.answered)] | length) answered"
       + ([.[] | select(.answered) | "\n  answered (qodo \(.n)) \(.title)"] | join(""))' <<<"$QODO"
   fi
+  jq -r '.[] | select(.advisory and (.answered | not)) | "  advisory (qodo \(.n)) \(.title)"' <<<"$QODO"
 
   if [ "$open_n" -gt 0 ]; then
     # Show a finding in full once. On later cycles it stays listed — nothing is
