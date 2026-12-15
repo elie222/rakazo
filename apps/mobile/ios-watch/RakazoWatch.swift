@@ -144,7 +144,7 @@ private struct WatchChats: View {
             listenFor: $listenFor
           ) {
             // Only a refreshed roster can establish that the open chat is gone.
-            if loading { needsReload = true } else { await load() }
+            needsReload = true
           }
         }
       }
@@ -356,12 +356,12 @@ private struct WatchConversation: View {
   let row: WatchChatRow
   let scope: UUID
   let rosterVersion: Int
-  @State private var resumeAfterReload = false
+  @State private var retriedAccess = false
   let fallbackVoice: Bool?
   @State private var canTranscribe: Bool?
   /// Set when a complication or shortcut opened the chat to speak a message.
   @Binding var listenFor: String?
-  let reloadChats: () async -> Void
+  let reloadChats: () -> Void
 
   @Environment(\.scenePhase) private var phase
   @State private var messages: [WatchMessage] = []
@@ -435,8 +435,8 @@ private struct WatchConversation: View {
       .onChange(of: botWorking) { proxy.scrollTo(Self.composer, anchor: .bottom) }
     }
     .onChange(of: rosterVersion) {
-      guard resumeAfterReload else { return }
-      resumeAfterReload = false
+      guard failure == .reload, !retriedAccess else { return }
+      retriedAccess = true
       needsRefresh = true
     }
     .onChange(of: connection.chatRevision) {
@@ -497,6 +497,7 @@ private struct WatchConversation: View {
         do {
           let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
           guard !Task.isCancelled else { return }
+          retriedAccess = false
           if reply.changed == true { await refresh() } else { waits += 1 }
           return
         } catch {
@@ -504,8 +505,7 @@ private struct WatchConversation: View {
           let reason = error as? WatchFailure ?? .unavailable
           if reason == .reload {
             // Read with the refreshed scope before resuming the live feed.
-            resumeAfterReload = true
-            await reloadChats()
+            recoverAccess()
             return
           }
           guard reason == .unavailable, delay > 0 else {
@@ -521,7 +521,14 @@ private struct WatchConversation: View {
 
   private static let composer = "composer"
 
+  private func recoverAccess() {
+    // A denied read or stream can persist even after discovery. Retry once per recovery.
+    failure = .reload
+    if !retriedAccess { reloadChats() }
+  }
+
   private func refresh(fullRefresh: Bool = false) async {
+    if fullRefresh { retriedAccess = false }
     guard !working else {
       needsFullRefresh = needsFullRefresh || fullRefresh
       needsRefresh = true
@@ -552,7 +559,7 @@ private struct WatchConversation: View {
       let reason = error as? WatchFailure ?? .unavailable
       messages = []
       botWorking = false
-      if reason == .reload { await reloadChats() }
+      if reason == .reload { recoverAccess() }
       else { failure = reason }
     }
   }
@@ -578,7 +585,7 @@ private struct WatchConversation: View {
       let reason = error as? WatchFailure ?? .sendUnconfirmed
       if reason == .reload {
         sendFailure = .sendRejected
-        await reloadChats()
+        reloadChats()
       }
       else if reason == .signIn || reason == .unlockPhone { failure = reason }
       else { sendFailure = reason }
