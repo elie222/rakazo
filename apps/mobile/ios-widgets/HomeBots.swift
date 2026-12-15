@@ -38,6 +38,12 @@ struct HomeBotChoice: AppEntity {
     spaceName = bot.spaceName
   }
 
+  init(unavailableID: String) {
+    id = unavailableID
+    name = "Unavailable bot"
+    spaceName = nil
+  }
+
   var displayRepresentation: DisplayRepresentation {
     DisplayRepresentation(title: "\(name)", subtitle: spaceName.map { "\($0)" })
   }
@@ -45,7 +51,10 @@ struct HomeBotChoice: AppEntity {
 
 struct HomeBotQuery: EntityQuery {
   func entities(for identifiers: [String]) async throws -> [HomeBotChoice] {
-    (HomeBot.load(ids: identifiers) ?? []).map(HomeBotChoice.init)
+    let bots = HomeBot.load() ?? []
+    return identifiers.map { id in
+      bots.first { $0.id == id }.map(HomeBotChoice.init) ?? HomeBotChoice(unavailableID: id)
+    }
   }
 
   func suggestedEntities() async throws -> [HomeBotChoice] {

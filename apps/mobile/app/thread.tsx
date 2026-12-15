@@ -95,14 +95,7 @@ export default function ThreadRoute() {
             replaceWithSignIn();
             return null;
           }
-          const selection = selectedSpaceId();
-          try {
-            return await verifiedScope();
-          } catch (error) {
-            // A successful me retry can clear an inaccessible space, invalidating the original scope.
-            if (isCurrent() && selection && !selectedSpaceId()) return verifiedScope();
-            throw error;
-          }
+          return verifiedScope();
         })
         .then((scope) => {
           if (scope && isCurrent())

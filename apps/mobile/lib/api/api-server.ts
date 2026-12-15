@@ -113,10 +113,16 @@ export async function loadApiBase() {
 }
 export async function selectSpace(id: string, canCommit?: () => boolean) {
   const requestGeneration = nextSpaceSelectionRequest();
-  if (!(await clearStoredValue(SPACE_ROLLBACK_KEY))) return false;
-  // Rollback cleanup is the first await. A newer selection may have claimed
-  // the live space while this call was still deleting the rollback record.
-  if (requestGeneration !== spaceSelectionSeq() || canCommit?.() === false) return false;
+  const ownsRequest = () => requestGeneration === spaceSelectionSeq() && canCommit?.() !== false;
+  if (canCommit) {
+    // Cancellation during cleanup must leave a durable copy of a rollback-only selection.
+    const rollback = await readSecureItem(SPACE_ROLLBACK_KEY);
+    if (!rollback.ok || !ownsRequest()) return false;
+    const current = selectedSpaceId();
+    if (rollback.value && current && !(await writeStoredValue(SPACE_KEY, current))) return false;
+    if (!ownsRequest()) return false;
+  }
+  if (!(await clearStoredValue(SPACE_ROLLBACK_KEY)) || !ownsRequest()) return false;
   // Claim memory before persisting: recovery paths reconcile against the
   // in-memory selection, so a durable write must never precede its owner.
   const previousSpaceId = rawSelectedSpaceId();
@@ -209,6 +215,22 @@ export async function adoptDeletedSpaceFallback(id: string): Promise<boolean> {
 export async function selectInitialSpace(id: string) {
   if (selectedSpaceId()) return true;
   return selectSpace(id);
+}
+/** Accept both inbox replies together, including recovery that cleared a stale selection. */
+export async function acceptInboxSpace(
+  selection: number,
+  rosterId: string,
+  accountSpaceId: string,
+) {
+  if (rosterId !== accountSpaceId) return false;
+  if (selectedSpaceId()) {
+    return selection === currentSpaceSelectionGeneration() && rosterId === selectedSpaceId();
+  }
+  const before = currentSpaceSelectionGeneration();
+  if (!(await selectInitialSpace(accountSpaceId))) {
+    throw new Error(t`Could not save the default space`);
+  }
+  return currentSpaceSelectionGeneration() === before + 1 && selectedSpaceId() === rosterId;
 }
 export async function loadOrganizationSpaces(): Promise<Record<string, string>> {
   try {

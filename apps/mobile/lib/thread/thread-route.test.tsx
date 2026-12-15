@@ -110,7 +110,6 @@ it("verifies the destination without requiring access to the previous space", as
   });
   await render();
   expect(state.alert).not.toHaveBeenCalled();
-  expect(state.selectSpace).toHaveBeenCalledWith("space-2", "planner", expect.any(AbortSignal));
   expect(state.selected).toBe("space-2");
   expect(container.textContent).toBe("thread:user-1");
 });

@@ -6,7 +6,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
-import { selectInitialSpace } from "../api/api-server";
+import { acceptInboxSpace } from "../api/api-server";
 import type {
   MobileBot,
   MobileBotSection,
@@ -29,7 +29,7 @@ import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
 import { ensureOrganizations, organizationSwitchEpoch } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
-import { publishHomeBots } from "./publish-home-bots";
+import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
 
 /** The account this launch has saved its language to (see the inbox load). */
@@ -104,6 +104,7 @@ export function useInbox(
     const generation = currentSessionGeneration();
     const organization = organizationSwitchEpoch();
     const selection = currentSpaceSelectionGeneration();
+    const publish = beginHomeBotsRead();
     const sameSession = () =>
       generation === currentSessionGeneration() &&
       organization === organizationSwitchEpoch() &&
@@ -114,14 +115,8 @@ export function useInbox(
     try {
       const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
       if (!isCurrent()) return;
-      // A successful stale-space recovery clears the selection before installing the fallback.
-      const sameSelection =
-        selection === currentSpaceSelectionGeneration() ||
-        (!selectedSpaceId() && navigation.current.id === nextMe.spaceId);
-      if (!(await selectInitialSpace(nextMe.spaceId))) {
-        throw new Error(t`Could not save the default space`);
-      }
-      if (!isCurrent()) return;
+      if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) return;
+      if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
       if (!nextMe.billingEnabled) {
         forgetReferrals();
         setBillingReady(true);
@@ -148,7 +143,7 @@ export function useInbox(
           })
           .catch(() => undefined);
       }
-      if (sameSelection && navigation.current.id === selectedSpaceId()) publishHomeBots(navigation);
+      publish(navigation);
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
       setGroups((current) => retainInboxValue(current, navigation.current.groups));

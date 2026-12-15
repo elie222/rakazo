@@ -1321,9 +1321,9 @@ describe("widget destinations", () => {
       vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
         const space = new Headers(init.headers).get("x-rakazo-space-id");
         spaces.push(space);
-        return space || expired
-          ? rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized")
-          : jsonResponse({ json: { spaces: [] } });
+        if (space === "team" || expired)
+          return rpcErrorResponse(401, "UNAUTHORIZED", "Unauthorized");
+        return jsonResponse({ json: { current: { id: "work", bots: [] }, spaces: [] } });
       });
       const rejected = vi.fn();
       const unsubscribe = subscribeSessionRejected(rejected);
@@ -1331,7 +1331,8 @@ describe("widget destinations", () => {
         const result = selectWidgetSpace("team", "planner", new AbortController().signal);
         if (expired) await expect(result).rejects.toMatchObject({ status: 401 });
         else await expect(result).resolves.toBe(false);
-        expect(spaces).toEqual(["team", null]);
+        expect(spaces).toEqual(expired ? ["team", null] : ["team", null, "work"]);
+        if (!expired) expect(setHomeBots).toHaveBeenLastCalledWith("[]");
         expect(rejected).toHaveBeenCalledTimes(expired ? 1 : 0);
         expect(store.has("rakazo.session_token")).toBe(!expired);
         if (!expired) expect(selectedSpaceId()).toBe("work");
@@ -1340,6 +1341,26 @@ describe("widget destinations", () => {
       }
     },
   );
+  it("keeps a newer inbox publication when an earlier widget tap finishes late", async () => {
+    await start("team");
+    const { fetchMock, fetchStarted, resolveFetch } = deferredFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    const pending = selectWidgetSpace("team", "planner", new AbortController().signal);
+    await fetchStarted;
+    const current = {
+      id: "team",
+      name: "Team",
+      bots: [],
+      groups: [],
+      botSections: [],
+      externalConversations: [],
+    };
+    publishHomeBots({ current, spaces: [], firstBotDue: false });
+    resolveFetch(jsonResponse({ json: { current: team, spaces: [team] } }));
+    await pending;
+    expect(setHomeBots).toHaveBeenLastCalledWith("[]");
+  });
+
   it("refuses paused destinations and archived picks but permits cached same-space history offline", async () => {
     await start("work");
     const signal = new AbortController().signal;
