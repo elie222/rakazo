@@ -269,7 +269,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     billingOverride ??
     (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingEmulator);
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
-  const seatListener = billingProvider && env.wakeupDriver !== "memory" ? 1 : 0;
+  const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
+  const seatListener = billingProvider && env.wakeupDriver !== "memory" && !seatUrl ? 1 : 0;
   const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 8);
   configureProviderTransactionPool(poolMax);
   const created = prismaOverride
@@ -933,7 +934,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor);
   app.use("*", logRouteMiss);
 
-  const stopSeatWorker = await startSeatWorker(jobPool, billing, REQUEST_DRAIN_MS);
+  const stopSeatWorker = await startSeatWorker(jobPool, billing, REQUEST_DRAIN_MS, seatUrl);
   let stopped: Promise<void> | undefined;
   return {
     app,
