@@ -637,6 +637,13 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       expect(repaired?.runAt).toEqual(due);
       await repair();
       expect(await keyedRow(key)).toEqual(repaired);
+      const retryAt = new Date(due.getTime() + 30_000);
+      await testPool().query(
+        "update graphile_worker._private_jobs set attempts = 1, run_at = $2 where key = $1",
+        [key, retryAt],
+      );
+      await repair();
+      expect(await keyedRow(key)).toMatchObject({ attempts: 1, runAt: retryAt });
       await testPool().query(
         "update graphile_worker._private_jobs set attempts = max_attempts, locked_at = now(), locked_by = $1 where key = $1",
         [key],

@@ -45,6 +45,7 @@ import {
 import { listAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
+import { enqueueCurrentRoutineWake } from "../wakeups/routine-wakeup.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 
 /** A routine run stopped by a transient model error gets one more try this much later. */
@@ -397,14 +398,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
     }
     // The in-memory publisher runs immediately, so publish only after the claim commits.
-    // Lock and compare again so a concurrent edit keeps its own wake.
     if (nextRunAt) {
-      await deps.prisma.$transaction(async (tx) => {
-        const current = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM routines WHERE id = ${routine.id} AND active
-            AND "nextRunAt" = ${nextRunAt} FOR UPDATE`;
-        if (current.length) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
-      });
+      await deps.prisma.$transaction((tx) =>
+        enqueueCurrentRoutineWake(tx, deps.jobs, routine.id, nextRunAt),
+      );
     }
     await deps.events.notify(thread.id, claimed.superseded.seq);
     await deps.events.publishSpaceChange?.(routine.spaceId, "runs");

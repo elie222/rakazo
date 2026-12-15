@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
-import { routineWakeupJob, runContinueJob } from "@rakazo/adapter-kit";
+import { runContinueJob } from "@rakazo/adapter-kit";
 import {
   BACKGROUND_HELPER_TRIGGER,
   mapConcurrent,
@@ -20,6 +20,7 @@ import { findRunRecoveryBlockers } from "../lifecycle/run-recovery.js";
 import { reconcileStuckWork } from "../lifecycle/stuck-work.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { isLoopGuardStopText } from "../turn/tool-loop.js";
+import { enqueueCurrentRoutineWake } from "./routine-wakeup.js";
 
 const DEFAULT_INTERVAL_MS = 30_000;
 /** The longest a pass waits while the database is unavailable. */
@@ -502,21 +503,12 @@ export function createJobReconciler(
           // Leave pool connections available for workers during a full page of repairs.
           mapConcurrent(routines, 4, async ({ id, nextRunAt }) => {
             if (!nextRunAt) return;
-            const job = routineWakeupJob(id, nextRunAt);
             await deps.prisma
-              .$transaction(async (tx) => {
-                // A claim or edit may have advanced since the page was read. Serialize the repair
-                // with that write and preserve backoff only for the same occurrence.
-                const current = await tx.$queryRaw<{ id: string }[]>`
-                SELECT id FROM routines WHERE id = ${id} AND active AND "nextRunAt" = ${nextRunAt}
-                FOR UPDATE SKIP LOCKED`;
-                if (current.length)
-                  await deps.jobs.enqueueIn(tx, {
-                    ...job,
-                    keepExisting: true,
-                    replaceLockedBefore: abandonedQueuedLockAt,
-                  });
-              })
+              .$transaction((tx) =>
+                enqueueCurrentRoutineWake(tx, deps.jobs, id, nextRunAt, {
+                  replaceLockedBefore: abandonedQueuedLockAt,
+                }),
+              )
               .catch((reason: unknown) => {
                 // Drain the page before releasing leadership or retrying any of its jobs.
                 repairFailure ??= { reason };
