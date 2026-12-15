@@ -314,8 +314,12 @@ public class RakazoLiveAudioModule: Module {
       guard let self, self.running else { return }
       self.capturedAt = ProcessInfo.processInfo.systemUptime
       let unmuted = self.muteLock.withLock { !self.muted && self.muteGeneration == generation }
-      guard !wasMuted, unmuted, self.converter === converter,
-        let data = pcm16(from: buffer, with: converter)
+      guard !wasMuted, unmuted else {
+        // The call beats with the microphone, since timers slow down on a locked phone.
+        self.sendEvent("onAudio", ["base64": ""])
+        return
+      }
+      guard self.converter === converter, let data = pcm16(from: buffer, with: converter)
       else { return }
       self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
     }

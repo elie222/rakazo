@@ -1,12 +1,15 @@
 import { t } from "@lingui/core/macro";
-import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
+import type { LiveVoiceResume } from "@rakazo/contracts/voice-live";
 import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
-import { AiConsentBlocked } from "@rakazo/core";
+import type { LiveVoiceLinkMessage, LiveVoiceSocket } from "@rakazo/core";
+import { AiConsentBlocked, LiveVoiceLink } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ApiRequestContext } from "../api/api";
+import { AWAY_NOTES_HZ, BACK_NOTES_HZ, cueAudio } from "./live-voice-cues";
 
 const FAREWELL_DRAIN_MS = 4_000;
-const MAX_UPLOAD_BUFFERED_BYTES = 256 * 1024;
+/** A connection that is back sooner than this needs no sound about it. */
+const AWAY_CUE_MS = 1_000;
 
 interface LiveAudioSubscription {
   remove(): void;
@@ -18,6 +21,7 @@ export interface NativeLiveAudioModule {
   flush(): void;
   setMuted(muted: boolean): void;
   stop(): Promise<void>;
+  /** Comes all the time the microphone runs, also in the background; empty while muted. */
   addListener(
     event: "onAudio",
     listener: (payload: { base64: string }) => void,
@@ -29,16 +33,6 @@ export interface NativeLiveAudioModule {
 export interface LiveVoiceClient {
   setMuted(muted: boolean): void;
   close(): void;
-}
-
-export interface LiveVoiceSocket {
-  readonly readyState: number;
-  readonly bufferedAmount: number;
-  onmessage: ((event: { data: unknown }) => void) | null;
-  onerror: (() => void) | null;
-  onclose: (() => void) | null;
-  send(data: string): void;
-  close(code?: number): void;
 }
 
 function defaultCreateWebSocket(url: string, headers: Record<string, string>): LiveVoiceSocket {
@@ -58,6 +52,8 @@ export interface MobileLiveVoiceHost {
     caption?: string;
     heard?: string;
     muted?: boolean;
+    /** The connection is lost and the call is being taken back. */
+    reconnecting?: boolean;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   onConsentBlocked: (error: AiConsentBlocked) => void;
@@ -71,6 +67,7 @@ interface MobileLiveVoiceDeps {
   loadNative: () => Promise<NativeLiveAudioModule | null>;
   ensureConsent: (context: ApiRequestContext) => Promise<void>;
   requestMicPermission: (signal: AbortSignal) => Promise<{ granted: boolean }>;
+  callSoundsEnabled: () => Promise<boolean>;
   createWebSocket?: (url: string, headers: Record<string, string>) => LiveVoiceSocket;
 }
 
@@ -80,6 +77,7 @@ export function liveVoiceWsUrl(params: {
   callId: string;
   spaceId?: string | null;
   language?: string;
+  resume?: LiveVoiceResume;
 }): string {
   return buildLiveVoiceWsUrl({
     baseUrl: params.apiBase,
@@ -87,6 +85,7 @@ export function liveVoiceWsUrl(params: {
     callId: params.callId,
     spaceId: params.spaceId,
     language: params.language,
+    resume: params.resume,
   });
 }
 
@@ -110,14 +109,22 @@ export function startMobileLiveVoiceSession(
   let userMuted = false;
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
-  let ws: LiveVoiceSocket | null = null;
+  let link: LiveVoiceLink | null = null;
+  let callSounds = true;
+  let awayAt: number | null = null;
+  let awayCued = false;
   let audioSubs: LiveAudioSubscription[] = [];
   let audioStarted = false;
 
-  const send = (msg: LiveVoiceClientMessage) => {
-    if (closed || !ws || ws.readyState !== WebSocket.OPEN) return;
-    if (msg.type === "audio" && ws.bufferedAmount > MAX_UPLOAD_BUFFERED_BYTES) return;
-    ws.send(JSON.stringify(msg));
+  /**
+   * Says that the connection is lost, once the bot's speech has played out. Runs with the
+   * microphone, not on a timer: timers stop on a locked Android phone, and on an iPhone no cue is
+   * left waiting while another call or Siri has the sound.
+   */
+  const cueAway = () => {
+    if (awayAt === null || awayCued || playing || Date.now() - awayAt < AWAY_CUE_MS) return;
+    awayCued = true;
+    if (callSounds) audio?.play(cueAudio(AWAY_NOTES_HZ));
   };
 
   const teardown = (reason?: { error?: string; farewell?: string; allowFallback?: boolean }) => {
@@ -136,20 +143,7 @@ export function startMobileLiveVoiceSession(
       audioStarted = false;
       void bestEffort("live-voice.stop-native-audio", audio.stop());
     }
-    if (ws) {
-      const socket = ws;
-      ws = null;
-      if (socket.readyState === WebSocket.OPEN) {
-        try {
-          socket.send(JSON.stringify({ type: "end" } satisfies LiveVoiceClientMessage));
-        } catch {
-          // Ignore send failure during close.
-        }
-        socket.close(1000);
-      } else if (socket.readyState === WebSocket.CONNECTING) {
-        socket.close();
-      }
-    }
+    link?.end();
     if (!reason || !host.isActive()) return;
     if (!ready && reason.allowFallback !== false) {
       host.onFallback(reason.error);
@@ -166,12 +160,17 @@ export function startMobileLiveVoiceSession(
     try {
       audioSubs = [
         audio.addListener("onAudio", ({ base64 }) => {
-          if (closed || !ready || userMuted || host.isMuted() || !base64) return;
-          send({ type: "audio", payload: base64 });
+          if (closed) return;
+          link?.beat();
+          cueAway();
+          if (!ready || userMuted || host.isMuted() || !base64) return;
+          link?.sendAudio(base64);
         }),
         audio.addListener("onPlaybackDrained", () => {
+          const spoke = playing;
           playing = false;
-          if (closed || !host.isActive()) return;
+          // A cue leaves the phase as it was.
+          if (closed || !spoke || !host.isActive()) return;
           if (drainingReason) {
             teardown(drainingReason);
           } else {
@@ -197,7 +196,12 @@ export function startMobileLiveVoiceSession(
   };
 
   const boot = async () => {
-    audio = (await bestEffort("live-voice.load-native-audio", deps.loadNative())) ?? null;
+    const [native, sounds] = await Promise.all([
+      bestEffort("live-voice.load-native-audio", deps.loadNative()),
+      bestEffort("live-voice.load-call-sounds", deps.callSoundsEnabled()),
+    ]);
+    audio = native ?? null;
+    callSounds = sounds ?? true;
     if (closed || !host.isActive()) return;
     if (!audio) {
       teardown({ error: t`Live voice audio is unavailable on this device.` });
@@ -229,33 +233,13 @@ export function startMobileLiveVoiceSession(
     }
 
     const spaceId = host.requestContext.headers["x-rakazo-space-id"];
-    const url = liveVoiceWsUrl({
-      apiBase: host.requestContext.apiBase,
-      botId: host.botId,
-      callId: host.callId,
-      spaceId,
-      language: host.language,
-    });
     const headers: Record<string, string> = {
       origin: "rakazo://",
       ...host.requestContext.headers,
     };
 
-    try {
-      ws = createWebSocket(url, headers);
-    } catch {
-      teardown({ error: t`Could not connect to live voice.` });
-      return;
-    }
-
-    ws.onmessage = (event) => {
-      if (closed || typeof event.data !== "string") return;
-      let msg: LiveVoiceServerMessage;
-      try {
-        msg = JSON.parse(event.data) as LiveVoiceServerMessage;
-      } catch {
-        return;
-      }
+    const onMessage = (msg: LiveVoiceLinkMessage) => {
+      if (closed) return;
       switch (msg.type) {
         case "ready":
           void startNativeAudio().then((ok) => {
@@ -298,14 +282,41 @@ export function startMobileLiveVoiceSession(
           return;
       }
     };
-    ws.onerror = () => {
-      if (!closed && !drainingReason) teardown({ error: t`Live voice connection lost.` });
-    };
-    ws.onclose = () => {
-      if (!closed && !drainingReason) {
-        teardown({ error: ready ? undefined : t`Could not connect to live voice.` });
-      }
-    };
+
+    try {
+      link = new LiveVoiceLink({
+        open: (resume) =>
+          createWebSocket(
+            liveVoiceWsUrl({
+              apiBase: host.requestContext.apiBase,
+              botId: host.botId,
+              callId: host.callId,
+              spaceId,
+              language: host.language,
+              resume,
+            }),
+            headers,
+          ),
+        onAway: () => {
+          awayAt = Date.now();
+          if (host.isActive()) host.onUpdate({ reconnecting: true });
+        },
+        onBack: () => {
+          if (awayCued && callSounds) audio?.play(cueAudio(BACK_NOTES_HZ));
+          awayAt = null;
+          awayCued = false;
+          if (host.isActive()) host.onUpdate({ reconnecting: false });
+        },
+        onLost: () => {
+          teardown({
+            error: ready ? t`The connection to the call was lost` : t`Could not start the call`,
+          });
+        },
+        onMessage,
+      });
+    } catch {
+      teardown({ error: t`Could not start the call` });
+    }
   };
 
   void boot();

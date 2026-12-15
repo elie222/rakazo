@@ -227,16 +227,12 @@ class RakazoLiveAudioModule : Module() {
               }
               break
             }
-            if (
-              read > 0 &&
-              running.get() &&
-              !paused.get() &&
-              sessionCounter.get() == mySession &&
-              !mutedBefore &&
-              !muted.get() &&
-              muteGeneration.get() == muteGenBefore
-            ) {
-              val encoded = Base64.encodeToString(buf, 0, read, Base64.NO_WRAP)
+            if (read > 0 && running.get() && sessionCounter.get() == mySession) {
+              val heard = !paused.get() && !mutedBefore && !muted.get() &&
+                muteGeneration.get() == muteGenBefore
+              // Empty when it is not for the bot: the call beats with the microphone, since timers
+              // stop when the screen is off.
+              val encoded = if (heard) Base64.encodeToString(buf, 0, read, Base64.NO_WRAP) else ""
               sendEvent("onAudio", mapOf("base64" to encoded))
             }
           }
