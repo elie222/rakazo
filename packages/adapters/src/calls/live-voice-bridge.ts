@@ -41,6 +41,7 @@ import { LiveVoiceFloor } from "./live-voice-floor.js";
 import type { OpenedLiveVoice } from "./live-voice-model.js";
 import { LiveVoiceModel } from "./live-voice-model.js";
 import { liveVoiceNewsText, repeatsLiveModel, repliesToCaller } from "./live-voice-news.js";
+import { loadLiveVoiceOpening, onDeviceSound } from "./live-voice-opening.js";
 import { LiveVoiceRuns } from "./live-voice-run.js";
 
 const MAX_CLIENT_MESSAGE_BYTES = 512 * 1024;
@@ -315,6 +316,7 @@ export class LiveVoiceBridge {
     /** When the caller last said words, rather than made a sound. */
     let wordsAt = 0;
     let delegations: LiveVoiceDelegations | undefined;
+    let greeting: ReturnType<typeof onDeviceSound> | undefined;
     const floor = new LiveVoiceFloor();
     /** Chat writes of the call, one after another so they keep the order of the conversation. */
     let transcriptChain = Promise.resolve();
@@ -328,8 +330,9 @@ export class LiveVoiceBridge {
 
     const device = new LiveVoiceDevice(ws, params.resume === "offer", {
       audio: (payload) => {
-        if (params.screen) takeScreenMessage?.({ type: "audio", payload });
-        else model?.appendAudio(payload);
+        if (params.screen) return takeScreenMessage?.({ type: "audio", payload });
+        model?.appendAudio(payload);
+        greeting?.heard();
       },
       other: (message) => takeScreenMessage?.(message),
       away: () => {
@@ -370,6 +373,7 @@ export class LiveVoiceBridge {
       const providerClosed = closing && bestEffort("live-voice.close-provider", closing);
       closed = true;
       delegations?.end();
+      greeting?.end();
       floor.end();
       if (durationTimer) {
         clearTimeout(durationTimer);
@@ -413,9 +417,18 @@ export class LiveVoiceBridge {
           botName: bot.name,
           botInstructions: bot.instructions,
         };
+        const opening = await loadLiveVoiceOpening(this.deps.prisma, {
+          threadId: target.threadId,
+          callId: params.callId,
+        });
         const caller = { timeZone: user?.timezone, language: params.language };
+        /** The facts of the call, for its first session or for one that takes over. */
+        const callContext = (goingOn?: { said: string; working: boolean }) =>
+          [liveVoiceCallContext(new Date(), caller, goingOn), opening?.context]
+            .filter(Boolean)
+            .join("\n\n");
         return {
-          caller,
+          callContext,
           bot,
           threadId: target.threadId,
           voiceId: bot.voiceId || undefined,
@@ -424,8 +437,9 @@ export class LiveVoiceBridge {
             ? undefined
             : {
                 instructions: liveVoiceDelegationInstructions(prompt),
-                context: liveVoiceCallContext(new Date(), caller),
+                context: callContext(),
               },
+          opening,
         };
       });
 
@@ -675,8 +689,7 @@ export class LiveVoiceBridge {
           signal: controller.signal,
         },
         open: (request, account) => this.deps.openRealtime(actor, request, account),
-        renewedContext: (said) =>
-          liveVoiceCallContext(new Date(), setup.caller, { said, working: runs.working }),
+        renewedContext: (said) => setup.callContext({ said, working: runs.working }),
         onEvent: onProviderEvent,
       });
       const opened = await model.open();
@@ -802,6 +815,21 @@ export class LiveVoiceBridge {
         device.selectScreen();
         return;
       }
+      if (setup.opening) {
+        const { context, greeting: words } = setup.opening;
+        // A model without `delegation.context` is told both in one go.
+        const told = delegations ? words : [context, words].filter(Boolean).join("\n\n");
+        if (told) {
+          greeting = onDeviceSound(() =>
+            floor.speak({
+              say: () => model?.instruct(told),
+              unprompted: false,
+              stillTrue: () => true,
+            }),
+          );
+        }
+      }
+
       this.calls.set(key, { actor, botId: params.botId, device, refusal });
       device.start(params.callId, opened.provider);
     } catch (error) {

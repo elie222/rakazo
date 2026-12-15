@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
+import { callClientNonce, callRequestClientNonce } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   createThreadEvents,
@@ -68,6 +69,15 @@ class FakeSession implements RealtimeVoiceSession {
   }
 }
 
+/** A call the bot placed, taken by the user just before they connect. */
+interface BotCall {
+  task: string;
+  reason: string;
+  opening: string;
+  /** A line already said on it, as when the call lost its connection. */
+  said?: string;
+}
+
 /** Late news waits for a lull in the conversation. */
 const LULL = { timeout: 10_000 };
 const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
@@ -82,7 +92,15 @@ postgres("live voice bridge (PostgreSQL)", () => {
   });
   afterAll(() => db.close());
 
-  async function connect({ delegates, resume = false }: { delegates: boolean; resume?: boolean }) {
+  async function connect({
+    delegates,
+    resume = false,
+    called,
+  }: {
+    delegates: boolean;
+    resume?: boolean;
+    called?: BotCall;
+  }) {
     const { prisma, fixture } = db;
     const realtime = new InMemoryRealtimeFanout();
     const seeded = await db.seed();
@@ -100,6 +118,35 @@ postgres("live voice bridge (PostgreSQL)", () => {
     });
     const events = createThreadEvents(prisma, realtime);
     const jobs = fakeJobs();
+    if (called) {
+      const { task, said, ...request } = called;
+      await fixture(async () => {
+        const { taskId } = await prisma.run.findUniqueOrThrow({ where: { id: seeded.id } });
+        await prisma.task.update({ where: { id: taskId }, data: { prompt: task } });
+        const answered = {
+          kind: "call_request" as const,
+          callId: "call-1",
+          ...request,
+          status: "answered" as const,
+          expiresAt: new Date().toISOString(),
+        };
+        const message = { threadId, role: "bot" as const, botId };
+        await prisma.$transaction(async (tx) => {
+          await createThreadMessageInTransaction(tx, {
+            ...message,
+            runId: seeded.id,
+            blocks: [answered],
+            clientNonce: callRequestClientNonce("call-1"),
+          });
+          if (!said) return;
+          await createThreadMessageInTransaction(tx, {
+            ...message,
+            blocks: [{ kind: "text", text: said }],
+            clientNonce: callClientNonce("call-1"),
+          });
+        });
+      });
+    }
     let session: FakeSession | undefined;
     let caller = { userId, spaceId } as Actor;
     const bridge = new LiveVoiceBridge({
@@ -298,6 +345,50 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect(context).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(UTC\+0[12]:00\), in Europe\/Warsaw/);
     expect(context).toContain("pl-PL");
     expect(instructions).not.toContain("Warsaw");
+  });
+
+  const terrace: BotCall = {
+    task: 'Run routine "Terrace":\nCall me.\n\n<note>Turn off the alarm</note>',
+    reason: "Motion on the terrace",
+    opening: "Cześć, ktoś jest na tarasie.",
+  };
+  const sendSound = (client: WebSocket) =>
+    client.send(JSON.stringify({ type: "audio", payload: "AAAA" }));
+
+  it("speaks first on a call the bot placed, once the user's device is on it", async () => {
+    const { session, client, runs } = await connect({ delegates: true, called: terrace });
+    const { instructions, context } = session.request.delegation!;
+    expect(context).toContain("Motion on the terrace");
+    expect(context).toContain("&lt;note&gt;Turn off the alarm&lt;/note&gt;");
+    expect(instructions).not.toContain("terrace");
+    expect(session.instructions).toEqual([]);
+    sendSound(client);
+    sendSound(client);
+    await vi.waitFor(() => expect(session.audio).toHaveLength(2));
+    expect(session.instructions).toHaveLength(1);
+    expect(session.instructions[0]).toContain("Cześć, ktoś jest na tarasie.");
+    // What the event says starts no work, even when the model asks for it.
+    session.say("Cześć, ktoś jest na tarasie.");
+    session.emit({ type: "delegation", callId: "d1" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    expect(await runs()).toEqual([]);
+  });
+
+  it("tells a model that calls tools why the bot called along with what to say", async () => {
+    const { session, client } = await connect({ delegates: false, called: terrace });
+    sendSound(client);
+    await vi.waitFor(() => expect(session.instructions).toHaveLength(1));
+    expect(session.instructions[0]).toContain("Motion on the terrace");
+    expect(session.request.instructions).not.toContain("terrace");
+  });
+
+  it("does not greet again when the call comes back", async () => {
+    const called = { ...terrace, said: "Cześć, ktoś jest na tarasie." };
+    const { session, client } = await connect({ delegates: true, called });
+    expect(session.request.delegation?.context).toContain("Motion on the terrace");
+    sendSound(client);
+    await vi.waitFor(() => expect(session.audio).toHaveLength(1));
+    expect(session.instructions).toEqual([]);
   });
 
   it("runs the caller's words as their message and speaks the bot's answer", async () => {
