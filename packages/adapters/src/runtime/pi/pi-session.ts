@@ -277,7 +277,10 @@ class BestEffortPiSession implements PiSessionHandle {
           value: id,
         },
       ];
-      const file = await open(this.file, constants.O_WRONLY | constants.O_APPEND);
+      const file = await open(
+        this.file,
+        constants.O_WRONLY | constants.O_APPEND | constants.O_NOFOLLOW,
+      );
       try {
         await file.writeFile(`${JSON.stringify(records)}\n`);
       } finally {
