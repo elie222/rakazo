@@ -64,12 +64,12 @@ export function prefetchThread(
         : await bestEffort("load computer updates", import("@rakazo/core/reconcile-prefetch"));
       const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
         if (!existing || existing.threadId !== snap.threadId) return snap;
-        const refreshed = updates?.withComputerUpdates(initial, existing, snap) ?? snap;
+        const inputs = updates?.withComputerUpdates(initial, existing, snap);
         // Progress can arrive before the request that carries the corresponding run record.
         const { snapshot, computer } = reconcileRefreshedThread(
           existing,
-          refreshed,
-          existing.computer ?? null,
+          inputs?.refreshed ?? snap,
+          inputs?.local ?? existing.computer ?? null,
         );
         return (snapshot.computer ?? null) === computer
           ? snapshot

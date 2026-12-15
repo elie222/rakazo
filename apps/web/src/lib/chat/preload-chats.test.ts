@@ -132,6 +132,55 @@ describe("preload-chats", () => {
     },
   );
 
+  it("keeps a newly provisioned computer when a pending read returns the placeholder", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-provision");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const initial = {
+      ...snap(target),
+      computer: { ...target, state: "stopped" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    const joined = takeInflightThread(key);
+    const provisioned = {
+      ...initial,
+      computer: { ...target, state: "running", computerId: "computer-1" },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, provisioned);
+    pending.resolve(initial);
+    await expect(joined).resolves.toEqual(provisioned);
+    await expect(prefetched).resolves.toEqual(provisioned);
+    expect(queryClient.getQueryData(key)).toEqual(provisioned);
+  });
+
+  it("accepts a remote disk dismissal without reviving a stopped run in an idle chat", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-idle");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const initial = {
+      ...snap(target),
+      computer: { ...target, diskFullPercent: 95, busyBotName: null },
+    } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    queryClient.setQueryData(key, { ...initial, cursor: 10 });
+    pending.resolve({
+      ...initial,
+      cursor: 4,
+      computer: { ...target, busyBotName: "Scout" },
+    } as ThreadSnapshot);
+    await expect(prefetched).resolves.toEqual({
+      ...initial,
+      cursor: 10,
+      computer: { ...target, busyBotName: null },
+    });
+  });
+
   it("combines a live computer wake with a disk warning dismissed elsewhere", async () => {
     const pending = deferred<ThreadSnapshot>();
     const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;

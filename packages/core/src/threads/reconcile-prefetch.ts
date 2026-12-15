@@ -8,8 +8,11 @@ function mergeComputerUpdates(
   fetched: ComputerStatus,
   newerTranscript: boolean,
 ) {
-  if (initial.computerId !== current.computerId || current.computerId !== fetched.computerId)
-    return fetched;
+  // A placeholder read before provisioning must not replace the new computer.
+  if (current.computerId !== fetched.computerId) {
+    return fetched.computerId === initial.computerId ? current : fetched;
+  }
+  if (initial.computerId !== current.computerId) return current;
   const merged = { ...fetched };
   const keys = Object.keys({ ...initial, ...current }) as (keyof ComputerStatus)[];
   const changed = new Set(keys.filter((key) => current[key] !== initial[key]));
@@ -40,19 +43,26 @@ export function withComputerUpdates(
 ) {
   const current = existing.computer;
   const baseline = initial?.threadId === snap.threadId ? initial?.computer : undefined;
-  if (current && baseline && snap.computer && current !== baseline) {
+  if (!current) return { refreshed: snap, local: null };
+  if (!baseline || !snap.computer) {
     return {
-      ...snap,
-      computer: mergeComputerUpdates(
-        baseline,
-        current,
-        snap.computer,
-        snap.cursor > existing.cursor,
-      ),
+      refreshed: existing.cursor > snap.cursor ? { ...snap, computer: current } : snap,
+      local: current,
     };
   }
-  if (current && existing.cursor > snap.cursor && (!baseline || !snap.computer)) {
-    return { ...snap, computer: current };
-  }
-  return snap;
+  const computer =
+    current === baseline
+      ? snap.computer
+      : mergeComputerUpdates(baseline, current, snap.computer, snap.cursor > existing.cursor);
+  // The idle/stop path keeps local run state, but disk and other computer updates
+  // are independent of the transcript cursor.
+  const local =
+    existing.cursor > snap.cursor && current.computerId === computer.computerId
+      ? {
+          ...computer,
+          busyBotName: current.busyBotName,
+          takeoverRequested: current.takeoverRequested,
+        }
+      : computer;
+  return { refreshed: { ...snap, computer }, local };
 }
