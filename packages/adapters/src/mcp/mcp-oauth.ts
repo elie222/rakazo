@@ -296,7 +296,7 @@ export class McpOAuthBroker {
       if (!authorizationUrl && !retryOnLoopback)
         throw networkFetch.publicError(error, "Could not start MCP OAuth");
     } finally {
-      await networkFetch.close().catch(() => undefined);
+      await networkFetch.close();
     }
     if (retryOnLoopback) return this.begin({ ...input, redirectUri: MCP_LOOPBACK_REDIRECT_URI });
     if (!authorizationUrl) {
@@ -486,7 +486,7 @@ export class McpOAuthBroker {
     } catch (error) {
       throw networkFetch.publicError(error, "Could not complete MCP OAuth");
     } finally {
-      await networkFetch.close().catch(() => undefined);
+      await networkFetch.close();
     }
     const tokens = await pending.provider.tokens();
     // A disconnect raised the stored generation after this sign-in began, so its tokens
@@ -747,7 +747,7 @@ export class McpOAuthBroker {
         return observed ?? rotated.grant;
       }
     } finally {
-      await network.close().catch(() => undefined);
+      await network.close();
     }
   }
 

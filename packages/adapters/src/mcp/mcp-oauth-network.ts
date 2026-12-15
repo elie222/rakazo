@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { isLocalhostOrLoopbackIp } from "@rakazo/contracts";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { combineSignals, sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { isUnreachableHost } from "../integrations/connector-source.js";
 import { closeMcpResource } from "./mcp-close.js";
@@ -118,7 +118,7 @@ export function oauthFetch(
   return {
     headers,
     fetch: recordingFetch,
-    close: () => safeFetch.close(),
+    close: () => closeMcpResource(() => safeFetch.close()),
     refusedRedirect: () => lastRejection?.code === "invalid_redirect_uri",
     failedRequest: () => lastFailedRequest,
     publicError: (error, message) => {
@@ -302,6 +302,6 @@ export async function inspectOAuthRequirements(
   } catch {
     return none;
   } finally {
-    if (networkFetch) await bestEffort("close MCP OAuth inspection", networkFetch.close());
+    await networkFetch?.close();
   }
 }
