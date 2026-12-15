@@ -305,21 +305,24 @@ describe("desktop SSO through the browser", () => {
     });
   });
 
-  it("lands the page with an error and still tells it when the session refuses a cookie", async () => {
-    const { handlers } = signedIn();
-    const page = fakePage();
-    page.set.mockRejectedValue(new Error("The cookie is not allowed"));
-    const nonce = await prepareAndOpen(handlers, page);
+  it.each(["get", "set"] as const)(
+    "reports a local session failure when cookies.%s fails",
+    async (method) => {
+      const { handlers } = signedIn();
+      const page = fakePage();
+      page[method].mockRejectedValue(new Error("The cookie is not allowed"));
+      const nonce = await prepareAndOpen(handlers, page);
 
-    await handlers.complete(link(nonce, { code: "code_1" }));
+      await handlers.complete(link(nonce, { code: "code_1" }));
 
-    expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
-    expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
-      nonce,
-      signedIn: false,
-      url: `${RETURN}?error=INVALID_SIGN_IN_CODE`,
-    });
-  });
+      expect(page.send).toHaveBeenNthCalledWith(1, "desktop.sso.callback", nonce);
+      expect(page.send).toHaveBeenNthCalledWith(2, "desktop.sso.complete", {
+        nonce,
+        signedIn: false,
+        url: `${RETURN}?error=SESSION_INSTALL_FAILED`,
+      });
+    },
+  );
 
   it("ignores duplicate returns and drops cookies from an exchange cancelled while pending", async () => {
     const pending = deferred<string[]>();
@@ -360,6 +363,29 @@ describe("desktop SSO through the browser", () => {
       expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
     },
   );
+
+  it("holds email sign-in until a cancelled cookie write is undone", async () => {
+    const { handlers } = signedIn(vi.fn<SessionExchange>(async () => [SESSION_COOKIE]));
+    const page = fakePage();
+    const nonce = await prepareAndOpen(handlers, page);
+    const writing = deferred();
+    const resume = deferred();
+    page.set.mockImplementationOnce(async (cookie) => {
+      writing.resolve();
+      await resume.promise;
+      page.get.mockResolvedValueOnce([{ ...cookie, domain: "rakazo.example" }]);
+    });
+    const returned = handlers.complete(link(nonce, { code: "code_1" }));
+    await writing.promise;
+    const email = vi.fn();
+    const switching = Promise.resolve(handlers.cancel(page.event)).then(email);
+    await flush();
+    expect(email).not.toHaveBeenCalled();
+    resume.resolve();
+    await Promise.all([returned, switching]);
+    expect(page.remove).toHaveBeenCalledBefore(email);
+    expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
+  });
 
   it("finishes rollback before installing a retry in the same session", async () => {
     const { handlers, exchange } = signedIn(vi.fn<SessionExchange>(async () => [SESSION_COOKIE]));

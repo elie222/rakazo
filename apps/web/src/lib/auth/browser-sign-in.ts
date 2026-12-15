@@ -8,6 +8,7 @@ import { desktopBridge } from "../platform/desktop";
 import type { Begin, SsoResult } from "./sso-flow";
 import {
   authorizationTarget,
+  cancelSsoFlow,
   registerSsoAttempt,
   returnedTarget,
   runSessionSsoFlow,
@@ -30,6 +31,14 @@ export async function runSsoFlow(
   if (!sso) return runSessionSsoFlow(begin, callbackURLs);
   const callbacks = callbackURLs.map((url) => new URL(url, window.location.href));
   return signInThroughBrowser(sso, begin, callbacks);
+}
+
+/** Wait for any native cookie rollback before Chromium stores the next session. */
+export async function beforeEmailSignIn() {
+  const sso = desktopBridge()?.sso;
+  if (!sso) return;
+  cancelSsoFlow();
+  await sso.cancel();
 }
 
 async function reportSso(attempt: string, name: DesktopSsoEvent, at: number) {

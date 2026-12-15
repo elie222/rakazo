@@ -324,8 +324,8 @@ export interface RakazoDesktop {
     onCallback?: (listener: (nonce: string) => void) => () => void;
     /** Opens the provider's sign-in in the default browser for a prepared attempt. The result arrives through `onComplete`. */
     open: (authorizationUrl: string, nonce: string) => Promise<void>;
-    /** Ends the attempt, so a return that arrives afterwards is ignored. */
-    cancel: (nonce: string) => Promise<void>;
+    /** Ends this attempt (all in the calling window if omitted) and waits for cookie cleanup. */
+    cancel: (nonce?: string) => Promise<void>;
     /** The browser returned to the app with the finished sign-in. Returns an unsubscribe function. */
     onComplete: (listener: (result: RakazoDesktopSsoResult) => void) => () => void;
   };

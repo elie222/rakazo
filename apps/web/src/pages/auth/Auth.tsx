@@ -23,7 +23,7 @@ import { cancelAddingAccount } from "../../lib/auth/account-switching";
 import { authClient } from "../../lib/auth/auth";
 import type { AuthCapabilities } from "../../lib/auth/auth-capabilities";
 import { fetchAuthCapabilities } from "../../lib/auth/auth-capabilities";
-import { runSsoFlow } from "../../lib/auth/browser-sign-in";
+import { beforeEmailSignIn, runSsoFlow } from "../../lib/auth/browser-sign-in";
 import {
   readFirstAccountSetupToken,
   storeFirstAccountSetupToken,
@@ -236,6 +236,7 @@ export function AuthPage({
     setError(null);
     let setupAccountCreated = false;
     try {
+      await beforeEmailSignIn();
       if (firstAccountSetup) {
         if (!setupToken) return;
         const response = await fetch("/api/auth/first-account", {
@@ -343,6 +344,7 @@ export function AuthPage({
     setPending(true);
     setError(null);
     try {
+      await beforeEmailSignIn();
       const trimmedEmail = email.trim();
       const result = await authClient.signIn.emailOtp({
         email: trimmedEmail,
@@ -377,6 +379,7 @@ export function AuthPage({
     setPending(true);
     setError(null);
     try {
+      await beforeEmailSignIn();
       const result = await authClient.signIn.email(account);
       if (result.error) {
         setError(authErrorText(result.error, t`Could not continue`));

@@ -248,14 +248,22 @@ export function createSsoHandlers(
     }
   };
 
-  const cancel: IpcHandler<"desktop.sso.cancel"> = (event, nonce) => {
-    const attempt = typeof nonce === "string" ? attempts.get(nonce) : undefined;
-    if (attempt?.webContents === event.sender) attempt.stop();
+  const cancel: IpcHandler<"desktop.sso.cancel"> = async (event, nonce) => {
+    for (const [key, attempt] of attempts) {
+      if (attempt.webContents === event.sender && (nonce === undefined || nonce === key))
+        attempt.stop();
+    }
+    // Email sign-in writes through Chromium, outside the browser exchange queue.
+    await writes.get(event.sender.session);
   };
 
   // Only cookie changes and their rollback share a critical section. Exchanges run independently.
   const writes = new WeakMap<WebContents["session"], Promise<boolean | undefined>>();
-  const settleSession = async (nonce: string, attempt: Attempt, code: string): Promise<boolean> => {
+  const settleSession = async (
+    nonce: string,
+    attempt: Attempt,
+    code: string,
+  ): Promise<boolean | "SESSION_INSTALL_FAILED"> => {
     try {
       const setCookies = await exchange(attempt.origin, code, attempt.verifier);
       if (setCookies === null || attempts.get(nonce) !== attempt) return false;
@@ -266,7 +274,10 @@ export function createSsoHandlers(
         previous.then(() => installSession(session.cookies, nonce, attempt, setCookies)),
       );
       writes.set(session, write);
-      return (await write) ?? false;
+      if (await write) return true;
+      if (attempts.get(nonce) !== attempt) return false;
+      getLogger().warn("Could not install desktop sign-in cookies");
+      return "SESSION_INSTALL_FAILED";
     } catch {
       return false;
     }
@@ -324,11 +335,13 @@ export function createSsoHandlers(
       }
       reveal?.(attempt.webContents);
       // The server names the provider's refusal beside the page to return to, and sets no session then.
-      const signedIn =
+      const outcome =
         link.error === null &&
         link.code !== null &&
         (await settleSession(link.nonce, attempt, link.code));
-      if (!signedIn) page.searchParams.set("error", link.error ?? "INVALID_SIGN_IN_CODE");
+      const signedIn = outcome === true;
+      if (!signedIn)
+        page.searchParams.set("error", link.error ?? (outcome || "INVALID_SIGN_IN_CODE"));
       const result: RakazoDesktopSsoResult = { nonce: link.nonce, url: page.href, signedIn };
       if (attempts.get(link.nonce) === attempt && !attempt.webContents.isDestroyed()) {
         attempt.webContents.send("desktop.sso.complete", result);

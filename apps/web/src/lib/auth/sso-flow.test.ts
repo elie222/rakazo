@@ -338,6 +338,7 @@ it("includes authorization time in the callback deadline", async () => {
 it.each([
   ["/app", "/app", "desktop_sso_completed"],
   ["/onboarding", "/onboarding", "desktop_sso_completed"],
+  ["/sign-in", "/sign-in?error=SESSION_INSTALL_FAILED", "desktop_sso_return_failed"],
   ["/sign-in", "/sign-in?error=access_denied", "desktop_sso_return_failed"],
   ["/sign-in", "/sign-in?error=INVALID_SIGN_IN_CODE", "desktop_sso_invalid_code"],
 ])("finishes desktop SSO in the browser and lands on %s", async (callback, landing, outcome) => {
