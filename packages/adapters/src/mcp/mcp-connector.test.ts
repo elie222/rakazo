@@ -460,6 +460,7 @@ describe("MCP connector session cache", () => {
         return result;
       });
       const assignment = { ...ASSIGNMENT, server: { ...SERVER, secretId: "secret-old" } };
+      const load = vi.fn(async (ref: string) => JSON.stringify(materials[ref]));
       const oauth = {
         providerFor: vi.fn(
           async (
@@ -499,7 +500,7 @@ describe("MCP connector session cache", () => {
           },
         } as never,
         {
-          load: async (ref: string) => JSON.stringify(materials[ref]),
+          load,
           onChange: (listener: typeof changed) => {
             changed = listener;
             return () => {};
@@ -528,6 +529,20 @@ describe("MCP connector session cache", () => {
           expect(state.initializations).toBe(1);
           expect(close).not.toHaveBeenCalled();
           expect(state.headers.at(-1)?.authorization).toBe("Bearer fresh-token");
+
+          // A later refresh finishes while a new discovery is reading the previous credential.
+          assignment.server.secretId = currentSecretId;
+          const persisted = oauth.providerFor.mock.calls[0]![3]!;
+          load.mockImplementationOnce(async (ref) => {
+            currentSecretId = "secret-final";
+            persisted({ id: currentSecretId, ref: "ref-final", material: materials["ref-final"]! });
+            return JSON.stringify(materials[ref]);
+          });
+          await expect(connector.discoverTools(context)).resolves.toMatchObject([
+            { name: "mcp__demo__echo" },
+          ]);
+          expect(load.mock.calls.at(-1)?.[0]).toBe("ref-final");
+          expect(state.initializations).toBe(1);
         }
       } finally {
         await connector.close();

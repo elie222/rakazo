@@ -33,7 +33,6 @@ import {
 } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
-import { credentialDigest } from "../secrets/credential-digest.js";
 import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
@@ -49,6 +48,7 @@ import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-
 import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { limitRemoteMcpPayload } from "./mcp-result-limit.js";
+import { mcpSessionFingerprint } from "./mcp-session-fingerprint.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
@@ -568,7 +568,7 @@ function remoteMcpSessionKey(options: RemoteMcpOptions & { sessionScope: string 
     options.endpoint,
     options.allowPrivateEndpoint === true,
     options.elicitation === true,
-    credentialDigest(JSON.stringify(options.headers ?? {})),
+    mcpSessionFingerprint(JSON.stringify(options.headers ?? {})).toString("hex"),
   ]);
 }
 
