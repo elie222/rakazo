@@ -65,6 +65,7 @@ export const OrganizationListSchema = z.object({
       /** Where the user lands in it: its default Space if they belong to it, else their own. */
       defaultSpaceId: Id,
       spaceIds: z.array(Id),
+      pausedSpaceIds: z.array(Id).optional(),
       /** Whether the user owns it, so can rename or delete it. */
       canManage: z.boolean(),
       role: OrganizationRoleSchema,

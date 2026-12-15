@@ -8,7 +8,11 @@ export function organizationLandingSpaceId(
   savedSpaceIds: Readonly<Record<string, string>>,
 ): string {
   const saved = savedSpaceIds[organization.id];
-  return saved && organization.spaceIds.includes(saved) ? saved : organization.defaultSpaceId;
+  return saved &&
+    organization.spaceIds.includes(saved) &&
+    !organization.pausedSpaceIds?.includes(saved)
+    ? saved
+    : organization.defaultSpaceId;
 }
 
 export function organizationOfSpace(

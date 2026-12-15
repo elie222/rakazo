@@ -130,6 +130,12 @@ export async function listMemberOrganizations(
     organizations: organizations.map((organization) => {
       const defaultSpaceId = organization.spaces[0]!.id;
       const own = memberships.filter((membership) => membership.organizationId === organization.id);
+      // Guest Spaces appear alongside those of the active organization.
+      const visible = memberships.filter((membership) =>
+        membership.member.role === GUEST_ROLE
+          ? organization.id === activeOrganizationId
+          : membership.organizationId === organization.id,
+      );
       const available = own.filter((membership) => !membership.space.pausedAt);
       const landing = available.length ? available : own;
       const role = organizationRole(organization.members[0]?.role ?? "member");
@@ -147,14 +153,9 @@ export async function listMemberOrganizations(
         role,
         memberCount: memberCount.get(organization.id) ?? 0,
         hasUnread: unread.has(organization.id),
-        // Spaces shared with them as a guest show beside the active organization's, as in the
-        // sidebar.
-        spaceIds: memberships
-          .filter((membership) =>
-            membership.member.role === GUEST_ROLE
-              ? organization.id === activeOrganizationId
-              : membership.organizationId === organization.id,
-          )
+        spaceIds: visible.map((membership) => membership.spaceId),
+        pausedSpaceIds: visible
+          .filter((membership) => membership.space.pausedAt)
           .map((membership) => membership.spaceId),
       };
     }),
