@@ -29,14 +29,18 @@ struct WorkActivityAttributes: ActivityAttributes {
 extension WorkActivityAttributes.ContentState.Row {
   /// Opens this bot's chat.
   var link: URL? {
-    var parts = URLComponents()
-    parts.scheme = "rakazo"
-    parts.host = groupId == nil ? "thread" : "group-thread"
-    parts.queryItems = [
-      groupId.map { URLQueryItem(name: "groupId", value: $0) }
-        ?? URLQueryItem(name: "botId", value: botId),
-      URLQueryItem(name: "spaceId", value: spaceId),
-    ]
-    return parts.url
+    chatLink(spaceId: spaceId, botId: botId, groupId: groupId)
   }
+}
+
+func chatLink(spaceId: String, botId: String?, groupId: String? = nil) -> URL? {
+  var parts = URLComponents()
+  parts.scheme = "rakazo"
+  parts.host = groupId == nil ? "thread" : "group-thread"
+  parts.queryItems = [
+    groupId.map { URLQueryItem(name: "groupId", value: $0) }
+      ?? URLQueryItem(name: "botId", value: botId),
+    URLQueryItem(name: "spaceId", value: spaceId),
+  ]
+  return parts.url
 }

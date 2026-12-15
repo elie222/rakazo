@@ -407,7 +407,7 @@ describe("sandbox idle", () => {
         id: harness.computer.id,
         state: "suspending",
         providerRef: harness.computer.providerRef,
-        updatedAt: { gte: expect.any(Date) },
+        updatedAt: { gte: expect.any(Date), lt: expect.any(Date) },
       },
       data: {
         diskUsedBytes: 91n * 1024n,
@@ -1296,6 +1296,57 @@ describe("maximum active lifetime", () => {
       expect.anything(),
       expect.anything(),
       undefined,
+    );
+  });
+
+  it("accounts for a provider pause on the forced stop retry", async () => {
+    const harness = idleHarness({ billsWhileRunning: true, runningSince: longAgo });
+    harness.sandbox.stop
+      .mockRejectedValueOnce(new SandboxUnresponsiveError("refused"))
+      .mockResolvedValueOnce("paused");
+    await sleepComputerIfIdle(harness.deps, harness.computer.id);
+    expect(goneRuns(harness)).toEqual([harness.computer.id]);
+    expect(harness.computer.state).toBe("suspended");
+  });
+
+  it("releases a renewed claim when a failed hold check returns late", async () => {
+    const harness = idleHarness({});
+    harness.home.commit.mockImplementationOnce(async () => {
+      harness.prisma.computer.findUnique.mockImplementationOnce(async () => {
+        harness.computer.updatedAt = new Date(now + 1000);
+        vi.setSystemTime(now + EXECUTION_LEASE_MS);
+        throw new Error("hold check unavailable");
+      });
+      return "saved";
+    });
+    await expect(sleepComputerIfIdle(harness.deps, harness.computer.id)).rejects.toThrow(
+      "hold check unavailable",
+    );
+    expect(harness.computer.state).toBe("running");
+    expect(harness.sandbox.stop).not.toHaveBeenCalled();
+    expect(harness.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("reports a failed rollback without masking the original check failure", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "test", sinks: [sink] }));
+    const harness = idleHarness({});
+    harness.home.commit.mockImplementationOnce(async () => {
+      harness.prisma.computer.findUnique.mockImplementationOnce(async () => {
+        harness.prisma.computer.updateMany.mockRejectedValueOnce(new Error("rollback failed"));
+        throw new Error("hold check failed");
+      });
+      return "saved";
+    });
+    await expect(sleepComputerIfIdle(harness.deps, harness.computer.id)).rejects.toThrow(
+      "hold check failed",
+    );
+    expect(sink.events).toContainEqual(
+      expect.objectContaining({
+        message: "computer.suspension_rollback_failed",
+        level: "error",
+        "computer.id": harness.computer.id,
+      }),
     );
   });
 
@@ -2285,7 +2336,7 @@ function idleHarness(
           stamp &&
           (stamp instanceof Date
             ? stamp.getTime() !== computer.updatedAt.getTime()
-            : computer.updatedAt < stamp.gte)
+            : computer.updatedAt < stamp.gte || computer.updatedAt >= stamp.lt)
         )
           return { count: 0 };
         Object.assign(computer, args.data);

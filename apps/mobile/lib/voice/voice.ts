@@ -43,6 +43,7 @@ export function createSpeechOwner(): SpeechOwner {
 }
 
 type SpeechOptions = {
+  deviceOnly?: boolean;
   callId?: string;
   requestContext?: ApiRequestContext;
   /** Which copy of the voice settings to use; omitted means whichever applies in the space. */
@@ -179,8 +180,8 @@ function changeAudioMode(change: () => Promise<void>): Promise<void> {
   return next;
 }
 
-/** iOS on-device speech shares this session too, so both read-aloud paths set it before playing. */
-function enterReadAloudAudio(): Promise<void> {
+/** Shared by read-aloud (including iOS on-device speech) and attachment playback. */
+export function enterReadAloudAudio(): Promise<void> {
   return changeAudioMode(async () => {
     await activateAudio();
     if (!onCall && !dictating) await setAudioModeAsync(READ_ALOUD_AUDIO);
@@ -343,7 +344,7 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
   try {
     let useDeviceVoice = false;
     try {
-      useDeviceVoice = await loadDeviceVoiceEnabled();
+      useDeviceVoice = opts.deviceOnly || (await loadDeviceVoiceEnabled());
     } catch {
       // A read failure must not be treated as "off": that would send reply text
       // through hosted voice after the user opted for on-device only.
@@ -490,7 +491,9 @@ export async function queueSpeech(text: string, opts: SpeechOptions = {}): Promi
 function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
   const epoch = beginSpeech(opts.owner);
   // A read failure must not send reply text through hosted voice: see speakPrepared.
-  const onDevice = loadDeviceVoiceEnabled().catch(() => true);
+  const onDevice = opts.deviceOnly
+    ? Promise.resolve(true)
+    : loadDeviceVoiceEnabled().catch(() => true);
   const context = opts.requestContext
     ? Promise.resolve(opts.requestContext)
     : captureApiRequestContext();

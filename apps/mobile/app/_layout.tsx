@@ -28,7 +28,7 @@ import { I18nManager, LogBox, Platform, ScrollView, StyleSheet, View } from "rea
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import type { SharedValue } from "react-native-reanimated";
-import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotDeletionProgress } from "../components/bots/bot-deletion-progress";
 import { CallCard } from "../components/calls/CallCard";
@@ -56,7 +56,7 @@ import {
   subscribeSessionRejected,
   subscribeSpaceSelection,
 } from "../lib/api/api";
-import { loadApiBase } from "../lib/api/api-server";
+import { loadApiBase, subscribeConfirmedSpaceSwitch } from "../lib/api/api-server";
 import { installClientUpdates, watchForegroundUpdates } from "../lib/api/client-update";
 import {
   currentReadySessionGeneration,
@@ -79,6 +79,7 @@ import { loadComposerModelPickerPreference } from "../lib/composer/composer-mode
 import { useDeviceRuntime } from "../lib/devices/device-runtime";
 import { bootstrapI18n, i18n, refreshDeviceDateFormat } from "../lib/i18n/i18n";
 import { clearLastBot } from "../lib/inbox/last-bot";
+import { invalidateHomeBotsForSpace, publishHomeBots } from "../lib/inbox/publish-home-bots";
 import { clearSavedChats } from "../lib/inbox/saved-chats";
 import { ThreadDockHeightContext } from "../lib/layout/content-bottom-inset";
 import { InboxBesideContext } from "../lib/layout/side-insets";
@@ -135,6 +136,7 @@ import { InboxPane } from "./index";
 capTextScaling();
 configureForegroundNotifications();
 registerSessionDiskCache(clearSavedChats);
+registerSessionDiskCache(() => publishHomeBots(null));
 registerSessionDiskCache(clearQueries);
 keepSavedReads(queryClient);
 retryUnreachableQueries();
@@ -149,6 +151,8 @@ registerSessionDiskCache(() => void clearAppBadge());
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 const DIVIDER_GRAB_WIDTH = 24;
+// Critically-damped spring matching iOS split-view sidebar motion without overshoot.
+const SIDEBAR_SPRING = { damping: 34, stiffness: 340, mass: 0.9 };
 // Screens that take the whole window even when it is wide enough for the chat list beside them.
 const FULL_WINDOW_ROUTES = new Set([
   "/sign-in",
@@ -176,15 +180,28 @@ function SplitFrame({ children }: { children: ReactNode }) {
   // iOS presents settings as a sheet over the window; Android pushes them as a page, which
   // takes the whole window rather than sitting beside the chat list.
   const settingsPage = Platform.OS !== "ios" && segments[0] === "(settings)";
-  const showsInbox = split && inboxShown && !FULL_WINDOW_ROUTES.has(pathname) && !settingsPage;
+  const canShowInbox = split && !FULL_WINDOW_ROUTES.has(pathname) && !settingsPage;
+  const showsInbox = canShowInbox && inboxShown;
   // Dragging resizes the list natively; the width is kept when the finger lifts.
   const paneWidth = useSharedValue(inboxWidth);
+  const openProgress = useSharedValue(showsInbox ? 1 : 0);
   const dragStart = useRef(inboxWidth);
+  const prevCanShow = useRef(canShowInbox);
   useEffect(() => {
     paneWidth.value = inboxWidth;
   }, [inboxWidth, paneWidth]);
+  useEffect(() => {
+    const target = showsInbox ? 1 : 0;
+    if (prevCanShow.current !== canShowInbox) {
+      prevCanShow.current = canShowInbox;
+      openProgress.value = target;
+      return;
+    }
+    openProgress.value = withSpring(target, SIDEBAR_SPRING);
+  }, [canShowInbox, openProgress, showsInbox]);
+  const rtl = I18nManager.isRTL;
   const resize = Gesture.Pan()
-    .enabled(!foldActive)
+    .enabled(showsInbox && !foldActive)
     .runOnJS(true)
     .activeOffsetX([-4, 4])
     .onStart(() => {
@@ -195,38 +212,61 @@ function SplitFrame({ children }: { children: ReactNode }) {
         windowWidth,
         dragStart.current,
         event.translationX,
-        I18nManager.isRTL,
+        rtl,
       );
     })
     .onEnd((_event, success) => {
       if (success) chooseInboxWidth(paneWidth.value);
     });
-  const paneStyle = useAnimatedStyle(() => ({ width: paneWidth.value }));
-  const handleStyle = useAnimatedStyle(() => ({ left: paneWidth.value - DIVIDER_GRAB_WIDTH / 2 }));
+  const paneClipStyle = useAnimatedStyle(() => ({
+    width: paneWidth.value * openProgress.value,
+    overflow: "hidden",
+  }));
+  const paneContentStyle = useAnimatedStyle(() => ({
+    flex: 1,
+    width: paneWidth.value,
+    transform: [{ translateX: (openProgress.value - 1) * paneWidth.value * (rtl ? -1 : 1) }],
+  }));
+  const handleStyle = useAnimatedStyle(() => {
+    const edge = paneWidth.value * openProgress.value - DIVIDER_GRAB_WIDTH / 2;
+    return {
+      ...(rtl ? { right: edge } : { left: edge }),
+      opacity: openProgress.value,
+    };
+  });
   return (
     <View style={{ flex: 1, flexDirection: "row", backgroundColor: tokens.background }}>
-      {showsInbox ? (
-        <Animated.View style={paneStyle}>
-          <InboxPane
-            onSelectSpace={(spaceId) => {
-              if (closesSplitPane(pathname, paneSpace.current, spaceId)) {
-                router.dismissTo("/");
-              }
-            }}
-          />
+      {canShowInbox ? (
+        <Animated.View
+          pointerEvents={showsInbox ? "auto" : "none"}
+          accessibilityElementsHidden={!showsInbox}
+          importantForAccessibility={showsInbox ? "yes" : "no-hide-descendants"}
+          style={paneClipStyle}
+        >
+          <Animated.View style={paneContentStyle}>
+            <InboxPane
+              visible={showsInbox}
+              onSelectSpace={(spaceId) => {
+                if (closesSplitPane(pathname, paneSpace.current, spaceId)) {
+                  router.dismissTo("/");
+                }
+              }}
+            />
+          </Animated.View>
         </Animated.View>
       ) : null}
       {/* Keeps its place among the children so the navigation stack survives folding. */}
       <View style={{ flex: 1, marginLeft: showsInbox ? foldGap : 0 }}>
         <InboxBesideContext.Provider value={showsInbox}>{children}</InboxBesideContext.Provider>
       </View>
-      {showsInbox && !foldActive ? (
+      {canShowInbox && !foldActive ? (
         <GestureDetector gesture={resize}>
           {/* The divider line resizes the list: drawn last, with a grab area wider than the line
               over both panes, so it is easy to grab without a handle on show. */}
           <Animated.View
             accessible={false}
             collapsable={false}
+            pointerEvents={showsInbox ? "auto" : "none"}
             style={[
               {
                 position: "absolute",
@@ -328,9 +368,17 @@ function LayoutContent() {
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;
-    const unsubscribeSpace = subscribeSpaceSelection(() =>
-      invalidateWatchChat("space", selectedSpaceId() ?? ""),
+    const unsubscribeSwitch = subscribeConfirmedSpaceSwitch(() =>
+      invalidateHomeBotsForSpace(selectedSpaceId()),
     );
+    let previousSpace = selectedSpaceId();
+    const unsubscribeSpace = subscribeSpaceSelection(() => {
+      const space = selectedSpaceId();
+      // Recovery can drop an inaccessible space without committing a replacement.
+      if (previousSpace && !space) publishHomeBots(null);
+      previousSpace = space;
+      invalidateWatchChat("space", space ?? "");
+    });
     const unsubscribe = subscribeSessionGeneration(() => {
       invalidateWatchChat("sessionUnavailable");
       const generation = currentSessionGeneration();
@@ -346,6 +394,7 @@ function LayoutContent() {
       active = false;
       unsubscribe();
       unsubscribeSpace();
+      unsubscribeSwitch();
     };
   }, []);
   const callSession = useSyncExternalStore(
@@ -459,10 +508,14 @@ function LayoutContent() {
         // The native poller stores the locale its notification copy uses, so the
         // restart waits for the language to load rather than saving the default.
         // Notification restoration must not keep the native splash visible.
+        const generation = currentSessionGeneration();
         void loadSessionToken()
-          .then((token) =>
-            resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? ""),
-          )
+          .then((token) => {
+            if (generation !== currentSessionGeneration()) return;
+            if (!token || sessionOnlyInMemory()) publishHomeBots(null);
+            if (token)
+              return resumeLiveNotifications(currentApiBase(), token, selectedSpaceId() ?? "");
+          })
           .catch(() => undefined);
       })
       .finally(() => setReady(true));

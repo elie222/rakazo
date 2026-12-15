@@ -21,16 +21,16 @@ import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
 import { isPermanentDecryptFailure } from "../../secrets/secrets.js";
 import { closeMcpResource } from "../mcp-close.js";
-import type { McpOAuthBroker, OAuthMaterial } from "../mcp-oauth.js";
+import { mcpArgumentHeaders, mcpHeaderParams } from "../mcp-param-headers.js";
+import { McpResponseTooLargeError } from "../mcp-response-limit.js";
+import { secureFetch } from "../mcp-transport.js";
+import type { McpOAuthBroker, OAuthMaterial } from "../oauth/mcp-oauth.js";
 import {
   McpOAuthServerMismatchError,
   McpOAuthStoreError,
   McpReauthorizationRequiredError,
-} from "../mcp-oauth-errors.js";
-import { oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
-import { mcpArgumentHeaders, mcpHeaderParams } from "../mcp-param-headers.js";
-import { McpResponseTooLargeError } from "../mcp-response-limit.js";
-import { secureFetch } from "../mcp-transport.js";
+} from "../oauth/mcp-oauth-errors.js";
+import { mcpBearerHeader, oauthMaterialSecrets } from "../oauth/mcp-oauth-secrets.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
 import { ConnectorRedirectError, RemoteRequestSentError } from "../remote-mcp.js";
 import {
@@ -331,10 +331,7 @@ export class McpEventClient {
       if (reserved.includes(name) || name.startsWith("mcp-param-")) configured.delete(name);
     }
     if (material.secret) {
-      configured.set(
-        "authorization",
-        material.secret.startsWith("Bearer ") ? material.secret : `Bearer ${material.secret}`,
-      );
+      configured.set("authorization", mcpBearerHeader(material.secret));
     }
     const sentTokens = new Set<string>();
     const secretValues = () => [

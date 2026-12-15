@@ -269,7 +269,12 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       throw new Error("a mounted Kubernetes home requires a pod-affinity namespace and labels");
     }
     this.clientsValue = clients;
-    this.loadSdk = loadSdk;
+    let pending: Promise<typeof KubernetesClient> | undefined;
+    this.loadSdk = () =>
+      (pending ??= loadSdk().catch((error: unknown) => {
+        pending = undefined;
+        throw error;
+      }));
   }
 
   private readonly loadSdk: () => Promise<typeof KubernetesClient>;
@@ -372,7 +377,10 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
     if (computer.kind !== "kubernetes") return false;
     // Checked even with no claim configured: a pod started with one still mounts the home
     // until it stops, and exporting over that directory would delete its live files.
-    const pod = await this.readPod(this.podId(computer), context.signal);
+    const pod = await this.readPod(
+      computer.providerRef || podNameForBot(computer.botId),
+      context.signal,
+    );
     return !!pod && podMountsHome(pod, computer.botId, this.homeClaim);
   }
 
@@ -427,7 +435,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 
   private async clients(): Promise<KubernetesSandboxSdk> {
     if (this.clientsValue) return this.clientsValue;
-    const kubernetes = await loadKubernetes(this.loadSdk);
+    const kubernetes = await this.loadSdk();
     if (this.clientsValue) return this.clientsValue;
     const config = new kubernetes.KubeConfig();
     config.loadFromDefault();
@@ -540,7 +548,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   ): Promise<T> {
     signal.throwIfAborted();
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
-    const request = Promise.all([loadKubernetes(this.loadSdk), this.clients()]).then(
+    const request = Promise.all([this.loadSdk(), this.clients()]).then(
       ([{ Observable }, clients]) =>
         call(clients.core, {
           middlewareMergeStrategy: "append",
@@ -748,22 +756,6 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 function execSocketError(event: unknown): unknown {
   const { error, message } = event as { error?: unknown; message?: string };
   return event instanceof Error ? event : (error ?? new Error(message || "Kubernetes exec failed"));
-}
-
-let kubernetesModule: Promise<typeof KubernetesClient> | undefined;
-
-/** Deferred so deployments that never select this provider do not load the SDK at boot. */
-function loadKubernetes(
-  load: () => Promise<typeof KubernetesClient> = () => import("@kubernetes/client-node"),
-): Promise<typeof KubernetesClient> {
-  if (!kubernetesModule) {
-    const pending = load().catch((error: unknown) => {
-      if (kubernetesModule === pending) kubernetesModule = undefined;
-      throw error;
-    });
-    kubernetesModule = pending;
-  }
-  return kubernetesModule;
 }
 
 function podNameForBot(botId: string): string {

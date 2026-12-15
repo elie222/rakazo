@@ -12,6 +12,8 @@ export interface OidcConfig {
   issuer: string;
   clientId: string;
   clientSecret: string;
+  /** Discovery document to load when it is not `<issuer>/.well-known/openid-configuration`. */
+  discoveryUrl?: string;
   name: string;
   scopes: string[];
   allowSignupBypass: boolean;
@@ -64,7 +66,9 @@ export function oidcDiscovery(config: OidcConfig) {
       {
         providerId: "oidc",
         name: config.name,
-        discoveryUrl: `${config.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
+        discoveryUrl:
+          config.discoveryUrl ??
+          `${config.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`,
         clientId: config.clientId,
         clientSecret: config.clientSecret,
         scopes: [...new Set(["openid", "email", "profile", ...config.scopes])],

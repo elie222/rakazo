@@ -3,6 +3,7 @@ import CallKit
 import PushKit
 import AVFAudio
 import Security
+import WidgetKit
 
 /// Created at application launch, before the JavaScript bridge exists.
 public class RakazoCallsSubscriber: ExpoAppDelegateSubscriber {
@@ -265,6 +266,14 @@ public class RakazoNotificationsModule: Module {
     OnStopObserving {
       if let observer = self.observer { NotificationCenter.default.removeObserver(observer) }
       self.observer = nil
+    }
+    Function("setHomeBots") { (json: String?) in
+      guard #available(iOS 18.0, *), let bundle = Bundle.main.bundleIdentifier,
+        let defaults = UserDefaults(suiteName: "group.\(bundle)"),
+        defaults.string(forKey: "homeBots") != json
+      else { return }
+      defaults.set(json, forKey: "homeBots")
+      WidgetCenter.shared.reloadTimelines(ofKind: "HomeBots")
     }
     Function("invalidateWatchChat") { (kind: String, spaceId: String?) in
       NotificationCenter.default.post(

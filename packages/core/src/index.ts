@@ -1,6 +1,7 @@
 export * from "./account/ai-consent.js";
 export * from "./account/auth-flow.js";
 export * from "./account/email-typo.js";
+export * from "./account/inbox.js";
 export * from "./account/organization-domains.js";
 export * from "./account/organizations.js";
 export * from "./account/passkey-offer.js";
@@ -15,6 +16,7 @@ export * from "./asks/answerable-ask.js";
 export * from "./asks/ask-replies.js";
 export * from "./asks/chat-app-asks.js";
 export * from "./avatars/avatar-clips.js";
+export * from "./avatars/avatar-designer.js";
 export * from "./avatars/avatar-life.js";
 export * from "./avatars/avatar-shape.js";
 export * from "./avatars/bot-avatar-colors.js";
@@ -38,6 +40,7 @@ export * from "./bots/bot-sections.js";
 export * from "./bots/bot-sender-name.js";
 export * from "./bots/bot-templates.js";
 export * from "./bots/display-name.js";
+export * from "./bots/home-bots.js";
 export * from "./bots/identity-display.js";
 export { identitySource } from "./bots/identity-source.js";
 export * from "./bots/instruction-diff.js";
@@ -60,6 +63,7 @@ export * from "./calls/speech-text.js";
 export * from "./calls/transcript-merge.js";
 export * from "./calls/voice-chat-groups.js";
 export * from "./calls/voice-response.js";
+export * from "./changelog/product-changelog.js";
 export * from "./composer/composer-draft-key.js";
 export * from "./composer/composer-mention-bindings.js";
 export * from "./composer/composer-mention-picker.js";
@@ -67,10 +71,12 @@ export * from "./composer/composer-mentions.js";
 export * from "./composer/composer-slash.js";
 export * from "./composer/group-mentions.js";
 export * from "./computers/artifact-sandbox.js";
+export * from "./computers/computer-browsers.js";
 export * from "./computers/computer-state.js";
 export * from "./computers/computer-updates.js";
 export * from "./computers/home-versions.js";
 export * from "./computers/page-source-feed.js";
+export * from "./computers/private-surface.js";
 export * from "./computers/screen-reconnect.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
@@ -106,6 +112,7 @@ export * from "./messages/message-replies.js";
 export * from "./messages/message-text.js";
 export * from "./messages/message-visibility.js";
 export * from "./messages/page-links.js";
+export * from "./messages/point-sources.js";
 export * from "./messages/product-text.js";
 export * from "./messages/remote-images.js";
 export * from "./messages/restock-notify.js";
@@ -153,6 +160,9 @@ export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
   isEndOfZonedDay,
+  localDateOfDay,
+  localDayOfIso,
+  parseLocalDate,
   validTimezoneOrUtc,
   wallClock,
   zonedDateTime,

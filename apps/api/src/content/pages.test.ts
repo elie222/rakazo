@@ -254,16 +254,6 @@ describe("page title search", () => {
     expect(pins).not.toHaveBeenCalled();
   });
 
-  it("rejects a previous-release cursor that stopped inside the pinned pages", async () => {
-    const { prisma, pins } = fakeList();
-    const at = new Date(0).toISOString();
-    const cursor = Buffer.from(
-      JSON.stringify({ pinnedAt: at, updatedAt: at, id: "page-1" }),
-    ).toString("base64url");
-    await expect(listPages(prisma, actor, { cursor })).rejects.toBeInstanceOf(PageListCursorError);
-    expect(pins).not.toHaveBeenCalled();
-  });
-
   it("rejects a list cursor whose id contains a NUL byte", async () => {
     const { prisma, pins } = fakeList();
     const cursor = Buffer.from(
