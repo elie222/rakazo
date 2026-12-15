@@ -355,7 +355,15 @@ postgres("phone calls (PostgreSQL)", () => {
     await expect(
       calls.requestHangup(callId, { lease: stale, outcome: "Stale" }),
     ).rejects.toBeInstanceOf(LeaseLostError);
-    expect((await row(callId)).endReason).toBeNull();
+    const before = await row(callId);
+    expect(before.endReason).toBeNull();
+    await expect(
+      calls.redirect(callId, before.externalId!, {
+        lease: stale,
+        stopped: new AbortController().signal,
+      }),
+    ).rejects.toBeInstanceOf(LeaseLostError);
+    expect((await row(callId)).streamTokenHash).toBe(before.streamTokenHash);
     await withLease(db.prisma, key, { ttlMs: PHONE_CALL_LEASE_MS }, async (lease) => {
       await calls.requestHangup(callId, { actor: run });
       await calls.requestHangup(callId, { lease, outcome: "Confirmed" });

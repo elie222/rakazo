@@ -745,10 +745,10 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(lines[0]).not.toHaveProperty("batchId");
   });
 
-  it.each([false, true])(
-    "buffers replacement speech through the previous lease (ended before lookup: %s)",
-    async (ended) => {
-      const { bridge, makeBridge, telephony, externalId, started, sessions, calls, callId } =
+  it.each(["live", "ended", "pending"])(
+    "buffers replacement speech through the previous lease (%s)",
+    async (state) => {
+      const { bridge, makeBridge, telephony, externalId, started, sessions, calls, callId, run } =
         await connect();
       const session = await started();
       const release = deferred();
@@ -766,7 +766,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
         await finishing.promise;
         const target = telephony.calls.get(externalId)?.redirects[0];
         expect(target).toBeDefined();
-        if (ended) await calls.observe({ externalId, status: "completed" });
+        if (state === "ended") await calls.observe({ externalId, status: "completed" });
         next.accept(socket as unknown as WebSocket, () => authenticated.resolve());
         socket.receive({
           event: "start",
@@ -775,11 +775,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
         socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
         await authenticated.promise;
         expect(sessions).toHaveLength(1);
+        if (state === "pending") await calls.requestHangup(callId, { actor: run });
         release.resolve();
         await draining;
         await vi.waitFor(() => expect(sessions[1]?.audio).toEqual([GREETING]), { timeout: 3000 });
         expect(sessions[1]?.request.instructions).toContain("Last before transfer");
-        if (ended)
+        if (state === "ended")
           await vi.waitFor(async () => expect((await db.row(callId)).wakePending).toBe(false));
       } finally {
         release.resolve();
@@ -891,15 +892,49 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
   });
 
-  it("marks a queued reply interrupted when the caller cuts in", async () => {
-    const { bridge, calls, started, callId, run } = await connect();
-    const session = await started();
-    session.emit({ type: "audio", itemId: "reply", payload: GREETING });
-    session.emit({ type: "speech_started" });
-    session.emit({ type: "transcript", speaker: "agent", itemId: "reply", text: "A long reply" });
+  it("accounts for opening audio dropped before live speech", async () => {
+    const { bridge, calls, socket, run, callId, start, sessions } = await connect();
+    const frame = {
+      event: "media",
+      media: { payload: Buffer.alloc(160).toString("base64"), track: "inbound" },
+    };
+    start();
+    for (let i = 0; i < 550; i++) socket.receive(frame);
+    await vi.waitFor(() => expect(sessions[0]?.audio).toHaveLength(500));
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 15_000);
+    try {
+      socket.receive(frame);
+      for (const offset of [5000, 10000]) {
+        sessions[0]!.emit({ type: "speech_started", audioStartMs: offset });
+        sessions[0]!.emit({ type: "transcript", speaker: "party", text: String(offset) });
+      }
+    } finally {
+      clock.mockRestore();
+    }
+    socket.receive({ event: "stop" });
     await bridge.drain();
-    expect((await calls.transcript(run, callId)).lines).toMatchObject([{ speaker: "note" }]);
+    const { lines } = await calls.transcript(run, callId);
+    expect(lines[1]!.atMs - lines[0]!.atMs).toBe(6000);
   });
+
+  it.each([true, false])(
+    "marks a queued reply interrupted when the caller cuts in (final transcript: %s)",
+    async (final) => {
+      const { bridge, calls, started, callId, run } = await connect();
+      const session = await started();
+      session.emit({ type: "audio", itemId: "reply", payload: GREETING });
+      session.emit({ type: "speech_started" });
+      if (final)
+        session.emit({
+          type: "transcript",
+          speaker: "agent",
+          itemId: "reply",
+          text: "A long reply",
+        });
+      await bridge.drain();
+      expect((await calls.transcript(run, callId)).lines).toMatchObject([{ speaker: "note" }]);
+    },
+  );
 
   it("matches late agent transcripts to their audio and flags a partial reply", async () => {
     const { bridge, calls, started, callId, run } = await connect();

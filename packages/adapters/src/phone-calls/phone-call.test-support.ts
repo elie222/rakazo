@@ -104,7 +104,7 @@ export function phoneCallFixture() {
       telephony,
       providerId,
       publicOrigin: "http://127.0.0.1:3110",
-      limits: { maxNumbers: 50, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
+      limits: { maxNumbers: 100, dailyCalls: 10, maxCallMinutes: 5, ...options.limits },
     });
     return { calls, telephony, jobs };
   }

@@ -68,6 +68,7 @@ type MediaListener = (event: PhoneMediaEvent) => void;
 type MediaInput = {
   listen: (listener: MediaListener | undefined) => void;
   firstAudioAt?: number;
+  gap?: { afterMs: number; durationMs: number };
   stopMedia: () => void;
   stopped: AbortSignal;
   ended: AbortSignal;
@@ -133,7 +134,7 @@ export class PhoneCallBridge {
     let started = false;
     const timer = setTimeout(() => socket.close(1008, "no start"), START_TIMEOUT_MS);
     // The far end's first words arrive while the call agent connects, so they wait for it.
-    let early: PhoneMediaEvent[] | undefined = [];
+    let early: Extract<PhoneMediaEvent, { type: "audio" }>[] | undefined = [];
     let listener: MediaListener | undefined;
     const listen: MediaInput["listen"] = (next) => {
       listener = next;
@@ -158,6 +159,16 @@ export class PhoneCallBridge {
           input.firstAudioAt ??= Date.now();
           if (listener) listener(event);
           else if (early && early.length < EARLY_EVENTS) early.push(event);
+          else if (early) {
+            // The provider counts only forwarded audio. G.711 at 8 kHz has eight bytes per ms.
+            input.gap ??= {
+              afterMs:
+                early.reduce((sum, frame) => sum + Buffer.byteLength(frame.payload, "base64"), 0) /
+                8,
+              durationMs: 0,
+            };
+            input.gap.durationMs += Buffer.byteLength(event.payload, "base64") / 8;
+          }
         }
         return;
       }
@@ -347,7 +358,7 @@ export class PhoneCallBridge {
       // A terminal callback that saw this lease waits for its buffered speech. Stop
       // accepting new frames and tools, then let listen replay only what was queued.
       input.stopMedia();
-      if (!call.wakePending || signal.aborted) return false;
+      if ((call.status === "ended" && !call.wakePending) || signal.aborted) return false;
     }
     const { service } = this.deps;
     const redirect = async () => {
@@ -355,7 +366,7 @@ export class PhoneCallBridge {
       return (
         (await bestEffort(
           "hand over a phone call",
-          service.redirect(call.id, externalId, AbortSignal.any([stopped, lease.signal])),
+          service.redirect(call.id, externalId, { stopped, lease }),
         )) === true
       );
     };
@@ -446,7 +457,11 @@ export class PhoneCallBridge {
     const droppedAudio = new Set<string | undefined>();
     const clearPlayback = () => {
       // The transport cannot tell us how much queued audio the caller heard.
-      for (const item of sentAudio) droppedAudio.add(item);
+      for (const item of sentAudio) {
+        droppedAudio.add(item);
+        void record({ speaker: "note", text: CALL_AGENT_INTERRUPTED_NOTE, atMs: atMs() });
+      }
+      sentAudio.clear();
       send(codec.clear(streamId));
     };
     const onEvent = (event: RealtimeVoiceEvent) => {
@@ -457,7 +472,11 @@ export class PhoneCallBridge {
       }
       switch (event.type) {
         case "audio":
-          if (!muted() && socket.readyState === socket.OPEN) {
+          if (
+            !muted() &&
+            (event.itemId === undefined || !droppedAudio.has(event.itemId)) &&
+            socket.readyState === socket.OPEN
+          ) {
             send(codec.audio(streamId, event.payload));
             sentAudio.add(event.itemId);
           } else droppedAudio.add(event.itemId);
@@ -471,7 +490,15 @@ export class PhoneCallBridge {
           )
             speechStarts.set(
               event.itemId,
-              Math.max(0, input.firstAudioAt - startedAt + event.audioStartMs),
+              Math.max(
+                0,
+                input.firstAudioAt -
+                  startedAt +
+                  event.audioStartMs +
+                  (input.gap && event.audioStartMs >= input.gap.afterMs
+                    ? Math.round(input.gap.durationMs)
+                    : 0),
+              ),
             );
           if (!muted() && !done.signal.aborted && !stopped.aborted) clearPlayback();
           return;

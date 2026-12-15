@@ -22,7 +22,13 @@ import type {
   PhoneCallTranscript,
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
-import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
+import {
+  ClientError,
+  callableNumber,
+  deadlineSignal,
+  displayPhoneNumber,
+  sliceWellFormed,
+} from "@rakazo/core";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -66,6 +72,8 @@ export const PHONE_CALL_ROUTES = {
 /** What a caller to one of the deployment's numbers hears. */
 export const PHONE_LINE_INBOUND_MESSAGE =
   "This number only places calls for an assistant and cannot take calls. Goodbye.";
+
+type MediaHolder = { stopped: AbortSignal; lease: HeldLease };
 
 const RING_SECONDS = 45;
 const MAX_FACTS = 12;
@@ -958,7 +966,7 @@ export class PhoneCallService {
   }
 
   /** Points the call's audio back at this deployment under a fresh token. */
-  async redirect(callId: string, externalId: string, stopped?: AbortSignal): Promise<boolean> {
+  async redirect(callId: string, externalId: string, holder?: MediaHolder) {
     const token = randomBytes(32).toString("base64url");
     const rotated = await runAsSystem("rotate a call's media token", () =>
       this.deps.prisma.$transaction(async (tx) => {
@@ -973,15 +981,19 @@ export class PhoneCallService {
         });
         if (result.count)
           await this.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
-        stopped?.throwIfAborted();
+        if (holder && result.count) {
+          await assertLeaseHeld(tx, { key: phoneCallLeaseKey(callId), fence: holder.lease.fence });
+          holder.lease.signal.throwIfAborted();
+          holder.stopped.throwIfAborted();
+        }
         return result.count;
       }),
     );
-    if (!rotated || stopped?.aborted) return false;
+    if (!rotated || holder?.stopped.aborted) return false;
     await this.deps.telephony.redirectCall(
       externalId,
       { url: this.streamUrl(), parameters: { callId, token } },
-      AbortSignal.timeout(15_000),
+      deadlineSignal(15_000, holder?.lease.signal),
     );
     return true;
   }
