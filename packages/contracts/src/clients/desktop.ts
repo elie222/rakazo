@@ -54,6 +54,8 @@ export interface RakazoDesktopSsoAttempt {
 
 /** Where a single sign-in the app started in the browser ended: an app page, `error` included. */
 export interface RakazoDesktopSsoResult {
+  /** Older shells return only the URL, whose destination may have its own error parameter. */
+  signedIn?: boolean;
   nonce: string;
   /** Same origin as the page that started the sign-in. */
   url: string;

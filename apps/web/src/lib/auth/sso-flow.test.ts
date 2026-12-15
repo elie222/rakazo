@@ -48,7 +48,7 @@ function desktopWindow() {
   return { popup, location, open, close, begin, channels, land, callback: () => returnTo };
 }
 
-type SsoResult = { nonce: string; url: string };
+type SsoResult = { nonce: string; url: string; signedIn?: boolean };
 
 /** A desktop release that signs in through the browser, with no popup path to fall back to. */
 function browserDesktop() {
@@ -375,6 +375,30 @@ it.each([
   expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(nonce);
   expect(window.open).not.toHaveBeenCalled();
 });
+
+it.each([
+  [true, "desktop_sso_completed"],
+  [false, "desktop_sso_return_failed"],
+  [undefined, "desktop_sso_return_ambiguous"],
+] as const)(
+  "separates a destination error from desktop sign-in status %s",
+  async (signedIn, outcome) => {
+    const desktop = browserDesktop();
+    const destination = "/install?error=access_denied";
+    const flow = runSsoFlow(desktop.begin, [destination, "/sign-in"]);
+    await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+    desktop.complete({
+      nonce: "attempt",
+      url: new URL(destination, desktop.location.origin).href,
+      signedIn,
+    });
+    await flow;
+    expect(desktop.reports.at(-1)?.name).toBe(outcome);
+    expect(desktop.location.assign).toHaveBeenCalledWith(
+      desktop.location.origin + (signedIn ? destination : "/sign-in?error=access_denied"),
+    );
+  },
+);
 
 it("ignores browser returns for other attempts, other origins and pages this flow does not end on", async () => {
   const desktop = browserDesktop();

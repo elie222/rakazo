@@ -235,11 +235,10 @@ export function createSsoHandlers(
     }
     reveal?.(attempt.webContents);
     // The server names the provider's refusal beside the page to return to, and sets no session then.
-    if (link.error !== null) page.searchParams.set("error", link.error);
-    else if (link.code === null || !(await settleSession(attempt, link.code))) {
-      page.searchParams.set("error", "INVALID_SIGN_IN_CODE");
-    }
-    const result: RakazoDesktopSsoResult = { nonce: link.nonce, url: page.href };
+    const signedIn =
+      link.error === null && link.code !== null && (await settleSession(attempt, link.code));
+    if (!signedIn) page.searchParams.set("error", link.error ?? "INVALID_SIGN_IN_CODE");
+    const result: RakazoDesktopSsoResult = { nonce: link.nonce, url: page.href, signedIn };
     if (!attempt.webContents.isDestroyed()) {
       attempt.webContents.send("desktop.sso.complete", result);
     }

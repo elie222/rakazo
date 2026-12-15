@@ -239,20 +239,30 @@ async function signInThroughBrowser(
       if (returnedNonce === attempt.nonce) void report("desktop_sso_callback_received");
     });
     // Subscribe before the browser opens, as the return can arrive at any time.
-    const returned = new Promise<URL>((resolve) => {
+    const returned = new Promise<{ page: URL; outcome: DesktopSsoEvent }>((resolve) => {
       release = sso.onComplete((result) => {
         if (result.nonce !== attempt.nonce) return;
         const page = returnedTarget(result.url, callbacks);
-        // A refusal the app could only name on a page that needs a session shows on the sign-in
-        // page instead, which is where the signed-out app reads it.
-        if (page?.searchParams.has("error")) {
-          const signIn = new URL("/sign-in", page.origin);
-          signIn.search = page.search;
-          if (returnedTarget(signIn.href, callbacks)) resolve(signIn);
-          else resolve(page);
+        if (!page) return;
+        const error = page.searchParams.get("error");
+        if (result.signedIn ?? error === null) {
+          resolve({ page, outcome: "desktop_sso_completed" });
           return;
         }
-        if (page) resolve(page);
+        // An older shell cannot distinguish a refusal from an error already on the destination.
+        const ambiguous =
+          result.signedIn === undefined &&
+          callbacks.some((callback) => callback.href === page.href);
+        const signIn = new URL("/sign-in", page.origin);
+        signIn.search = page.search;
+        resolve({
+          page: returnedTarget(signIn.href, callbacks) ?? page,
+          outcome: ambiguous
+            ? "desktop_sso_return_ambiguous"
+            : error === "INVALID_SIGN_IN_CODE"
+              ? "desktop_sso_invalid_code"
+              : "desktop_sso_return_failed",
+        });
       });
     });
     const callbackURL = (url: string) => {
@@ -276,16 +286,13 @@ async function signInThroughBrowser(
     );
     const failure = await Promise.race([notOpened, cancellation, timeout]);
     if (failure !== null) return { data: null, error: failure };
-    const page = await Promise.race([returned, cancellation, timeout]);
+    const { page, outcome: returnedOutcome } = await Promise.race([
+      returned,
+      cancellation,
+      timeout,
+    ]);
     if (!sso.onCallback) void report("desktop_sso_callback_received");
-    const error = page.searchParams.get("error");
-    finish(
-      error === null
-        ? "desktop_sso_completed"
-        : error === "INVALID_SIGN_IN_CODE"
-          ? "desktop_sso_invalid_code"
-          : "desktop_sso_return_failed",
-    );
+    finish(returnedOutcome);
     window.location.assign(page.href);
     return result;
   } catch (error) {
