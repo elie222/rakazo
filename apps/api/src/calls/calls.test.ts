@@ -190,43 +190,48 @@ describe("locked-device declines", () => {
 });
 
 describe("incoming-call account stream", () => {
-  it("uses signals for snapshots, heartbeats for liveness, and rechecks authorization", async () => {
-    vi.useFakeTimers();
-    const controller = new AbortController();
-    const findMany = vi.fn(async () => []);
-    const stillAuthorized = vi.fn(async () => false);
-    const followIncomingCalls = vi.fn(async function* (_userId: string, signal?: AbortSignal) {
-      yield;
-      await new Promise<void>((resolve) =>
-        signal?.addEventListener("abort", () => resolve(), { once: true }),
-      );
-    });
-    try {
-      const client = createRouterClient(
-        createRouter({
-          env: { phoneCallsEnabled: true },
-          prisma: { message: { findMany }, space: unpausedSpace },
-          events: { followIncomingCalls },
-        } as unknown as RouterDeps),
-        { context: { actor, signal: controller.signal, stillAuthorized } },
-      );
-      const stream = await client.notifications.subscribeCalls();
-      const iterator = stream[Symbol.asyncIterator]();
-      expect((await iterator.next()).value).toEqual({
-        type: "incoming.calls",
-        payload: { calls: [] },
+  it.each([false, true])(
+    "keeps authorization rechecks live and suppresses paused calls (paused: %s)",
+    async (spacePaused) => {
+      vi.useFakeTimers();
+      const controller = new AbortController();
+      const findMany = vi.fn(async () => []);
+      const stillAuthorized = vi.fn(async () => false);
+      const followIncomingCalls = vi.fn(async function* (_userId: string, signal?: AbortSignal) {
+        yield;
+        await new Promise<void>((resolve) =>
+          signal?.addEventListener("abort", () => resolve(), { once: true }),
+        );
       });
-      expect(followIncomingCalls).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));
-      const next = iterator.next();
-      // The first liveness frame also reaches the existing session recheck boundary.
-      const rejected = expect(next).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-      await vi.advanceTimersByTimeAsync(30_000);
-      await rejected;
-      expect(findMany).toHaveBeenCalledOnce();
-      expect(stillAuthorized).toHaveBeenCalledOnce();
-    } finally {
-      controller.abort();
-      vi.useRealTimers();
-    }
-  });
+      try {
+        const client = createRouterClient(
+          createRouter({
+            env: { phoneCallsEnabled: true },
+            prisma: { message: { findMany }, space: unpausedSpace },
+            events: { followIncomingCalls },
+          } as unknown as RouterDeps),
+          { context: { actor, spacePaused, signal: controller.signal, stillAuthorized } },
+        );
+        const stream = await client.notifications.subscribeCalls();
+        const iterator = stream[Symbol.asyncIterator]();
+        expect((await iterator.next()).value).toEqual({
+          type: "incoming.calls",
+          payload: { calls: [] },
+        });
+        if (spacePaused) expect(followIncomingCalls).not.toHaveBeenCalled();
+        else
+          expect(followIncomingCalls).toHaveBeenCalledWith(actor.userId, expect.any(AbortSignal));
+        const next = iterator.next();
+        // The first liveness frame also reaches the existing session recheck boundary.
+        const rejected = expect(next).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+        await vi.advanceTimersByTimeAsync(30_000);
+        await rejected;
+        expect(findMany).toHaveBeenCalledTimes(spacePaused ? 0 : 1);
+        expect(stillAuthorized).toHaveBeenCalledOnce();
+      } finally {
+        controller.abort();
+        vi.useRealTimers();
+      }
+    },
+  );
 });

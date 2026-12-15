@@ -713,7 +713,8 @@ export function createRouterContext(deps: RouterDeps) {
     if (route === "spaces.list" || route === "organizations.list")
       return asTenant(actor, () => next({ context: { ...context, actor } }));
     const paused = context.spacePaused ?? (await spacePaused(deps.prisma, actor.spaceId));
-    if (paused && route !== "notifications.subscribe") throw new SpacePausedError();
+    if (paused && route !== "notifications.subscribe" && route !== "notifications.subscribeCalls")
+      throw new SpacePausedError();
     return asTenant(actor, () => next({ context: { ...context, actor, spacePaused: paused } }));
   });
 

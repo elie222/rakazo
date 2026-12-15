@@ -9,7 +9,6 @@ import {
   hasHostedModelCredits,
   incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
-  loadUserIncomingCalls,
   mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
@@ -76,6 +75,7 @@ import {
 } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
+import { incomingCallStream } from "../calls/incoming-call-stream.js";
 import {
   disconnectVoiceCredential,
   effectiveVoiceStatus,
@@ -615,20 +615,7 @@ export function accountRoutes(ctx: RouterContext) {
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
       }),
-      subscribeCalls: authed.notifications.subscribeCalls.handler(async function* ({ context }) {
-        const { followIncomingCalls } = deps.events;
-        if (!deps.env?.phoneCallsEnabled || !followIncomingCalls) throw new ORPCError("NOT_FOUND");
-        const { userId } = context.actor;
-        const signals = withHeartbeats(context, (signal) => followIncomingCalls(userId, signal));
-        for await (const next of signals) {
-          yield next === HEARTBEAT
-            ? { type: "heartbeat" as const }
-            : {
-                type: "incoming.calls" as const,
-                payload: { calls: await loadUserIncomingCalls(deps.prisma, userId) },
-              };
-        }
-      }),
+      subscribeCalls: incomingCallStream(ctx),
       declineIncomingCall: authed.notifications.declineIncomingCall.handler(
         async ({ context, input }) => {
           if (!deps.env?.phoneCallsEnabled) throw new ORPCError("NOT_FOUND");

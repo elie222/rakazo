@@ -5,8 +5,10 @@ import {
   activeOrganizationForSpace,
   organizationLandingSpaceId,
   organizationOfSpace,
+  refreshQueriesAfterSignal,
 } from "@rakazo/core";
 import { tokens } from "@rakazo/ui-tokens";
+import type { QueryFilters } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { selectedSpaceId } from "../api/api";
@@ -80,7 +82,7 @@ export function refreshOrganizations(): Promise<void> {
  * what their plan or computer sizes decide.
  */
 export function refreshOrganizationReads(): Promise<void> {
-  return queryClient.invalidateQueries({
+  return refreshQueriesAfterSignal<QueryFilters>(queryClient, {
     predicate: ({ queryKey }) =>
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
