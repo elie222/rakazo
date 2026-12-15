@@ -5,6 +5,9 @@ import { lockOrganizationMembers, requireOrganizationManager } from "./organizat
 
 export const organizationPolicySelect = {
   allowGuests: true,
+  allowPersonalMcp: true,
+  allowCustomApis: true,
+  allowPersonalPlugins: true,
   allowPersonalModels: true,
   allowNeverAsk: true,
   allowPermanentApprovals: true,

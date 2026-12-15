@@ -26,6 +26,7 @@ import {
   lockOwner,
   managedOrganizationId,
   NameTakenError,
+  organizationPolicyForSpace,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
   readJsonColumn,
@@ -374,6 +375,20 @@ function installDto(row: {
   };
 }
 
+async function requirePluginPartsAllowed(
+  db: Pick<PrismaClient, "space">,
+  actor: Actor,
+  organizationId: string | null,
+  parts: readonly PluginPart[],
+) {
+  if (organizationId) return;
+  const policy = await organizationPolicyForSpace(db, actor.spaceId);
+  if (!policy.allowPersonalPlugins)
+    throw new ClientError("FORBIDDEN", "Your organization disabled personal plugins.");
+  if (parts.includes("connector") && !policy.allowPersonalMcp)
+    throw new ClientError("FORBIDDEN", "Your organization disabled personal MCP servers.");
+}
+
 export async function installPlugin(
   deps: PluginInstallDeps,
   actor: Actor,
@@ -409,6 +424,7 @@ export async function installPlugin(
     });
   }
   const servers = parts.includes("connector") ? plugin.mcpServers : [];
+  await requirePluginPartsAllowed(deps.prisma, actor, organizationId, parts);
   if (servers.length) await assertToolAllowed(deps.prisma, actor);
   return withPreparedServers(deps, actor, servers, signal, async (prepared) => {
     const source = plugin.source.gitUrl + (plugin.source.subdir ? `#${plugin.source.subdir}` : "");
@@ -419,6 +435,7 @@ export async function installPlugin(
       const row = await deps.prisma.$transaction(
         async (tx) => {
           await lockPluginInstalls(tx, actor, organizationId);
+          await requirePluginPartsAllowed(tx, actor, organizationId, parts);
           await lockOrganizationEndpoints(tx, organizationId, servers);
           if (
             organizationId &&
@@ -525,6 +542,9 @@ export async function setPluginParts(
   const current = installedPluginParts(installConfig(existing, "reject"));
   const adding = input.parts.filter((part) => !current.includes(part));
   const removing = current.filter((part) => !input.parts.includes(part));
+  // Keep removal available when a policy has changed.
+  if (adding.length)
+    await requirePluginPartsAllowed(deps.prisma, actor, existing.organizationId, input.parts);
   const plugin = adding.length
     ? await loadPlugin(deps, pinnedSource(existing), existing.digest, signal)
     : null;
@@ -536,6 +556,8 @@ export async function setPluginParts(
     try {
       const save = async (tx: Prisma.TransactionClient) => {
         await lockPluginInstalls(tx, actor, existing.organizationId);
+        if (adding.length)
+          await requirePluginPartsAllowed(tx, actor, existing.organizationId, parts);
         await lockOrganizationEndpoints(tx, existing.organizationId, servers);
         const managedId = existing.organizationId
           ? await requireManagedOrganizationId(tx, actor)

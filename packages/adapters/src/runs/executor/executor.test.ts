@@ -2961,7 +2961,12 @@ description: Prepare standup notes
           thread: { id: "thread-1" },
         })),
       },
-      space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
+      space: {
+        findFirst: vi.fn(async () => ({
+          organizationId: "org-1",
+          organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
+        })),
+      },
       agentSkill: {
         findMany: vi.fn(async (_args: unknown) => [
           {
@@ -3849,7 +3854,14 @@ description: Prepare standup notes
       task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
       connection: { findMany: vi.fn(async () => []) },
       space: {
-        findFirst: vi.fn(async () => ({ organization: { modelCredits: { mode: "byok" } } })),
+        findFirst: vi.fn(async () => ({
+          organizationId: "org-1",
+          organization: {
+            allowPersonalPlugins: true,
+            members: [{ id: "member-1" }],
+            modelCredits: { mode: "byok" },
+          },
+        })),
         findUnique: vi.fn(async () => ({ organizationId: "org-1" })),
       },
       member: { findUnique: vi.fn(async () => ({ role: "owner" })) },

@@ -107,7 +107,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
       email: `${userId}@example.test`,
       isDeploymentOwner: false,
     });
-    return { spaceId, owner: actor(owner), member: actor(member) };
+    return { spaceId, organizationId, owner: actor(owner), member: actor(member) };
   }
 
   async function call(actor: Actor, path: string, input?: unknown) {
@@ -422,6 +422,68 @@ describePostgres("Space policies (PostgreSQL)", () => {
       allowedTools: [`mcp:${own.id}`, `mcp:${foreign.id}`],
     });
     expect(saved.json.allowedTools).toEqual([`mcp:${own.id}`]);
+  });
+
+  it("restricts existing personal tools in the active organization even for a Space owner", async () => {
+    const { spaceId, organizationId, owner, member } = await team();
+    const config = {
+      name: "Notes",
+      slug: "notes",
+      transport: "streamable_http",
+      endpoint: "https://notes.example.test/mcp",
+    };
+    const personal = await call(owner, "mcp/servers/create", config);
+    expect(personal.status).toBe(200);
+    const personalId = personal.json.id as string;
+    const shared = {
+      ...config,
+      name: "Wiki",
+      slug: "wiki",
+      endpoint: "https://wiki.example.test/mcp",
+    };
+    const set = async (key: string, allowed: boolean) =>
+      expect(
+        (await call(owner, "organizations/setPolicy", { organizationId, key, allowed })).status,
+      ).toBe(200);
+    await set("allowPersonalMcp", false);
+    expect((await call(owner, "mcp/servers/create", shared)).status).toBe(403);
+    expect((await call(owner, "mcp/servers/createForOrganization", shared)).status).toBe(200);
+    const visible = async (actor: Actor) =>
+      runAsTenant(actor, async () =>
+        prisma.mcpServer.findMany({
+          where: await usableMcpServerIn(prisma, actor),
+          select: { slug: true },
+          orderBy: { slug: "asc" },
+        }),
+      );
+    await expect(visible(member)).resolves.toEqual([{ slug: "wiki" }]);
+    await expect(visible(owner)).resolves.toEqual([{ slug: "wiki" }]);
+    expect((await call(owner, "mcp/oauth/begin", { serverId: personalId })).status).toBe(403);
+    const restricted = { ...strict, allowedTools: [`mcp:${personalId}`] };
+    expect((await call(owner, "spacePolicy/save", restricted)).status).toBe(200);
+    await expect(visible(owner)).resolves.toEqual([]);
+    await set("allowPersonalMcp", true);
+    await expect(visible(owner)).resolves.toEqual([{ slug: "notes" }]);
+    const installed = await system.capabilityInstall.create({
+      data: {
+        kind: "api",
+        name: "Notes",
+        source: "https://notes.example.test",
+        spaceId,
+        userId: owner.userId,
+      },
+    });
+    await call(owner, "spacePolicy/save", {
+      ...strict,
+      allowedTools: [`capability:${installed.id}`],
+    });
+    const connected = async () =>
+      system.capabilityInstall.count({
+        where: { id: installed.id, AND: [await allowedCapabilityInstallWhere(system, spaceId)] },
+      });
+    expect(await connected()).toBe(1);
+    await set("allowCustomApis", false);
+    expect(await connected()).toBe(0);
   });
 
   it("leaves a connected tool the Space doesn't allow out of its runs", async () => {

@@ -14,9 +14,9 @@ import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
   availableInSpace,
+  availableSkillsIn,
   lockOwner,
   personalOrOrganizationItemIn,
-  personalOrOrganizationItemListIn,
   runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
@@ -206,7 +206,7 @@ function visibleSkillQuery(owner: SkillOwner) {
 
 async function visibleSkillListQuery(prisma: PrismaClient, owner: SkillOwner) {
   return {
-    where: await personalOrOrganizationItemListIn(prisma, owner),
+    where: await availableSkillsIn(prisma, owner),
     orderBy: VISIBLE_SKILL_ORDER,
   } satisfies Prisma.AgentSkillFindManyArgs;
 }
