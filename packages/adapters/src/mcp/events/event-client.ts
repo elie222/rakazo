@@ -27,7 +27,7 @@ import {
   McpOAuthStoreError,
   McpReauthorizationRequiredError,
 } from "../mcp-oauth-errors.js";
-import { oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
+import { mcpBearerHeader, oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
 import { mcpArgumentHeaders, mcpHeaderParams } from "../mcp-param-headers.js";
 import { McpResponseTooLargeError } from "../mcp-response-limit.js";
 import { secureFetch } from "../mcp-transport.js";
@@ -331,10 +331,7 @@ export class McpEventClient {
       if (reserved.includes(name) || name.startsWith("mcp-param-")) configured.delete(name);
     }
     if (material.secret) {
-      configured.set(
-        "authorization",
-        material.secret.startsWith("Bearer ") ? material.secret : `Bearer ${material.secret}`,
-      );
+      configured.set("authorization", mcpBearerHeader(material.secret));
     }
     const sentTokens = new Set<string>();
     const secretValues = () => [

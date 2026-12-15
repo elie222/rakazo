@@ -20,7 +20,7 @@ import {
 } from "../mcp-oauth-errors.js";
 import type { OAuthRejection } from "../mcp-oauth-rejection.js";
 import { formatOAuthRejection, readOAuthRejection } from "../mcp-oauth-rejection.js";
-import { oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
+import { mcpBearerHeader, oauthMaterialSecrets } from "../mcp-oauth-secrets.js";
 import type { FailedOAuthRequest } from "../mcp-server-health.js";
 import { mcpRequestSignal, secureFetch, withEndpointOriginFallback } from "../mcp-transport.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
@@ -61,9 +61,7 @@ export function oauthFetch(
     ...material.headers,
     ...(material.secret
       ? {
-          Authorization: material.secret.startsWith("Bearer ")
-            ? material.secret
-            : `Bearer ${material.secret}`,
+          Authorization: mcpBearerHeader(material.secret),
         }
       : {}),
   };

@@ -515,6 +515,51 @@ describe("MCP connector managed stdio launch", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("starts a ready server while the installing write is pending", async () => {
+    await publishPackage(root);
+    const ready = installer.ensureMcpPackage;
+    const release = deferred();
+    updateMany.mockImplementationOnce(async () => {
+      await release.promise;
+      return { count: 1 };
+    });
+    vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (spec, options) => {
+      options?.onInstall?.();
+      void options?.onSettled?.();
+      return ready(spec, options);
+    });
+    const connector = connectorFor();
+    try {
+      const tools = await connector.discoverTools(contextFor());
+      expect(tools).toHaveLength(1);
+      expect(healthWrites().map((write) => write.healthStatus)).toEqual(["installing"]);
+      release.resolve();
+      await vi.waitFor(() => expect(healthWrites().at(-1)?.healthStatus).toBe("ok"));
+    } finally {
+      release.resolve();
+      await connector.close();
+    }
+  });
+
+  it("clears discovery health on shutdown without waiting for shared npm", async () => {
+    const started = deferred();
+    vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
+      options?.onInstall?.();
+      started.resolve();
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
+          once: true,
+        });
+      });
+    });
+    const connector = connectorFor();
+    const discovery = connector.discoverTools(contextFor());
+    await started.promise;
+    await connector.close();
+    expect(healthWrites().at(-1)?.healthStatus).toBe("unknown");
+    await discovery;
+  });
+
   it("resets installing health after a cancelled discovery's shared install settles", async () => {
     let finishInstall: (() => Promise<void> | undefined) | undefined;
     vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {

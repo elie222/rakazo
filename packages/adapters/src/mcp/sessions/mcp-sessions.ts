@@ -20,6 +20,7 @@ import { McpReauthorizationRequiredError } from "../mcp-oauth-errors.js";
 import {
   launchArgSecrets,
   looksLikeSecretValue,
+  mcpBearerHeader,
   oauthMaterialSecrets,
 } from "../mcp-oauth-secrets.js";
 import type { InstalledMcpBin } from "../mcp-package-installer.js";
@@ -152,8 +153,15 @@ export class McpSessions {
   private readonly connecting = new Map<string, PendingSession>();
   private readonly healthWrites = new Map<
     string,
-    { value: string; at: number; status: McpServerHealthUpdate["status"]; revision?: number }
+    {
+      value: string;
+      at: number;
+      status: McpServerHealthUpdate["status"];
+      revision?: number;
+      pending?: Promise<void>;
+    }
   >();
+  private readonly installCleanups = new Set<() => Promise<void>>();
   /** Session keys whose npx package is being installed right now. */
   private readonly installing = new Set<string>();
   private readonly shutdown = new AbortController();
@@ -196,11 +204,36 @@ export class McpSessions {
     return this.installing.has(key);
   }
 
+  private trackInstallation(server: McpServer) {
+    void this.recordHealth(
+      server.id,
+      { status: "installing", message: null },
+      {
+        force: true,
+        revision: server.revision,
+      },
+    );
+    const marker = this.healthWrites.get(server.id);
+    // A shared install may outlive this worker. Settlement and shutdown join the same cleanup.
+    let settled: Promise<void> | undefined;
+    const cleanup = async () => {
+      if (marker && this.healthWrites.get(server.id) === marker)
+        await this.clearInstallation(server);
+      else await this.healthWrites.get(server.id)?.pending;
+    };
+    const finish = () => (settled ??= cleanup().finally(() => this.installCleanups.delete(finish)));
+    this.installCleanups.add(finish);
+    return finish;
+  }
+
   async clearInstallation(server: McpServer) {
     // A detached install can settle after shutdown or another worker's successful check.
     const marker = this.healthWrites.get(server.id);
-    if (marker?.status === "installing" && marker.revision === server.revision)
+    if (marker?.status === "installing" && marker.revision === server.revision) {
+      await marker.pending;
+      if (this.healthWrites.get(server.id) !== marker) return;
       this.healthWrites.delete(server.id);
+    }
     await bestEffort(
       "clear MCP installation status",
       writeMcpServerHealth(
@@ -237,17 +270,19 @@ export class McpSessions {
     const now = update.observedAt?.getTime() ?? Date.now();
     if (last && last.revision === options.revision && last.at > now) return;
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
+    // Keep a slow installing write ahead of its result without delaying stdio startup.
+    const persist = () => recordMcpServerHealth(this.prisma, serverId, update, options.revision);
+    const pending = last?.pending ? last.pending.then(persist) : persist();
     this.healthWrites.set(serverId, {
       value,
       at: now,
       status: update.status,
       revision: options.revision,
+      pending,
     });
-    try {
-      await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
-    } catch {
-      // Health is advisory; the recorder already logs.
-    }
+    await pending;
+    const current = this.healthWrites.get(serverId);
+    if (current?.pending === pending) delete current.pending;
   }
 
   async close(probes: Iterable<Promise<unknown>> = []): Promise<void> {
@@ -257,6 +292,7 @@ export class McpSessions {
     this.reaper = undefined;
     await Promise.allSettled([...probes]);
     await Promise.allSettled([...this.connecting.values()].map(({ promise }) => promise));
+    await Promise.all([...this.installCleanups].map((cleanup) => cleanup()));
     await Promise.all([...this.sessions.values()].map((entry) => closeEntry(entry)));
     this.sessions.clear();
     this.connecting.clear();
@@ -656,8 +692,7 @@ export class McpSessions {
           );
           const installKey = this.sessionKey(server, context);
           const recordInstallHealth = options?.recordHealth !== false;
-          let marking: Promise<void> | undefined;
-          let installHealth: { value: string; at: number } | undefined;
+          let finishInstall: (() => Promise<void>) | undefined;
           try {
             installedBin = await ensureMcpPackage(npx.spec, {
               root: this.packagesRoot(),
@@ -665,30 +700,16 @@ export class McpSessions {
               timeoutMs: this.options.installTimeoutMs,
               signal: AbortSignal.any([context.signal, this.shutdown.signal]),
               env: installEnv,
-              onSettled: async () => {
-                await marking;
-                if (
-                  recordInstallHealth &&
-                  installHealth &&
-                  this.healthWrites.get(server.id) === installHealth
-                )
-                  await this.clearInstallation(server);
-              },
+              onSettled: async () => finishInstall?.(),
               onInstall: () => {
                 // The asynchronous package cache check can outlast this session manager.
                 this.assertOpen();
                 this.installing.add(installKey);
                 if (!recordInstallHealth) return;
-                const installing = { status: "installing", message: null } as const;
-                marking = this.recordHealth(server.id, installing, {
-                  force: true,
-                  revision: server.revision,
-                });
-                installHealth = this.healthWrites.get(server.id);
+                finishInstall = this.trackInstallation(server);
               },
             });
           } finally {
-            await marking;
             this.installing.delete(installKey);
           }
           this.assertOpen();
@@ -781,11 +802,7 @@ export class McpSessions {
           (!localHttp || allowPrivateEndpoint) && this.oauth
             ? await this.oauth.providerFor(server, context, loaded, onPersisted)
             : undefined;
-        const staticToken = material.secret
-          ? material.secret.startsWith("Bearer ")
-            ? material.secret
-            : `Bearer ${material.secret}`
-          : undefined;
+        const staticToken = material.secret ? mcpBearerHeader(material.secret) : undefined;
         const headers = {
           ...(material.headers ?? {}),
           ...(staticToken ? { Authorization: staticToken } : {}),
