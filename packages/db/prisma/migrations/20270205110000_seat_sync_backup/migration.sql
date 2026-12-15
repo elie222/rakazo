@@ -8,9 +8,10 @@ BEGIN
     OR to_regnamespace('graphile_worker') IS NULL THEN
     RETURN NULL;
   END IF;
+  -- A checkout can activate and count seats before this membership commits.
   IF EXISTS (
     SELECT 1 FROM billing_accounts
-    WHERE "organizationId" = org_id AND status IS NOT NULL
+    WHERE "organizationId" = org_id
       AND "creditAmountCents" IS NULL AND "byokPriceCents" IS NULL
   ) THEN
     PERFORM graphile_worker.add_job(

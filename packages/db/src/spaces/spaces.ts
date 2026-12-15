@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ClientError, displayName } from "@rakazo/core";
-import { waitForWorkspaceSetup } from "../account/bootstrap-user.js";
+import { seedSpaceMemory, waitForWorkspaceSetup } from "../account/bootstrap-user.js";
 import type { PageShareSecret } from "../artifacts/page-shares.js";
 import { deletePageShareSecrets } from "../artifacts/page-shares.js";
 import { GUEST_ROLE, isOwnerRole, ownedOrganizationId } from "../billing/billing.js";
@@ -92,7 +92,13 @@ export const SPACE_DELETION_CLAIM_TIMEOUT_MS = 5 * 60_000;
 
 type SpaceClient = Pick<
   PrismaClient,
-  "space" | "spaceMember" | "memoryDocument" | "notificationPreference" | "bot" | "chatGroup"
+  | "space"
+  | "spaceMember"
+  | "spaceKey"
+  | "memoryDocument"
+  | "notificationPreference"
+  | "bot"
+  | "chatGroup"
 >;
 
 interface CreateSpaceInput {
@@ -124,21 +130,11 @@ async function createSpace(prisma: SpaceClient, input: CreateSpaceInput): Promis
       createdAt: input.createdAt,
     },
   });
-}
-
-async function createSpaceDefaults(
-  prisma: SpaceClient,
-  input: { spaceId: string; userId: string; memoryContent: string },
-): Promise<void> {
-  await prisma.memoryDocument.create({
-    data: {
-      spaceId: input.spaceId,
-      userId: input.userId,
-      scope: "user",
-      path: "MEMORY.md",
-      content: input.memoryContent,
-    },
-  });
+  await seedSpaceMemory(
+    prisma,
+    { spaceId: input.spaceId, userId: input.userId, content: "# Space memory\n\n" },
+    true,
+  );
   await prisma.notificationPreference.create({
     data: {
       spaceId: input.spaceId,
@@ -158,11 +154,6 @@ export async function createOwnSpace(
     spaceId,
     spaceMembershipId: randomUUID(),
     createdAt: new Date(),
-  });
-  await createSpaceDefaults(tx, {
-    spaceId,
-    userId: input.userId,
-    memoryContent: "# Space memory\n\n",
   });
   return spaceId;
 }
@@ -222,11 +213,6 @@ export async function createSpaceForMember(
           userId: input.userId,
           name,
           createdAt,
-        });
-        await createSpaceDefaults(tx, {
-          spaceId,
-          userId: input.userId,
-          memoryContent: "# Space memory\n\n",
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
