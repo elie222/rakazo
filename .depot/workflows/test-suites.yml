@@ -117,6 +117,11 @@ jobs:
       - uses: ./.github/actions/setup-workspace
         with:
           turbo: ${{ github.event_name == 'pull_request' && 'check' || 'none' }}
+      # Include sizing in the stable required Checks verdict, even before the separate
+      # trusted metadata workflow has published its PR-specific status.
+      - name: Check source sizes against the merge base
+        if: github.event_name == 'pull_request'
+        run: BASE_SHA="$(git rev-parse HEAD^1)" node scripts/checks/pr-metadata.mjs --size-only
       - name: Lint
         if: github.event_name == 'pull_request'
         run: pnpm lint

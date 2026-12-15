@@ -8,8 +8,8 @@ on:
 permissions: {}
 
 concurrency:
-  # Serialize edits to the same commit so an older report cannot overwrite a newer one.
-  group: pr-metadata-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+  # Keep reruns out of the queue for new edits, including report-only reruns.
+  group: pr-metadata-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
 
 env:
   PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -19,6 +19,7 @@ env:
 jobs:
   # The target workflow runs on the default branch. Report on the proposed commit too.
   pending:
+    if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -108,7 +109,7 @@ jobs:
           current=$(jq -c "$METADATA" "$RUNNER_TEMP/current.json" | sha256sum)
           if [[ "$current" != "$CHECKED" ]]; then
             echo "STALE=true" >> "$GITHUB_ENV"
-          elif [[ "$STATE" == success && "$BASE_SHA" != "$(jq -r .base.sha "$RUNNER_TEMP/current.json")" ]]; then
+          elif [[ -n "$BASE_SHA" && "$BASE_SHA" != "$(jq -r .base.sha "$RUNNER_TEMP/current.json")" ]]; then
             echo "STATE=error" >> "$GITHUB_ENV"
             echo "::error::The base advanced during validation. Rerun the workflow."
             exit 1

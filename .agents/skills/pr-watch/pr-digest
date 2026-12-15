@@ -178,9 +178,10 @@ required_checks() {
 pending_count() {
   jq -n --argjson req "${REQUIRED:-[]}" --argjson runs "$1" --argjson statuses "$2" \
     --argjson workflows "$3" --argjson all "$ALL_CHECKS" --argjson web "$WEB_E2E" \
-    --arg web_check "$WEB_E2E_CHECK" '
+    --arg web_check "$WEB_E2E_CHECK" --arg metadata_check "PR metadata #$4" '
     ($all == 1 or ($req | length == 0)) as $all_pending
-    | ([$statuses[].context | select(test("^PR metadata #[0-9]+$"))]) as $metadata
+    | (if ($req | index("ci / Tests / Checks")) or any($statuses[]; .context == $metadata_check)
+       then [$metadata_check] else [] end) as $metadata
     | ($req + $metadata + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
     | ([$watched[] as $c
        | ([$runs[] | select(.name == $c)]) as $r
@@ -488,7 +489,7 @@ digest() {
 
   # Legacy commit statuses gate a PR exactly like check runs do, so they have to
   # reach the verdict rather than only being printed.
-  pending=$(pending_count "$runs" "$statuses" "$workflows")
+  pending=$(pending_count "$runs" "$statuses" "$workflows" "$pr")
   failed=$(( $(jq '[.[] | select(.conclusion != null and (.conclusion | test("^(success|neutral|skipped)$") | not))] | length' <<<"$runs") +
              $(jq '[.[] | select(.state | test("^(failure|error)$"))] | length' <<<"$statuses") +
              $(jq length <<<"$wf_failed") ))
@@ -642,7 +643,7 @@ main() {
       if [ -n "$(comm -13 <(sort -u "$seen" 2>/dev/null) <(jq -r '.[].key' <<<"$OPEN" | sort -u))" ]; then
         break
       fi
-      if [ "$(pending_count "$runs" "$statuses" "$workflows")" = "0" ] \
+      if [ "$(pending_count "$runs" "$statuses" "$workflows" "$pr")" = "0" ] \
         && [ -z "$(pending_reviewer "$head" "$pull" "$runs")" ]; then
         # Nothing outstanding. Wait a few polls before believing a PR that has
         # reported nothing at all, in case checks are still registering.

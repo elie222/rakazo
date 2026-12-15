@@ -698,6 +698,14 @@ describe("pr-digest", () => {
       expect(result.stdout).toContain("VERDICT green");
     });
 
+    it("waits for metadata to register even when the required size checks finish first", () => {
+      const name = "ci / Tests / Checks";
+      const check = { ...running, name, status: "completed", conclusion: "success" };
+      const sibling = { context: "PR metadata #12", state: "success" };
+      const result = runDigest({ required: [name], check, statuses: [[sibling]] });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
     it("waits for pending metadata alongside static required checks", () => {
       const status = { context: "PR metadata #1", state: "pending" };
       const result = runDigest({ required: ["tests"], statuses: [[status]] });

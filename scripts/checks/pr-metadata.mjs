@@ -213,14 +213,15 @@ export function sourceSizeProblems(rule, baseline, files, readBlob) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { PR_AUTHOR_TYPE, PR_TITLE = "", PR_BODY = "", BASE_SHA } = process.env;
   if (!BASE_SHA) throw new Error("Set BASE_SHA to the pull request's base commit.");
-  const head = process.argv[2] ?? "HEAD";
+  const sizeOnly = process.argv[2] === "--size-only";
+  const head = sizeOnly ? "HEAD" : (process.argv[2] ?? "HEAD");
   const files = parseChanges(
     execFileSync("git", ["diff", "--raw", "--no-abbrev", "-z", "--find-renames", BASE_SHA, head], {
       maxBuffer: 1 << 26,
     }),
   );
   const problems =
-    PR_AUTHOR_TYPE === "Bot"
+    sizeOnly || PR_AUTHOR_TYPE === "Bot"
       ? []
       : pullRequestProblems({
           title: PR_TITLE,
@@ -232,7 +233,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const allowances = fileSizeProblems(before, after, files);
   problems.push(...allowances);
   if (!allowances.length) {
-    // The workflow checks out only the trusted base. Never import rule code from the PR.
+    // The separate pull_request_target run loads the rule from its trusted checkout.
     const [rule] = await loadRules(undefined, "max-file-lines");
     if (!rule) throw new Error("Missing trusted max-file-lines rule.");
     // Tightening an allowance alone must also check the unchanged source.
