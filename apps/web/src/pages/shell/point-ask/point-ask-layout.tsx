@@ -65,7 +65,13 @@ export function PointAskLayout({
   composer: ReactNode;
 }) {
   const { t } = useLingui();
-  const { bridge, state, bots, active, open: openBot } = pointAsk;
+  const { bridge, state, bots, active, owner, choices, navigate } = pointAsk;
+  const selected = bots.find((bot) => bot.id === state.botId);
+  useEffect(() => {
+    if (selected && selected.id !== active?.id && state.phase !== "panel")
+      navigate(`/app/${selected.id}`);
+  }, [selected, active?.id, navigate, state.phase]);
+
   const composing = state.phase !== "panel";
   const contentRef = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
@@ -106,6 +112,12 @@ export function PointAskLayout({
   function close() {
     setClosing(true);
     void bridge.close();
+  }
+
+  function openBot(id: string) {
+    if (!owner || !bots.some((bot) => bot.id === id)) return;
+    void bridge.setBots(choices, id, owner);
+    if (state.phase === "panel") navigate(`/app/${id}`);
   }
 
   function cycle(step: 1 | -1) {

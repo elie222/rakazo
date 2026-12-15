@@ -16,14 +16,12 @@ export function pointDefaultBot(
   bots: readonly Pick<Bot, "id" | "conversationMode" | "updatedAt">[],
   activeBotId: string | undefined,
 ): string | null {
-  const active = bots.find((bot) => bot.id === activeBotId);
-  if (active?.conversationMode === "private") return active.id;
-  const latest = bots
-    .filter((bot) => bot.conversationMode === "private")
-    .reduce<(typeof bots)[number] | null>(
-      (best, bot) => (best && best.updatedAt >= bot.updatedAt ? best : bot),
-      null,
-    );
+  let latest: (typeof bots)[number] | undefined;
+  for (const bot of bots) {
+    if (bot.conversationMode !== "private") continue;
+    if (bot.id === activeBotId) return bot.id;
+    if (!latest || bot.updatedAt > latest.updatedAt) latest = bot;
+  }
   return latest?.id ?? null;
 }
 
@@ -81,11 +79,6 @@ export function usePointAsk({
     () => (bridge && ui ? ui.feed({ bridge, latest, initial }, setState) : undefined),
     [bridge, ui],
   );
-  const selected = bots.find((bot) => bot.id === state.botId);
-  useEffect(() => {
-    if (selected && selected.id !== activeBotId && state.phase !== "panel")
-      navigate(`/app/${selected.id}`);
-  }, [selected, activeBotId, navigate, state.phase]);
   if (!bridge) return null;
   const active = bots.find((bot) => bot.id === activeBotId);
   return {
@@ -95,12 +88,9 @@ export function usePointAsk({
     state,
     bots,
     active,
-    open: (id: string) => {
-      if (owner && bots.some((bot) => bot.id === id)) {
-        void bridge.setBots(choices, id, owner);
-        if (state.phase === "panel") navigate(`/app/${id}`);
-      }
-    },
+    owner,
+    choices,
+    navigate,
     icons,
     since: since && since.botId === activeBotId ? since.seq : null,
     send: () =>

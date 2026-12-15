@@ -18,12 +18,13 @@ it.each(["composing", "panel"] as const)(
         disconnect() {}
       },
     );
+    const navigate = vi.fn();
     const pointAsk = {
       bridge: { layout: vi.fn(async () => {}) } as unknown as RakazoDesktopPointAsk,
       state: {
         session: 2,
         phase,
-        botId: null,
+        botId: "bot-1",
         sources: [
           { key: "pick-1", source: { app: "Chromium", role: "text", label: "Search mail" } },
           {
@@ -35,7 +36,7 @@ it.each(["composing", "panel"] as const)(
       },
       bots: [{ id: "bot-1", name: "Bot", color: "#123456" }],
       active: undefined,
-      open: vi.fn(),
+      navigate,
       icons: new Map(),
       since: null,
       sending: false,
@@ -48,6 +49,8 @@ it.each(["composing", "panel"] as const)(
           <PointAskLayout pointAsk={pointAsk} transcript={null} composer={<textarea />} />,
         ),
       );
+      if (phase === "composing") expect(navigate).toHaveBeenCalledWith("/app/bot-1");
+      else expect(navigate).not.toHaveBeenCalled();
       expect(host.querySelector("textarea")).not.toBeNull();
       expect(host.textContent).not.toContain("Search mail");
       expect(host.querySelector("img")).toBeNull();
@@ -77,7 +80,7 @@ it("types what the user typed over the picker once the composer can take it", as
       state: { session, phase: "composing", botId: null, sources: [], typed },
       bots: [{ id: "bot-1", name: "Bot", color: "#123456" }],
       active: undefined,
-      open: vi.fn(),
+      navigate: vi.fn(),
       icons: new Map(),
       since: null,
       sending: false,
