@@ -154,6 +154,7 @@ export interface BillingService extends ComputerSizes {
   syncForActor(actor: Actor): Promise<void>;
   /** Pushes the organization's member count to the provider. Call when members change. */
   syncSeats(organizationId: string): Promise<void>;
+  drainSeatUpdates(): Promise<void>;
   cancelForDeletedUser(userId: string): Promise<void>;
   cancelOrganizationSubscriptions(
     organizationId: string,
@@ -234,7 +235,7 @@ export function createBillingService(deps: {
     await bestEffort("seat count after a billing change", reconcileSeats({ customerId }));
   }
 
-  const reconcileSeats = createSeatReconciliation(prisma, provider, pull);
+  const { reconcileSeats, drainSeatUpdates } = createSeatReconciliation(prisma, provider, pull);
 
   // A member refreshing the provider snapshot need not be the owner who made the purchase.
   function pull(customerId: string): Promise<void> {
@@ -959,6 +960,7 @@ export function createBillingService(deps: {
     },
 
     syncSeats: (organizationId) => reconcileSeats({ organizationId }),
+    drainSeatUpdates,
 
     async claimReferral(actor, code) {
       const { organizationId, isOwner } = await organization(actor);

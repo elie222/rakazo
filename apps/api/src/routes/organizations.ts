@@ -279,7 +279,7 @@ export function organizationsRoutes(ctx: RouterContext) {
               organizationId: joined.organizationId,
               target: { type: "invitation", id: input.invitationId },
             });
-            await bestEffort(
+            void bestEffort(
               "seat count after a join",
               deps.billing?.syncSeats(joined.organizationId),
             );
