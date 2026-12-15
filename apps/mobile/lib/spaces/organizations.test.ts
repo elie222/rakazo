@@ -1,4 +1,5 @@
 import type { OrganizationList } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptDeletedSpaceFallback } from "../api/api-server";
 import { openInboxChat } from "../inbox/open-mobile-space";
@@ -16,6 +17,7 @@ import {
 } from "./organizations";
 
 const state = vi.hoisted(() => ({
+  account: 1,
   selected: "space-a1" as string | null,
   remembered: {} as Record<string, string>,
   selectSpace: vi.fn(),
@@ -40,7 +42,7 @@ vi.mock("../api/api", () => ({
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
-  currentSessionAccountGeneration: () => 1,
+  currentSessionAccountGeneration: () => state.account,
 }));
 
 const work: Organization = {
@@ -91,6 +93,7 @@ let unmountNavigator: () => void = () => {};
 beforeEach(() => {
   unmountNavigator = markNavigatorMounted();
   queryClient.clear();
+  state.account = 1;
   state.selected = "space-a1";
   state.remembered = {};
   state.rpc.mockReset();
@@ -189,6 +192,32 @@ describe("switchOrganization", () => {
 
 describe("selectSpaceAcrossOrganizations", () => {
   const list: OrganizationList = { activeOrganizationId: work.id, organizations: [work, home] };
+
+  it("drops both queued and in-flight taps after an account switch", async () => {
+    const started = deferred();
+    const response = deferred<OrganizationList>();
+    state.rpc.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const pending = selectSpaceAcrossOrganizations("space-b2");
+    await started.promise;
+    const queued = selectSpaceAcrossOrganizations("space-b1");
+    state.account++;
+    state.selected = "new-account";
+    response.resolve(list);
+    expect(await Promise.all([pending, queued])).toEqual([false, false]);
+    expect(state.selected).toBe("new-account");
+    expect(state.remembered).toEqual({});
+  });
+
+  it("returns to the secondary Space left through a chat result", async () => {
+    state.selected = "space-a2";
+    state.rpc.mockResolvedValue(list);
+    await selectSpaceAcrossOrganizations("space-b2", state.selectSpace);
+    await switchOrganization(work, list.organizations);
+    expect(state.selected).toBe("space-a2");
+  });
 
   it("returns to the current Space when it is tapped during an earlier switch", async () => {
     state.rpc.mockResolvedValue(list);

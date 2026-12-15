@@ -91,3 +91,26 @@ it("only requests archives belonging to the filtered organization", async () => 
   expect(loaded.spaces).toMatchObject([{ spaceId: "b", bots: [{ id: "b" }] }]);
   expect((await loadArchivedChatsBySpace(undefined, "removed")).spaces).toEqual([]);
 });
+
+it("keeps the active organization's archive after unified inbox is disabled elsewhere", async () => {
+  let unified = true;
+  rpc.mockImplementation(async (procedure, _body, options) => {
+    if (procedure === "spaces/list")
+      return {
+        spaces: [
+          { id: "a", inboxOrganization: unified ? { id: "home" } : undefined },
+          { id: "guest" },
+        ],
+      };
+    if (procedure === "organizations/list")
+      return {
+        activeOrganizationId: "home",
+        organizations: [{ id: "home", spaceIds: ["a", "missing"] }],
+      };
+    return [{ id: options.requestContext.headers["x-rakazo-space-id"] }];
+  });
+  const before = await loadArchivedChatsBySpace(undefined, "home");
+  unified = false;
+  expect((await loadArchivedChatsBySpace(undefined, "home")).spaces).toEqual(before.spaces);
+  expect((await loadArchivedChatsBySpace(undefined, "other")).spaces).toEqual([]);
+});

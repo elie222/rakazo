@@ -18,7 +18,6 @@ import { useBotProfileActions } from "../../../components/bots/bot-profile-menu"
 import { InboxListFooter } from "../../../components/inbox/inbox-render-item";
 import { ArchivedChatsRow, CompactRowsContext } from "../../../components/inbox/inbox-rows";
 import { createInboxStyles } from "../../../components/inbox/inbox-styles";
-import type { loadArchivedChatsBySpace } from "./archived-chats";
 import { notifyArchivedChatsChanged, onArchivedChatsChanged } from "./archived-chats";
 import { useArchivedCount } from "./use-archived-count";
 
@@ -28,7 +27,6 @@ const mocks = vi.hoisted(() => ({
   alert: vi.fn(),
   removeFromSearchInbox: vi.fn(),
   addToSearchInbox: vi.fn(),
-  loadArchived: vi.fn(),
   getCurrentRoute: vi.fn(),
   isFocused: vi.fn(),
   router: {
@@ -125,10 +123,6 @@ vi.mock("../../search/search-inbox", () => ({
 }));
 vi.mock("../../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../thread/scroll/thread-edges", () => ({ threadEdgeOptions: () => ({}) }));
-vi.mock("./archived-chats", async (importActual) => ({
-  ...(await importActual<Record<string, unknown>>()),
-  loadArchivedChatsBySpace: mocks.loadArchived,
-}));
 vi.mock("../../bots/avatar-life", () => ({ AvatarRow: () => null }));
 vi.mock("../../../components/bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../../../components/bots/group-avatar", () => ({ GroupAvatar: () => null }));
@@ -293,110 +287,71 @@ describe("archived chats row", () => {
 });
 
 describe("archived count", () => {
-  const load = mocks.loadArchived as ReturnType<typeof vi.fn<typeof loadArchivedChatsBySpace>>;
-
   function Counter({ spaceId, spaces }: { spaceId: string | null; spaces?: { id: string }[] }) {
     return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null, spaces)}</span>;
   }
   const show = (spaceId: string | null) =>
     act(async () => root.render(<Counter spaceId={spaceId} />));
 
-  const list = (bots: number, groups: number, spaceId = "space-a") => ({
-    spaceId,
-    bots: Array.from({ length: bots }, () => ({}) as never),
-    groups: Array.from({ length: groups }, () => ({}) as never),
-    error: undefined,
-  });
-
-  const lists = (bots: number, groups: number) => ({
-    spaces: [list(bots, groups)],
-    error: undefined,
-  });
-  beforeEach(() => load.mockReset());
+  function archive(counts: Record<string, [number | null, number]>) {
+    mocks.rpc.mockImplementation(async (procedure, _input, options) => {
+      if (procedure === "spaces/list") return { spaces: Object.keys(counts).map((id) => ({ id })) };
+      const spaceId = options.requestContext.headers["x-rakazo-space-id"];
+      const [bots, groups] = counts[spaceId]!;
+      const count = procedure === "bots/listArchived" ? bots : groups;
+      if (count === null) throw new Error("offline");
+      return Array.from({ length: count }, (_, i) => ({ id: String(i) }));
+    });
+  }
 
   it("retains only the failed Space's previous bots when other archived lists change", async () => {
-    load.mockResolvedValueOnce({ spaces: [list(2, 1), list(1, 0, "space-b")], error: undefined });
+    archive({ "space-a": [2, 1], "space-b": [1, 0] });
     await show("space-a");
-    load.mockResolvedValueOnce({
-      spaces: [{ ...list(0, 0), bots: null }, list(3, 1, "space-b")],
-      error: new Error("offline"),
-    });
+    archive({ "space-a": [null, 0], "space-b": [3, 1] });
     await act(async () => notifyArchivedChatsChanged());
     expect(container.textContent).toBe("6");
-  });
-
-  it("counts archived bots and groups when the inbox is shown, and waits for a session", async () => {
-    load.mockResolvedValue(lists(2, 1));
-    await show(null);
-    expect(load).not.toHaveBeenCalled();
-    await show("space-a");
-    expect(load).toHaveBeenCalledOnce();
+    archive({ "space-b": [null, 0] });
+    await show("space-b");
     expect(container.textContent).toBe("3");
   });
 
   it("recounts when another organization enters the inbox without changing the current Space", async () => {
-    load.mockResolvedValueOnce(lists(0, 0)).mockResolvedValueOnce(lists(1, 0));
+    archive({ "space-a": [0, 0] });
     await show("space-a");
+    archive({ "space-a": [0, 0], "space-b": [1, 0] });
     await act(async () =>
       root.render(<Counter spaceId="space-a" spaces={[{ id: "space-a" }, { id: "space-b" }]} />),
     );
     expect(container.textContent).toBe("1");
   });
 
-  it("recounts when a chat is archived or restored, without polling", async () => {
-    load.mockResolvedValueOnce(lists(0, 0));
-    await show("space-a");
-    expect(container.textContent).toBe("0");
-    load.mockResolvedValueOnce(lists(1, 0));
-    await act(async () => notifyArchivedChatsChanged());
-    expect(container.textContent).toBe("1");
-    load.mockResolvedValueOnce(lists(0, 0));
-    await act(async () => notifyArchivedChatsChanged());
-    expect(container.textContent).toBe("0");
-    expect(load).toHaveBeenCalledTimes(3);
-    act(() => root.unmount());
-    root = createRoot(container);
-    // An unmounted inbox stops listening.
-    await act(async () => notifyArchivedChatsChanged());
-    expect(load).toHaveBeenCalledTimes(3);
-  });
-
-  it("keeps a list's last count when it fails, but not across spaces", async () => {
-    load.mockResolvedValueOnce(lists(2, 1));
-    await show("space-a");
-    load.mockResolvedValueOnce({
-      spaces: [{ ...list(0, 0, "space-a"), bots: null }],
-      error: new Error("offline"),
-    });
-    await act(async () => notifyArchivedChatsChanged());
-    expect(container.textContent).toBe("2");
-    load.mockResolvedValueOnce({
-      spaces: [{ ...list(0, 0, "space-b"), bots: null }],
-      error: new Error("offline"),
-    });
-    await show("space-b");
-    expect(container.textContent).toBe("0");
-  });
-
-  it("never shows another space's count while the new space's count is loading", async () => {
-    load.mockResolvedValueOnce(lists(2, 1));
+  it("loads on sign-in and listens for archive changes only while mounted", async () => {
+    archive({ "space-a": [2, 1] });
+    await show(null);
+    expect(mocks.rpc).not.toHaveBeenCalled();
     await show("space-a");
     expect(container.textContent).toBe("3");
-    const finish = deferred<ReturnType<typeof lists>>();
-    load.mockReturnValueOnce(finish.promise);
-    await show("space-b");
+    archive({ "space-a": [0, 0] });
+    await act(async () => notifyArchivedChatsChanged());
     expect(container.textContent).toBe("0");
-    await act(async () => finish.resolve(lists(1, 0)));
-    expect(container.textContent).toBe("1");
+    act(() => root.unmount());
+    root = createRoot(container);
+    mocks.rpc.mockClear();
+    await act(async () => notifyArchivedChatsChanged());
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
-  it("shows only the newest count when loads overlap", async () => {
-    const finishOld = deferred<ReturnType<typeof lists>>();
-    load.mockReturnValueOnce(finishOld.promise);
+  it("hides the old count during a Space change and ignores superseded loads", async () => {
+    archive({ "space-a": [2, 1] });
     await show("space-a");
-    load.mockResolvedValueOnce(lists(1, 0));
+    expect(container.textContent).toBe("3");
+    const finish = deferred<{ spaces: { id: string }[] }>();
+    mocks.rpc.mockReturnValueOnce(finish.promise);
+    await show("space-b");
+    expect(container.textContent).toBe("0");
+    archive({ "space-b": [1, 0] });
     await act(async () => notifyArchivedChatsChanged());
-    await act(async () => finishOld.resolve(lists(5, 5)));
+    await act(async () => finish.resolve({ spaces: [] }));
     expect(container.textContent).toBe("1");
   });
 });

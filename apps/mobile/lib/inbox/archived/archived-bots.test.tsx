@@ -48,13 +48,17 @@ const group: MobileGroup = {
 };
 vi.mock("../../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../../api/api", () => ({
+  selectedSpaceId: () => "space-a",
+  currentApiBase: () => "https://example.test",
   captureApiRequestContext: async () => ({ apiBase: "https://example.test", headers: {} }),
   rpc: (procedure: string, ...args: unknown[]) =>
-    procedure === "spaces/list"
-      ? Promise.resolve({ spaces: spaces.ids.map((id) => ({ id })) })
-      : procedure.startsWith("groups/")
-        ? groupRpc(procedure, ...args)
-        : rpc(procedure, ...args),
+    procedure === "organizations/list"
+      ? Promise.resolve({ organizations: [] })
+      : procedure === "spaces/list"
+        ? Promise.resolve({ spaces: spaces.ids.map((id) => ({ id })) })
+        : procedure.startsWith("groups/")
+          ? groupRpc(procedure, ...args)
+          : rpc(procedure, ...args),
 }));
 vi.mock("../../api/api-server", () => ({
   selectSpace,

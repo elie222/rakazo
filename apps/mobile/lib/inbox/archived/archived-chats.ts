@@ -57,21 +57,32 @@ export async function loadArchivedChatsBySpace(signal?: AbortSignal, organizatio
       { inbox: true },
       { signal, requestContext: context },
     );
+    let visible = navigation.spaces;
+    if (organizationId) {
+      if (visible.some((space) => space.inboxOrganization)) {
+        visible = visible.filter((space) => space.inboxOrganization?.id === organizationId);
+      } else {
+        // A filtered archive can outlive the preference that supplied its organization labels.
+        const list = await rpc("organizations/list", {}, { signal, requestContext: context });
+        const active = list.organizations.find(
+          (org) => org.id === organizationId && org.id === list.activeOrganizationId,
+        );
+        visible = visible.filter((space) => active?.spaceIds.includes(space.id));
+      }
+    }
     const loaded = await Promise.all(
-      navigation.spaces
-        .filter((space) => !organizationId || space.inboxOrganization?.id === organizationId)
-        .map(async (space) => {
-          const loaded = await loadArchivedChats(signal, {
-            ...context,
-            headers: { ...context.headers, "x-rakazo-space-id": space.id },
-          });
-          return {
-            spaceId: space.id,
-            bots: loaded.bots?.map((bot) => ({ ...bot, spaceId: space.id })) ?? null,
-            groups: loaded.groups?.map((group) => ({ ...group, spaceId: space.id })) ?? null,
-            error: loaded.error,
-          };
-        }),
+      visible.map(async (space) => {
+        const loaded = await loadArchivedChats(signal, {
+          ...context,
+          headers: { ...context.headers, "x-rakazo-space-id": space.id },
+        });
+        return {
+          spaceId: space.id,
+          bots: loaded.bots?.map((bot) => ({ ...bot, spaceId: space.id })) ?? null,
+          groups: loaded.groups?.map((group) => ({ ...group, spaceId: space.id })) ?? null,
+          error: loaded.error,
+        };
+      }),
     );
     return { spaces: loaded, error: loaded.find((list) => list.error)?.error };
   } catch (error) {

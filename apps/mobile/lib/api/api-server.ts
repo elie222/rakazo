@@ -48,6 +48,7 @@ import {
 } from "./server-sessions";
 import {
   clearSessionToken,
+  currentSessionAccountGeneration,
   currentSessionGeneration,
   holdSessionReads,
   restoreSessionToken,
@@ -112,11 +113,13 @@ export async function loadApiBase() {
   return currentApiBase();
 }
 export async function selectSpace(id: string) {
+  const account = currentSessionAccountGeneration();
   const requestGeneration = nextSpaceSelectionRequest();
   if (!(await clearStoredValue(SPACE_ROLLBACK_KEY))) return false;
   // Rollback cleanup is the first await. A newer selection may have claimed
   // the live space while this call was still deleting the rollback record.
-  if (requestGeneration !== spaceSelectionSeq()) return false;
+  if (requestGeneration !== spaceSelectionSeq() || account !== currentSessionAccountGeneration())
+    return false;
   // Claim memory before persisting: recovery paths reconcile against the
   // in-memory selection, so a durable write must never precede its owner.
   const previousSpaceId = rawSelectedSpaceId();
@@ -140,7 +143,11 @@ export async function selectSpace(id: string) {
     // have persisted the rolled-back id after reading it, which would leave
     // restart opening a Space the live session is not using. A newer
     // overlapping selection owns both by now, so only heal a claim we hold.
-    if (rawSelectedSpaceId() === id && currentSpaceSelectionGeneration() === claimGeneration) {
+    if (
+      account === currentSessionAccountGeneration() &&
+      rawSelectedSpaceId() === id &&
+      currentSpaceSelectionGeneration() === claimGeneration
+    ) {
       setSelectedSpace(previousSpaceId);
       const rollbackGeneration = currentSpaceSelectionGeneration();
       if (previousSpaceId) await writeStoredValue(SPACE_KEY, previousSpaceId);
@@ -149,6 +156,7 @@ export async function selectSpace(id: string) {
     }
     return false;
   }
+  if (account !== currentSessionAccountGeneration()) return false;
   // Playback belongs to the conversation being left; the listener in voice.ts
   // stops it once a switch to another Space is confirmed. A fallback that
   // failed to persist left its origin pending; this confirmed switch consumes
@@ -156,7 +164,7 @@ export async function selectSpace(id: string) {
   if ((pendingFallbackSwitchFrom ?? previousSpaceId) !== id) noteConfirmedSpaceSwitch();
   pendingFallbackSwitchFrom = null;
   await resumeSelectedSpaceNotifications(id, claimGeneration);
-  return true;
+  return account === currentSessionAccountGeneration();
 }
 /** Keep requests usable after the server deleted the selected Space but native
  * storage could not replace it. Neutralize any same-endpoint rollback before
@@ -230,7 +238,9 @@ export async function rememberOrganizationSpace(
   organizationId: string,
   spaceId: string,
 ): Promise<void> {
+  const account = currentSessionAccountGeneration();
   const spaces = await loadOrganizationSpaces();
+  if (account !== currentSessionAccountGeneration()) return;
   await writeStoredValue(
     ORGANIZATION_SPACES_KEY,
     JSON.stringify({ ...spaces, [organizationId]: spaceId }),

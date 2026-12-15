@@ -27,6 +27,7 @@ import { useMobileTokens } from "../../lib/native/native";
 import { useConfirmationGuard } from "../../lib/native/use-confirmation-guard";
 import { addToSearchInbox, searchInboxSession } from "../../lib/search/search-inbox";
 import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
+import { selectSpaceAcrossOrganizations } from "../../lib/spaces/organizations";
 
 export default function ArchivedBots() {
   const sideInsets = useSideInsets();
@@ -63,7 +64,9 @@ export default function ArchivedBots() {
     );
     setCompleteSpaces(complete);
     setError(
-      !spaces || complete.size !== spaces.length ? errorText(error, t`Could not load chats`) : null,
+      !spaces || (organizationId && !spaces.length) || complete.size !== spaces.length
+        ? errorText(error, t`Could not load chats`)
+        : null,
     );
     if (spaces) {
       setBots((previous) =>
@@ -133,10 +136,6 @@ export default function ArchivedBots() {
         headers: { ...context.headers, ...(spaceId ? { "x-rakazo-space-id": spaceId } : {}) },
       },
     };
-  }
-
-  async function inSpace(spaceId: string | undefined) {
-    if (spaceId && !(await selectSpace(spaceId))) throw new Error(t`Could not switch spaces`);
   }
 
   function isDeleting(botId: string, pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
@@ -240,7 +239,15 @@ export default function ArchivedBots() {
       generation !== focusGeneration.current || isDeleting(bot.id, pendingBotDeletions());
     const askedIn = searchInboxSession();
     try {
-      await inSpace(bot.spaceId);
+      if (
+        bot.spaceId &&
+        !(await selectSpaceAcrossOrganizations(
+          bot.spaceId,
+          async (id) => !abandoned() && selectSpace(id),
+        ))
+      ) {
+        throw new Error(t`Could not switch spaces`);
+      }
       if (abandoned()) return;
       await rpc("threads/get", { botId: bot.id });
       // Left or dismissed while loading, even if back since: a later sheet must not close for it.

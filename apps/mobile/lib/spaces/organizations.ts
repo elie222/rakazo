@@ -16,6 +16,7 @@ import {
   rememberOrganizationSpace,
   selectSpace,
 } from "../api/api-server";
+import { currentSessionAccountGeneration } from "../api/session";
 import { navigatorMounted } from "../navigation/navigator-mounted";
 import { queryClient, removeSpaceQueries, rpcQuery } from "../query/query";
 
@@ -137,10 +138,20 @@ function returnHome(): void {
   router.replace("/");
 }
 
-async function enterSpace(spaceId: string, leaving: Organization | undefined): Promise<boolean> {
+async function enterSpace(
+  spaceId: string,
+  leaving: Organization | undefined,
+  select = selectSpace,
+): Promise<boolean> {
+  const account = currentSessionAccountGeneration();
   const current = selectedSpaceId();
   if (leaving && current) await rememberOrganizationSpace(leaving.id, current);
-  if (!(await selectSpace(spaceId).catch(() => false))) return false;
+  if (
+    account !== currentSessionAccountGeneration() ||
+    !(await select(spaceId).catch(() => false)) ||
+    account !== currentSessionAccountGeneration()
+  )
+    return false;
   if (leaving) removeSpaceQueries(leaving.spaceIds);
   void refreshOrganizations();
   noteOrganizationSwitch();
@@ -161,10 +172,11 @@ export function switchOrganization(
 }
 
 async function afterPendingSwitch(run: () => Promise<boolean>): Promise<boolean> {
+  const account = currentSessionAccountGeneration();
   const previous = switching;
   const next = (async () => {
     await previous?.catch(() => false);
-    return run();
+    return account === currentSessionAccountGeneration() && run();
   })();
   switching = next;
   try {
@@ -180,8 +192,10 @@ async function switchNow(
 ): Promise<boolean> {
   const leaving = organizationOfSpace(organizations, selectedSpaceId());
   if (leaving?.id === target.id) return true;
+  const account = currentSessionAccountGeneration();
   const landing = organizationLandingSpaceId(target, await loadOrganizationSpaces());
-  if (!(await enterSpace(landing, leaving))) return false;
+  if (account !== currentSessionAccountGeneration() || !(await enterSpace(landing, leaving)))
+    return false;
   returnHome();
   return true;
 }
@@ -191,16 +205,21 @@ async function switchNow(
  * remembering where this one was left; the opened chat stays on top. A failed list read falls
  * back to the last one this session had, so the Space being left is still remembered.
  */
-export async function selectSpaceAcrossOrganizations(spaceId: string): Promise<boolean> {
+export async function selectSpaceAcrossOrganizations(
+  spaceId: string,
+  select?: typeof selectSpace,
+): Promise<boolean> {
   return afterPendingSwitch(async () => {
-    if (selectedSpaceId() === spaceId) return true;
+    if (selectedSpaceId() === spaceId) return select ? select(spaceId) : true;
+    const account = currentSessionAccountGeneration();
     const query = organizationsQuery();
     const list =
       (await queryClient.fetchQuery({ ...query, retry: false }).catch(() => undefined)) ??
       queryClient.getQueryData(query.queryKey);
+    if (account !== currentSessionAccountGeneration()) return false;
     const leaving = organizationOfSpace(list?.organizations ?? [], selectedSpaceId());
-    if (!leaving || leaving.spaceIds.includes(spaceId)) return selectSpace(spaceId);
-    return enterSpace(spaceId, leaving);
+    if (!leaving || leaving.spaceIds.includes(spaceId)) return (select ?? selectSpace)(spaceId);
+    return enterSpace(spaceId, leaving, select);
   });
 }
 
