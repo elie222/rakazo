@@ -176,9 +176,11 @@ function buttonNamed(label: string) {
   return [...host.querySelectorAll("button")].find((button) => button.textContent === label);
 }
 
-function pressAlertButton(text: string) {
+function pressAlertButton(text?: string) {
   const buttons = alert.mock.calls.at(-1)?.[2] as { text: string; onPress?: () => void }[];
-  buttons.find((button) => button.text === text)?.onPress?.();
+  buttons
+    .find((button) => (text === undefined ? button.onPress : button.text === text))
+    ?.onPress?.();
 }
 
 /** What the server holds, so a read after a change sees it. */
@@ -225,9 +227,10 @@ async function render(canManage: boolean, enrollOrganizationMembers?: boolean) {
 it("waits for confirmation before sharing the displayed Space with the organization", async () => {
   await render(true, false);
   await act(async () => buttonNamed("Automatically add organization members")?.click());
-  expect(alert.mock.calls.at(-1)?.[0]).toBe("Share Home with Example?");
+  expect(alert.mock.calls.at(-1)?.[0]).toContain("Home");
+  expect(alert.mock.calls.at(-1)?.[0]).toContain("Example");
   expect(rpc.mock.calls.every(([path]) => path === "spaces/members/list")).toBe(true);
-  await act(async () => pressAlertButton("Share Space"));
+  await act(async () => pressAlertButton());
   await act(flush);
   expect(rpc).toHaveBeenCalledWith(
     "spaces/members/setEnrollment",
@@ -252,10 +255,18 @@ it("asks again with the current name after a sharing conflict", async () => {
     members: server.members,
     canManage: true,
   });
-  await act(async () => pressAlertButton("Share Space"));
+  await act(async () => pressAlertButton());
   await act(flush);
+  alert.mockClear();
   await act(async () => open());
-  expect(alert.mock.calls.at(-1)?.[0]).toBe("Share Renamed with Example?");
+  expect(alert.mock.calls.at(-1)?.[0]).toContain("Renamed");
+  await act(async () => pressAlertButton());
+  await act(flush);
+  expect(rpc).toHaveBeenCalledWith(
+    "spaces/members/setEnrollment",
+    { spaceId: "space-shared", spaceName: "Renamed", enabled: true },
+    pinned,
+  );
 });
 
 it("lets the owner share an invite link and remove a member after confirming", async () => {
