@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { HostScreen } from "@rakazo/adapters/host-screen";
 import { startUserDeviceClient } from "@rakazo/adapters/user-device-client";
-import type { DesktopLocalStackState, DesktopReachability, DesktopSetup } from "@rakazo/contracts";
+import type { DesktopLocalStackState, DesktopSetup } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import type { Session } from "electron";
 import {
@@ -32,10 +32,10 @@ import { createLocaleHandler, errorDetail, startDesktopLocale, t, withDetail } f
 import { handleIpc } from "./ipc/ipc.js";
 import { registerPageApps } from "./page-apps/page-apps-ipc.js";
 import { registerTrayAndPointAsk } from "./point-ask/point-ask.js";
+import { probeServer } from "./setup/probe-server.js";
 import {
   DEFAULT_LOCAL_WEB_URL,
   desktopStackImageTag,
-  isRakazoHealth,
   managedLocalOpenUrl,
   maySendDesktopStackToken,
   normalizeServerUrl,
@@ -128,6 +128,7 @@ import {
   commitAppAppearance,
   createWindow,
   installBundledRenderer,
+  loadAppUrl,
   markOnce,
   PROBE_TIMEOUT_MS,
   pendingAppAppearanceSave,
@@ -135,13 +136,14 @@ import {
   remoteServerOrigin,
   resolveSessionForTarget,
   ServerUnavailable,
-  serverProbeSession,
   sessionLoading,
   startAppAppearance,
   startAppIcon,
 } from "./windows/app-window.js";
 import { DEEP_LINK_SCHEME } from "./windows/deep-link.js";
 import { registerMenuIpc } from "./windows/menu-ipc.js";
+import { enterOfflineRecovery, registerOfflineIpc } from "./windows/offline-recovery.js";
+import { installRendererRecovery } from "./windows/renderer-recovery.js";
 import { registerDeepLinkHandlers, revealSecondInstanceWindow } from "./windows/second-instance.js";
 import { openClosedPageServer } from "./windows/server-switch.js";
 import {
@@ -216,58 +218,6 @@ const installApplicationMenu = applicationMenuInstaller({
   revokeLocalComputerAccess,
   updaterEnvironment,
 });
-async function probeServer(
-  rawUrl: string,
-  signal?: AbortSignal,
-  headers: Record<string, string> = {},
-): Promise<DesktopReachability> {
-  const url = normalizeServerUrl(rawUrl);
-  if (url === null) return { ok: false, error: t("Enter a valid http:// or https:// address.") };
-  const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
-  try {
-    const response = await serverProbeSession().fetch(`${url}/rpc/health`, {
-      method: "POST",
-      headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ json: {} }),
-      cache: "no-store",
-      credentials: "omit",
-      redirect: "manual",
-      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-    });
-    if (response.status >= 300 && response.status < 400) {
-      return {
-        ok: false,
-        status: response.status,
-        url,
-        error: t("That address redirects elsewhere. Enter the final Rakazo server address."),
-      };
-    }
-    if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status,
-        url,
-        error: t("The server answered with HTTP {status}.", { status: response.status }),
-      };
-    }
-    const health = await readProbeJson(response);
-    if (!isRakazoHealth(health)) {
-      return {
-        ok: false,
-        status: response.status,
-        url,
-        error: t("That address did not respond like a Rakazo server."),
-      };
-    }
-    return {
-      ok: true,
-      status: response.status,
-      url,
-    };
-  } catch (error) {
-    return { ok: false, url, error: probeFailureMessage(error) };
-  }
-}
 /**
  * Asked once, and only of someone running This computer on Docker while Docker answers: a
  * declined offer is remembered; an accepted one moves the data when the stack next starts.
@@ -382,33 +332,37 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     desktop.currentSetup?.mode === "new" && targetUrl === desktop.localStack.webUrl();
   const previous = desktop.mainWindow;
   let win: BrowserWindow | null = null;
+  let target: Awaited<ReturnType<typeof resolveSessionForTarget>> | null = null;
   try {
-    const target = await resolveSessionForTarget(targetUrl);
+    const resolved = await resolveSessionForTarget(targetUrl);
+    target = resolved;
     // A failed switch must leave telemetry with the window that remains selected.
-    if (previous === null) activateDesktopMonitoring(targetUrl, target.value);
+    if (previous === null) activateDesktopMonitoring(targetUrl, resolved.value);
     const signup = await prepareLocalSignup(
-      target.value,
+      resolved.value,
       desktop.localStack.webUrl(),
       managedLocal ? await readStackToken(stackDir(app.getPath("userData"))) : null,
     );
 
-    const documentError = await probeDocument(targetUrl);
-    if (documentError !== null) throw documentError;
+    if (switching) {
+      const documentError = await probeDocument(targetUrl);
+      if (documentError !== null) throw documentError;
+    }
     await installBundledRenderer(
       targetUrl,
-      target.value,
-      target.partition,
+      resolved.value,
+      resolved.partition,
       desktop.currentSetup?.mode === "new",
     );
     if (switching) pointAskWindow.current?.destroy();
-    const created = createWindow(targetUrl, target.partition, {
+    const created = createWindow(targetUrl, resolved.partition, {
       signup,
       waitForMount: switching,
       alongside: mode === "alongside",
     });
     win = created.win;
     win.on("unresponsive", () => {
-      if (monitoringTargetUrl === targetUrl && monitoringSession === target.value)
+      if (monitoringTargetUrl === targetUrl && monitoringSession === resolved.value)
         reportDesktopError(new Error("Renderer unresponsive"), "desktop.unresponsive");
     });
     // Kept until the caller commits (after setup.json is written) or the switch is abandoned.
@@ -424,9 +378,9 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
         t("The server page did not become ready."),
       );
     }
-    if (target.commitIsolation) pendingIsolation.set(win, target.commitIsolation);
+    if (resolved.commitIsolation) pendingIsolation.set(win, resolved.commitIsolation);
     desktop.currentTargetUrl = targetUrl;
-    activateDesktopMonitoring(targetUrl, target.value);
+    activateDesktopMonitoring(targetUrl, resolved.value);
     desktop.setupError = null;
     return true;
   } catch (error) {
@@ -444,6 +398,32 @@ async function openAppOnce(targetUrl: string, mode: OpenMode) {
     );
     // Closing the window while it loads is the user leaving, not a failure to explain.
     if (closed) return false;
+    // On launch, stay in the app window with automatic reconnect instead of returning to setup.
+    if (!switching && win !== null && !win.isDestroyed()) {
+      const recoveredWindow = win;
+      const recoveredTarget = target;
+      desktop.currentTargetUrl = targetUrl;
+      desktop.setupError = null;
+      enterOfflineRecovery(
+        recoveredWindow,
+        targetUrl,
+        errorDetail(error) ?? probeFailureMessage(error),
+        {
+          probe: probeDocument,
+          load: (w, u) => loadAppUrl(w, u, false),
+          isQuitting: () => desktop.quitting,
+          onRecovered: () => {
+            installRendererRecovery(recoveredWindow, () => desktop.quitting);
+            if (recoveredTarget?.commitIsolation)
+              pendingIsolation.set(recoveredWindow, recoveredTarget.commitIsolation);
+            commitServerSession(recoveredWindow);
+            if (recoveredTarget) activateDesktopMonitoring(targetUrl, recoveredTarget.value);
+            syncHostComputerAccess();
+          },
+        },
+      );
+      return true;
+    }
     // Show the setup window BEFORE destroying the failed one: on Windows/Linux,
     // destroying the last window fires "window-all-closed" -> app.quit() before
     // showSetupWindow() runs, so the app silently exits instead of showing this error.
@@ -901,6 +881,7 @@ app.whenReady().then(async () => {
   handleIpc("desktop.update.check", () => desktop.desktopUpdater.check(true), updateState);
   handleIpc("desktop.update.download", () => desktop.desktopUpdater.download(), updateState);
   handleIpc("desktop.update.install", () => installUpdate(), updateState);
+  registerOfflineIpc(() => showSetupWindow());
   registerSetupIpc({
     userDataDir,
     appOpener,
@@ -944,21 +925,9 @@ app.whenReady().then(async () => {
       showSetupWindow();
     }
   } else if (target.source !== "env") {
-    const reachability = await probeServer(target.url, undefined, desktop.currentSetup?.headers);
-    if (reachability.ok) {
-      // A stack an earlier session left running is taken back when it answers at the saved address.
-      if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
-      await openInitialServer(target.url);
-    } else {
-      // An unreachable first-launch Cloud lands in setup, where the other servers are.
-      showSetupWindow(
-        target.source === "saved"
-          ? t("Could not reconnect to the saved server. {detail}", {
-              detail: reachability.error ?? "",
-            })
-          : (reachability.error ?? null),
-      );
-    }
+    // A stack an earlier session left running is taken back when it answers at the saved address.
+    if (target.source === "saved") await desktop.localStack.servesAddress(target.url);
+    await openInitialServer(target.url);
   } else {
     await openInitialServer(target.url);
   }

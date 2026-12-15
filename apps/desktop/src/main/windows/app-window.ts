@@ -88,7 +88,7 @@ import {
   warmWindowTtlMs,
 } from "./window-options.js";
 
-export const PROBE_TIMEOUT_MS = 8_000;
+export const PROBE_TIMEOUT_MS = 15_000;
 /** The server or the network refused the page; the setup window says so and the server logs its side. */
 export class ServerUnavailable extends Error {}
 const bundledRendererInstallations = new Map<string, string>();

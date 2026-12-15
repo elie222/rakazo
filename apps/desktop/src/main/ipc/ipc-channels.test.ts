@@ -16,6 +16,7 @@ const PRELOADS = {
   backgroundOrPoint: "preload/preload.cjs",
   pointAsk: "preload/preload.cjs",
   pointOverlay: "preload/point-overlay-preload.cjs",
+  offline: "preload/preload.cjs",
   setup: "preload/setup-preload.cjs",
   pageApp: "preload/page-app-preload.cjs",
 } as const satisfies Record<IpcWindow, string>;
