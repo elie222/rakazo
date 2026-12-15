@@ -619,7 +619,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     const execute = vi.fn(async function* () {
       yield { type: "result" as const, data: [] };
     });
-    const check = (resourceId?: string) =>
+    const check = (resourceId?: string, lazy = false) =>
       runAsTenant(owner, () =>
         checkRoutineWatch(
           {
@@ -642,6 +642,10 @@ describePostgres("Space policies (PostgreSQL)", () => {
                       },
                     ]
                   : [],
+              resolveCall: async () => {
+                if (lazy) throw new Error("Missing catalog entry");
+                return undefined;
+              },
               execute,
             },
           },
@@ -663,10 +667,16 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await allow(false);
     await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
     await expect(check()).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check(undefined, true)).rejects.toBeInstanceOf(RoutineWatchRetry);
     expect(execute).not.toHaveBeenCalled();
     await allow(true);
     await expect(check(personal.id)).resolves.toMatchObject({ changed: false });
     expect(execute).toHaveBeenCalledOnce();
+
+    await system.mcpServer.update({ where: { id: personal.id }, data: { slug: "my" } });
+    await allow(false);
+    await expect(check(shared.id)).resolves.toMatchObject({ changed: false });
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it("keeps cleanup available and pauses event polling while personal MCP is blocked", async () => {

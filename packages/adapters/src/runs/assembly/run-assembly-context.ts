@@ -369,7 +369,7 @@ export async function buildTurnPrompt(
       // Taught skills are the space's. Only a person's own message may pull in one someone
       // else taught; any other run, a routine included, follows only those its own person taught.
       ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&
-      promptInvokesSkill(taskPrompt, skill.name || skill.goal),
+      promptInvokesSkill(parts.records.routineInstructions ?? taskPrompt, skill.name || skill.goal),
   );
   const basePrompt = invokedSkill
     ? `${formatSkillRunPrompt(

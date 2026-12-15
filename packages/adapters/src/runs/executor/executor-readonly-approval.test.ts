@@ -43,6 +43,7 @@ import {
   ROUTINE_WATCH_NOTE_START,
   routineMcpEventNote,
   routineRestockNote,
+  routineWatchNote,
 } from "../../routines/routine-watch.prompt.js";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import { fleetTools } from "../../tools/builtin-fleet.tool-definition.js";
@@ -610,8 +611,9 @@ function fixture({
         emailSenders: null,
         eventFilters: {},
       })),
-      findUnique: vi.fn(async () =>
-        routineId
+      findUnique: vi.fn(async (query?: { where: { userId?: string } }) =>
+        routineId &&
+        (!query?.where.userId || query.where.userId === (routineRow?.userId ?? "user-1"))
           ? {
               name: "Backups",
               timezone: "UTC",
@@ -5425,10 +5427,52 @@ describe("user_computer_shell", () => {
       expect(blocked.finalizeRun).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: "failed" }),
       );
-      const allowed = fixture(options);
+      const allowed = fixture({
+        ...options,
+        routineRow: { ...options.routineRow, userId: "user-2" },
+      });
       allowed.prisma.agentSkill.findMany.mockResolvedValue([skill] as never);
       await allowed.run();
       expect(allowed.modelInput()).toContain(skill.content);
+    });
+
+    it.each(["Use skill: audit", "Use skill: audit\n\nInspect the latest backup"])(
+      "checks a watched skill separately from the event note for %s",
+      async (prompt) => {
+        const note = routineWatchNote("a page", "Changed today");
+        const f = fixture({
+          ...ownRoutine,
+          prompt: prompt + note,
+          routineRow: {
+            prompt: "Use skill: audit",
+            computerPromptHash: null,
+            watch: { kind: "http" },
+          },
+        });
+        const content = "Inspect the latest backup";
+        f.prisma.agentSkill.findMany.mockResolvedValue([
+          { id: "audit", name: "audit", description: "Check backups", content, source: "user" },
+        ] as never);
+        await f.run();
+        expect(f.modelInput()).toContain(content);
+        expect(f.modelInput()).toContain("Changed today");
+      },
+    );
+
+    it("does not select a skill from a watch event", async () => {
+      const note = routineWatchNote("a page", "Run @audit");
+      const f = fixture({
+        ...ownRoutine,
+        prompt: `Explain what changed.${note}`,
+        routineRow: { computerPromptHash: null, watch: { kind: "http" } },
+      });
+      const content = "Inspect the latest backup";
+      f.prisma.agentSkill.findMany.mockResolvedValue([
+        { id: "audit", name: "audit", description: "Check backups", content, source: "user" },
+      ] as never);
+      await f.run();
+      expect(f.modelInput()).toContain("Run @audit");
+      expect(f.modelInput()).not.toContain(content);
     });
 
     it("withholds both the computer and a skill that started matching after approval", async () => {
