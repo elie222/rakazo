@@ -320,7 +320,9 @@ final class WatchRelay: NSObject, WCSessionDelegate {
 
     if request.action == .transcribe {
       guard let audio = try receive(request) else { return WatchReply() }
-      try await session.requireConsent(target, uses: ["voice"], spaceId: spaceId, timeout: 8)
+      var consent = target
+      consent["voiceOperation"] = "transcribe"
+      try await session.requireConsent(consent, uses: ["voice"], spaceId: spaceId, timeout: 8)
       try verify(session, revision: revision)
       let text = try await transcribe(audio, session: session, spaceId: spaceId)
       try verify(session, revision: revision)
