@@ -3,7 +3,11 @@ import type { AuthEnv, DirectoryAccountChange } from "@rakazo/auth";
 import { CLIENT_IP_HEADER, createDirectory } from "@rakazo/auth";
 import { createSerialQueue } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { enrollOrganizationMember, recordAuditEventInTransaction } from "@rakazo/db";
+import {
+  enrollOrganizationMember,
+  recordAuditEventInTransaction,
+  spaceCreationOptions,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import type { AccountStatusDeps } from "../account/account-status.js";
@@ -75,8 +79,10 @@ export function organizationEnrollment(
   if (!enrollmentOrganizationId) return undefined;
   // This hook serves one organization. Wait here before taking a pool connection while
   // a previous join wraps keys. The transaction lock still coordinates other API processes.
-  const join = createSerialQueue();
+  let join: ReturnType<typeof createSerialQueue> | undefined;
   return async (input) => {
+    // Both Spaces can need a key wrap. Resolve the provider deadline only on first use.
+    join ??= createSerialQueue(spaceCreationOptions(prisma, 2, 10_000).timeout);
     const joined = await join(() =>
       enrollOrganizationMember(prisma, {
         ...input,
