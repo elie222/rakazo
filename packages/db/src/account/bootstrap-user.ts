@@ -174,7 +174,8 @@ export async function bootstrapSessionSpace(prisma: PrismaClient, user: { id: st
       async (tx) => {
         await lockWorkspaceSetup(tx, user.id);
         const membership = await tx.spaceMember.findFirst({
-          where: { userId: user.id },
+          where: { userId: user.id, space: { deletingAt: null } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: { spaceId: true },
         });
         return membership ?? bootstrapUserSpace(tx, user);
