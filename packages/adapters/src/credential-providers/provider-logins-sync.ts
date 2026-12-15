@@ -50,7 +50,7 @@ import {
   credentialProviderOriginsFor,
   ProviderUnreachableError,
 } from "./external-credentials.js";
-import { parseProviderCatalog, strictLoginBotAttested } from "./external-login-use.js";
+import { parseProviderCatalog } from "./external-login-use.js";
 
 /**
  * Keeps provider logins in step with what each paired provider offers, so a new item can fill
@@ -135,14 +135,14 @@ async function readCatalog(
   if (saved?.syncedAt && Date.parse(saved.syncedAt) >= started) return saved;
   const key = connectionKey(connection);
   if (!key) throw new CredentialProviderError("not_allowed");
-  let items: ProviderCatalogItem[];
+  let listed: ReturnType<typeof parseProviderCatalog>;
   try {
     const opened = await callCredentialProvider(
       { connectionId: connection.id, userId: scope.userId, origin: connection.origin, key },
       { method: "GET", path: "/v1/catalog", payload: { kind: "catalog", itemId: "", origin: "" } },
       { signal: lease.signal },
     );
-    items = parseProviderCatalog(opened);
+    listed = parseProviderCatalog(opened);
   } catch (error) {
     // Saved for every process, so a provider that is down is not asked again on each read.
     await bestEffort(
@@ -153,7 +153,7 @@ async function readCatalog(
       error instanceof CredentialProviderError ? error.reason : "invalid",
     );
   }
-  const catalog = await saveCatalog(deps, scope, connection, items, lease);
+  const catalog = await saveCatalog(deps, scope, connection, listed.items, lease, listed.saves);
   await vaultChanged(deps, scope.userId);
   return catalog;
 }
@@ -161,24 +161,15 @@ async function readCatalog(
 /**
  * Before the vault `scope` reads is listed: each paired provider's list is read again when stale
  * (all at once, waiting at most PROVIDER_CATALOG_WAIT_MS), then the vault is mirrored if what it
- * mirrors changed. A provider that fails or is late leaves the saved list in use. For a bot's own
- * list (`botId`), a provider is asked only when this bot is a strict login bot, the only kind its
- * logins fill on.
+ * mirrors changed. A provider that fails or is late leaves the saved list in use.
  */
 export async function refreshProviderLogins(
   deps: ProviderSyncDeps,
   scope: { userId: string; spaceId: string; vault?: BotSecretScope["vault"] },
-  options: { botId?: string } = {},
 ): Promise<void> {
   const origins = credentialProviderOriginsFor(scope.userId);
   if (!origins.length) return;
   const owner = { userId: scope.userId, spaceId: scope.spaceId, vault: scope.vault };
-  // Read once, and only when a provider is stale.
-  let loginBot: Promise<boolean> | undefined;
-  const isLoginBot = (botId: string) => {
-    loginBot ??= strictLoginBotAttested(deps, { ...owner, botId });
-    return loginBot;
-  };
   const connections = await listConnections(deps, scope.userId);
   const catalogs = new Map<string, StoredCatalog>();
   await Promise.all(
@@ -187,7 +178,7 @@ export async function refreshProviderLogins(
       // Asked again once the last try, answered or not, is old enough.
       const stale =
         !catalog || Date.now() - Date.parse(catalog.triedAt) >= PROVIDER_CATALOG_FRESH_MS;
-      if (stale && (!options.botId || (await isLoginBot(options.botId)))) {
+      if (stale) {
         const read = fetchProviderCatalog(deps, owner, connection);
         const deadline = deadlineSignal(PROVIDER_CATALOG_WAIT_MS);
         try {

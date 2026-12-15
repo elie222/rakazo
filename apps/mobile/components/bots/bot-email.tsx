@@ -10,7 +10,13 @@ import { useEffect, useState } from "react";
 import { Text } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { native, useMobileTokens } from "../../lib/native/native";
-import { accountRpcQuery, queryClient, rpcQuery, useSave } from "../../lib/query/query";
+import {
+  accountRpcQuery,
+  queryClient,
+  refreshRpcQueries,
+  rpcQuery,
+  useSave,
+} from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeSymbol } from "../native/native-symbol";
 import { SettingsGroup, SettingsInputRow, SettingsRow } from "../settings/settings-group";
@@ -78,6 +84,7 @@ export function useBotEmailRows({
           prior ? { ...prior, address: claimed.address } : null,
         );
       }
+      void refreshRpcQueries("mail/mailboxes");
       return claimed;
     },
     onSaved: (claimed) => email.setAddress(claimed.address),

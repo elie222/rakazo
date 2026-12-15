@@ -70,7 +70,8 @@ export const PERSON_RUN_TRIGGERS = [
 ] as const satisfies readonly RunTrigger[];
 
 const allowed: Record<RunStatus, RunStatus[]> = {
-  queued: ["leased", "cancelled"],
+  // completed: a queued schedule handed to the run already working in its chat as steering.
+  queued: ["leased", "completed", "cancelled"],
   leased: ["running", "queued", "cancelled"],
   running: [
     "waiting_input",
@@ -90,6 +91,13 @@ const allowed: Record<RunStatus, RunStatus[]> = {
 
 export function canTransition(from: RunStatus, to: RunStatus): boolean {
   return allowed[from]?.includes(to) ?? false;
+}
+
+/** The statuses a run may move to `to` from, for the `where` of a write that sets its status. */
+export function runStatusSources(to: RunStatus): { in: RunStatus[] } {
+  return {
+    in: (Object.keys(allowed) as RunStatus[]).filter((from) => allowed[from].includes(to)),
+  };
 }
 
 export function assertTransition(from: RunStatus, to: RunStatus): void {

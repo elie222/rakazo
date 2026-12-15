@@ -37,7 +37,6 @@ vi.mock("./device-voice", () => ({
   loadDeviceVoiceEnabled: state.load,
   saveDeviceVoiceEnabled: state.save,
 }));
-vi.mock("expo-secure-store", () => ({ getItemAsync: async () => null }));
 vi.mock("../calls/call-sounds", () => ({
   loadCallGreetingEnabled: async () => true,
   loadCallSoundsEnabled: async () => true,
@@ -50,6 +49,7 @@ vi.mock("./voice", () => ({ speakText: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({}),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/ui/row-accessories", () => ({
@@ -122,7 +122,12 @@ vi.mock("react-native", () => {
     ScrollView: View,
     Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
     ActivityIndicator: () => <span>Loading</span>,
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
+    useWindowDimensions: () => ({ width: 390, height: 844, scale: 2, fontScale: 1 }),
     Pressable: ({ children, onPress, disabled, accessibilityState }: ButtonProps) => (
       <button
         type="button"

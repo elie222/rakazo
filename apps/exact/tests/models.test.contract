@@ -464,6 +464,26 @@ test "a bot pinned to the model that is now the default can go back to following
   clock data
   expect text "bot-model-error" == "The bot changed elsewhere"
 
+test "reselecting a pinned Space default model keeps its connection and thinking"
+  answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-deep", "defaultCredentialId": "k1", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
+  answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}
+  answer fetch "https://rakazo.test/rpc/models/credentials" with 200 {"json": [{"id": "k1", "provider": "acme", "label": "Work", "modelId": "acme-deep"}, {"id": "k2", "provider": "acme", "label": "Home", "modelId": "acme-deep"}]}
+  answer fetch "https://rakazo.test/rpc/bots/get" with 200 {"json": {"id": "b1", "name": "Research", "instructions": "Cite sources.", "modelProvider": "acme", "modelId": "acme-deep", "modelCredentialId": "k1", "thinkingLevel": "high"}}
+  answer fetch "https://rakazo.test/rpc/bots/update" with 409 {"json": {"message": "The bot changed elsewhere"}}
+  type "server" "rakazo.test"
+  type "email" "ada@rakazo.test"
+  type "password" "correct-password"
+  tap "sign-in-submit"
+  clock data
+  tap "chat-b1"
+  clock data
+  expect text "composer-thinking" == "High"
+  tap "composer-model"
+  tap "model-acme@k1::acme-deep"
+  clock data
+  expect tree missing "composer-model-error"
+  expect text "composer-thinking" == "High"
+
 test "a refused model pick shows in its own bot's chat only" on web, macos
   answer fetch "https://rakazo.test/rpc/me" with 200 {"json": {"userId": "u1", "name": "Ada", "email": "ada@rakazo.test", "spaceId": "s1", "defaultProvider": "acme", "defaultModel": "acme-swift", "chatPreferences": {"composerModelPicker": true, "streamReplies": null}}}
   answer fetch "https://rakazo.test/rpc/models/list" with 200 {"json": [{"provider": "acme", "id": "acme-swift", "label": "Acme: Swift"}, {"provider": "acme", "id": "acme-deep", "label": "Acme: Deep", "thinkingLevels": ["low", "medium", "high"]}]}

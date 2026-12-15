@@ -10,6 +10,7 @@ import { githubEventMetadataPrompt } from "../messaging/inbound-delivery.prompt.
 import type { WebhookDeps, WebhookSecretCache } from "./webhook-inbound.js";
 import {
   deliverWebhookEvent,
+  findInboundRoutines,
   loadWebhookTarget,
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
@@ -261,26 +262,7 @@ export function mountGithubWebhookRoute(
       return c.json({ ok: true, ignored: true });
     }
 
-    const candidates = await deps.prisma.routine.findMany({
-      where: {
-        botId: target.bot.id,
-        spaceId: target.bot.spaceId,
-        // The delivery runs as the bot's creator, so only their own routines may ride on it.
-        userId: target.bot.userId,
-        active: true,
-        githubEnabled: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        prompt: true,
-        modelProvider: true,
-        modelId: true,
-        thinkingLevel: true,
-        eventFilters: true,
-      },
-      orderBy: { updatedAt: "desc" },
-    });
+    const candidates = await findInboundRoutines(deps.prisma, target, { githubEnabled: true });
     if (candidates.length === 0) {
       return c.json({ ok: true, ignored: true });
     }
@@ -316,6 +298,7 @@ export function mountGithubWebhookRoute(
         source: "github",
         // The signature covers only the body, so key on it: a replay with a fresh delivery id still dedupes.
         idempotencyKey: text,
+        ownerChat: true,
       }),
     );
   });

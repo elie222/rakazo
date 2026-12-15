@@ -1,5 +1,7 @@
 import type { AdapterContext, ArtifactStore, JobPublisher } from "@rakazo/adapter-kit";
 import { mediaPollJob } from "@rakazo/adapter-kit";
+import type { MediaJobStatus } from "@rakazo/core";
+import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { chargeMedia } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -22,7 +24,7 @@ const ABANDONED_POLL_LOCK_MS = 10 * 60_000;
 const ERROR_GRACE_MS = 15 * 60_000;
 /** Longer than the widest poll interval, so a job left this long lost its scheduled poll. */
 const STALLED_MS = 10 * 60_000;
-const PENDING_STATUSES = ["media_pending", "media_polling"];
+const PENDING_STATUSES: MediaJobStatus[] = ["media_pending", "media_polling"];
 /** Images share the job kind but finish within their turn; only videos are polled. */
 const VIDEO_JOB = { kind: MEDIA_JOB_KIND, request: { path: ["tool"], equals: "generate_video" } };
 
@@ -125,7 +127,7 @@ export function mediaDelivery(
         // Commit completion with the message so a restarted poll cannot post twice, and a job
         // closed meanwhile is never posted.
         const claimed = await tx.externalEffect.updateMany({
-          where: { id: jobId, status: "media_polling" },
+          where: { id: jobId, status: mediaJobStatusSources("media_completed") },
           data: {
             status: "media_completed",
             result: { provider: options.providerId, artifactId },

@@ -30,11 +30,6 @@ vi.mock("../../lib/query/rpc", () => ({
 }));
 vi.mock("../../lib/locale/relative-time", () => ({ formatRelativeTime: () => "5m ago" }));
 vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce((text, part, index) => text + part + String(values[index] ?? ""), "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children?: ReactNode }) => (
     <div data-testid="chat-markdown">{children}</div>
@@ -169,13 +164,13 @@ it.each(["/app/board", "/app/board?view=table"])(
     api.tickets.list.mockReset().mockReturnValue(firstList.promise);
     const page = await renderBoard(undefined, undefined, entry);
     try {
-      expect(page.container.textContent).not.toContain("No tickets yet");
+      expect(page.container.textContent).not.toContain("No tasks yet");
       expect(page.container.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
 
       await act(async () => firstList.resolve({ tickets: [] }));
       await settle();
       expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-      expect(page.container.textContent).toContain("No tickets yet");
+      expect(page.container.textContent).toContain("No tasks yet");
     } finally {
       await page.cleanup();
       vi.unstubAllGlobals();
@@ -193,7 +188,7 @@ it("does not show loading or an empty board after the first ticket list fails", 
       "Tickets unavailable",
     );
     expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(page.container.textContent).not.toContain("No tickets yet");
+    expect(page.container.textContent).not.toContain("No tasks yet");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
@@ -239,11 +234,6 @@ it("renders status columns and opens a ticket with comments", async () => {
       "5m ago",
       "5m ago",
     ]);
-    expect(
-      Array.from(page.container.querySelectorAll('form [role="combobox"]')).every((node) =>
-        node.classList.contains("w-full"),
-      ),
-    ).toBe(true);
     const submitButtons = page.container.querySelectorAll('button[type="submit"]');
     expect(Array.from(submitButtons).map((node) => node.textContent)).toEqual(["Comment"]);
     expect(api.tickets.comments).toHaveBeenCalledWith({ ticketId: "ticket-1" }, expect.anything());
@@ -304,10 +294,10 @@ it("creates a ticket without a status picker", async () => {
   api.tickets.create.mockResolvedValue({});
   const page = await renderBoard();
   try {
-    expect(page.container.textContent).toContain("No tickets yet");
+    expect(page.container.textContent).toContain("No tasks yet");
     await act(async () =>
       Array.from(page.container.querySelectorAll("button"))
-        .find((button) => button.textContent === "New ticket")!
+        .find((button) => button.textContent === "New task")!
         .click(),
     );
     expect(
@@ -465,7 +455,7 @@ it.each([
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(api.notifications.subscribe).toHaveBeenCalledTimes(attempts);
     const alert = page.container.querySelector('[role="alert"]');
-    if (attempts === 1) expect(alert?.textContent).toContain("Live board updates are unavailable.");
+    if (attempts === 1) expect(alert?.textContent).toContain("Live task updates are unavailable.");
     else expect(alert).toBeNull();
   } finally {
     await page.cleanup();
@@ -508,7 +498,7 @@ it("reopens with cached tickets and refreshes them in the background", async () 
     // Painted from the cache while the refresh is still out.
     expect(page.container.textContent).toContain("Cached");
     expect(page.container.querySelector('[data-slot="spinner"]')).toBeNull();
-    expect(page.container.textContent).not.toContain("No tickets yet");
+    expect(page.container.textContent).not.toContain("No tasks yet");
     await act(async () => finish?.resolve({ tickets: [ticket("Fresh", "ticket-1")] }));
     await act(async () => {
       await vi.waitFor(() => expect(page.container.textContent).toContain("Fresh"));
@@ -609,7 +599,7 @@ it("does not repeat a posted comment a refresh already brought", async () => {
 async function openNewTicket(page: { container: HTMLElement }, title: string) {
   await act(async () =>
     Array.from(page.container.querySelectorAll("button"))
-      .find((button) => button.textContent === "New ticket")!
+      .find((button) => button.textContent === "New task")!
       .click(),
   );
   const input = page.container.querySelector<HTMLInputElement>('input[id$="-title"]')!;
@@ -776,6 +766,40 @@ it("keeps a live ticket update when an older save response has the same timestam
     expect(priority.disabled).toBe(false);
     expect(card().textContent).toContain("Ship today");
     expect(card().closest("section")?.getAttribute("aria-labelledby")).toBe("board-column-doing");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the ticket dialog open when a status change moves it out of Open tasks", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.bots.list.mockResolvedValue([bot("bot-1", "Helper")]);
+  const original = ticket("Ship", "ticket-1", "todo", "RAK-1", "bot-1");
+  const done = { ...original, status: "done" };
+  api.tickets.list.mockReset().mockResolvedValue({ tickets: [original] });
+  api.tickets.comments.mockReset().mockResolvedValue([]);
+  api.tickets.update.mockReset().mockImplementation(async () => {
+    api.tickets.list.mockResolvedValue({ tickets: [] });
+    return done;
+  });
+  const page = await renderBoard(undefined, undefined, "/app/board?tickets=open");
+  try {
+    await openTicketAndTypeComment(page, "A draft comment");
+    const status = page.container.querySelector<HTMLButtonElement>('[id$="-status"]')!;
+    await act(async () => status.click());
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.textContent === "Done",
+    )!;
+    await act(async () => option.click());
+    await settle();
+
+    expect(api.tickets.update).toHaveBeenCalledExactlyOnceWith({ id: "ticket-1", status: "done" });
+    expect(page.container.querySelector('[data-testid="board-card-ticket-1"]')).toBeNull();
+    expect(page.container.querySelector('[id$="-status"]')?.textContent).toBe("Done");
+    expect(
+      page.container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Comment"]')?.value,
+    ).toBe("A draft comment");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();

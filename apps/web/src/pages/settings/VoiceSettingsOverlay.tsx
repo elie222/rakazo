@@ -18,27 +18,27 @@ import {
   savedVoiceTranscriptionVocabulary,
   selectVoiceProvider,
   voiceConnectionForm,
+  voiceConnectionInput,
+  voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
 import { fetchFresh } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
   Disclosure,
   Field,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   Spinner,
   toast,
 } from "@rakazo/ui-web";
 import { isCancelledError, useQueryClient } from "@tanstack/react-query";
-import { Play, XIcon } from "lucide-react";
+import { Play } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Notice } from "../../components/Notice";
+import { OverlayDialog } from "../../components/OverlayDialog";
 import {
   SettingsGroup,
   SettingsRow,
@@ -53,7 +53,14 @@ import { preferencesChanges } from "../../lib/query/space-changes";
 import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
+import { isComposingKey } from "../shell/shell-shortcuts";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
+
+function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
+  if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
+  event.preventDefault();
+  event.currentTarget.blur();
+}
 
 export function VoiceSettingsOverlay({
   onClose,
@@ -135,17 +142,7 @@ export function VoiceSettingsOverlay({
   const [sttBaseUrl, setSttBaseUrl] = useState(cached?.credential?.sttEndpoint ?? "");
   const [sttApiKey, setSttApiKey] = useState("");
   // The connection fields as last rendered, read when a connect finishes.
-  const connection = useRef({
-    speechModel,
-    baseUrl,
-    ttsModel,
-    sttModel,
-    transcriptionVocabulary,
-    sttBaseUrl,
-    apiKey,
-    sttApiKey,
-  });
-  connection.current = {
+  const draft = {
     speechModel,
     baseUrl,
     ttsModel,
@@ -155,6 +152,8 @@ export function VoiceSettingsOverlay({
     apiKey,
     sttApiKey,
   };
+  const connection = useRef(draft);
+  connection.current = draft;
   const speechModelSave = useRef<string | null>(null);
   const voicesRequest = useRef(0);
   const readsVersion = useRef(0);
@@ -327,7 +326,7 @@ export function VoiceSettingsOverlay({
     [voices, voiceId],
   );
 
-  const selfHosted = selected?.id === OPENAI_COMPATIBLE_PROVIDER_ID;
+  const selfHosted = voiceUsesServerEndpoint(selected);
   // A provider that lists its models lists each model's voices, so typing is the way out only
   // when a model names none.
   const typedVoice =
@@ -363,7 +362,7 @@ export function VoiceSettingsOverlay({
   const managesConnection = scope === "account" || !credential;
   const keyless = Boolean(selected?.keyless);
   const { linked, canConnect, modelConnections, modelSignIn } = voiceConnectionForm({
-    entry: selected && { ...selected, serverEndpoint: selected.serverEndpoint ?? selfHosted },
+    entry: selected && { ...selected, serverEndpoint: selfHosted },
     credential,
     apiKey,
     baseUrl,
@@ -379,32 +378,14 @@ export function VoiceSettingsOverlay({
     // What this connect carries; anything typed after this point was not saved.
     const sentApiKey = modelCredentialId ? "" : apiKey;
     const sentSttApiKey = sttApiKey;
-    const sent = connection.current;
+    const sent = draft;
     markPending("connect");
     try {
       let connected: VoiceCredential;
       try {
         connected = await rpc.voice.connect({
           scope,
-          provider: selected.id,
-          apiKey: sentApiKey.trim(),
-          ...(modelCredentialId ? { modelCredentialId } : {}),
-          // The server drops this voice when the address or speech model really changed.
-          voiceId: voiceId || undefined,
-          ...(selected.speechModel ? { speechModel: speechModel.trim() } : {}),
-          ...(selfHosted
-            ? {
-                baseUrl: baseUrl.trim(),
-                ttsModel: ttsModel.trim() || undefined,
-                sttModel: sttModel.trim() || undefined,
-                ...(selected.transcriptionVocabulary &&
-                edited.current.has("transcriptionVocabulary")
-                  ? { transcriptionVocabulary }
-                  : {}),
-                sttBaseUrl: sttBaseUrl.trim(),
-                sttApiKey: sentSttApiKey.trim(),
-              }
-            : {}),
+          ...voiceConnectionInput(selected, draft, edited.current, voiceId, modelCredentialId),
         });
       } catch (err) {
         setError(errorText(err, t`Could not connect this voice provider`));
@@ -795,26 +776,27 @@ export function VoiceSettingsOverlay({
                       </>
                     ) : null}
                     {(keyless && credential) || linked || keyFolded ? null : (
-                      <Button
-                        type="button"
-                        className="mt-3"
-                        variant={offersModelConnection ? "outline" : "default"}
-                        disabled={busy || signingIn || !canConnect}
-                        onClick={() => void connect()}
-                      >
-                        {/* A keyless option has nothing to connect; choosing it turns voice on. */}
-                        {pending === "connect" ? (
-                          <Trans>Connecting…</Trans>
-                        ) : keyless ? (
-                          <Trans>Turn on</Trans>
-                        ) : credential && selfHosted ? (
-                          <Trans>Reconnect</Trans>
-                        ) : credential ? (
-                          <Trans>Replace key</Trans>
-                        ) : (
-                          <Trans>Connect</Trans>
-                        )}
-                      </Button>
+                      <FormActions className="mt-3">
+                        <Button
+                          type="button"
+                          variant={offersModelConnection ? "outline" : "default"}
+                          disabled={busy || signingIn || !canConnect}
+                          onClick={() => void connect()}
+                        >
+                          {/* A keyless option has nothing to connect; choosing it turns voice on. */}
+                          {pending === "connect" ? (
+                            <Trans>Connecting…</Trans>
+                          ) : keyless ? (
+                            <Trans>Turn on</Trans>
+                          ) : credential && selfHosted ? (
+                            <Trans>Reconnect</Trans>
+                          ) : credential ? (
+                            <Trans>Replace key</Trans>
+                          ) : (
+                            <Trans>Connect</Trans>
+                          )}
+                        </Button>
+                      </FormActions>
                     )}
                   </>
                 ) : null}
@@ -844,11 +826,7 @@ export function VoiceSettingsOverlay({
                             const next = voiceId.trim();
                             if (next && next !== credential?.voiceId) void chooseVoice(next);
                           }}
-                          onKeyDown={(event) => {
-                            if (event.key !== "Enter") return;
-                            event.preventDefault();
-                            event.currentTarget.blur();
-                          }}
+                          onKeyDown={blurOnEnter}
                         />
                         <datalist id={`${voiceSelectId}-list`}>
                           {voiceOptions.map((voice) => (
@@ -929,11 +907,7 @@ export function VoiceSettingsOverlay({
                         setSpeechModel(event.target.value);
                       }}
                       onBlur={() => void saveSpeechModel()}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Enter") return;
-                        event.preventDefault();
-                        event.currentTarget.blur();
-                      }}
+                      onKeyDown={blurOnEnter}
                     />
                   )}
                 </div>
@@ -957,40 +931,17 @@ export function VoiceSettingsOverlay({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open, details) => {
-        if (open) return;
-        if (busy) {
-          details.cancel();
-          return;
-        }
-        onClose();
-      }}
+    <OverlayDialog
+      onClose={onClose}
+      size="xl"
+      testId="voice-settings"
+      title={<Trans>Voice</Trans>}
+      closeLabel={t`Close voice settings`}
+      closeDisabled={busy}
+      contentClassName="bg-dialog"
     >
-      <DialogContent
-        data-testid="voice-settings"
-        aria-describedby={undefined}
-        showCloseButton={false}
-        className="flex h-[min(680px,calc(100%-2rem))] w-[920px] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:h-[min(680px,calc(100%-5rem))] sm:max-w-[calc(100%-5rem)]"
-      >
-        <div className="flex items-start justify-between px-6 pt-6 sm:px-8 sm:pt-7">
-          <DialogTitle className="text-heading2 font-medium text-foreground">
-            <Trans>Voice</Trans>
-          </DialogTitle>
-          <DialogClose
-            aria-label={t`Close voice settings`}
-            disabled={busy}
-            render={<Button variant="ghost" size="icon-sm" />}
-          >
-            <XIcon />
-          </DialogClose>
-        </div>
-        <div className="rk-scroll min-h-0 flex-1 overflow-y-auto px-6 py-6 sm:px-8">
-          <div className="max-w-xl">{content}</div>
-        </div>
-      </DialogContent>
-    </Dialog>
+      <div className="max-w-xl">{content}</div>
+    </OverlayDialog>
   );
 }
 

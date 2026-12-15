@@ -34,8 +34,12 @@ postgres("history retrieval (PostgreSQL)", () => {
     pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
     prisma = new PrismaClient({ adapter: new PrismaPg(pool, { schema: "pg_temp" }) });
     await pool.query(`
-      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
-      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text);
+      CREATE TEMP TABLE bots (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz,
+        "conversationMode" text NOT NULL DEFAULT 'shared', access text NOT NULL DEFAULT 'space');
+      CREATE TEMP TABLE space_members (id text PRIMARY KEY, "spaceId" text, "userId" text, role text, UNIQUE ("spaceId", "userId"));
+      CREATE TEMP TABLE bot_members ("botId" text, "spaceId" text, "userId" text);
+      CREATE TEMP TABLE threads (id text PRIMARY KEY, "spaceId" text, "userId" text, "botId" text, "groupId" text,
+        "memberBotId" text, "memberUserId" text);
       CREATE TEMP TABLE chat_groups (id text PRIMARY KEY, "spaceId" text, "userId" text, "archivedAt" timestamptz);
       CREATE TEMP TABLE chat_group_members ("groupId" text, "botId" text);
       CREATE TEMP TABLE messages (id text PRIMARY KEY, "threadId" text, seq integer, role text, "runId" text,
@@ -1047,5 +1051,82 @@ postgres("history retrieval (PostgreSQL)", () => {
         messageId: "cross-structured",
       }),
     ).toEqual(missing);
+  });
+
+  it("only searches and reads shared bot chats the requester can open", async () => {
+    await pool.query(`
+      INSERT INTO space_members VALUES
+        ('membership-selected-member','synthetic-space','selected-member','member'),
+        ('membership-unselected-member','synthetic-space','unselected-member','member'),
+        ('membership-synthetic-user','synthetic-space','synthetic-user','member'),
+        ('membership-space-owner','synthetic-space','space-owner','owner');
+      INSERT INTO bots (id, "spaceId", "userId", access) VALUES
+        ('selected-bot','synthetic-space','synthetic-user','selected'),
+        ('open-bot','synthetic-space','synthetic-user','space');
+      INSERT INTO bot_members VALUES ('selected-bot','synthetic-space','selected-member');
+      INSERT INTO threads (id, "spaceId", "userId", "botId") VALUES
+        ('selected-thread','synthetic-space','synthetic-user','selected-bot'),
+        ('open-thread','synthetic-space','synthetic-user','open-bot');
+      INSERT INTO messages VALUES
+        ('selected-message','selected-thread',1,'user',NULL,NULL,'2026-02-01',
+          '[{"kind":"text","text":"magnetar schedule"}]'),
+        ('open-message','open-thread',1,'user',NULL,NULL,'2026-02-02',
+          '[{"kind":"text","text":"magnetar schedule"}]');
+    `);
+    for (const [requesterUserId, canOpenSelected] of [
+      ["unselected-member", false],
+      ["selected-member", true],
+      ["synthetic-user", true],
+      ["space-owner", true],
+    ] as const) {
+      const grant = { ...scope, allowMyChats: true, requesterUserId };
+      const search = await searchHistory(prisma, grant, { scope: "my_chats", query: "magnetar" });
+      expect
+        .soft(search.messages.map((message) => message.messageId))
+        .toEqual(canOpenSelected ? ["open-message", "selected-message"] : ["open-message"]);
+      for (const [threadId, messageId, allowed] of [
+        ["open-thread", "open-message", true],
+        ["selected-thread", "selected-message", canOpenSelected],
+      ] as const) {
+        const read = await readHistory(prisma, grant, { threadId, messageId });
+        expect
+          .soft(read.messages.map((message) => message.messageId))
+          .toEqual(allowed ? [messageId] : []);
+      }
+    }
+  });
+
+  it("reaches a member's private chats only from their own private chat", async () => {
+    await pool.query(`
+      INSERT INTO bots (id, "spaceId", "userId", "archivedAt", "conversationMode") VALUES
+        ('member-a','synthetic-space','synthetic-user',NULL,'private'),
+        ('member-b','synthetic-space','team-member',NULL,'private');
+      INSERT INTO threads (id, "spaceId", "userId", "botId", "memberBotId", "memberUserId") VALUES
+        ('member-a-own','synthetic-space','synthetic-user',NULL,'member-a','synthetic-user'),
+        ('member-b-own','synthetic-space','synthetic-user',NULL,'member-b','synthetic-user'),
+        ('member-b-teammate','synthetic-space','team-member',NULL,'member-b','team-member'),
+        ('member-b-shared','synthetic-space','team-member','member-b',NULL,NULL);
+      INSERT INTO messages SELECT 'msg-' || id, id, 1, 'user', NULL, NULL, '2026-02-01'::timestamptz,
+        '[{"kind":"text","text":"nebula ledger"}]'::jsonb
+        FROM threads WHERE id LIKE 'member-b-%';
+    `);
+    const fromChat = (privateMemberUserId?: string) =>
+      searchHistory(
+        prisma,
+        {
+          ...scope,
+          threadId: "member-a-own",
+          botId: "member-a",
+          allowMyChats: true,
+          searchAt: new Date("2026-03-01"),
+          requesterUserId: scope.userId,
+          privateMemberUserId,
+        },
+        { scope: "my_chats", query: "nebula" },
+      );
+    expect((await fromChat(scope.userId)).messages.map((m) => m.messageId)).toEqual([
+      "msg-member-b-own",
+    ]);
+    expect((await fromChat()).messages).toEqual([]);
   });
 });

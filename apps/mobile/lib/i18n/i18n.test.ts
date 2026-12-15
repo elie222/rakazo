@@ -8,12 +8,6 @@ vi.mock("expo-localization", () => ({
   getCalendars: vi.fn(() => []),
 }));
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
-
 vi.mock("./ui-direction", () => ({
   applyMobileUiDirection: vi.fn(),
 }));
@@ -47,6 +41,16 @@ describe("mobile i18n", () => {
     resetI18nForTests("zh-CN");
     expect(t("Not a real string")).toBe("Not a real string");
     expect(t("Not a real {thing}", { thing: "string" })).toBe("Not a real string");
+  });
+
+  it("fills a missing string's placeholders in a release build", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const { resetI18nForTests } = await import("./i18n");
+    const t = await translator();
+    resetI18nForTests("en");
+    expect(t("{used} of {limit} used, not in any catalog", { used: "1 GB", limit: "5 GB" })).toBe(
+      "1 GB of 5 GB used, not in any catalog",
+    );
   });
 
   it.each([
@@ -238,9 +242,40 @@ describe("plural rules without Intl.PluralRules", () => {
     expect(pluralCategory("ru", count)).toBe(form);
   });
 
+  it.each([
+    [1, "one"],
+    [2, "few"],
+    [5, "many"],
+    [11, "many"],
+    [21, "one"],
+    [22, "few"],
+    [111, "many"],
+  ] as const)("picks the Ukrainian form for %s: %s", async (count, form) => {
+    const { pluralCategory } = await import("./plural-rules");
+    expect(pluralCategory("uk", count)).toBe(form);
+  });
+
+  it.each([
+    [0, "zero"],
+    [1, "one"],
+    [2, "two"],
+    [3, "few"],
+    [10, "few"],
+    [11, "many"],
+    [99, "many"],
+    [100, "other"],
+    [102, "other"],
+    [103, "few"],
+    [111, "many"],
+  ] as const)("picks the Arabic form for %s: %s", async (count, form) => {
+    const { pluralCategory } = await import("./plural-rules");
+    expect(pluralCategory("ar", count)).toBe(form);
+  });
+
   it("reads Chinese, Japanese, Thai and Vietnamese as one form and English-like languages as one or other", async () => {
     const { pluralCategory } = await import("./plural-rules");
     expect(pluralCategory("zh-CN", 1)).toBe("other");
+    expect(pluralCategory("id", 1)).toBe("other");
     expect(pluralCategory("ja", 3)).toBe("other");
     expect(pluralCategory("th", 3)).toBe("other");
     expect(pluralCategory("vi", 1)).toBe("other");

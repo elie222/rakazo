@@ -171,7 +171,7 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const staleRead = (change: () => Promise<unknown>) => {
       afterRead = change;
     };
-    return { computer, sandbox, enqueue, jobs, stop, boot, staleRead };
+    return { id, computer, sandbox, enqueue, jobs, stop, boot, staleRead };
   }
 
   it.each([
@@ -265,6 +265,56 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(sandbox.stopped).not.toHaveBeenCalled();
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "running",
+    });
+  });
+
+  it.each([
+    { chat: "a private chat", conversationMode: "private", status: 200, state: "stopped" },
+    { chat: "a shared chat", conversationMode: "shared", status: 409, state: "running" },
+  ])("lets Stop pass another bot's run in $chat only when that chat is private", async (row) => {
+    const { id, computer, stop } = await runningComputer();
+    const other = await system.bot.create({
+      data: {
+        spaceId: id,
+        userId: id,
+        name: "Other",
+        color: "test",
+        computerId: computer.id,
+        conversationMode: row.conversationMode,
+      },
+    });
+    const thread = await system.thread.create({
+      data:
+        row.conversationMode === "private"
+          ? { spaceId: id, userId: id, memberBotId: other.id, memberUserId: id }
+          : { spaceId: id, userId: id, botId: other.id },
+    });
+    const task = await system.task.create({
+      data: {
+        spaceId: id,
+        botId: other.id,
+        threadId: thread.id,
+        userId: id,
+        prompt: "Hi",
+        status: "running",
+      },
+    });
+    await system.run.create({
+      data: {
+        spaceId: id,
+        botId: other.id,
+        threadId: thread.id,
+        taskId: task.id,
+        userId: id,
+        status: "running",
+        trigger: "message",
+      },
+    });
+
+    expect(await stop()).toBe(row.status);
+
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: row.state,
     });
   });
 

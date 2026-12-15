@@ -1,5 +1,10 @@
 import path from "node:path";
-import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
+import type {
+  AdapterContext,
+  ComputerFileEntry,
+  ComputerRef,
+  SandboxProvider,
+} from "@rakazo/adapter-kit";
 import { isSandboxProviderOutage, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import type { ComputerMode, MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
@@ -206,14 +211,14 @@ export async function listFilesFromTool(
   sandbox: SandboxProvider,
   workspace: RunWorkspace,
   args: Record<string, unknown>,
+  listStoppedFiles?: (storedPath: string) => Promise<ComputerFileEntry[] | undefined>,
 ) {
   const { botId, computerMode, computer, context, runSecrets } = workspace;
   const requestedPath = String(args.path ?? "");
-  const entries = await sandbox.listFiles(
-    await computer(),
-    resolveBotWorkspacePath(computerMode, botId, requestedPath),
-    context,
-  );
+  const storedPath = resolveBotWorkspacePath(computerMode, botId, requestedPath);
+  const entries =
+    (await listStoppedFiles?.(storedPath)) ??
+    (await sandbox.listFiles(await computer(), storedPath, context));
   return {
     path: requestedPath,
     entries: entries.map((entry) => ({

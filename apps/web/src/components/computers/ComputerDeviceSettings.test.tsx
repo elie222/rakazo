@@ -12,13 +12,6 @@ import { createQueryRoot as createRoot } from "../../lib/query/query-root.test-s
 import { rpc } from "../../lib/query/rpc";
 import { ComputerDeviceSettings } from "./ComputerDeviceSettings";
 
-vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-      strings.reduce((text, part, index) => text + part + (values[index] ?? ""), ""),
-  }),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
   SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,

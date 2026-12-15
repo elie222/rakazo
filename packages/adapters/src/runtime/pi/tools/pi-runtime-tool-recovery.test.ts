@@ -1,6 +1,7 @@
 import type { Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
+import { internalAgentToolResult } from "../../../approvals/approval-effect.js";
 import { selectContext, shortenToolResultText } from "../../context/context-selection.js";
 import { READ_TOOL_RESULT } from "../../context/tool-result-recovery.tool-definition.js";
 import { TOOL_RESULT_TEXT_LIMIT } from "../pi-runtime-limits.js";
@@ -62,14 +63,16 @@ describe("recovering shortened connector results", () => {
   it("retains formatted connector text removed by the aggregate display limit", async () => {
     const first = "Start of the comment. ".repeat(700);
     const second = "The invoice was already sent.";
-    const executeTool = vi.fn(async () => ({
-      kind: "agent_tool_result",
-      details: { ok: true },
-      content: [
-        { type: "text", text: first },
-        { type: "text", text: second },
-      ],
-    }));
+    const executeTool = vi.fn(async () =>
+      internalAgentToolResult({
+        kind: "agent_tool_result",
+        details: { ok: true },
+        content: [
+          { type: "text", text: first },
+          { type: "text", text: second },
+        ],
+      }),
+    );
     const tools = toAgentTools([connector], hostFor(executeTool));
     const result = await tools
       .find((tool) => tool.name === connector.name)!

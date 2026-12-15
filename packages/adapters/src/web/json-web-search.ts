@@ -50,7 +50,13 @@ export function webWithJsonSearch(
         combineSignals(request.signal, context.signal),
       );
       signal.throwIfAborted();
-      backend ??= load();
+      if (!backend) {
+        const pending = load().catch((error: unknown) => {
+          if (backend === pending) backend = undefined;
+          throw error;
+        });
+        backend = pending;
+      }
       const search = await backend;
       const hits = await search(query, maxResults, async (url, init) => {
         const response = await (options?.fetch ?? fetch)(url, {

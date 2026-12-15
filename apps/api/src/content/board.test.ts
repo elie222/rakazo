@@ -21,7 +21,6 @@ describe("ticket board off for the account", () => {
         throw new Error("Unexpected database access");
       });
       const findUnique = vi.fn(async () => ({ labs }));
-      const follow = vi.fn();
       // Only the paused-Space check and the labs read reach the database.
       const prisma = new Proxy(
         { user: { findUnique }, space: unpausedSpace },
@@ -31,14 +30,13 @@ describe("ticket board off for the account", () => {
         },
       );
       const client = createRouterClient(
-        createRouter({ prisma, env: {}, boardEvents: { follow } } as unknown as RouterDeps),
+        createRouter({ prisma, env: {} } as unknown as RouterDeps),
         { context: { actor } },
       );
       const calls = [
         () => client.boards.list(),
         () => client.boards.get(),
         () => client.boards.rename({ name: "Launch" }),
-        () => client.boards.subscribe(),
         () => client.tickets.list({}),
         () => client.tickets.get({ id: "ticket-1" }),
         () => client.tickets.create({ title: "Launch", assigneeBotId: "bot-1" }),
@@ -53,7 +51,6 @@ describe("ticket board off for the account", () => {
         select: { labs: true },
       });
       expect(query).not.toHaveBeenCalled();
-      expect(follow).not.toHaveBeenCalled();
     },
   );
 });
@@ -123,6 +120,12 @@ function meDeps(labs: string[], deploymentLabs: string[] = []) {
   });
   const prisma = {
     space: unpausedSpace,
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        $queryRaw: vi.fn(async () => [{ labs: saved }]),
+        user: { update },
+      }),
+    ),
     user: {
       findUniqueOrThrow: vi.fn(async () => ({
         email: "user@rakazo.test",
@@ -160,7 +163,7 @@ it.each([
   const { client } = meDeps(stored);
   await expect(client.me()).resolves.toMatchObject({
     labs,
-    labsAvailable: ["board", "brief_updates"],
+    labsAvailable: ["mail", "calendar", "board", "collections", "brief_updates"],
     ticketBoardEnabled,
   });
 });
@@ -169,31 +172,40 @@ it("reports a feature the deployment turns on as on and not switchable", async (
   const { client } = meDeps([], ["board"]);
   await expect(client.me()).resolves.toMatchObject({
     labs: ["board"],
-    labsAvailable: ["brief_updates"],
+    labsAvailable: ["mail", "calendar", "collections", "brief_updates"],
     ticketBoardEnabled: true,
-  });
-});
-
-it("saves the account's labs once each and reports them back", async () => {
-  const { client, update } = meDeps([]);
-  await expect(client.preferences.update({ labs: ["board", "board"] })).resolves.toMatchObject({
-    labs: ["board"],
-    ticketBoardEnabled: true,
-  });
-  expect(update).toHaveBeenCalledWith({
-    where: { id: actor.userId },
-    data: { labs: ["board"] },
-  });
-  await expect(client.preferences.update({ labs: [] })).resolves.toMatchObject({
-    labs: [],
-    ticketBoardEnabled: false,
   });
 });
 
 it("does not save a feature the deployment turns on as the account's choice", async () => {
   const { client, update } = meDeps([], ["board"]);
-  await expect(client.preferences.update({ labs: ["board"] })).resolves.toMatchObject({
-    labs: ["board"],
-  });
+  await expect(
+    client.preferences.update({ labToggle: { feature: "board", enabled: true } }),
+  ).resolves.toMatchObject({ labs: ["board"] });
   expect(update).toHaveBeenCalledWith({ where: { id: actor.userId }, data: { labs: [] } });
+});
+
+it("labToggle updates one feature while preserving other and unknown stored lab keys", async () => {
+  const { client, update } = meDeps(["future_mail", "brief_updates"]);
+  await expect(
+    client.preferences.update({ labToggle: { feature: "board", enabled: true } }),
+  ).resolves.toMatchObject({
+    labs: ["board", "brief_updates"],
+    ticketBoardEnabled: true,
+  });
+  expect(update).toHaveBeenCalledWith({
+    where: { id: actor.userId },
+    data: { labs: ["future_mail", "brief_updates", "board"] },
+  });
+
+  await expect(
+    client.preferences.update({ labToggle: { feature: "board", enabled: false } }),
+  ).resolves.toMatchObject({
+    labs: ["brief_updates"],
+    ticketBoardEnabled: false,
+  });
+  expect(update).toHaveBeenLastCalledWith({
+    where: { id: actor.userId },
+    data: { labs: ["future_mail", "brief_updates"] },
+  });
 });

@@ -7,6 +7,7 @@ import type {
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
 import { WebProviderBusyError } from "@rakazo/adapter-kit";
+import { withAbort } from "@rakazo/core";
 import { z } from "zod";
 import { combineSignals } from "../../../integrations/connector-safety.js";
 import type { RemoteTransportDependencies } from "../../../mcp/remote-mcp.js";
@@ -18,7 +19,7 @@ import {
   clampOffset,
   pageWindow,
 } from "../../../web/web-limits.js";
-import { assertSafeWebUrl, withAbort } from "../../../web/web-ssrf.js";
+import { assertSafeWebUrl } from "../../../web/web-ssrf.js";
 
 const ENDPOINT = "https://api.keenable.ai/mcp";
 const USER_AGENT = "Rakazo/0.1 (+https://github.com/elie222/rakazo; web tools)";
@@ -40,6 +41,9 @@ const pageSchema = z.object({
   title: z.string().nullable().optional(),
   content: z.string(),
 });
+// Keenable appends this hint as its own text block after the JSON result.
+const SESSION_HINT = /^session_id: \S+ \(send this as session_id/;
+
 const envelopeSchema = z.object({
   isError: z.boolean().optional(),
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
@@ -154,7 +158,7 @@ export class KeenableWebProvider implements WebProvider {
     const envelope = envelopeSchema.safeParse(raw);
     if (!envelope.success) throw new Error("Invalid Keenable MCP response");
     const text = envelope.data.content
-      .filter((item) => item.type === "text")
+      .filter((item) => item.type === "text" && !SESSION_HINT.test(item.text ?? ""))
       .map((item) => item.text ?? "")
       .join("\n");
     if (envelope.data.isError) {

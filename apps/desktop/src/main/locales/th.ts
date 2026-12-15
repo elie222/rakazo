@@ -5,12 +5,15 @@ export const TH_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "ยกเลิกการเข้าถึงคอมพิวเตอร์ในเครื่อง",
   "Change Rakazo Server…": "เปลี่ยนเซิร์ฟเวอร์ Rakazo…",
   "Switch Server": "สลับเซิร์ฟเวอร์",
+  "Open Server in New Window": "เปิดเซิร์ฟเวอร์ในหน้าต่างใหม่",
   "Add Server…": "เพิ่มเซิร์ฟเวอร์…",
   "Hide {name}": "ซ่อน {name}",
   "Hide Others": "ซ่อนอื่น ๆ",
   "Show All": "แสดงทั้งหมด",
   "Quick Ask": "ถามด่วน",
   "Open Rakazo": "เปิด Rakazo",
+  "Recent Bots": "บอทล่าสุด",
+  "{name}, unread": "{name} ยังไม่ได้อ่าน",
   "1 unread chat": "แชทที่ยังไม่ได้อ่าน 1 รายการ",
   "{count} unread chats": "แชทที่ยังไม่ได้อ่าน {count} รายการ",
   "Quit {name}": "ออกจาก {name}",
@@ -65,12 +68,14 @@ export const TH_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "เข้าถึงเซิร์ฟเวอร์อัปเดตไม่สำเร็จ",
   "Allow local computer access?": "อนุญาตให้เข้าถึงคอมพิวเตอร์ในเครื่องไหม",
   "Allow bots to use this computer?": "อนุญาตให้บอทใช้คอมพิวเตอร์เครื่องนี้ไหม",
+  "Let a bot browse through this computer?": "อนุญาตให้บอทท่องเว็บผ่านคอมพิวเตอร์เครื่องนี้ไหม",
+  "Approved sites": "เว็บไซต์ที่อนุญาต",
   Cancel: "ยกเลิก",
   Allow: "อนุญาต",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "บอทบน {host} สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้ในการตั้งค่า",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถยกเลิกการเข้าถึงได้จากเมนูแอป",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "บอทในอินสแตนซ์ในเครื่องนี้สามารถรันคำสั่ง อ่านและแก้ไขไฟล์ และเปิดแอปด้วยสิทธิ์ของบัญชีคุณ คุณสามารถปิดได้ในการตั้งค่า",
   "Local computer access requires an app-managed local instance.":
     "การเข้าถึงคอมพิวเตอร์ในเครื่องต้องมีอินสแตนซ์ในเครื่องที่แอปจัดการ",
   "Local server is unavailable": "เซิร์ฟเวอร์ในเครื่องไม่พร้อมใช้งาน",
@@ -131,8 +136,6 @@ export const TH_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "เข้าถึงที่อยู่นั้นไม่สำเร็จ",
   "A connection attempt is already running.": "มีการพยายามเชื่อมต่ออยู่แล้ว",
   "Could not open that server. {detail}": "เปิดเซิร์ฟเวอร์นั้นไม่สำเร็จ {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "เชื่อมต่อกลับไปยังเซิร์ฟเวอร์ที่บันทึกไว้ไม่สำเร็จ {detail}",
   "The server page did not become ready.": "หน้าเซิร์ฟเวอร์ยังไม่พร้อม",
   "Page failed to load.": "โหลดหน้าไม่สำเร็จ",
   "Renderer stopped ({reason}).": "ตัวแสดงผลหยุดทำงาน ({reason})",
@@ -172,6 +175,8 @@ export const TH_MESSAGES: Record<string, string> = {
     "บริการของ Rakazo ไม่เริ่มทำงาน ดูผลลัพธ์ด้านล่างแล้วลองอีกครั้ง",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "สแตกเริ่มทำงานแต่เว็บแอปไม่ตอบกลับ ลองอีกครั้งและดูผลลัพธ์ด้านล่าง",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "ตรวจสอบว่าไฟล์ .env ของสแตกในเครื่องสำหรับแอปเดสก์ท็อปอ่านได้และมีขนาดไม่เกิน 4 MiB แล้วลองอีกครั้ง",
   "Could not prepare the local stack. Retry.": "เตรียมสแตกในเครื่องไม่สำเร็จ ลองอีกครั้ง",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "หยุดสแตกในเครื่องไม่สำเร็จ ตรวจสอบว่า Docker ทำงานอยู่แล้วลองอีกครั้ง",
@@ -241,4 +246,24 @@ export const TH_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "อนุญาตให้ {name} แสดงการแจ้งเตือนหรือไม่",
   "{name} was removed.": "{name} ถูกลบแล้ว",
   "Move to Trash": "ย้ายไปที่ถังขยะ",
+  "Can't read this part of the screen.": "อ่านส่วนนี้ของหน้าจอไม่ได้",
+  "Can't tell which window is on top here.": "บอกไม่ได้ว่าหน้าต่างใดอยู่บนสุดตรงนี้",
+  "Password fields can't be picked.": "เลือกช่องรหัสผ่านไม่ได้",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "เดสก์ท็อปนี้ไม่รองรับการเลือก กด Enter เพื่อถามโดยไม่เลือก",
+  "Point and Ask": "ชี้แล้วถาม",
+  "Region of {app}": "พื้นที่ของ {app}",
+  Screen: "หน้าจอ",
+  "Screen region": "พื้นที่หน้าจอ",
+  "This looks like a password or key, so it can't be picked.": "ดูเหมือนเป็นรหัสผ่านหรือคีย์ จึงเลือกไม่ได้",
+  "This window is private, so it can't be picked.": "หน้าต่างนี้เป็นแบบส่วนตัว จึงเลือกไม่ได้",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "หากต้องการเลือกพื้นที่ ให้อนุญาต Rakazo ใน การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > การบันทึกหน้าจอ",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "หากต้องการเลือก ให้อนุญาต Rakazo ใน การตั้งค่าระบบ > ความเป็นส่วนตัวและความปลอดภัย > การช่วยการเข้าถึง",
+  "Turn on accessibility support to pick.": "เปิดการรองรับการช่วยการเข้าถึงเพื่อเลือก",
+  "Can’t reach Rakazo Cloud": "ไม่สามารถเชื่อมต่อกับ Rakazo Cloud ได้",
+  "Can’t reach {host}": "ไม่สามารถเชื่อมต่อกับ {host} ได้",
+  "Reconnecting…": "กำลังเชื่อมต่อใหม่…",
+  "Switch server": "เปลี่ยนเซิร์ฟเวอร์",
 };

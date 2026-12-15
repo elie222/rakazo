@@ -3,7 +3,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { userTimeZone } from "../tools/schedule-tools.js";
 
-const STAMP = /\s*\(saved (\d{4}-\d{2}-\d{2})(?:, ends (.+))?\)$/;
+const STAMP = /\(saved (\d{4}-\d{2}-\d{2})(?:, ends (.+))?\)$/;
 
 /** Today for the run's user; a failed time zone lookup falls back to UTC instead of failing the run. */
 export async function userMemoryDate(
@@ -44,7 +44,9 @@ export function stampMemoryEntry(content: string, today: string, until = ""): st
 }
 
 export function withoutStamp(entry: string): string {
-  return entry.replace(STAMP, "");
+  // Trimmed apart from the pattern, so a long run of spaces can't make it backtrack.
+  const stamp = STAMP.exec(entry);
+  return stamp ? entry.slice(0, stamp.index).trimEnd() : entry;
 }
 
 /** The fact and its end without the saved date, so saving the same entry another day is a repeat. */

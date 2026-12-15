@@ -13,15 +13,17 @@ import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
+  composerDraftKey,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { memo, Suspense, use, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -33,13 +35,16 @@ import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCar
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
+  StandaloneThinkingActivity,
   StandaloneToolActivity,
+  ThinkingDisclosure,
   ToolActivityDisclosure,
   ToolOnlyNarration,
   ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
+import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
   isToolOnlyNarration,
@@ -47,6 +52,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
@@ -54,6 +60,8 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
+import { PointSourceCard } from "../point-ask/point-ask-lazy";
+import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
@@ -100,6 +108,7 @@ export const MessageView = memo(function MessageView({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
   showToolActivity,
   onReply,
@@ -157,6 +166,7 @@ export const MessageView = memo(function MessageView({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
@@ -169,22 +179,28 @@ export const MessageView = memo(function MessageView({
     message.role === "bot" &&
     message.blocks.length > 0 &&
     message.blocks.every(
-      (block) => block.kind === "text" || block.kind === "progress" || block.kind === "steps",
+      (block) =>
+        block.kind === "text" ||
+        block.kind === "progress" ||
+        block.kind === "steps" ||
+        block.kind === "thinking",
     );
   const isLive = message.id.startsWith("progress:");
   const quoteMessageId = message.id.includes(":") ? undefined : message.id;
 
+  const pointPanel = use(PointPanelContext);
   // Only what is drawn names the mentioned bots; copy, quote, and speech keep the original text.
   // A reply's quote comments show under their quotes, not again in its text.
   const blocks = useMemo(() => {
-    const own = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
+    const quoted = blocksWithoutQuoteComments(message.blocks, message.replyQuotes);
+    const own = pointPanel ? pointPanel.withoutCaptures(quoted) : quoted;
     return mentions?.length
       ? withBlockMentions(
           own,
           mentions.map((bot) => ({ id: bot.botId, name: bot.name })),
         )
       : own;
-  }, [message.blocks, message.replyQuotes, mentions]);
+  }, [message.blocks, message.replyQuotes, mentions, pointPanel]);
   const openPage = useOpenPage();
   const pageCards = pages?.length ? (
     <div className="mt-3 flex flex-col gap-3">
@@ -218,6 +234,7 @@ export const MessageView = memo(function MessageView({
     <QuoteWells quotes={message.replyQuotes} own={!author} onJump={onJumpToMessage} />
   ) : null;
   const firstTextIndex = blocks.findIndex((block) => block.kind === "text");
+  const pointMark = pointPanel ? <pointPanel.Mark blocks={blocks} /> : null;
   const quotesOnly = Boolean(quoteWells) && firstTextIndex === -1;
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
@@ -232,23 +249,24 @@ export const MessageView = memo(function MessageView({
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
-  const hoverActions = peerReceipt ? null : (
-    <MessageHoverActions
-      message={message}
-      side={message.role === "user" ? "start" : "end"}
-      speakerName={speakerName ?? author?.name}
-      onReply={onReply}
-      onMarkUnread={onMarkUnread}
-      markedUnread={markedUnread}
-      skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
-      onReact={onReact}
-      speech={
-        voiceReady && !isLive && canReadAloud && message.role !== "user"
-          ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
-          : undefined
-      }
-    />
-  );
+  const hoverActions =
+    peerReceipt || pointPanel ? null : (
+      <MessageHoverActions
+        message={message}
+        side={message.role === "user" ? "start" : "end"}
+        speakerName={speakerName ?? author?.name}
+        onReply={onReply}
+        onMarkUnread={onMarkUnread}
+        markedUnread={markedUnread}
+        skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
+        onReact={onReact}
+        speech={
+          voiceReady && !isLive && canReadAloud && message.role !== "user"
+            ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
+            : undefined
+        }
+      />
+    );
   const messageContext = (
     <>
       {hideSenderLabel ? null : speakerName ? (
@@ -331,6 +349,15 @@ export const MessageView = memo(function MessageView({
               dir="auto"
             >
               {visibleNarrationBlocks.map((block, i) => {
+                if (block.kind === "thinking") {
+                  return (
+                    <ThinkingDisclosure
+                      key={i}
+                      text={block.text}
+                      live={isLive && i === visibleNarrationBlocks.length - 1}
+                    />
+                  );
+                }
                 if (block.kind === "steps") {
                   return (
                     <ToolActivityDisclosure
@@ -383,6 +410,18 @@ export const MessageView = memo(function MessageView({
         )}
       >
         {blocks.map((block, i) => {
+          if (block.kind === "thinking" && shouldRenderToolCard(block, showToolActivity)) {
+            const trailingOnlyActivity = blocks
+              .slice(i + 1)
+              .every((later) => later.kind === "progress" && later.activity === true);
+            return (
+              <StandaloneThinkingActivity
+                key={i}
+                text={block.text}
+                live={isLive && trailingOnlyActivity}
+              />
+            );
+          }
           if (block.kind === "steps" && shouldRenderToolCard(block, showToolActivity)) {
             return (
               <StandaloneToolActivity
@@ -541,7 +580,17 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products") return <ProductsBlockView key={i} items={block.items} />;
+          if (block.kind === "products")
+            return (
+              <ProductsBlockView
+                key={i}
+                items={block.items}
+                onNotifyRestock={(item) => {
+                  const text = restockNotifyText(item);
+                  if (text) offerComposerText(composerDraftKey(artifactTarget), text);
+                }}
+              />
+            );
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -623,7 +672,10 @@ export const MessageView = memo(function MessageView({
             const pictures: GalleryImage[] = run.map((next) => ({
               artifactId: next.artifactId,
               name: next.name,
+              mimeType: next.mimeType,
               target: artifactTarget,
+              threadId: message.threadId,
+              messageId: message.id,
             }));
             return (
               <div
@@ -638,6 +690,8 @@ export const MessageView = memo(function MessageView({
                     target={artifactTarget}
                     artifactId={block.artifactId}
                     name={block.name}
+                    threadId={message.threadId}
+                    messageId={message.id}
                   />
                 ) : (
                   <MessageImageRow images={pictures} />
@@ -655,6 +709,12 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "point_source")
+            return (
+              <Suspense key={i} fallback={null}>
+                <PointSourceCard block={block} />
+              </Suspense>
+            );
           if (block.kind === "file") {
             return (
               <div
@@ -678,13 +738,15 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className="relative flex w-fit max-w-full justify-end [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
+                className="relative flex w-fit max-w-full items-end justify-end gap-1.5 [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
               >
+                {i === firstTextIndex ? pointMark : null}
                 <div
                   data-testid="message-user-bubble"
                   data-quote-message-id={quoteMessageId}
                   className={cn(
                     "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
+                    pointPanel && "point-bubble",
                     author
                       ? "bg-muted text-foreground/90"
                       : "bg-chat-user text-chat-user-foreground",
@@ -757,6 +819,7 @@ export const MessageView = memo(function MessageView({
                     onDismiss={() => onAnswer(message, "", undefined, true)}
                     rpc={rpc}
                     onOpenAgentImport={onOpenAgentImport}
+                    onOpenApprovalSettings={onOpenApprovalSettings}
                   />
                 )}
                 {i === hoverAnchorIndex ? hoverActions : null}
@@ -771,12 +834,15 @@ export const MessageView = memo(function MessageView({
               </div>
             );
           }
+          if (block.kind === "phone_call")
+            return <PhoneCallCard key={block.callId} block={block} />;
           if (block.kind === "computer") {
             return (
               <ComputerCard
                 key={i}
                 block={block}
                 botId={message.botId}
+                canRelease={canAnswer}
                 runId={message.runId}
                 onOpen={onOpenComputer}
                 onRelease={onReleaseComputer}

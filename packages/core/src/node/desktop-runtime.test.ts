@@ -20,9 +20,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  BROWSER_EGRESS_PROXY_CONFIGURED_EXIT,
   BROWSER_STILL_RUNNING_EXIT,
   browserCloseProgram,
   browserProfilePathForScreen,
+  configureBrowserEgressCommand,
   DEFAULT_DESKTOP_ENV,
   desktopControlCommand,
   desktopTerminalCommand,
@@ -38,6 +40,7 @@ import {
   screenDisplayArgv,
   screenPorts,
   shellQuote,
+  stopBrowserCommand,
   stopBrowserProfileCommand,
   stopExtraScreenCommand,
   TERMINAL_MENU_COMMAND,
@@ -123,6 +126,120 @@ function fixture() {
 }
 
 describe("shared Linux desktop lifecycle", () => {
+  it("refuses stale browser route setup against a newer screen or route", () => {
+    const f = fixture();
+    expect(f.ensure("a", "new:2").status).toBe(0);
+    const stale = configureBrowserEgressCommand("a", "old:1", env);
+    expect(f.run(stale).status).toBe(75);
+    const slot = readdirSync(f.root).find((name) => name.endsWith(".slot"))!;
+    unlinkSync(path.join(f.root, slot));
+    const marker = path.join(f.root, `browser-egress-${slot.slice(0, -5)}`);
+    writeFileSync(marker, "new:2\n");
+    expect(f.run(stale).status).toBe(75);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
+  });
+  it("preserves an operator-configured browser proxy during route setup", () => {
+    const f = fixture();
+    expect(f.ensure("a").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "run:1\n0\n");
+    const command = configureBrowserEgressCommand("a", "run:2", env);
+
+    const result = f.run(`RAKAZO_BROWSER_PROXY_PAC_URL=https://example.com/proxy.pac\n${command}`);
+
+    expect(result.status).toBe(BROWSER_EGRESS_PROXY_CONFIGURED_EXIT);
+    expect(readFileSync(marker, "utf8")).toBe("run:1\n0\n");
+  });
+  it("protects a new browser route before its screen moves to the new lease", () => {
+    const f = fixture();
+    expect(f.ensure("a", "old:1").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "new:2\n0\n");
+
+    expect(f.ensure("a", "old:1").status).toBe(75);
+    expect(f.release("a", "old:1").status).toBe(75);
+    const viewer = managedDesktopCommand("a", undefined, env, "view-a");
+    expect(f.run(viewer).status).toBe(0);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n0\n");
+    expect(f.ensure("a", "new:2").status).toBe(0);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n0\n");
+    expect(f.release("a", "new:2").status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
+  it("clears a finished run's route while the prior run still owns the screen slot", () => {
+    const f = fixture();
+    expect(f.ensure("a", "old:1").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "new:2\n0\nhttps://example.com/proxy.pac\n");
+    expect(f.run(managedDesktopCommand("a", undefined, env, "view-a")).status).toBe(0);
+
+    const failingStop = releaseDesktopCommand("a", "new:2", env).replaceAll(
+      stopBrowserCommand("a", env),
+      `exit ${BROWSER_STILL_RUNNING_EXIT}`,
+    );
+    expect(f.run(failingStop).status).toBe(BROWSER_STILL_RUNNING_EXIT);
+    expect(readFileSync(marker, "utf8")).toBe("new:2\n");
+
+    expect(f.release("a", "new:3").status).toBe(75);
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(path.join(f.root, name), "utf8").split("\n")[1]).toBe("old:1");
+  });
+  it("allows recovery of the same run to retire a proxy before a display has been allocated", () => {
+    const f = fixture();
+    expect(f.ensure("a", "run:2").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    unlinkSync(path.join(f.root, name));
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "run:2\n0\nhttps://example.com/proxy.pac\n");
+
+    expect(f.release("a", "run:1").status).toBe(75);
+    expect(f.release("a", "other:3").status).toBe(75);
+    expect(f.run(releaseDesktopCommand("a", undefined, env)).status).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+    expect(f.release("a", "run:3").status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
+  it("keeps the viewer slot and only stops the browser when retiring a route", () => {
+    const f = fixture();
+    expect(f.ensure("a").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    const warmRelease = releaseDesktopCommand("a", "run:1", env, { keepView: true }).replaceAll(
+      stopBrowserCommand("a", env),
+      "printf 'browser stopped\\n'",
+    );
+    const release = () => f.run(`rakazo-browser-egress() { printf '%s\\n' "$*"; }\n${warmRelease}`);
+    const noRoute = release();
+    expect(noRoute.status).toBe(0);
+    expect(noRoute.stdout).not.toContain("browser stopped");
+
+    writeFileSync(marker, "run:1\n123\nhttps://example.com/proxy.pac\nproxy-instance\n");
+    const result = release();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("--stop 123 proxy-instance\nbrowser stopped\n");
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(path.join(f.root, name), "utf8")).toBe("0\nrun:1\nview-a\n");
+  });
+  it("clears the proxy and retains the screen slot when teardown fails", () => {
+    const f = fixture();
+    expect(f.ensure("a").status).toBe(0);
+    const name = readdirSync(f.root).find((entry) => entry.endsWith(".slot"))!;
+    const marker = path.join(f.root, `browser-egress-${name.slice(0, -5)}`);
+    writeFileSync(marker, "run:1\n0\nhttps://example.com/proxy.pac\n");
+
+    const result = f.release("a", "run:1", true);
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).not.toContain("RAKAZO_DESKTOP_RELEASED=");
+    expect(readFileSync(marker, "utf8")).toBe("run:1\n");
+    expect(readFileSync(path.join(f.root, name), "utf8").split("\n")[1]).toBe("run:1");
+
+    expect(f.ensure("a").status).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
   it("runs work on the matching assignment without changing its lease and preserves stdin", () => {
     const f = fixture();
     expect(f.ensure("a").status).toBe(0);
@@ -483,7 +600,9 @@ describe("shared Linux desktop lifecycle", () => {
     const lines = command.split("\n");
     const unsetAt = lines.findIndex((line) => line.includes("unset LD_PRELOAD"));
     const wrapperExecAt = lines.findIndex((line) => line.includes("rakazo-browser) exec "));
-    const directExecAt = lines.findIndex((line) => line.includes("*) exec "));
+    const directExecAt = lines.findIndex(
+      (line) => line.includes("exec ") && line.includes("--test-type"),
+    );
     expect(unsetAt).toBeGreaterThan(-1);
     expect(wrapperExecAt).toBeGreaterThan(unsetAt);
     expect(directExecAt).toBeGreaterThan(unsetAt);
@@ -518,7 +637,9 @@ describe("shared Linux desktop lifecycle", () => {
       writeRecorder(path.join(wrapperBin, "rakazo-browser"), wrapperArgs);
       writeRecorder(path.join(rawBin, "google-chrome"), rawArgs);
 
-      const script = ensureScreenCommand(0, "bot", "token", env)
+      const local = { ...env, browserProfilesDir: path.join(root, "profiles") };
+      const script = ensureScreenCommand(0, "bot", "token", local)
+        .replaceAll("/var/tmp/rakazo-browser-$UID", "optional-browser")
         .replaceAll("/tmp/rakazo", runtime)
         .replaceAll("/usr/share/novnc", root);
       const launcherWritten = script.indexOf("\nchmod 700 ");
@@ -531,7 +652,7 @@ describe("shared Linux desktop lifecycle", () => {
       expect(setup.status, setup.stderr).toBe(0);
 
       const launcher = path.join(runtime, `browser-launch-${env.displayStart}`);
-      const profile = browserProfilePathForScreen("bot", env);
+      const profile = browserProfilePathForScreen("bot", local);
       const { debugPort } = screenPorts(0, env);
 
       const viaWrapper = spawnSync(launcher, ["https://example.test"], {
@@ -559,6 +680,42 @@ describe("shared Linux desktop lifecycle", () => {
       expect(rawLines).toContain(`--remote-debugging-port=${debugPort}`);
       expect(rawLines).toContain(`--user-data-dir=${profile}`);
       expect(rawLines.at(-1)).toBe("https://example.test");
+
+      // Older images delegate to Chromium by name, without checking the selection.
+      writeFileSync(path.join(wrapperBin, "rakazo-browser"), '#!/bin/sh\nexec chromium "$@"\n');
+      const active = path.join(root, "optional-browser/active");
+      mkdirSync(active, { recursive: true });
+      writeRecorder(path.join(active, "chromium"), rawArgs);
+      const legacy = spawnSync(launcher, ["https://example.test"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 5000,
+        env: { PATH: `${wrapperBin}:/usr/bin:/bin` },
+      });
+      expect(legacy.status, legacy.stderr).toBe(0);
+      expect(readFileSync(rawArgs, "utf8")).toBe(readFileSync(wrapperArgs, "utf8"));
+
+      const standalone = spawnSync(launcher, ["https://example.test"], {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 5000,
+        env: { PATH: root },
+      });
+      expect(standalone.status, standalone.stderr).toBe(0);
+      expect(readFileSync(rawArgs, "utf8")).toContain("--restore-last-session");
+      rmSync(active, { recursive: true });
+      // A process exiting before its debugger opens must not consume the saved profile.
+      mkdirSync(profile, { recursive: true });
+      writeFileSync(path.join(profile, ".rakazo-return-profile"), "Profile 3\n");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const retry = spawnSync(launcher, [], {
+          cwd: root,
+          timeout: 5000,
+          env: { PATH: `${rawBin}:/usr/bin:/bin` },
+        });
+        expect(retry.status).toBe(0);
+        expect(readFileSync(rawArgs, "utf8")).toContain("--profile-directory=Profile 3");
+      }
     },
   );
 
@@ -1092,6 +1249,7 @@ describe("shared Linux desktop lifecycle", () => {
           mode === "replacement"
             ? [
                 "python3() {",
+                '  case "$1" in -I) shift ;; esac',
                 `  rm -f ${shellQuote(ready)}`,
                 `  ${shellQuote(python)} ${shellQuote(sleeper)} ${shellQuote(`--user-data-dir=${profile}`)} --remote-debugging-port=9337 </dev/null >/dev/null 2>&1 &`,
                 `  printf %s "$!" >${shellQuote(replacementPidFile)}`,
@@ -2266,4 +2424,14 @@ describe("shared Linux desktop lifecycle", () => {
     },
     120_000,
   );
+
+  it("runs host control Python snippets in isolated mode (-I) and matches both isolated and legacy terminal servers", () => {
+    expect(stopBrowserProfileCommand("/tmp/profile", "/tmp/pid")).toContain("python3 -I -c ");
+    expect(managedDesktopCommand("screen-a", undefined, DEFAULT_DESKTOP_ENV, "tok")).toContain(
+      "python3 -I -c ",
+    );
+    const termCmd = terminalCommand("ctrl-tok", "term-tok", "/workspace");
+    expect(termCmd).toContain("nohup python3 -I /tmp/rakazo/rakazo-terminal.py");
+    expect(termCmd).toContain("python[0-9.]* (-I )?/tmp/rakazo/rakazo-terminal.py");
+  });
 });

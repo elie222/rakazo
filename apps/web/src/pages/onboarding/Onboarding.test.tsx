@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -14,9 +16,8 @@ const billing = vi.hoisted(() => ({ showPlans: vi.fn() }));
 
 vi.mock("../../components/billing/SubscriptionGate", () => ({ useBilling: () => billing }));
 
-vi.mock("../../lib/query/rpc", () => ({
-  selectedSpaceId: () => null,
-  rpc: {
+vi.mock("../../lib/query/rpc", () => {
+  const rpc = {
     onboarding: { firstBot: vi.fn() },
     billing: {
       selectFunding: vi.fn(async () => ({ ok: true })),
@@ -27,6 +28,7 @@ vi.mock("../../lib/query/rpc", () => ({
       return account.promise;
     }),
     models: {
+      connect: vi.fn(),
       list: vi.fn(async () => [
         {
           provider: "openai-compatible",
@@ -40,16 +42,8 @@ vi.mock("../../lib/query/rpc", () => ({
         models: Array.from({ length: 11 }, (_, index) => `found-${index}`),
       })),
     },
-  },
-}));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) => String.raw(parts, ...values);
-  return {
-    useLingui: () => ({ t }),
-    Trans: ({ children }: { children?: ReactNode }) => children,
-    Plural: ({ one, other, value }: { one: string; other: string; value: number }) =>
-      value === 1 ? one : other,
   };
+  return { selectedSpaceId: () => null, rpc, createSpaceRpc: () => rpc, rpcForSpace: () => rpc };
 });
 
 import { rpc } from "../../lib/query/rpc";
@@ -60,7 +54,11 @@ const roots = new Set<Root>();
 function mountRoot(host = document.body.appendChild(document.createElement("div"))) {
   const root = createRoot(host);
   roots.add(root);
-  return root;
+  const client = new QueryClient();
+  return {
+    render: (node: ReactNode) =>
+      root.render(<QueryClientProvider client={client}>{node}</QueryClientProvider>),
+  };
 }
 
 async function cleanup() {
@@ -140,6 +138,11 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   await act(async () =>
     account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
   );
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "More providers")!
+      .click(),
+  );
   await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
   await act(async () =>
     [...document.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -170,8 +173,9 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
       apiProtocol: "chat-completions",
     }),
   );
+  // Nothing is chosen until the user picks a model.
   await act(async () =>
-    document.querySelector<HTMLElement>('[aria-label="Models from server"]')!.click(),
+    document.querySelector<HTMLElement>('[aria-label="Choose a model"]')!.click(),
   );
   await change("Search models", "found-10");
   expect([...document.querySelectorAll("[cmdk-item]")].map((row) => row.textContent)).toEqual([
@@ -182,7 +186,67 @@ it("recovers a failed discovery and searches a long custom endpoint list during 
   expect(document.querySelector('[aria-label="Models from server"]')?.textContent).toBe("found-10");
 });
 
-it("offers the plans when Rakazo credits are chosen with no credits on the account", async () => {
+it("connects a model once when Continue is clicked again while the first connect runs", async () => {
+  vi.mocked(rpc.models.list).mockResolvedValueOnce([
+    { provider: "openai", providerName: "OpenAI", id: "gpt-test", label: "GPT test" },
+  ] as never);
+  i18n.load("en", {});
+  i18n.activate("en");
+  const connect = deferred<unknown>();
+  vi.mocked(rpc.models.connect).mockReturnValue(connect.promise as never);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const button = (text: string) =>
+    [...document.querySelectorAll("button")].find((each) => each.textContent === text)!;
+  await act(async () => button("OpenAI API").click());
+  const key = document.querySelector<HTMLInputElement>('input[type="password"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(key, "sk-test");
+    key.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Continue").click());
+  await act(async () => button("Continue").click());
+  expect(rpc.models.connect).toHaveBeenCalledOnce();
+});
+
+it("offers a retry when the model list fails to load", async () => {
+  vi.mocked(rpc.models.list)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce([
+      { provider: "openai", providerName: "OpenAI", id: "gpt-test", label: "GPT test" },
+    ] as never);
+  const root = mountRoot();
+  await act(async () =>
+    root.render(
+      <MemoryRouter initialEntries={["/onboarding"]}>
+        <Routes>
+          <Route path="/onboarding/:step?" element={<OnboardingPage />} />
+        </Routes>
+      </MemoryRouter>,
+    ),
+  );
+  await act(async () =>
+    account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: false }),
+  );
+  const button = (text: string) =>
+    [...document.querySelectorAll("button")].find((each) => each.textContent === text);
+  await act(async () => button("Try again")!.click());
+  expect(button("OpenAI API")).toBeDefined();
+  expect(button("Try again")).toBeUndefined();
+});
+
+it("offers the plans when included AI is chosen with no credits on the account", async () => {
   const assign = vi.fn();
   vi.stubGlobal("location", { ...window.location, assign });
   const root = mountRoot();
@@ -198,10 +262,9 @@ it("offers the plans when Rakazo credits are chosen with no credits on the accou
   await act(async () =>
     account.resolve({ needsModel: true, needsSignupSurvey: false, billingEnabled: true }),
   );
-  await act(async () => document.querySelector<HTMLElement>('[aria-label="Provider"]')!.click());
   await act(async () =>
-    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
-      .find((option) => option.textContent === "Rakazo credits")!
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent === "AI included with Rakazo")!
       .click(),
   );
   await act(async () =>

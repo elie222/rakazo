@@ -31,13 +31,9 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => ({ voice }),
   selectedSpaceId: () => null,
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray) => parts.join("");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { Disclosure, Label, OptionSelect, Switch, useCopyText } =
+  const { Disclosure, FormActions, Label, OptionSelect, Switch, useCopyText } =
     await importOriginal<typeof UiWeb>();
   const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
@@ -58,6 +54,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
     ),
     Input: (props: ComponentProps<"input">) => <input {...props} />,
     Disclosure,
+    FormActions,
     OptionSelect,
     Switch,
     Label,

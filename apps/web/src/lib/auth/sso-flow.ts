@@ -2,14 +2,18 @@ import { t } from "@lingui/core/macro";
 import { newClientId } from "@rakazo/core";
 import { desktopBridge } from "../platform/desktop";
 
-type SsoResult = {
+export type SsoResult = {
   data: { url?: string } | null;
   error: { message?: string; code?: string } | null;
 };
+export type Begin = (
+  disableRedirect: boolean,
+  callbackURL: (url: string) => string,
+) => Promise<SsoResult>;
 
 export const SSO_CALLBACK_PATH = "/sso/callback";
 const SSO_CHANNEL = "rakazo-sso-oauth";
-const SSO_TIMEOUT_MS = 5 * 60_000;
+export const SSO_TIMEOUT_MS = 5 * 60_000;
 let cancelActiveAttempt: (() => void) | undefined;
 
 /** The callback runs before session routing, including failed authentication. */
@@ -40,14 +44,56 @@ export function completeSsoCallback(): boolean {
   return true;
 }
 
-/** Named Electron popups share the app session; normal browsers use Better Auth's redirect. */
-export async function runSsoFlow(
-  begin: (disableRedirect: boolean, callbackURL: (url: string) => string) => Promise<SsoResult>,
+/** Stops a desktop sign-in still open, so it cannot finish after the page moved on. */
+export function cancelSsoFlow(): void {
+  cancelActiveAttempt?.();
+}
+
+export function registerSsoAttempt(cancel: () => void) {
+  cancelSsoFlow();
+  cancelActiveAttempt = cancel;
+  return () => {
+    if (cancelActiveAttempt === cancel) cancelActiveAttempt = undefined;
+  };
+}
+
+/** The provider's authorization page; only an HTTPS provider may host one. */
+export function authorizationTarget(result: SsoResult): URL {
+  let target: URL;
+  try {
+    target = new URL(result.data?.url ?? "");
+  } catch {
+    throw new Error(t`Could not continue`);
+  }
+  if (target.protocol !== "https:" && target.origin !== window.location.origin)
+    throw new Error(t`Could not continue`);
+  return target;
+}
+
+/** The app page a finished sign-in names, when it is one this flow may end on. */
+export function returnedTarget(href: string, callbacks: readonly URL[]): URL | null {
+  let returned: URL;
+  try {
+    returned = new URL(href);
+  } catch {
+    return null;
+  }
+  if (returned.origin !== window.location.origin) return null;
+  return callbacks.some(
+    (callback) => callback.origin === returned.origin && callback.pathname === returned.pathname,
+  )
+    ? returned
+    : null;
+}
+
+/** Account linking and reauthentication share the desktop session through a popup. */
+export async function runSessionSsoFlow(
+  begin: Begin,
   callbackURLs: readonly string[],
 ): Promise<SsoResult> {
   if (!desktopBridge()) return begin(false, (url) => url);
-  const nonce = newClientId();
   const callbacks = callbackURLs.map((url) => new URL(url, window.location.href));
+  const nonce = newClientId();
   const callbackURL = (url: string) => {
     const callback = new URL(SSO_CALLBACK_PATH, window.location.origin);
     callback.searchParams.set("nonce", nonce);
@@ -71,8 +117,7 @@ export async function runSsoFlow(
     popup?.close();
     rejectCancellation(new Error("SSO attempt replaced"));
   };
-  cancelActiveAttempt?.();
-  cancelActiveAttempt = cancel;
+  const unregister = registerSsoAttempt(cancel);
   try {
     popup = window.open("about:blank", SSO_CHANNEL, "popup,width=560,height=720");
     if (!popup) throw new Error(t`Could not continue`);
@@ -81,14 +126,7 @@ export async function runSsoFlow(
     });
     const result = await Promise.race([begin(true, callbackURL), cancellation, timeout]);
     if (result.error) return result;
-    let target: URL;
-    try {
-      target = new URL(result.data?.url ?? "");
-    } catch {
-      throw new Error(t`Could not continue`);
-    }
-    if (target.protocol !== "https:" && target.origin !== window.location.origin)
-      throw new Error(t`Could not continue`);
+    const target = authorizationTarget(result);
     popup.location.href = target.href;
     // COOP can sever the handle while authentication continues. Retrying
     // cancels this wait; a closed handle is never a success signal.
@@ -105,20 +143,8 @@ export async function runSsoFlow(
             typeof message.url !== "string"
           )
             return;
-          let returned: URL;
-          try {
-            returned = new URL(message.url);
-          } catch {
-            return;
-          }
-          if (
-            returned.origin !== window.location.origin ||
-            !callbacks.some(
-              (callback) =>
-                callback.origin === returned.origin && callback.pathname === returned.pathname,
-            )
-          )
-            return;
+          const returned = returnedTarget(message.url, callbacks);
+          if (!returned) return;
           window.location.assign(returned.href);
           resolve();
         };
@@ -131,7 +157,7 @@ export async function runSsoFlow(
     if (cancelled) return { data: null, error: null };
     throw error;
   } finally {
-    if (cancelActiveAttempt === cancel) cancelActiveAttempt = undefined;
+    unregister();
     clearTimeout(timer);
     channel.onmessage = null;
     channel.close();

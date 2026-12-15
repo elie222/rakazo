@@ -42,6 +42,7 @@ export function SandboxedHtmlViewer({
   className = "bg-white",
   previewScrollTop,
   onFrameMessage,
+  onEscape,
 }: {
   html: string;
   title: string;
@@ -53,6 +54,8 @@ export function SandboxedHtmlViewer({
    * `focused` says whether this frame holds the app's focus as the message arrives.
    */
   onFrameMessage?: (data: unknown, answer: (message: object) => void, focused: boolean) => void;
+  /** Called when the user presses an unhandled Escape while focus is inside the viewer frame. */
+  onEscape?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   // Every shell load starts empty, so each one gets the document again.
@@ -66,9 +69,13 @@ export function SandboxedHtmlViewer({
   useEffect(() => {
     if (previewScrollTop !== undefined) sendPreviewScroll(frame.current, previewScrollTop);
   }, [previewScrollTop]);
-  useEventListener(onFrameMessage || scrollable ? window : null, "message", (event) => {
+  useEventListener(onFrameMessage || onEscape || scrollable ? window : null, "message", (event) => {
     // Only this viewer's own frame speaks for its document.
     if (event.source !== frame.current?.contentWindow) return;
+    if (event.data?.type === "rakazo-page:escape") {
+      if (onEscape && document.activeElement === frame.current) onEscape();
+      return;
+    }
     // A newly mounted document may have missed the last scroll message during navigation.
     if (previewScrollTop !== undefined && event.data?.type === "rakazo-page:height") {
       sendPreviewScroll(frame.current, previewScrollTop);

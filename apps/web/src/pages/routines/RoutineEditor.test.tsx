@@ -4,7 +4,6 @@ import { I18nProvider } from "@lingui/react";
 import type { Routine } from "@rakazo/contracts";
 import { ONCE_ROUTINE_CRON } from "@rakazo/core";
 import { QueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { act, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { spaceQueries } from "../../lib/query/query";
@@ -18,10 +17,6 @@ import {
 import { RoutineEditor } from "./RoutineEditor";
 
 // The test alias for the macro package has no Trans, so it renders its children as the web build does.
-vi.mock("@lingui/react/macro", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@lingui/react/macro")>()),
-  Trans: ({ children }: { children: ReactNode }) => children,
-}));
 vi.mock("./routine-editor/model-settings", () => ({ RoutineModelSettings: () => null }));
 vi.mock("./RoutineRunHistory", () => ({ RoutineRunHistory: () => null }));
 vi.mock("../../lib/query/rpc", () => {
@@ -298,4 +293,29 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
   expect(document.body.textContent).toContain('data.status has "past_due"');
   await act(async () => button(`Remove the condition data.status has "past_due"`).click());
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
+});
+
+it("edits a restock watch's page and variant and shows what its last check saw", async () => {
+  await render({
+    ...routine,
+    watch: {
+      kind: "restock",
+      url: "https://shop.example.com/item",
+      variant: "Blue / M",
+      everyMinutes: 15,
+      loud: false,
+    },
+    watchState: {
+      checkedAt: "2026-03-01T12:00:00.000Z",
+      outcome: "unchanged",
+      fingerprint: "f",
+      detail: null,
+      restock: { availability: "unavailable", lastKnownAvailability: "unavailable", price: "$199" },
+    },
+  });
+  const status = host.querySelector('[data-testid="routine-watch-status"]')?.textContent;
+  expect(status).toMatch(/^Last check .+: Out of stock, \$199$/);
+  expect(host.textContent).toContain("Variant (optional)");
+  expect(host.textContent).not.toContain("Fields to compare");
+  expect(watchFromDraft(latestDraft.watch!)).toHaveProperty("watch.variant", "Blue / M");
 });

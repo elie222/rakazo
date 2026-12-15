@@ -7,7 +7,7 @@ import type {
   Me,
   RpcInput,
 } from "@rakazo/contracts";
-import { hasLab, withLab } from "@rakazo/contracts/labs";
+import { hasLab } from "@rakazo/contracts/labs";
 import { canonicalTimeZone, sameTimeZone } from "@rakazo/core/device-timezone";
 import { APP_LOCALE_LABELS } from "@rakazo/core/ui-locale";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
@@ -37,8 +37,9 @@ const NO_PREFERENCES: Preferences = {
 const LAB_COPY: Partial<Record<LabFeature, { title: string; detail: string }>> = {
   board: { title: "Board", detail: "A kanban board of tickets your bots can work on" },
   brief_updates: {
-    title: "Brief updates",
-    detail: "A bot setting that keeps its working out of chat apart from short updates",
+    title: "Short texts",
+    detail:
+      "A bot setting to reply in a few short messages, like texting, with its working kept out of the chat",
   },
 };
 
@@ -199,7 +200,7 @@ export const generalSources: Pick<
       const me = await rpc(store, "me", {}, { space: null });
       const known = (me.labsAvailable ?? []).find((lab) => lab === feature);
       if (!known) throw new Refusal("Couldn't update Labs");
-      await update(store, { labs: withLab(me.labs, known, on) });
+      await update(store, { labToggle: { feature: known, enabled: on } });
     }),
 
   aiSharing: async (_args, store) => {

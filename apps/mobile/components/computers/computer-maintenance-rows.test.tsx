@@ -3,7 +3,7 @@
 import type { ComputerStatus } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { notifyManager } from "@tanstack/react-query";
-import { act, createElement, useEffect } from "react";
+import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,9 +30,6 @@ vi.mock("../../lib/api/api", () => ({
 vi.mock("../../lib/api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../../lib/computers/computer-updates", () => ({
   computerUpdates: { start, subscribe },
-}));
-vi.mock("expo-router", () => ({
-  useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
 }));
 vi.mock("react-native", () => ({
   Alert: { alert },
@@ -80,12 +77,12 @@ describe("computer maintenance rows", () => {
     );
     await act(async () => root.render(createElement(Rows)));
     expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
-      "Recover computer",
+      "Restore last save",
     ]);
-    await act(async () => button("Recover computer")!.click());
+    await act(async () => button("Restore last save")!.click());
     expect(start).not.toHaveBeenCalled();
     const recover = alert.mock.lastCall![2].find(
-      (action: { text: string }) => action.text === "Recover computer",
+      (action: { text: string }) => action.text === "Restore",
     );
     await act(async () => recover.onPress());
     expect(start).toHaveBeenCalledWith("bot-fixture", "recover", expect.any(Function));
@@ -105,12 +102,12 @@ describe("computer maintenance rows", () => {
     );
     await act(async () => root.render(createElement(Rows)));
     expect([...container.querySelectorAll("button")].map((item) => item.textContent)).toEqual([
-      "Reset computer",
+      "Restore last save",
     ]);
-    await act(async () => button("Reset computer")!.click());
+    await act(async () => button("Restore last save")!.click());
     expect(rpc).not.toHaveBeenCalledWith("computer/reset", expect.anything(), expect.anything());
     const reset = alert.mock.lastCall![2].find(
-      (action: { text: string }) => action.text === "Reset",
+      (action: { text: string }) => action.text === "Restore",
     );
     await act(async () => reset.onPress());
     expect(rpc).toHaveBeenCalledWith("computer/reset", { botId: "bot-fixture" }, expect.anything());
@@ -119,7 +116,7 @@ describe("computer maintenance rows", () => {
     await act(async () => root.unmount());
     root = createRoot(container);
     await act(async () => root.render(createElement(Rows)));
-    expect(button("Reset computer")!.disabled).toBe(true);
+    expect(button("Restore last save")!.disabled).toBe(true);
   });
 
   it("shows a failed action's error in the group", async () => {
@@ -128,9 +125,9 @@ describe("computer maintenance rows", () => {
       throw new Error("Reset failed");
     });
     await act(async () => root.render(createElement(Rows)));
-    await act(async () => button("Reset computer")!.click());
+    await act(async () => button("Restore last save")!.click());
     const reset = alert.mock.lastCall![2].find(
-      (action: { text: string }) => action.text === "Reset",
+      (action: { text: string }) => action.text === "Restore",
     );
     await act(async () => reset.onPress());
     expect(container.textContent).toContain("Reset failed");
@@ -152,7 +149,7 @@ describe("computer maintenance rows", () => {
     await act(async () => listener());
     await act(async () => newer.resolve(status({ busyBotName: null })));
     await act(async () => older.resolve(status({ busyBotName: "Other" })));
-    expect(button("Recover computer")!.disabled).toBe(false);
+    expect(button("Restore last save")!.disabled).toBe(false);
   });
 
   it("keeps reading and repairing the bot's own Space after another is selected", async () => {
@@ -165,10 +162,10 @@ describe("computer maintenance rows", () => {
     const listener = subscribe.mock.lastCall![0] as () => void;
     await act(async () => listener());
     expect(rpc).toHaveBeenCalledTimes(2);
-    expect(button("Reset computer")).toBeDefined();
-    await act(async () => button("Reset computer")!.click());
+    expect(button("Restore last save")).toBeDefined();
+    await act(async () => button("Restore last save")!.click());
     const reset = alert.mock.lastCall![2].find(
-      (action: { text: string }) => action.text === "Reset",
+      (action: { text: string }) => action.text === "Restore",
     );
     await act(async () => reset.onPress());
     expect(rpc).toHaveBeenCalledWith(
@@ -184,9 +181,9 @@ describe("computer maintenance rows", () => {
     );
     await act(async () => root.render(createElement(Rows)));
     selection.space = "space-2";
-    await act(async () => button("Recover computer")!.click());
+    await act(async () => button("Restore last save")!.click());
     const recover = alert.mock.lastCall![2].find(
-      (action: { text: string }) => action.text === "Recover computer",
+      (action: { text: string }) => action.text === "Restore",
     );
     await act(async () => recover.onPress());
     expect(start).not.toHaveBeenCalled();
@@ -200,7 +197,7 @@ describe("computer maintenance rows", () => {
   it("offers no repair from an earlier visit's status until it is read again", async () => {
     rpc.mockResolvedValue(status({ canUpdate: false }));
     await act(async () => root.render(createElement(Rows)));
-    expect(button("Reset computer")).toBeDefined();
+    expect(button("Restore last save")).toBeDefined();
     await act(async () => root.unmount());
     // The computer recovered elsewhere; the return visit's read is still out.
     const reread = deferred<ComputerStatus>();
@@ -219,9 +216,9 @@ describe("computer maintenance rows", () => {
     rpc.mockReturnValue(reread.promise);
     const listener = subscribe.mock.lastCall![0] as () => void;
     await act(async () => listener());
-    expect(button("Reset computer")!.disabled).toBe(true);
+    expect(button("Restore last save")!.disabled).toBe(true);
     await act(async () => reread.resolve(status({ canUpdate: false })));
-    expect(button("Reset computer")!.disabled).toBe(false);
+    expect(button("Restore last save")!.disabled).toBe(false);
   });
 
   it("shows nothing while the computer is not broken", async () => {

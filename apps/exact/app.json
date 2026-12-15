@@ -72,6 +72,18 @@
       "purpose": "any"
     }
   ],
+  "alternate_icons": [
+    { "name": "sunglasses", "icons": [{ "src": "assets/app-icons/sunglasses.png" }] },
+    { "name": "headphones", "icons": [{ "src": "assets/app-icons/headphones.png" }] },
+    { "name": "beanie", "icons": [{ "src": "assets/app-icons/beanie.png" }] },
+    { "name": "cap", "icons": [{ "src": "assets/app-icons/cap.png" }] },
+    { "name": "tie", "icons": [{ "src": "assets/app-icons/tie.png" }] },
+    { "name": "bowtie", "icons": [{ "src": "assets/app-icons/bow-tie.png" }] },
+    { "name": "scarf", "icons": [{ "src": "assets/app-icons/scarf.png" }] },
+    { "name": "flower", "icons": [{ "src": "assets/app-icons/flower.png" }] },
+    { "name": "sprout", "icons": [{ "src": "assets/app-icons/sprout.png" }] },
+    { "name": "feet", "icons": [{ "src": "assets/app-icons/feet.png" }] }
+  ],
   "background_color": "#fcfcfc",
   "color_scheme_dark": {
     "background_color": "#141414"

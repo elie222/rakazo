@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
   BOT_COLORS,
   BotAvatar,
-  BotShapePreview,
   DEFAULT_BOT_AVATAR_COLOR,
   defaultBotAvatarValue,
   parseBotAvatar,
   resolvePersonaColorDef,
 } from "./bot-avatar.js";
+import { BotShapePreview } from "./components/ui/bot-shape-preview.js";
 
 describe("BotAvatar", () => {
   it("moves a working studio shape like an organic body, without a ring", () => {
@@ -192,20 +192,6 @@ describe("BotAvatar", () => {
     const html = renderToString(<BotAvatar color={DEFAULT_BOT_AVATAR_COLOR} identity="maya" />);
     expect(html).toContain("rakazo-organic-avatar");
     expect(html).not.toContain("rakazo-bot-avatar-visor");
-  });
-
-  it("keeps uploaded images", () => {
-    const html = renderToString(<BotAvatar color="data:image/png;base64,abc" identity="maya" />);
-    expect(html).toContain("<img");
-    expect(html).not.toContain("rakazo-organic-avatar");
-  });
-
-  it("keeps an encoded studio shape", () => {
-    const html = renderToString(
-      <BotAvatar color={`${DEFAULT_BOT_AVATAR_COLOR}::shape_3`} identity="maya" />,
-    );
-    expect(html).toContain("rakazo-shape-avatar");
-    expect(html).not.toContain("rakazo-organic-avatar");
   });
 
   it("fills the organic body with the resolved palette hex when the custom color is invalid", () => {

@@ -1,3 +1,6 @@
+import type { AccessRefusal } from "./composio-refusals.prompt.js";
+import { ACCESS_RECOVERY } from "./composio-refusals.prompt.js";
+
 /** A timeout, dropped connection, cancellation, rate limit or server error from the API. The
  * client sets `status` on every API error and leaves it unset when no response came back. */
 export function isComposioOutage(error: unknown): boolean {
@@ -106,6 +109,44 @@ export function withSharedAccessHint(message: string): string {
   let end = message.length;
   while (end > 0 && (message[end - 1] === "." || message[end - 1]?.trim() === "")) end--;
   return `${message.slice(0, end)}. This call needs the ${scope} permission; reconnect if the connection was made before it was added.`;
+}
+
+const ACCESS_REASONS: Array<[AccessRefusal, RegExp]> = [
+  ["api_disabled", /\b(?:accessNotConfigured|SERVICE_DISABLED)\b|\bhas not been used in project\b/],
+  [
+    "missing_permission",
+    /\b(?:insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT)\b|\binsufficient authentication scopes\b/i,
+  ],
+  [
+    "rate_limited",
+    /\b(?:rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded|RATE_LIMIT_EXCEEDED|ApplicationThrottled)\b/,
+  ],
+  [
+    "signed_out",
+    /\b(?:authError|invalid_grant|UNAUTHENTICATED|InvalidAuthenticationToken)\b|\binvalid authentication credentials\b/i,
+  ],
+];
+
+/** The cause of an access refusal and what fixes it, from the codes the provider put in it. */
+export function accessRefusal(
+  text: string,
+  status?: number,
+): { reason: AccessRefusal; recovery: string } | undefined {
+  const reason =
+    ACCESS_REASONS.find(([, pattern]) => pattern.test(text))?.[0] ??
+    (status === 401 ? "signed_out" : status === 429 ? "rate_limited" : undefined);
+  return reason && { reason, recovery: ACCESS_RECOVERY[reason] };
+}
+
+/** Ends a tool error with what fixes it, when the provider's refusal names the cause. */
+export function withRecoveryHint(message: string): string {
+  const hinted = withSharedAccessHint(message);
+  if (hinted !== message) return hinted;
+  const recovery = accessRefusal(message)?.recovery;
+  if (!recovery) return message;
+  let end = message.length;
+  while (end > 0 && (message[end - 1] === "." || message[end - 1]?.trim() === "")) end--;
+  return `${message.slice(0, end)}. ${recovery}`;
 }
 
 export function sanitizeIntegrationError(error: unknown): string {

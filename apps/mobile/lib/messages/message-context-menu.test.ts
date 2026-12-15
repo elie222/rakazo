@@ -5,6 +5,7 @@ import { buildMessageContextMenu, messageMenuReaction } from "./message-context-
 const labels = {
   reply: "Reply",
   copy: "Copy",
+  copyId: "Copy id",
   react: "React",
   quote: "Quote",
   speak: "Speak message",
@@ -35,6 +36,15 @@ describe("message context menu", () => {
       menu.find((entry) => entry.id === "react")?.subactions?.map((entry) => entry.title),
     ).toEqual([...reactions]);
     expect(ids(menu)).not.toContain("cancel");
+  });
+
+  it("puts copying the message id last in the inline section", () => {
+    const menu = buildMessageContextMenu({
+      labels,
+      reactions,
+      include: { quote: false, react: false, speak: true, select: false, copyId: true },
+    });
+    expect(ids(menu)).toEqual(["reply", "copy", "secondary", "speak", "copyId"]);
   });
 
   it("keeps read-only history copyable without reply, quote, or reaction actions", () => {

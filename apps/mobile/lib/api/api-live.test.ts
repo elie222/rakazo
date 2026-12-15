@@ -1,16 +1,10 @@
 vi.mock("../settings/ai-consent", () => ({ promptAiConsent: vi.fn() }));
 
-import { IDLE_TIMEOUT_MS } from "@rakazo/core";
+import { IDLE_TIMEOUT_MS, MAX_RPC_RESPONSE_BYTES } from "@rakazo/core";
 import * as SecureStore from "expo-secure-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MAX_MOBILE_RPC_RESPONSE_BYTES } from "./api.js";
 import { subscribeIncomingCallEvents, subscribeThread } from "./api-live.js";
 
-vi.mock("expo-secure-store", () => ({
-  getItemAsync: vi.fn(),
-  setItemAsync: vi.fn(),
-  deleteItemAsync: vi.fn(),
-}));
 vi.mock("../notifications/live-notifications.js", () => ({
   resumeLiveNotifications: vi.fn(async () => undefined),
   stopLiveNotifications: vi.fn(async () => undefined),
@@ -104,7 +98,7 @@ describe("mobile thread subscription", () => {
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(new Uint8Array(MAX_MOBILE_RPC_RESPONSE_BYTES + 1).fill(97));
+        controller.enqueue(new Uint8Array(MAX_RPC_RESPONSE_BYTES + 1).fill(97));
         controller.enqueue(encoder.encode('data: {"json":{"type":"thread.progress","seq":8}}\n\n'));
         controller.close();
       },
@@ -129,7 +123,7 @@ describe("mobile thread subscription", () => {
   it.each(["single chunk", "fragmented delimiter"])(
     "accepts an exactly-at-cap SSE frame with a %s",
     async (framing) => {
-      const frame = paddedThreadFrame(MAX_MOBILE_RPC_RESPONSE_BYTES, 4);
+      const frame = paddedThreadFrame(MAX_RPC_RESPONSE_BYTES, 4);
       const stream = new ReadableStream<Uint8Array>({
         start(controller) {
           if (framing === "single chunk") {
@@ -160,7 +154,7 @@ describe("mobile thread subscription", () => {
     "counts UTF-8 and delimiter bytes when rejecting an oversized frame with a %s",
     async (framing) => {
       const encoder = new TextEncoder();
-      const frame = paddedThreadFrame(MAX_MOBILE_RPC_RESPONSE_BYTES + 1, 4);
+      const frame = paddedThreadFrame(MAX_RPC_RESPONSE_BYTES + 1, 4);
       frame.set(encoder.encode("é"), 1);
       const cancel = vi.fn();
       const stream = new ReadableStream<Uint8Array>({
@@ -195,8 +189,8 @@ describe("mobile thread subscription", () => {
   );
 
   it("accepts multiple valid frames in a chunk larger than the per-frame cap", async () => {
-    const first = paddedThreadFrame(MAX_MOBILE_RPC_RESPONSE_BYTES / 2 + 1, 4);
-    const second = paddedThreadFrame(MAX_MOBILE_RPC_RESPONSE_BYTES / 2 + 1, 5);
+    const first = paddedThreadFrame(MAX_RPC_RESPONSE_BYTES / 2 + 1, 4);
+    const second = paddedThreadFrame(MAX_RPC_RESPONSE_BYTES / 2 + 1, 5);
     const chunk = new Uint8Array(first.byteLength + second.byteLength);
     chunk.set(first);
     chunk.set(second, first.byteLength);

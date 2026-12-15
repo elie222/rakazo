@@ -9,13 +9,14 @@ export function isOpaqueName(name: string): boolean {
     // Cuid v1 has a fixed prefix/length; cuid2 is 24 lowercase alphanumerics.
     (/^c[a-z0-9]{24}$/.test(name) && /[0-9]/.test(name)) ||
     (/^[a-z][a-z0-9]{23}$/.test(name) && /[0-9]/.test(name)) ||
-    // Require interspersed digits and unstructured casing; numbered words/handles stay names.
+    // Require interspersed digits and unstructured casing; numbered words/handles stay names,
+    // as do short capital runs before a number (Q4, EMEA2026).
     (/^[A-Za-z0-9_-]{20,}$/.test(name) &&
       /[a-z]/.test(name) &&
       /[A-Z]/.test(name) &&
       /[0-9]/.test(name) &&
       !/^[A-Za-z_-]+[0-9]+$/.test(name) &&
-      !/^[A-Za-z][a-z]*(?:[A-Z][a-z]+|[0-9]|[_-][A-Za-z][a-z]+)*$/.test(name))
+      !/^[A-Za-z][a-z]*(?:[A-Z][a-z]+|[A-Z]{0,4}[0-9]|[_-][A-Za-z][a-z]+)*$/.test(name))
   );
 }
 

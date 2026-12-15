@@ -6,9 +6,9 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import { ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
 import { mcpEventLabel } from "@rakazo/core/routine-presets";
-import { routineEventFieldText } from "@rakazo/i18n/routine-event";
+import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
   cn,
@@ -74,15 +74,27 @@ export function WatchTriggerCard({
   const collapsed = configured && !(editingTrigger ?? !savedMcp);
   const filters = collapsed ? mcpFilterSummary(watch, event.argumentFields) : null;
   const checkedAt = state ? new Date(state.checkedAt).toLocaleString(i18n.locale || "en") : "";
+  const restock = state?.restock;
+  const stock = !restock
+    ? ""
+    : restock.availability === "available"
+      ? t`In stock`
+      : restock.availability === "unavailable"
+        ? t`Out of stock`
+        : t`Stock unknown`;
   const status = !state
     ? null
     : state.outcome === "failed"
       ? t`Check failed: ${state.detail ?? ""}`
-      : state.outcome === "changed"
-        ? t`Last check ${checkedAt}: changed`
-        : state.outcome === "unchanged" && state.detail
-          ? t`Last check ${checkedAt}: ${state.detail}`
-          : t`Last check ${checkedAt}: no changes`;
+      : restock
+        ? restock.price
+          ? t`Last check ${checkedAt}: ${stock}, ${restock.price}`
+          : t`Last check ${checkedAt}: ${stock}`
+        : state.outcome === "changed"
+          ? t`Last check ${checkedAt}: changed`
+          : state.outcome === "unchanged" && state.detail
+            ? t`Last check ${checkedAt}: ${state.detail}`
+            : t`Last check ${checkedAt}: no changes`;
   return (
     <div className="rounded-xl border border-border p-3" data-testid="routine-watch-card">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -144,6 +156,7 @@ export function WatchTriggerCard({
             options={[
               { value: "files", label: t`Files or folders on the computer` },
               { value: "http", label: t`An HTTPS endpoint` },
+              { value: "restock", label: t`A product restock` },
               { value: "command", label: t`A command's output` },
               { value: "tool", label: t`An integration tool` },
               { value: "mcp", label: t`An MCP event` },
@@ -167,15 +180,33 @@ export function WatchTriggerCard({
               className="font-mono text-body-sm"
             />
           ) : null}
-          {watch.kind === "http" ? (
+          {watch.kind === "http" || watch.kind === "restock" ? (
             <Input
               aria-label={t`HTTPS URL`}
               type="url"
-              placeholder="https://example.com/status"
+              placeholder={
+                watch.kind === "restock"
+                  ? "https://example.com/products/item"
+                  : "https://example.com/status"
+              }
               value={watch.url}
               onChange={(e) => onChange({ ...watch, url: e.target.value })}
               className="font-mono text-body-sm"
             />
+          ) : null}
+          {watch.kind === "restock" ? (
+            <Field>
+              <FieldLabel htmlFor={`${id}-variant`} className="font-normal text-muted-foreground">
+                <Trans>Variant (optional)</Trans>
+              </FieldLabel>
+              <Input
+                id={`${id}-variant`}
+                placeholder="Blue / M"
+                maxLength={RESTOCK_VARIANT_MAX}
+                value={watch.variant}
+                onChange={(e) => onChange({ ...watch, variant: e.target.value })}
+              />
+            </Field>
           ) : null}
           {watch.kind === "tool" ? (
             <>
@@ -199,13 +230,13 @@ export function WatchTriggerCard({
             <McpEventFields catalog={catalog} watch={watch} onChange={onChange} />
           ) : null}
           {!mcp || event ? (
-            <label
-              htmlFor={`${id}-every`}
-              className="flex items-center gap-2 text-body text-muted-foreground"
-            >
-              <Trans>Check every</Trans>
+            <Field orientation="horizontal" className="w-fit text-body text-muted-foreground">
+              <FieldLabel htmlFor={`${id}-every`} className="font-normal text-muted-foreground">
+                <Trans>Check every</Trans>
+              </FieldLabel>
               <Input
                 id={`${id}-every`}
+                aria-describedby={`${id}-every-unit`}
                 type="number"
                 min={ROUTINE_WATCH_MIN_MINUTES}
                 max={1440}
@@ -227,17 +258,16 @@ export function WatchTriggerCard({
                 }
                 className="w-20"
               />
-              <Trans>minutes</Trans>
-            </label>
-          ) : null}
-          {watch.kind !== "files" && watch.kind !== "mcp" ? (
-            <label
-              htmlFor={`${id}-track`}
-              className="block space-y-1.5 text-body text-muted-foreground"
-            >
-              <span>
-                <Trans>Fields to compare (optional)</Trans>
+              <span id={`${id}-every-unit`}>
+                <Trans>minutes</Trans>
               </span>
+            </Field>
+          ) : null}
+          {watch.kind !== "files" && watch.kind !== "mcp" && watch.kind !== "restock" ? (
+            <Field>
+              <FieldLabel htmlFor={`${id}-track`} className="font-normal text-muted-foreground">
+                <Trans>Fields to compare (optional)</Trans>
+              </FieldLabel>
               <Input
                 id={`${id}-track`}
                 placeholder="id, modifiedTime"
@@ -245,21 +275,20 @@ export function WatchTriggerCard({
                 onChange={(e) => onChange({ ...watch, track: e.target.value })}
                 className="font-mono text-body-sm"
               />
-            </label>
+            </Field>
           ) : null}
           {watch.kind !== "mcp" ? (
             <div className="flex items-center gap-2">
-              <label
-                htmlFor={`${id}-loud`}
-                className="flex items-center gap-2 text-body text-muted-foreground"
-              >
+              <Field orientation="horizontal" className="w-fit">
                 <Switch
                   id={`${id}-loud`}
                   checked={watch.loud}
                   onCheckedChange={(loud) => onChange({ ...watch, loud })}
                 />
-                <Trans>Report unchanged checks</Trans>
-              </label>
+                <FieldLabel htmlFor={`${id}-loud`} className="font-normal text-muted-foreground">
+                  <Trans>Report unchanged checks</Trans>
+                </FieldLabel>
+              </Field>
               <InfoTooltip label={t`Report unchanged checks`}>
                 {t`Post a chat message when a check finds no changes. The routine won't run.`}
               </InfoTooltip>
@@ -291,12 +320,7 @@ export function MessageTriggerCard({
   children?: ReactNode;
 }) {
   const { t } = useLingui();
-  const label =
-    provider === "slack"
-      ? t`Slack message`
-      : provider === "teams"
-        ? t`Teams message`
-        : t`Message event`;
+  const label = routineMessageTriggerLabel(provider);
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="flex items-center gap-2.5 px-0.5">

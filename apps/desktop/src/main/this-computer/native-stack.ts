@@ -1,7 +1,5 @@
-// This computer without Docker: the API, worker and web run as the person's own processes on
-// loopback, the database as the official Postgres image in a VM of its own, and bot computers as
-// VMs through the `local-vm` sandbox provider, all through the same computer runtime.
-// Drives the same state and events as the Docker controller, so the setup screen is unchanged.
+// This computer without Docker: API, worker and web run locally, Postgres and bot computers run
+// as VMs through the `local-vm` sandbox provider, driving the same setup state as Docker.
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { homedir } from "node:os";
@@ -22,15 +20,14 @@ import {
   ensureStackEnv,
   ensureStackToken,
   initialStackState,
-  parseStackEnv,
   portFreeOnLoopback,
   readStackToken,
-  STACK_ENV_FILE,
   STACK_ENV_TEMPLATE,
   STACK_HEALTH_TIMEOUT_MS,
   STACK_OUTPUT_LINES,
   STACK_WEB_URL_FILE,
   StackLifecycle,
+  StartFailure,
   startInterrupted,
 } from "./local-stack.js";
 import type {
@@ -50,9 +47,10 @@ import {
   RuntimeTooOldError,
   resolveContainerRuntime,
 } from "./mac-runtime.js";
-
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
+import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
+import { desktopServerEnv } from "./stack-config.js";
 
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
@@ -146,6 +144,7 @@ export interface NativeStackDeps extends StackAliasDeps {
   databaseAnswers?: (port: number, signal: AbortSignal) => Promise<void>;
   portFree?: (port: number) => Promise<boolean>;
   allocatePort?: () => Promise<number>;
+  detectLanIp?: () => string | null;
   healthTimeoutMs?: number;
   installers?: Partial<{
     server: (
@@ -217,15 +216,6 @@ export async function choosePort(
   return port;
 }
 
-class StartFailure extends Error {
-  constructor(
-    readonly userMessage: string,
-    readonly output: string[] = [],
-  ) {
-    super(userMessage);
-  }
-}
-
 const downloadFailed = () =>
   t("Downloading Rakazo failed. Check the internet connection, then retry.");
 const servicesFailed = () =>
@@ -240,6 +230,7 @@ export class NativeStackController extends StackLifecycle {
   private nextVersion: string | null = null;
   private prefetch: { done: Promise<void>; abort: AbortController } | null = null;
   private pruning: Promise<void> = Promise.resolve();
+  private appliedPhoneAccess: string | null = null;
 
   constructor(private readonly deps: NativeStackDeps) {
     super(deps.imageTag, deps.localWebUrl, deps.onState, deps);
@@ -282,7 +273,8 @@ export class NativeStackController extends StackLifecycle {
       this.services.every((service) => service.alive);
     if (!live()) return false;
     const token = await readStackToken(this.deps.stackDir);
-    if (token === null) return false;
+    if (token === null || !(await nativePhoneAccessMatches(this.deps, this.appliedPhoneAccess)))
+      return false;
     try {
       const probed = await this.deps.probe(this.currentWebUrl, AbortSignal.timeout(2_000), token);
       // A stop that began during the probe will end the server it answered from.
@@ -292,10 +284,7 @@ export class NativeStackController extends StackLifecycle {
     }
   }
 
-  /**
-   * Fetches the server bundle a downloaded app update will run, once this stack is up, so the
-   * first start after the update finds it unpacked. A failure leaves that start to download it.
-   */
+  /** Fetches the next app update's server bundle ahead while this stack is up. */
   prefetchServerBundle(version: string) {
     if (version === this.deps.serverBundle.version || version === this.nextVersion) return;
     this.nextVersion = version;
@@ -339,6 +328,7 @@ export class NativeStackController extends StackLifecycle {
       this.reclaimed = false;
     }
     this.prefetch?.abort.abort();
+    this.appliedPhoneAccess = null;
     this.setState(initialStackState(this.deps.imageTag));
   }
 
@@ -369,9 +359,8 @@ export class NativeStackController extends StackLifecycle {
     }
     this.push({ type: "prepare" });
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
+    const stackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
-    const stackEnv = parseStackEnv(await readFile(this.dir(STACK_ENV_FILE), "utf8"));
     await this.stopOrphans(signal);
     this.reclaimed = false;
     await this.rotateLogs();
@@ -527,12 +516,14 @@ export class NativeStackController extends StackLifecycle {
     if (chosenWeb !== webPort) this.currentWebUrl = `http://127.0.0.1:${chosenWeb}`;
     await writePrivateFile(this.dir(STACK_WEB_URL_FILE), this.currentWebUrl);
 
+    const phoneNet = await resolveNativePhoneAccessEnv(this.deps, this.currentWebUrl, stackEnv);
     const computerImage = `${stackEnv.get("RAKAZO_COMPUTER_IMAGE") || COMPUTER_IMAGE}:${this.deps.imageTag}`;
     const appEnv = this.appEnv(stackEnv, {
       DATABASE_URL: databaseUrl,
       LOCAL_VM_CLI: runtime.cli,
       LOCAL_VM_COMPUTER_IMAGE: computerImage,
       RAKAZO_DESKTOP_STACK_TOKEN: stackToken,
+      ...phoneNet.apiEnv,
     });
     const entry = (name: keyof ServerManifest["entrypoints"]) =>
       path.join(server.dir, server.manifest.entrypoints[name]);
@@ -565,7 +556,7 @@ export class NativeStackController extends StackLifecycle {
       ),
       API_PROXY_TARGET: `http://127.0.0.1:${ports.api}`,
       SCREEN_PROXY_SECRET: stackEnv.get("SCREEN_PROXY_SECRET") ?? "",
-      WEB_HOST: "127.0.0.1",
+      ...phoneNet.webEnv,
       WEB_PORT: String(chosenWeb),
       RAKAZO_DESKTOP_STACK_TOKEN: stackToken,
       RAKAZO_IMAGE_TAG: this.deps.imageTag,
@@ -577,6 +568,7 @@ export class NativeStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     const crashed = () => this.services.find((service) => !service.alive);
     let apiHealthy = false;
+    let pollMs = 100;
     const runtimeRoot = await this.runtimeRoot(runtime.cli);
     while (!signal.aborted) {
       const down = crashed();
@@ -594,6 +586,7 @@ export class NativeStackController extends StackLifecycle {
         const down = crashed();
         if (down)
           throw new StartFailure(servicesFailed(), [...down.tail, `${down.spec.name} exited`]);
+        this.appliedPhoneAccess = phoneNet.identity;
         this.push({ type: "ready" });
         // A prefetch in flight keeps its partial files; the next start prunes instead.
         if (this.prefetch === null) {
@@ -610,7 +603,8 @@ export class NativeStackController extends StackLifecycle {
         return;
       }
       if (Date.now() >= deadline) break;
-      await sleep(HEALTH_POLL_INTERVAL_MS, signal);
+      await sleep(pollMs, signal);
+      pollMs = Math.min(pollMs * 2, HEALTH_POLL_INTERVAL_MS);
     }
     if (signal.aborted) throw new Error("aborted");
     throw new StartFailure(
@@ -952,6 +946,7 @@ export class NativeStackController extends StackLifecycle {
     return {
       ...this.baseEnv(),
       ELECTRON_RUN_AS_NODE: "1",
+      NODE_COMPILE_CACHE: this.dir("node-compile-cache"),
       RAKAZO_ENV_FILE: "none",
       NODE_ENV: "production",
     };
@@ -976,10 +971,7 @@ export class NativeStackController extends StackLifecycle {
       SANDBOX_PROVIDER: "local-vm",
       SANDBOX_HOST_URL: this.deps.hostComputer?.url ?? "",
       SANDBOX_HOST_TOKEN: this.deps.hostComputer?.token ?? "",
-      // As on Docker: content stays on this computer, under its own disk encryption.
-      CONTENT_ENCRYPTION: "off",
-      // Only this computer can reach the stack, so its own model and tool servers are fair game.
-      MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+      ...desktopServerEnv(stackEnv, "native"),
       BETTER_AUTH_URL: this.currentWebUrl,
       WEB_ORIGIN: this.currentWebUrl,
       API_URL: this.currentWebUrl,

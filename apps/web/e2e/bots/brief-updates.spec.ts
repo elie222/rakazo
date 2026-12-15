@@ -7,11 +7,11 @@ import {
   signup,
 } from "../helpers/helpers";
 
-test("the brief updates lab adds a per-bot switch that saves", async ({ page }, testInfo) => {
+test("the short texts lab adds a per-bot switch that saves", async ({ page }, testInfo) => {
   await signup(page, `brief-updates-${Date.now()}@rakazo.test`, "password12", "Tester");
   await completeOnboarding(page);
   await openBotSettings(page);
-  const briefUpdates = page.getByRole("switch", { name: "Only brief updates while working" });
+  const briefUpdates = page.getByRole("switch", { name: "Reply in short texts" });
   await expect(briefUpdates).toHaveCount(0);
 
   const settings = await openUserSettings(page, "labs");

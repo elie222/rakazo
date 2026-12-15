@@ -27,7 +27,7 @@ import {
   deleteUnreferencedMachine,
   recordUnreferencedMachine,
 } from "../../../computers/sandbox/sandbox-cleanup.js";
-import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { computerGoneError } from "../../../computers/sandbox/sandbox-errors.js";
 
 const DEFAULT_PROJECT = "default";
 // Pin a release tag or digest with INCUS_SANDBOX_COMPUTER_IMAGE in production.
@@ -448,7 +448,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
   protected async screenAddress(computer: ComputerRef, { signal }: AdapterContext) {
     const name = instanceName(computer);
     const instance = await this.instance(name, signal);
-    if (!instance) throw sandboxGone(name);
+    if (!instance) throw computerGoneError("Incus", name);
     const address = instanceAddress(instance);
     if (!address) throw new Error("Incus computer has no network address");
     return address;
@@ -462,7 +462,7 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
     } catch {
       return error;
     }
-    return instance?.status === "Running" ? error : sandboxGone(name, error);
+    return instance?.status === "Running" ? error : computerGoneError("Incus", name, error);
   }
 
   private request(
@@ -598,8 +598,16 @@ export class IncusSandboxProvider extends ImageComputerSandbox {
         const [input] = await Promise.all([watchStdout(terminal.socket), control]);
         outputs = terminal.ended.then(() => input.close());
       } else {
-        const out = stream("1", (data) => data.byteLength && push({ type: "stdout", data }));
-        const err = stream("2", (data) => data.byteLength && push({ type: "stderr", data }));
+        // Incus ends these streams with the empty text frame it uses for a terminal, then
+        // keeps them open for the client to close, so the frame ends the output.
+        const out = stream("1", (data, binary, end) => {
+          if (data.byteLength) push({ type: "stdout", data });
+          else if (!binary) end();
+        });
+        const err = stream("2", (data, binary, end) => {
+          if (data.byteLength) push({ type: "stderr", data });
+          else if (!binary) end();
+        });
         control = stream("control").socket;
         const [input] = await Promise.all([
           stream("0").socket,
@@ -820,10 +828,6 @@ function instanceAddress(instance: IncusInstance): string | undefined {
 
 function isIncusStatus(error: unknown, status: number): boolean {
   return error instanceof IncusError && error.status === status;
-}
-
-function sandboxGone(name: string, cause?: unknown): Error {
-  return sandboxNotFoundError(`Incus computer ${name} no longer exists`, { cause });
 }
 
 function toBuffer(data: WebSocket.RawData): Buffer {

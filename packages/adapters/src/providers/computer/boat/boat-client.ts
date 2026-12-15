@@ -1,9 +1,9 @@
 import type { BoatApi } from "@boatdev/sdk";
 import { SandboxRateLimitError } from "@rakazo/adapter-kit";
-import { abortableDelay, deadlineSignal } from "@rakazo/core";
+import { abortableDelay, deadlineSignal, withAbort } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
-import { createPublicOnlyFetch, withAbort } from "../../../web/web-ssrf.js";
+import { createPublicOnlyFetch } from "../../../web/web-ssrf.js";
 import type { BoatSecret } from "./boat-errors.js";
 import {
   BoatApiError,
@@ -39,10 +39,12 @@ const BOAT_API_METHODS = [
   "create",
   "createDownloadUrl",
   "createUploadUrl",
+  "deleteSavedSnapshot",
   "get",
   "getLatestSandboxSnapshot",
   "getSavedSnapshot",
   "getSnapshotFileRaw",
+  "getSnapshotTree",
   "getStop",
   "hostPort",
   "recover",
@@ -184,10 +186,12 @@ function boatClient(
     create: startCall("create", boatCall(api.create.bind(api))),
     createDownloadUrl: sandboxCall(api.createDownloadUrl.bind(api), true),
     createUploadUrl: sandboxCall(api.createUploadUrl.bind(api), true),
+    deleteSavedSnapshot: boatCall(api.deleteSavedSnapshot.bind(api)),
     get: sandboxCall(api.get.bind(api), true, BOAT_GET_TIMEOUT_MS),
     getLatestSandboxSnapshot: boatCall(api.getLatestSandboxSnapshot.bind(api), true),
     getSavedSnapshot: boatCall(api.getSavedSnapshot.bind(api), true),
     getSnapshotFileRaw: boatCall(api.getSnapshotFileRaw.bind(api), true),
+    getSnapshotTree: boatCall(api.getSnapshotTree.bind(api), true),
     getStop: boatCall(api.getStop.bind(api), true),
     hostPort: sandboxCall(api.hostPort.bind(api), true),
     recover: startCall("recover", sandboxCall(api.recover.bind(api))),

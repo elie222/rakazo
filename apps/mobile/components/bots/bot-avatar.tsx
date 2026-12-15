@@ -26,6 +26,7 @@ import {
   SHIPPED_BOT_AVATAR_VIEWBOX,
   usesLogoAvatar,
 } from "@rakazo/core";
+import { illustratedAvatar } from "@rakazo/core/illustrated-avatar";
 import { memo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
 import Animated, {
@@ -33,13 +34,14 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
 } from "react-native-reanimated";
-import Svg, { G, Path, Rect } from "react-native-svg";
+import Svg, { G, Path, Rect, SvgXml } from "react-native-svg";
 import type { AvatarLife } from "../../lib/bots/avatar-life";
 import { useAvatarOnScreen, useLife, usePoke, useSettling } from "../../lib/bots/avatar-life";
 import { mobileBotAvatarPresentation } from "../../lib/bots/bot-avatar";
 import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
+import { ActivityDots } from "./activity-dots";
 import { LogoAvatar } from "./logo-avatar";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
@@ -130,8 +132,25 @@ export interface BotAvatarProps {
   pokeable?: boolean;
 }
 
+export function AvatarArtwork({ xml, size }: { xml: string; size: number }) {
+  return <SvgXml xml={xml} width={size} height={size} />;
+}
+
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  const portrait = illustratedAvatar(props.avatarSet, props.color, props.identity || props.color);
+  if (portrait) {
+    const { size = 54, muted = false, status } = props;
+    const writing = props.composing || props.activity === "writing";
+    if (writing && props.motion === "running") return <ActivityDots typing size={size} />;
+    return (
+      <View style={{ width: size, height: size }}>
+        <AvatarArtwork xml={portrait} size={size} />
+        {isRunWorking(status) && !writing ? <WorkingDot size={size} muted={muted} /> : null}
+        {muted ? <MutedBadge size={size} /> : null}
+      </View>
+    );
+  }
   if (usesLogoAvatar(props)) {
     return <RakazoBotAvatar {...props} />;
   }
@@ -260,8 +279,8 @@ function LegacyBotAvatar({
   identity?: string;
   muted?: boolean;
   /**
-   * How the avatar may move: still (the default), lazy (inbox rows and pinned chats: still
-   * at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
+   * How the avatar may move: still (the default), lazy (inbox rows, pinned chats and the chat
+   * header: still at rest, moving while the bot is busy), live (the call card: also blinks at rest) or
    * running (the activity mark in a chat).
    */
   motion?: AvatarMotionMode;

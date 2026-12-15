@@ -15,7 +15,7 @@ import {
   DEFAULT_COMPATIBLE_TTS_MODEL,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { deadlineSignal, redactSecrets } from "@rakazo/core";
+import { deadlineSignal, isAbortError, isTimeoutError, redactSecrets } from "@rakazo/core";
 import {
   assertAllowedOpenAiCompatibleUrl,
   assertHttpsForKeyedOpenAiCompatibleUrl,
@@ -343,7 +343,8 @@ function voiceInfo(id: string, name?: string): VoiceInfo {
       .slice(0, MAX_VOICE_LABEL_LENGTH);
     return { id, label: label || id };
   }
-  const [, lang, gender, base] = kokoro as unknown as [string, string, string, string];
+  const [, lang, gender, base] = kokoro;
+  if (!lang || !gender || !base) return { id, label: id };
   return {
     id,
     label: base.charAt(0).toUpperCase() + base.slice(1),
@@ -641,7 +642,7 @@ function mediaType(res: Response): string {
 }
 
 function isNetworkError(error: Error): boolean {
-  return error.name === "TypeError" || error.name === "AbortError" || error.name === "TimeoutError";
+  return error.name === "TypeError" || isAbortError(error) || isTimeoutError(error);
 }
 
 export const openAiCompatibleVoice: VoiceProviderDefinition = {

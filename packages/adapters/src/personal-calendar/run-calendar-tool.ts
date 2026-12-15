@@ -78,6 +78,7 @@ async function connectedCalendar(
         accountId,
         accountName,
         status: response.status,
+        ...(response.status !== "ok" && response.detail && { error: response.detail }),
       })),
       truncated,
     },
@@ -98,7 +99,8 @@ function outcome(result: CalendarResponse) {
     uncertain:
       "The write may have been saved. Check the same calendar or list before requesting another write.",
   };
-  return { ...result, error: message[result.status] };
+  const error = message[result.status];
+  return { status: result.status, error: result.detail ? `${error} ${result.detail}` : error };
 }
 
 export const calendarTool: ToolHandler = async (ctx, call) => {

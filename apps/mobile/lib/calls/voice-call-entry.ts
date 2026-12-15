@@ -1,9 +1,9 @@
 import { displayName } from "@rakazo/core";
-export type VoiceCallStatus = { ready: boolean; transcribe: boolean };
+export type VoiceCallStatus = { ready: boolean; transcribe: boolean; realtime?: boolean };
 
 export type VoiceCallPlan =
   | { kind: "device"; transcribe: boolean }
-  | { kind: "provider"; transcribe: boolean }
+  | { kind: "provider"; transcribe: boolean; realtime?: boolean }
   | { kind: "settings" }
   | { kind: "dictation" };
 
@@ -42,7 +42,14 @@ export async function resolveVoiceCallPlan(
   if (deviceVoiceEnabled && autoLanguage) {
     return { kind: "device", transcribe: status.transcribe };
   }
-  if (!status.ready && !(purpose === "dictation" && status.transcribe)) {
+  if (purpose === "dictation") {
+    if (status.transcribe) return { kind: "provider", transcribe: true };
+    const canDictate = deviceVoiceEnabled
+      ? deviceDictationAvailable
+      : await deps.dictationAvailable();
+    return canDictate ? { kind: "device", transcribe: false } : { kind: "dictation" };
+  }
+  if (!status.ready) {
     return deviceVoiceEnabled ? { kind: "dictation" } : { kind: "settings" };
   }
 
@@ -53,7 +60,11 @@ export async function resolveVoiceCallPlan(
     if (!canDictate) return { kind: "dictation" };
   }
 
-  return { kind: "provider", transcribe: status.transcribe };
+  return {
+    kind: "provider",
+    transcribe: status.transcribe,
+    ...(!deviceVoiceEnabled && status.realtime ? { realtime: true } : {}),
+  };
 }
 
 /** True only when the provider is ready to transcribe. Any other outcome is false. */

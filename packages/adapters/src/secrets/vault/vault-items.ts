@@ -7,6 +7,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   BotSecretAuth,
+  cardExpired,
   cardExpiry,
   cardSummary,
   cardTitle,
@@ -120,7 +121,14 @@ export async function listBotSecrets(
         ...(title ? { title } : {}),
         ...(note ? { note } : {}),
         ...(preview?.card
-          ? { card: { ...preview.card, expiry: cardExpiry(preview.card) } }
+          ? {
+              card: {
+                ...preview.card,
+                expiry: cardExpiry(preview.card),
+                // The bot picks another card, or asks, before a checkout declines this one.
+                ...(cardExpired(preview.card, new Date()) ? { expired: true } : {}),
+              },
+            }
           : preview?.contact
             ? { contact: preview.contact }
             : {}),

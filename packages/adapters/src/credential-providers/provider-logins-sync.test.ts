@@ -441,21 +441,4 @@ describe("refreshing provider logins before a list", () => {
     expect(provider.control.requests).toBe(1);
     expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
   });
-
-  it("doesn't ask a provider for a bot that is not a login bot, but mirrors its saved list", async () => {
-    const { deps, logins } = setup();
-    const { id, provider } = await connected(deps, []);
-    await saveCatalog(
-      deps,
-      scope,
-      (await loadConnection(deps, scope.userId, id))!,
-      [item(ITEM, "Bank", [SITE])],
-      lease,
-    );
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + PROVIDER_CATALOG_FRESH_MS);
-    await refreshProviderLogins(deps, scope, { botId: "bot-1" });
-    expect(provider.control.requests).toBe(0);
-    expect((await logins()).map((login) => login.name)).toEqual(["bank"]);
-  });
 });

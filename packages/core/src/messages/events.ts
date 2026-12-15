@@ -8,7 +8,15 @@ import type {
 import { preserveIdentitySource } from "../bots/identity-source.js";
 import { cloudAgentBlockFromPayload } from "../integrations/cloud-agent.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
-import { modelFallbackFailure, parseModelFallbackFailure } from "../runs/run-error.js";
+import {
+  isPausedModelEndpoint,
+  MODEL_CONTEXT_TOO_SMALL_ERROR,
+  MODEL_REQUIRED_CONTEXT_ERROR,
+  modelFallbackFailure,
+  normalizeRunError,
+  parseModelFallbackFailure,
+  providerRejection,
+} from "../runs/run-error.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
@@ -110,7 +118,7 @@ export function projectMessages(
     }
     if (event.type === "thread.progress") {
       const live = liveProjection(event, createdAt);
-      live.blocks = reduceLiveMessageBlocks(live.blocks, { type: "progress", payload });
+      live.blocks = applyLiveUpdate(live.blocks, { type: "progress", payload });
       live.meta = {
         ...live.meta,
         seq: event.seq,
@@ -122,7 +130,7 @@ export function projectMessages(
     if (event.type === "agent.tool.called") {
       if (!showsAsLiveStep(payload.name)) continue;
       const live = liveProjection(event, createdAt);
-      live.blocks = reduceLiveMessageBlocks(live.blocks, {
+      live.blocks = applyLiveUpdate(live.blocks, {
         type: "tool",
         name: String(payload.name ?? ""),
       });
@@ -319,9 +327,16 @@ export function runFailureError(event: {
 // A provider can fail with a stack or a whole response body; the run record keeps the full
 // text while the UI shows a bounded first line.
 function clampRunFailure(message: string): string {
-  return message.length > RUN_FAILURE_ERROR_MAX
-    ? `${sliceWellFormed(message, RUN_FAILURE_ERROR_MAX)}…`
-    : message;
+  if (message.length <= RUN_FAILURE_ERROR_MAX) return message;
+  const { status, providerMessage, kind } = normalizeRunError(message);
+  if (isPausedModelEndpoint(status, providerMessage)) return "409: The model endpoint is paused.";
+  if (kind === "context" && providerRejection(message).requestLimit === "output")
+    return MODEL_CONTEXT_TOO_SMALL_ERROR;
+  const diagnostic = status === 413 && !message.startsWith("413:") ? `413: ${message}` : message;
+  const excerpt = `${sliceWellFormed(diagnostic, RUN_FAILURE_ERROR_MAX)}…`;
+  return kind === "context" && status !== 413 && normalizeRunError(excerpt).kind !== "context"
+    ? MODEL_REQUIRED_CONTEXT_ERROR
+    : excerpt;
 }
 
 export type LiveMessageUpdate =
@@ -332,63 +347,70 @@ export function reduceLiveMessageBlocks(
   current: readonly MessageBlock[],
   update: LiveMessageUpdate,
 ): MessageBlock[] {
-  // A reset drops the text streamed so far (it will not be in the reply) and keeps the steps,
-  // including tools still waiting on that text to finish its sentence.
-  let blocks = current;
-  if (update.type === "progress" && update.payload?.reset === true) {
-    const waiting = current.at(-1)?.kind === "progress" ? current.at(-1) : undefined;
-    blocks = current.filter((block) => block.kind !== "text" && block.kind !== "progress");
-    for (const name of waiting?.kind === "progress" ? (waiting.pendingToolNames ?? []) : []) {
-      blocks = appendToolCallSegment(blocks, name);
-    }
-  }
-  const tail = blocks.at(-1);
-  const segments = tail?.kind === "progress" ? blocks.slice(0, -1) : blocks;
-  const priorText = liveMessageText(blocks);
-  const flushedLength =
-    tail?.kind === "progress" ? priorText.length - tail.text.length : priorText.length;
-  const tailText =
-    update.type === "progress"
-      ? progressMessageText(update.payload, priorText).slice(flushedLength)
-      : tail?.kind === "progress"
-        ? tail.text
-        : "";
-  const pendingToolNames = [
-    ...(tail?.kind === "progress" ? (tail.pendingToolNames ?? []) : []),
-    ...(update.type === "tool" ? [update.name] : []),
-  ];
-  const activity =
-    update.type === "progress"
-      ? update.payload?.activity === true
-      : tail?.kind === "progress" && tail.activity === true;
-  const shown =
-    update.type === "progress"
-      ? update.payload?.shown === true
-      : tail?.kind === "progress" && tail.shown === true;
-
-  if (pendingToolNames.length > 0 && endsSentence(tailText)) {
-    let next = activity ? [...segments] : appendTextSegment(segments, tailText);
-    for (const name of pendingToolNames) next = appendToolCallSegment(next, name);
-    return next;
-  }
-  if (!tailText) return [...segments];
-  return [
-    ...segments,
-    {
-      kind: "progress",
-      text: tailText,
-      ...(activity ? { activity: true as const } : {}),
-      ...(shown ? { shown: true as const } : {}),
-      ...(pendingToolNames.length > 0 ? { pendingToolNames } : {}),
-    },
-  ];
+  return applyLiveUpdate([...current], update, false);
 }
 
-function liveMessageText(blocks: readonly MessageBlock[]): string {
-  return blocks
-    .filter((block) => block.kind === "text" || block.kind === "progress")
-    .map((block) => block.text)
-    .join("");
+// Replay owns its blocks and nested steps. The live reducer shares steps with earlier snapshots.
+function applyLiveUpdate(
+  blocks: MessageBlock[],
+  update: LiveMessageUpdate,
+  ownsSteps = true,
+): MessageBlock[] {
+  const last = blocks.at(-1);
+  const tail = last?.kind === "progress" ? last : undefined;
+  if (tail) blocks.pop();
+  if (update.type === "progress" && typeof update.payload?.thinkingDelta === "string") {
+    const delta = update.payload.thinkingDelta;
+    const keepTail = !delta || tail?.activity === true || !!tail?.pendingToolNames?.length;
+    if (tail && !keepTail) pushText(blocks, tail.text);
+    if (delta) {
+      const prior = blocks.at(-1);
+      if (prior?.kind === "thinking") blocks.pop();
+      blocks.push({
+        kind: "thinking",
+        text: prior?.kind === "thinking" ? prior.text + delta : delta,
+      });
+    }
+    if (tail && keepTail) blocks.push(tail);
+    return blocks;
+  }
+
+  // A reset discards narration but releases any tools waiting on it.
+  const reset = update.type === "progress" && update.payload?.reset === true;
+  if (reset) {
+    blocks = blocks.filter((block) => block.kind !== "text" && block.kind !== "progress");
+    if (tail?.pendingToolNames?.length) pushTools(blocks, tail.pendingToolNames, ownsSteps);
+  }
+  const previous = reset ? undefined : tail;
+  let tailText = previous?.text ?? "";
+  if (update.type === "progress") {
+    if (typeof update.payload?.delta === "string") {
+      tailText += update.payload.delta;
+    } else {
+      // Only full replacements include the text already flushed before tool steps.
+      let flushed = 0;
+      for (const block of blocks) {
+        if (block.kind === "text" || block.kind === "progress") flushed += block.text.length;
+      }
+      tailText = progressMessageText(update.payload).slice(flushed);
+    }
+  }
+  const pendingToolNames = [...(previous?.pendingToolNames ?? [])];
+  if (update.type === "tool") pendingToolNames.push(update.name);
+  const flags = update.type === "progress" ? update.payload : previous;
+  if (pendingToolNames.length && endsSentence(tailText)) {
+    if (flags?.activity !== true) pushText(blocks, tailText);
+    pushTools(blocks, pendingToolNames, ownsSteps);
+  } else if (tailText) {
+    blocks.push({
+      kind: "progress",
+      text: tailText,
+      ...(flags?.activity === true ? { activity: true as const } : {}),
+      ...(flags?.shown === true ? { shown: true as const } : {}),
+      ...(pendingToolNames.length ? { pendingToolNames } : {}),
+    });
+  }
+  return blocks;
 }
 
 /**
@@ -515,12 +537,16 @@ export function withToolHistory(
 }
 
 export function appendToolStep(steps: readonly ToolStep[], toolName: string): ToolStep[] {
+  const next = [...steps];
+  pushStep(next, toolName);
+  return next;
+}
+
+function pushStep(steps: ToolStep[], toolName: string) {
   const label = humanizeToolName(toolName);
   const last = steps.at(-1);
-  if (last && last.label === label) {
-    return [...steps.slice(0, -1), { ...last, count: last.count + 1 }];
-  }
-  return [...steps, { label, count: 1 }];
+  if (last?.label === label) steps[steps.length - 1] = { ...last, count: last.count + 1 };
+  else steps.push({ label, count: 1 });
 }
 
 /** Puts a note on the newest step, splitting it off a run of the same step so it stays in order. */
@@ -597,25 +623,36 @@ export function endsSentence(text: string): boolean {
 }
 
 export function appendTextSegment(segments: readonly MessageBlock[], text: string): MessageBlock[] {
-  if (!text) return [...segments];
+  const next = [...segments];
+  pushText(next, text);
+  return next;
+}
+
+function pushText(segments: MessageBlock[], text: string) {
+  if (!text) return;
   const last = segments.at(-1);
   if (last?.kind === "text") {
-    return [...segments.slice(0, -1), { kind: "text", text: last.text + text }];
+    segments.pop();
+    text = last.text + text;
   }
-  return [...segments, { kind: "text", text }];
+  segments.push({ kind: "text", text });
 }
 
 export function appendToolCallSegment(
   segments: readonly MessageBlock[],
   toolName: string,
 ): MessageBlock[] {
+  const next = [...segments];
+  pushTools(next, [toolName], false);
+  return next;
+}
+
+function pushTools(segments: MessageBlock[], names: readonly string[], ownsSteps: boolean) {
   const last = segments.at(-1);
-  const priorSteps = last?.kind === "steps" ? last.steps : [];
-  const steps = appendToolStep(priorSteps, toolName);
-  if (last?.kind === "steps") {
-    return [...segments.slice(0, -1), { kind: "steps", steps }];
-  }
-  return [...segments, { kind: "steps", steps }];
+  const steps = last?.kind === "steps" ? (ownsSteps ? last.steps : [...last.steps]) : [];
+  for (const name of names) pushStep(steps, name);
+  if (last?.kind === "steps") segments.pop();
+  segments.push({ kind: "steps", steps });
 }
 
 export function humanizeToolName(name: string): string {
@@ -802,13 +839,15 @@ export function sanitizeJsonValue<T>(value: T): T {
   if (Array.isArray(value)) return value.map((item) => sanitizeJsonValue(item)) as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    const used = new Map<string, number>();
+    const assigned = new Set<string>();
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-      let safeKey = sanitizeUtf16ForJson(key);
-      const seen = used.get(safeKey) ?? 0;
-      used.set(safeKey, seen + 1);
+      const baseKey = sanitizeUtf16ForJson(key);
+      let safeKey = baseKey;
       // Deterministic collision handling when sanitizing collapses distinct keys.
-      if (seen > 0) safeKey = `${safeKey}#${seen + 1}`;
+      for (let suffix = 2; assigned.has(safeKey); suffix += 1) {
+        safeKey = `${baseKey}#${suffix}`;
+      }
+      assigned.add(safeKey);
       // An own property, so a parsed "__proto__" key stays data instead of setting the prototype.
       Object.defineProperty(out, safeKey, {
         value: sanitizeJsonValue(nested),

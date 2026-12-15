@@ -1,5 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
+import { ComputerBrowserSchema } from "../computers/computer.js";
 import { Id } from "../ids.js";
 import { organizationVaultRpc } from "../integrations/organization-vault.js";
 import { groupId } from "../rpc/inputs.js";
@@ -18,6 +19,7 @@ import {
   SpaceNavigationSchema,
   SpaceSchema,
 } from "./space.js";
+import { SpacePolicySchema, SpacePolicyViewSchema } from "./space-policy.js";
 
 const spaceName = z.string().trim().min(1).max(60);
 const organizationName = spaceName;
@@ -95,6 +97,14 @@ export const spacesRpc = {
       remove: oc
         .input(z.object({ organizationId: Id, userId: Id }))
         .output(z.object({ ok: z.literal(true) })),
+      /** Owner and admins. Members stay; pending invitations to other domains are refused. */
+      addAllowedDomain: oc
+        .input(z.object({ organizationId: Id, domain: z.string().max(300) }))
+        .output(z.object({ allowedDomains: z.array(z.string()) })),
+      /** Owner and admins. */
+      removeAllowedDomain: oc
+        .input(z.object({ organizationId: Id, domain: z.string().max(300) }))
+        .output(z.object({ allowedDomains: z.array(z.string()) })),
     },
     invitations: {
       /** Owner and admins. Inviting the same address again renews its invitation. */
@@ -122,10 +132,33 @@ export const spacesRpc = {
   },
   /** Which account settings the bound Space overrides for the member. */
   spaceSettings: {
+    browser: oc.output(
+      z
+        .object({
+          current: ComputerBrowserSchema.nullable(),
+          choices: z.array(
+            z.object({
+              id: ComputerBrowserSchema,
+              name: z.string(),
+              experimental: z.boolean().optional(),
+            }),
+          ),
+        })
+        .nullable(),
+    ),
+    setBrowser: oc
+      .input(z.object({ browser: ComputerBrowserSchema.nullable() }))
+      .output(z.object({ ok: z.literal(true) })),
     overrides: oc.output(z.array(SpaceSettingSchema)),
     /** Customizing copies the account's settings into the Space; ending it drops the copy. */
     setOverride: oc
       .input(z.object({ setting: SpaceSettingSchema, enabled: z.boolean() }))
       .output(z.array(SpaceSettingSchema)),
+  },
+  /** Limits the bound Space's owners set for everyone in it. Anyone in the Space reads them. */
+  spacePolicy: {
+    get: oc.output(SpacePolicyViewSchema),
+    /** Owner only. Replaces the whole policy. */
+    save: oc.input(SpacePolicySchema).output(SpacePolicyViewSchema),
   },
 };

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR, COMPUTER_RUNNING_ERROR } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -25,6 +26,51 @@ export interface HomeVersions {
   storageId: string;
   current: string | null;
   versions: HomeVersion[];
+}
+
+export class HomeSaveConflictError extends Error {
+  constructor() {
+    super("Agent home was saved elsewhere at the same time");
+    this.name = "HomeSaveConflictError";
+  }
+}
+
+export function cacheProposal(local: string | undefined) {
+  if (!local?.startsWith("{")) return;
+  const pending = JSON.parse(local) as Record<string, unknown>;
+  if (
+    pending.version !== 1 ||
+    !(pending.restoreId == null || typeof pending.restoreId === "string") ||
+    typeof pending.storageId !== "string" ||
+    typeof pending.revision !== "string" ||
+    !(pending.base === null || typeof pending.base === "string")
+  )
+    throw new HomeSaveConflictError();
+  return {
+    edit: pending.edit === true,
+    checkpoint: pending.checkpoint === true,
+    restoreId: pending.restoreId,
+    storageId: pending.storageId,
+    revision: pending.revision,
+    base: pending.base,
+  };
+}
+
+export async function proposalSuperseded(
+  records: { versions(key: string): Promise<HomeVersions | undefined> },
+  botId: string,
+  proposal: NonNullable<ReturnType<typeof cacheProposal>>,
+  restoreId: string | null,
+) {
+  if ((proposal.restoreId ?? null) !== restoreId) return true;
+  // A lost reply may leave an edit unconfirmed. Kept versions can prove it was
+  // saved, just as they can for old markers that predate restore IDs.
+  if (proposal.restoreId !== undefined && !proposal.edit) return false;
+  const history = await records.versions(botId);
+  return (
+    history?.storageId === proposal.storageId &&
+    history.versions.some((v) => v.revision === proposal.revision)
+  );
 }
 
 export class HomeVersionNotFoundError extends ClientError {
@@ -236,6 +282,7 @@ export function restoreHomeVersion(
         },
         data: {
           homeStorageRevision: revision,
+          homeRestoreId: randomUUID(),
           homeRevision: revision,
           // A machine that kept its disk gets the restored files on its next start.
           restorePending: computer.restorePending || computer.providerRef !== null,
@@ -255,4 +302,35 @@ export function restoreHomeVersion(
       throw new HomeRestoreChangedError();
     }),
   );
+}
+
+export async function storedHomeRevisions(
+  prisma: Pick<PrismaClient, "computer">,
+  storageIds: readonly string[],
+) {
+  const kept = new Map<string, Set<string>>();
+  for (let start = 0; start < storageIds.length; start += 1000) {
+    const batch = storageIds.slice(start, start + 1000);
+    const rows = await runAsSystem("find which stored agent homes still exist", () =>
+      prisma.computer.findMany({
+        where: { homeStorageId: { in: batch } },
+        select: {
+          homeStorageId: true,
+          homeStorageRevision: true,
+          homeVersions: {
+            where: { storageId: { in: batch } },
+            select: { storageId: true, revision: true },
+          },
+        },
+      }),
+    );
+    for (const row of rows) {
+      if (!row.homeStorageId) continue;
+      const revisions = new Set(row.homeStorageRevision ? [row.homeStorageRevision] : []);
+      for (const version of row.homeVersions)
+        if (version.storageId === row.homeStorageId) revisions.add(version.revision);
+      kept.set(row.homeStorageId, revisions);
+    }
+  }
+  return kept;
 }

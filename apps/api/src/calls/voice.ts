@@ -24,7 +24,7 @@ import {
   MIN_VOICE_API_KEY_LENGTH,
   SettingsScopeSchema,
 } from "@rakazo/contracts";
-import { ClientError, speakable, toUtterances } from "@rakazo/core";
+import { ClientError, isTimeoutError, speakable, toUtterances } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   deleteUnreferencedCredentialSecret,
@@ -39,8 +39,10 @@ import {
   remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
+  safeIsSpaceOwner,
   saveVoicePreference,
   selectVoicePreference,
+  visibleBotWhere,
   voicePreferenceTarget,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -52,6 +54,7 @@ import { readBoundedBody } from "../http/http-body.js";
 import { crossSiteCookieRequest } from "../http/rpc-route.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import type { DeploymentVoice } from "../voice/deployment-config.js";
+import { deploymentVoiceStatus } from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import {
   decodeAudioBase64,
@@ -113,6 +116,7 @@ export function toVoiceStatus(cred: { provider: string; voiceId: string } | null
     configured: Boolean(cred),
     ready: Boolean(cred?.voiceId),
     transcribe: Boolean(entry?.transcribe && cred),
+    realtime: Boolean(entry?.realtime && cred),
     provider: cred?.provider ?? null,
     voiceId: cred?.voiceId ?? "",
   };
@@ -278,11 +282,7 @@ export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?
     provider: included.deployment.provider,
     voiceId: included.deployment.voiceId,
   });
-  return {
-    ...status,
-    ready: status.ready && included.synthesize,
-    transcribe: status.transcribe && included.transcribe,
-  };
+  return deploymentVoiceStatus(status, included);
 }
 
 export async function loadDefaultVoiceCredential(
@@ -338,8 +338,7 @@ export async function withVoiceConnection<T>(
 /** A provider outage or a request it left unanswered past its deadline, as one error to wait out. */
 function voiceOutage(error: unknown): VoiceProviderUnavailableError | undefined {
   if (error instanceof VoiceProviderUnavailableError) return error;
-  if (error instanceof Error && error.name === "TimeoutError")
-    return new VoiceProviderUnavailableError(undefined, { cause: error });
+  if (isTimeoutError(error)) return new VoiceProviderUnavailableError(undefined, { cause: error });
   return undefined;
 }
 
@@ -407,8 +406,9 @@ export async function resolveVoiceTarget(
   let botVoiceId: string | null = null;
   if (input.botId) {
     if (input.botId.includes("\u0000")) throw new IsolationError();
+    const visible = visibleBotWhere(actor.userId, await safeIsSpaceOwner(deps.prisma, actor));
     const bot = await deps.prisma.bot.findFirst({
-      where: { id: input.botId, spaceId: actor.spaceId },
+      where: { id: input.botId, spaceId: actor.spaceId, AND: [visible] },
       select: { voiceId: true },
     });
     if (!bot) throw new IsolationError();

@@ -10,6 +10,7 @@ The quickest way is to ask:
 - "Every weekday at 8am, summarize my inbox."
 - "Remind me in 20 minutes to call Dana."
 - "Every Monday, check our competitors' pricing pages and tell me what changed."
+- "Watch my connected build app for failed builds in the web project and tell me what failed."
 
 The bot creates the routine and reports each run back in the same chat.
 
@@ -24,7 +25,8 @@ it already has routines. To edit a routine, select it from the list.
 3. Choose **Save**.
 
 Under **Advanced** you can give a routine its own **Model** and **Thinking** level, for example a
-cheaper model for a simple daily check.
+cheaper model for a simple daily check, or turn on **Remember reported and skipped items** to track
+items over the past 30 days and avoid repeating them.
 
 ## Triggers
 
@@ -40,6 +42,10 @@ when it changed. **What to watch** can be files or folders on the computer, a co
 tool from a connected app. A tool's arguments can hold a date that moves with the calendar: ask the
 bot to watch, say, what is due before `{{today+2d}}`. Turn on **Post "No changes" in chat** if you want a note every time. A
 watch can't be combined with a schedule.
+
+For a connected MCP app that offers events, tell the bot which app and change to watch. The bot can
+look up which events and filters the app offers, then create or update the watch in chat. Rakazo
+checks for new events at the selected interval.
 
 ### Webhook
 

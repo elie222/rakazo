@@ -34,14 +34,6 @@ vi.mock("../../lib/query/rpc", () => {
     selectedSpaceId: () => null,
   };
 });
-vi.mock("@lingui/react/macro", () => {
-  const t = (parts: TemplateStringsArray, ...values: unknown[]) =>
-    parts.reduce(
-      (text, part, index) => text + part + (index < values.length ? values[index] : ""),
-      "",
-    );
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
 // Menus and popovers render open and inline, so a test clicks straight through them.
 vi.mock("@rakazo/ui-web", async () => {
   const { createContext, useContext } = await import("react");

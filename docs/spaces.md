@@ -70,6 +70,14 @@ rules, and pays for their own runs. A bot uses the accounts of whoever messaged 
 person answers the questions it asks them. A routine runs with its owner's accounts; editing
 someone's routine makes it yours. A bot only offers to call the person who made it.
 
+### Private per-member chats
+
+A bot in a shared space can keep a separate private chat for each member instead of one shared
+thread. Open the bot's settings and set **Conversations → Private per member**. Each member gets
+their own chat, memory and computer with the bot, and can reach it from their own chat apps. When
+a bot learns something useful for the whole team in a private chat, it can suggest it as team
+know-how, which the bot's creator or a space owner approves before it reaches every member's chat.
+
 ### Leaving
 
 The owner can remove people, and anyone else can **Leave**. What a person who leaves made in the
@@ -87,5 +95,10 @@ Right-click a space in the sidebar and choose **Settings**, or open **Settings �
 
 There you can rename the space, or give it its own **Models**, **Voice**, **Approvals** or **Vault**
 with **Customize**. **Use defaults** goes back to your account settings.
+
+Space owners can also lock one model for every bot in the space, stop members from creating bots,
+and limit which apps, MCP servers and capabilities the space may use. Under **Bots → Export** (web
+and desktop), you can export selected bots or whole groups as a `.zip` archive to restore later
+through [Import an agent](./import-an-agent.md#from-rakazo).
 
 **Delete space** removes the space and its bots. This can't be undone.

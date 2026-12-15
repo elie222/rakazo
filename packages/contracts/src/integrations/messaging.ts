@@ -5,10 +5,19 @@ export const MessagingLinkedIdentitySchema = z.object({
   id: Id,
   provider: z.string(),
   address: z.string(),
+  /** The sender's name in their chat app, when it reported one; shown instead of the address. */
+  displayName: z.string().optional(),
   botId: Id,
   botName: z.string(),
   /** Workspace DMs can only reach a bot in the Space the app was connected to. */
   workspaceSpaceId: Id.optional(),
+});
+
+const MessagingBotChoiceSchema = z.object({
+  id: Id,
+  name: z.string(),
+  /** Set when the choices span more than one Space. */
+  spaceName: z.string().optional(),
 });
 
 export const MessagingInstallationSummarySchema = z.object({
@@ -17,6 +26,8 @@ export const MessagingInstallationSummarySchema = z.object({
   workspaceName: z.string(),
   botId: Id,
   botName: z.string().optional(),
+  /** The owner's bots in the workspace's Space, any of which can answer there. */
+  bots: z.array(MessagingBotChoiceSchema).optional(),
 });
 export type MessagingInstallationSummary = z.infer<typeof MessagingInstallationSummarySchema>;
 export const MessagingInstallationsStatusSchema = z.object({
@@ -24,6 +35,8 @@ export const MessagingInstallationsStatusSchema = z.object({
   /** A teammate's workspace in this space accepts the user's personal DM link. */
   personalLinkAvailable: z.boolean().optional(),
   installations: z.array(MessagingInstallationSummarySchema),
+  /** The caller's own bots in every Space they belong to, any of which can answer in a new workspace. */
+  bots: z.array(MessagingBotChoiceSchema).optional(),
 });
 export type MessagingInstallationsStatus = z.infer<typeof MessagingInstallationsStatusSchema>;
 
@@ -43,6 +56,13 @@ export const MessagingStatusSchema = z.object({
     .optional(),
   /** A workspace can be connected using a bot owned by this person in the current Space. */
   hasWorkspaceBot: z.boolean().optional(),
+  /**
+   * The caller's bots that answer workspace channels, in this Space or for the whole server, once
+   * per bot and chat app.
+   */
+  channelBots: z.array(z.object({ botId: Id, provider: z.string() })).optional(),
+  /** Chat apps reached only through workspace installations; a link made without one is retired. */
+  workspaceProviders: z.array(z.string()).optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;
 

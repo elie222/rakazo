@@ -236,15 +236,20 @@ export function progressHeldForSilence(ctx: RunContext) {
   return !reply.hasStreamedText && mayBeSilentEnding(ctx, reply.pendingProgress);
 }
 
-/** Text that may still become an allowed silent ending. */
+/** Live streamed prefix that may still become a silent sentinel or an allowed group placeholder. */
 export function mayBeSilentEnding(
   ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
   text: string,
 ) {
-  return (
-    ((ctx.groupReplyOptional || ctx.allowSilentEmptyRun) && couldBecomeNoResponse(text)) ||
-    (ctx.groupReplyOptional && isPlaceholderText(text))
-  );
+  return couldBecomeNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
+}
+
+/** Finished turn text that is itself a silent sentinel or an allowed group placeholder. */
+export function isSilentEnding(
+  ctx: Pick<RunContext, "groupReplyOptional" | "allowSilentEmptyRun">,
+  text: string,
+) {
+  return isExactNoResponse(text) || (ctx.groupReplyOptional && isPlaceholderText(text));
 }
 
 /** Keep transient activity private for runs whose final reply may be silent. */
@@ -302,6 +307,16 @@ export async function flushProgress(ctx: RunContext) {
 export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard = false) {
   const { run } = ctx;
   const { reply } = ctx.state;
+  // A live voice call speaks only the reply's text, never a step's note, so text written
+  // before a step stays in the reply, ahead of the step. The call-end wrap-up is not spoken.
+  if (ctx.source.voiceCall && !ctx.source.callEndRun) {
+    const before = extractNarrationText(reply.messageSegments, reply.currentTextSegment).text;
+    const text = redactSecretsAfter(reply.narrationSoFar, before, ctx.secrets).trim();
+    if (text && !isSilentEnding(ctx, text)) {
+      flushPendingTools(reply);
+      return undefined;
+    }
+  }
   const extracted = extractNarrationText(reply.messageSegments, reply.currentTextSegment);
   reply.messageSegments = extracted.remaining;
   reply.currentTextSegment = "";
@@ -313,6 +328,10 @@ export async function publishMidTurnNarration(ctx: RunContext, beforeConnectCard
   reply.pendingProgress = "";
   // Text the redactor still holds back belongs to the text just taken out.
   reply.redactor.skip();
+  if (isSilentEnding(ctx, text)) {
+    recordExplicitNoResponse(reply, text);
+    return undefined;
+  }
   const promotes = runPromotesMidTurnNarration(run.trigger);
   if (
     text.length <= USER_PROGRESS_MESSAGE_MAX_LENGTH &&

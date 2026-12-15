@@ -512,7 +512,8 @@ export function useComputerControls({
             // background screen reads clear only their own error.
             screenAwaitsRetry.current = false;
             resetScreenReconnect();
-            if (computer?.state === "running") {
+            // A paused guest with a mounted disk can still report running without a screen.
+            if (computer?.state === "running" && screenUrl) {
               setComputerError(null);
               setComputerErrorFromScreen(false);
               void refreshComputerScreen(computerBot.id);
@@ -524,7 +525,11 @@ export function useComputerControls({
               }).catch(() => undefined);
           }}
         >
-          <Trans>Retry screen</Trans>
+          {computer?.state === "running" ? (
+            <Trans>Reconnect</Trans>
+          ) : (
+            <Trans>Restart computer</Trans>
+          )}
         </Button>
       )}
       {computerBot &&

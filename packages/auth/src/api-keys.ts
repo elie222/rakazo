@@ -1,5 +1,6 @@
 import { apiKey } from "@better-auth/api-key";
 import { API_KEY_NAME_LIMIT } from "@rakazo/contracts";
+import type { PrismaClient } from "@rakazo/db";
 import type { BetterAuthPlugin } from "better-auth";
 
 /** Marks a Rakazo key in logs and secret scanners. */
@@ -11,15 +12,35 @@ export const API_KEY_RATE_LIMIT = { timeWindow: 60_000, maxRequests: 60 } as con
  * Keys for scripts and other agents. Only a hash is stored, and the key reaches no session:
  * the public API verifies it itself, so a key never opens the app's own procedures.
  */
-export function apiKeys(): BetterAuthPlugin {
+export function apiKeys(maxRequests: number = API_KEY_RATE_LIMIT.maxRequests): BetterAuthPlugin {
   return apiKey({
     defaultPrefix: API_KEY_PREFIX,
     requireName: true,
     maximumNameLength: API_KEY_NAME_LIMIT,
     enableSessionForAPIKeys: false,
-    rateLimit: { enabled: true, ...API_KEY_RATE_LIMIT },
+    rateLimit: { enabled: true, timeWindow: API_KEY_RATE_LIMIT.timeWindow, maxRequests },
     schema: { apikey: { modelName: "apiKey" } },
   }) as unknown as BetterAuthPlugin;
+}
+
+/**
+ * Brings existing rate-limited API keys in line with the deployment's configured per-minute
+ * request limit, since `@better-auth/api-key` reads `rateLimitMax` from each stored key row.
+ */
+export async function syncApiKeyRateLimit(
+  prisma: Pick<PrismaClient, "apiKey">,
+  maxRequests: number = API_KEY_RATE_LIMIT.maxRequests,
+): Promise<number> {
+  const { count } = await prisma.apiKey.updateMany({
+    where: {
+      AND: [
+        { OR: [{ rateLimitEnabled: true }, { rateLimitEnabled: null }] },
+        { OR: [{ rateLimitMax: { not: maxRequests } }, { rateLimitMax: null }] },
+      ],
+    },
+    data: { rateLimitMax: maxRequests },
+  });
+  return count;
 }
 
 export type VerifiedApiKey =

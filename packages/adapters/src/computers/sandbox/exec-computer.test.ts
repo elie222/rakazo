@@ -200,4 +200,22 @@ describe("raw exec backpressure", () => {
       vi.useRealTimers();
     }
   });
+
+  it("does not invoke onStop after finish or more than once", async () => {
+    const controller = new AbortController();
+    const onStop = vi.fn();
+    const channel = new RawExecChannel(controller.signal, 5_000, onStop);
+    channel.finish(0);
+    controller.abort();
+    expect(onStop).not.toHaveBeenCalled();
+
+    const controller2 = new AbortController();
+    const onStop2 = vi.fn();
+    const channel2 = new RawExecChannel(controller2.signal, 5_000, onStop2);
+    channel2.stop(124, "timed out\n");
+    controller2.abort();
+    expect(onStop2).toHaveBeenCalledTimes(1);
+    channel.close();
+    channel2.close();
+  });
 });

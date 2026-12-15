@@ -481,28 +481,35 @@ describe("append-only run transcript boundaries", () => {
   it("rebuilds for stale text only from the minimum saving on", () => {
     const fresh = { tokens: 1_000, images: 0 };
     // Growth 0 isolates the minimum saving.
-    expect(rebuildPaysOff({ tokens: 17_383, images: 0 }, fresh, 17_383, 0)).toBe(false);
-    expect(rebuildPaysOff({ tokens: 17_384, images: 0 }, fresh, 17_384, 0)).toBe(true);
+    expect(rebuildPaysOff({ tokens: 17_383, images: 0 }, fresh, 1_000, 17_383, 0)).toBe(false);
+    expect(rebuildPaysOff({ tokens: 17_384, images: 0 }, fresh, 1_000, 17_384, 0)).toBe(true);
   });
 
   it("rebuilds exactly when stale content reaches the cost balance", () => {
     // stale 20,000; 25 × fresh 16,000 × growth 1,000 = 20,000²
     const kept = { tokens: 36_000, images: 0 };
     const fresh = { tokens: 16_000, images: 0 };
-    expect(rebuildPaysOff(kept, fresh, 32_000, 3)).toBe(true);
-    expect(rebuildPaysOff(kept, fresh, 31_996, 3)).toBe(false);
+    expect(rebuildPaysOff(kept, fresh, 16_000, 32_000, 3)).toBe(true);
+    expect(rebuildPaysOff(kept, fresh, 16_000, 31_996, 3)).toBe(false);
+  });
+
+  it("weighs only the part a rebuild rewrites, since the unchanged prefix stays cached", () => {
+    const kept = { tokens: 36_000, images: 0 };
+    const fresh = { tokens: 16_000, images: 0 };
+    expect(rebuildPaysOff(kept, fresh, 16_000, 31_996, 3)).toBe(false);
+    expect(rebuildPaysOff(kept, fresh, 15_000, 31_996, 3)).toBe(true);
   });
 
   it("rebuilds once eight stale images could be dropped, not at seven", () => {
     const fresh = { tokens: 1_000, images: 2 };
-    expect(rebuildPaysOff({ tokens: 1_000, images: 9 }, fresh, 1_000, 0)).toBe(false);
-    expect(rebuildPaysOff({ tokens: 1_000, images: 10 }, fresh, 1_000, 0)).toBe(true);
+    expect(rebuildPaysOff({ tokens: 1_000, images: 9 }, fresh, 1_000, 1_000, 0)).toBe(false);
+    expect(rebuildPaysOff({ tokens: 1_000, images: 10 }, fresh, 1_000, 1_000, 0)).toBe(true);
   });
 
   it("never rebuilds when the rebuilt transcript would be larger", () => {
-    expect(rebuildPaysOff({ tokens: 50_000, images: 0 }, { tokens: 80_000, images: 0 }, 0, 0)).toBe(
-      false,
-    );
+    expect(
+      rebuildPaysOff({ tokens: 50_000, images: 0 }, { tokens: 80_000, images: 0 }, 80_000, 0, 0),
+    ).toBe(false);
   });
 
   it("appends at exactly the available budget and rebuilds one token over it", () => {
@@ -842,11 +849,15 @@ describe("local prompt cache declared off", () => {
 describe("rebuildPaysOff with the prompt cache off", () => {
   const kept = { tokens: 60_000, images: 0 };
   it("rebuilds from 3,000 stale tokens on, and never when nothing is stale", () => {
-    expect(rebuildPaysOff(kept, { tokens: 57_000, images: 0 }, 55_000, 4, true)).toBe(true);
-    expect(rebuildPaysOff(kept, { tokens: 57_001, images: 0 }, 55_000, 4, true)).toBe(false);
-    expect(rebuildPaysOff(kept, { tokens: 60_000, images: 0 }, 55_000, 4, true)).toBe(false);
+    expect(rebuildPaysOff(kept, { tokens: 57_000, images: 0 }, 57_000, 55_000, 4, true)).toBe(true);
+    expect(rebuildPaysOff(kept, { tokens: 57_001, images: 0 }, 57_001, 55_000, 4, true)).toBe(
+      false,
+    );
+    expect(rebuildPaysOff(kept, { tokens: 60_000, images: 0 }, 60_000, 55_000, 4, true)).toBe(
+      false,
+    );
   });
   it("leaves the cached cost balance alone by default", () => {
-    expect(rebuildPaysOff(kept, { tokens: 50_000, images: 0 }, 55_000, 4)).toBe(false);
+    expect(rebuildPaysOff(kept, { tokens: 50_000, images: 0 }, 50_000, 55_000, 4)).toBe(false);
   });
 });

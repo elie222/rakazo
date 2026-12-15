@@ -16,15 +16,16 @@ describe.skipIf(!databaseUrl)("raw routes", () => {
   let handles: AppHandles;
 
   // The app reads these when it starts, and the tests read them again.
-  const stubMeetingEnv = () => {
+  const stubFeatureEnv = () => {
     vi.stubEnv("MEETING_PROVIDER", "emulator");
     vi.stubEnv("MEETING_PUBLIC_ORIGIN", "https://meetings.example.test");
+    vi.stubEnv("TELEPHONY_PROVIDER", "emulator");
   };
-  beforeEach(stubMeetingEnv);
+  beforeEach(stubFeatureEnv);
 
   beforeAll(async () => {
     dataDir = await mkdtemp(join(tmpdir(), "rakazo-raw-routes-"));
-    stubMeetingEnv();
+    stubFeatureEnv();
     // Every optional feature that mounts a raw route is switched on.
     handles = await createApp({
       databaseUrl: databaseUrl!,

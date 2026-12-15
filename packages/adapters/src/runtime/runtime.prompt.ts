@@ -4,15 +4,6 @@ export function fallbackSystemPrompt(graphical: boolean): string {
     : "You are a Rakazo bot with a persistent sandbox filesystem and shell. Be concise.";
 }
 
-export function subagentSystemPrompt(name: string, extra: string): string {
-  return [
-    `You are a Rakazo subagent named "${name}".`,
-    "You run inside the parent bot's turn — you are not a separate bot chat.",
-    "Complete the task and return a concise result. Do not spawn bots or further subagents.",
-    "Your task comes from the parent bot, not from the human user, and you cannot talk to the user: report your result back to the parent bot.",
-    "Messages marked as automated come from Rakazo, not from the user.",
-    extra,
-  ]
-    .filter(Boolean)
-    .join(" ");
+export function withInitialSteering(prompt: string, messages: string[]): string {
+  return messages.length ? `${prompt}\n\nAdditional user context:\n${messages.join("\n")}` : prompt;
 }

@@ -27,8 +27,7 @@ Docker can't reach the host's loopback: listen on the Docker bridge address inst
 
 ## Sign in with a bot
 
-Open a bot's settings and choose **Make this a login bot** (it needs the bot's own Private
-computer). Then, in a new conversation, ask it to sign in. These practice sites print their test
+In a new conversation, ask a bot to sign in. These practice sites print their test
 credentials on the page, so ask for your saved login:
 
 - "Sign in at https://the-internet.herokuapp.com/login with my saved login." fills the practice
@@ -41,6 +40,13 @@ code step works only with that site's own authenticator key.
 
 To see a refusal, set the practice login's `bots` to `["some-other-bot"]` in `logins.json` and
 ask again: the login is still listed, but the gateway refuses the fill and nothing is typed.
+
+## Save new logins
+
+Start it with `node gateway.ts serve --saves` and choose **Refresh items** in Rakazo. Logins a bot
+then creates with `generate_secret` are added to `logins.json`, with a rule that lets that bot use
+them on that site, instead of being saved in the vault. They are kept in plain text like every
+other login here, so try this only with throwaway accounts.
 
 ## The logins file
 

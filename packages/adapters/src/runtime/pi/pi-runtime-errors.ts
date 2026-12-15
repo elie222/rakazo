@@ -7,6 +7,7 @@ import {
 import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import {
   MODEL_OUTPUT_LIMIT_ERROR,
+  modelFallbackFailure,
   normalizeRunError,
   parseModelFallbackFailure,
 } from "@rakazo/core";
@@ -90,7 +91,7 @@ export function sanitizeSensitiveText(message: string) {
   return redactJwtText(
     message
       .replace(/sk-or-v1-[a-zA-Z0-9]+/g, "[redacted]")
-      .replace(/sk-[a-zA-Z0-9-]+/g, "[redacted]")
+      .replace(/(?<![A-Za-z0-9])sk-[a-zA-Z0-9_-]+/g, "[redacted]")
       .replace(/Bearer\s+[^\s"',;&]+/gi, "Bearer [redacted]"),
   )
     .replace(/COMPOSIO_API_KEY[=:]?\s*\S+/gi, "COMPOSIO_API_KEY=[redacted]")
@@ -102,6 +103,18 @@ export function sanitizeSensitiveText(message: string) {
 }
 
 export function sanitizeError(message: string) {
+  const fallback = parseModelFallbackFailure(message);
+  if (fallback) {
+    return modelFallbackFailure(
+      sanitizeSensitiveText(fallback.primaryError),
+      fallback.backups.map((backup) => ({
+        ...backup,
+        provider: sanitizeSensitiveText(backup.provider),
+        modelId: sanitizeSensitiveText(backup.modelId),
+        reason: sanitizeSensitiveText(backup.reason),
+      })),
+    );
+  }
   return sanitizeSensitiveText(message);
 }
 

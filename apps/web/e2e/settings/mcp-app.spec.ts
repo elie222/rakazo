@@ -13,24 +13,8 @@ const viewports = [
 
 /** The API's answer to the card's artifact read: the app's HTML. */
 async function serveApp(page: Page) {
-  await page.route("**/rpc/artifacts/get", (route) =>
-    route.fulfill({
-      json: {
-        json: {
-          id: "app-forecast",
-          botId: "bot-1",
-          groupId: null,
-          runId: "run-1",
-          name: "Forecast app.html",
-          description: null,
-          mimeType: "text/html;profile=mcp-app",
-          size: appHtml.length,
-          version: 1,
-          createdAt: "2026-11-05T09:00:00.000Z",
-          contentBase64: Buffer.from(appHtml).toString("base64"),
-        },
-      },
-    }),
+  await page.route("**/api/artifacts/*", (route) =>
+    route.fulfill({ body: appHtml, contentType: "text/html;profile=mcp-app" }),
   );
 }
 
@@ -68,6 +52,27 @@ test("an MCP server's app shows its tool result in the chat", async ({ page }, t
       await captureScreenshot(page, testInfo, `mcp-app-${theme}-${viewport.name}`);
     }
   }
+});
+
+test("an app with nothing to show leaves no empty card", async ({ page }) => {
+  await serveApp(page);
+  await page.setViewportSize(viewports[0]!);
+  await openChat(page);
+  const card = page.getByTestId("mcp-app");
+  const cardHeight = () => card.evaluate((element) => element.getBoundingClientRect().height);
+  const reportHeight = (height: number) =>
+    appFrame(page).evaluate((height) => {
+      parent.postMessage(
+        { jsonrpc: "2.0", method: "ui/notifications/size-changed", params: { height } },
+        "*",
+      );
+    }, height);
+
+  await reportHeight(0);
+  await expect.poll(cardHeight).toBe(0);
+
+  await reportHeight(240);
+  await expect.poll(cardHeight).toBeGreaterThan(240);
 });
 
 test("the app can only suggest a message or open a link after a click", async ({ page }) => {

@@ -684,7 +684,7 @@ it.each([
   },
 );
 
-it("stacks option rows in a non-wrapping full-width column and keeps approvals in a wrapping row", async () => {
+it("stacks option rows and approvals in a non-wrapping full-width column", async () => {
   const actions = [
     { id: "choice-1", label: "Plan a trip" },
     { id: "choice-2", label: "Write something" },
@@ -697,17 +697,16 @@ it("stacks option rows in a non-wrapping full-width column and keeps approvals i
     );
     const buttons = [...container.querySelectorAll("button")];
     const row = buttons[0]!.parentElement!;
-    // Question options are full-width rows; approvals stay native buttons sized to their label.
     expect(buttons.map((b) => b.getAttribute(approval ? "data-fill" : "data-row"))).toEqual(
-      approval ? ["false", "false"] : ["true", "true"],
+      approval ? ["true", "true"] : ["true", "true", "true"],
     );
-    expect(row.style.flexDirection).toBe(approval ? "row" : "column");
-    expect(row.style.flexWrap).toBe(approval ? "wrap" : "nowrap");
+    expect(row.style.flexDirection).toBe("column");
+    expect(row.style.flexWrap).toBe("nowrap");
   }
 });
 
 it.each([undefined, "pending", "answered"] as const)(
-  "only widens option questions while their buttons are displayed (status: %s)",
+  "widens option questions, answered ones included (status: %s)",
   (status) => {
     const layout = messageRowLayout(
       [
@@ -720,12 +719,12 @@ it.each([undefined, "pending", "answered"] as const)(
       ],
       { inGroup: false, columnWidth: 400 },
     );
-    expect(layout.width).toBe(status === "answered" ? undefined : "90%");
-    expect(layout.menuFullWidth).toBe(status !== "answered");
+    expect(layout.width).toBe("90%");
+    expect(layout.menuFullWidth).toBe(true);
   },
 );
 
-it("keeps pending approvals primary without adding a selection state", async () => {
+it("keeps Allow once the one primary approval, without adding a selection state", async () => {
   await act(async () =>
     root.render(
       <AskActions
@@ -742,7 +741,7 @@ it("keeps pending approvals primary without adding a selection state", async () 
   const actions = [...container.querySelectorAll("button")];
   expect(actions.map((button) => button.getAttribute("data-prominence"))).toEqual([
     "primary",
-    "primary",
+    "secondary",
     "secondary",
   ]);
   expect(actions.map((button) => button.getAttribute("data-selected"))).toEqual([null, null, null]);
@@ -768,6 +767,6 @@ it("only marks question options selected after an answer exists, and keeps just 
       [...container.querySelectorAll("button")].map((button) =>
         button.getAttribute("data-selected"),
       ),
-    ).toEqual(selectedAnswer ? ["true"] : [null, null]);
+    ).toEqual(selectedAnswer ? ["true"] : [null, null, null]);
   }
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, createElement, useEffect } from "react";
+import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -12,10 +12,6 @@ const state = vi.hoisted(() => ({
   focused: true,
 }));
 
-vi.mock("expo-router", () => ({
-  // Runs while the screen is mounted, re-running only when the callback identity changes.
-  useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
-}));
 vi.mock("react-native", () => ({
   AppState: {
     get currentState() {

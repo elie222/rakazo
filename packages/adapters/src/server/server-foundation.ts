@@ -6,6 +6,7 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { resolveMeetingSigningKey } from "@rakazo/core/node/secrets-guard";
+import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   createThreadEvents,
@@ -23,7 +24,11 @@ import type { Experiments } from "../analytics/experiments.js";
 import { addExperimentTags, createExperiments } from "../analytics/experiments.js";
 import { createProductAnalytics } from "../analytics/product-analytics.js";
 import type { ApnsVoipConfig } from "../calls/apns-voip.js";
-import { createApnsActivityProvider, createApnsVoipProvider } from "../calls/apns-voip-config.js";
+import {
+  createApnsActivityProvider,
+  createApnsDesktopProvider,
+  createApnsVoipProvider,
+} from "../calls/apns-voip-config.js";
 import { meetingCalendarScope } from "../meetings/calendar/calendar-notifications.js";
 import { MeetingCalendarService } from "../meetings/calendar/calendar-service.js";
 import { configuredMeetingMedia } from "../meetings/meeting-media-grant.js";
@@ -33,6 +38,12 @@ import {
 } from "../meetings/meeting-provider.js";
 import { MeetingService } from "../meetings/meeting-service.js";
 import { ChatSdkMessagingSurface } from "../messaging/chat-sdk-surface.js";
+import type { DeploymentMessagingProviderCodec } from "../messaging/deployment-messaging-settings.js";
+import {
+  DeploymentMessagingSettings,
+  registeredDeploymentMessagingCodecs,
+} from "../messaging/deployment-messaging-settings.js";
+import { DeploymentMessagingSurface } from "../messaging/deployment-messaging-surface.js";
 import { installedMessaging } from "../messaging/messaging-composition.js";
 import type { MessagingEnvironmentValues } from "../messaging/messaging-platforms.js";
 import {
@@ -157,7 +168,9 @@ export async function startServerFoundation(input: {
   };
 }
 
-/** Phone push, VoIP calls and live status cards, built alike in the API and the worker. */
+/**
+ * Phone and desktop push, VoIP calls and live status cards, built alike in the API and the worker.
+ */
 export async function createPushDelivery(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
@@ -183,6 +196,7 @@ export async function createPushDelivery(input: {
       jobs: input.jobs,
       accessToken: input.expoAccessToken,
       voip: await createApnsVoipProvider(apnsVoip),
+      desktop: await createApnsDesktopProvider(apnsVoip),
     });
   const activityPush = await createApnsActivityProvider(apnsVoip);
   const workActivities = activityPush
@@ -203,18 +217,34 @@ export function configuredMessaging(input: {
   deploymentModelConfigured: boolean;
   openSignup: boolean;
   pollInboundMessages: boolean;
+  deploymentCodecs?: readonly DeploymentMessagingProviderCodec[];
 }) {
   const { env } = input;
   const platforms = messagingPlatformsFromEnv(env, {
     pollInboundMessages: input.pollInboundMessages,
   }).filter((platform) => platform.provider !== "slack" || !env.slackClientId);
-  const legacy = isMessagingSurfaceEnabled(platforms, {
+  const envSurface = isMessagingSurfaceEnabled(platforms, {
     deploymentModelConfigured: input.deploymentModelConfigured,
     openSignup: input.openSignup,
   })
     ? new ChatSdkMessagingSurface(platforms)
     : undefined;
-  return installedMessaging(input.prisma, input.secrets, env, legacy, input.jobs);
+  const codecs = input.deploymentCodecs ?? registeredDeploymentMessagingCodecs();
+  const allowDeployment =
+    codecs.length > 0 &&
+    (!isVitestRuntime() || input.deploymentCodecs !== undefined) &&
+    (!input.openSignup || input.deploymentModelConfigured);
+  const surface = allowDeployment
+    ? new DeploymentMessagingSurface(
+        new DeploymentMessagingSettings(input.prisma, input.secrets, codecs),
+        {
+          pollInboundMessages: input.pollInboundMessages,
+          inboundOrigin: env.inboundOrigin,
+        },
+        envSurface,
+      )
+    : envSurface;
+  return installedMessaging(input.prisma, input.secrets, env, surface, input.jobs);
 }
 
 /** The configured meeting and calendar providers and the services over them. */

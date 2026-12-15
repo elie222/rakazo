@@ -179,6 +179,14 @@ shape MentionPicker
 
 // A chat's unsent message: its words, the bots picked by name (ids beside their names) and the files
 // attached (paths beside names and types). `visit` is the opening it was read for.
+shape ComposerOffer
+  chat: string
+  scope: string
+  pageId: string
+  title: string
+  text: string
+  revision: number
+
 shape Draft
   visit: number
   sharedRevision: number

@@ -7,6 +7,14 @@ The signed-in product is a long-running API, a Graphile Worker, Postgres, and a 
 
 English | [简体中文](./zh-CN/self-host.md)
 
+## Hosting platforms
+
+Choose a one-click deployment option.
+
+- [Deploy on DigitalOcean](https://marketplace.digitalocean.com/apps/rakazo?refcode=de7fd0239eb7&action=deploy) (referral link) to create a Droplet with Rakazo preinstalled.
+- [Deploy on Railway](https://railway.com/new/template/rakazo-template) ([setup guide](../infra/railway/README.md))
+- [Deploy on Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo) ([setup guide](../infra/render/README.md))
+
 ## What you need
 
 - A server with 2 vCPUs and 4 GB of RAM. Rakazo itself uses about 1 GB; each running bot computer
@@ -35,8 +43,9 @@ the installer secret list, non-reuse rules, and recovery, see
 [Self-host secrets checklist](./self-host-secrets.md). To customize the public URL, image tag, or
 optional providers before startup, run `bash install-images.sh --prepare-only`, edit `.env`, then
 run `bash install-images.sh`. Flags may be combined in either order: `--prepare-only`, `--local`.
-When `RAKAZO_IMAGE_TAG` is a release such as `v0.8.0`, the installer downloads the Compose files
-from that release instead of `main`.
+The installer downloads the Compose files from the release the images run: the pinned release
+when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, or the newest stable release for `latest`. Other
+tags, such as `edge`, use `main`.
 
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
@@ -116,13 +125,6 @@ secrets: `docker compose exec api sh /run/rakazo-secrets/start node dist/cli/adm
 If the installer, Compose downloads, or image pulls are blocked, use the
 [restricted-network guide](./self-host-restricted-network.md) for mirror settings and local files.
 
-## Hosting platforms
-
-To run Rakazo without managing a server, [deploy on Railway](https://railway.com/new/template/rakazo-template)
-([setup guide](../infra/railway/README.md)) or
-[deploy to Render](https://render.com/deploy?repo=https://github.com/elie222/rakazo)
-([setup guide](../infra/render/README.md)).
-
 ## Any VPS: paste user data
 
 Hosts such as DigitalOcean, Vultr, Akamai (Linode), Hetzner and Hostinger take a cloud-init
@@ -157,7 +159,8 @@ The script is safe to rerun, and the login message repeats the next step.
 1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (`openssl rand -hex 16` each), plus `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, and `SCREEN_PROXY_SECRET` to independent long random strings (32+ characters; 64 hex for `ENCRYPTION_KEY`). Docker sandboxes also need a dedicated `SANDBOX_SUPERVISOR_TOKEN`. Keep existing `ENCRYPTION_KEY` values so stored credentials stay decryptable.
 2. Optional: set `OPENROUTER_API_KEY` for a deployment-wide model connection, or add a model connection in the app after signup. Set `COMPOSIO_API_KEY` only if you want Plugins.
 3. Build the computer image: `pnpm sandbox:build` (Compose also builds it via the `computer` service).
-4. `docker compose --env-file .env -f infra/compose/docker-compose.yml up --build`
+4. `docker compose --env-file .env -f infra/compose/docker-compose.yml up --build -d`. The services
+   then come back after a crash or reboot; follow them with `logs -f` in place of `up --build -d`.
 5. Open the web origin (`http://127.0.0.1:5173` by default). Signup never grants server-administration permissions.
 
 On Windows, if an older clone with `core.autocrlf=true` leaves the computer pane hung on boot (`bash\r` in sandbox logs): from a clean worktree, set `git config core.autocrlf false`, run `git add --renormalize . && git checkout -- .`, then rebuild with `pnpm sandbox:build`.
@@ -199,7 +202,11 @@ Compose bot homes mount only their own subdirectory of the application volume us
 - [Sign-in and accounts](./self-host-accounts.md): who can sign up, [setting up a team](./self-host-accounts.md#set-up-a-team),
   email, SSO, passkeys and passwords.
 - [Models](./self-host-models.md): model providers, local models, approvals, media generation and
-  voice.
+  [voice / live calls](./self-host-models.md#voice).
+- [Deployment speech](./deployment-voice.md): supply a shared server-wide default voice provider
+  (`DEPLOYMENT_VOICE`) for users without their own voice key.
+- [Phone calls](./self-host-phone-calls.md): outbound PSTN business phone calls via Twilio
+  (`TELEPHONY_*`).
 - [Tools and integrations](./self-host-integrations.md): web search, memory, MCP servers,
   messaging apps, cloud coding agents and payments.
 - [Bot email addresses](./self-host-inbound-email.md): an address for each bot, so mail you
@@ -281,6 +288,8 @@ six 30-day months without creating a subscription. Grants of the same named tier
 The highest unexpired named tier applies while the organization uses its own API key and has no
 active subscription or subscription awaiting billing recovery. Omitting the tier uses the original
 Standard access grant.
+
+Reset an account's password (without needing email delivery) with `node dist/cli/admin.js account password-reset <email|userId> [--stdin | --generate] [--json]`. It prompts privately on a terminal by default, reads a piped password with `--stdin`, or creates and prints a random password with `--generate`. It revokes active sessions, paired devices and page apps, and records an operator `auth.password.changed` event. See [Reset a password without email](./self-host-accounts.md#reset-a-password-without-email).
 
 Run these from the API container. Omit `--confirm` to preview the target and action.
 

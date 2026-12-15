@@ -20,6 +20,7 @@ import {
   Field,
   FieldError,
   FieldLabel,
+  FormActions,
   Input,
   OptionSelect,
   ToggleGroup,
@@ -36,7 +37,6 @@ import {
   ComputersUnavailableHint,
   computersAreUnavailable,
 } from "../../components/computers/ComputersUnavailableHint";
-import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { AccountDataSettings } from "../../components/settings/AccountDataSettings";
 import { ApiKeysSettings } from "../../components/settings/ApiKeysSettings";
 import { McpClientsSettings } from "../../components/settings/McpClientsSettings";
@@ -65,13 +65,14 @@ import {
   useChatPreferences,
 } from "../../lib/preferences/chat-preferences";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
-import type { AppearancePreference } from "../../lib/preferences/ui-appearance";
-import { getUiAppearancePreference, setUiAppearance } from "../../lib/preferences/ui-appearance";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { authErrorText } from "../../lib/query/user-error";
+import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
+import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
+import { PointAskSettings } from "./PointAskSettings";
 
 export type SettingsGeneralProps = {
   email?: string | null;
@@ -143,12 +144,8 @@ export function GeneralSettingsPanels({
   const [accountSecurity, setAccountSecurity] = useState<AccountSecurity | null>(null);
   const [locale, setLocale] = useState<UiLocale>(() => getActiveUiLocale());
   const localeRequestRef = useRef(0);
-  const [appearance, setAppearance] = useState<AppearancePreference>(() =>
-    getUiAppearancePreference(),
-  );
   const sidebarDensity = botsSidebarDensityPreference.use();
   const sidebarDensityLabelId = useId();
-  const botStyleLabelId = useId();
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
@@ -201,6 +198,10 @@ export function GeneralSettingsPanels({
   }
 
   const deviceTimezone = localTimezone();
+  const botStyle = useSave({
+    save: async (next: BotAvatarSet) => onBotAvatarSetChange?.(next),
+    failed: t`Couldn't update bot style`,
+  });
   const timezoneSave = useSave({
     save: async (next: string, client) => {
       await onTimezoneChange?.(next, client);
@@ -269,10 +270,7 @@ export function GeneralSettingsPanels({
               />
               {shownNameError ? <FieldError>{shownNameError}</FieldError> : null}
             </Field>
-            <div className="flex items-center gap-3">
-              <Button type="submit" disabled={namePending || !nameDraft.trim()}>
-                <Trans>Save</Trans>
-              </Button>
+            <FormActions>
               <Button
                 type="button"
                 variant="ghost"
@@ -281,7 +279,10 @@ export function GeneralSettingsPanels({
               >
                 <Trans>Cancel</Trans>
               </Button>
-            </div>
+              <Button type="submit" disabled={namePending || !nameDraft.trim()}>
+                <Trans>Save</Trans>
+              </Button>
+            </FormActions>
           </form>
         ) : (
           <SettingsRow
@@ -312,48 +313,19 @@ export function GeneralSettingsPanels({
       </SettingsGroup>
 
       <SettingsGroup title={<Trans>Preferences</Trans>}>
-        <SettingsRow
-          label={<Trans>Appearance</Trans>}
-          control={
-            <AppearancePicker
-              value={appearance}
-              onChange={(next) => {
-                setAppearance(next);
-                setUiAppearance(next);
-              }}
-            />
-          }
-        />
+        <SettingsRow label={<Trans>Appearance</Trans>} control={<AppearancePicker />} />
         {onBotAvatarSetChange ? (
           <SettingsRow
-            label={
-              <span id={botStyleLabelId}>
-                <Trans>Bot style</Trans>
-              </span>
-            }
+            label={<Trans>Bot style</Trans>}
             control={
-              <ToggleGroup
-                aria-labelledby={botStyleLabelId}
-                data-testid="bot-style-select"
-                value={botAvatarSet ? [botAvatarSet] : []}
-                onValueChange={([next]) => {
-                  if (!next || next === botAvatarSet || next === "custom") return;
-                  onBotAvatarSetChange(next as BotAvatarSet).catch(() =>
-                    toast.error(t`Couldn't update bot style`),
-                  );
-                }}
-                spacing={1}
-                variant="segmented"
-                className="grid min-w-0 auto-cols-fr grid-flow-col"
+              <AvatarPackPicker
+                label={t`Bot style`}
+                value={botStyle.pending ? botStyle.input : botAvatarSet}
+                disabled={botStyle.pending}
+                onChange={(next) => botStyle.run(next)}
               >
-                <ToggleGroupItem value="organic">
-                  <Trans>Original</Trans>
-                </ToggleGroupItem>
-                <ToggleGroupItem value="rakazo">
-                  <Trans>Rakazo</Trans>
-                </ToggleGroupItem>
                 {onOpenBot ? <CustomAvatarsOption onOpenBot={onOpenBot} /> : null}
-              </ToggleGroup>
+              </AvatarPackPicker>
             }
           />
         ) : null}
@@ -455,7 +427,7 @@ export function GeneralSettingsPanels({
           onCheckedChange={(checked) => changeChatPreference("streamReplies", checked)}
         />
         <SettingsSwitchRow
-          label={<Trans>Show tool activity</Trans>}
+          label={<Trans>Show tool activity and thinking</Trans>}
           data-testid="tool-activity-toggle"
           checked={showToolActivity}
           onCheckedChange={(checked) => toolActivityPreference.set(checked)}
@@ -478,6 +450,8 @@ export function GeneralSettingsPanels({
           />
         </SettingsGroup>
       ) : null}
+
+      <PointAskSettings />
 
       <TrustedLinkSitesSettings />
 
@@ -532,7 +506,10 @@ export function ComputerSettingsPanel({
   const [hintShown, setHintShown] = useState(unavailable);
   if (unavailable && !hintShown) setHintShown(true);
   return (
-    <div data-testid="computers-setup-settings" className="space-y-4">
+    <div
+      data-testid="computers-setup-settings"
+      className="space-y-4 [&:not(:has([data-slot=settings-row],[data-testid=computers-unavailable-hint]))]:hidden"
+    >
       {setup && hintShown ? (
         <ComputersUnavailableHint
           className="text-body-sm leading-relaxed text-muted-foreground"
@@ -551,14 +528,6 @@ export function ComputerSettingsPanel({
           {children}
         </SettingsGroup>
       </div>
-    </div>
-  );
-}
-
-export function UpdatesSettingsPanel() {
-  return (
-    <div className="space-y-5">
-      <DesktopUpdateSection />
     </div>
   );
 }
@@ -673,14 +642,14 @@ function ChangePasswordRow({ email }: { email?: string | null }) {
             />
           </div>
           {error ? <FieldError className="mt-3">{error}</FieldError> : null}
-          <div className="mt-4 flex items-center gap-3">
-            <Button type="submit" disabled={pending || !currentPassword || !newPassword}>
-              {pending ? <Trans>Changing…</Trans> : <Trans>Save</Trans>}
-            </Button>
+          <FormActions className="mt-4">
             <Button type="button" variant="ghost" disabled={pending} onClick={close}>
               <Trans>Cancel</Trans>
             </Button>
-          </div>
+            <Button type="submit" disabled={pending || !currentPassword || !newPassword}>
+              {pending ? <Trans>Changing…</Trans> : <Trans>Save</Trans>}
+            </Button>
+          </FormActions>
         </form>
       ) : null}
     </SettingsRow>
@@ -715,45 +684,6 @@ function SettingsPasswordInput({
         onChange={(event) => onChange(event.target.value)}
       />
     </Field>
-  );
-}
-
-function AppearancePicker({
-  value,
-  onChange,
-}: {
-  value: AppearancePreference;
-  onChange: (next: AppearancePreference) => void;
-}) {
-  const { t } = useLingui();
-  const options: { value: AppearancePreference; label: string }[] = [
-    { value: "system", label: t`System` },
-    { value: "light", label: t`Light` },
-    { value: "dark", label: t`Dark` },
-  ];
-
-  return (
-    <ToggleGroup
-      aria-label={t`Appearance`}
-      data-testid="ui-appearance-select"
-      value={[value]}
-      onValueChange={([next]) => {
-        if (next) onChange(next as AppearancePreference);
-      }}
-      spacing={1}
-      variant="segmented"
-      className="grid min-w-0 grid-cols-3"
-    >
-      {options.map((option) => (
-        <ToggleGroupItem
-          key={option.value}
-          value={option.value}
-          data-testid={`ui-appearance-${option.value}`}
-        >
-          {option.label}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
   );
 }
 

@@ -5,12 +5,15 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "撤销本地电脑访问权限",
   "Change Rakazo Server…": "更换 Rakazo 服务器…",
   "Switch Server": "切换服务器",
+  "Open Server in New Window": "在新窗口中打开服务器",
   "Add Server…": "添加服务器…",
   "Hide {name}": "隐藏 {name}",
   "Hide Others": "隐藏其他",
   "Show All": "全部显示",
   "Quick Ask": "快速提问",
   "Open Rakazo": "打开 Rakazo",
+  "Recent Bots": "最近使用的 Bot",
+  "{name}, unread": "{name}，未读",
   "1 unread chat": "1 个未读聊天",
   "{count} unread chats": "{count} 个未读聊天",
   "Quit {name}": "退出 {name}",
@@ -64,12 +67,14 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "无法连接更新服务器。",
   "Allow local computer access?": "允许访问本地电脑？",
   "Allow bots to use this computer?": "允许 Bot 使用这台电脑？",
+  "Let a bot browse through this computer?": "允许机器人通过这台电脑浏览网页吗？",
+  "Approved sites": "已批准的网站",
   Cancel: "取消",
   Allow: "允许",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "{host} 上的 Bot 可以使用你账户的权限运行命令、读取和更改文件以及打开应用。你可以在设置中撤销访问权限。",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "此本地实例上的 Bot 可以使用你账户的权限运行命令、读取和更改文件以及打开应用。你可以在应用菜单中撤销访问权限。",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "此本地实例上的 Bot 可以使用你账户的权限运行命令、读取和更改文件以及打开应用。你可以在设置中关闭它。",
   "Local computer access requires an app-managed local instance.":
     "本地电脑访问需要由应用管理的本地实例。",
   "Local server is unavailable": "本地服务器不可用",
@@ -127,7 +132,6 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "无法连接该地址。",
   "A connection attempt is already running.": "已有连接尝试正在进行。",
   "Could not open that server. {detail}": "无法打开该服务器。{detail}",
-  "Could not reconnect to the saved server. {detail}": "无法重新连接已保存的服务器。{detail}",
   "The server page did not become ready.": "服务器页面未能就绪。",
   "Page failed to load.": "页面加载失败。",
   "Renderer stopped ({reason}).": "渲染进程已停止（{reason}）。",
@@ -167,6 +171,8 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
     "Rakazo 服务未能启动。请查看下方输出后重试。",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "服务栈已启动，但网页应用没有响应。请重试并查看下方输出。",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "请确认桌面应用本地服务栈的 .env 文件可读且大小不超过 4 MiB，然后重试。",
   "Could not prepare the local stack. Retry.": "无法准备本地服务栈。请重试。",
   "Could not stop the local stack. Check that Docker is running, then try again.":
     "无法停止本地服务栈。请确认 Docker 正在运行后重试。",
@@ -236,4 +242,25 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "允许“{name}”显示通知吗？",
   "{name} was removed.": "“{name}”已被移除。",
   "Move to Trash": "移到废纸篓",
+  "Can't read this part of the screen.": "无法读取屏幕的这一部分。",
+  "Can't tell which window is on top here.": "无法判断这里哪个窗口在最上层。",
+  "Password fields can't be picked.": "无法选择密码栏。",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "此桌面无法选择。按 Enter 键可直接提问。",
+  "Point and Ask": "指向提问",
+  "Region of {app}": "{app} 的区域",
+  Screen: "屏幕",
+  "Screen region": "屏幕区域",
+  "This looks like a password or key, so it can't be picked.":
+    "这看起来像密码或密钥，因此无法选择。",
+  "This window is private, so it can't be picked.": "此窗口是隐私窗口，因此无法选择。",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "要选择区域，请在“系统设置 > 隐私与安全性 > 录屏与系统录音”中允许 Rakazo。",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "要进行选择，请在“系统设置 > 隐私与安全性 > 辅助功能”中允许 Rakazo。",
+  "Turn on accessibility support to pick.": "请打开辅助功能支持以进行选择。",
+  "Can’t reach Rakazo Cloud": "无法连接到 Rakazo Cloud",
+  "Can’t reach {host}": "无法连接到 {host}",
+  "Reconnecting…": "正在重新连接…",
+  "Switch server": "切换服务器",
 };

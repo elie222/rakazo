@@ -31,6 +31,9 @@ export type SignInProvider = z.infer<typeof signInProviderSchema>;
 /** Where a sign-in in the browser returns to the Exact alpha, which installs beside the Rakazo app. */
 export const EXACT_SIGN_IN_CALLBACK_URL = "rakazo-exact://sign-in";
 
+/** Where the desktop app's single sign-on returns from the user's browser with a one-time code. */
+export const DESKTOP_SSO_RETURN_URL = "rakazo://sso";
+
 /** Readable by the sign-in page; set only after a sign-in succeeds. Holds a provider id or `email`. */
 export const LAST_SIGN_IN_COOKIE = "rakazo_last_sign_in";
 
@@ -65,6 +68,8 @@ export const authCapabilitiesSchema = z.object({
   passkeyRpId: z.string().min(1).nullable().optional(),
   /** Native apps this domain vouches for; omitted by older servers, which means none. */
   nativePasskeys: z.object({ ios: z.boolean(), android: z.boolean() }).optional(),
+  /** Browser passkey sign-in page for unassociated native clients; omitted by older servers. */
+  passkeySignInUrl: z.string().url().nullable().optional(),
   /** Crisp chat on the paywall; null or omitted when the deployment offers none. */
   crispWebsiteId: z.string().min(1).nullable().optional(),
   /** A shared account whose login is public, offered on sign-in and sign-up; only throwaway demo servers set it. */
@@ -107,6 +112,20 @@ export const accountSecuritySchema = z.object({
   sso: z.object({ name: z.string().min(1) }).nullable(),
 });
 export type AccountSecurity = z.infer<typeof accountSecuritySchema>;
+
+/** Accounts one browser stays signed in to at once, the one in use included. */
+export const MAX_SIGNED_IN_ACCOUNTS = 10;
+
+/** Other accounts this browser is signed in to, most recently used first. */
+export const switchableAccountsSchema = z.array(
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    email: z.string(),
+    image: z.string().nullable(),
+  }),
+);
+export type SwitchableAccount = z.infer<typeof switchableAccountsSchema>[number];
 
 /** Only a complete pre-SSO shape may opt into password-only compatibility. */
 export const legacyAuthCapabilitiesSchema = authCapabilitiesSchema

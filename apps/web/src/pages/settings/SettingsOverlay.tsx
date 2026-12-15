@@ -23,6 +23,8 @@ import {
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
+import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
+import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
@@ -36,11 +38,7 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import type { SettingsSection } from "../shell/shell-overlay-url";
-import {
-  ComputerSettingsPanel,
-  GeneralSettingsPanels,
-  UpdatesSettingsPanel,
-} from "./AccountSettingsOverlay";
+import { ComputerSettingsPanel, GeneralSettingsPanels } from "./AccountSettingsOverlay";
 import { BillingSettingsPanel } from "./BillingSettingsPanel";
 import { LabsSettingsPanel } from "./LabsSettingsPanel";
 import { MemorySettingsOverlay } from "./MemorySettingsOverlay";
@@ -64,6 +62,8 @@ export function SettingsOverlay({
   email,
   name,
   section: requestedSection,
+  initialModelProvider,
+  onClearInitialModelProvider,
   onSectionChange,
   onNameSaved,
   timezone,
@@ -75,7 +75,7 @@ export function SettingsOverlay({
   onOpenBot,
   labs,
   labsAvailable,
-  onLabsChange,
+  onLabToggle,
   billingEnabled = false,
   sandboxProvider,
   onSandboxProviderChange,
@@ -97,6 +97,9 @@ export function SettingsOverlay({
   email?: string | null;
   name: string;
   section: SettingsSection;
+  /** Opens Models directly on this provider's connection setup form. */
+  initialModelProvider?: string | null;
+  onClearInitialModelProvider?: () => void;
   onSectionChange: (section: SettingsSection) => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
@@ -109,7 +112,7 @@ export function SettingsOverlay({
   labs: readonly LabFeature[];
   /** The Labs features this account can switch; Labs is hidden when there are none. */
   labsAvailable: readonly LabFeature[];
-  onLabsChange: (labs: LabFeature[], client: RpcClient) => Promise<void>;
+  onLabToggle: (feature: LabFeature, enabled: boolean, client: RpcClient) => Promise<void>;
   billingEnabled?: boolean;
   sandboxProvider?: string | null;
   onSandboxProviderChange?: (sandboxProvider: string) => void;
@@ -157,9 +160,19 @@ export function SettingsOverlay({
     thisComputer !== null ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
+  const { navItems, hasPhoneAccess } = useSettingsNavItems({
+    messaging: messagingEnabled,
+    wallet: Boolean(paymentWalletProvider),
+    computer: showComputer,
+    billing: billingEnabled,
+    updates: showUpdates,
+    labs: labsAvailable.length > 0,
+  });
+
+  const computerTab = navItems.find((item) => item.id === "computer");
   // A section that isn't available yet (billing before its flag loads) shows General until it is.
   const section =
-    (requestedSection === "computer" && !showComputer) ||
+    (requestedSection === "computer" && !computerTab) ||
     (requestedSection === "billing" && !billingEnabled) ||
     (requestedSection === "messaging" && !messagingEnabled) ||
     (requestedSection === "wallet" && !paymentWalletProvider) ||
@@ -192,15 +205,6 @@ export function SettingsOverlay({
     if (section === "usage") usageRef.current?.focus();
   }, [section]);
 
-  const navItems = useSettingsNavItems({
-    messaging: messagingEnabled,
-    wallet: Boolean(paymentWalletProvider),
-    computer: showComputer,
-    billing: billingEnabled,
-    updates: showUpdates,
-    labs: labsAvailable.length > 0,
-  });
-
   const measureNav = () => {
     if (!nav) return;
     const offset = Math.abs(nav.scrollLeft);
@@ -229,7 +233,7 @@ export function SettingsOverlay({
   }, [
     nav,
     section,
-    showComputer,
+    computerTab?.label,
     billingEnabled,
     messagingEnabled,
     paymentWalletProvider,
@@ -296,7 +300,7 @@ export function SettingsOverlay({
         initialFocus={() =>
           section === "usage" ? (usageRef.current ?? panelRef.current) : panelRef.current
         }
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
+        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 md:contents">
@@ -315,7 +319,7 @@ export function SettingsOverlay({
               ref={setNav}
               data-testid="settings-nav"
               aria-label={t`Settings`}
-              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[200px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
+              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[216px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
             >
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -336,7 +340,7 @@ export function SettingsOverlay({
                     }`}
                   >
                     <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span className="whitespace-nowrap">{item.label}</span>
+                    <span className="whitespace-nowrap md:whitespace-normal">{item.label}</span>
                   </button>
                 );
               })}
@@ -474,8 +478,9 @@ export function SettingsOverlay({
                       <UsageSettingsPanel panelRef={usageRef} />
                     </>
                   ) : null}
-                  {section === "computer" && showComputer ? (
+                  {section === "computer" ? (
                     <div className="space-y-8">
+                      {hasPhoneAccess ? <PhonePairingSettings /> : null}
                       <ComputerSettingsPanel
                         setup={showComputerSetup}
                         sandboxProvider={sandboxProvider}
@@ -497,15 +502,21 @@ export function SettingsOverlay({
                     <LabsSettingsPanel
                       labs={labs}
                       available={labsAvailable}
-                      onLabsChange={onLabsChange}
+                      onLabToggle={onLabToggle}
                     />
                   ) : null}
                   {section === "billing" && billingEnabled ? (
                     <BillingSettingsPanel client={shellRpc} />
                   ) : null}
-                  {section === "updates" && showUpdates ? <UpdatesSettingsPanel /> : null}
+                  {section === "updates" && showUpdates ? <DesktopUpdateSection /> : null}
                   {section === "models" ? (
-                    <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
+                    <ModelSettingsOverlay
+                      embedded
+                      scope="account"
+                      initialProvider={initialModelProvider}
+                      onClearInitialProvider={onClearInitialModelProvider}
+                      onClose={requestClose}
+                    />
                   ) : null}
                   {section === "memory" ? (
                     <MemorySettingsOverlay onBusyChange={setMemoryBusy} />

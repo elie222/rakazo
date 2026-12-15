@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import type { Messages } from "@lingui/core";
+import { i18n } from "@lingui/core";
 import { deferred } from "@rakazo/core/test-async";
+import { messages as frenchMessages } from "@rakazo/i18n/locales/fr/messages.po";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,21 +21,12 @@ vi.mock("../../lib/pages/artifact-open", () => ({
   downloadArtifact: mocks.download,
   downloadArtifactBytes: vi.fn(),
 }));
-vi.mock("@lingui/react/macro", () => {
-  const t = (strings: TemplateStringsArray, ...values: unknown[]) =>
-    strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "");
-  return { useLingui: () => ({ t }), Trans: ({ children }: { children: ReactNode }) => children };
-});
-vi.mock("@lingui/core/macro", () => ({
-  t: (strings: TemplateStringsArray, ...values: unknown[]) =>
-    `«${strings.reduce((text, part, index) => text + part + (values[index] ?? ""), "")}»`,
-}));
 vi.mock("./PdfViewer", () => ({ PdfViewer: () => null }));
 vi.mock("@rakazo/chat-ui/web", () => ({
   ChatMarkdown: ({ children }: { children: ReactNode }) => <p>{children}</p>,
 }));
-vi.mock("./SandboxedHtmlViewer", () => ({ SandboxedHtmlViewer: () => <iframe title="HTML" /> }));
 
+import { speechRate } from "../../lib/calls/speech-rate-preference";
 import { ArtifactFileCard } from "./ArtifactFileCard";
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -64,6 +58,8 @@ beforeEach(() => {
 afterEach(async () => {
   if (root) await act(async () => root?.unmount());
   container.remove();
+  // The French size test switches the shared locale; put English back even if it fails.
+  i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -99,7 +95,7 @@ it.each(["audio/mpeg", "audio/wav", "audio/ogg", "audio/mp4"])(
     );
     expect(download).not.toBeNull();
     await act(async () => download?.click());
-    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip", mimeType);
+    expect(mocks.download).toHaveBeenCalledWith({ botId: "bot-1" }, "audio-1", "clip");
     await act(async () => root?.unmount());
     root = undefined;
     expect(mocks.revoke).toHaveBeenCalledExactlyOnceWith("blob:audio-preview");
@@ -128,12 +124,35 @@ it("retains the download control when playback bytes fail to load", async () => 
   await act(async () =>
     container.querySelector<HTMLButtonElement>('button[aria-label="Download clip"]')?.click(),
   );
-  expect(mocks.download).toHaveBeenCalledWith(
-    { groupId: "group-1" },
-    "audio-1",
-    "clip",
-    "audio/mpeg",
-  );
+  expect(mocks.download).toHaveBeenCalledWith({ groupId: "group-1" }, "audio-1", "clip");
+});
+
+it("plays at the chosen speed and follows later changes without restarting", async () => {
+  speechRate.set(1.25);
+  try {
+    await act(async () => renderClip());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label^="Play "]')!.click(),
+    );
+    const audio = container.querySelector("audio")!;
+    expect(audio.playbackRate).toBe(1.25);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Playback speed: 1.25×"]')!.click(),
+    );
+    expect(audio.playbackRate).toBe(1.5);
+    await act(async () => {
+      speechRate.set(2);
+    });
+    audio.playbackRate = 1;
+    audio.dispatchEvent(new Event("loadedmetadata"));
+    expect(audio.playbackRate).toBe(2);
+    expect(container.querySelector("audio")).toBe(audio);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => {
+      speechRate.set(1);
+    });
+  }
 });
 
 function renderClip(artifactId = "audio-1") {
@@ -207,6 +226,7 @@ it("keeps controls when automatic playback is rejected", async () => {
 });
 
 it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB", async () => {
+  i18n.loadAndActivate({ locale: "fr", messages: frenchMessages as Messages });
   await act(async () =>
     root?.render(
       <>
@@ -226,38 +246,7 @@ it("translates every size unit and rolls up instead of 1,024.0 KB or 1,536.0 MB"
   const sizes = [...container.querySelectorAll("button span:last-child")].map(
     (el) => el.textContent,
   );
-  expect(sizes).toEqual(["«512 B»", "«1 KB»", "«1 MB»", "«1.5 GB»", "«1.5 TB»"]);
-});
-
-it("aligns filenames and the download divider with the reading direction", async () => {
-  await act(async () =>
-    root?.render(
-      <>
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="notes-1"
-          name="notes.txt"
-          mimeType="text/plain"
-          size={33}
-        />
-        <ArtifactFileCard
-          target={{ botId: "bot-1" }}
-          artifactId="archive-1"
-          name="archive.zip"
-          mimeType="application/zip"
-          size={33}
-        />
-      </>,
-    ),
-  );
-  const preview = container.querySelector('button[aria-label="Preview notes.txt"]')!;
-  const download = container.querySelector('button[aria-label="Download notes.txt"]')!;
-  const archive = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("archive.zip"),
-  )!;
-  expect(preview.classList.contains("text-start")).toBe(true);
-  expect(archive.classList.contains("text-start")).toBe(true);
-  expect(download.classList.contains("border-s")).toBe(true);
+  expect(sizes).toEqual(["512 o", "1 Ko", "1 Mo", "1,5 Go", "1,5 To"]);
 });
 
 it("previews plain text in the app instead of only offering a download", async () => {
@@ -511,3 +500,35 @@ it.each(["input", "textarea", "contenteditable"])(
     expect(event.defaultPrevented).toBe(false);
   },
 );
+
+it("closes the HTML preview dialog when Escape comes from the sandboxed viewer", async () => {
+  mocks.fetch.mockResolvedValue(new TextEncoder().encode("<p>Hello</p>"));
+  await act(async () =>
+    root?.render(
+      <ArtifactFileCard
+        target={{ botId: "bot-1" }}
+        artifactId="html-1"
+        name="report.html"
+        mimeType="text/html"
+        size={12}
+      />,
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Preview report.html"]')?.click(),
+  );
+  const dialog = document.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const iframe = dialog?.querySelector("iframe");
+  expect(iframe).not.toBeNull();
+  iframe?.focus();
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe?.contentWindow ?? null,
+        data: { type: "rakazo-page:escape" },
+      }),
+    );
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

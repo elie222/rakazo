@@ -5,12 +5,15 @@ export const DE_MESSAGES: Record<string, string> = {
   "Revoke Local Computer Access": "Zugriff auf lokalen Computer widerrufen",
   "Change Rakazo Server…": "Rakazo-Server wechseln …",
   "Switch Server": "Server wechseln",
+  "Open Server in New Window": "Server in neuem Fenster öffnen",
   "Add Server…": "Server hinzufügen …",
   "Hide {name}": "{name} ausblenden",
   "Hide Others": "Andere ausblenden",
   "Show All": "Alle einblenden",
   "Quick Ask": "Schnell fragen",
   "Open Rakazo": "Rakazo öffnen",
+  "Recent Bots": "Letzte Bots",
+  "{name}, unread": "{name}, ungelesen",
   "1 unread chat": "1 ungelesener Chat",
   "{count} unread chats": "{count} ungelesene Chats",
   "Quit {name}": "{name} beenden",
@@ -69,12 +72,15 @@ export const DE_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Der Update-Server ist nicht erreichbar.",
   "Allow local computer access?": "Zugriff auf den lokalen Computer erlauben?",
   "Allow bots to use this computer?": "Bots die Nutzung dieses Computers erlauben?",
+  "Let a bot browse through this computer?":
+    "Einem Bot erlauben, über diesen Computer im Web zu surfen?",
+  "Approved sites": "Zugelassene Websites",
   Cancel: "Abbrechen",
   Allow: "Erlauben",
   "Bots on {host} can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access in Settings.":
     "Bots auf {host} können Befehle ausführen, Dateien lesen und ändern und Apps mit den Berechtigungen deines Kontos starten. Du kannst den Zugriff in den Einstellungen widerrufen.",
-  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can revoke access from the app menu.":
-    "Bots auf dieser lokalen Instanz können Befehle ausführen, Dateien lesen und ändern und Apps mit den Berechtigungen deines Kontos starten. Du kannst den Zugriff im App-Menü widerrufen.",
+  "Bots on this local instance can run commands, read and change files, and launch apps with your account’s permissions. You can turn it off in Settings.":
+    "Bots auf dieser lokalen Instanz können Befehle ausführen, Dateien lesen und ändern und Apps mit den Berechtigungen deines Kontos starten. Du kannst ihn in den Einstellungen ausschalten.",
   "Local computer access requires an app-managed local instance.":
     "Der Zugriff auf den lokalen Computer erfordert eine von der App verwaltete lokale Instanz.",
   "Local server is unavailable": "Der lokale Server ist nicht verfügbar",
@@ -143,8 +149,6 @@ export const DE_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Diese Adresse ist nicht erreichbar.",
   "A connection attempt is already running.": "Ein Verbindungsversuch läuft bereits.",
   "Could not open that server. {detail}": "Dieser Server konnte nicht geöffnet werden. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Die Verbindung zum gespeicherten Server konnte nicht wiederhergestellt werden. {detail}",
   "The server page did not become ready.": "Die Serverseite wurde nicht bereit.",
   "Page failed to load.": "Die Seite konnte nicht geladen werden.",
   "Renderer stopped ({reason}).": "Der Renderer wurde beendet ({reason}).",
@@ -187,6 +191,8 @@ export const DE_MESSAGES: Record<string, string> = {
     "Die Rakazo-Dienste wurden nicht gestartet. Sieh dir die Ausgabe unten an und versuche es erneut.",
   "The stack started but the web app did not answer. Retry, and check the output below.":
     "Der Stack wurde gestartet, aber die Web-App hat nicht geantwortet. Versuche es erneut und sieh dir die Ausgabe unten an.",
+  "Check that the desktop stack’s .env file is readable and no larger than 4 MiB, then retry.":
+    "Prüfe, ob die .env-Datei des lokalen Desktop-Stacks lesbar und höchstens 4 MiB groß ist. Versuche es dann erneut.",
   "Could not prepare the local stack. Retry.":
     "Der lokale Stack konnte nicht vorbereitet werden. Versuche es erneut.",
   "Could not stop the local stack. Check that Docker is running, then try again.":
@@ -260,4 +266,28 @@ export const DE_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "{name} erlauben, Mitteilungen anzuzeigen?",
   "{name} was removed.": "{name} wurde entfernt.",
   "Move to Trash": "In den Papierkorb legen",
+  "Can't read this part of the screen.": "Dieser Teil des Bildschirms kann nicht gelesen werden.",
+  "Can't tell which window is on top here.":
+    "Hier ist nicht erkennbar, welches Fenster vorne liegt.",
+  "Password fields can't be picked.": "Passwortfelder können nicht ausgewählt werden.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Auswählen ist auf diesem Desktop nicht verfügbar. Drücke die Eingabetaste, um ohne Auswahl zu fragen.",
+  "Point and Ask": "Zeigen und fragen",
+  "Region of {app}": "Bereich von {app}",
+  Screen: "Bildschirm",
+  "Screen region": "Bildschirmbereich",
+  "This looks like a password or key, so it can't be picked.":
+    "Das sieht nach einem Passwort oder Schlüssel aus und kann daher nicht ausgewählt werden.",
+  "This window is private, so it can't be picked.":
+    "Dieses Fenster ist privat und kann daher nicht ausgewählt werden.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Um einen Bereich auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bildschirmaufnahme.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Um auszuwählen, erlaube Rakazo unter Systemeinstellungen > Datenschutz & Sicherheit > Bedienungshilfen.",
+  "Turn on accessibility support to pick.":
+    "Aktiviere die Unterstützung für Barrierefreiheit, um auszuwählen.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud nicht erreichbar",
+  "Can’t reach {host}": "{host} nicht erreichbar",
+  "Reconnecting…": "Verbindung wird wiederhergestellt…",
+  "Switch server": "Server wechseln",
 };

@@ -21,6 +21,12 @@ function setup() {
   const findFirst = vi.fn().mockResolvedValue(stored);
   const readStoppedFile = vi.fn().mockResolvedValue(new TextEncoder().encode("saved SECRET"));
   const readFile = vi.fn().mockResolvedValue(new TextEncoder().encode("live contents"));
+  const listStoppedFiles = vi
+    .fn()
+    .mockResolvedValue([{ path: "bots/bot-1/notes-SECRET.txt", kind: "file", size: 12 }]);
+  const listFiles = vi
+    .fn()
+    .mockResolvedValue([{ path: "bots/bot-1/live.txt", kind: "file", size: 4 }]);
   const get = vi.fn().mockResolvedValue(stored);
   const controller = new AbortController();
   const ctx = {
@@ -29,12 +35,17 @@ function setup() {
     run: { spaceId: "space-1" },
     computer: { stored, kind: stored.kind, mode: "team", lazy: {}, get },
     context: { signal: controller.signal },
-    deps: { prisma: { computer: { findFirst } }, sandbox: { readStoppedFile, readFile } },
+    deps: {
+      prisma: { computer: { findFirst } },
+      sandbox: { readStoppedFile, readFile, listStoppedFiles, listFiles },
+    },
     secrets: ["SECRET"],
   } as unknown as RunContext;
   const read = (path: string) =>
     fileTools.read_file!(ctx, { name: "read_file", args: { path } } as unknown as ToolCall);
-  return { read, readStoppedFile, get, findFirst, stored, controller };
+  const list = (path = "") =>
+    fileTools.list_files!(ctx, { name: "list_files", args: { path } } as unknown as ToolCall);
+  return { read, list, readStoppedFile, listStoppedFiles, get, findFirst, stored, controller };
 }
 
 describe("read_file with a suspended computer", () => {
@@ -107,6 +118,65 @@ describe("read_file with a suspended computer", () => {
     expect(findFirst).not.toHaveBeenCalled();
     expect(get).toHaveBeenCalledOnce();
   });
+
+  it("lists files from the stopped disk without waking the computer", async () => {
+    const { list, listStoppedFiles, get, stored } = setup();
+    const result = await list("");
+    expect(listStoppedFiles).toHaveBeenCalledWith(
+      expect.objectContaining({ providerRef: stored.providerRef }),
+      "bots/bot-1",
+      expect.anything(),
+      expect.objectContaining({ savedAt: stored.homeRevisionAt }),
+    );
+    expect(result).toMatchObject({ path: "" });
+    expect(JSON.stringify(result)).not.toContain("SECRET");
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it("falls back to live list_files when stopped listing returns undefined", async () => {
+    const { list, listStoppedFiles, get } = setup();
+    listStoppedFiles.mockResolvedValueOnce(undefined);
+    await expect(list("")).resolves.toMatchObject({
+      entries: [expect.objectContaining({ path: "live.txt" })],
+    });
+    expect(get).toHaveBeenCalledOnce();
+  });
+});
+
+describe("attach_file with a path it cannot read", () => {
+  const attach = (path: string, mode = "personal") =>
+    fileTools.attach_file!(
+      {
+        bot: { id: "bot-1" },
+        run: { id: "run-1", spaceId: "space-1", trigger: "user" },
+        thread: { id: "thread-1" },
+        computer: { mode, get: async () => ({}) },
+        context: { signal: new AbortController().signal },
+        deps: {
+          artifacts: {},
+          events: { append: async () => undefined },
+          sandbox: {
+            readFile: async () => {
+              throw new Error("missing");
+            },
+          },
+        },
+        secrets: [],
+      } as unknown as RunContext,
+      { name: "attach_file", args: { path }, finish: async (result: unknown) => result } as never,
+    );
+
+  it("says an absolute path outside the home cannot be attached", async () => {
+    await expect(attach("/tmp/report.pdf")).resolves.toMatchObject({
+      error: expect.stringContaining("copy it into your home first"),
+    });
+  });
+
+  it("says a missing relative path starts at the bot's own home", async () => {
+    await expect(attach("out/report.pdf", "team")).resolves.toMatchObject({
+      error: expect.stringContaining("starts at your home (bots/bot-1)"),
+    });
+  });
 });
 
 vi.mock("../assembly/run-messages.js", async (original) => ({
@@ -168,6 +238,8 @@ describe("show_products", () => {
       images: ["https://images.example.test/mug.png", "https://images.example.test/mug-2.png"],
       rating: 4.5,
       reviews: 12,
+      inStock: false,
+      variant: "Blue / M",
     };
     expect(
       await show([{ title: "Kettle", images: ["http://shop.example.test/kettle.png"] }, mug]),
