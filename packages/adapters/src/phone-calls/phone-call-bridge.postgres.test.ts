@@ -195,7 +195,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
   });
 
   it("hangs up with the call agent's outcome", async () => {
-    const { run, bridge, telephony, callId, externalId, started } = await connect();
+    const { run, bridge, telephony, callId, externalId, started, socket } = await connect();
+    const hangUp = vi.spyOn(telephony, "hangUp");
     const session = await started();
     session.emit({
       type: "tool_call",
@@ -203,8 +204,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
       name: "end_call",
       arguments: JSON.stringify({ outcome: "Booked for 7pm" }),
     });
+    session.emit({ type: "tool_call", callId: "duplicate", name: "end_call", arguments: "{}" });
     await bridge.drain();
 
+    expect(hangUp).toHaveBeenCalledOnce();
+    expect(socket.closedWith).toBe(1000);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
     expect(await db.row(callId)).toMatchObject({
       status: "ended",
@@ -242,6 +247,17 @@ postgres("phone call bridge (PostgreSQL)", () => {
       outcome: "Booked for 7pm",
       durationSeconds: 30,
     });
+  });
+
+  it("does not redirect a stopped stream when draining in the same turn", async () => {
+    const { bridge, telephony, externalId, socket, started } = await connect();
+    const session = await started();
+    socket.receive({ event: "stop" });
+    session.emit({ type: "tool_call", callId: "late", name: "end_call", arguments: "{}" });
+    await bridge.drain();
+    expect(session.toolResults).toEqual([]);
+    expect(socket.closedWith).toBe(1000);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
   });
 
   it("hands a call to another process on drain under a new token", async () => {
