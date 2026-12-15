@@ -7,18 +7,27 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
-const rulesDir = path.join(here, "ratchets");
+export const rulesPath = "scripts/checks/ratchets";
+const rulesDir = path.join(repoRoot, rulesPath);
+
+/** Paths relative to the ratchet directory use repository separators. */
+export function ruleBaselinePath(file) {
+  if (!/^(?:[^/]+\/)?[^/]+\.mjs$/.test(file)) return undefined;
+  return `${file.slice(0, -4)}.baseline.json`;
+}
 
 /** Rule files in `dir` and its topic folders, one level deep. */
 function ruleFiles(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.isDirectory()) {
-      return readdirSync(path.join(dir, entry.name))
-        .filter((file) => file.endsWith(".mjs"))
-        .map((file) => path.join(entry.name, file));
-    }
-    return entry.name.endsWith(".mjs") ? [entry.name] : [];
-  });
+  return readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => {
+      if (entry.isDirectory()) {
+        return readdirSync(path.join(dir, entry.name)).map((file) =>
+          path.posix.join(entry.name, file),
+        );
+      }
+      return [entry.name];
+    })
+    .filter(ruleBaselinePath);
 }
 
 /** Loads every rule module in `dir`; a rule is named after its file, wherever it sits. */
@@ -45,7 +54,7 @@ export async function loadRules(dir = rulesDir) {
         message: rule.message,
         matches: pathMatcher(rule.include, rule.exclude ?? []),
         hits: rule.count ? countHits(name, rule.count) : patternHits(rule.pattern),
-        baselinePath: path.join(dir, path.dirname(file), `${name}.baseline.json`),
+        baselinePath: path.join(dir, ruleBaselinePath(file)),
       };
     }),
   );

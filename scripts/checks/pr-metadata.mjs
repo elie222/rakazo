@@ -3,7 +3,7 @@
 import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { loadRules } from "./ratchets.mjs";
+import { loadRules, ruleBaselinePath, rulesPath } from "./ratchets.mjs";
 
 const REQUIRED_SECTIONS = ["What", "Why", "Changes", "Tested"];
 const TYPE_PREFIX =
@@ -139,11 +139,11 @@ export function fileSizeBaselinePath(entries) {
     return matches[0].slice(matches[0].indexOf(" ") + 1);
   };
   const rule = regularPath("max-file-lines.mjs");
-  if (!rule || !/^scripts\/checks\/ratchets\/(?:[^/]+\/)?max-file-lines\.mjs$/.test(rule)) {
-    throw new Error("Keep max-file-lines.mjs in ratchets or one topic folder below it.");
-  }
-  const baseline = regularPath("max-file-lines.baseline.json");
-  if (baseline && baseline !== rule.replace(/\.mjs$/, ".baseline.json")) {
+  const root = `${rulesPath}/`;
+  const expected = rule?.startsWith(root) && ruleBaselinePath(rule.slice(root.length));
+  if (!expected) throw new Error("Keep max-file-lines.mjs in a ratchet rule folder.");
+  const baseline = regularPath(expected.split("/").at(-1));
+  if (baseline && baseline !== root + expected) {
     throw new Error("Keep the max-file-lines baseline beside the rule.");
   }
   return baseline;
@@ -152,7 +152,7 @@ export function fileSizeBaselinePath(entries) {
 function baselineAt(ref) {
   const entries = execFileSync(
     "git",
-    ["ls-tree", "-rz", "--format=%(objectmode) %(path)", ref, "--", "scripts/checks/ratchets"],
+    ["ls-tree", "-rz", "--format=%(objectmode) %(path)", ref, "--", rulesPath],
     { encoding: "utf8" },
   ).split("\0");
   const path = fileSizeBaselinePath(entries);
@@ -167,16 +167,18 @@ export function parseChanges(raw) {
   const fields = raw.toString("latin1").split("\0");
   const files = [];
   for (let i = 0; fields[i]; ) {
-    const [, , , blob, change] = fields[i++].split(" ");
+    const [, mode, , blob, change] = fields[i++].split(" ");
     const status = change[0];
     const previous = status === "R" ? Buffer.from(fields[i++], "latin1") : undefined;
     const name = Buffer.from(fields[i++], "latin1");
     const path = name.toString();
-    if (previous) files.push({ status: "D", path: previous.toString() });
+    if (previous)
+      files.push({ status: "D", path: previous.toString(), validPath: isUtf8(previous) });
     files.push({
       status: previous ? "A" : status,
       path,
       blob,
+      mode,
       validPath: isUtf8(name),
       previousPath: previous && isUtf8(previous) && isUtf8(name) ? previous.toString() : undefined,
     });
@@ -186,8 +188,14 @@ export function parseChanges(raw) {
 
 export function sourceSizeProblems(rule, baseline, files, readBlob) {
   const problems = [];
-  for (const { status, path, validPath, blob } of files) {
+  for (const { status, path, validPath, blob, mode } of files) {
     if (status === "D" || !rule.matches(path)) continue;
+    if (mode === "120000") {
+      problems.push(
+        `Use a regular source file instead of a symbolic link at ${JSON.stringify(path)}.`,
+      );
+      continue;
+    }
     const allowed = validPath && Object.hasOwn(baseline, path) ? baseline[path] : 0;
     const hits = rule.hits(readBlob(blob), path);
     if (hits.length > allowed)
@@ -214,14 +222,20 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
           files,
         });
   const after = baselineAt(head);
-  const allowances = fileSizeProblems(baselineAt(BASE_SHA), after, files);
+  const before = baselineAt(BASE_SHA);
+  const allowances = fileSizeProblems(before, after, files);
   problems.push(...allowances);
   if (!allowances.length) {
     // The workflow checks out only the trusted base. Never import rule code from the PR.
     const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
     if (!rule) throw new Error("Missing trusted max-file-lines rule.");
+    // Tightening an allowance alone must also check the unchanged source.
+    const changed = new Set(files.filter((file) => file.validPath).map((file) => file.path));
+    const tightened = Object.keys(before)
+      .filter((path) => before[path] !== after[path] && !changed.has(path))
+      .map((path) => ({ path, validPath: true, blob: `${head}:${path}` }));
     problems.push(
-      ...sourceSizeProblems(rule, after, files, (blob) =>
+      ...sourceSizeProblems(rule, after, [...files, ...tightened], (blob) =>
         execFileSync("git", ["cat-file", "blob", blob], { encoding: "utf8", maxBuffer: 1 << 27 }),
       ),
     );

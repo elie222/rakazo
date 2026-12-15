@@ -140,6 +140,12 @@ test("trusted size checks measure changed blobs even when allowances are unchang
   assert.deepEqual(sourceSizeProblems(rule, { "new.ts": 1 }, files, read), []);
 });
 
+test("source links cannot pass by measuring the length of the target path", async () => {
+  const rule = (await loadRules()).find((rule) => rule.name === "max-file-lines");
+  const files = parseChanges(Buffer.from(":000000 120000 000 abc A\0linked.ts\0"));
+  assert.match(sourceSizeProblems(rule, {}, files, () => "target.txt")[0], /symbolic link/);
+});
+
 test("distinct invalid UTF-8 names cannot transfer a real path's allowance", () => {
   const files = parseChanges(
     Buffer.from(":100644 100644 abc def R100\0\xff.ts\0\xfe.ts\0", "latin1"),
