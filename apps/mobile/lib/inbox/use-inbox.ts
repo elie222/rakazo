@@ -26,7 +26,7 @@ import { getActiveUiLocale } from "../i18n/i18n";
 import { appBadgeGeneration } from "../notifications/app-badge";
 import { askForReviewIfDue } from "../platform/store-review";
 import { accountRpcQuery, queryClient, rpcQuery } from "../query/query";
-import { ensureOrganizations } from "../spaces/organizations";
+import { ensureOrganizations, organizationSwitchEpoch } from "../spaces/organizations";
 import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
 import { publishHomeBots } from "./publish-home-bots";
@@ -102,25 +102,21 @@ export function useInbox(
     const requestId = ++inboxRequestId.current;
     const apiBase = currentApiBase();
     const generation = currentSessionGeneration();
+    const organization = organizationSwitchEpoch();
+    const isCurrent = () =>
+      requestId === inboxRequestId.current &&
+      generation === currentSessionGeneration() &&
+      organization === organizationSwitchEpoch() &&
+      apiBase === currentApiBase();
     setError(null);
     setInboxLoading(true);
     try {
       const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
-        return;
+      if (!isCurrent()) return;
       if (!(await selectInitialSpace(nextMe.spaceId))) {
         throw new Error(t`Could not save the default space`);
       }
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
-        return;
+      if (!isCurrent()) return;
       if (!nextMe.billingEnabled) {
         forgetReferrals();
         setBillingReady(true);
@@ -129,10 +125,7 @@ export function useInbox(
         const spaceId = selectedSpaceId();
         void rpc("billing/status")
           .then((billing) => {
-            const current =
-              requestId === inboxRequestId.current &&
-              generation === currentSessionGeneration() &&
-              apiBase === currentApiBase();
+            const current = isCurrent();
             // Only while this session is still the live one: a reply after sign-out must not
             // restore the previous owner's link.
             if (current) {
@@ -150,7 +143,7 @@ export function useInbox(
           })
           .catch(() => undefined);
       }
-      publishHomeBots(navigation);
+      if (navigation.current.id === selectedSpaceId()) publishHomeBots(navigation);
       setBots((current) => retainInboxValue(current, navigation.current.bots));
       setBotSections((current) => retainInboxValue(current, navigation.current.botSections));
       setGroups((current) => retainInboxValue(current, navigation.current.groups));
@@ -187,8 +180,7 @@ export function useInbox(
           rpc("onboarding/firstBot"),
         )
           .then(async (botId) => {
-            if (botId && generation === currentSessionGeneration() && apiBase === currentApiBase())
-              await fetchBotsRef.current();
+            if (botId && isCurrent()) await fetchBotsRef.current();
           })
           .finally(() => setCreatingFirstBot(false));
       }
@@ -205,12 +197,7 @@ export function useInbox(
       );
       return true;
     } catch (err) {
-      if (
-        requestId !== inboxRequestId.current ||
-        generation !== currentSessionGeneration() ||
-        apiBase !== currentApiBase()
-      )
-        return;
+      if (!isCurrent()) return;
       setLoadFailure({
         kind: loadFailureKind(err),
         message: errorText(err, t`Could not load bots`),
@@ -226,6 +213,7 @@ export function useInbox(
 
   useEffect(() => {
     return () => {
+      inboxRequestId.current += 1;
       coalescerRef.current?.dispose();
       coalescerRef.current = null;
     };

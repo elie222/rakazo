@@ -129,6 +129,7 @@ import {
   trustLinkSite,
   useTrustedLinkSites,
 } from "../lib/settings/trusted-link-sites";
+import { subscribeOrganizationSwitch } from "../lib/spaces/organizations";
 import { startUnsentSends } from "../lib/thread/send/unsent-sends";
 import { InboxPane } from "./index";
 
@@ -368,6 +369,7 @@ function LayoutContent() {
   useEffect(() => {
     if (Platform.OS !== "ios") return;
     let active = true;
+    const unsubscribeOrganization = subscribeOrganizationSwitch(() => publishHomeBots(null));
     const unsubscribeSpace = subscribeSpaceSelection(() =>
       invalidateWatchChat("space", selectedSpaceId() ?? ""),
     );
@@ -386,6 +388,7 @@ function LayoutContent() {
       active = false;
       unsubscribe();
       unsubscribeSpace();
+      unsubscribeOrganization();
     };
   }, []);
   const callSession = useSyncExternalStore(

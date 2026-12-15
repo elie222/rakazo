@@ -9,7 +9,7 @@ struct HomeBots: Widget {
         .containerBackground(.background, for: .widget)
     }
     .configurationDisplayName("Bots")
-    .description("See your pinned and recent chats, or choose specific bots.")
+    .description("See pinned and recent chats or choose bots from your current inbox.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
   }
 }
@@ -17,7 +17,12 @@ struct HomeBots: Widget {
 struct HomeBotsIntent: WidgetConfigurationIntent {
   static let title: LocalizedStringResource = "Bots"
 
-  @Parameter(title: "Bots") var bots: [HomeBotChoice]?
+  @Parameter(title: "Bots", size: [
+    .systemSmall: .init(min: 0, max: 1),
+    .systemMedium: .init(min: 0, max: 3),
+    .systemLarge: .init(min: 0, max: 6),
+  ])
+  var bots: [HomeBotChoice]?
 }
 
 struct HomeBotChoice: AppEntity {
@@ -50,6 +55,7 @@ struct HomeBot: Decodable, Identifiable {
 
   var wake: Date? { snoozedUntilMs.map { Date(timeIntervalSince1970: $0 / 1000) } }
 
+  // Core supplies the wake time. WidgetKit can render after it passes while the app is closed.
   func snoozed(at date: Date) -> Bool { (wake ?? .distantPast) > date }
 
   var link: URL? { chatLink(spaceId: spaceId, botId: id) }
@@ -84,7 +90,6 @@ struct HomeBotsEntry: TimelineEntry {
   let date: Date
   let bots: [HomeBot]
   let unread: Int
-
   let nextWake: Date?
 
   init(bots: [HomeBot], automatic: Bool = true, date: Date = .now) {
@@ -102,16 +107,18 @@ struct HomeBotsProvider: AppIntentTimelineProvider {
   }
 
   func snapshot(for configuration: HomeBotsIntent, in context: Context) async -> HomeBotsEntry {
-    context.isPreview ? placeholder(in: context) : entry(configuration)
+    context.isPreview ? placeholder(in: context) : entry(configuration, family: context.family)
   }
 
   func timeline(for configuration: HomeBotsIntent, in context: Context) async -> Timeline<HomeBotsEntry> {
-    let current = entry(configuration)
+    let current = entry(configuration, family: context.family)
     return Timeline(entries: [current], policy: current.nextWake.map { .after($0) } ?? .never)
   }
 
-  private func entry(_ configuration: HomeBotsIntent) -> HomeBotsEntry {
-    let ids = configuration.bots?.map(\.id) ?? []
+  private func entry(_ configuration: HomeBotsIntent, family: WidgetFamily) -> HomeBotsEntry {
+    // Resizing can leave a longer selection saved by the previous family.
+    let limit = family == .systemSmall ? 1 : family == .systemMedium ? 3 : 6
+    let ids = configuration.bots?.prefix(limit).map(\.id) ?? []
     let bots = HomeBot.load(ids: ids.isEmpty ? nil : ids)
     return HomeBotsEntry(bots: bots, automatic: ids.isEmpty)
   }
