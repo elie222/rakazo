@@ -15,7 +15,7 @@ import {
 } from "@rakazo/contracts";
 import { cancelResponseBody, deadlineSignal, isConnectionFailure, withAbort } from "@rakazo/core";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { enabledMcpServerIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
+import { personalOrOrganizationItemIn, serverSecretIn, usableMcpServerIn } from "@rakazo/db";
 import type { z } from "zod";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
 import { isEgressRefused } from "../../network/network-address.js";
@@ -54,13 +54,15 @@ const MAX_REPLAY_AGE_MS = 2 * DAY_MS;
 async function availableServers(
   db: ServerDb,
   scope: Scope,
-  servers: typeof usableMcpServerIn = usableMcpServerIn,
+  checkPolicy = true,
 ): Promise<Prisma.McpServerWhereInput> {
   const assignment = { botId: scope.botId, spaceId: scope.spaceId, userId: scope.userId };
   return {
     transport: "streamable_http",
     AND: [
-      await servers(db, scope),
+      checkPolicy
+        ? await usableMcpServerIn(db, scope)
+        : { enabled: true, ...personalOrOrganizationItemIn(scope) },
       { OR: [{ allBots: true }, { assignments: { some: assignment } }] },
     ],
   };
@@ -283,7 +285,7 @@ export class McpEventClient {
       // A policy change pauses polling without discarding the watch or contacting the server.
       const blocked = await this.prisma.mcpServer.findFirst({
         where: {
-          ...(await availableServers(this.prisma, scope, enabledMcpServerIn)),
+          ...(await availableServers(this.prisma, scope, false)),
           id: serverId,
           endpoint: { not: null },
         },

@@ -718,7 +718,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
     const execute = vi.fn(async function* () {
       yield { type: "result" as const, data: [] };
     });
-    const check = (resourceId?: string, lazy = false) =>
+    const check = (resourceId?: string, lazy = false, watchState: unknown = null) =>
       runAsTenant(owner, () =>
         checkRoutineWatch(
           {
@@ -741,7 +741,20 @@ describePostgres("Space policies (PostgreSQL)", () => {
                       },
                     ]
                   : [],
-              resolveCall: async () => {
+              resolveCall: async (call) => {
+                if (watchState && resourceId) {
+                  const route = { connectorId: "mcp", resourceId, toolName: "read" };
+                  return {
+                    call: { ...call, route },
+                    tool: {
+                      name,
+                      description: "Read",
+                      inputSchema: { type: "object" },
+                      readOnly: true,
+                      route,
+                    },
+                  };
+                }
                 if (lazy) throw new Error("Missing catalog entry");
                 return undefined;
               },
@@ -754,7 +767,7 @@ describePostgres("Space policies (PostgreSQL)", () => {
             spaceId,
             userId,
             watch: { kind: "tool", tool: name },
-            watchState: null,
+            watchState,
           },
         ),
       );
@@ -769,12 +782,14 @@ describePostgres("Space policies (PostgreSQL)", () => {
     await expect(check(undefined, true)).rejects.toBeInstanceOf(RoutineWatchRetry);
     expect(execute).not.toHaveBeenCalled();
     await allow(true);
-    await expect(check(personal.id)).resolves.toMatchObject({ changed: false });
+    const pinned = await check(personal.id);
+    expect(pinned.state.routeKey).toBeTruthy();
     expect(execute).toHaveBeenCalledOnce();
 
     const restricted = { ...strict, allowedTools: [`mcp:${shared.id}`] };
     expect((await call(owner, "spacePolicy/save", restricted)).status).toBe(200);
     await expect(check(shared.id)).rejects.toBeInstanceOf(RoutineWatchRetry);
+    await expect(check(shared.id, false, pinned.state)).rejects.toBeInstanceOf(RoutineWatchRetry);
     expect(execute).toHaveBeenCalledOnce();
     expect((await call(owner, "spacePolicy/save", { ...strict, allowedTools: null })).status).toBe(
       200,
@@ -833,6 +848,15 @@ describePostgres("Space policies (PostgreSQL)", () => {
       where: { id: organizationId },
       data: { allowPersonalMcp: true },
     });
+    expect((await call(owner, "spacePolicy/save", { ...strict, allowedTools: [] })).status).toBe(
+      200,
+    );
+    await runAsTenant(owner, async () => {
+      await expect(events.types(scope, server.id)).rejects.toMatchObject({ retryable: true });
+    });
+    expect((await call(owner, "spacePolicy/save", { ...strict, allowedTools: null })).status).toBe(
+      200,
+    );
     await runAsTenant(owner, async () => {
       expect(await events.servers(scope)).toHaveLength(1);
       await prisma.mcpServer.update({ where: { id: server.id }, data: { enabled: false } });

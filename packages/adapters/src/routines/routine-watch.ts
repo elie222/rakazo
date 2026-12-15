@@ -650,13 +650,16 @@ async function readTool(
     });
     throw new RoutineWatchToolFailure("Could not look up the integration's tool.");
   }
-  if ((!routeKey || !resolved) && (await blockedMcpWatch(deps.prisma, routine, toolName)))
+  const currentKey = watchRouteKey(resolved?.call.route);
+  if (
+    (!routeKey || currentKey !== routeKey) &&
+    (await blockedMcpWatch(deps.prisma, routine, toolName))
+  )
     throw new RoutineWatchRetry();
   // An integration that could not list its tools leaves them out, so a missing tool can pass.
   if (!resolved) {
     throw new RoutineWatchToolFailure(`No connected integration has a tool named ${toolName}.`);
   }
-  const currentKey = watchRouteKey(resolved.call.route);
   const installId =
     resolved.call.route?.connectorId === "installed" ? resolved.call.route.resourceId : undefined;
   if ((previousId && previousId !== installId) || (routeKey && currentKey !== routeKey))
