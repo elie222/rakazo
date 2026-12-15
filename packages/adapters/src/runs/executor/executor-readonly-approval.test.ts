@@ -5691,6 +5691,62 @@ describe("user_computer_shell", () => {
     expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
   });
 
+  it("leaves an ask card when another worker reopened the computer approval first", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    f.effects[0]!.status = "approved";
+    gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
+    // Another worker that has lost the run lease reopens the effect between this
+    // worker's read and its update, so its own card post is refused.
+    f.prisma.externalEffect.updateMany.mockImplementationOnce(async () => {
+      f.effects[0]!.status = "intended";
+      return { count: 0 };
+    });
+    await f.run();
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask again after the owner answers when the grant cutoff is ahead of the worker clock", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    f.effects[0]!.status = "approved";
+    // The cutoff comes from the database clock; here it is a minute ahead of this worker.
+    gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+    // The owner answers the new card; the run resumes.
+    f.effects[0]!.status = "approved";
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledTimes(2);
+    expect(requests.map(({ request }) => request.method)).toContain("execute");
+  });
+
+  it("does not withdraw a pre-grant computer approval after this worker loses the run lease", async () => {
+    const { gateway, requests } = devices();
+    const f = fixture({ ...ownRun, userDevices: gateway });
+    f.setCalls([call("hostname")]);
+    await f.run();
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    f.effects[0]!.status = "approved";
+    gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
+    // A renewal writes only the lease expiry. Claiming the run writes more than that.
+    f.prisma.run.updateMany.mockImplementation(async ({ data }) => {
+      if (Object.keys(data).join() === "leaseExpiresAt") return { count: 0 };
+      Object.assign(f.storedRun, data);
+      return { count: 1 };
+    });
+    await f.run();
+    expect(f.effects[0]!.status).toBe("approved");
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(requests.map(({ request }) => request.method)).not.toContain("execute");
+  });
+
   it("does not run a re-asked command until the owner answers in the new grant", async () => {
     const { gateway, requests } = devices();
     const f = fixture({ ...ownRun, userDevices: gateway });

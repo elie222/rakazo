@@ -146,6 +146,8 @@ function recordedAfterGrantCutoff(
 ): boolean {
   return Boolean(pairedSince && createdAt && createdAt.getTime() > pairedSince.getTime());
 }
+const reopenedComputerApprovalAt = (pairedSince: Date | null | undefined): Date =>
+  pairedSince ? new Date(Math.max(Date.now(), pairedSince.getTime() + 1)) : new Date();
 
 /**
  * Decide whether a resolved call runs, asks the owner, is reviewed, or is refused, and record
@@ -798,25 +800,23 @@ export async function gateToolCall(
         replayed: true,
       };
     } else if (gate.action === "execute") {
-      // Dating the row now keeps the next answer inside the grant. The update matches
-      // id and approved, so a claim that already won is not undone.
-      if (
-        USER_COMPUTER_TOOLS.has(name) &&
-        plan === "ask" &&
-        !recordedAfterGrantCutoff(
-          applied.effect.createdAt,
-          await ctx.deps.userDevices?.pairedSince(ctx.run.userId),
-        )
-      ) {
-        const reopened = await deps.prisma.externalEffect.updateMany({
-          where: { id: applied.effect.id, status: "approved" },
-          data: { status: "intended", createdAt: new Date() },
-        });
-        if (reopened.count === 1) return { result: await requestApproval(ctx, call, card) };
-        const current = await deps.prisma.externalEffect.findUnique({
-          where: { id: applied.effect.id },
-        });
-        if (current?.status === "intended") return { result: pauseForApproval(ctx) };
+      // Date past the cutoff while this worker holds the lease. Match id and approved.
+      if (USER_COMPUTER_TOOLS.has(name) && plan === "ask") {
+        const pairedSince = await ctx.deps.userDevices?.pairedSince(ctx.run.userId);
+        if (!recordedAfterGrantCutoff(applied.effect.createdAt, pairedSince)) {
+          const ownsRun = await renewRunLease(deps, runId, ctx.workerId, ctx.fence);
+          if (!ownsRun) return { result: pauseForApproval(ctx) };
+          const reopened = await deps.prisma.externalEffect.updateMany({
+            where: { id: applied.effect.id, status: "approved" },
+            data: { status: "intended", createdAt: reopenedComputerApprovalAt(pairedSince) },
+          });
+          if (reopened.count === 1) return { result: await requestApproval(ctx, call, card) };
+          const current = await deps.prisma.externalEffect.findUnique({
+            where: { id: applied.effect.id },
+          });
+          if (current?.status === "intended")
+            return { result: await requestApproval(ctx, call, card) };
+        }
       }
       const early = await call.claimOrReturn("approved");
       if (early !== undefined) return { result: early, replayed: true };
