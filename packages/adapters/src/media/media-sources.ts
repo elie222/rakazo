@@ -20,6 +20,10 @@ import {
 import type { ModelProviderDefinition } from "../models/model-provider-registry.js";
 import { modelProviderDefinition, modelProviders } from "../models/model-provider-registry.js";
 import { parseModelSecret } from "../models/model-secret.js";
+import {
+  oauthCredentialAccountId,
+  resolveModelAuth,
+} from "../runtime/pi/models/model-auth-resolution.js";
 import type { MediaKind } from "./media-models.js";
 
 /**
@@ -78,9 +82,32 @@ export interface MediaSourceDeps {
     | "userModelRoleChoice"
     | "spaceModelRoleChoice"
   >;
-  secretStore: Pick<SecretStore, "load">;
+  secretStore: Pick<SecretStore, "load"> & Partial<Pick<SecretStore, "put">>;
   /** The deployment-wide provider, used when the owner has no connection that makes the media. */
   mediaGeneration?: MediaGenerationProvider;
+}
+
+/** Stored in a media role row when the member explicitly removed a dedicated media model. */
+export const MEDIA_MODEL_DISABLED_PROVIDER = "none";
+
+export function isDisabledMediaChoice(
+  choice: { provider?: string; credentialId?: string; modelId: string } | null | undefined,
+): boolean {
+  return choice?.provider === MEDIA_MODEL_DISABLED_PROVIDER;
+}
+
+export function mainModelMediaChoice(
+  role: MediaModelRole,
+  connections: MediaConnection[],
+  main: { provider?: string; credentialId?: string; modelId: string } | null | undefined,
+): { connection: MediaConnection; model: string } | undefined {
+  if (role !== "image" || !main) return undefined;
+  const kind = ROLE_KIND[role];
+  const connection = main.credentialId
+    ? connections.find((item) => item.id === main.credentialId)
+    : connections.find((item) => item.provider === main.provider);
+  if (!connection?.media[kind] || !connection.media.usesMainModel) return undefined;
+  return { connection, model: main.modelId || connection.media[kind]!.defaultModel.id };
 }
 
 type ConnectionMedia = NonNullable<ModelProviderDefinition["media"]>;
@@ -114,21 +141,26 @@ export type MediaConnection = Awaited<ReturnType<typeof mediaConnections>>[numbe
 
 /**
  * The connection and model a kind of media runs on: the member's choice while its connection
- * remains and makes that media, otherwise the newest connection that does, with its default.
+ * remains and makes that media, else the main model when it makes that media, else the newest
+ * connection that does, with its default. An explicit removal falls back only to the main model.
  */
 export function mediaChoice(
   role: MediaModelRole,
   connections: MediaConnection[],
-  chosen: { credentialId?: string; modelId: string } | null,
+  chosen: { provider?: string; credentialId?: string; modelId: string } | null,
+  main?: { provider?: string; credentialId?: string; modelId: string } | null,
 ): { connection: MediaConnection; model: string } | undefined {
   const kind = ROLE_KIND[role];
+  if (isDisabledMediaChoice(chosen)) return mainModelMediaChoice(role, connections, main);
   const pinned = connections.find((item) => item.id === chosen?.credentialId);
   if (chosen && pinned?.media[kind]) return { connection: pinned, model: chosen.modelId };
+  const fromMain = mainModelMediaChoice(role, connections, main);
+  if (fromMain) return fromMain;
   const newest = connections.find((item) => item.media[kind]);
   return newest && { connection: newest, model: newest.media[kind]!.defaultModel.id };
 }
 
-/** Builds the connection's media provider from its stored key; undefined once it is gone. */
+/** Builds the connection's media provider from its stored key or OAuth token; undefined once it is gone. */
 async function connectionProvider(
   deps: MediaSourceDeps,
   userId: string,
@@ -154,9 +186,49 @@ async function connectionProvider(
     getLogger().warn("media.connection_secret_unreadable", { "media.connection_id": connectionId });
     return undefined;
   }
-  return secret.kind === "api_key"
-    ? media.create({ apiKey: secret.key, zeroDataRetention: secret.zeroDataRetention, ...models })
-    : undefined;
+  if (secret.kind === "api_key") {
+    return media.create({
+      apiKey: secret.key,
+      zeroDataRetention: secret.zeroDataRetention,
+      ...models,
+    });
+  }
+  if (secret.kind === "oauth" && !secret.reconnectRequired) {
+    try {
+      const resolved = await resolveModelAuth(plaintext, connection.provider, {
+        persist: deps.secretStore.put
+          ? async (next) => {
+              const saved = await deps.secretStore.put!(next, {
+                operationId: `media-oauth-refresh:${connectionId}`,
+                traceId: `media-oauth-refresh:${connectionId}`,
+                spaceId: "",
+                userId,
+                signal: new AbortController().signal,
+              });
+              await (deps.prisma.secret as Pick<PrismaClient["secret"], "updateMany">).updateMany?.(
+                {
+                  where: { id: row.id, userId, spaceId: null },
+                  data: { ciphertext: saved.ref },
+                },
+              );
+            }
+          : undefined,
+      });
+      if (resolved.secret.kind !== "oauth") return undefined;
+      return media.create({
+        apiKey: resolved.apiKey,
+        accountId: oauthCredentialAccountId(resolved.secret.credential),
+        ...models,
+      });
+    } catch (error) {
+      getLogger().warn("media.connection_oauth_unusable", {
+        "media.connection_id": connectionId,
+        error,
+      });
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 /** The provider that made, or will keep checking, a video job saved with this source. */
@@ -180,12 +252,13 @@ export async function resolveRunMediaSources(
 ): Promise<RunMediaSources> {
   const connections = await mediaConnections(deps.prisma, scope.userId);
   // A choice can only name a connection, so without one there is nothing to read.
-  const [image, video] = connections.length
+  const [main, image, video] = connections.length
     ? await Promise.all([
+        appliedModelRole(deps.prisma, scope, "main"),
         appliedModelRole(deps.prisma, scope, "image"),
         appliedModelRole(deps.prisma, scope, "video"),
       ])
-    : [null, null];
+    : [null, null, null];
   const hosted = deps.mediaGeneration;
   const source = (
     role: MediaModelRole,
@@ -193,8 +266,11 @@ export async function resolveRunMediaSources(
   ): MediaSource | undefined => {
     const kind = ROLE_KIND[role];
     const fallback = hosted?.capabilities[kind] ? { record: HOSTED, provider: hosted } : undefined;
-    const choice = mediaChoice(role, connections, chosen?.primary ?? null);
-    if (!choice) return fallback && (() => Promise.resolve(fallback));
+    const choice = mediaChoice(role, connections, chosen?.primary ?? null, main?.primary ?? null);
+    if (!choice) {
+      if (isDisabledMediaChoice(chosen?.primary)) return undefined;
+      return fallback && (() => Promise.resolve(fallback));
+    }
     const { connection, model } = choice;
     let own: Promise<MediaGenerationProvider | undefined> | undefined;
     return async () => {
@@ -225,8 +301,12 @@ export async function imageConnectionProvider(
 ): Promise<string | undefined> {
   const connections = await mediaConnections(prisma, scope.userId);
   if (!connections.length) return undefined;
-  const chosen = await appliedModelRole(prisma, scope, "image");
-  return mediaChoice("image", connections, chosen?.primary ?? null)?.connection.provider;
+  const [main, chosen] = await Promise.all([
+    appliedModelRole(prisma, scope, "main"),
+    appliedModelRole(prisma, scope, "image"),
+  ]);
+  return mediaChoice("image", connections, chosen?.primary ?? null, main?.primary ?? null)
+    ?.connection.provider;
 }
 
 /** Whether this member declined the service a saved media source sends their pictures to. */

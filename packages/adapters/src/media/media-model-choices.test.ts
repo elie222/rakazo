@@ -95,4 +95,44 @@ describe("media model choices", () => {
       clearOpenRouterMediaModelsForTest();
     }
   });
+
+  it("clears a media model by saving the disabled marker", async () => {
+    const db = prisma([{ id: "key", label: "Work" }]);
+    await setMediaModel(db, target, "image", null);
+    expect(updateModelRole).toHaveBeenCalledWith(db, target, "image", {
+      primary: { provider: "none", modelId: "none" },
+      backups: [],
+    });
+  });
+
+  it("defaults image model to main model when the main model is on ChatGPT subscription", async () => {
+    const db = {
+      userModelCredential: {
+        findMany: vi.fn().mockResolvedValue([
+          { id: "openrouter", label: "OpenRouter", provider: "openrouter" },
+          { id: "codex", label: "ChatGPT subscription", provider: "openai-codex" },
+        ]),
+      },
+      userModelRoleChoice: {
+        findMany: vi.fn(async ({ where }: { where: { role: string } }) =>
+          where.role === "main"
+            ? [
+                {
+                  role: "main",
+                  position: 0,
+                  provider: "openai-codex",
+                  credentialId: "codex",
+                  modelId: "gpt-6.3-astra",
+                  thinkingLevel: null,
+                },
+              ]
+            : [],
+        ),
+      },
+    } as unknown as PrismaClient;
+    const view = await mediaModelsView(db, target);
+    expect(view.image.selected).toBeNull();
+    expect(view.image.usesMainModel).toBe(true);
+    expect(view.image.options.some((o) => o.provider === "openai-codex")).toBe(true);
+  });
 });

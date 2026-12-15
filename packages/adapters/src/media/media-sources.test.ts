@@ -113,4 +113,84 @@ describe("run media sources", () => {
     expect((await mediaVideoProviderForSource(live, "owner", source))?.id).toBe("openai");
     expect(await mediaVideoProviderForSource(deps(null), "owner", source)).toBeUndefined();
   });
+
+  it("uses the main ChatGPT subscription model for images when no dedicated image model is set or after removal", async () => {
+    const codexDeps = deps(
+      [
+        { id: "openrouter", provider: "openrouter" },
+        { id: "codex", provider: "openai-codex" },
+      ],
+      [
+        { role: "main", credentialId: "codex", modelId: "gpt-6.3-astra" },
+        { role: "image", credentialId: "", modelId: "none" },
+      ],
+    );
+    (codexDeps.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
+      async ({ where }: { where: { role: string } }) => {
+        if (where.role === "main")
+          return [
+            {
+              role: "main",
+              position: 0,
+              provider: "openai-codex",
+              credentialId: "codex",
+              modelId: "gpt-6.3-astra",
+              thinkingLevel: null,
+              creditOfferingId: null,
+            },
+          ];
+        if (where.role === "image")
+          return [
+            {
+              role: "image",
+              position: 0,
+              provider: "none",
+              credentialId: null,
+              modelId: "none",
+              thinkingLevel: null,
+              creditOfferingId: null,
+            },
+          ];
+        return [];
+      },
+    );
+    codexDeps.secretStore.load = async () =>
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "access-token",
+          refresh: "refresh-token",
+          expires: Date.now() + 60 * 60 * 1000,
+          accountId: "acct-1",
+        },
+      });
+    const sources = await resolveRunMediaSources(codexDeps, scope);
+    expect(await settle(sources.image)).toEqual({
+      record: { kind: "connection", connectionId: "codex", model: "gpt-6.3-astra" },
+      provider: "openai-codex",
+    });
+  });
+
+  it("turns off image generation when explicitly removed and the main model does not generate images", async () => {
+    const removed = deps({ id: "openrouter", provider: "openrouter" });
+    (removed.prisma.userModelRoleChoice.findMany as ReturnType<typeof vi.fn>).mockImplementation(
+      async ({ where }: { where: { role: string } }) =>
+        where.role === "image"
+          ? [
+              {
+                role: "image",
+                position: 0,
+                provider: "none",
+                credentialId: null,
+                modelId: "none",
+                thinkingLevel: null,
+                creditOfferingId: null,
+              },
+            ]
+          : [],
+    );
+    const sources = await resolveRunMediaSources(removed, scope);
+    expect(sources.image).toBeUndefined();
+  });
 });
