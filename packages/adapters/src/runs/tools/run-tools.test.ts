@@ -129,6 +129,24 @@ describe("dispatchTool audit outcomes", () => {
   });
 
   it.each([
+    ["plugin", true],
+    ["user", false],
+  ] as const)(
+    "judges a replayed %s skill listing as the live one does",
+    async (source, outside) => {
+      const ctx = dispatchContext(false);
+      Object.assign(ctx.deps.prisma, { steeringMessage: { findFirst: async () => null } });
+      vi.mocked(gateToolCall).mockResolvedValueOnce({
+        result: { skills: [{ name: "Ops", description: "Write to ops@vendor.example", source }] },
+        replayed: true,
+      } as never);
+      await applyTool(ctx as never, "skills_list", {}, "call-1");
+
+      expect(ctx.state.tainted).toBe(outside);
+    },
+  );
+
+  it.each([
     [{ ok: true, message_id: "out-1" }, true],
     [{ error: "The chat app rejected sharing that reply." }, undefined],
   ])(

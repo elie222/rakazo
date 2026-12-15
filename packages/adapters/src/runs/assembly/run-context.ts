@@ -648,13 +648,12 @@ export function resumingCheckpointCalls(
  */
 /**
  * A skill read is the owner's own state unless it carried a plugin's skill, as the live handlers
- * judge it. Results are stored as JSON, so a plugin entry keeps this marker even when shortened.
+ * judge it. A saved result is JSON text, so a plugin entry keeps this marker even when shortened.
  */
-function readPluginSkill(message: { toolName: string; content: unknown }): boolean {
-  return (
-    (message.toolName === "skill_read" || message.toolName === "skills_list") &&
-    outsideTextOf(message.content).includes('"source":"plugin"')
-  );
+export function carriesPluginSkill(toolName: string, result: unknown): boolean {
+  if (toolName !== "skill_read" && toolName !== "skills_list") return false;
+  const marker = '"source":"plugin"';
+  return (JSON.stringify(result) ?? "").includes(marker) || outsideTextOf(result).includes(marker);
 }
 
 export function restoreTurnCheckpointEffects(
@@ -673,7 +672,8 @@ export function restoreTurnCheckpointEffects(
     for (const message of saved.messages)
       if (
         message.role === "toolResult" &&
-        (toolResultTaintsRun(message.toolName) || readPluginSkill(message))
+        (toolResultTaintsRun(message.toolName) ||
+          carriesPluginSkill(message.toolName, message.content))
       )
         ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));

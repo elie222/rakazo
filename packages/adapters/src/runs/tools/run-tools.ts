@@ -35,7 +35,7 @@ import {
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent } from "../assembly/run-context.js";
+import { carriesPluginSkill, markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { refusal, refusalCode } from "../turn/tool-refusal.js";
@@ -375,7 +375,10 @@ async function dispatchTool(
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
     const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
-    if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
+    const outside =
+      (toolResultTaintsRun(request.name) && !ownProfile) ||
+      carriesPluginSkill(request.name, gate.result);
+    if (gate.replayed && outside) {
       await markReadOutsideContent(ctx, gate.result, {
         ownComputer: ownComputerResult(request.name),
       });
