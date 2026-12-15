@@ -441,3 +441,23 @@ it("reports a consent refusal while keeping audio available for retry", async ()
   expect(f.meeting.consentRequired).toBe(false);
   expect(f.meeting.text).toBe("Recovered");
 });
+
+it("reports an unreadable block without stopping capture or skipping speech", async () => {
+  const f = fixture();
+  const read = f.storage.read;
+  f.storage.read = async () => new Uint8Array(1);
+  await f.mount();
+  await act(() => f.meeting.open());
+  await f.speak(10 * second);
+  expect(f.meeting.captionStorageFailed).toBe(true);
+  expect(f.transcribe).not.toHaveBeenCalled();
+  await f.speak(second);
+  expect(f.meeting.savedMs).toBe(11_000);
+  f.storage.read = read;
+  f.transcribe.mockResolvedValue("Recovered");
+  await act(async () => {
+    await f.meeting.retry();
+  });
+  expect(f.meeting.captionStorageFailed).toBe(false);
+  expect(f.meeting.text).toBe("Recovered");
+});

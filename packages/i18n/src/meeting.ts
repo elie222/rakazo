@@ -98,7 +98,17 @@ export function recordingConsent({
       });
 }
 
-export function transcriptionPaused(consentRequired: boolean) {
+export function transcriptionPaused({
+  consentRequired,
+  captionStorageFailed,
+}: {
+  consentRequired: boolean;
+  captionStorageFailed: boolean;
+}) {
+  if (captionStorageFailed)
+    return i18n._({
+      id: "Transcription paused. Could not read saved audio or save captions on this device.",
+    });
   return consentRequired
     ? i18n._({ id: "Review AI data sharing in Account settings to resume transcription." })
     : i18n._({ id: "Transcription paused" });

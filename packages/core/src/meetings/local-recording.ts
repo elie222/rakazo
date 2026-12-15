@@ -52,6 +52,7 @@ type RecordingState = {
   text: string;
   transcribing: boolean;
   paused: boolean;
+  captionStorageFailed: boolean;
   consentRequired: boolean;
   complete: boolean;
   storageFailed: boolean;
@@ -79,6 +80,7 @@ export const emptyRecording: RecordingState = {
   text: "",
   transcribing: false,
   paused: false,
+  captionStorageFailed: false,
   consentRequired: false,
   complete: false,
   storageFailed: false,
@@ -223,12 +225,13 @@ export class LocalRecording {
   }
 
   retry() {
-    this.update({ paused: false, consentRequired: false });
+    this.update({ paused: false, captionStorageFailed: false, consentRequired: false });
     return this.drain(true);
   }
 
   private async drain(allowRequest: boolean) {
     if (this.closed || this.state.transcribing || this.state.paused) return;
+    let requesting = false;
     this.update({ transcribing: true });
     try {
       const id = this.record.id;
@@ -253,6 +256,7 @@ export class LocalRecording {
             "Transcription timed out",
             this.controller.signal,
           );
+          requesting = true;
           try {
             // Never ask a model to guess words from digital silence.
             result = wav.subarray(44).some((byte) => byte !== 0)
@@ -261,6 +265,7 @@ export class LocalRecording {
           } finally {
             deadline.dispose();
           }
+          requesting = false;
           if (this.closed) return;
           await this.store.saveText(id, this.cursor, result);
         }
@@ -270,6 +275,7 @@ export class LocalRecording {
     } catch (error) {
       this.update({
         paused: true,
+        captionStorageFailed: !requesting,
         consentRequired:
           (error instanceof ClientError && error.code === "AI_CONSENT_REQUIRED") ||
           (error instanceof AiConsentBlocked && error.message === AI_CONSENT_REQUIRED),

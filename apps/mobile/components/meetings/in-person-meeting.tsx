@@ -105,9 +105,7 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
       ) : null}
       {m.needsRetry ? (
         <>
-          <Text style={{ color: tokens.mutedForeground }}>
-            {transcriptionPaused(m.consentRequired)}
-          </Text>
+          <Text style={{ color: tokens.mutedForeground }}>{transcriptionPaused(m)}</Text>
           <NativeActionButton
             prominence="secondary"
             label={t`Retry transcription`}

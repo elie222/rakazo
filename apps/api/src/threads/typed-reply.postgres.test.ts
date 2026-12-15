@@ -242,7 +242,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
   );
 
   it("keeps a pending question open when meeting speech arrives", async () => {
-    const { run, message } = await waitingCard({
+    const { run } = await waitingCard({
       kind: "ask",
       text: "Which city?",
       status: "pending",
@@ -259,18 +259,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     expect(await system.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
       status: "waiting_input",
     });
-    expect(
-      await runAsTenant(actor, () =>
-        answerRunInput(prisma, {
-          spaceId: actor.spaceId,
-          threadId,
-          runId: run.id,
-          messageId: message.id,
-          answeredByUserId: actor.userId,
-          answer: "Berlin",
-        }),
-      ),
-    ).toBe(true);
+    expect((await send(privateTarget(), "Berlin")).runId).toBe(run.id);
   });
 
   it("uses the owner's first composer reply as the resumed intro's source", async () => {

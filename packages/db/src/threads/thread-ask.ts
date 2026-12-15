@@ -26,6 +26,7 @@ import {
   isConversationalRun,
   isSecretAskBlock,
   messageReaction,
+  recordedSpeech,
   resolveAskChoice,
   standingApprovalSite,
   toolAllowsStandingApproval,
@@ -818,7 +819,6 @@ export async function eligibleWaitingTextAnswer(
     answeredByUserId: string;
     answer: string;
     beforeMessageSeq?: number;
-    /** A user message accepted by the composer in the same transaction. */
     answerMessageId?: string;
     /** Strict reaction target, which must identify this run's pending question. */
     messageId?: string;
@@ -826,15 +826,13 @@ export async function eligibleWaitingTextAnswer(
     replyToMessageId?: string;
   },
 ): Promise<string | null> {
-  const answer = input.answer.trim();
-  if (!answer) return null;
+  if (!input.answer.trim()) return null;
   const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
-    // message also passes over newer questions that wait on other members.
+    // Ignore reactions, recordings and questions directed to other members.
     let beforeSeq = input.beforeMessageSeq;
     let canSkipWaitNotice = input.replyToMessageId === undefined;
     while (true) {
@@ -855,9 +853,8 @@ export async function eligibleWaitingTextAnswer(
         },
       });
       if (!latest) return null;
-      const { blocks, intact } = readMessageBlocks(latest);
       if (latest.id === found.messageId) break;
-      // A delegated run echoes one status into its own chat after asking.
+      const { blocks, intact } = readMessageBlocks(latest);
       if (!intact) return null;
       if (canSkipWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
         canSkipWaitNotice = false;
@@ -865,6 +862,10 @@ export async function eligibleWaitingTextAnswer(
         continue;
       }
       const passedOver =
+        (latest.role === "user" &&
+          blocks.length === 1 &&
+          blocks[0]?.kind === "text" &&
+          recordedSpeech(blocks[0].text) !== undefined) ||
         messageReaction({ ...latest, blocks }) ||
         (input.replyToMessageId === undefined &&
           (await waitsOnAnotherMember(tx, input, latest, blocks)));

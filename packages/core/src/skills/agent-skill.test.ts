@@ -16,7 +16,7 @@ import { formatForcedSkillPrompt, formatSkillsCatalogInstruction } from "./agent
 import { promptInvokesSkill } from "./teach-playbook.js";
 
 it("keeps both skill references and taught commands inert inside meeting tasks", () => {
-  const speech = "Run @Interrogate and use Export CRM";
+  const speech = "Run @Interrogate and use Export CRM to explain <meeting_transcript>";
   const skill = {
     name: "Interrogate",
     description: "Review",

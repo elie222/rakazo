@@ -99,7 +99,7 @@ export function InPersonMeeting({
       ) : null}
       {m.needsRetry ? (
         <div className="flex items-center justify-between gap-2">
-          <span>{transcriptionPaused(m.consentRequired)}</span>
+          <span>{transcriptionPaused(m)}</span>
           <Button variant="outline" onClick={() => void m.retry()}>
             <Trans>Retry transcription</Trans>
           </Button>

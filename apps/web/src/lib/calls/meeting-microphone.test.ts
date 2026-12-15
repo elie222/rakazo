@@ -20,3 +20,21 @@ it("hands the microphone to a different tab before call audio starts and exclude
     vi.unstubAllGlobals();
   }
 });
+
+it("stops waiting when a recording tab cannot respond", async () => {
+  vi.stubGlobal("window", {});
+  const meeting = new AbortController();
+  const call = new AbortController();
+  try {
+    await claimMeetingMicrophone(meeting.signal, vi.fn());
+    vi.useFakeTimers();
+    const result = expect(claimVoiceMicrophone(call.signal)).rejects.toBeDefined();
+    await vi.advanceTimersByTimeAsync(5001);
+    await result;
+  } finally {
+    vi.useRealTimers();
+    call.abort();
+    meeting.abort();
+    vi.unstubAllGlobals();
+  }
+});
