@@ -19,11 +19,17 @@ import {
 import type { Actor, McpServer, McpServerConfigInput, SpaceAvailability } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
+  MCP_OAUTH_CLIENT_REQUIRED,
   MCP_SERVER_IN_ORGANIZATION,
   McpServerSchema,
   mcpOAuthEnvReferences,
 } from "@rakazo/contracts";
-import { ClientError, mcpAppLogo, mcpPresetLogo } from "@rakazo/core";
+import {
+  ClientError,
+  mcpAppLogo,
+  mcpEndpointRequiresOAuthClient,
+  mcpPresetLogo,
+} from "@rakazo/core";
 import type { McpServer as McpServerRow, Prisma } from "@rakazo/db";
 import {
   assertNameFreeWhereAvailable,
@@ -181,6 +187,36 @@ export function filterValidMcpServerDtos(dtos: McpServer[]): McpServer[] {
         .map((issue) => `${issue.path.join(".")}:${issue.code}`)
         .join("; "),
     });
+  }
+  // A failed registration probe can predate the parent's client. Let the account
+  // start sign-in instead of blocking it behind a second client setup form.
+  const byId = new Map(valid.map((server) => [server.id, server]));
+  for (const account of valid) {
+    if (
+      !account.accountOfId ||
+      account.health.code !== MCP_OAUTH_CLIENT_REQUIRED ||
+      account.oauthClientId ||
+      account.organization ||
+      account.headerKeys.length
+    )
+      continue;
+    const parent = byId.get(account.accountOfId);
+    if (
+      parent?.enabled &&
+      !parent.organization &&
+      parent.oauthClientId &&
+      parent.oauthAuthorizationServer &&
+      parent.endpoint === account.endpoint &&
+      mcpEndpointRequiresOAuthClient(parent.endpoint)
+    ) {
+      account.health = {
+        status: "unknown",
+        message: null,
+        code: null,
+        toolCount: null,
+        checkedAt: null,
+      };
+    }
   }
   return valid;
 }

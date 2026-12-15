@@ -5,16 +5,14 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { RpcInput, RpcOutput } from "@rakazo/contracts";
 import { mcpOAuthStatePrefix } from "@rakazo/contracts";
-import { normalizeMcpEndpoint } from "@rakazo/core";
+import { mcpEndpointRequiresOAuthClient, normalizeMcpEndpoint } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import {
-  personalOrOrganizationItemIn,
-  runAsSystem,
-  serverSecretIn,
-  serverSecretOwner,
-} from "@rakazo/db";
+import { personalOrOrganizationItemIn, runAsSystem, serverSecretIn } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { advisoryLock } from "../../locks/advisory-lock.js";
+import { commitMaterial, lockMcpOAuthMaterial, snapshotMaterial } from "./mcp-oauth-storage.js";
+
+export { lockMcpOAuthMaterial } from "./mcp-oauth-storage.js";
+
 import { withRefreshLock } from "../../locks/refresh-lock.js";
 import type { SecretCleanup, SecretCleanupDeps } from "../../secrets/secret-cleanup.js";
 import { attemptSecretCleanup, cleanUpUnsavedSecret } from "../../secrets/secret-cleanup.js";
@@ -99,19 +97,6 @@ const MAX_PENDING_SESSIONS = 100;
  */
 export const MCP_LOOPBACK_REDIRECT_URI = "http://127.0.0.1:53682/callback";
 
-type MaterialSnapshot = {
-  server: { endpoint: string | null; secretId: string | null };
-  secret: { id: string; ciphertext: string } | null;
-};
-
-/** Serializes changes to one MCP server's stored credential across the API and worker. */
-export function lockMcpOAuthMaterial(
-  tx: Prisma.TransactionClient,
-  serverId: string,
-): Promise<unknown> {
-  return advisoryLock(tx, "mcp-oauth-material", serverId);
-}
-
 export class McpOAuthBroker {
   private readonly pending = new Map<string, Pending>();
 
@@ -181,6 +166,79 @@ export class McpOAuthBroker {
     return this.createProvider(server, context, material, { onPersisted, defaultClients });
   }
 
+  /** A new account can reuse the owner's registered client, never the parent's grant.
+   * Do this on first sign-in so unfinished accounts also pick up a client added later. */
+  private async prepareAccountClient(
+    server: ServerRef & { accountOfId: string; userId: string | null; revision: number },
+    context: ActorRef,
+  ) {
+    if (
+      server.userId !== context.userId ||
+      !server.endpoint ||
+      !mcpEndpointRequiresOAuthClient(server.endpoint)
+    )
+      return;
+    const parentWhere = {
+      id: server.accountOfId,
+      userId: context.userId,
+      organizationId: null,
+      enabled: true,
+      endpoint: server.endpoint,
+      accountOfId: null,
+      ...personalOrOrganizationItemIn(context),
+    };
+    const parent = await this.prisma.mcpServer.findFirst({ where: parentWhere });
+    if (!parent?.secretId) return;
+    const { oauthClient } = (await this.loadMaterial(parent, context)).material;
+    if (!oauthClient?.authorization_server) return;
+    const snapshot = await this.prisma.$transaction((tx) =>
+      snapshotMaterial(tx, server.id, context, server.endpoint),
+    );
+    const material: OAuthMaterial = snapshot.secret
+      ? JSON.parse(await this.secrets.load(snapshot.secret.ciphertext, snapshot.secret.id))
+      : {};
+    if (
+      material.oauthClient ||
+      material.oauth?.tokens ||
+      material.oauth?.clientInformation ||
+      material.secret ||
+      Object.keys(material.headers ?? {}).length
+    )
+      return;
+    // Discard partial discovery from a failed attempt without a client.
+    if (material.oauth) {
+      delete material.oauth;
+      material.oauthGeneration = (material.oauthGeneration ?? 0) + 1;
+    }
+    material.oauthClient = oauthClient;
+    const stored = await this.putMaterial(material, context);
+    const revision = await persistPreparedSecret(this.prisma, this.secrets, stored, () =>
+      this.prisma.$transaction(async (tx) => {
+        for (const id of [parent.id, server.id].sort()) await lockMcpOAuthMaterial(tx, id);
+        const source = await tx.mcpServer.findFirst({
+          where: { ...parentWhere, secretId: parent.secretId },
+          select: { id: true },
+        });
+        const child = await tx.mcpServer.findFirst({
+          where: {
+            id: server.id,
+            userId: context.userId,
+            enabled: true,
+            accountOfId: parent.id,
+            revision: server.revision,
+          },
+          select: { id: true },
+        });
+        const committed =
+          source && child && (await commitMaterial(tx, server.id, context, snapshot, stored, true));
+        if (!committed)
+          throw new McpOAuthRefusedError("The account changed. Try signing in again.");
+        return committed.revision;
+      }),
+    );
+    return { material, secretId: stored.id, revision };
+  }
+
   async begin(
     input: ActorRef & RpcInput<"mcp/oauth/begin"> & { redirectUri: string; botId?: string },
   ): Promise<RpcOutput<"mcp/oauth/begin">> {
@@ -198,7 +256,17 @@ export class McpOAuthBroker {
     )
       throw new McpOAuthRefusedError("The server address changed. Reopen the connection card.");
     const context = { spaceId: input.spaceId, userId: input.userId };
-    const loaded = await this.loadMaterial(server, context);
+    let loaded = await this.loadMaterial(server, context);
+    if (server.accountOfId && !loaded.material.oauthClient && !loaded.material.oauth?.tokens) {
+      const inherited = await this.prepareAccountClient(
+        { ...server, accountOfId: server.accountOfId },
+        context,
+      );
+      if (inherited) {
+        loaded = inherited;
+        server.revision = inherited.revision;
+      }
+    }
     // A stdio server has no MCP endpoint; OAuth runs against its authorization server.
     const target = server.endpoint ?? loaded.material.oauthClient?.authorization_server;
     if (!target) throw new McpOAuthRefusedError("MCP server endpoint is required for OAuth");
@@ -233,6 +301,7 @@ export class McpOAuthBroker {
       defaultClients,
       redirectUri: input.redirectUri,
       state: sessionId,
+      additionalAccount: Boolean(server.accountOfId),
       onAuthorization: (url) => {
         authorizationUrl = url;
       },
@@ -498,7 +567,7 @@ export class McpOAuthBroker {
       },
       async (tx) => {
         const endpoint = pending.stdio ? null : pending.endpoint;
-        const snapshot = await this.snapshot(tx, pending.serverId, input, endpoint);
+        const snapshot = await snapshotMaterial(tx, pending.serverId, input, endpoint);
         const material = snapshot.secret
           ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
           : {};
@@ -669,7 +738,7 @@ export class McpOAuthBroker {
             this.prisma,
             (tx) => lockMcpOAuthMaterial(tx, serverId),
             async (tx) => {
-              const snapshot = await this.snapshot(tx, serverId, context, endpoint);
+              const snapshot = await snapshotMaterial(tx, serverId, context, endpoint);
               const material = snapshot.secret
                 ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
                 : {};
@@ -706,7 +775,7 @@ export class McpOAuthBroker {
               applyGrant(oauth, grant);
               if (grant.tokens) rotated = { material, grant, spent };
               stored = await this.putMaterial(material, context);
-              if (!(await this.commitMaterial(tx, serverId, context, snapshot, stored)))
+              if (!(await commitMaterial(tx, serverId, context, snapshot, stored)))
                 throw new Error("MCP credentials changed during refresh; retry");
               return { grant, record: { id: stored.id, ref: stored.ciphertext, material } };
             },
@@ -777,7 +846,7 @@ export class McpOAuthBroker {
     // Recheck both the pointer and ciphertext under the existing advisory lock.
     for (let attempt = 0; attempt < 5; attempt++) {
       const snapshot = await this.prisma.$transaction((tx) =>
-        this.snapshot(tx, serverId, context, options.expectedEndpoint),
+        snapshotMaterial(tx, serverId, context, options.expectedEndpoint),
       );
       const nextMaterial = snapshot.secret
         ? await this.read(snapshot.secret.ciphertext, snapshot.secret.id)
@@ -848,7 +917,7 @@ export class McpOAuthBroker {
         () =>
           this.prisma.$transaction(async (tx) => {
             await lockMcpOAuthMaterial(tx, serverId);
-            return this.commitMaterial(
+            return commitMaterial(
               tx,
               serverId,
               context,
@@ -878,29 +947,6 @@ export class McpOAuthBroker {
     throw new McpCredentialRefusedError("MCP credentials changed during authorization; retry");
   }
 
-  private async snapshot(
-    tx: Prisma.TransactionClient,
-    serverId: string,
-    context: ActorRef,
-    expectedEndpoint?: string | null,
-  ): Promise<MaterialSnapshot> {
-    const server = await tx.mcpServer.findFirst({
-      where: { id: serverId, ...personalOrOrganizationItemIn(context) },
-      select: { endpoint: true, secretId: true },
-    });
-    if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
-    if (expectedEndpoint !== undefined && server.endpoint !== expectedEndpoint)
-      throw new McpCredentialRefusedError(
-        "MCP server endpoint changed during authorization; reconnect this server",
-      );
-    const secret = server.secretId
-      ? await tx.secret.findFirst({
-          where: { id: server.secretId, ...serverSecretIn(context) },
-        })
-      : null;
-    return { server, secret };
-  }
-
   private putMaterial(
     material: OAuthMaterial,
     context: ActorRef,
@@ -913,60 +959,6 @@ export class McpOAuthBroker {
       botId: "mcp",
       signal: new AbortController().signal,
     });
-  }
-
-  /** Swap in `stored` if the snapshot is still current. The caller holds the credential lock. */
-  private async commitMaterial(
-    tx: Prisma.TransactionClient,
-    serverId: string,
-    context: ActorRef,
-    snapshot: MaterialSnapshot,
-    stored: { id: string; ciphertext: string } | undefined,
-    incrementRevision = false,
-  ): Promise<false | { revision: number }> {
-    const server = await tx.mcpServer.findFirst({
-      where: { id: serverId, ...personalOrOrganizationItemIn(context) },
-      select: {
-        endpoint: true,
-        secretId: true,
-        spaceId: true,
-        allSpaces: true,
-        organizationId: true,
-      },
-    });
-    if (!server) throw new McpCredentialRefusedError("MCP server is unavailable");
-    if (
-      server.endpoint !== snapshot.server.endpoint ||
-      server.secretId !== snapshot.server.secretId
-    )
-      return false;
-    if (server.secretId)
-      await tx.$queryRaw`SELECT id FROM secrets WHERE id = ${server.secretId} FOR UPDATE`;
-    const current = server.secretId
-      ? await tx.secret.findFirst({
-          where: { id: server.secretId, ...serverSecretIn(context) },
-        })
-      : null;
-    if (current?.ciphertext !== snapshot.secret?.ciphertext) return false;
-    if (stored)
-      await tx.secret.create({
-        data: {
-          id: stored.id,
-          ...(await serverSecretOwner(tx, { id: serverId, ...server }, context)),
-          kind: "mcp",
-          ciphertext: stored.ciphertext,
-        },
-      });
-    const { revision } = await tx.mcpServer.update({
-      where: { id: serverId },
-      data: {
-        secretId: stored?.id ?? null,
-        ...(incrementRevision ? { revision: { increment: 1 } } : {}),
-      },
-    });
-    if (server.secretId && server.secretId !== stored?.id)
-      await tx.secret.deleteMany({ where: { id: server.secretId } });
-    return { revision };
   }
 
   private async read(ciphertext: string, recordId: string): Promise<OAuthSessionMaterial> {

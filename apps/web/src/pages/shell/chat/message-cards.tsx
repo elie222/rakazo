@@ -13,6 +13,7 @@ import {
   waitForSignIn,
 } from "@rakazo/core";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
+import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -187,7 +188,9 @@ export function AppConnectCard({
   } | null>(null);
   const queries = useSpaceQueries();
   const accountServers = useQuery(
-    queries.mcp.servers.list.queryOptions({ enabled: Boolean(block.accountServerId) }),
+    queries.mcp.servers.list.queryOptions({
+      enabled: Boolean(block.accountServerId || block.accountParentId),
+    }),
     queryClient,
   );
   const {
@@ -195,6 +198,9 @@ export function AppConnectCard({
     accountName,
     setAccountName,
     accountId,
+    loadingParent,
+    existing,
+    connected,
     accountTitle,
     adding,
     canEdit,
@@ -230,7 +236,7 @@ export function AppConnectCard({
       .catch(() => undefined);
   }
 
-  async function authorize(editClient = false) {
+  async function authorize(editClient = false, useExisting = false) {
     if (!canAuthorize) return;
     if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
@@ -285,7 +291,7 @@ export function AppConnectCard({
             spaceId,
             signal: controller.signal,
             onSlow: () => setBusy(false),
-            ...accountRequest(editClient, controller.signal),
+            ...accountRequest(editClient, controller.signal, useExisting),
           });
           if (controller.signal.aborted) return;
           if (result === "connected" || result === "already_connected") await finishConnect();
@@ -355,15 +361,17 @@ export function AppConnectCard({
         </span>
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : needsForm || oauthSetupServer ? null : canAuthorize ? (
-          <Button disabled={busy || missingName} onClick={() => void authorize()}>
+        ) : needsForm || oauthSetupServer || existing ? null : canAuthorize ? (
+          <Button disabled={busy || loadingParent || missingName} onClick={() => void authorize()}>
             {busy
               ? t`Waiting…`
               : adding
                 ? t`Add account`
                 : block.organizationConnectionId
                   ? t`Reconnect`
-                  : t`Connect`}
+                  : block.accountParentId
+                    ? t`Sign in`
+                    : t`Connect`}
           </Button>
         ) : (
           <span className="text-body-sm text-muted-foreground">
@@ -371,9 +379,26 @@ export function AppConnectCard({
           </span>
         )}
       </div>
-      {status !== "connected" && showAccountActions ? (
-        <div className="mt-3 flex items-center gap-2">
-          {canEdit ? (
+      {status !== "connected" && !loadingParent && showAccountActions ? (
+        <div className="mt-3 space-y-2">
+          {connected.map((row) => (
+            <div key={row.id} className="flex items-center justify-between gap-2 text-body-sm">
+              <span className="truncate">{row.name}</span>
+              {row === existing ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void authorize(false, true)}
+                >
+                  <Trans>Use existing</Trans>
+                </Button>
+              ) : (
+                <SuccessPop label={t`Connected`} />
+              )}
+            </div>
+          ))}
+          {canEdit && !existing ? (
             <Button
               variant="secondary"
               size="sm"
@@ -386,14 +411,36 @@ export function AppConnectCard({
           {adding ? (
             <Input
               aria-label={t`Account name`}
-              placeholder={t`Account name`}
+              placeholder={existing ? t`Account name (optional)` : t`Account name`}
               maxLength={60}
               value={accountName ?? ""}
               disabled={busy}
               onChange={(event) => setAccountName(event.target.value)}
             />
           ) : null}
-          {!accountId ? (
+          {existing ? (
+            <>
+              <Button className="w-full" disabled={busy} onClick={() => void authorize()}>
+                {busy ? t`Waiting…` : t`Add another account`}
+              </Button>
+              {canEdit ? (
+                <Disclosure
+                  summary={<Trans>Advanced</Trans>}
+                  summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
+                >
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void authorize(true)}
+                  >
+                    <Trans>Edit OAuth client</Trans>
+                  </Button>
+                </Disclosure>
+              ) : null}
+            </>
+          ) : null}
+          {!accountId && !existing ? (
             <Button variant="secondary" size="sm" disabled={busy} onClick={toggleAccount}>
               {accountName === null ? t`Add another` : t`Cancel`}
             </Button>

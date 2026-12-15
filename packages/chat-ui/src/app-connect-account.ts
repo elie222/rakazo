@@ -53,28 +53,39 @@ export function useAppConnectAccount(
       setOauthSetupServer(null);
   }, [fresh, created, missingAccount, oauthSetupServer, boundId]);
   const accountId = missingAccount ? undefined : boundId;
-  const adding = !accountId && accountName !== null;
+  const family =
+    block.accountParentId && !boundId && appCard
+      ? (read?.data?.filter(
+          (row) => row.id === block.accountParentId || row.accountOfId === block.accountParentId,
+        ) ?? [])
+      : [];
+  const connected = family.filter((row) => row.enabled && row.oauthStatus === "connected");
+  const existing = connected.find((row) => row.id === block.accountParentId);
+  let next = family.length + 1;
+  while (family.some((row) => row.name.endsWith(` (${next})`))) next++;
+  const adding = !accountId && (accountName !== null || !!existing);
   const canEdit = Boolean(
     (block.accountParentId || accountId) &&
       !missingAccount &&
-      !adding &&
+      (!adding || existing) &&
       mcpEndpointRequiresOAuthClient(endpoint),
   );
 
-  function accountRequest(editClient: boolean, signal: AbortSignal) {
+  function accountRequest(editClient: boolean, signal: AbortSignal, useExisting = false) {
+    const create = adding && !editClient && !useExisting;
     // A deleted child can be replaced. A missing root must never fall back to an endpoint match.
-    const id = adding ? block.accountParentId : (created?.id ?? intent?.account?.id);
+    const id = create ? block.accountParentId : (created?.id ?? intent?.account?.id);
     return {
       card: appCard,
       account:
         appCard && id
-          ? { id, addName: adding ? accountName.trim() : undefined, editClient }
+          ? { id, addName: create ? accountName?.trim() || String(next) : undefined, editClient }
           : undefined,
       offerSetup: true,
       onServer: ({ server, setupRequired }: RpcOutput<"mcp/servers/connect">) => {
         if (signal.aborted) return;
         if (
-          adding ||
+          create ||
           (appCard && !intent.account && !server.organization && server.manageable !== false)
         )
           setCreated(server);
@@ -87,6 +98,9 @@ export function useAppConnectAccount(
     accountName,
     setAccountName,
     accountId,
+    loadingParent: Boolean(block.accountParentId && !boundId && !read?.data && read?.isFetching),
+    existing,
+    connected,
     accountTitle: savedAccount?.name ?? created?.name,
     adding,
     canEdit,
@@ -94,7 +108,8 @@ export function useAppConnectAccount(
       appCard && !oauthSetupServer && ((block.accountParentId && !accountId) || canEdit),
     ),
     missingName:
-      (!!block.accountParentId && missingAccount && !adding) || (adding && !accountName.trim()),
+      (!!block.accountParentId && missingAccount && !adding) ||
+      (adding && !existing && !accountName?.trim()),
     toggleAccount: () => setAccountName(adding ? null : ""),
     oauthSetupServer,
     setOauthSetupServer,

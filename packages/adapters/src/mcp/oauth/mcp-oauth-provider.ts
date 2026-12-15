@@ -99,6 +99,7 @@ type PersistMaterial = (
 ) => Promise<TokenGrant | undefined>;
 
 export type ProviderOptions = {
+  additionalAccount?: boolean;
   redirectUri?: string;
   state?: string;
   onAuthorization?: (url: URL) => void;
@@ -448,6 +449,17 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
     if (extra) {
       for (const [key, value] of Object.entries(parseMcpOAuthAuthorizationParams(extra)))
         if (!authorizationUrl.searchParams.has(key)) authorizationUrl.searchParams.set(key, value);
+    }
+    if (
+      this.options.additionalAccount &&
+      mcpOAuthIssuerHint(this.material.oauth?.discoveryState?.authorizationServerUrl)?.accountPicker
+    ) {
+      const params = authorizationUrl.searchParams;
+      const prompts = new Set((params.get("prompt") ?? "").split(/\s+/).filter(Boolean));
+      prompts.delete("none");
+      prompts.add("select_account");
+      params.set("prompt", [...prompts].join(" "));
+      params.delete("login_hint");
     }
     requestOfflineAccess(authorizationUrl, this.material.oauth?.discoveryState);
     // Configured parameters are added after validation; keep the final URL within bounds too.
