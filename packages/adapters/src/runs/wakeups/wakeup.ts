@@ -364,7 +364,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       drainTimeoutMs?: number;
       /** Test seam for the idle stop bound. */
       idleStopTimeoutMs?: number;
-      /** Test seam for the process's database outage streak. */
+      /** An embedded queue can track its own connection failures. */
       outage?: DatabaseOutage;
     } = {},
   ) {}

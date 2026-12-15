@@ -93,7 +93,7 @@ export function createDeadJobPruner(
                and dead.updated_at < now() - make_interval(days => $1::int)
                and dead.run_at < now() - make_interval(days => $1::int)
                and tasks.identifier <> 'routine.retry'
-               and (tasks.identifier <> $3::text or dead.key is distinct from
+               and (tasks.identifier <> $3::text or dead.payload->>'seatRecovery' = 'true' or dead.key is distinct from
                  ($4::text || (dead.payload->>'organizationId')))
              order by dead.id
              limit $2
@@ -127,17 +127,22 @@ export function createDeadJobPruner(
 
 // Graphile keeps a crashed API's job locked for four hours. Once its seat lease is gone,
 // replace the keyed job so a late completion of the old attempt cannot delete the retry.
-// Also restart exhausted deliveries once their final backoff expires. No new join may follow.
+// Give exhausted deliveries one more budget after backoff. A fresh membership change
+// replaces the payload, while a crashed delivery keeps the current recovery marker.
 export async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
   await pool.query(
     `
-    SELECT graphile_worker.add_job($1::text, jobs.payload, job_key => jobs.key)
+    SELECT graphile_worker.add_job($1::text,
+      CASE WHEN jobs.locked_at IS NULL
+        THEN (jobs.payload::jsonb || '{"seatRecovery":true}'::jsonb)::json
+        ELSE jobs.payload END, job_key => jobs.key)
     FROM graphile_worker._private_jobs AS jobs
     JOIN graphile_worker._private_tasks AS tasks ON tasks.id = jobs.task_id
     WHERE tasks.identifier = $1::text
       AND jobs.key = $2::text || (jobs.payload->>'organizationId')
       AND (jobs.locked_at < now() - interval '5 minutes'
-        OR (jobs.locked_at IS NULL AND jobs.attempts >= jobs.max_attempts AND jobs.run_at <= now()))
+        OR (jobs.locked_at IS NULL AND jobs.attempts >= jobs.max_attempts AND jobs.run_at <= now()
+          AND jobs.payload->>'seatRecovery' IS DISTINCT FROM 'true'))
       AND NOT EXISTS (
         SELECT 1 FROM leases WHERE key = $3::text || (jobs.payload->>'organizationId')
           AND "expiresAt" > now()

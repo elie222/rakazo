@@ -5,6 +5,7 @@ import { createRefreshCoalescer, settleWithTimeout } from "@rakazo/core";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
 import {
   createListenerPool,
+  DatabaseOutage,
   organizationSeatCount,
   retryWhileDatabaseUnavailable,
 } from "@rakazo/db";
@@ -142,6 +143,8 @@ export async function startSeatWorker(
   const host = new GraphileJobWorkerHost(pool, {
     listenerPool,
     embedded: true,
+    // Listener failures must not throttle unrelated API recovery work.
+    outage: new DatabaseOutage(),
     pollInterval: 5_000,
     drainTimeoutMs,
   });
