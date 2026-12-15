@@ -32,7 +32,7 @@ export function PointLive({
   children: ReactNode;
 }) {
   const { t } = useLingui();
-  const [phase, setPhase] = useState<"idle" | "confirm" | "connecting" | "live" | "error">("idle");
+  const [phase, setPhase] = useState<"idle" | "connecting" | "live" | "error">("idle");
   const [error, setError] = useState("");
   const [approval, setApproval] = useState<ScreenApproval>();
   const [noMic, setNoMic] = useState(false);
@@ -68,8 +68,12 @@ export function PointLive({
       const { startLiveVoiceSession } = await import("../../../lib/calls/live-voice-client");
       if (!active.current) return;
       const liveGrant = await shareWindow(true);
-      if (!liveGrant) return fail();
       if (!active.current) return;
+      if (!liveGrant) {
+        active.current = false;
+        setPhase("idle");
+        return;
+      }
       client.current = startLiveVoiceSession({
         botId,
         spaceId,
@@ -100,28 +104,21 @@ export function PointLive({
           className="me-2 rounded-full"
           variant="secondary"
           size="sm"
-          onClick={() => setPhase("confirm")}
+          onClick={() => void start()}
         >
           <AudioLines />
           {t`Live`}
         </Button>
       </div>
-      {phase === "idle" ? null : phase === "confirm" || phase === "error" ? (
+      {phase === "idle" ? null : phase === "error" ? (
         <div className="flex flex-col gap-2 p-3 text-body-sm">
-          <p className="break-words px-1">
-            {phase === "error"
-              ? error
-              : t`Let your voice provider read and control ${app} while you talk? It will receive your audio and window text, and may see images of the whole app window.`}
-          </p>
+          <p className="break-words px-1">{error}</p>
           <div className="flex justify-end gap-2">
             <Button
               variant="secondary"
               size="sm"
               onClick={() => setPhase("idle")}
             >{t`Back`}</Button>
-            {phase === "confirm" && (
-              <Button size="sm" onClick={() => void start()}>{t`Start live control`}</Button>
-            )}
           </div>
         </div>
       ) : (

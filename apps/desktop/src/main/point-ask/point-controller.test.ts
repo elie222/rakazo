@@ -82,7 +82,9 @@ function setup(options: { enabled?: boolean; wayland?: boolean; mac?: boolean } 
     render: (frame: (on: typeof display) => OverlayFrame) => void frames.push(frame(display)),
     hide: () => restore,
   };
+  const confirmLive = vi.fn(async () => true);
   const host: PointHost = {
+    confirmLive,
     platform: options.mac ? "darwin" : "win32",
     wayland: options.wayland ?? false,
     ownPids: new Set([1]),
@@ -130,6 +132,7 @@ function setup(options: { enabled?: boolean; wayland?: boolean; mac?: boolean } 
   }
   return {
     point,
+    confirmLive,
     backend,
     overlays,
     opened,
@@ -150,10 +153,16 @@ afterEach(() => void vi.useRealTimers());
 
 describe("Point and Ask controller", () => {
   it("ties image access to the panel session and selected process", async () => {
-    const { point, ask } = setup({ mac: true });
+    const { point, ask, confirmLive } = setup({ mac: true });
     const { session } = await ask(150);
-    expect(point.shareWindow(session - 1, true)).toBeUndefined();
-    const grant = point.shareWindow(session, true)!;
+    expect(await point.shareWindow(session - 1, true)).toBeUndefined();
+    expect(confirmLive).not.toHaveBeenCalled();
+    confirmLive.mockResolvedValueOnce(false);
+    expect(await point.shareWindow(session, true)).toBeUndefined();
+    const pending = point.shareWindow(session, true);
+    await point.shareWindow(session, false);
+    expect(await pending).toBeUndefined();
+    const grant = (await point.shareWindow(session, true))!;
     const signal = liveWindowTarget(grant)?.signal;
     expect(signal?.aborted).toBe(false);
     expect(liveWindowTarget(grant)?.pid).toBe(4242);

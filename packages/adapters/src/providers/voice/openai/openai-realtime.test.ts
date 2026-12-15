@@ -132,8 +132,47 @@ describe("OpenAI realtime session", () => {
           delta: item_id,
         }),
       );
+    for (const item_id of ["old", "new"])
+      socket.send(
+        JSON.stringify({
+          type: "conversation.item.input_audio_transcription.completed",
+          item_id,
+          transcript: item_id,
+        }),
+      );
+    await until(() => events.length >= 4);
+    expect(events).toEqual([
+      { type: "speech_started" },
+      { type: "speech_partial", delta: "new" },
+      { type: "transcript", speaker: "party", text: "old" },
+      { type: "transcript", speaker: "party", text: "new", currentFinal: true },
+    ]);
+    await session.close();
+  });
+
+  it("requests one reply after all parallel screen results arrive", async () => {
+    const session = await open({ screen: true });
+    const socket = sockets[0]!;
+    socket.send(JSON.stringify({ type: "response.created", response: { id: "turn" } }));
+    socket.send(
+      JSON.stringify({
+        type: "response.done",
+        response: {
+          id: "turn",
+          status: "completed",
+          output: ["a", "b"].map((call_id) => ({ type: "function_call", name: "screen", call_id })),
+        },
+      }),
+    );
     await until(() => events.length >= 2);
-    expect(events).toEqual([{ type: "speech_started" }, { type: "speech_partial", delta: "new" }]);
+    session.toolResult("b", "ok", true);
+    session.toolResult("a", "ok", true);
+    await nextMessage("response.create");
+    expect(received.slice(1).map((event) => event.type)).toEqual([
+      "conversation.item.create",
+      "conversation.item.create",
+      "response.create",
+    ]);
     await session.close();
   });
 

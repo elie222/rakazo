@@ -51,7 +51,7 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   expect(await check()).toBeUndefined();
 });
 
-function fixture(shareImages = false) {
+function fixture(shareImages = false, actionError?: string) {
   const image = vi.fn();
   const approval = vi.fn();
   const requests: HostComputerRequest[] = [];
@@ -85,7 +85,7 @@ function fixture(shareImages = false) {
       } else {
         dispatch.resolve(signal);
         await finish.promise;
-        yield { completed: 1, observation: view } as T;
+        yield { completed: actionError ? 0 : 1, error: actionError, observation: view } as T;
       }
     },
   };
@@ -337,4 +337,43 @@ it("lets a current response request another read after failed prefetch", async (
   const result = await session.tool({ kind: "observe", revision: 0 }, true);
   expect(JSON.parse(result!)).toMatchObject({ tree: view.tree });
   expect(requests.map((r) => r.method)).toEqual(["screenObserve", "screenObserve"]);
+});
+
+it.each([1, 2])("requires approval when both command forms match element %i", async (element) => {
+  const { session, context, view, approval, requests } = fixture();
+  view.tree += '\n- [2] AXButton "the Green button"';
+  session.begin();
+  await context.promise;
+  session.transcript("Click the Green button");
+  const pending = session.tool({ ...click, element });
+  session.decide(approval.mock.calls[0]?.[0].id, false);
+  await pending;
+  expect(requests).toHaveLength(1);
+});
+
+it("withholds returned and cached trees when permission is revoked", async () => {
+  const { session, authorize, refused, context } = fixture();
+  session.begin();
+  await context.promise;
+  authorize.mockResolvedValue(false);
+  expect(await session.tool({ ...click, revision: 0 }, true)).toBeUndefined();
+  expect(refused).toHaveBeenCalledOnce();
+
+  const next = fixture();
+  next.authorize.mockResolvedValueOnce(true).mockResolvedValue(false);
+  next.session.begin();
+  expect(await next.session.tool({ kind: "observe" }, true)).toBeUndefined();
+  expect(next.refused).toHaveBeenCalledOnce();
+});
+
+it("warns against retrying uncertain actions without passing driver text to the model", async () => {
+  const { session, context, finish } = fixture(false, "private diagnostic");
+  session.begin();
+  await context.promise;
+  session.transcript("Click Green");
+  finish.resolve();
+  const result = JSON.parse((await session.tool(click))!);
+  expect(result.completed).toBe(0);
+  expect(result.error).toMatch(/do not retry/i);
+  expect(result.error).not.toContain("private diagnostic");
 });

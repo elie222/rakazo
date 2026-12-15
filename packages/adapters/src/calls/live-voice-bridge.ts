@@ -465,7 +465,7 @@ export class LiveVoiceBridge {
             return;
           case "transcript": {
             const speaker = event.speaker === "party" ? "user" : "bot";
-            if (speaker === "user") {
+            if (speaker === "user" && (!screen || event.currentFinal)) {
               if (!hasUserSpoken) screen?.begin();
               screen?.transcript(event.text);
               hasUserSpoken = true;

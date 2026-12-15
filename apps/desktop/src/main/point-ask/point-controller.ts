@@ -74,6 +74,7 @@ export type PointHost = {
   ownFrames(): Rect[];
   pointer(): Point;
   locked(): boolean;
+  confirmLive(app: string): Promise<boolean>;
   enabled(): boolean;
   targetUrl(): string | null;
   backend(): PointBackend;
@@ -121,6 +122,8 @@ export function createPointController(host: PointHost) {
   let sessionWindow: PanelWindow | null = null;
   let session: ReturnType<typeof createPointSession> | null = null;
   let sessionId = 0;
+  let confirming = false;
+  let shareRequest = 0;
   let guide: PickTarget | undefined;
   let guideTimer: NodeJS.Timeout | undefined;
   let lookup: AbortController | undefined;
@@ -647,10 +650,12 @@ export function createPointController(host: PointHost) {
     state,
     sendState,
     sent,
-    shareWindow(id: unknown, enabled: unknown) {
+    async shareWindow(id: unknown, enabled: unknown) {
       if (id !== sessionId || (platform !== "darwin" && platform !== "win32")) return;
+      const request = ++shareRequest;
       stopSharing();
       if (
+        confirming ||
         enabled !== true ||
         phase !== "composing" ||
         picks.length !== 1 ||
@@ -658,8 +663,27 @@ export function createPointController(host: PointHost) {
         host.locked()
       )
         return;
-      const pid = Number(picks[0].windowKey.split(":")[0]);
+      const pick = picks[0];
+      const pid = Number(pick.windowKey.split(":")[0]);
       if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
+      confirming = true;
+      try {
+        if (!(await host.confirmLive(pick.source.app))) return;
+      } finally {
+        confirming = false;
+      }
+      if (
+        request !== shareRequest ||
+        id !== sessionId ||
+        phase !== "composing" ||
+        picks.length !== 1 ||
+        picks[0] !== pick ||
+        host.locked() ||
+        !sessionWindow ||
+        sessionWindow !== host.panel() ||
+        sessionWindow.isDestroyed()
+      )
+        return;
       sharing = { pid, grant: randomUUID(), controller: new AbortController() };
       return sharing.grant;
     },

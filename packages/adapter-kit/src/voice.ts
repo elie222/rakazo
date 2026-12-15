@@ -59,7 +59,7 @@ export type RealtimeVoiceEvent =
   | { type: "speech_started" }
   | { type: "speech_partial"; delta: string }
   /** A finished line of speech: the model's own (`agent`) or the far end's (`party`). */
-  | { type: "transcript"; speaker: "agent" | "party"; text: string }
+  | { type: "transcript"; speaker: "agent" | "party"; text: string; currentFinal?: boolean }
   | {
       type: "tool_call";
       currentResponse?: boolean;

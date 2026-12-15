@@ -226,12 +226,23 @@ export function liveScreenSession(input: {
     }
   }
 
-  async function execute(action: z.infer<typeof command>, signal: AbortSignal) {
+  async function requireAccess(signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!(await input.authorize())) throw new LiveScreenDenied();
+    signal.throwIfAborted();
+  }
+
+  async function execute(action: z.infer<typeof command> | "refresh", signal: AbortSignal) {
+    if (action === "refresh") {
+      const cached = view;
+      await requireAccess(signal);
+      if (!cached || cached !== view) return;
+      return JSON.stringify({ error: SCREEN_REPLIES.outdated, revision, app, tree: cached.tree });
+    }
     const snapshot = view?.snapshot;
     watching?.abort();
     view = undefined;
-    if (!(await input.authorize())) throw new LiveScreenDenied();
-    signal.throwIfAborted();
+    await requireAccess(signal);
     const request = { botId, app, liveGrant: input.target.liveGrant };
     if (action.kind === "observe") {
       const observation = await lastDeviceValue(
@@ -244,6 +255,7 @@ export function liveScreenSession(input: {
       );
       signal.throwIfAborted();
       if (!observation.snapshot) return SCREEN_REPLIES.unavailable;
+      await requireAccess(signal);
       return JSON.stringify(describe(observation, signal));
     } else if (snapshot) {
       const first = !acted;
@@ -266,15 +278,17 @@ export function liveScreenSession(input: {
         getLogger().info("live_screen.first_result", {
           elapsedMs: Math.round(performance.now() - started),
         });
+      if (result.observation?.snapshot) await requireAccess(signal);
       return JSON.stringify({
         completed: result.completed,
+        error: result.error ? SCREEN_REPLIES.unavailable : undefined,
         view: result.observation?.snapshot ? describe(result.observation, signal) : undefined,
       });
     }
     return SCREEN_REPLIES.unavailable;
   }
 
-  function run(action: z.infer<typeof command>, signal: AbortSignal) {
+  function run(action: z.infer<typeof command> | "refresh", signal: AbortSignal) {
     return runAsTenant(actor, () => execute(action, signal)).catch((error: unknown) => {
       if (signal.aborted) return;
       if (error instanceof ClientError) {
@@ -342,7 +356,7 @@ export function liveScreenSession(input: {
       if (requested !== revision) {
         if (!currentResponse || refreshed) return;
         refreshed = true;
-        return JSON.stringify({ error: SCREEN_REPLIES.outdated, revision, app, tree: view.tree });
+        return run("refresh", AbortSignal.any([turn.signal, input.signal]));
       }
       if (
         raw.kind === "highlight" &&
@@ -367,16 +381,21 @@ export function liveScreenSession(input: {
           const control = matches[0];
           if (!control || matches.length !== 1) return SCREEN_REPLIES.stale;
           if (action.kind !== "scroll") {
-            const name = control.label?.toLowerCase();
+            const matchesRequest = (row: typeof control) => {
+              const name = row.label?.toLowerCase();
+              return (
+                name &&
+                (requestText === `click ${name}` || requestText === `click the ${name} button`)
+              );
+            };
             // A final, explicit command for a unique button is itself authorization for one click.
             const direct =
               action.kind === "click" &&
               !acted &&
               !screenTreeTruncated(view.tree) &&
               control.role.toLowerCase() === "button" &&
-              name &&
-              (requestText === `click ${name}` || requestText === `click the ${name} button`) &&
-              rows.filter((row) => row.label?.toLowerCase() === name).length === 1;
+              matchesRequest(control) &&
+              rows.filter(matchesRequest).length === 1;
             if (
               !direct &&
               !(await confirm(

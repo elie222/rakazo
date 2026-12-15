@@ -194,6 +194,12 @@ export function openOpenAiStyleRealtimeSession(
   const log = getLogger();
   const emit = (event: RealtimeVoiceEvent) => config.onEvent(event);
   let speechItem: string | undefined;
+  const pendingCalls = new Set<string>();
+  let needsResponse = false;
+  function resetCalls() {
+    pendingCalls.clear();
+    needsResponse = false;
+  }
   let responseId: string | undefined;
   let interrupted = false;
   let responseActive = false;
@@ -239,6 +245,7 @@ export function openOpenAiStyleRealtimeSession(
             interrupted = false;
             responseActive = false;
             responseId = undefined;
+            resetCalls();
             speechItem = event.item_id;
             emit({ type: "speech_started" });
             return;
@@ -254,10 +261,16 @@ export function openOpenAiStyleRealtimeSession(
               emit({ type: "speech_partial", delta: event.delta });
             return;
           case "conversation.item.input_audio_transcription.completed": {
-            if (config.screen && event.item_id && speechItem !== event.item_id) return;
+            const currentFinal = config.screen && !!speechItem && speechItem === event.item_id;
             if (event.item_id === speechItem) speechItem = undefined;
             const text = event.transcript?.trim();
-            if (text) emit({ type: "transcript", speaker: "party", text });
+            if (text)
+              emit({
+                type: "transcript",
+                speaker: "party",
+                text,
+                ...(currentFinal ? { currentFinal } : {}),
+              });
             return;
           }
           case "response.done": {
@@ -273,13 +286,16 @@ export function openOpenAiStyleRealtimeSession(
               (config.screen && event.response?.status && event.response.status !== "completed")
             )
               return;
-            for (const item of event.response?.output ?? []) {
-              if (item.type !== "function_call" || !item.call_id || !item.name) continue;
+            const calls = (event.response?.output ?? []).filter(
+              (item) => item.type === "function_call" && item.call_id && item.name,
+            );
+            if (config.screen) for (const item of calls) pendingCalls.add(item.call_id!);
+            for (const item of calls) {
               emit({
                 type: "tool_call",
                 ...(config.screen ? { currentResponse: true } : {}),
-                callId: item.call_id,
-                name: item.name,
+                callId: item.call_id!,
+                name: item.name!,
                 arguments: item.arguments ?? "{}",
               });
             }
@@ -308,6 +324,7 @@ export function openOpenAiStyleRealtimeSession(
     (handle) => ({
       interrupt: config.screen
         ? () => {
+            resetCalls();
             interrupted = true;
             speechItem = undefined;
             if (responseActive) handle.send({ type: "response.cancel", response_id: responseId });
@@ -366,7 +383,13 @@ export function openOpenAiStyleRealtimeSession(
           type: "conversation.item.create",
           item: { type: "function_call_output", call_id: callId, output },
         });
-        if (respond) handle.send({ type: "response.create" });
+        if (config.screen) {
+          if (!pendingCalls.delete(callId)) return;
+          needsResponse ||= respond;
+          if (pendingCalls.size || !needsResponse) return;
+          needsResponse = false;
+        } else if (!respond) return;
+        handle.send({ type: "response.create" });
       },
       close: () => handle.close(),
     }),
