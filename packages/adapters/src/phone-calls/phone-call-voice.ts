@@ -59,7 +59,7 @@ export function checkPhoneVoice(
     if (!secret)
       throw new PhoneVoiceRefusal("BAD_REQUEST", "Reconnect the voice provider before calling.");
     const signal = deadlineSignal(20_000, runSignal);
-    const plaintext = await secretStore.load(secret.ciphertext, secret.id);
+    const plaintext = await secretStore.load(secret.ciphertext, { recordId: secret.id, signal });
     const apiKey = await resolveVoiceKey(
       { prisma, secretStore },
       owner,

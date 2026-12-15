@@ -94,7 +94,13 @@ export async function resolveVoiceKey(
       where: { id: credential.secretId, userId: scope.userId, spaceId: null },
     });
     if (!row) throw missing();
-    const stored = await readModelCredential(deps.secretStore, row.ciphertext, row.id, "voice");
+    const stored = await readModelCredential(
+      deps.secretStore,
+      row.ciphertext,
+      row.id,
+      "voice",
+      signal,
+    );
     try {
       const { secret, apiKey } = await resolveStoredModelAuth(
         deps.prisma,
