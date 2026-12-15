@@ -11,8 +11,6 @@ import {
   parseSkillMd,
 } from "@rakazo/core";
 import { z } from "zod";
-import { githubSource } from "../providers/skill-source/github/source.js";
-import { gitlabSource } from "../providers/skill-source/gitlab/source.js";
 import { fetchSafeWebBytes, isBlockedHostname, WebHttpError } from "../web/web-ssrf.js";
 
 const MAX_SKILLS = 100;
@@ -42,7 +40,7 @@ export function skillStoreUrl(value: string) {
     path.includes("%") ||
     looksLikeCredential(url.href) ||
     looksLikeCredential(path) ||
-    containsRandomToken(path)
+    path.split("/").some(containsRandomToken)
   )
     throw invalid("Use a store URL without access tokens.");
   if (isBlockedHostname(url.hostname))
@@ -84,6 +82,10 @@ export async function previewSkillSource(
       contents = documents(Buffer.from(input.archive, "base64"));
     } else {
       const url = new URL(skillStoreUrl(input.url));
+      const [{ githubSource }, { gitlabSource }] = await Promise.all([
+        import("../providers/skill-source/github/source.js"),
+        import("../providers/skill-source/gitlab/source.js"),
+      ]);
       const request = githubSource(url) ?? gitlabSource(url);
       const { body } = await fetchBytes(request?.url ?? url.href, {
         signal,

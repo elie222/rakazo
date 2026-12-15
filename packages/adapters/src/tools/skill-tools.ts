@@ -87,8 +87,10 @@ export function builtinAgentSkillRecords(
 export async function instanceSkills(
   db: Pick<Prisma.TransactionClient, "instanceSkill">,
   includeContent = true,
+  where?: Prisma.InstanceSkillWhereInput,
 ): Promise<AgentSkill[]> {
   const rows = await db.instanceSkill.findMany({
+    where,
     select: { id: true, name: true, description: true, content: includeContent, createdAt: true },
     orderBy: { name: "asc" },
   });
@@ -108,10 +110,13 @@ export async function defaultSkillRecords(
   db: Partial<Pick<Prisma.TransactionClient, "instanceSkill" | "user">>,
   userId: string,
   includeContent = true,
+  where?: Prisma.InstanceSkillWhereInput,
 ): Promise<AgentSkill[]> {
   const [hidden, shared] = await Promise.all([
     hiddenBuiltinSkillNames(db, userId),
-    db.instanceSkill ? instanceSkills({ instanceSkill: db.instanceSkill }, includeContent) : [],
+    db.instanceSkill
+      ? instanceSkills({ instanceSkill: db.instanceSkill }, includeContent, where)
+      : [],
   ]);
   return mergeBuiltinSkills<AgentSkill>(
     shared,
@@ -272,16 +277,19 @@ async function listVisibleSkillRecords(
 export async function listAgentSkillRecords(
   prisma: PrismaClient,
   owner: SkillOwner,
-  includeSharedContent = true,
+  includeSharedContent: boolean | string[] = true,
 ) {
-  const records = await listVisibleSkillRecords(prisma, owner, includeSharedContent);
+  const records = await listVisibleSkillRecords(prisma, owner, includeSharedContent === true);
   const seen = new Set<string>();
-  return records.filter((skill) => {
+  const unique = records.filter((skill) => {
     const name = skill.name.trim().toLowerCase();
     if (seen.has(name)) return false;
     seen.add(name);
     return true;
   });
+  return Array.isArray(includeSharedContent)
+    ? loadSharedReferences(prisma, includeSharedContent, unique)
+    : unique;
 }
 
 export async function expandTurnSkills(
@@ -302,20 +310,21 @@ export async function expandTurnSkills(
 }
 
 /** Load only shared instructions that will be expanded into this turn. */
-export async function loadSharedReferences(
-  prisma: PrismaClient,
-  prompt: string,
-  skills: SkillRecord[],
+export async function loadSharedReferences<T extends SkillRecord>(
+  prisma: Pick<Prisma.TransactionClient, "instanceSkill">,
+  prompts: string | string[],
+  skills: T[],
 ) {
   const shared = skills.filter((skill) => skill.source === "instance");
   if (!shared.length) return skills;
-  const forced = extractForcedSkillName(prompt);
-  const mentions = extractRoutineSkillMentions(
-    prompt,
-    skills.map((skill) => skill.name),
-  );
-  if (forced) mentions.push(forced.name);
-  const ids = mentions.flatMap((name) => {
+  const names = skills.map((skill) => skill.name);
+  const mentions = new Set<string>();
+  for (const prompt of typeof prompts === "string" ? [prompts] : prompts) {
+    const forced = extractForcedSkillName(prompt);
+    if (forced) mentions.add(forced.name);
+    for (const name of extractRoutineSkillMentions(prompt, names)) mentions.add(name);
+  }
+  const ids = [...mentions].flatMap((name) => {
     const match = findSkillByName(shared, name);
     return match?.id ? [match.id.slice("instance:".length)] : [];
   });

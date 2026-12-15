@@ -220,7 +220,11 @@ async function computerSwitches(
   for (const bot of bots) botOwners.set(bot.id, bot.userId);
   const groups = new Set(groupThreads.map((thread) => thread.id));
   const skills = own.some((row) => row.computerPromptHash)
-    ? await listAgentSkillRecords(deps.prisma, actor)
+    ? await listAgentSkillRecords(
+        deps.prisma,
+        actor,
+        own.filter((row) => row.computerPromptHash).map((row) => row.prompt),
+      )
     : [];
   const switches = new Map<string, boolean>();
   for (const row of own) {

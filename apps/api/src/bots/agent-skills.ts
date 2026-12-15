@@ -305,9 +305,11 @@ export function createAgentSkillsService(
 
     async get(actor: Actor, input: { skillId?: string; name?: string }): Promise<AgentSkill> {
       if (input.skillId?.startsWith("builtin:") || input.skillId?.startsWith("instance:")) {
-        const builtin = (await defaultSkillRecords(prisma, actor.userId)).find(
-          (skill) => skill.id === input.skillId,
-        );
+        const builtin = (
+          await defaultSkillRecords(prisma, actor.userId, true, {
+            id: input.skillId.replace(/^instance:/, ""),
+          })
+        ).find((skill) => skill.id === input.skillId);
         if (!builtin) throw new IsolationError();
         return builtin;
       }
@@ -317,7 +319,7 @@ export function createAgentSkillsService(
       const name = input.name?.trim() ?? "";
       const [rows, defaults] = await Promise.all([
         listAvailableRows(actor),
-        defaultSkillRecords(prisma, actor.userId),
+        defaultSkillRecords(prisma, actor.userId, true, { nameKey: name.toLowerCase() }),
       ]);
       const row = findSkillByName(rows, name);
       if (row) return view(actor, row);

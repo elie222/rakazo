@@ -122,18 +122,21 @@ it("rejects NUL characters decoded from YAML before previewing", async () => {
   ).rejects.toThrow("frontmatter");
 });
 
-it("keeps a nested GitLab tree marker inside the selected folder", async () => {
-  const body = zipSync({
-    "repo/a/-/tree/b/SKILL.md": strToU8(content),
-    "repo/a/SKILL.md": strToU8(content),
-  });
-  const skills = await previewSkillSource(
-    { url: "https://gitlab.com/team/repo/-/tree/main/a/-/tree/b" },
-    undefined,
-    async () => response(body),
-  );
-  expect(skills).toMatchObject([{ content }]);
-});
+it.each(["tree", "raw", "archive"])(
+  "keeps a nested GitLab %s marker inside the selected folder",
+  async (marker) => {
+    const body = zipSync({
+      [`repo/a/-/${marker}/b/SKILL.md`]: strToU8(content),
+      "repo/a/SKILL.md": strToU8(content),
+    });
+    const skills = await previewSkillSource(
+      { url: `https://gitlab.com/team/repo/-/tree/main/a/-/${marker}/b` },
+      undefined,
+      async () => response(body),
+    );
+    expect(skills).toMatchObject([{ content }]);
+  },
+);
 
 it("reads a GitLab raw catalog directly and reports temporary outages separately", async () => {
   const url = "https://gitlab.com/team/repo/-/raw/main/catalog.json";
@@ -150,7 +153,10 @@ it("reads a GitLab raw catalog directly and reports temporary outages separately
 });
 
 it("checks decoded bookmark paths and decoded preview metadata for tokens", async () => {
-  const encoded = "%67hp_" + "A".repeat(36);
+  const encoded = `%67hp_${"A".repeat(36)}`;
+  expect(() =>
+    skillStoreUrl(`https://example.org/catalog/${"aB3cD4".repeat(7)}/index.json`),
+  ).toThrow();
   expect(() => skillStoreUrl(`https://example.org/${encoded}`)).toThrow();
   const token = "example:token";
   const escaped = '---\nname: brief\ndescription: "example\\x3atoken"\n---\nBody';
