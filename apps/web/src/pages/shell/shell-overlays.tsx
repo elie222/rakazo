@@ -14,6 +14,9 @@ import type { createSpaceRpc, RpcClient } from "../../lib/query/rpc";
 import { FALLBACK_BOT_COLOR } from "./chat/chat-shared";
 import type { ShellOverlay } from "./shell-overlay-url";
 
+export const ComputerOverlay = lazyOverlay(() =>
+  import("./computers/computer-overlay").then((module) => module.ComputerOverlay),
+);
 const SettingsOverlay = lazyOverlay(() =>
   import("../settings/SettingsOverlay").then((module) => module.SettingsOverlay),
 );
