@@ -556,14 +556,13 @@ export class PhoneCallBridge {
       if (done.signal.aborted || stopped.aborted) return false;
       // Nobody would speak on the line: end the call rather than leave it silent.
       getLogger().warn("phone_call.voice_unavailable", { callId: call.id, error });
-      await bestEffort(
-        "hang up a call without a voice",
-        service.telephony.hangUp(externalId, AbortSignal.timeout(15_000)),
-      );
-      await service.finish(call.id, {
+      const requested = await service.requestHangup(call.id, {
+        lease,
         reason: "failed",
         outcome: "The call could not start because the voice connection was unavailable.",
       });
+      if (requested) await service.completeHangup(call.id, externalId, "failed");
+      if (socket.readyState === socket.OPEN) socket.close(1000, "done");
       return false;
     }
 

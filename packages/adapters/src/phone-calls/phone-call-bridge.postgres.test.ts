@@ -77,7 +77,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
   const db = phoneCallFixture();
   afterAll(() => db.close());
 
-  async function connect() {
+  async function connect(beforeOpen?: () => Promise<void>) {
     const realtime = new InMemoryRealtimeFanout();
     const { calls, telephony } = db.service({ realtime });
     const run = await db.seed();
@@ -91,6 +91,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       realtime,
       service: calls,
       openRealtime: async (_owner, request) => {
+        await beforeOpen?.();
         const session = new FakeSession(request);
         sessions.push(session);
         return session;
@@ -284,6 +285,36 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
   });
+
+  it.each(["ended_by_user", "failed"])(
+    "retains the %s hangup retry when voice setup and provider hangup fail",
+    async (reason) => {
+      const opening = deferred();
+      const release = deferred();
+      const { run, bridge, calls, telephony, callId, externalId, start } = await connect(
+        async () => {
+          opening.resolve();
+          await release.promise;
+          throw new Error("voice unavailable");
+        },
+      );
+      const hangUp = vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("offline"));
+      start();
+      await opening.promise;
+      try {
+        if (reason === "ended_by_user")
+          await expect(calls.end(run, callId)).rejects.toThrow("offline");
+      } finally {
+        release.resolve();
+        await bridge.drain();
+      }
+      expect(hangUp).toHaveBeenCalledOnce();
+      expect((await db.row(callId)).status).not.toBe("ended");
+      await calls.recover(callId);
+      expect(telephony.calls.get(externalId)?.status).toBe("completed");
+      expect(await db.row(callId)).toMatchObject({ status: "ended", endReason: reason });
+    },
+  );
 
   it("retries an unconfirmed agent hangup instead of reconnecting the call", async () => {
     const { bridge, calls, telephony, callId, externalId, started } = await connect();

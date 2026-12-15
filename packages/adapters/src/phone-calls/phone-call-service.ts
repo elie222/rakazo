@@ -655,7 +655,11 @@ export class PhoneCallService {
         // The provider reports a call it cut at the limit as completed.
         const cut = input.reason === "completed" && (durationSeconds ?? 0) >= call.maxSeconds - 5;
         const reason =
-          call.endReason === "ended_by_user" ? "ended_by_user" : cut ? "time_limit" : input.reason;
+          call.endReason === "ended_by_user" || call.endReason === "failed"
+            ? call.endReason
+            : cut
+              ? "time_limit"
+              : input.reason;
         // A remote hangup can arrive before the speech provider emits its last words.
         const wakePending =
           input.wake !== false && (await leaseLive(tx, phoneCallLeaseKey(callId)));
@@ -763,8 +767,11 @@ export class PhoneCallService {
   /** Persist intent and backup together before acknowledging an agent or contacting the provider. */
   async requestHangup(
     callId: string,
-    input: { actor: PhoneCallActor } | { lease: HeldLease; outcome?: string },
+    input:
+      | { actor: PhoneCallActor }
+      | { lease: HeldLease; outcome?: string; reason?: "completed" | "failed" },
   ) {
+    const endReason = "actor" in input ? "ended_by_user" : (input.reason ?? "completed");
     return runAsSystem("record a phone hangup", () =>
       this.deps.prisma.$transaction(async (tx) => {
         if ("lease" in input) {
@@ -784,9 +791,9 @@ export class PhoneCallService {
             status: { not: "ended" },
             ...("actor" in input
               ? { userId: input.actor.userId, spaceId: input.actor.spaceId }
-              : { OR: [{ endReason: null }, { endReason: "completed" }] }),
+              : { OR: [{ endReason: null }, { endReason }] }),
           },
-          data: { endReason: "actor" in input ? "ended_by_user" : "completed" },
+          data: { endReason },
           select: { externalId: true },
         });
         if (call) {
@@ -802,7 +809,11 @@ export class PhoneCallService {
     );
   }
 
-  async completeHangup(callId: string, externalId: string, reason: "ended_by_user" | "completed") {
+  async completeHangup(
+    callId: string,
+    externalId: string,
+    reason: "ended_by_user" | "completed" | "failed",
+  ) {
     try {
       await this.deps.telephony.hangUp(externalId, AbortSignal.timeout(15_000));
       await this.finish(callId, { reason, endedAt: new Date() });
@@ -902,8 +913,12 @@ export class PhoneCallService {
     );
     if (!call) return;
     if (call.status === "ended") return this.wakeAfterMedia(callId, call.threadId);
-    // Either the user or the call agent requested a hangup that never finished.
-    if (call.endReason === "ended_by_user" || call.endReason === "completed") {
+    // A hangup is still pending, including a call whose voice setup failed.
+    if (
+      call.endReason === "ended_by_user" ||
+      call.endReason === "completed" ||
+      call.endReason === "failed"
+    ) {
       if (call.externalId) {
         await this.deps.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000));
       }
