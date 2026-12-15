@@ -180,16 +180,19 @@ your CI cannot publish into someone else's.
 | `local-<full-commit>` | nothing — built on the server by a fork update | never                                         |
 | `vX.Y.Z`, `vX.Y`      | release tags                                   | conventionally no / on patch releases         |
 | `latest`              | stable `vX.Y.Z` tags only (not prereleases)    | yes, to the newest stable release             |
-| `sha-<full-commit>`   | every main commit, release tag and manual run  | source-addressed; used by the updater sidecar |
-| `edge`                | pushes to main                                 | yes, to the newest main build                 |
+| `sha-<full-commit>`   | release tags, nightly builds and manual runs   | source-addressed; used by the updater sidecar |
+| `edge`                | nightly and manual builds of main              | yes, to the newest published snapshot         |
 
-Every publish, including `edge` from main merges, is multi-arch (`amd64` + `arm64`): each
+Ordinary main pushes build only the AMD64 cloud app when production deployment is enabled.
+They leave self-hosted tags unchanged. To publish the current main revision before the nightly
+snapshot, run the image publication workflow manually on `main`.
+
+Self-hosted builds publish both `amd64` and `arm64` for each image. Each
 architecture builds natively, on Depot when the `DEPOT_PROJECT_ID` repository variable names a
 project and on GitHub's runners otherwise, and one manifest is assembled per image. Depot builds
 publish and attest each image in the same job; native GitHub builds combine their architecture
-artifacts in a separate publication job. Main CI revisions validate independently. Publication
-locks are per image, and a superseded main build keeps its commit tag without moving `edge`.
-Image and release queues retain pending jobs so a slower older run cannot displace a newer one.
+artifacts in a separate publication job. The nightly snapshot can update `edge` even when
+main advances during the build. Manual runs and retries only move `edge` at the current main tip.
 Production deployment remains serialized and deploys the exact revision that passed its checks.
 Before any tag points at a new app image, CI fails the publish if it holds a `.env` file, a `.git` directory or a
 private key (`infra/compose/check-image.sh`). Until a

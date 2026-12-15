@@ -142,8 +142,9 @@ describe("server image publish workflow", () => {
   });
 
   it("gates production on tests and the scanned AMD64 app independently of multi-arch publication", () => {
-    expect(workflow.on.push?.branches).toEqual(["main"]);
-    expect(workflow.on.push?.tags).toEqual(["v*"]);
+    expect(workflow.on.push).toEqual({ tags: ["v*"] });
+    expect(workflow.on).toHaveProperty("workflow_dispatch");
+    expect(workflow.on.schedule).toEqual([{ cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) }]);
     expect(workflow.concurrency.group).toContain("github.ref == 'refs/heads/main'");
     const production = ci.jobs["production-image"];
     expect(production?.if).toContain("github.event_name == 'push'");

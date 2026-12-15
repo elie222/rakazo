@@ -566,19 +566,20 @@ describe("production deploy script", () => {
       expect(commands).toContain(`docker tag sha256:previous ${APP_IMAGE}`);
     });
 
-    it("pulls the previous commit image to roll back when the running image is unknown", () => {
+    it("can roll back a cloud-only commit when the running image is unknown", () => {
       const deploy = fixture();
       const next = commit(deploy.upstream, "unhealthy");
       const result = deploy.run({
         RAKAZO_DEPLOY_IMAGE: REGISTRY,
+        RAKAZO_DEPLOY_REVISION: next,
         FAIL_HEALTH: "1",
         PREVIOUS_IMAGE: "",
       });
       expect(result.status).toBe(1);
       const commands = commandsOf(deploy);
       expect(commands.filter((line) => line.startsWith("docker pull"))).toEqual([
-        `docker pull --quiet ${published(next)}`,
-        `docker pull --quiet ${published(deploy.first)}`,
+        `docker pull --quiet ${REGISTRY}:cloud-amd64-${next}`,
+        `docker pull --quiet ${REGISTRY}:cloud-amd64-${deploy.first}`,
       ]);
       expect(commands.some((line) => line.startsWith(`${COMPOSE} build`))).toBe(false);
     });

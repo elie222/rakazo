@@ -110,8 +110,8 @@ use_revision_image() {
   if [[ -n "${RAKAZO_DEPLOY_IMAGE}" ]]; then
     local multi="${RAKAZO_DEPLOY_IMAGE}:sha-${revision}"
     local -a images=("${multi}")
-    # A pinned rollout can also target a commit from before cloud tags existed.
-    if [[ "${RAKAZO_DEPLOY_REVISION:-}" == "${revision}" && "$(uname -m)" == x86_64 ]]; then
+    # Launcher rollouts and their rollbacks can target commits with only a cloud tag.
+    if [[ -n "${RAKAZO_DEPLOY_REVISION:-}" && "$(uname -m)" == x86_64 ]]; then
       images=("${RAKAZO_DEPLOY_IMAGE}:cloud-amd64-${revision}" "${multi}")
     fi
     # The child shell tries both tags under one pull deadline.

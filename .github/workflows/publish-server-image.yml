@@ -1,15 +1,16 @@
 name: publish-server-image
 
 # Release tags publish the source-addressed image used by in-app updates plus the human-readable
-# semver tags. Main publishes multi-architecture sha-<commit> and edge tags independently
+# semver tags. Nightly and manual main builds publish sha-<commit> and edge independently
 # of the production rollout. Pull requests build with a read-only token and isolated cache.
 #
 # Published builds run on Depot when the DEPOT_PROJECT_ID repository variable names a project, and
 # on GitHub's runners otherwise (forks) or when a Depot build fails. Pull requests never use Depot.
 on:
   push:
-    branches: [main]
     tags: ["v*"]
+  schedule:
+    - cron: "37 3 * * *"
   pull_request:
     paths:
       - ".dockerignore"
@@ -33,8 +34,9 @@ env:
   # docker/metadata-action otherwise truncates commit tags to seven collision-prone characters.
   DOCKER_METADATA_SHORT_SHA_LENGTH: 40
 
+# Serialize nightly and manual main snapshots so an older build cannot overtake a newer one.
 concurrency:
-  group: publish-server-image-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1' && 'main') || github.run_id }}
+  group: publish-server-image-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
