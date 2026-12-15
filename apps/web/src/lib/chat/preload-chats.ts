@@ -73,13 +73,14 @@ export function prefetchThread(
     "prefetch thread snapshot",
     sharedInflight(inflightThreads, key, async () => {
       const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
-      queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) =>
+      const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) =>
         existing && existing.threadId === snap.threadId && existing.cursor > snap.cursor
           ? existing
           : snap,
       );
       cachedAt.set(key, Date.now());
-      return snap;
+      // A chat opened during the fetch shares this result and writes it back to the cache.
+      return latest ?? snap;
     }),
   );
 }

@@ -112,11 +112,13 @@ describe("preload-chats", () => {
     const key = queries.threads.get.queryKey({ input: target });
 
     const prefetched = prefetchThread(queries, rpc, target);
+    const joined = takeInflightThread(key);
     const newer = { ...snap(target), cursor: 10 };
     queryClient.setQueryData(key, newer);
 
     pending.resolve({ ...snap(target), cursor: 4 });
-    await prefetched;
+    await expect(prefetched).resolves.toBe(newer);
+    await expect(joined).resolves.toBe(newer);
 
     expect(queryClient.getQueryData(key)).toBe(newer);
   });
