@@ -150,8 +150,10 @@ export function openRealtimeSocket<T>(
       // stalls stays a refusal. Only the classification leaves this handler.
       clearTimeout(openTimer);
       for (const signal of signals) signal.removeEventListener("abort", onAbort);
-      const bodyTimer =
-        status === 429 ? setTimeout(() => res.destroy(), REFUSAL_BODY_TIMEOUT_MS) : undefined;
+      // A stop still ends the wait; the status alone then classifies the refusal.
+      const stopBody = () => res.destroy();
+      const bodyTimer = status === 429 ? setTimeout(stopBody, REFUSAL_BODY_TIMEOUT_MS) : undefined;
+      if (bodyTimer) for (const signal of signals) signal.addEventListener("abort", stopBody);
       const body =
         status === 429
           ? await bestEffort(
@@ -160,6 +162,7 @@ export function openRealtimeSocket<T>(
             )
           : null;
       clearTimeout(bodyTimer);
+      for (const signal of signals) signal.removeEventListener("abort", stopBody);
       const outOfCredit = voiceAccountIssue(status, body) === "VOICE_OUT_OF_CREDIT";
       reject(realtimeUpgradeError(outOfCredit ? 402 : status, config.providerName));
       res.destroy();

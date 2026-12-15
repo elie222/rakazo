@@ -119,6 +119,27 @@ postgres("phone calls (PostgreSQL)", () => {
     },
   );
 
+  it.each(["leased", "queued"])(
+    "keeps the call up for the worker that replays a %s run",
+    async (status) => {
+      const run = await seed();
+      const { calls, telephony } = service();
+      const dial = telephony.placeCall.bind(telephony);
+      vi.spyOn(telephony, "placeCall").mockImplementationOnce(async (input) => {
+        const placed = await dial(input);
+        await fixture(() => db.prisma.run.update({ where: { id: run.id }, data: { status } }));
+        return placed;
+      });
+      const hangUp = vi.spyOn(telephony, "hangUp");
+      await expect(place(calls, run)).resolves.toHaveProperty("error");
+      expect(hangUp).not.toHaveBeenCalled();
+      const call = await fixture(() =>
+        db.prisma.phoneCall.findFirstOrThrow({ where: { userId: run.userId } }),
+      );
+      expect(call.status).not.toBe("ended");
+    },
+  );
+
   it("wakes nobody when the provider ends a stopped run's call first", async () => {
     const run = await seed();
     const { calls, telephony } = service();

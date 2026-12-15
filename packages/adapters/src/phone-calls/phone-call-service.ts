@@ -397,12 +397,12 @@ export class PhoneCallService {
     return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
   }
 
-  /** Still running, but under another worker's lease: that worker replays the call. */
+  /** Requeued, claimed or running under another lease: the worker that runs it replays the call. */
   private async runTakenOver(run: PlaceCallRun): Promise<boolean> {
     const current = await runAsSystem("check who runs the call", () =>
       this.deps.prisma.run.findUnique({ where: { id: run.id }, select: { status: true } }),
     );
-    return current?.status === "running";
+    return ["queued", "leased", "running"].includes(current?.status ?? "");
   }
 
   private activeRun(

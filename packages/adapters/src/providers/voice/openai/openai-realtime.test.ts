@@ -3,7 +3,7 @@ import type { IncomingMessage } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { AdapterContext, RealtimeVoiceEvent } from "@rakazo/adapter-kit";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import { realtimeUpgradeRefusal } from "../../../voice/realtime-ws.js";
@@ -81,7 +81,7 @@ describe("OpenAI realtime session", () => {
     await new Promise<void>((resolve) => http.close(() => resolve()));
   });
 
-  function open(overrides: { voiceId?: string } = {}) {
+  function open(overrides: { voiceId?: string; signal?: AbortSignal } = {}) {
     return openOpenAIRealtimeSession(
       {
         apiKey: "sk-test",
@@ -97,7 +97,7 @@ describe("OpenAI realtime session", () => {
         ],
         onEvent: (event) => events.push(event),
       },
-      context,
+      { ...context, signal: overrides.signal ?? context.signal },
       { url },
     );
   }
@@ -296,6 +296,24 @@ describe("OpenAI realtime session", () => {
     const failure = await open().catch((error: unknown) => error);
     for (const socket of stalled) socket.destroy();
     expect(realtimeUpgradeRefusal(failure)).toBe("rate_limited");
+  });
+
+  it("stops waiting for a stalled 429 body when the call is stopped", async () => {
+    // The body deadline never fires here, so only the stop can end the wait.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      stallUpgrade = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 100\r\n\r\n{";
+      const stop = new AbortController();
+      const listening = vi.spyOn(stop.signal, "addEventListener");
+      const failure = open({ signal: stop.signal }).catch((error: unknown) => error);
+      // The second listener is the one the body read adds once the refusal's headers are in.
+      await until(() => listening.mock.calls.length > 1);
+      stop.abort();
+      expect(realtimeUpgradeRefusal(await failure)).toBe("rate_limited");
+      for (const socket of stalled) socket.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("allows a reply race but closes a stalled session on response failure", async () => {
