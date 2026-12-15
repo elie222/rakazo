@@ -343,7 +343,7 @@ export function accountRoutes(ctx: RouterContext) {
         return runSafeSystemCleanup({
           supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL,
           supervisorToken: process.env.SANDBOX_SUPERVISOR_TOKEN,
-          browserUrl: process.env.AICONTROL_BROWSER_URL || "http://host.docker.internal:9377",
+          browserUrl: process.env.MOLIPANDA_URL || "http://host.docker.internal:8765",
           cleanCaches: input?.cleanCaches,
           pruneDocker: input?.pruneDocker,
           closeBrowserTabs: input?.closeBrowserTabs,

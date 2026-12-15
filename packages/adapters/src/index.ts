@@ -4,7 +4,6 @@ export * from "./agent-connections.js";
 export * from "./agent-environment.js";
 export * from "./agent-import-settings.js";
 export * from "./ai-consent.js";
-export * from "./aicontrol-browser.js";
 export * from "./apify-tools.js";
 export type { ApnsVoipConfig } from "./apns-voip.js";
 export {
@@ -160,6 +159,7 @@ export * from "./model-secret.js";
 export * from "./model-selection.js";
 export * from "./model-settings.js";
 export * from "./model-vision.js";
+export * from "./molipanda-browser.js";
 export * from "./monid-tools.js";
 export * from "./monid-web.js";
 export * from "./none-sandbox.js";

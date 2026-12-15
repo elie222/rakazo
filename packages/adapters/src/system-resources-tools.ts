@@ -238,7 +238,7 @@ async function cleanStaleTmpFiles(): Promise<{ freedBytes: number; count: number
     for (const name of entries) {
       if (
         !name.startsWith("rakazo-") &&
-        !name.startsWith("aicontrol") &&
+        !name.startsWith("molipanda") &&
         !name.startsWith("playwright") &&
         !name.startsWith("chromium") &&
         !name.startsWith("puppeteer") &&
@@ -416,7 +416,7 @@ export function buildSystemResourcesTools(): ConnectorTool[] {
           },
           closeBrowserTabs: {
             type: "boolean",
-            description: "Close idle tabs in aicontrol-browser to free RAM (default true).",
+            description: "Close idle tabs in MoliPanda browser to free RAM (default true).",
           },
         },
       },

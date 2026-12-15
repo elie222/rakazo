@@ -1,6 +1,6 @@
 # The bot browser: chromium by default, or BROWSER=chrome (Google Chrome, amd64
 # only) or BROWSER=brave (installed below).
-ARG BROWSER=aicontrol
+ARG BROWSER=molipanda
 FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS capture-builder
 COPY apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh && rm -f /tmp/apt-security.sh
@@ -118,7 +118,7 @@ COPY --from=chrome-keyring /google-chrome.gpg /usr/share/keyrings/google-chrome.
 RUN set -eux; \
     [ "$BROWSER" = chrome ] || rm /usr/share/keyrings/google-chrome.gpg; \
     case "$BROWSER" in \
-      chromium|aicontrol) ;; \
+      chromium|molipanda) ;; \
       chrome) \
         echo "deb [signed-by=/usr/share/keyrings/google-chrome.gpg arch=amd64] https://dl.google.com/linux/chrome/deb/ stable main" \
           > /etc/apt/sources.list.d/google-chrome.list; \
@@ -144,7 +144,7 @@ RUN set -eux; \
           '  "BraveNewsDisabled": true,' \
           '  "BraveTalkDisabled": true' \
           '}' > /etc/brave/policies/managed/rakazo.json ;; \
-      *) echo "unsupported BROWSER: $BROWSER (use chromium, chrome, brave or aicontrol)" >&2; exit 1 ;; \
+      *) echo "unsupported BROWSER: $BROWSER (use chromium, chrome, brave or molipanda)" >&2; exit 1 ;; \
     esac
 RUN ln -s "$(dpkg -L libnss-wrapper | grep '/libnss_wrapper.so$')" /usr/local/lib/libnss_wrapper.so
 ARG TARGETARCH
@@ -177,13 +177,13 @@ RUN set -eux; \
   rm -f "$archive"; \
   gh --version
 # The page browser drives the visible Chromium through agent-browser when Chromium is installed;
-# when BROWSER=aicontrol, skip Chromium/agent-browser/playwright completely and use host aicontrol-browser (Firefox).
+# when BROWSER=molipanda, skip Chromium/agent-browser/playwright completely and use host MoliPanda (Moli Rust engine).
 COPY --chmod=755 install-agent-browser.sh /tmp/install-agent-browser.sh
 RUN mkdir -p /usr/local/lib/rakazo \
-  && if [ "$BROWSER" = "aicontrol" ]; then \
+  && if [ "$BROWSER" = "molipanda" ]; then \
        rm -f /tmp/install-agent-browser.sh \
        && uv pip install --system --break-system-packages --no-cache pymupdf \
-       && python3 -c 'import pymupdf, PIL, websocket; print("preinstalled (aicontrol):", pymupdf.__doc__[:24])'; \
+       && python3 -c 'import pymupdf, PIL, websocket; print("preinstalled (molipanda):", pymupdf.__doc__[:24])'; \
      else \
        /tmp/install-agent-browser.sh /usr/local/bin && rm /tmp/install-agent-browser.sh \
        && uv pip install --system --break-system-packages --no-cache playwright pymupdf \
@@ -211,7 +211,7 @@ COPY --chmod=755 control.py /usr/local/bin/rakazo-computer-control
 # scrolls; it sends those to older images through its fallback instead.
 LABEL rakazo.control.aimedScroll="1"
 COPY --from=capture-builder /build/librakazo-xcapture.so /usr/local/lib/librakazo-xcapture.so
-COPY --chmod=755 aicontrol-cli.py /usr/local/bin/aicontrol-browser
+COPY --chmod=755 molipanda-cli.py /usr/local/bin/molipanda-browser
 COPY --chmod=755 rakazo-browser /usr/local/bin/rakazo-browser
 COPY --chmod=755 rakazo-focus-or-launch /usr/local/bin/rakazo-focus-or-launch
 COPY --chmod=755 rakazo-page-browser /usr/local/bin/rakazo-page-browser
@@ -233,7 +233,7 @@ COPY --chmod=644 mobile-keyboard.js /usr/share/novnc/mobile-keyboard.js
 COPY --chmod=644 rakazo-local-bin.sh /etc/profile.d/rakazo-local-bin.sh
 # Strip CR so shebangs work even if the build context came from a CRLF checkout.
 RUN ldconfig \
-  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/aicontrol-browser /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser \
+  && sed -i 's/\r$//' /usr/local/bin/rakazo-computer /usr/local/lib/rakazo-user-env.sh /usr/local/bin/rakazo-computer-control /usr/local/bin/molipanda-browser /usr/local/bin/rakazo-browser /usr/local/bin/rakazo-focus-or-launch /usr/local/bin/rakazo-page-browser \
     /usr/local/lib/rakazo/page_secrets.py \
     /etc/rakazo/fluxbox/init /etc/rakazo/fluxbox/apps /etc/rakazo/fluxbox/menu \
     /etc/profile.d/rakazo-local-bin.sh

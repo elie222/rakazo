@@ -39,7 +39,7 @@ function stubWeb(fetchImpl: WebProvider["fetch"]): WebProvider {
 function stubBrowser(navigateImpl: BrowserProvider["navigate"]): BrowserProvider {
   return {
     describe: () => ({
-      id: "aicontrol",
+      id: "molipanda",
       contractVersion: "1",
       adapterVersion: "0.1.0",
       capabilities: { page: true, refs: true, keyless: true },
@@ -78,7 +78,7 @@ describe("web_fetch 3-tier cascade (Monid -> normal HTTP -> browser)", () => {
     });
   });
 
-  it("falls back to aicontrol-browser when both Monid and normal HTTP fetch fail", async () => {
+  it("falls back to MoliPanda browser when both Monid and normal HTTP fetch fail", async () => {
     const primary = stubWeb(async () => {
       throw new Error("Monid failed");
     });
@@ -109,7 +109,7 @@ describe("web_fetch 3-tier cascade (Monid -> normal HTTP -> browser)", () => {
     expect("text" in res && res.text).toContain("Loaded via browser");
   });
 
-  it("falls back to aicontrol-browser when HTTP returns an empty JS-only shell", async () => {
+  it("falls back to MoliPanda browser when HTTP returns an empty JS-only shell", async () => {
     const fallback = stubWeb(async () => ({
       url: "https://example.com",
       finalUrl: "https://example.com",

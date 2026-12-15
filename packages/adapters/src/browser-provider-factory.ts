@@ -1,13 +1,13 @@
 import type { BrowserProvider, SandboxProvider } from "@rakazo/adapter-kit";
-import type { AicontrolBrowserProviderOptions } from "./aicontrol-browser.js";
-import { AicontrolBrowserProvider } from "./aicontrol-browser.js";
 import { EmulatorBrowserProvider } from "./browser-emulator.js";
 import { ComputerBrowserProvider } from "./computer-browser.js";
 import type { FakeBrowserProviderOptions } from "./fake-browser.js";
 import { FakeBrowserProvider } from "./fake-browser.js";
+import type { MolipandaBrowserProviderOptions } from "./molipanda-browser.js";
+import { MolipandaBrowserProvider } from "./molipanda-browser.js";
 
 export type CreateBrowserProviderOptions = FakeBrowserProviderOptions &
-  AicontrolBrowserProviderOptions & {
+  MolipandaBrowserProviderOptions & {
     sandbox?: SandboxProvider;
   };
 
@@ -18,13 +18,13 @@ export type CreateBrowserProviderOptions = FakeBrowserProviderOptions &
 export function resolveBrowserProviderKind(source: NodeJS.ProcessEnv = process.env): string {
   const raw = source.BROWSER_PROVIDER?.trim().toLowerCase();
   if (!raw) {
-    if (source.AICONTROL_BROWSER_URL?.trim()) return "aicontrol";
+    if (source.MOLIPANDA_URL?.trim()) return "molipanda";
     return "computer";
   }
   if (raw === "computer" || raw === "sandbox") return "computer";
   if (raw === "fake") return "fake";
   if (raw === "emulator") return "emulator";
-  if (raw === "aicontrol" || raw === "aicontrol-browser") return "aicontrol";
+  if (raw === "molipanda" || raw === "molipanda-browser") return "molipanda";
   return raw;
 }
 
@@ -42,9 +42,9 @@ export function createBrowserProvider(
       return new FakeBrowserProvider(options);
     case "emulator":
       return new EmulatorBrowserProvider(options);
-    case "aicontrol":
-    case "aicontrol-browser":
-      return new AicontrolBrowserProvider(options);
+    case "molipanda":
+    case "molipanda-browser":
+      return new MolipandaBrowserProvider(options);
     default:
       throw new Error(`Unknown browser provider "${resolved}"`);
   }

@@ -187,7 +187,7 @@ export const integrationTools: ToolHandlers = {
   async web_fetch(ctx, call) {
     const browser = ctx.deps.browser;
     const browserFallback =
-      browser && browser.describe().id === "aicontrol"
+      browser && browser.describe().id === "molipanda"
         ? {
             browser,
             computer: {

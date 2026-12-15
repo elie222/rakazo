@@ -144,7 +144,7 @@ describe("DiagnosticRingBuffer", () => {
       makeEvent({
         level: "warn",
         "service.name": "rakazo-worker",
-        message: "browser.aicontrol.failed",
+        message: "browser.molipanda.failed",
         browserOp: "browser_navigate",
         status: 502,
         host: "example.com",
@@ -183,7 +183,7 @@ describe("DiagnosticRingBuffer", () => {
           timestamp: "2026-12-13T01:00:01.000Z",
           level: "warn",
           "service.name": "rakazo-worker",
-          message: "browser.aicontrol.failed",
+          message: "browser.molipanda.failed",
           browserOp: "browser_snapshot",
         }),
       );

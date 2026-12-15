@@ -2411,8 +2411,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                             supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL,
                             supervisorToken: process.env.SANDBOX_SUPERVISOR_TOKEN,
                             browserUrl:
-                              process.env.AICONTROL_BROWSER_URL ||
-                              "http://host.docker.internal:9377",
+                              process.env.MOLIPANDA_URL || "http://host.docker.internal:8765",
                           },
                         );
                         return {

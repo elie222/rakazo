@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
-# Always delegate to aicontrol-browser (Firefox/Camoufox) when available so
+# Always delegate to MoliPanda (Moli Rust engine) when available so
 # sandbox browser opens never spawn local Chromium processes.
-if [ -n "${AICONTROL_BROWSER_URL:-}" ] || command -v aicontrol-browser >/dev/null 2>&1; then
-  if command -v aicontrol-browser >/dev/null 2>&1; then
+if [ -n "${MOLIPANDA_URL:-}" ] || command -v molipanda-browser >/dev/null 2>&1; then
+  if command -v molipanda-browser >/dev/null 2>&1; then
     target_url=""
     for arg in "$@"; do
       case "$arg" in
@@ -12,9 +12,9 @@ if [ -n "${AICONTROL_BROWSER_URL:-}" ] || command -v aicontrol-browser >/dev/nul
       esac
     done
     if [ -n "$target_url" ]; then
-      exec aicontrol-browser open "$target_url"
+      exec molipanda-browser open "$target_url"
     fi
-    exec aicontrol-browser health
+    exec molipanda-browser health
   fi
 fi
 RAKAZO_HOME="${HOME:-/home/rakazo}"
@@ -67,7 +67,7 @@ for candidate in chromium chromium-browser google-chrome google-chrome-stable /o
 done
 BIN="${BIN:-$SNAP_BIN}"
 if [ -z "$BIN" ]; then
-  if command -v aicontrol-browser >/dev/null 2>&1; then
+  if command -v molipanda-browser >/dev/null 2>&1; then
     target_url=""
     for arg in "$@"; do
       case "$arg" in
@@ -76,11 +76,11 @@ if [ -z "$BIN" ]; then
       esac
     done
     if [ -n "$target_url" ]; then
-      exec aicontrol-browser open "$target_url"
+      exec molipanda-browser open "$target_url"
     fi
-    exec aicontrol-browser health
+    exec molipanda-browser health
   fi
-  echo "no browser found: install chromium, google-chrome, brave-browser or aicontrol-browser" >&2
+  echo "no browser found: install chromium, google-chrome, brave-browser or molipanda-browser" >&2
   exit 1
 fi
 USER_DATA_DIR_SET=0
