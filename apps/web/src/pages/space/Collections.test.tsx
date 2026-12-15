@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   collections: {
     list: vi.fn(),
     create: vi.fn(),
+    update: vi.fn(),
     archive: vi.fn(),
     records: {
       list: vi.fn(),
@@ -446,5 +447,116 @@ it("starts a new record empty after another list's record was cancelled", async 
     collectionId: "col-2",
     values: { title: "Jane" },
   });
+  view.unmount();
+});
+
+async function openFieldEditor(container: HTMLElement) {
+  await openListMenu(container);
+  const item = Array.from(document.body.querySelectorAll('[role="menuitem"]')).find((el) =>
+    el.textContent?.includes("Edit fields"),
+  ) as HTMLElement | undefined;
+  expect(item).toBeTruthy();
+  act(() => item!.click());
+  return waitForElement(() =>
+    document.body.querySelector<HTMLElement>('[data-testid="collection-fields-dialog"]'),
+  );
+}
+
+function type(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement;
+  const setValue = Object.getOwnPropertyDescriptor(proto.prototype, "value")!.set!;
+  act(() => {
+    setValue.call(element, value);
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+const button = (root: ParentNode, label: string) =>
+  root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ??
+  Array.from(root.querySelectorAll("button")).find((el) => el.textContent?.trim() === label)!;
+
+it("renames a field and its options without changing their ids", async () => {
+  api.collections.update.mockResolvedValue(collection);
+  const view = mount();
+  const dialog = await openFieldEditor(view.container);
+  const names = dialog.querySelectorAll<HTMLInputElement>('input[aria-label="Field name"]');
+  expect([...names].map((input) => input.value)).toEqual(["Title", "Status"]);
+  expect(dialog.querySelector('button[aria-label="Remove Title"]')).toBeNull();
+
+  type(names[1]!, "Stage");
+  const choices = () =>
+    dialog.querySelectorAll<HTMLInputElement>('input[aria-label="Choice for Stage"]');
+  type(choices()[0]!, "Lead");
+  act(() => button(dialog, "Add choice").click());
+  type(choices()[1]!, "Lead");
+  expect(dialog.textContent).toContain("A field has the same choice twice.");
+  expect(button(dialog, "Save").disabled).toBe(true);
+  type(choices()[1]!, "Won");
+  act(() => button(dialog, "Add choice").click());
+  type(choices()[2]!, "Lost");
+  act(() => button(dialog, "Remove choice Lost").click());
+  expect([...choices()].map((input) => input.value)).toEqual(["Lead", "Won"]);
+  await act(async () => {
+    button(dialog, "Save").click();
+    await flush();
+  });
+
+  expect(api.collections.update).toHaveBeenCalledWith({
+    collectionId: "col-1",
+    fields: [
+      collection.fields[0],
+      {
+        id: "status",
+        name: "Stage",
+        type: "select",
+        options: [
+          { id: "open", label: "Lead" },
+          { id: expect.stringMatching(/^won_[a-z0-9]{4}$/), label: "Won" },
+        ],
+      },
+    ],
+  });
+  view.unmount();
+});
+
+it("adds, moves and removes fields, leaving views to the server", async () => {
+  api.collections.update.mockResolvedValue(collection);
+  const view = mount();
+  const dialog = await openFieldEditor(view.container);
+  act(() => button(dialog, "Add field").click());
+  const names = () => dialog.querySelectorAll<HTMLInputElement>('input[aria-label="Field name"]');
+  type(names()[2]!, "Title");
+  expect(dialog.textContent).toContain("Two fields have the same name.");
+  expect(button(dialog, "Save").disabled).toBe(true);
+
+  type(names()[2]!, "Email");
+  act(() => button(dialog, "Move Email up").click());
+  act(() => button(dialog, "Remove Status").click());
+  expect([...names()].map((input) => input.value)).toEqual(["Title", "Email"]);
+  await act(async () => {
+    button(dialog, "Save").click();
+    await flush();
+  });
+
+  expect(api.collections.update).toHaveBeenCalledWith({
+    collectionId: "col-1",
+    fields: [
+      collection.fields[0],
+      { id: expect.stringMatching(/^email_[a-z0-9]{4}$/), name: "Email", type: "text" },
+    ],
+  });
+  view.unmount();
+});
+
+it("does not offer Edit fields for the system Calendar collection", async () => {
+  api.collections.list.mockResolvedValue([calendarCollection]);
+  const view = mount("/app/collections/col-cal");
+  await act(flush);
+  await act(flush);
+  await openListMenu(view.container);
+  const menuItems = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map(
+    (el) => el.textContent?.trim() ?? "",
+  );
+  expect(menuItems.some((label) => label.includes("Edit fields"))).toBe(false);
   view.unmount();
 });

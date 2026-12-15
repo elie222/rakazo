@@ -15,6 +15,7 @@
     "./billing": "./src/billing.ts",
     "./bot-template-copy": "./src/bot-template-copy.ts",
     "./bot-removal": "./src/bot-removal.ts",
+    "./collection-field": "./src/collection-field.ts",
     "./computer-preview": "./src/computer-preview.ts",
     "./computer-usage": "./src/computer-usage.ts",
     "./cron": "./src/cron.ts",

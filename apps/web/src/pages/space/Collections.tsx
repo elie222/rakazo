@@ -29,6 +29,7 @@ import {
   Calendar as CalendarIcon,
   ChevronDown,
   ChevronLeft,
+  Columns3,
   List,
   MoreHorizontal,
   Pin,
@@ -59,6 +60,7 @@ import {
   CreateRecordDialog,
   RecordDetailSheet,
 } from "./collection-dialogs";
+import { EditFieldsDialog } from "./collection-fields-dialog";
 
 const LAST_COLLECTION_STORAGE_PREFIX = "rakazo:collections:last:";
 
@@ -95,6 +97,9 @@ export function CollectionsPage() {
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [creatingRecord, setCreatingRecord] = useState(false);
   const [confirmDeleteCollection, setConfirmDeleteCollection] = useState(false);
+  // The list whose fields are being edited, so a refresh that changes the shown list closes the
+  // editor instead of leaving it editing another list.
+  const [editingFieldsOf, setEditingFieldsOf] = useState<string | null>(null);
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(recordParam);
   const [viewType, setViewType] = useState<CollectionViewType>("table");
   const [search, setSearch] = useState("");
@@ -409,6 +414,10 @@ export function CollectionsPage() {
                   </DropdownMenuItem>
                   {canDeleteCollection ? (
                     <>
+                      <DropdownMenuItem onClick={() => setEditingFieldsOf(activeCollection.id)}>
+                        <Columns3 aria-hidden="true" />
+                        <Trans>Edit fields</Trans>
+                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         variant="destructive"
@@ -537,6 +546,18 @@ export function CollectionsPage() {
           onOpenChange={setCreatingRecord}
           onSaved={() => {
             void recordsQuery.refetch();
+            void listQuery.refetch();
+          }}
+        />
+      ) : null}
+
+      {activeCollection && canDeleteCollection ? (
+        <EditFieldsDialog
+          collection={activeCollection}
+          open={editingFieldsOf === activeCollection.id}
+          onOpenChange={(open) => setEditingFieldsOf(open ? activeCollection.id : null)}
+          onSaved={() => {
+            void spaceChanged("collections", queryClient);
             void listQuery.refetch();
           }}
         />

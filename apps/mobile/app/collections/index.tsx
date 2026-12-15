@@ -25,6 +25,7 @@ import { Chevron } from "../../components/ui/row-accessories";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { CreateListSheet, RecordSheet } from "../../lib/collections/crm-sheets";
+import { EditFieldsSheet } from "../../lib/collections/edit-fields-sheet";
 import { formatFieldValue } from "../../lib/collections/record-format";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useThemedStyles } from "../../lib/native/native";
@@ -65,6 +66,9 @@ export default function CollectionsScreen() {
     collectionId ?? null,
   );
   const [editingRecord, setEditingRecord] = useState<CollectionRecord | "new" | null>(null);
+  // The list whose fields are being edited, so a refresh that changes the shown list closes the
+  // editor instead of leaving it editing another list.
+  const [editingFieldsOf, setEditingFieldsOf] = useState<string | null>(null);
 
   useEffect(() => {
     if (collectionId) setSelectedCollectionId(collectionId);
@@ -180,6 +184,10 @@ export default function CollectionsScreen() {
                 ...(canDeleteCollection
                   ? [
                       {
+                        id: "edit-fields",
+                        label: t`Edit fields`,
+                      },
+                      {
                         id: "delete",
                         label: t`Delete list`,
                         destructive: true,
@@ -194,6 +202,8 @@ export default function CollectionsScreen() {
                   setCreatingList(true);
                 } else if (id === "pin" && !togglePin.pending) {
                   togglePin.run(activeCollection);
+                } else if (id === "edit-fields" && canDeleteCollection) {
+                  setEditingFieldsOf(activeCollection.id);
                 } else if (id === "delete" && canDeleteCollection) {
                   confirmDeleteCollection(activeCollection);
                 }
@@ -282,6 +292,14 @@ export default function CollectionsScreen() {
     );
   }
 
+  const editFieldsSheet = canDeleteCollection ? (
+    <EditFieldsSheet
+      collection={activeCollection}
+      visible={editingFieldsOf === activeCollection.id}
+      onClose={() => setEditingFieldsOf(null)}
+    />
+  ) : null;
+
   if (recordsQuery.error && !recordsQuery.data) {
     return (
       <>
@@ -292,6 +310,7 @@ export default function CollectionsScreen() {
           />
         </View>
         {createListSheet}
+        {editFieldsSheet}
       </>
     );
   }
@@ -369,6 +388,7 @@ export default function CollectionsScreen() {
         }}
       />
       {createListSheet}
+      {editFieldsSheet}
       <RecordSheet
         collection={activeCollection}
         record={editingRecord === "new" ? null : editingRecord}

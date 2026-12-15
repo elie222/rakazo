@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Collection, CollectionField, CollectionRecord } from "@rakazo/contracts";
-import { defaultCollectionFields } from "@rakazo/contracts";
+import { collectionRetiredOptionIds, defaultCollectionFields } from "@rakazo/contracts";
 import {
   Badge,
   Button,
@@ -23,7 +23,7 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -249,7 +249,14 @@ function RecordFieldEditor({
           value={typeof value === "string" ? value : ""}
           onValueChange={(next) => onChange(next ?? "")}
           placeholder={t`Select`}
-          options={field.options.map((opt) => ({ value: opt.id, label: opt.label }))}
+          options={[
+            ...field.options.map((opt) => ({ value: opt.id, label: opt.label })),
+            // A choice the field no longer offers stays selectable so the record still shows it.
+            ...collectionRetiredOptionIds(field, value).map((retired) => ({
+              value: retired,
+              label: t`Removed choice`,
+            })),
+          ]}
         />
       </Field>
     );
@@ -281,6 +288,20 @@ function RecordFieldEditor({
               </Button>
             );
           })}
+          {collectionRetiredOptionIds(field, selected).map((retired) => (
+            <Button
+              key={retired}
+              type="button"
+              size="sm"
+              variant="default"
+              aria-pressed
+              aria-label={t`Clear removed choice`}
+              onClick={() => onChange(selected.filter((item) => item !== retired))}
+            >
+              <Trans>Removed choice</Trans>
+              <X data-icon="inline-end" aria-hidden="true" />
+            </Button>
+          ))}
         </fieldset>
       </Field>
     );
