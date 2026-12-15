@@ -1,5 +1,6 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
+import { currentSessionAccountGeneration } from "../../api/session";
 import {
   archivedChatCounts,
   loadArchivedChatsBySpace,
@@ -13,11 +14,14 @@ export function useArchivedCount(
   spaces: readonly { id: string }[] = [],
   organizationId?: string,
 ) {
+  const account = currentSessionAccountGeneration();
   const scope =
-    spaceId && JSON.stringify([spaceId, organizationId, ...spaces.map((space) => space.id)]);
+    spaceId &&
+    JSON.stringify([account, spaceId, organizationId, ...spaces.map((space) => space.id)]);
   const [archived, setArchived] = useState({ scope: "", count: 0 });
   // All spaces’ archived chats; a list that fails to load keeps its last count.
   const archivedCounts = useRef(new Map<string, ReturnType<typeof archivedChatCounts>>());
+  const countsAccount = useRef(account);
   const archivedRequestId = useRef(0);
   // Another space's count never shows while this space's is loading.
   const archivedCount = archived.scope === scope ? archived.count : 0;
@@ -26,7 +30,15 @@ export function useArchivedCount(
     const requestId = ++archivedRequestId.current;
     const { spaces } = await loadArchivedChatsBySpace(undefined, organizationId);
     if (!spaces || requestId !== archivedRequestId.current) return;
-    const counts = new Map<string, ReturnType<typeof archivedChatCounts>>();
+    if (account !== currentSessionAccountGeneration()) return;
+    if (countsAccount.current !== account) {
+      archivedCounts.current.clear();
+      countsAccount.current = account;
+    }
+    // Only an unfiltered roster can tell us which Spaces have gone away.
+    const counts = organizationId
+      ? archivedCounts.current
+      : new Map<string, ReturnType<typeof archivedChatCounts>>();
     let count = 0;
     for (const list of spaces) {
       const previous = archivedCounts.current.get(list.spaceId) ?? { bots: 0, groups: 0 };
@@ -36,7 +48,7 @@ export function useArchivedCount(
     }
     archivedCounts.current = counts;
     setArchived({ scope, count });
-  }, [scope, organizationId]);
+  }, [scope, organizationId, account]);
   useFocusEffect(
     useCallback(() => {
       if (!hasSession) return;

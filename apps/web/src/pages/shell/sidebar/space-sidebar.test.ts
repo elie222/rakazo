@@ -311,9 +311,11 @@ it("combines pins, orders other chats by activity and preserves guest warnings",
   }));
   spaces[0]!.bots.push({ ...spaces[0]!.bots[0]!, id: "latest", updatedAt: "2026-01-04T00:00:00Z" });
   spaces.push({ ...spaces[0]!, id: "empty", bots: [] });
+  spaces.push({ ...spaces[2]!, id: "only-pins", bots: [{ ...spaces[2]!.bots[1]!, id: "solo" }] });
   const sections = unifiedSidebarGroups(sidebarGroupsForSpaces(spaces, ""), spaces);
   expect(sections.some((section) => section.emptySpaceId === "empty")).toBe(true);
-  expect(sections[0]?.bots.map((item) => item.id)).toEqual(["a-pin", "b-pin"]);
-  expect(sections[1]?.bots.map((item) => item.id)).toEqual(["latest", "b", "a"]);
+  expect(sections[0]?.bots.map((item) => item.id)).toEqual(["a-pin", "b-pin", "c-pin"]);
+  expect(sections[1]).toMatchObject({ tiles: true, hasGuests: true, spaceId: "only-pins" });
+  expect(sections[2]?.bots.map((item) => item.id)).toEqual(["latest", "b", "a"]);
   expect(sections.some((section) => section.spaceId === "c" && section.hasGuests)).toBe(true);
 });

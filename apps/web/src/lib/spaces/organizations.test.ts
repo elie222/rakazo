@@ -152,23 +152,41 @@ it("creates from the organization shown when returning from guest Space settings
   const team = { id: "work-home", inboxOrganizationId: work.id };
   const guest = { id: "shared" };
   const spaces = [home, guest, team];
-  expect(spaceSettingsScope(spaces, guest, work.id, team.id, [personal, work])).toEqual({
+  const roster = [personal, { ...work, spaceIds: [guest.id, team.id] }];
+  expect(spaceSettingsScope(spaces, guest, work.id, team.id, roster)).toEqual({
     spaces: [guest, team],
     creationSpaceId: team.id,
   });
-  expect(spaceSettingsScope(spaces, home, work.id, team.id, [personal, work])).toEqual({
+  expect(spaceSettingsScope(spaces, home, work.id, team.id, roster)).toEqual({
     spaces: [home, guest],
     creationSpaceId: home.id,
   });
   expect(
-    spaceSettingsScope([guest], guest, work.id, guest.id, [personal, work]).creationSpaceId,
+    spaceSettingsScope([guest], guest, work.id, guest.id, roster).creationSpaceId,
   ).toBeUndefined();
 });
 
 it("uses the organization roster for older servers without inbox metadata", () => {
   const guest = { id: "shared" };
   const spaces = [guest, { id: "work-home" }];
-  expect(spaceSettingsScope(spaces, guest, work.id, guest.id, [work]).creationSpaceId).toBe(
-    "work-home",
-  );
+  expect(
+    spaceSettingsScope(spaces, guest, work.id, guest.id, [
+      { ...work, spaceIds: [guest.id, "work-home"] },
+    ]).creationSpaceId,
+  ).toBe("work-home");
+});
+
+it("keeps creation in the edited organization when its default Space is paused", () => {
+  const paused = { id: "work-home", inboxOrganizationId: work.id, paused: true };
+  const other = { id: "work-side", inboxOrganizationId: work.id };
+  const home = { id: "home", inboxOrganizationId: personal.id };
+  const scope = (spaces: (typeof other)[]) =>
+    spaceSettingsScope(spaces, paused, personal.id, home.id, [personal, work]);
+  expect(scope([home, paused, other]).creationSpaceId).toBe(other.id);
+  expect(scope([home, paused]).creationSpaceId).toBeUndefined();
+});
+
+it("uses the owned default when a legacy server has no organization list", () => {
+  const home = { id: "home", isDefault: true };
+  expect(spaceSettingsScope([home], null, null, home.id, []).creationSpaceId).toBe(home.id);
 });

@@ -31,7 +31,9 @@ export function useOrganizations() {
   return { organizations, activeOrganizationId };
 }
 
-type SettingsSpace = Pick<Space, "id" | "inboxOrganizationId" | "inboxOrganization">;
+type SettingsSpace = Pick<Space, "id" | "inboxOrganizationId" | "inboxOrganization" | "paused"> & {
+  isDefault?: boolean;
+};
 
 /** Guest Spaces appear alongside the active organization but cannot anchor a new private Space. */
 export function spaceSettingsScope<T extends SettingsSpace>(
@@ -41,11 +43,12 @@ export function spaceSettingsScope<T extends SettingsSpace>(
   currentSpaceId: string | undefined,
   organizations: readonly Organization[],
 ) {
+  // The switcher's spaceIds include guests. Only its default is guaranteed to belong to the organization.
   function memberOrganization(space: SettingsSpace) {
     return (
       space.inboxOrganizationId ??
       space.inboxOrganization?.id ??
-      organizationOfSpace(organizations, space.id)?.id
+      organizations.find((org) => org.defaultSpaceId === space.id)?.id
     );
   }
 
@@ -54,10 +57,16 @@ export function spaceSettingsScope<T extends SettingsSpace>(
   const visible = spaces.filter(
     (space) => !memberOrganization(space) || memberOrganization(space) === organizationId,
   );
-  const members = visible.filter((space) => memberOrganization(space) === organizationId);
-  const target = editedOrganization
-    ? edited
-    : (members.find((space) => space.id === currentSpaceId) ?? members[0]);
+  const members = visible.filter(
+    (space) => !space.paused && memberOrganization(space) === organizationId,
+  );
+  const target =
+    members.find((space) => space.id === edited?.id) ??
+    members.find((space) => space.id === currentSpaceId) ??
+    members[0] ??
+    (organizationId === null
+      ? visible.find((space) => space.isDefault && !space.paused)
+      : undefined);
   return { spaces: visible, creationSpaceId: target?.id };
 }
 

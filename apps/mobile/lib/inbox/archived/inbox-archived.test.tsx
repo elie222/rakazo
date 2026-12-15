@@ -287,15 +287,24 @@ describe("archived chats row", () => {
 });
 
 describe("archived count", () => {
-  function Counter({ spaceId, spaces }: { spaceId: string | null; spaces?: { id: string }[] }) {
-    return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null, spaces)}</span>;
+  function Counter({
+    spaceId,
+    spaces,
+    filter,
+  }: {
+    spaceId: string | null;
+    spaces?: { id: string }[];
+    filter?: string;
+  }) {
+    return <span>{useArchivedCount(spaceId ?? undefined, spaceId !== null, spaces, filter)}</span>;
   }
   const show = (spaceId: string | null) =>
     act(async () => root.render(<Counter spaceId={spaceId} />));
 
   function archive(counts: Record<string, [number | null, number]>) {
     mocks.rpc.mockImplementation(async (procedure, _input, options) => {
-      if (procedure === "spaces/list") return { spaces: Object.keys(counts).map((id) => ({ id })) };
+      if (procedure === "spaces/list")
+        return { spaces: Object.keys(counts).map((id) => ({ id, inboxOrganizationId: id })) };
       const spaceId = options.requestContext.headers["x-rakazo-space-id"];
       const [bots, groups] = counts[spaceId]!;
       const count = procedure === "bots/listArchived" ? bots : groups;
@@ -313,6 +322,18 @@ describe("archived count", () => {
     archive({ "space-b": [null, 0] });
     await show("space-b");
     expect(container.textContent).toBe("3");
+  });
+
+  it("keeps a failed archive count across organization filters without counting hidden Spaces", async () => {
+    const filter = (id: string) =>
+      act(async () => root.render(<Counter spaceId="a" filter={id} />));
+    archive({ a: [2, 0], b: [3, 0] });
+    await filter("a");
+    await filter("b");
+    expect(container.textContent).toBe("3");
+    archive({ a: [null, 0], b: [3, 0] });
+    await filter("a");
+    expect(container.textContent).toBe("2");
   });
 
   it("recounts when another organization enters the inbox without changing the current Space", async () => {

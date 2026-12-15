@@ -190,7 +190,7 @@ export function unifiedSidebarGroups<
   const { pinned, recent, separate } = unifiedInboxGroups(
     sections,
     (section) => ({
-      hasGuests: guests.has(section.spaceId),
+      hasGuests: section.title !== null && guests.has(section.spaceId),
       keepEmpty: Boolean(section.emptySpaceId),
       rows: section.bots,
     }),
@@ -214,5 +214,5 @@ export function unifiedSidebarGroups<
       bots,
     });
   }
-  return [...result, ...separate];
+  return [...result, ...separate].sort((a, b) => Number(b.tiles) - Number(a.tiles));
 }
