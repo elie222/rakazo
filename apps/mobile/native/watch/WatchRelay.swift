@@ -206,11 +206,11 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       return WatchReply()
     }
     if request.action == .chats {
-      // Older watches only understand the voice status on the roster.
+      // Paired devices can update independently across many releases. Older watches
+      // need voice status on the roster and send chat IDs without a Space.
       async let voice: WatchVoiceStatus? = request.includeVoiceStatus != false
         ? try? session.rpc("voice/status", [:], spaceId: session.selectedSpaceId, timeout: 8) : nil
-      let list: WatchSpace = try await session.rpc(
-        "spaces/list", [:], spaceId: session.selectedSpaceId, timeout: 8)
+      let list = try await roster(session)
       let transcribe = await voice?.transcribe
       let spaces = ([list.current] + list.spaces.filter { $0.id != list.current.id })
         .filter { $0.paused != true }
@@ -369,6 +369,19 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   }
 
   /// Older watches omit the Space. Always route through the current account's roster.
+  private func roster(_ session: RakazoSession) async throws -> WatchSpace {
+    if let selected = session.selectedSpaceId {
+      do {
+        return try await session.rpc("spaces/list", [:], spaceId: selected, timeout: 8)
+      } catch MessageBotError.signedOut {
+        // A removed membership also returns 401. Let the server choose an accessible Space.
+      } catch MessageBotError.rejected(let status, _) where status == 403 || status == 404 {
+        // The selected Space is no longer available.
+      }
+    }
+    return try await session.rpc("spaces/list", [:], spaceId: nil, timeout: 8)
+  }
+
   private func listedChat(_ request: WatchRequest) -> WatchChat? {
     guard let chat = request.chat else { return nil }
     return chats.first {

@@ -235,6 +235,13 @@ private struct WatchChats: View {
       let reply = try await connection.request(WatchRequest(action: .chats, chat: requested ?? visible, includeVoiceStatus: false))
       guard phase == .active, !Task.isCancelled, identity == connection.identityRevision
       else { return }
+      // A newly opened chat may be outside the bounded roster this request pinned.
+      // Keep its view alive and ask again with the new selection.
+      if let id = path.last, id != visible?.id, id != requested?.id,
+        reply.chats?.contains(where: { $0.id == id }) != true {
+        needsReload = true
+        return
+      }
       scope = reply.scope
       chats = reply.chats ?? []
       if let id = path.last, !chats.contains(where: { $0.id == id }) {
