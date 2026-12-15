@@ -675,19 +675,34 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
       const { sandbox } = await this.client.get({ sandboxId: id }, { signal: context.signal });
       // A cancelled sandbox never got a machine, so there is nothing to stop.
       if (sandbox.state === "cancelled") return;
-      if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
-        await this.client.stop({ sandboxId: id }, { signal: context.signal });
-      }
       let forced = false;
-      await this.lifecycle.waitForState(id, new Set(["archived"]), context, async (current) => {
-        if (forced || !options?.discardUnsaved || current.stop?.status !== "failing") return;
-        logRecovery("force_stop", "stop_refused");
+      const forceStop = async (reason: string) => {
+        logRecovery("force_stop", reason);
         await this.client.stop(
           { sandboxId: id, stopRequest: { force: true } },
           { signal: context.signal },
         );
         forced = true;
-      });
+      };
+      if (sandbox.state === "archiving" && options?.discardUnsaved) {
+        // A prior stop left Boat stuck in archiving; force immediately instead of waiting out
+        // another full poll window on the same wedged stop.
+        await forceStop("stop_stalled");
+      } else if (sandbox.state !== "archived" && sandbox.state !== "archiving") {
+        await this.client.stop({ sandboxId: id }, { signal: context.signal });
+      }
+      try {
+        await this.lifecycle.waitForState(id, new Set(["archived"]), context, async (current) => {
+          if (forced || !options?.discardUnsaved || current.stop?.status !== "failing") return;
+          await forceStop("stop_refused");
+        });
+      } catch (error) {
+        if (forced || !options?.discardUnsaved || !(error instanceof SandboxUnresponsiveError)) {
+          throw error;
+        }
+        await forceStop("stop_timed_out");
+        await this.lifecycle.waitForState(id, new Set(["archived"]), context);
+      }
     } catch (error) {
       if (!isSandboxGoneError(error)) throw error;
     } finally {
