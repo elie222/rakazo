@@ -18,6 +18,9 @@ const STATIC_FILES = [
   "setup-renderer/setup.html",
   "setup-renderer/setup.css",
   "setup-renderer/setup.js",
+  "offline-renderer/offline.html",
+  "offline-renderer/offline.css",
+  "offline-renderer/offline.js",
 ];
 const TOKENS_FILE = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),

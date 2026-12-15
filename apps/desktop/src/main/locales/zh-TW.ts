@@ -134,7 +134,6 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "無法連線到該位址。",
   "A connection attempt is already running.": "已有連線嘗試正在進行。",
   "Could not open that server. {detail}": "無法開啟該伺服器。{detail}",
-  "Could not reconnect to the saved server. {detail}": "無法重新連線到已儲存的伺服器。{detail}",
   "The server page did not become ready.": "伺服器頁面未能就緒。",
   "Page failed to load.": "無法載入頁面。",
   "Renderer stopped ({reason}).": "轉譯程序已停止（{reason}）。",
@@ -263,4 +262,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "若要選取，請在「系統設定 > 隱私權與安全性 > 輔助使用」中允許 Rakazo。",
   "Turn on accessibility support to pick.": "請開啟輔助使用支援以進行選取。",
+  "Can’t reach Rakazo Cloud": "無法連線至 Rakazo Cloud",
+  "Can’t reach {host}": "無法連線至 {host}",
+  "Reconnecting…": "正在重新連線…",
+  "Switch server": "切換伺服器",
 };
