@@ -149,6 +149,11 @@ describe("catalog gaps", () => {
     expect(filled).toContain('msgid "Open <0>{name}</0>"\nmsgstr ""');
   });
 
+  it("lists an explicit id's English text from the English catalog", () => {
+    const blank = explicitSource.replace("Trial ends {day}", "");
+    expect(listGaps(blank, translationsOf(explicitSource))[0]?.english).toBe("Trial ends {day}");
+  });
+
   it("checks an explicit id against the English source text", () => {
     const translated = explicitSource.replace("Trial ends {day}", "Testphase endet am {day}");
     expect(findMismatches(translated, translationsOf(explicitSource))).toEqual([]);

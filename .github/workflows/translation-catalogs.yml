@@ -64,8 +64,9 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Holds the Claude token, so it runs no dependency code: only main's own scripts and a pinned
-  # Claude Code, whose model can read a copy of main and return JSON but not write files.
+  # Runs no workspace dependency code. Only the Translate step sees the Claude token; the pinned
+  # Claude Code installs before it, and its model can read a copy of main and return JSON but
+  # not write files.
   translate:
     name: Translate new strings
     needs: extract
@@ -91,10 +92,17 @@ jobs:
       - name: Apply extracted catalogs
         if: needs.extract.outputs.changed == 'true'
         run: git apply --include='packages/i18n/locales/*' "$RUNNER_TEMP/translation-catalogs/catalogs.patch"
+      - name: Batch untranslated strings
+        id: prepare
+        run: bash .github/scripts/translate-catalogs.sh prepare
+      - name: Install Claude Code
+        if: steps.prepare.outputs.needed == 'true'
+        run: npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --no-package-lock @anthropic-ai/claude-code@2.1.334
       - name: Translate
+        if: steps.prepare.outputs.needed == 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: bash .github/scripts/translate-catalogs.sh
+        run: bash .github/scripts/translate-catalogs.sh translate
       - name: Record catalog patch
         id: diff
         run: |

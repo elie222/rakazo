@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Lists, fills and checks untranslated entries in the shared Lingui catalogs.
 //
-//   node catalog-gaps.ts list <locale>          JSON array of untranslated entries
+//   node catalog-gaps.ts list <locale>          JSON array of untranslated entries, with their
+//                                               English text
 //   node catalog-gaps.ts apply <locale> <file>  fill empty entries from a {key: translation}
 //                                               JSON file, or from another messages.po
 //   node catalog-gaps.ts check [locale...]      count gaps and placeholder mismatches
@@ -17,9 +18,19 @@ import { fileURLToPath } from "node:url";
 const LOCALES_DIR = "packages/i18n/locales";
 const SOURCE_LOCALE = "en";
 
-export type Gap = { key: string; msgctxt: string | null; msgid: string; notes: string[] };
+export type Gap = {
+  key: string;
+  msgctxt: string | null;
+  msgid: string;
+  english: string;
+  notes: string[];
+};
 
-type Entry = Gap & { explicitId: boolean; msgstr: string; msgstrAt: [number, number] };
+type Entry = Omit<Gap, "english"> & {
+  explicitId: boolean;
+  msgstr: string;
+  msgstrAt: [number, number];
+};
 
 // A field is its keyword line plus any quoted continuation lines, joined.
 function readField(block: string, keyword: string) {
@@ -53,12 +64,22 @@ function parseEntry(block: string): Entry | null {
   };
 }
 
-export function listGaps(po: string): Gap[] {
+// An explicit-id entry's msgid is an id; its English text is in `sourceTranslations`.
+export function listGaps(
+  po: string,
+  sourceTranslations: Readonly<Record<string, string>> = {},
+): Gap[] {
   return po
     .split("\n\n")
     .map(parseEntry)
     .filter((entry): entry is Entry => entry !== null && entry.msgstr === "")
-    .map(({ key, msgctxt, msgid, notes }) => ({ key, msgctxt, msgid, notes }));
+    .map((entry) => ({
+      key: entry.key,
+      msgctxt: entry.msgctxt,
+      msgid: entry.msgid,
+      english: sourceOf(entry, sourceTranslations) ?? entry.msgid,
+      notes: entry.notes,
+    }));
 }
 
 // Every non-empty translation in a catalog, keyed like `listGaps`.
@@ -151,7 +172,9 @@ export function catalogLocales(directory: string) {
 
 function main([command, ...args]: string[]) {
   if (command === "list" && args.length === 1) {
-    console.log(JSON.stringify(listGaps(readFileSync(catalogPath(args[0]), "utf8")), null, 1));
+    const sourceTranslations = translationsOf(readFileSync(catalogPath(SOURCE_LOCALE), "utf8"));
+    const gaps = listGaps(readFileSync(catalogPath(args[0]), "utf8"), sourceTranslations);
+    console.log(JSON.stringify(gaps, null, 1));
     return 0;
   }
   if (command === "apply" && args.length === 2) {
