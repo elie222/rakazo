@@ -17,7 +17,6 @@ import {
   writeComposerDraft,
 } from "../composer/composer-draft";
 import {
-  holdChunkReload,
   importChunk,
   installPreloadRecovery,
   lazyComponent,
@@ -242,19 +241,6 @@ describe("preload recovery", () => {
     const failure = new TypeError("Importing a module script failed.");
     await expect(importChunk(() => Promise.reject(failure))).rejects.toBe(failure);
     expect(reload).not.toHaveBeenCalled();
-  });
-
-  it("leaves chunk failures to the boundary until the computer closes", async () => {
-    const { reload, failChunk } = createTarget();
-    const release = holdChunkReload();
-    try {
-      expect(await renderLazy(failChunk)).toBe("failed");
-      expect(reload).not.toHaveBeenCalled();
-    } finally {
-      release();
-    }
-    expect(await renderLazy(failChunk)).toBe("loading");
-    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("protects a call and a draft that failed to persist until both are safe", async () => {

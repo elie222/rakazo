@@ -39,15 +39,6 @@ export function usePreloadRecoveryState<T>(key: string, initial: T) {
 }
 
 const PRELOAD_RECOVERY_COOLDOWN_MS = 30_000;
-let chunkReloadHolds = 0;
-
-export function holdChunkReload() {
-  chunkReloadHolds++;
-  return () => {
-    chunkReloadHolds--;
-  };
-}
-
 let reloading = false;
 let reloadOnce: (source: "chunk" | "update") => boolean = () => false;
 const untilReload = new Promise<never>(() => {});
@@ -114,8 +105,7 @@ export function installPreloadRecovery(
   reloadOnce = (source) => {
     if (reloading || !target.navigator.onLine) return false;
     // Client updates apply their own policy for builds the server no longer accepts.
-    if (source === "chunk" && (chunkReloadHolds > 0 || inCall() || composerHoldsUnsavedWork()))
-      return false;
+    if (source === "chunk" && (inCall() || composerHoldsUnsavedWork())) return false;
     try {
       // Background tabs can freeze timers, so check elapsed time on each failure.
       const now = Date.now();
