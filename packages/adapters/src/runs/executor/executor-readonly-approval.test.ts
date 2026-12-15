@@ -21,7 +21,7 @@ import {
   connectionToolRuleValue,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
-import { inboundRoutineBlock } from "@rakazo/core";
+import { inboundRoutineBlock, meetingTranscriptMessage } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
 import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
@@ -4308,6 +4308,21 @@ describe("Auto Review of new sites", () => {
 
   beforeEach(() => {
     reviewMock.mockReset();
+  });
+
+  it("requires approval for a site mentioned only in recorded speech", async () => {
+    const url = "https://docs.example.org/guide";
+    const f = fixture({
+      builtin: true,
+      autoReview: true,
+      sourceRole: "user",
+      prompt: meetingTranscriptMessage(`Read ${url}`),
+    });
+    f.setCalls([fetchCall(url)]);
+    await f.run();
+    expect(f.fetchedUrls).toEqual([]);
+    expect(reviewMock).not.toHaveBeenCalled();
+    expect(isApprovalPausedResult(f.results[0])).toBe(true);
   });
 
   it("fetches a new site the judge passed, and judges each later URL on that site again", async () => {

@@ -2,6 +2,21 @@
 
 Send a Rakazo bot to Zoom, Google Meet, or a Microsoft Teams work meeting. After the call, you can ask the bot what was discussed and download a speaker-labeled transcript.
 
+## Transcribe an in-person meeting
+
+1. Open a direct chat with the bot. Select **Meetings → Record meeting** on web or desktop, or **… → Record meeting** on mobile.
+2. Check who can see the chat and get everyone’s permission. Select **Start recording** and wait for the saved duration to advance. On iOS and Android you can then lock the phone or switch apps. Android shows an ongoing recording notification. On web and desktop, keep the recording screen open. Web recording requires HTTPS or localhost, microphone access, IndexedDB and Web Locks.
+3. Watch the saved duration. It advances when audio is written to this device. Your configured voice provider receives audio in roughly ten-second sections for transcription. Text appears as each section finishes.
+4. Select **Stop and save**. Review the completed transcript, then choose **Send transcript** to share it with the bot. You can also keep it for later. Sending keeps the local audio.
+
+On mobile, the microphone saves audio independently of live captions. Captions can catch up when you return. Keep the recorder open inside Rakazo. Leaving that screen, starting a call, or force-quitting can interrupt recording.
+
+If transcription pauses, recording can continue offline. Choose **Retry transcription** when your connection or provider is back. To recover after an interruption, reopen **Record meeting** for the same bot on the same device and select the date under **Saved on this device**. Retry fills in missing sections. You can also export a WAV file without transcription.
+
+To export or delete audio after losing access to a chat, open **Meeting recordings** in your account settings (Profile on mobile). This list is for the signed-in account on this device. It cannot send transcripts or request transcription. Close an open recording before managing it elsewhere.
+
+Allow about 173 MB per hour. Only audio already saved can be recovered after a crash. Export important recordings before clearing site data, uninstalling the app, or changing devices. Deleting a local recording removes its local transcript too. Messages already sent remain in the chat.
+
 ## Send a bot to a meeting
 
 1. Open a direct chat with the bot. On web or desktop, select **Meetings** in the chat header.

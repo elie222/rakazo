@@ -23,6 +23,7 @@ import { chatMenuLead, openInvite, threadHeaderRight } from "./header/thread-hea
  * bot.
  */
 export function useThreadHeader({
+  threadId,
   botId,
   groupId,
   inGroup,
@@ -38,6 +39,7 @@ export function useThreadHeader({
   onShowPins,
 }: {
   botId?: string;
+  threadId?: string;
   groupId?: string;
   inGroup: boolean;
   readOnly: boolean;
@@ -154,6 +156,7 @@ export function useThreadHeader({
           botId && !inGroup && !readOnly
             ? [
                 ...chatMenuLead(router, {
+                  threadId,
                   botId,
                   name: titleName ?? "",
                   onShowPins: hasPins ? () => showPins.current?.() : undefined,
@@ -175,6 +178,7 @@ export function useThreadHeader({
       groupId,
       canInvite,
       botId,
+      threadId,
       hasPins,
       restoreConversation,
       restoring,

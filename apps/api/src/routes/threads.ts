@@ -126,7 +126,11 @@ export function threadsRoutes(ctx: RouterContext) {
   ) => {
     const trimmedText = "text" in input ? input.text?.trim().toLowerCase() : undefined;
     const waitingIntroRun =
-      deps.analytics && "botId" in input && input.botId && trimmedText !== "stop"
+      deps.analytics &&
+      !input.meetingTranscript &&
+      "botId" in input &&
+      input.botId &&
+      trimmedText !== "stop"
         ? await bestEffort(
             "check first-bot intro run before send",
             deps.prisma.run.findFirst({
