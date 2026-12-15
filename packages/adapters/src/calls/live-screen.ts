@@ -35,6 +35,7 @@ import {
   EXPIRED_LIVE_GRANT_MESSAGE,
   HOST_SCREEN_MAX_TREE_CHARS,
   hostScreenMethods,
+  LIVE_SCREEN_ACTION_MS,
   LIVE_SCREEN_READ_MS,
   PRIVATE_WINDOW_MESSAGE,
   SENSITIVE_WINDOW_MESSAGE,
@@ -326,7 +327,7 @@ export function liveScreenSession(input: {
       search
         ? 2 * LIVE_SCREEN_READ_MS + 1000
         : request.method === "screenAct"
-          ? 3000
+          ? LIVE_SCREEN_ACTION_MS
           : LIVE_SCREEN_READ_MS,
       WINDOW_TIMEOUT_MESSAGE,
       signal,

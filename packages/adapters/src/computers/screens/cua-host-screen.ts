@@ -440,14 +440,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
           await perform(found, action, scope.signal);
         },
-        async () => {
-          const found = await target(app, scope.signal, scope.pid);
-          const result = await observeTarget(
-            found,
-            scope.signal,
-            undefined,
-            Boolean(scope.snapshot),
-          );
+        async (signal) => {
+          const found = await target(app, signal, scope.pid);
+          const result = await observeTarget(found, signal, undefined, Boolean(scope.snapshot));
           if (result.canWatch) watched.set(found.windowId, { app, pid: found.pid });
           return result;
         },

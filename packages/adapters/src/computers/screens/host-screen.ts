@@ -1,10 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { isPrivateSurface } from "@rakazo/core";
+import { isPrivateSurface, requestDeadline, withAbort } from "@rakazo/core";
 import { z } from "zod";
 import { OMITTED_ROWS } from "./host-screen.prompt.js";
 
 const HOST_SCREEN_MAX_ACTIONS = 24;
 export const LIVE_SCREEN_READ_MS = 1500;
+export const LIVE_SCREEN_ACTION_MS = 3000;
 /** Tree text the model reads per window; the driver walks at most this many elements. */
 export const HOST_SCREEN_MAX_TREE_CHARS = 40_000;
 export const HOST_SCREEN_MAX_ELEMENTS = 400;
@@ -211,9 +212,10 @@ export async function actThenObserve(
   signal: AbortSignal,
   actions: readonly HostScreenAction[],
   perform: (action: HostScreenAction) => Promise<void>,
-  observe: () => Promise<HostScreenObservation>,
+  observe: (signal: AbortSignal) => Promise<HostScreenObservation>,
   live = false,
 ): Promise<HostScreenActResult> {
+  const started = performance.now();
   let completed = 0;
   let error: string | undefined;
   for (const action of actions) {
@@ -230,10 +232,25 @@ export async function actThenObserve(
   // A live session can request a fresh view while talking if the app is still drawing.
   if (!live) await sleep(300, undefined, { signal });
   signal.throwIfAborted();
+  // A slow refresh must not obscure an action the driver already acknowledged.
+  // Reserve half a second for transport within the bridge's action deadline.
+  const remaining = LIVE_SCREEN_ACTION_MS - 500 - (performance.now() - started);
+  const result = { completed, ...(error ? { error } : {}) };
+  if (live && remaining <= 0) return result;
+  const deadline = live
+    ? requestDeadline(Math.min(remaining, LIVE_SCREEN_READ_MS), "Window refresh timed out.", signal)
+    : undefined;
   try {
-    return { completed, ...(error ? { error } : {}), observation: await observe() };
+    const observation = deadline
+      ? await withAbort(observe(deadline.signal), deadline.signal)
+      : await observe(signal);
+    return { ...result, observation };
   } catch (caught) {
+    signal.throwIfAborted();
+    if (deadline?.signal.aborted) return result;
     if (!(caught instanceof HostScreenError)) throw caught;
     return { completed, error: error ?? caught.message };
+  } finally {
+    deadline?.dispose();
   }
 }

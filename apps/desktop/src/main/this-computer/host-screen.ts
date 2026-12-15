@@ -206,37 +206,48 @@ export function createDesktopHostScreen(options: {
   const unlocked = () => {
     if (options.locked()) throw new HostScreenError(SCREEN_LOCKED_MESSAGE);
   };
-  function selected(scope: HostScreenScope) {
-    if (!scope.live && !scope.snapshot && !scope.liveGrant) return scope;
-    const target = scope.liveGrant && options.liveTarget?.(scope.liveGrant);
+  function liveTarget(grant: string, app: string) {
+    const target = options.liveTarget?.(grant);
+    if (!target?.appId || target.signal.aborted) return;
+    if (options.platform === "win32") {
+      // The picker uses ProcessName, while a chat approval can include the .exe suffix.
+      const name = target.appId.toLowerCase();
+      const requested = app.toLowerCase();
+      if (requested !== name && requested !== `${name}.exe`) return;
+    } else if (target.appId !== app) return;
+    return target;
+  }
+  function selected(scope: HostScreenScope, app: string) {
+    if (!scope.live && !scope.snapshot && !scope.liveGrant) return { scope, app };
+    const target = scope.liveGrant && liveTarget(scope.liveGrant, app);
     if (!target) throw new HostScreenError(EXPIRED_LIVE_GRANT_MESSAGE);
-    return { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) };
+    return {
+      app: target.appId,
+      scope: { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) },
+    };
   }
   return {
     hasLiveGrant(grant, app) {
-      const target = options.liveTarget?.(grant);
-      return (
-        !!target &&
-        !target.signal.aborted &&
-        !options.locked() &&
-        (options.platform !== "darwin" || target.appId === app)
-      );
+      return !options.locked() && !!liveTarget(grant, app);
     },
     async *watch(scope, app) {
       unlocked();
       if (!screen.watch) return;
-      for await (const frame of screen.watch(selected(scope), app)) {
+      const target = selected(scope, app);
+      for await (const frame of screen.watch(target.scope, target.app)) {
         unlocked();
         yield frame;
       }
     },
     observe: async (scope, app, observeOptions) => {
       unlocked();
-      return screen.observe(selected(scope), app, observeOptions);
+      const target = selected(scope, app);
+      return screen.observe(target.scope, target.app, observeOptions);
     },
     act: async (scope, app, actions) => {
       unlocked();
-      return screen.act(selected(scope), app, actions);
+      const target = selected(scope, app);
+      return screen.act(target.scope, target.app, actions);
     },
     close: () => screen.close(),
   };

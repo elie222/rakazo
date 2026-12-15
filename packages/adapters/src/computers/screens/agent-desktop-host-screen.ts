@@ -495,8 +495,8 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
           await perform(found, action, scope.signal, live);
         },
-        async () =>
-          observeTarget(await target(app, scope.signal, scope.pid), scope.signal, undefined, live),
+        async (signal) =>
+          observeTarget(await target(app, signal, scope.pid), signal, undefined, live),
         live,
       );
     },
