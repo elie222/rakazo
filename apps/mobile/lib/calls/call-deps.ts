@@ -27,7 +27,7 @@ import {
   speakText,
   stopSpeaking,
 } from "../voice/voice";
-import { recordClip, transcribeClip } from "../voice/voice-clip";
+import { microphonePermission, recordClip, transcribeClip } from "../voice/voice-clip";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
   playCallCue,
@@ -36,6 +36,14 @@ import {
   startWaitSound,
   stopWaitSound,
 } from "./call-sounds";
+import type { NativeLiveAudioModule } from "./live-voice-client";
+import { startMobileLiveVoiceSession } from "./live-voice-client";
+
+async function loadNativeLiveAudio(): Promise<NativeLiveAudioModule | null> {
+  if (typeof WebSocket === "undefined") return null;
+  const { requireOptionalNativeModule } = await import("expo-modules-core");
+  return requireOptionalNativeModule<NativeLiveAudioModule>("RakazoLiveAudio");
+}
 
 /** A call that cannot reach the microphone or the server this many turns in a row hangs up. */
 export const MAX_TURN_FAILURES = 3;
@@ -160,6 +168,12 @@ export function productionDeps({
         },
         requestContext,
       ),
+    startLive: (host) =>
+      startMobileLiveVoiceSession(host, {
+        loadNative: loadNativeLiveAudio,
+        ensureConsent: ensureVoiceConsent,
+        requestMicPermission: microphonePermission,
+      }),
   };
   return own;
 }

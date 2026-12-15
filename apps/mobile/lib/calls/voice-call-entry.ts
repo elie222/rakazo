@@ -1,9 +1,9 @@
 import { displayName } from "@rakazo/core";
-export type VoiceCallStatus = { ready: boolean; transcribe: boolean };
+export type VoiceCallStatus = { ready: boolean; transcribe: boolean; realtime?: boolean };
 
 export type VoiceCallPlan =
   | { kind: "device"; transcribe: boolean }
-  | { kind: "provider"; transcribe: boolean }
+  | { kind: "provider"; transcribe: boolean; realtime?: boolean }
   | { kind: "settings" }
   | { kind: "dictation" };
 
@@ -60,7 +60,11 @@ export async function resolveVoiceCallPlan(
     if (!canDictate) return { kind: "dictation" };
   }
 
-  return { kind: "provider", transcribe: status.transcribe };
+  return {
+    kind: "provider",
+    transcribe: status.transcribe,
+    ...(status.realtime ? { realtime: true } : {}),
+  };
 }
 
 /** True only when the provider is ready to transcribe. Any other outcome is false. */
