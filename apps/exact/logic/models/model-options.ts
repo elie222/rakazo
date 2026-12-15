@@ -110,6 +110,8 @@ export const modelOptionsSources: Pick<Sources, "modelOptions" | "saveModelOptio
             images,
             maxImagesPerPrompt: maxImages,
             thinkingLevel: thinking as ThinkingLevel,
+            // Not offered here; keep what another client chose.
+            thinkingControl: found.saved.thinkingControl,
           },
           provider: found.credential.provider,
           entry: found.entry,
