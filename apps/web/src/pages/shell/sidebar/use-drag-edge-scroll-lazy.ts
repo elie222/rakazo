@@ -1,3 +1,4 @@
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { DragEventHandler } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { importChunk } from "../../../lib/platform/preload-recovery";
@@ -17,8 +18,11 @@ export function useDragEdgeScroll(): {
 
   useEffect(() => {
     let cancelled = false;
-    void importChunk(() => import("./drag-edge-scroll")).then((module) => {
-      if (cancelled) return;
+    void bestEffort(
+      "load sidebar edge scroll",
+      importChunk(() => import("./drag-edge-scroll")),
+    ).then((module) => {
+      if (cancelled || !module) return;
       apiRef.current = module.createDragEdgeScroll();
     });
     return () => {

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dragEdgeScrollVelocity, useDragEdgeScroll } from "./use-drag-edge-scroll";
+import { createDragEdgeScroll, dragEdgeScrollVelocity } from "./drag-edge-scroll";
 
 describe("dragEdgeScrollVelocity", () => {
   it("returns zero in the middle dead zone", () => {
@@ -36,7 +36,7 @@ describe("dragEdgeScrollVelocity", () => {
   });
 });
 
-describe("useDragEdgeScroll", () => {
+describe("createDragEdgeScroll", () => {
   let root: Root;
   let container: HTMLDivElement;
   let list: HTMLDivElement;
@@ -46,7 +46,8 @@ describe("useDragEdgeScroll", () => {
   let now: number;
 
   function List({ height = 200, scrollHeight = 800 }: { height?: number; scrollHeight?: number }) {
-    const edge = useDragEdgeScroll();
+    const [edge] = useState(() => createDragEdgeScroll());
+    useEffect(() => () => edge.dispose(), [edge]);
     return (
       // biome-ignore lint/a11y/noStaticElementInteractions: a test double for the sidebar scroll list.
       <div
