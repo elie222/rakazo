@@ -590,7 +590,6 @@
   "packages/chat-ui/src/native/code.tsx:CodeScrollView",
   "packages/chat-ui/src/native/images.tsx:FitImage",
   "packages/chat-ui/src/native/styles.ts:MARKER_COLUMN",
-  "packages/chat-ui/src/table-utils.ts:columnMinWidths",
   "packages/contracts/src/account/account-export.ts:AccountImportResultSchema",
   "packages/contracts/src/account/ai-consent.ts:AiDataUseSchema",
   "packages/contracts/src/account/ai-consent.ts:AiRecipientSchema",
