@@ -786,22 +786,22 @@ export async function deleteArtifactFamily(
   const rootId = anchor.rootArtifactId ?? anchor.id;
   for (;;) {
     const members = await deps.prisma.artifact.findMany({
+      take: 2, // One child even if the root comes first. Recheck visibility after each removal.
       where: {
         spaceId: actor.spaceId,
         AND: visibility,
         OR: [{ id: rootId }, { rootArtifactId: rootId }],
       },
       select: { id: true, storageKey: true, botId: true },
-      take: 100,
     });
-    if (members.length === 0) return { ok: true as const };
-    for (const child of members) {
-      if (child.id === rootId) continue;
+    const child = members.find((row) => row.id !== rootId);
+    if (child) {
       await removeArtifactBlob(deps.artifacts, actor, child);
       await deleteArtifactRowIfPresent(deps.prisma, child.id);
+      continue;
     }
     const [root] = members;
-    if (members.length > 1 || !root || root.id !== rootId) continue;
+    if (!root) return { ok: true as const };
     const outcome = await deleteArtifactRootIfChildless(deps, actor, root);
     if (outcome === "has-child") continue;
     return { ok: true as const };
