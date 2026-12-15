@@ -310,8 +310,10 @@ describePostgres("billing service (PostgreSQL)", () => {
         const refresh = billing.syncForActor(owner).then(refreshed);
         await vi.waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
         await refresh;
-        // A waiting writer can time out while the holder keeps renewing its lease.
-        const removal = secondWriter ? billing.syncSeats(organizationId) : undefined;
+        // A burst while the provider is busy needs only one trailing pass.
+        const removal = secondWriter
+          ? Promise.all(Array.from({ length: 8 }, () => billing.syncSeats(organizationId)))
+          : undefined;
         const drained = vi.fn();
         const shutdown = billing.drainSeatUpdates().then(drained);
         await flush();
@@ -319,6 +321,7 @@ describePostgres("billing service (PostgreSQL)", () => {
         resume.resolve();
         await shutdown;
         await Promise.all([join, removal]);
+        expect(writes).toHaveBeenCalledTimes(secondWriter ? 3 : 2);
         // A join finishing late cannot cancel the removal’s newer retry.
         expect(await seatBackup()).toEqual(secondWriter ? undefined : { due: false, timely: true });
         expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(2);

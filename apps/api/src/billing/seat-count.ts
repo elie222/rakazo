@@ -1,7 +1,7 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
 import { SEAT_JOB_PREFIX, SEAT_SYNC_TASK } from "@rakazo/adapter-kit";
 import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
-import { settleWithTimeout } from "@rakazo/core";
+import { createRefreshCoalescer, settleWithTimeout } from "@rakazo/core";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
 import {
   createListenerPool,
@@ -29,6 +29,10 @@ export function createSeatReconciliation(
 ) {
   type Target = { customerId: string } | { organizationId: string };
   const pending = new Set<Promise<void>>();
+
+  // Keep one local lease contender per team. A change during a write needs a
+  // trailing pass to settle its own backup revision, even after the final recount.
+  const teams = new Map<string, { invalidate: () => Promise<void>; active: Promise<void> }>();
 
   async function updateSeats(where: Target) {
     const account = await prisma.billingAccount.findUnique({ where });
@@ -88,12 +92,19 @@ export function createSeatReconciliation(
 
   return {
     async reconcileSeats(where: Target) {
-      const update = withBackup(where);
+      const team = "organizationId" in where ? where.organizationId : undefined;
+      const invalidate = team
+        ? (teams.get(team)?.invalidate ??
+          createRefreshCoalescer(() => withBackup(where)).invalidate)
+        : undefined;
+      const update = invalidate ? invalidate() : withBackup(where);
+      if (team && invalidate) teams.set(team, { invalidate, active: update });
       pending.add(update);
       try {
         await update;
       } finally {
         pending.delete(update);
+        if (team && teams.get(team)?.active === update) teams.delete(team);
       }
     },
     async drainSeatUpdates() {
