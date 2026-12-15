@@ -499,7 +499,14 @@ export function createJobReconciler(
         await publishAll([
           ...routines.flatMap((routine) =>
             routine.nextRunAt
-              ? [deps.jobs.enqueue(routineWakeupJob(routine.id, routine.nextRunAt))]
+              ? [
+                  deps.jobs.enqueue({
+                    ...routineWakeupJob(routine.id, routine.nextRunAt),
+                    // A claim may already have replaced this snapshot with the next occurrence.
+                    keepExisting: true,
+                    replaceLockedBefore: abandonedQueuedLockAt,
+                  }),
+                ]
               : [],
           ),
           ...controls.flatMap((computer) =>

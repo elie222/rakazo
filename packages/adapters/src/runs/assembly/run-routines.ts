@@ -157,18 +157,10 @@ async function isMemberChat(deps: ExecutorDeps, threadId: string): Promise<boole
 export async function wakeRoutine(deps: ExecutorDeps, routineId: string, scheduledFor: string) {
   const scheduledAt = new Date(scheduledFor);
   if (!Number.isFinite(scheduledAt.getTime())) return;
-  const readRoutine = () =>
-    deps.prisma.routine.findUnique({
-      where: { id: routineId },
-      include: { space: { select: { deletingAt: true, pausedAt: true } } },
-    });
-  let routine = await readRoutine();
-  // An in-memory wake can fire before the transaction advancing the schedule commits.
-  // Wait for its writer only if the visible schedule is still behind this wake.
-  if (routine?.nextRunAt && routine.nextRunAt < scheduledAt) {
-    await deps.prisma.$queryRaw`SELECT id FROM routines WHERE id = ${routineId} FOR SHARE`;
-    routine = await readRoutine();
-  }
+  const routine = await deps.prisma.routine.findUnique({
+    where: { id: routineId },
+    include: { space: { select: { deletingAt: true, pausedAt: true } } },
+  });
   // A Space being deleted or paused runs nothing and its routines keep their schedule as it was,
   // so they carry on if the deletion is called off or the Space resumes.
   if (
@@ -347,10 +339,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
           now: new Date(),
         });
         if (!superseded) return "skipped" as const;
-        // Set the next wake while the routine row is locked. An edit during cancellation
-        // notifications must retain its own wake, even if the old occurrence was the last.
-        if (nextRunAt) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
-        else await deps.jobs.cancelIn(tx, routineJobKey(routine.id));
       } else if (activeTick) return "skipped" as const;
     }
     const task = await tx.task.create({
@@ -405,6 +393,16 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   // Enqueue continuation first so a thread-signal failure cannot strand the run.
   await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
   if ("superseded" in claimed && claimed.superseded) {
+    // The in-memory publisher runs immediately, so publish only after the claim commits.
+    // Lock and compare again so a concurrent edit keeps its own wake.
+    if (nextRunAt) {
+      await deps.prisma.$transaction(async (tx) => {
+        const current = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM routines WHERE id = ${routine.id} AND active
+            AND "nextRunAt" = ${nextRunAt} FOR UPDATE`;
+        if (current.length) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
+      });
+    }
     if (claimed.superseded.continuationRunId) {
       await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
     }
