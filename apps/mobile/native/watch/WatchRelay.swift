@@ -227,7 +227,8 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       let list: WatchSpace = try await session.rpc(
         "spaces/list", [:], spaceId: session.selectedSpaceId, timeout: 8)
       let transcribe = await voice?.transcribe
-      let spaces = [list.current] + list.spaces.filter { $0.id != list.current.id }
+      let spaces = ([list.current] + list.spaces.filter { $0.id != list.current.id })
+        .filter { $0.paused != true }
       try verify(session, revision: revision)
       if scopedSession.map({ sameSession($0, session) }) != true {
         scope = UUID()
@@ -559,6 +560,7 @@ private struct WatchTranscript: Decodable {
 
 private struct WatchSpace: Decodable {
   struct Current: Decodable {
+    let paused: Bool?
     let id: String
     let name: String
     let bots: [Chat]
