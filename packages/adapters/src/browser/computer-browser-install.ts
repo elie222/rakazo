@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import type { ComputerBrowser } from "@rakazo/contracts";
 import { deadlineSignal } from "@rakazo/core";
-import { optionalBrowserCache, shellQuote } from "@rakazo/core/node/desktop-runtime";
+import {
+  optionalBrowserCache,
+  shellQuote,
+  stopAssignedBrowsersCommand,
+} from "@rakazo/core/node/desktop-runtime";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { computerFile } from "./page-browser-install.js";
 
@@ -18,7 +22,16 @@ function computerBrowserCommand(browser?: ComputerBrowser) {
     'exec 9>"$cache/lock"',
     "flock 9",
   ];
-  if (!browser) return [...setup, 'rm -f "$cache/active"'].join("\n");
+  // A suspended guest can retain live browser processes. Close them only on an actual switch.
+  const close = stopAssignedBrowsersCommand();
+  if (!browser)
+    return [
+      ...setup,
+      'if [[ -L "$cache/active" ]]; then',
+      close,
+      'rm -f "$cache/active"',
+      "fi",
+    ].join("\n");
 
   const files = recipes[browser].map((name) => ({
     name,
@@ -37,7 +50,10 @@ function computerBrowserCommand(browser?: ComputerBrowser) {
     "fi",
     'mkdir -p "$root/bin"',
     'ln -sfnT "$root/launch" "$root/bin/chromium"',
+    'if [[ ! "$cache/active" -ef "$root/bin" ]]; then',
+    close,
     'ln -sfnT "$root/bin" "$cache/active"',
+    "fi",
     `for old in "$cache"/${browser}-*; do [[ "$old" == "$root" ]] || rm -rf "$old"; done`,
   ].join("\n");
 }

@@ -1,5 +1,17 @@
 export const optionalBrowserCache = "/var/tmp/rakazo-browser-$UID";
 
+// The guest records the exact profile for each assigned display, independent of its home path.
+export const assignedBrowserProfiles = [
+  "profiles=()",
+  "for marker in /tmp/rakazo/browser-profile-*; do",
+  '  [[ -f "$marker" && ! -L "$marker" ]] || continue',
+  '  profile=$(cat "$marker")',
+  '  [[ "$profile" =~ ^/.*/chromium-bot-[0-9a-f]{32}$ ]] && profiles+=("$profile")',
+  "done",
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: generated shell array expansion
+  'for profile in "${profiles[@]}"; do',
+];
+
 /** The profile is already shell-quoted and the port comes from the assigned screen. */
 export function browserExecLines(profile: string, debugPort: number | string) {
   return [
@@ -11,7 +23,6 @@ export function browserExecLines(profile: string, debugPort: number | string) {
     '  [[ "$browser" == */rakazo-browser ]] || browser="$optional/active/chromium"',
     `elif [[ -f ${profile}/.rakazo-return-profile ]] && IFS= read -r previous < ${profile}/.rakazo-return-profile; then`,
     '  set -- "--profile-directory=$previous" "$@"',
-    `  rm -f ${profile}/.rakazo-return-profile`,
     "fi",
     // rakazo-browser owns the full Chromium flag set (and derives the debugger port from DISPLAY);
     // passing those flags here too duplicates every flag in Chromium's argv.

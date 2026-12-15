@@ -637,7 +637,8 @@ describe("shared Linux desktop lifecycle", () => {
       writeRecorder(path.join(wrapperBin, "rakazo-browser"), wrapperArgs);
       writeRecorder(path.join(rawBin, "google-chrome"), rawArgs);
 
-      const script = ensureScreenCommand(0, "bot", "token", env)
+      const local = { ...env, browserProfilesDir: path.join(root, "profiles") };
+      const script = ensureScreenCommand(0, "bot", "token", local)
         .replaceAll("/var/tmp/rakazo-browser-$UID", "optional-browser")
         .replaceAll("/tmp/rakazo", runtime)
         .replaceAll("/usr/share/novnc", root);
@@ -651,7 +652,7 @@ describe("shared Linux desktop lifecycle", () => {
       expect(setup.status, setup.stderr).toBe(0);
 
       const launcher = path.join(runtime, `browser-launch-${env.displayStart}`);
-      const profile = browserProfilePathForScreen("bot", env);
+      const profile = browserProfilePathForScreen("bot", local);
       const { debugPort } = screenPorts(0, env);
 
       const viaWrapper = spawnSync(launcher, ["https://example.test"], {
@@ -693,6 +694,20 @@ describe("shared Linux desktop lifecycle", () => {
       });
       expect(legacy.status, legacy.stderr).toBe(0);
       expect(readFileSync(rawArgs, "utf8")).toBe(readFileSync(wrapperArgs, "utf8"));
+
+      rmSync(active, { recursive: true });
+      // A process exiting before its debugger opens must not consume the saved profile.
+      mkdirSync(profile, { recursive: true });
+      writeFileSync(path.join(profile, ".rakazo-return-profile"), "Profile 3\n");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const retry = spawnSync(launcher, [], {
+          cwd: root,
+          timeout: 5000,
+          env: { PATH: `${rawBin}:/usr/bin:/bin` },
+        });
+        expect(retry.status).toBe(0);
+        expect(readFileSync(rawArgs, "utf8")).toContain("--profile-directory=Profile 3");
+      }
     },
   );
 
