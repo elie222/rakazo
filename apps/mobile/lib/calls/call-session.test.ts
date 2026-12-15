@@ -328,6 +328,59 @@ describe("mobile call session", () => {
     },
   );
 
+  it.each([
+    {
+      how: "goes on once it can talk",
+      act: (live: MobileLiveVoiceHost) => live.onStarted(),
+      settled: [true],
+      open: true,
+    },
+    {
+      how: "gives the call back when it cannot start",
+      act: (live: MobileLiveVoiceHost) => live.onFallback("No voice time left."),
+      settled: [false],
+      open: false,
+    },
+    {
+      how: "takes a hang-up while it connects",
+      act: () => endCall(),
+      settled: [true],
+      open: false,
+    },
+  ])("a live call the bot placed $how", async ({ act, settled, open }) => {
+    const fake = fakes();
+    const settle = vi.fn();
+    let live: MobileLiveVoiceHost | undefined;
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        realtime: true,
+        realtimeOnly: true,
+        greeting: "The report is ready.",
+        answered: { callId: "call-1", settle },
+        requestContext: { apiBase: "https://app.rakazo.com", headers: {} },
+      },
+      {
+        ...fake.deps,
+        startLive: (host) => {
+          live = host;
+          return { setMuted: vi.fn(), close: vi.fn() };
+        },
+      },
+    );
+    expect(live?.callId).toBe("call-1");
+    expect(settle).not.toHaveBeenCalled();
+
+    act(live as MobileLiveVoiceHost);
+    await flush();
+
+    expect(settle.mock.calls.flat()).toEqual(settled);
+    expect(Boolean(getSnapshot())).toBe(open);
+    // The server has the bot say its opening; the phone's own voice would say it twice.
+    expect(fake.spoken).toEqual([]);
+  });
+
   it("does not confirm a connection when the remote farewell starts during its opening cue", async () => {
     const fake = fakes();
     const opening = deferred<void>();

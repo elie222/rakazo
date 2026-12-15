@@ -1,5 +1,4 @@
 import { ph, t } from "@lingui/core/macro";
-import type { BotAvatarSet } from "@rakazo/contracts";
 import {
   AiConsentBlocked,
   CALL_ECHO_GUARD_MS,
@@ -37,7 +36,7 @@ import {
   subscribeCallAutoLanguage,
 } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
-import type { CallState } from "./call-state";
+import type { CallStart, CallState, CallSwitch } from "./call-state";
 import type { LiveVoiceClient, MobileLiveVoiceHost } from "./live-voice-client";
 
 /** What one microphone session reports back: a running guess, then the finished turn. */
@@ -90,9 +89,6 @@ export type CallDeps = {
   /** Says why a live call is over, once its screen has closed. */
   showError: (message: string) => void;
 };
-
-/** The bot a caller asked to be put through to, and how to ring it once this call hangs up. */
-export type CallSwitch = { name: string; ring: () => void };
 
 /** What the bot's own `end_call` carries: the call it ends and the goodbye to speak. */
 export type CallEnded = { callId?: string; farewell?: string };
@@ -151,6 +147,13 @@ let recognitionFailures = 0;
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
 let liveMode = false;
 let liveClient: LiveVoiceClient | null = null;
+/** Reports what became of a call the bot placed and the user took; null once it has. */
+let settleAnswer: ((started: boolean) => void) | null = null;
+function settleAnswered(started: boolean): void {
+  const settle = settleAnswer;
+  settleAnswer = null;
+  settle?.(started);
+}
 let pendingTranscript: string | { error: unknown } = "";
 /** Takes over a turn that asks for another bot: the bot to hand over to, or nothing. */
 let switchBot: ((text: string) => CallSwitch | undefined) | undefined;
@@ -228,38 +231,12 @@ function set(patch: Partial<CallState>) {
   emit();
 }
 
-export function startCall(
-  call: {
-    botId: string;
-    botName: string;
-    botColor?: string;
-    botAvatarSet?: BotAvatarSet;
-    transcribe?: boolean;
-    deviceOnly?: boolean;
-    /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
-    realtime?: boolean;
-    /** A live call that cannot start ends: going on turn by turn would use another account's credit. */
-    realtimeOnly?: boolean;
-    autoLanguage?: boolean;
-    /** `callAutoLanguageChoices()` before `autoLanguage` was read: a choice saved since wins. */
-    autoLanguageChoices?: number;
-    /** Spoken as the call connects, before the caller's first turn. */
-    greeting?: string;
-    answered?: { callId: string };
-    requestContext?: ApiRequestContext;
-    /** Called with each finished turn; a target means the caller asked for that bot instead. */
-    switchBot?: (text: string) => CallSwitch | undefined;
-    /** The session the caller's setup began in; no call starts once it has changed. */
-    session?: number;
-    /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
-    threadId?: string;
-  },
-  overrides: Partial<CallDeps> = {},
-): string | undefined {
+export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): string | undefined {
   if (call.session !== undefined && call.session !== currentSessionGeneration()) return undefined;
   endCall();
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
+  settleAnswer = call.answered?.settle ?? null;
   autoLanguage = call.autoLanguage === true;
   // Every saved choice reaches chosenAutoLanguage, even with no call under way, so one saved
   // after the caller read `autoLanguage` stands.
@@ -293,13 +270,16 @@ export function startCall(
   });
   emit();
   const startLive = deps.startLive;
-  if (call.realtime && !call.answered && call.requestContext && startLive) {
+  if (call.realtime && call.requestContext && startLive) {
     liveMode = true;
+    // Already picked up, so it connects before anyone can talk.
+    if (call.answered) set({ phase: "thinking" });
     const isActive = () => Boolean(state && callId === watchedCallId);
     const end = (error?: string) => {
       if (!isActive()) return;
       liveMode = false;
       liveClient = null;
+      if (error) settleAnswered(false);
       endCall();
       if (error) deps.showError(error);
     };
@@ -327,6 +307,10 @@ export function startCall(
           ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
         });
       },
+      audioReady: call.answered?.audioReady,
+      onStarted: () => {
+        if (isActive()) settleAnswered(true);
+      },
       onConsentBlocked: (error) => {
         if (!isActive()) return;
         liveMode = false;
@@ -344,6 +328,7 @@ export function startCall(
 
 /** The opening cue, then the greeting, then the caller's first turn. */
 async function openCall(openedCallId: string, greeting?: string): Promise<void> {
+  settleAnswered(true);
   deps.waitSound("preload");
   mic = { kind: "opening_call" };
   await deps.audio(true).catch((error: unknown) => {
@@ -380,6 +365,8 @@ export function hangUp(): void {
 }
 
 export function endCall(): void {
+  // Hanging up while the call still connects is the user's own end to it.
+  settleAnswered(true);
   // The bot's own end_call already closed the call server-side; only a caller hang-up
   // has to say so. Fire and forget: the card is going away either way.
   if (state && ending.current.kind !== "bot_ended") {
@@ -450,8 +437,11 @@ export async function endCallBeforeSessionEnd(): Promise<void> {
 configureSessionEndHangUp(endCallBeforeSessionEnd);
 
 export function toggleMute(): void {
-  if (!state) return;
-  const muted = !state.muted;
+  if (state) setMuted(!state.muted);
+}
+
+export function setMuted(muted: boolean): void {
+  if (!state || state.muted === muted) return;
   set({ muted, heard: "" });
   if (liveMode) {
     liveClient?.setMuted(Boolean(muted || !thread || pendingCallSecretAsk(thread)));

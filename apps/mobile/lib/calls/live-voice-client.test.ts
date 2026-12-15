@@ -1,4 +1,5 @@
 import { AiConsentBlocked } from "@rakazo/core";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NativeLiveAudioModule } from "./live-voice-client";
 import { liveVoiceWsUrl, startMobileLiveVoiceSession } from "./live-voice-client";
@@ -73,6 +74,8 @@ describe("mobile live voice client", () => {
     const updates: unknown[] = [];
     const onFallback = vi.fn();
     const onEnd = vi.fn();
+    const systemSound = deferred<void>();
+    const onStarted = vi.fn();
 
     const client = startMobileLiveVoiceSession(
       {
@@ -88,6 +91,8 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: (patch) => updates.push(patch),
+        audioReady: () => systemSound.promise,
+        onStarted,
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd,
@@ -114,10 +119,15 @@ describe("mobile live voice client", () => {
     fakeWs.socket.onmessage?.({
       data: JSON.stringify({ type: "ready", callId: "call-1", provider: "google" }),
     });
+    await flush();
+    expect(fakeAudio.native.start).not.toHaveBeenCalled();
+    expect(onStarted).not.toHaveBeenCalled();
+    systemSound.resolve();
     await vi.waitFor(() => {
       expect(fakeAudio.native.start).toHaveBeenCalledWith(24_000);
       expect(updates).toContainEqual({ phase: "listening", caption: "" });
     });
+    expect(onStarted).toHaveBeenCalledOnce();
 
     fakeAudio.emitAudio("AAAA");
     expect(fakeWs.sent).toEqual([JSON.stringify({ type: "audio", payload: "AAAA" })]);
@@ -163,6 +173,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd,
@@ -202,6 +213,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked: vi.fn(),
         onFallback,
         onEnd: vi.fn(),
@@ -229,6 +241,7 @@ describe("mobile live voice client", () => {
         isActive: () => true,
         isMuted: () => false,
         onUpdate: vi.fn(),
+        onStarted: vi.fn(),
         onConsentBlocked,
         onFallback: vi.fn(),
         onEnd: vi.fn(),
@@ -265,6 +278,7 @@ describe("mobile live voice client", () => {
           isActive: () => true,
           isMuted: () => false,
           onUpdate: (patch) => updates.push(patch),
+          onStarted: vi.fn(),
           onConsentBlocked: vi.fn(),
           onFallback: vi.fn(),
           onEnd,

@@ -13,7 +13,7 @@ const TASK_MAX = 1_500;
 /** A muted device sends no sound, so it is not waited for longer than this. */
 const DEVICE_SOUND_MS = 5_000;
 
-export interface LiveVoiceOpening {
+interface LiveVoiceOpening {
   /** Why the bot called. */
   context: string;
   /** What makes it speak first; absent once something was said on this call. */
