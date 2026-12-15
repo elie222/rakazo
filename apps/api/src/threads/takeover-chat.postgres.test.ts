@@ -1101,7 +1101,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     });
     expect(
       await system.message.findFirstOrThrow({
-        where: { threadId: fixture.thread.id, clientNonce: `stuck-expired:${fixture.run.id}` },
+        where: { threadId: fixture.thread.id, runId: fixture.run.id, role: "system" },
       }),
     ).toMatchObject({
       role: "system",

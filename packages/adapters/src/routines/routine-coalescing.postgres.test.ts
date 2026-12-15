@@ -7,6 +7,7 @@ import {
   appendEvent,
   asSystem,
   createDb,
+  createThreadMessage,
   provisionMessagingIdentity,
   runAsSystem,
 } from "@rakazo/db";
@@ -434,12 +435,31 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
         await system.run.update({ where: { id: other.id }, data: { status: "running" } });
       }
       await system.routine.update({ where: { id: routine.id }, data: { nextRunAt: dueAt } });
+      let wake = "";
+      await createThreadMessage(system, {
+        threadId: identity.threadId,
+        role: "user",
+        authorUserId: identity.userId,
+        blocks: [{ kind: "text", text: "Hello" }],
+        clientNonce: `stuck-expired:${waiting.id}`,
+      });
+      const enqueue = async (job: BackgroundJob) => {
+        if (job.name === "routine.wakeup") wake = job.payload.scheduledFor;
+      };
       const executor = createRunExecutor({
         prisma: system,
-        jobs: { enqueue: async () => undefined, cancel: async () => undefined },
+        jobs: {
+          enqueue,
+          enqueueIn: async (_tx: unknown, job: BackgroundJob) => enqueue(job),
+          cancel: async () => undefined,
+        },
         events: {
           append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
-          notify: async () => undefined,
+          notify: async () => {
+            // A schedule edit replaces the queued wake after the transaction commits.
+            expect(wake).not.toBe("");
+            wake = "edited";
+          },
         },
       } as unknown as Parameters<typeof createRunExecutor>[0]);
 
@@ -452,6 +472,7 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
         });
         return;
       }
+      expect(wake).toBe("edited");
       expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
         status: "cancelled",
         error: stuckWorkStatusMessage("waiting_input"),

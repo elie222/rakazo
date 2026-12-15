@@ -339,6 +339,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
           now: new Date(),
         });
         if (!superseded) return "skipped" as const;
+        // Set the next wake while the routine row is locked. An edit during cancellation
+        // notifications must retain its own wake, even if the old occurrence was the last.
+        if (nextRunAt) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
+        else await deps.jobs.cancelIn(tx, routineJobKey(routine.id));
       } else if (activeTick) return "skipped" as const;
     }
     const task = await tx.task.create({
@@ -418,6 +422,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   } catch {
     // Best effort: the run is already queued.
   }
+  if ("superseded" in claimed && claimed.superseded) return;
   if (nextRunAt) {
     await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
   } else {
