@@ -41,6 +41,7 @@ import {
   purchaseApprovalOf,
   purchaseCardSummary,
 } from "../../payments/purchase-gate.js";
+import { calendarWriteRefusal } from "../../personal-calendar/calendar-local-times.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
@@ -520,6 +521,12 @@ export async function prepareToolRequest(
   if (name === "schedule_create" && nextApprovedTool !== name) {
     const refused = await scheduleCreateRefusal(ctx, args);
     if (refused) return refusal("schedule_create_refused", refused.error);
+  }
+  // Before the gate, so the owner is not asked to approve a write the handler then refuses. An
+  // approved replay goes on to the handler, which checks again and records the result.
+  if (nextApprovedTool !== name) {
+    const refused = calendarWriteRefusal(name, args);
+    if (refused) return refusal("calendar_write_refused", refused);
   }
   // A bot passing its own id is working on its own routines, which need no bot management. A
   // name may be shared, so it goes through the lookup below.
