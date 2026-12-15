@@ -57,6 +57,8 @@ function handlers(overrides: Partial<BackgroundJobHandlers> = {}): BackgroundJob
     "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
     "phone_call.recover": vi.fn(async () => undefined),
+    "phone_call.hangup": vi.fn(async () => undefined),
+    "phone_call.wake": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
@@ -619,6 +621,60 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     );
     return rows[0];
   }
+
+  it("repairs a rescheduled routine once and preserves the matching wake", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const publisher = new GraphileJobPublisher(testPool());
+    const id = `repair-${Date.now()}`;
+    const due = new Date(Date.now() + 60000);
+    const job = routineWakeupJob(id, due);
+    const key = job.replaceKey!;
+    const repair = () =>
+      system.$transaction((tx) => publisher.enqueueIn(tx, { ...job, keepExisting: true }));
+    try {
+      await publisher.enqueue(routineWakeupJob(id, new Date(Date.now() + 3600000)));
+      await repair();
+      const repaired = await keyedRow(key);
+      expect(repaired?.runAt).toEqual(due);
+      await repair();
+      expect(await keyedRow(key)).toEqual(repaired);
+      // A paused Space held this wake without spending an attempt.
+      await testPool().query(
+        "update graphile_worker._private_jobs set run_at = run_at + interval '10 minutes' where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await keyedRow(key))?.runAt).toEqual(due);
+      const retryAt = new Date(due.getTime() + 30_000);
+      await testPool().query(
+        "update graphile_worker._private_jobs set attempts = 1, run_at = $2 where key = $1",
+        [key, retryAt],
+      );
+      await repair();
+      expect(await keyedRow(key)).toMatchObject({ attempts: 1, runAt: retryAt });
+      await testPool().query(
+        "update graphile_worker._private_jobs set attempts = max_attempts, locked_at = now(), locked_by = $1 where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await jobState(key))?.locked_at).toBeInstanceOf(Date);
+      await testPool().query(
+        "update graphile_worker._private_jobs set locked_at = null, locked_by = null where key = $1",
+        [key],
+      );
+      await repair();
+      expect((await keyedRow(key))?.attempts).toBe(0);
+    } finally {
+      await testPool().query("delete from graphile_worker._private_jobs where locked_by = $1", [
+        key,
+      ]);
+      await publisher.cancel(key);
+      await publisher.close();
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
 
   it("keeps attempts and run_at while a keyed job is still in backoff", async () => {
     const publisher = new GraphileJobPublisher(testPool());

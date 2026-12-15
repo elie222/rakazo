@@ -4,6 +4,7 @@ import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
+  containsMeetingTranscript,
   HELPER_RESULT_TRIGGER,
   isAppConnectionFollowUp,
   isCallClientNonce,
@@ -926,7 +927,12 @@ export async function selectRunTools(
     (task.prompt.includes(ROUTINE_MCP_EVENT_NOTE_START) ||
       task.prompt.includes(ROUTINE_RESTOCK_NOTE_START) ||
       task.prompt.includes(ROUTINE_APP_DATA_NOTE));
+  const recordedHistory = history.flatMap((entry) =>
+    entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],
+  );
   const initiallyTainted =
+    recordedHistory.length > 0 ||
+    containsMeetingTranscript(task.prompt) ||
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
     run.trigger === HELPER_RESULT_TRIGGER ||
     !ownerStartedRun ||
@@ -937,7 +943,8 @@ export async function selectRunTools(
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
-    ...(taskPromptIsOutside(run, ownerStartedRun) ? [task.prompt] : []),
+    ...recordedHistory,
+    ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt) ? [task.prompt] : []),
     ...historyToolResults(history),
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),

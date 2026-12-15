@@ -1,12 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, ScrollView, Text, View } from "react-native";
 import { ArchivedBotList } from "../../components/inbox/archived-bot-list";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { captureApiRequestContext, rpc } from "../../lib/api/api";
-import { selectSpace } from "../../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import {
@@ -32,6 +31,7 @@ export default function ArchivedBots() {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
+  const { organizationId } = useLocalSearchParams<{ organizationId?: string }>();
   const beginDelete = useConfirmationGuard();
   const tokens = useMobileTokens();
   const headerInset = useFloatingHeaderInset();
@@ -52,7 +52,7 @@ export default function ArchivedBots() {
     listRequest.current?.abort();
     const request = new AbortController();
     listRequest.current = request;
-    const { spaces, error } = await loadArchivedChatsBySpace(request.signal);
+    const { spaces, error } = await loadArchivedChatsBySpace(request.signal, organizationId);
     if (request.signal.aborted) return;
     listRequest.current = null;
     const complete = new Set(
@@ -62,7 +62,9 @@ export default function ArchivedBots() {
     );
     setCompleteSpaces(complete);
     setError(
-      !spaces || complete.size !== spaces.length ? errorText(error, t`Could not load chats`) : null,
+      !spaces || (organizationId && !spaces.length) || complete.size !== spaces.length
+        ? errorText(error, t`Could not load chats`)
+        : null,
     );
     if (spaces) {
       setBots((previous) =>
@@ -79,7 +81,7 @@ export default function ArchivedBots() {
           ) ?? [],
       );
     }
-  }, [t]);
+  }, [t, organizationId]);
   useEffect(
     () =>
       onArchivedChatsChanged(() => {
@@ -132,10 +134,6 @@ export default function ArchivedBots() {
         headers: { ...context.headers, ...(spaceId ? { "x-rakazo-space-id": spaceId } : {}) },
       },
     };
-  }
-
-  async function inSpace(spaceId: string | undefined) {
-    if (spaceId && !(await selectSpace(spaceId))) throw new Error(t`Could not switch spaces`);
   }
 
   function isDeleting(botId: string, pendingDeletions: ReturnType<typeof pendingBotDeletions>) {
@@ -239,16 +237,15 @@ export default function ArchivedBots() {
       generation !== focusGeneration.current || isDeleting(bot.id, pendingBotDeletions());
     const askedIn = searchInboxSession();
     try {
-      await inSpace(bot.spaceId);
-      if (abandoned()) return;
-      await rpc("threads/get", { botId: bot.id });
+      // Only the focused thread route should switch the session to the archived chat's Space.
+      await rpc("threads/get", { botId: bot.id }, await requestOptions(bot.spaceId));
       // Left or dismissed while loading, even if back since: a later sheet must not close for it.
       if (abandoned()) return;
       addToSearchInbox({ kind: "bot", bot }, askedIn);
       // The thread is not a settings page, so it opens on the root stack once the sheet closes.
       openFromSettingsSheet(router, {
         pathname: "/thread",
-        params: { botId: bot.id, name: bot.name, readOnly: "1" },
+        params: { botId: bot.id, name: bot.name, readOnly: "1", spaceId: bot.spaceId },
       });
     } catch (cause) {
       if (abandoned()) return;

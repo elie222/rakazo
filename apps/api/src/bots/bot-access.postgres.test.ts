@@ -423,8 +423,10 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
     const avatarPath = `${BOT_AVATAR_FILE_PATH}/${spaceA}/${restrictedA}/${version}`;
     currentUser = bob;
     expect((await app.request(avatarPath)).status).toBe(200);
+    const cached = { headers: { "if-none-match": `"${version}"` } };
+    expect((await app.request(avatarPath, cached)).status).toBe(304);
     currentUser = carol;
-    expect((await app.request(avatarPath)).status).toBe(404);
+    expect((await app.request(avatarPath, cached)).status).toBe(404);
 
     // Seed message, artifact, routine, and public task on restrictedA.
     await system.$transaction((tx) =>

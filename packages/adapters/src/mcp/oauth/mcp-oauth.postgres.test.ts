@@ -4,11 +4,11 @@ import { SecretNotFoundError } from "@rakazo/adapter-kit";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
 import type { Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { PostgresRealtimeFanout } from "../notifications/realtime.js";
-import { fakeCleanupJobs } from "../secrets/secret-cleanup.test-support.js";
-import { withSecretPersistence } from "../secrets/secret-persistence.js";
-import { ComposedSecretStore } from "../secrets/secret-store-factory.js";
-import { EncryptedSecretStore } from "../secrets/secrets.js";
+import { PostgresRealtimeFanout } from "../../notifications/realtime.js";
+import { fakeCleanupJobs } from "../../secrets/secret-cleanup.test-support.js";
+import { withSecretPersistence } from "../../secrets/secret-persistence.js";
+import { ComposedSecretStore } from "../../secrets/secret-store-factory.js";
+import { EncryptedSecretStore } from "../../secrets/secrets.js";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 import { McpOAuthBroker } from "./mcp-oauth.js";
 
@@ -184,6 +184,51 @@ describePostgres("MCP OAuth refresh (PostgreSQL contract)", () => {
       where: { mcpServers: { some: { id: serverId } } },
     });
   }
+
+  it("reuses only the registered client when another inbox starts sign-in", async () => {
+    const db = openDb();
+    const oauthClient = {
+      client_id: "fixture",
+      client_secret: "fixture-secret",
+      authorization_server: "https://accounts.google.com/",
+    };
+    const { server, context } = await seed({
+      ...expiredMaterial(),
+      oauthClient: { ...oauthClient, authorization_params: "login_hint=original%40example.test" },
+      headers: { "X-Private": "fixture" },
+    });
+    const prisma = withSecretPersistence(db.prisma, secrets);
+    const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+    const broker = new McpOAuthBroker(prisma, secrets, {
+      resolveHostname: async () => [],
+      fetch: async () => {
+        throw new Error("Offline");
+      },
+    });
+    await runAsTenant(context, async () => {
+      await prisma.mcpServer.update({ where: { id: server.id }, data: { endpoint } });
+      const child = await prisma.mcpServer.create({
+        data: {
+          ...context,
+          slug: "work",
+          name: "Work",
+          transport: "streamable_http",
+          endpoint,
+          accountOfId: server.id,
+        },
+      });
+      await expect(
+        broker.begin({
+          ...context,
+          serverId: child.id,
+          redirectUri: "https://app.example.test/mcp/oauth/callback",
+        }),
+      ).rejects.toThrow();
+      const row = await heldSecret(db, child.id);
+      expect(JSON.parse(await secrets.load(row.ciphertext, row.id))).toEqual({ oauthClient });
+      expect((await heldSecret(db, server.id)).id).toBe(server.secretId);
+    });
+  });
 
   it("keeps the refreshed sign-in when its save commits but the reply is lost", async () => {
     const db = openDb();

@@ -119,6 +119,7 @@ async function follow(signal: AbortSignal) {
         },
         () => {
           if (connection.signal.aborted) return;
+          for (const listener of rosterListeners) listener();
           void refreshOrganizationReads();
           void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();

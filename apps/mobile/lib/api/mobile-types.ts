@@ -44,6 +44,7 @@ export type MobileBot = Pick<
   Partial<
     Pick<
       Bot,
+      | "conversationMode"
       | "parentBotId"
       | "spaceId"
       | "instructions"
@@ -74,6 +75,8 @@ export type MobileMe = Pick<
   | "labsAvailable"
   | "botAvatarSet"
   | "chatPreferences"
+  | "accountCreatedAt"
+  | "dismissedChangelogIds"
 >;
 export type MobileModel = ModelCatalogEntry;
 /** Shared DTO includes headerNames only; header values remain in the server secret. */

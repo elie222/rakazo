@@ -37,7 +37,7 @@ overrides:
   react-dom: 19.3.1
   proxy-addr@<2.0.8: 2.0.8
   dompurify@<3.5.0: 3.5.0
-  ws@>=8 <8.23.0: 8.23.1
+  ws@>=8 <8.23.2: 8.23.2
   ws@>=7 <7.5.14: 7.5.14
   "@grpc/grpc-js@<1.14.5": 1.14.7
   "@opentelemetry/core@>=2 <2.8.0": 2.12.0
@@ -82,13 +82,6 @@ overrides:
   engine.io@>=6 <6.6.13: 6.6.13
   # Consumers that still use tar 7 streams are patched to use the tar 8 API.
   tar@>=7 <8.0.3: 8.0.3
-
-auditConfig:
-  ignoreGhsas:
-    # picomatch extglob ReDoS (every release through 4.0.7, no fixed version on any line yet).
-    # Only build, dev-server and test tooling matches globs here, against patterns from our own
-    # config, never user input. Review by 2026-12-18 and drop this once a fixed picomatch ships.
-    - GHSA-fc5q-39xc-vjpf
 
 patchedDependencies:
   "eas-cli@27.5.0": patches/eas-cli@27.5.0.patch

@@ -11,6 +11,7 @@ import type {
 import {
   DEFAULT_COMPATIBLE_STT_MODEL,
   DEFAULT_COMPATIBLE_TTS_MODEL,
+  INCLUDED_VOICE,
   MAX_TRANSCRIPTION_VOCABULARY_LENGTH,
   OPENAI_COMPATIBLE_PROVIDER_ID,
   observeVoiceSettingsRead,
@@ -19,9 +20,11 @@ import {
   selectVoiceProvider,
   voiceConnectionForm,
   voiceConnectionInput,
+  voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
-import { fetchFresh } from "@rakazo/core/query";
+import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { includedVoiceOption } from "@rakazo/i18n/voice";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -89,7 +92,7 @@ export function VoiceSettingsOverlay({
     const credentials = queryClient.getQueryData(queries.voice.credentials.queryKey(scoped));
     const status = queryClient.getQueryData(queries.voice.status.queryKey(scoped));
     if (!catalog || !credentials || !status) return null;
-    const provider = selectVoiceProvider(catalog, status.provider);
+    const provider = selectVoiceProvider(catalog, status, credentials);
     const credential = credentials.find((entry) => entry.provider === provider);
     const voices = credential
       ? (queryClient.getQueryData(queries.voice.voices.queryKey({ input: { provider, scope } })) ??
@@ -212,6 +215,10 @@ export function VoiceSettingsOverlay({
     const keep = (field: VoiceDraftField) => keepForm && edited.current.has(field);
     if (!keepForm) {
       edited.current.clear();
+      if (providerRef.current !== nextProvider) {
+        setApiKey("");
+        setSttApiKey("");
+      }
       providerRef.current = nextProvider;
       setProvider(nextProvider);
       setVoiceList({ provider: nextProvider, voices: [] });
@@ -258,7 +265,17 @@ export function VoiceSettingsOverlay({
     ]);
     if (version !== readsVersion.current) return;
     const current = providerRef.current;
-    const selected = selectVoiceProvider(nextCatalog, nextProvider, current, nextStatus.provider);
+    const followingDefault =
+      status &&
+      current === selectVoiceProvider(catalog, status, credentials) &&
+      !edited.current.size;
+    const selected = selectVoiceProvider(
+      nextCatalog,
+      nextStatus,
+      nextCredentials,
+      nextProvider,
+      followingDefault ? undefined : current,
+    );
     setCatalog(nextCatalog);
     setCredentials(nextCredentials);
     setStatus(nextStatus);
@@ -266,24 +283,16 @@ export function VoiceSettingsOverlay({
   }
 
   async function chooseProvider(nextProvider: string) {
-    setApiKey("");
-    setSttApiKey("");
     setError(null);
     const cred = credentials.find((entry) => entry.provider === nextProvider);
-    if (
-      catalog.find((entry) => entry.id === nextProvider)?.keyless &&
-      cred?.voiceId &&
-      status?.provider !== nextProvider
-    ) {
+    const selection = voiceProviderSelection(nextProvider, status, cred, scope);
+    if (selection) {
       markPending("voice");
       try {
-        const saved = await rpc.voice.setVoice({
-          scope,
-          voiceId: cred.voiceId,
-          provider: nextProvider,
-        });
+        const saved = await rpc.voice.setVoice(selection);
+        readsVersion.current++;
         setStatus(saved);
-        queryClient.setQueryData(queries.voice.status.queryKey(scoped), saved);
+        await writeSaved(queryClient, queries.voice.status.queryKey(scoped), () => saved);
       } catch (err) {
         setError(errorText(err, t`Could not save that voice`));
         return;
@@ -316,7 +325,7 @@ export function VoiceSettingsOverlay({
     reloadVoice(true, false);
   });
 
-  const selected = catalog.find((entry) => entry.id === provider) ?? catalog[0];
+  const selected = catalog.find((entry) => entry.id === provider);
   const credential = credentials.find((entry) => entry.provider === provider);
   const hiddenSelfHosted =
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
@@ -550,6 +559,18 @@ export function VoiceSettingsOverlay({
     }
   }
 
+  const sampleButton = (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={pending === "test" ? t`Playing…` : t`Hear a sample`}
+      disabled={busy || !status?.ready || call !== null}
+      onClick={() => void testVoice()}
+    >
+      {pending === "test" ? <Spinner /> : <Play />}
+    </Button>
+  );
+
   const content = (
     <div className="space-y-4">
       {loading && !catalog.length ? (
@@ -563,7 +584,7 @@ export function VoiceSettingsOverlay({
       {error ? <Notice tone="error">{error}</Notice> : null}
       {catalog.length || scope === "account" ? (
         <SettingsGroup>
-          {catalog.length ? (
+          {catalog.length || status?.included ? (
             <SettingsRow
               label={t`Provider`}
               labelFor={providerSelectId}
@@ -572,16 +593,23 @@ export function VoiceSettingsOverlay({
                   <OptionSelect
                     id={providerSelectId}
                     className="w-56 max-w-full"
-                    value={provider}
+                    value={provider || null}
+                    placeholder={t`Choose a provider`}
                     disabled={busy || signingIn}
-                    options={catalog.map((entry) => ({
-                      value: entry.id,
-                      label: credentials.some((cred) => cred.provider === entry.id)
-                        ? `${entry.name} (${t`Connected`})`
-                        : entry.name,
-                    }))}
+                    options={[
+                      ...includedVoiceOption(status),
+                      ...catalog.map((entry) => ({
+                        value: entry.id,
+                        label: credentials.some((cred) => cred.provider === entry.id)
+                          ? `${entry.name} (${t`Connected`})`
+                          : entry.name,
+                      })),
+                    ]}
                     onValueChange={(next) => void chooseProvider(next)}
                   />
+                  {provider === INCLUDED_VOICE && status?.included === "active" && status.ready
+                    ? sampleButton
+                    : null}
                   {selected && managesConnection && credential ? (
                     <Button
                       variant="secondary"
@@ -852,15 +880,7 @@ export function VoiceSettingsOverlay({
                       />
                     )}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={pending === "test" ? t`Playing…` : t`Hear a sample`}
-                    disabled={busy || !status?.ready || call !== null}
-                    onClick={() => void testVoice()}
-                  >
-                    {pending === "test" ? <Spinner /> : <Play />}
-                  </Button>
+                  {sampleButton}
                 </>
               }
             />
