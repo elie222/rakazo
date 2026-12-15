@@ -192,7 +192,13 @@ subscribeSessionGeneration(() => {
 subscribeCallAutoLanguage((enabled) => {
   chosenAutoLanguage = enabled;
   // A turn the old choice could not open (no transcription for it) opens with the new one.
-  if (state?.phase === "listening" && micShut() && !state.muted && enabled !== autoLanguage) {
+  if (
+    !liveMode &&
+    state?.phase === "listening" &&
+    micShut() &&
+    !state.muted &&
+    enabled !== autoLanguage
+  ) {
     void listen();
   }
 });
@@ -312,7 +318,8 @@ export function startCall(
       callId: watchedCallId,
       requestContext: call.requestContext,
       isActive,
-      isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
+      // Hold live capture muted until the initial thread snapshot confirms no secret code is pending.
+      isMuted: () => Boolean(state?.muted || !thread || pendingCallSecretAsk(thread)),
       onUpdate: ({ exchange, ...patch }) => {
         if (!state || !isActive()) return;
         set({
@@ -452,7 +459,7 @@ export function toggleMute(): void {
   const muted = !state.muted;
   set({ muted, heard: "" });
   if (liveMode) {
-    liveClient?.setMuted(muted || pendingCallSecretAsk(thread));
+    liveClient?.setMuted(Boolean(muted || !thread || pendingCallSecretAsk(thread)));
     return;
   }
   if (muted) {
@@ -820,7 +827,9 @@ function onThread(next: MobileSnapshot, nextReply?: MobileMessage): void {
   if (liveMode) {
     const waitingSecret = pendingCallSecretAsk(next);
     liveClient?.setMuted(Boolean(state.muted || waitingSecret));
-    if (waitingSecret) set({ caption: t`Hang up, then enter the code on screen.` });
+    const secretPrompt = t`Hang up, then enter the code on screen.`;
+    if (waitingSecret) set({ caption: secretPrompt });
+    else if (state.caption === secretPrompt) set({ caption: "" });
     return;
   }
   if (pendingCallSecretAsk(next)) {
@@ -954,6 +963,10 @@ function onCallEnded(ended: CallEnded): void {
   if (!state || ended.callId !== callId) return;
   if (ending.current.kind === "switching" || ending.current.kind === "bot_ended") return;
   ending.botEnded();
+  if (liveMode) {
+    endCall();
+    return;
+  }
   // A reply still being said, as it is written or after it landed, ends before the goodbye.
   const afterReply = streamRunId !== null || state.phase === "speaking";
   sealStream();

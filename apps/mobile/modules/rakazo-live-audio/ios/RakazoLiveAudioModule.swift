@@ -53,79 +53,86 @@ public class RakazoLiveAudioModule: Module {
     try queue.sync {
       stopEngineLocked()
 
-      let session = AVAudioSession.sharedInstance()
-      try session.setCategory(
-        .playAndRecord,
-        mode: .voiceChat,
-        options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
-      )
-      try session.setPreferredSampleRate(sampleRate)
-      try session.setPreferredIOBufferDuration(0.02)
-      try session.setActive(true)
-
-      guard
-        let playFmt = AVAudioFormat(
-          commonFormat: .pcmFormatFloat32,
-          sampleRate: sampleRate,
-          channels: 1,
-          interleaved: false
-        ),
-        let capFmt = AVAudioFormat(
-          commonFormat: .pcmFormatInt16,
-          sampleRate: sampleRate,
-          channels: 1,
-          interleaved: true
+      let sessionActivated = false
+      do {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(
+          .playAndRecord,
+          mode: .voiceChat,
+          options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
         )
-      else {
-        throw NSError(
-          domain: "RakazoLiveAudio",
-          code: 1,
-          userInfo: [NSLocalizedDescriptionKey: "Could not create PCM audio formats."]
-        )
+        try session.setPreferredSampleRate(sampleRate)
+        try session.setPreferredIOBufferDuration(0.02)
+        try session.setActive(true)
+        sessionActivated = true
+
+        guard
+          let playFmt = AVAudioFormat(
+            commonFormat: .pcmFormatFloat32,
+            sampleRate: sampleRate,
+            channels: 1,
+            interleaved: false
+          ),
+          let capFmt = AVAudioFormat(
+            commonFormat: .pcmFormatInt16,
+            sampleRate: sampleRate,
+            channels: 1,
+            interleaved: true
+          )
+        else {
+          throw NSError(
+            domain: "RakazoLiveAudio",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Could not create PCM audio formats."]
+          )
+        }
+
+        let audioEngine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+
+        // Enable hardware acoustic echo cancellation and noise suppression on the input node.
+        try? audioEngine.inputNode.setVoiceProcessingEnabled(true)
+
+        audioEngine.attach(player)
+        audioEngine.connect(player, to: audioEngine.mainMixerNode, format: playFmt)
+
+        let inputFormat = audioEngine.inputNode.outputFormat(forBus: 0)
+        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
+          throw NSError(
+            domain: "RakazoLiveAudio",
+            code: 2,
+            userInfo: [NSLocalizedDescriptionKey: "Audio input device is unavailable."]
+          )
+        }
+        guard let audioConverter = AVAudioConverter(from: inputFormat, to: capFmt) else {
+          throw NSError(
+            domain: "RakazoLiveAudio",
+            code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "Could not create audio resampler."]
+          )
+        }
+
+        self.engine = audioEngine
+        self.playerNode = player
+        self.playbackFormat = playFmt
+        self.captureFormat = capFmt
+        self.converter = audioConverter
+        self.scheduledBuffers = 0
+        self.generation &+= 1
+        self.running = true
+
+        audioEngine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) {
+          [weak self] buffer, _ in
+          self?.handleCapturedBuffer(buffer, inputRate: inputFormat.sampleRate, targetRate: sampleRate)
+        }
+
+        audioEngine.prepare()
+        try audioEngine.start()
+        player.play()
+      } catch {
+        stopEngineLocked(deactivateSession: sessionActivated)
+        throw error
       }
-
-      let audioEngine = AVAudioEngine()
-      let player = AVAudioPlayerNode()
-
-      // Enable hardware acoustic echo cancellation and noise suppression on the input node.
-      try? audioEngine.inputNode.setVoiceProcessingEnabled(true)
-
-      audioEngine.attach(player)
-      audioEngine.connect(player, to: audioEngine.mainMixerNode, format: playFmt)
-
-      let inputFormat = audioEngine.inputNode.outputFormat(forBus: 0)
-      guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-        throw NSError(
-          domain: "RakazoLiveAudio",
-          code: 2,
-          userInfo: [NSLocalizedDescriptionKey: "Audio input device is unavailable."]
-        )
-      }
-      guard let audioConverter = AVAudioConverter(from: inputFormat, to: capFmt) else {
-        throw NSError(
-          domain: "RakazoLiveAudio",
-          code: 3,
-          userInfo: [NSLocalizedDescriptionKey: "Could not create audio resampler."]
-        )
-      }
-
-      self.engine = audioEngine
-      self.playerNode = player
-      self.playbackFormat = playFmt
-      self.captureFormat = capFmt
-      self.converter = audioConverter
-      self.scheduledBuffers = 0
-      self.generation &+= 1
-      self.running = true
-
-      audioEngine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) {
-        [weak self] buffer, _ in
-        self?.handleCapturedBuffer(buffer, inputRate: inputFormat.sampleRate, targetRate: sampleRate)
-      }
-
-      audioEngine.prepare()
-      try audioEngine.start()
-      player.play()
     }
   }
 
@@ -221,7 +228,7 @@ public class RakazoLiveAudioModule: Module {
     }
   }
 
-  private func stopEngineLocked() {
+  private func stopEngineLocked(deactivateSession: Bool = false) {
     let wasRunning = running
     running = false
     generation &+= 1
@@ -238,7 +245,7 @@ public class RakazoLiveAudioModule: Module {
     captureFormat = nil
     converter = nil
 
-    if wasRunning {
+    if wasRunning || deactivateSession {
       try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
   }

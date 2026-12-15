@@ -63,7 +63,7 @@ export async function resolveVoiceCallPlan(
   return {
     kind: "provider",
     transcribe: status.transcribe,
-    ...(status.realtime ? { realtime: true } : {}),
+    ...(!deviceVoiceEnabled && status.realtime ? { realtime: true } : {}),
   };
 }
 

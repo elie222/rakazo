@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { LiveVoiceClientMessage, LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
-import { VOICE_LIVE_SAMPLE_RATE, VOICE_LIVE_WS_PATH } from "@rakazo/contracts/voice-live";
+import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import { AiConsentBlocked } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ApiRequestContext } from "../api/api";
@@ -78,18 +78,13 @@ export function liveVoiceWsUrl(params: {
   spaceId?: string | null;
   language?: string;
 }): string {
-  const base = params.apiBase.replace(/\/+$/, "");
-  const wsBase = base.startsWith("https://")
-    ? `wss://${base.slice("https://".length)}`
-    : base.startsWith("http://")
-      ? `ws://${base.slice("http://".length)}`
-      : base;
-  const url = new URL(`${wsBase}${VOICE_LIVE_WS_PATH}`);
-  url.searchParams.set("botId", params.botId);
-  url.searchParams.set("callId", params.callId);
-  if (params.spaceId) url.searchParams.set("spaceId", params.spaceId);
-  if (params.language) url.searchParams.set("language", params.language);
-  return url.toString();
+  return buildLiveVoiceWsUrl({
+    baseUrl: params.apiBase,
+    botId: params.botId,
+    callId: params.callId,
+    spaceId: params.spaceId,
+    language: params.language,
+  });
 }
 
 /**
