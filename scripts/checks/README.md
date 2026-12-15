@@ -38,6 +38,8 @@ It lowers that rule's counts to the current ones and drops files that are gone o
 
 Raising a count or adding a file is a hand edit that review will see. It is fine when the violations only moved: a file was renamed or split, so the total does not grow. Otherwise fix the code, or fix the rule if the hit is a false positive.
 
+The 1,000-line limit is stricter. A Git-detected rename can carry its existing allowance. A split must keep each new file within the limit, even if the total excess shrinks.
+
 ## Unreferenced exports
 
 `no-unreferenced-exports.test.mjs` fails when an export in `apps/*` or `packages/*` is named in no other tracked file: delete the code, or drop `export` when only its own file uses it. Its baseline lists today's leftovers as `path:name`; the check also fails on a line that is already fixed, so run `node scripts/checks/no-unreferenced-exports.mjs --tighten` after a cleanup to drop it. Tightening never adds lines; adding one is a hand edit that review will see.
@@ -48,4 +50,4 @@ Code kept only so the previous release keeps working during a deploy carries `co
 
 ## Pull request metadata
 
-`pr-metadata.mjs` holds a pull request's title, description sections, public-text hygiene and file scope (CHANGELOG only in release PRs, translation catalogs only in translation PRs). The `PR metadata` workflow runs it on every pull request a person opens; its pure functions are tested in `pr-metadata.test.mjs` like the other checks.
+`pr-metadata.mjs` holds a pull request's title, description sections, public-text hygiene and file scope (CHANGELOG only in release PRs, translation catalogs only in translation PRs). The `PR metadata` workflow runs the trusted checker on the merge diff without checking out pull request code. Bots skip editorial checks. All pull requests must respect the file size baseline. Its pure functions are tested in `pr-metadata.test.mjs` like the other checks.

@@ -1,9 +1,8 @@
 name: PR metadata
 
-# Holds a pull request's title, description and file scope to the conventions in AGENTS.md
-# (scripts/checks/pr-metadata.mjs). Bots write their own titles and descriptions.
+# Run both the workflow and the checker from trusted code. Only inspect the PR as Git data.
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
@@ -21,14 +20,15 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-          fetch-depth: 2
-      # The checkout is the merge commit, so its first parent is the base branch.
-      # A change to the checker takes effect only after it lands on the base branch.
       - run: |
-          export BASE_SHA="$(git rev-parse HEAD^1)"
-          git show "$BASE_SHA:scripts/checks/pr-metadata.mjs" > "$RUNNER_TEMP/pr-metadata.mjs"
-          node "$RUNNER_TEMP/pr-metadata.mjs"
+          git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
+          test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
+          BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
+          export BASE_SHA
+          node scripts/checks/pr-metadata.mjs FETCH_HEAD
         env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}

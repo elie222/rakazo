@@ -89,3 +89,23 @@ test("a renamed file keeps only its own allowance", () => {
   assert.deepEqual(fileSizeProblems(before, { "moved.ts": 12 }, files), []);
   assert.equal(fileSizeProblems(before, { "moved.ts": 13 }, files).length, 1);
 });
+
+test("a split cannot spread excess lines to new files", () => {
+  const before = { "large.ts": 12 };
+  const problems = fileSizeProblems(before, { "large.ts": 4, "extra.ts": 3 });
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /extra.ts/);
+});
+
+test("invalid baselines cannot hide raised allowances", () => {
+  for (const invalid of [
+    null,
+    [],
+    "text",
+    ...["x", 0, -1, 0.5, null].map((value) => ({ a: value })),
+  ]) {
+    assert.equal(fileSizeProblems({}, invalid).length, 1);
+    assert.equal(fileSizeProblems(invalid, {}).length, 1);
+  }
+  assert.equal(fileSizeProblems({}, { constructor: 1 }).length, 1);
+});

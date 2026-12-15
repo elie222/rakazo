@@ -104,11 +104,24 @@ export function pullRequestProblems({ title, body, files }) {
 const sizeBaseline = /^scripts\/checks\/ratchets\/(?:[^/]+\/)*max-file-lines\.baseline\.json$/;
 
 export function fileSizeProblems(before, after, files = []) {
+  for (const baseline of [before, after]) {
+    if (
+      !baseline ||
+      typeof baseline !== "object" ||
+      Array.isArray(baseline) ||
+      Object.values(baseline).some((value) => !Number.isSafeInteger(value) || value <= 0)
+    ) {
+      return ["File size exceptions must map paths to positive integer line counts."];
+    }
+  }
   const moves = new Map(
     files.filter((file) => file.previousPath).map((file) => [file.path, file.previousPath]),
   );
   return Object.entries(after)
-    .filter(([path, excess]) => excess > (before[moves.get(path) ?? path] ?? 0))
+    .filter(([path, excess]) => {
+      const source = moves.get(path) ?? path;
+      return !Object.hasOwn(before, source) || excess > before[source];
+    })
     .map(([path]) => `Split ${JSON.stringify(path)} instead of raising its 1,000-line exception.`);
 }
 
@@ -119,10 +132,10 @@ function baselineAt(ref, paths) {
     : {};
 }
 
-function changedFiles(base) {
+function changedFiles(base, head) {
   const fields = execFileSync(
     "git",
-    ["diff", "--name-status", "-z", "--find-renames", base, "HEAD"],
+    ["diff", "--name-status", "-z", "--find-renames", base, head],
     {
       encoding: "utf8",
     },
@@ -144,7 +157,8 @@ function changedFiles(base) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { PR_AUTHOR_TYPE, PR_TITLE = "", PR_BODY = "", BASE_SHA } = process.env;
   if (!BASE_SHA) throw new Error("Set BASE_SHA to the pull request's base commit.");
-  const files = changedFiles(BASE_SHA);
+  const head = process.argv[2] ?? "HEAD";
+  const files = changedFiles(BASE_SHA, head);
   const problems =
     PR_AUTHOR_TYPE === "Bot"
       ? []
@@ -160,7 +174,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       changed.filter((file) => file.status !== "A"),
     );
     const after = baselineAt(
-      "HEAD",
+      head,
       changed.filter((file) => file.status !== "D"),
     );
     problems.push(...fileSizeProblems(before, after, files));
