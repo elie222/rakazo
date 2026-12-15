@@ -261,6 +261,7 @@ private struct WatchChats: View {
     } catch {
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
       failure = error as? WatchFailure ?? .unavailable
+      listenFor = nil
       if !path.isEmpty && (failure == .unavailable || failure == .reload) { return }
       path = []
       chats = []
@@ -327,6 +328,7 @@ private struct WatchConversation: View {
   let scope: UUID
   let rosterVersion: Int
   @State private var retriedAccess = false
+  @State private var recoveringWait = false
   let fallbackVoice: Bool?
   @State private var canTranscribe: Bool?
   /// Set when a complication or shortcut opened the chat to speak a message.
@@ -467,6 +469,7 @@ private struct WatchConversation: View {
         do {
           let reply = try await connection.request(WatchRequest(action: .wait, scope: scope, chat: chat))
           guard !Task.isCancelled else { return }
+          recoveringWait = false
           retriedAccess = false
           if reply.changed == true { await refresh() } else { waits += 1 }
           return
@@ -475,6 +478,7 @@ private struct WatchConversation: View {
           let reason = error as? WatchFailure ?? .unavailable
           if reason == .reload {
             // Read with the refreshed scope before resuming the live feed.
+            recoveringWait = true
             recoverAccess()
             return
           }
@@ -498,7 +502,10 @@ private struct WatchConversation: View {
   }
 
   private func refresh(fullRefresh: Bool = false) async {
-    if fullRefresh { retriedAccess = false }
+    if fullRefresh {
+      retriedAccess = false
+      recoveringWait = false
+    }
     guard !working else {
       needsFullRefresh = needsFullRefresh || fullRefresh
       needsRefresh = true
@@ -521,12 +528,14 @@ private struct WatchConversation: View {
       botWorking = reply.botWorking == true
       // A refresh lets the sender check delivery. Keep the draft and nonce for a safe retry.
       if fullRefresh && sendFailure == .sendUnconfirmed { sendFailure = nil }
+      // A successful read recovers a stale read. Only a live reply recovers a denied wait.
+      if !recoveringWait { retriedAccess = false }
       failure = nil
       waits += 1
     } catch {
       guard !Task.isCancelled, identity == connection.identityRevision else { return }
-      if listenFor == chat.id { listenFor = nil }
       let reason = error as? WatchFailure ?? .unavailable
+      if listenFor == chat.id && (reason != .reload || retriedAccess) { listenFor = nil }
       messages = []
       botWorking = false
       if reason == .reload { recoverAccess() }
