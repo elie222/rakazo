@@ -387,7 +387,7 @@ export class McpConnector implements ConnectorProvider {
               },
             );
           // Cleanup must not turn one server's failure into losing every server's tools.
-          await this.sessions.evictOnFailure(key, error);
+          await this.sessions.evictOnFailure(key, error, context.signal);
           // A rotation can also exhaust the retry without leaving a usable replacement.
           const superseded =
             error instanceof McpSecretChangedError &&
@@ -620,7 +620,7 @@ export class McpConnector implements ConnectorProvider {
       // cancellation or protocol error alone.
       const replaced = used !== undefined && this.sessions.get(key)?.session !== used;
       if (!replaced && !keepsMcpSession(used, error, context.signal))
-        await this.sessions.evictOnFailure(key, error);
+        await this.sessions.evictOnFailure(key, error, context.signal);
       return { error: sanitizeConnectorError(error, secrets()) };
     }
   }
@@ -724,7 +724,7 @@ export class McpConnector implements ConnectorProvider {
       };
     } catch (error) {
       // Like discovery: a shared session that cannot list its tools is dropped.
-      if (shared) await this.sessions.evictOnFailure(key, error);
+      if (shared) await this.sessions.evictOnFailure(key, error, context.signal);
       update = { status: "error", message: sanitizeConnectorError(error, secrets) };
     }
     return update;

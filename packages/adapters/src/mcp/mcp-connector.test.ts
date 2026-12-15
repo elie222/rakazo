@@ -628,6 +628,19 @@ describe("MCP connector session cache", () => {
       await connector.discoverTools(context);
       expect(state.initializations).toBe(1);
       expect(changed).not.toHaveBeenCalled();
+      // A successful secret read must not let a cancelled caller use the cached tool list.
+      const cancelled = new AbortController();
+      const originalLoad = store.load.bind(store);
+      vi.spyOn(store, "load").mockImplementationOnce(async (...args) => {
+        const value = await originalLoad(...args);
+        cancelled.abort();
+        return value;
+      });
+      expect(await connector.discoverTools({ ...context, signal: cancelled.signal })).toEqual(
+        unavailableOnly(),
+      );
+      expect(await connector.discoverTools(context)).toMatchObject([{ name: "mcp__demo__echo" }]);
+      expect(state.initializations).toBe(1);
       // A slower check of the old session must not evict the replacement.
       const entered = deferred();
       const late = deferred<string>();

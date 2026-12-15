@@ -148,6 +148,49 @@ describe("run-scoped remote MCP sessions", () => {
     }
   });
 
+  it.each(["signing", "connecting"])(
+    "drops a lookup when its run ends during %s",
+    async (phase) => {
+      const server = statefulServer();
+      const pool = new RemoteMcpSessionCache();
+      const connected = deferred();
+      const resume = deferred();
+      try {
+        const pending = callRemoteMcpTool(
+          {
+            endpoint: ENDPOINT,
+            fetch: (async (input, init) => {
+              const response = await server.fetch(input, init);
+              if (response.headers.has("mcp-session-id")) {
+                connected.resolve();
+                await resume.promise;
+              }
+              return response;
+            }) as typeof globalThis.fetch,
+            resolveHostname: publicResolver,
+            headers: { Authorization: "Bearer synthetic" },
+            sessionScope: "run-1 srv",
+            sessionRunId: "run-1",
+            sessionPool: pool,
+          },
+          "do_work",
+          {},
+        );
+        if (phase === "connecting") await connected.promise;
+        pool.endRun("run-1");
+        resume.resolve();
+        await expect(pending).rejects.toThrow(/ended/);
+        expect(server.toolCalls).toHaveLength(0);
+        if (phase === "connecting")
+          await vi.waitFor(() => expect(server.deletes).toEqual(["session-1"]));
+        else expect(server.initializations()).toBe(0);
+      } finally {
+        resume.resolve();
+        await pool.close();
+      }
+    },
+  );
+
   it("does not open a new session if shutdown starts during lookup", async () => {
     const pool = new RemoteMcpSessionCache();
     const server = statefulServer();

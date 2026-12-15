@@ -297,8 +297,8 @@ export class McpSessions {
   }
 
   // A rotation can leave a healthy replacement in the cache before the caller handles the error.
-  async evictOnFailure(sessionKey: string, error: unknown): Promise<void> {
-    if (!(error instanceof McpSecretChangedError)) await this.evict(sessionKey);
+  async evictOnFailure(sessionKey: string, error: unknown, signal: AbortSignal): Promise<void> {
+    if (!signal.aborted && !(error instanceof McpSecretChangedError)) await this.evict(sessionKey);
   }
 
   private readCurrentSecretPointer(server: McpServer, context: AdapterContext) {
@@ -328,6 +328,7 @@ export class McpSessions {
     let retriedRotation = false;
     let retriedSessionLoss = false;
     for (;;) {
+      context.signal.throwIfAborted();
       let entry: SessionEntry;
       try {
         const selected = await this.sessionFor(server, context, options);
@@ -361,6 +362,7 @@ export class McpSessions {
         server.secretId = current.secretId;
         continue;
       }
+      context.signal.throwIfAborted();
       const { session } = entry;
       this.inFlight.set(session, (this.inFlight.get(session) ?? 0) + 1);
       try {
@@ -425,6 +427,7 @@ export class McpSessions {
           // provider errors can contain credential values or private response data.
           getLogger().warn("MCP secret revalidation failed; retaining the live session");
         }
+        context.signal.throwIfAborted();
         // A refresh can replace credentials in place. Retry from the current database pointer.
         if (existing.signature !== checked) throw new McpSecretChangedError();
         if (!valid && this.sessions.get(sessionKey) === existing) await this.evict(sessionKey);
