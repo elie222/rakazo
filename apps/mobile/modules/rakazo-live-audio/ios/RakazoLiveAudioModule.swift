@@ -56,7 +56,7 @@ public class RakazoLiveAudioModule: Module {
     try queue.sync {
       stopEngineLocked()
 
-      let sessionActivated = false
+      var sessionActivated = false
       do {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(
