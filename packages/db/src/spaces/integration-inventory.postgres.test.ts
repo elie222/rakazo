@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem, runAsTenant } from "../database/row-security.js";
 import { getOrganizationIntegrations } from "./integration-inventory.js";
+import { setSpacePaused } from "./space-pause.js";
 
 const url = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 
@@ -36,7 +37,10 @@ it.skipIf(!url)(
       // A round trip on the listener drains notifications from the preceding commits.
       await listener.query("SELECT 1");
       expect(received.splice(0).sort((a, b) => a.topic.localeCompare(b.topic))).toEqual(
-        [...expected].sort().map((topic) => ({ topic, payload: "integrationInventory" })),
+        [...expected].sort().map((topic) => ({
+          topic,
+          payload: topics.includes(topic) ? "integrationInventory" : "",
+        })),
       );
     }
     try {
@@ -69,6 +73,7 @@ it.skipIf(!url)(
       await system.spaceMember.createMany({
         data: [
           { id: randomUUID(), spaceId, organizationId, userId, createdAt },
+          { id: randomUUID(), spaceId, organizationId, userId: admin, createdAt },
           { id: randomUUID(), spaceId: other, organizationId: other, userId, createdAt },
         ],
       });
@@ -117,8 +122,17 @@ it.skipIf(!url)(
       await expectSignals();
       await system.spaceMember.deleteMany({ where: { spaceId, userId } });
       await expectSignals();
+      const landing = [`organization-changes:${admin}`];
+      await setSpacePaused(system, spaceId, true);
+      await expectSignals(landing);
+      await setSpacePaused(system, spaceId, true);
+      await expectSignals([]);
+      await setSpacePaused(system, spaceId, false);
+      await expectSignals(landing);
       await system.space.update({ where: { id: spaceId }, data: { deletingAt: new Date() } });
-      await expectSignals();
+      await expectSignals([...landing, ...topics.slice(0, 2)]);
+      await system.space.update({ where: { id: spaceId }, data: { deletingAt: null } });
+      await expectSignals([...landing, ...topics.slice(0, 2)]);
 
       await system.space.create({
         data: {

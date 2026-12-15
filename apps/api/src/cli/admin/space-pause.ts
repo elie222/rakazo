@@ -3,7 +3,6 @@ import {
   cancelPausedSpaceRuns,
   createThreadEvents,
   pausedSpaceWorkersStopBy,
-  publishOrganizationChange,
   queueSteeringAfterResume,
   setSpacePaused,
   tryRecordAuditEvent,
@@ -35,7 +34,7 @@ function spaceCommand(
 async function findSpace(context: AdminContext, spaceId: string) {
   const space = await context.prisma.space.findUnique({
     where: { id: spaceId },
-    select: { id: true, name: true, pausedAt: true, organizationId: true },
+    select: { id: true, name: true, pausedAt: true },
   });
   if (!space) throw new AdminCommandError("No Space has that id");
   return space;
@@ -53,7 +52,6 @@ async function pauseSpace(context: AdminContext, spaceId: string): Promise<Admin
   const events = createThreadEvents(context.prisma, context.realtime);
   const stopped = await cancelPausedSpaceRuns(context.prisma, events, space.id);
   await events.publishSpaceChange?.(space.id, "runs");
-  if (changed) await refreshLandingSpaces(context, space.organizationId);
   const { activeRuns, workersStopBy } = await settling(context, space.id);
   const paused = changed ? "Paused" : "Already paused";
   return {
@@ -81,7 +79,6 @@ async function resumeSpace(context: AdminContext, spaceId: string): Promise<Admi
   const audited = !changed || (await record("space.resumed", space));
   await queueSteeringAfterResume(context.prisma, space.id);
   await createThreadEvents(context.prisma, context.realtime).publishSpaceChange?.(space.id, "runs");
-  if (changed) await refreshLandingSpaces(context, space.organizationId);
   return {
     text: [
       `${changed ? "Resumed" : "Not paused:"} ${space.name} (${space.id}).`,
@@ -89,11 +86,6 @@ async function resumeSpace(context: AdminContext, spaceId: string): Promise<Admi
     ].join("\n"),
     json: { spaceId: space.id, paused: false, changed },
   };
-}
-
-// The organization list selects a live Space for settings, including integration inventory.
-function refreshLandingSpaces({ prisma, realtime }: AdminContext, organizationId: string) {
-  return publishOrganizationChange(prisma, realtime, organizationId, [], { waitForPublish: true });
 }
 
 async function spaceStatus(context: AdminContext, spaceId: string): Promise<AdminResult> {

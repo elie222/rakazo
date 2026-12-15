@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { InMemoryRealtimeFanout } from "@rakazo/adapters";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -9,7 +8,7 @@ import {
   installAuditEventStore,
   runAsSystem,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdminContext } from "./admin-command.js";
 import { parseAdminArgs } from "./commands.js";
 
@@ -32,10 +31,9 @@ describePostgres("the operator's space pause commands (PostgreSQL)", () => {
     await db?.pool.end();
   });
 
-  const realtime = new InMemoryRealtimeFanout();
   const admin = (...argv: string[]) =>
     runAsSystem("test an operator space command", () =>
-      parseAdminArgs(argv)!.run({ prisma: system, realtime } as unknown as AdminContext),
+      parseAdminArgs(argv)!.run({ prisma: system } as unknown as AdminContext),
     );
 
   async function space() {
@@ -74,11 +72,8 @@ describePostgres("the operator's space pause commands (PostgreSQL)", () => {
       },
     });
     const { spaceId } = paused.ids;
-    const refresh = vi.fn();
-    await realtime.subscribe(`organization-changes:${paused.ids.userId}`, refresh);
 
     const pause = await admin("space", "pause", spaceId);
-    expect(refresh).toHaveBeenCalledOnce();
     expect(pause.json).toMatchObject({
       paused: true,
       changed: true,
@@ -105,7 +100,6 @@ describePostgres("the operator's space pause commands (PostgreSQL)", () => {
     expect((await admin("space", "pause", spaceId)).json).toMatchObject({ changed: false });
 
     const resume = await admin("space", "resume", spaceId);
-    expect(refresh).toHaveBeenCalledTimes(2);
     expect(resume.json).toMatchObject({ paused: false, changed: true });
     expect((await admin("space", "status", spaceId)).json).toMatchObject({ paused: false });
     await expect(paused.run("queued")).resolves.toMatchObject({ status: "queued" });

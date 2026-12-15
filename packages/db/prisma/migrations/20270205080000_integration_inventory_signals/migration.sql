@@ -1,4 +1,4 @@
--- Only invalidate inventory reads, including when the manager has another Space open.
+-- Invalidate inventory reads even when the manager has another Space open.
 -- NOTIFY delivers only after commit and coalesces identical envelopes in a transaction.
 CREATE FUNCTION signal_integration_inventory(team text) RETURNS void
 LANGUAGE sql STRICT SET search_path = pg_catalog, public, pg_temp AS $$
@@ -95,3 +95,21 @@ EXECUTE FUNCTION signal_inventory_organization();
 CREATE TRIGGER inventory_guest_change AFTER UPDATE OF role ON "member" FOR EACH ROW
 WHEN ((OLD.role = 'guest') <> (NEW.role = 'guest'))
 EXECUTE FUNCTION signal_inventory_organization();
+
+-- Organization settings route through a live landing Space. Refresh the affected
+-- members' landing choice at commit, independently of later cleanup or retries.
+CREATE FUNCTION signal_landing_space_change() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  PERFORM pg_notify('rakazo_events', json_build_object(
+    'topic', 'organization-changes:' || "userId", 'payload', ''
+  )::text)
+  FROM space_members WHERE "spaceId" = NEW.id;
+  RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER landing_space_change AFTER UPDATE OF "pausedAt", "deletingAt" ON spaces
+FOR EACH ROW WHEN ((OLD."pausedAt" IS NULL) <> (NEW."pausedAt" IS NULL)
+                OR (OLD."deletingAt" IS NULL) <> (NEW."deletingAt" IS NULL))
+EXECUTE FUNCTION signal_landing_space_change();
