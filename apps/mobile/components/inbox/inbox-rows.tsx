@@ -229,6 +229,7 @@ export const PinnedTiles = memo(function PinnedTiles({
   onOrganize,
   onEditSection,
   onSnooze,
+  onReorder,
 }: {
   chats: PinnedChat[];
   onOpenBot: (bot: MobileBot | SpaceBot) => void;
@@ -291,6 +292,7 @@ export const PinnedTiles = memo(function PinnedTiles({
               onOrganize={(update) => onOrganize(target.kind, target.chat, update)}
               onEditSection={(mode) => onEditSection(target.kind, target.chat, mode, sections)}
               onSnooze={onSnooze && ((until) => onSnooze(target.kind, target.chat, until))}
+              onReorder={chat.kind === "bot" ? onReorder : undefined}
             >
               <Pressable
                 accessibilityRole="button"
@@ -372,6 +374,8 @@ export type RowMenuProps = {
     chat: MobileBot | MobileGroup | SpaceBot | SpaceGroup,
     until: string | null,
   ) => void;
+  /** Enters bot reorder mode from the context menu. */
+  onReorder?: () => void;
 };
 
 /** The row's time slot: when a snoozed chat wakes, that it woke, or its last activity. */
@@ -398,6 +402,7 @@ export function ChatSwipe({
   onEditSection,
   snoozed,
   onSnooze,
+  onReorder,
   children,
 }: {
   /** Snoozed until a time still ahead. */
@@ -440,6 +445,7 @@ export function ChatSwipe({
       onEditSection={(mode) => onEditSection(kind, chat, mode, sections)}
       snoozed={snoozed}
       onSnooze={onSnooze}
+      onReorder={onReorder}
     >
       {children}
     </InboxSwipeRow>
@@ -457,6 +463,7 @@ export const BotRow = memo(function BotRow({
   onOrganize,
   onEditSection,
   onSnooze,
+  onReorder,
 }: {
   bot: MobileBot | SpaceBot;
   day: number;
@@ -523,6 +530,7 @@ export const BotRow = memo(function BotRow({
       onEditSection={onEditSection}
       snoozed={chatSnoozed(bot, now)}
       onSnooze={onSnooze && ((until) => onSnooze("bot", bot, until))}
+      onReorder={onReorder}
     >
       {row}
     </ChatSwipe>
