@@ -143,12 +143,13 @@ function historyRuns(runId: Prisma.Sql) {
       WHERE w.trigger = 'media' AND starts_with(w."clientNonce", 'media-wake:') AND e.id = substr(w."clientNonce", 12)
         AND e."spaceId" = w."spaceId" AND e.kind = 'media_generation_job' AND e.request->>'tool' = 'generate_video'
     )) END,
-    CASE WHEN w.trigger = 'cloud_agent' AND EXISTS (
-      SELECT 1 FROM runs reply WHERE reply.id = w."delegatedFromRunId"
-        AND reply."spaceId" = w."spaceId" AND reply."userId" = w."userId"
-        AND w."clientNonce" ~ '^cloud-agent-wake-run:[^:]+:[1-9][0-9]*$'
-    ) THEN (
-      -- A follow-up inherits both the reply and launch history boundaries.
+    CASE WHEN w.trigger = 'cloud_agent'
+      AND w."clientNonce" ~ '^cloud-agent-wake-run:[^:]+:[1-9][0-9]*$'
+      -- Older workers advanced the generation without recording a reply run.
+      AND (w."delegatedFromRunId" IS NULL OR EXISTS (
+        SELECT 1 FROM runs reply WHERE reply.id = w."delegatedFromRunId"
+          AND reply."spaceId" = w."spaceId" AND reply."userId" = w."userId"
+      )) THEN (
       SELECT launch."runId" FROM cloud_agents agent
       JOIN messages launch ON launch.id = agent."messageId" AND launch."threadId" = agent."threadId"
       WHERE agent.id = split_part(w."clientNonce", ':', 2)

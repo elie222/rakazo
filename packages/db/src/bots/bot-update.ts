@@ -3,6 +3,7 @@ import { ClientError, displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
+import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpacePolicy, refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
 import { writeBotInstructions } from "./bot-instructions.js";
@@ -113,6 +114,18 @@ export async function commitBotUpdate(
       data: { ...options.data, name: displayName(options.data.name, "") },
     };
   }
+  // Main model saves also run serializably. Recheck inheritance against the
+  // winning save if the two transactions read each other's old settings.
+  const transaction = <T>(
+    run: (tx: Prisma.TransactionClient) => Promise<T>,
+    settings?: { timeout: number },
+  ) =>
+    options.checkInboundModel &&
+    (options.data.modelProvider !== undefined || options.data.conversationMode === "private")
+      ? withTransactionRetry(() =>
+          options.prisma.$transaction(run, { ...settings, isolationLevel: "Serializable" }),
+        )
+      : options.prisma.$transaction(run, settings);
   const where: Prisma.BotWhereUniqueInput = {
     id: options.botId,
     ...options.expectedSettings,
@@ -136,7 +149,7 @@ export async function commitBotUpdate(
     const { actor } = options;
     if (!actor && !setsModel && options.data.modelProvider === undefined)
       return write(options.prisma);
-    return options.prisma.$transaction(async (tx) => {
+    return transaction(async (tx) => {
       if (actor) await assertCanChangeLockedBot(tx, actor, options.botId);
       await checkModel(tx);
       return write(tx);
@@ -144,7 +157,7 @@ export async function commitBotUpdate(
   }
 
   const { instructions, ...data } = options.data;
-  const committed = await options.prisma.$transaction(async (tx) => {
+  const committed = await transaction(async (tx) => {
     // The owner's share lock comes first: a timezone save holds the user row while it
     // moves routines, and a routine wake inserts a task whose foreign key waits for the
     // thread, so thread → user closes a cycle user → routines → thread around this write.

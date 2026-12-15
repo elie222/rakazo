@@ -432,3 +432,36 @@ it("checks newly reachable chat routines before committing a private mode switch
   ).rejects.toThrow("incompatible");
   expect(append).not.toHaveBeenCalled();
 });
+
+it.each([true, false])(
+  "serializes override removal with main model saves (emit %s)",
+  async (emitBotUpdated) => {
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      bot: { findUnique: async () => null, update: vi.fn().mockResolvedValue({ id: "bot" }) },
+    };
+    const transaction = vi.fn(async (run: (client: typeof tx) => Promise<unknown>) => run(tx));
+    const checkInboundModel = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("incompatible"));
+    tx.bot.update.mockRejectedValueOnce({ code: "P2034" });
+    await expect(
+      commitBotUpdate({
+        prisma: { ...tx, $transaction: transaction } as never,
+        notify: vi.fn(),
+        spaceId: "space",
+        threadId: "thread",
+        botId: "bot",
+        data: { modelProvider: null, modelId: null },
+        emitBotUpdated,
+        checkInboundModel,
+      }),
+    ).rejects.toThrow("incompatible");
+    expect(transaction).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ isolationLevel: "Serializable" }),
+    );
+    expect(tx.bot.update).toHaveBeenCalledOnce();
+  },
+);

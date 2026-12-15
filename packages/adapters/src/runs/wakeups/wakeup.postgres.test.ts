@@ -29,6 +29,7 @@ import {
   GraphileJobPublisher,
   GraphileJobWorkerHost,
   InMemoryJobQueue,
+  recoverCliCleanups,
 } from "./wakeup.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -1102,6 +1103,51 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       await publisher.close();
     }
   });
+
+  it.each([false, true])(
+    "transfers pending Prisma cleanups once with their remaining retry budget (exhausted key %s)",
+    async (exhausted) => {
+      const pool = testPool();
+      const job = ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000007");
+      const key = job.replaceKey;
+      try {
+        if (exhausted) {
+          await pool.query(
+            "SELECT graphile_worker.add_job('cli.profile.cleanup', $1::json, job_key => $2)",
+            [job.payload, key],
+          );
+          await pool.query(
+            "UPDATE graphile_worker._private_jobs SET attempts = max_attempts WHERE key = $1",
+            [key],
+          );
+        }
+        await pool.query("INSERT INTO cli_profile_cleanups (key, job) VALUES ($1, $2)", [
+          key,
+          {
+            payload: job.payload,
+            attempts: 2,
+            maxAttempts: 5,
+            availableAt: job.availableAt,
+          },
+        ]);
+        await Promise.all([recoverCliCleanups(pool), recoverCliCleanups(pool)]);
+        expect(
+          (await pool.query("SELECT key FROM cli_profile_cleanups WHERE key = $1", [key])).rows,
+        ).toEqual([]);
+        expect(
+          (
+            await pool.query(
+              "SELECT payload, run_at, max_attempts FROM graphile_worker._private_jobs WHERE key = $1",
+              [key],
+            )
+          ).rows,
+        ).toEqual([{ payload: job.payload, run_at: job.availableAt, max_attempts: 3 }]);
+      } finally {
+        await pool.query("DELETE FROM cli_profile_cleanups WHERE key = $1", [key]);
+        await pool.query("SELECT graphile_worker.remove_job($1)", [key]);
+      }
+    },
+  );
 
   it("ignores replica timers after cleanup finishes or moves to a retry", async () => {
     const db = createDb(databaseUrl!);

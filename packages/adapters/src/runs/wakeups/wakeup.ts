@@ -225,6 +225,26 @@ export class GraphileJobPublisher implements JobPublisher, JobQueueOrder {
   }
 }
 
+/** A memory worker can commit a retirement even during the switch to Graphile.
+ * Transfer the wrapped payload and remaining attempts atomically. */
+export async function recoverCliCleanups(pool: Pool): Promise<void> {
+  await pool.query(`
+    WITH pending AS (
+      DELETE FROM cli_profile_cleanups
+      WHERE (starts_with(key, 'cli.profile.cleanup:') OR starts_with(key, 'cli.owner.cleanup:'))
+        AND (job->>'attempts')::int < (job->>'maxAttempts')::int
+      RETURNING key, job
+    )
+    SELECT count(graphile_worker.add_job('cli.profile.cleanup', (job->'payload')::json,
+      run_at => coalesce((job->>'availableAt')::timestamptz, now()),
+      max_attempts => (job->>'maxAttempts')::int - (job->>'attempts')::int,
+      job_key => pending.key, job_key_mode => CASE WHEN EXISTS (
+        SELECT 1 FROM graphile_worker._private_jobs j
+        WHERE j.key = pending.key AND j.attempts >= j.max_attempts
+      ) THEN 'replace' ELSE 'unsafe_dedupe' END))
+    FROM pending`);
+}
+
 /**
  * Install or upgrade graphile-worker's schema. Runs as the migration role during
  * `pnpm db:migrate`, so the runtime role only needs grants on that schema.
