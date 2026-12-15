@@ -65,6 +65,7 @@ describe("Pi OpenTelemetry", () => {
     "does not initialize or create spans with endpoint %j",
     async (endpoint) => {
       vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+      vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint);
       vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
       expect(
         await withPiTelemetry(ids, () =>

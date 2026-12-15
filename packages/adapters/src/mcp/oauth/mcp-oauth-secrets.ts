@@ -1,6 +1,10 @@
 import { mcpOAuthEnvReferences } from "@rakazo/contracts";
 import type { OAuthMaterial } from "./mcp-oauth.js";
 
+export function mcpBearerHeader(secret: string): string {
+  return secret.startsWith("Bearer ") ? secret : `Bearer ${secret}`;
+}
+
 /** Values that must never appear in model-visible tool results or errors. */
 export function oauthMaterialSecrets(material: OAuthMaterial): string[] {
   const values: string[] = [];
