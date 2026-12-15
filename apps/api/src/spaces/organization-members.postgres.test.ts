@@ -989,28 +989,40 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(assertNoOwnedOrganizationWithMembers(system, member.id)).resolves.toBeUndefined();
   });
 
-  it("lands an upgraded guest in their existing Space when sharing fills the last slot", async () => {
-    const owner = await person("owner");
-    const guest = await person("guest");
-    const { organizationId } = owner;
-    const existing = await sharedSpace(owner, "Existing");
-    const link = await call(owner.actor, "spaces/invites/create", { spaceId: existing });
-    const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
-    expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
-    await system.space.createMany({
-      data: Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, () => ({
-        id: randomUUID(),
-        organizationId,
-        name: "Shared",
-        createdByUserId: owner.id,
-        enrollOrganizationMembers: true,
-      })),
-    });
-    expect((await join(owner, guest)).spaceId).toBe(existing);
-    expect(await system.spaceMember.count({ where: { organizationId, userId: guest.id } })).toBe(
-      MAX_SPACES_PER_MEMBER,
-    );
-  });
+  it.each([false, true])(
+    "lands an upgraded guest in an available Space at capacity (paused: %s)",
+    async (paused) => {
+      const owner = await person("owner");
+      const guest = await person("guest");
+      const { organizationId } = owner;
+      const existing = await sharedSpace(owner, "Existing");
+      const link = await call(owner.actor, "spaces/invites/create", { spaceId: existing });
+      const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+      expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+      await system.space.createMany({
+        data: Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, () => ({
+          id: randomUUID(),
+          organizationId,
+          name: "Shared",
+          createdByUserId: owner.id,
+          enrollOrganizationMembers: true,
+        })),
+      });
+      if (paused)
+        await system.space.update({ where: { id: existing }, data: { pausedAt: new Date() } });
+      const landing = (await join(owner, guest)).spaceId;
+      if (paused) {
+        expect(await system.space.findUnique({ where: { id: landing } })).toMatchObject({
+          organizationId,
+          pausedAt: null,
+          enrollOrganizationMembers: true,
+        });
+      } else expect(landing).toBe(existing);
+      expect(await system.spaceMember.count({ where: { organizationId, userId: guest.id } })).toBe(
+        MAX_SPACES_PER_MEMBER,
+      );
+    },
+  );
 
   it("refuses a pending join if deactivation commits while acceptance waits", async () => {
     const owner = await person("owner");
@@ -1097,6 +1109,29 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     expect((await set(false)).status).toBe(200);
     expect(await status()).toBeUndefined();
     expect((await set(true)).status).toBe(403);
+  });
+
+  it("reserves a private Space for future joiners even when existing members have room", async () => {
+    const owner = await person("rollout-owner");
+    const spaceId = await sharedSpace(owner, "Team");
+    await system.space.createMany({
+      data: Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, (_, index) => ({
+        id: randomUUID(),
+        organizationId: owner.organizationId,
+        name: "Shared",
+        pausedAt: index === 0 ? new Date() : null,
+        enrollOrganizationMembers: true,
+      })),
+    });
+    const result = await call(owner.actor, "spaces/members/setEnrollment", {
+      spaceId,
+      spaceName: "Team",
+      enabled: true,
+    });
+    expect(result.status).toBe(400);
+    expect(
+      (await system.space.findUniqueOrThrow({ where: { id: spaceId } })).enrollOrganizationMembers,
+    ).toBe(false);
   });
 
   it("rolls back enrollment when a colleague has no room for the Space", async () => {

@@ -699,10 +699,8 @@ export async function addOrganizationMember(
       where: { id: `default-space-member:${memberId}`, userId: input.userId },
     });
   }
-  const spaces = await tx.spaceMember.findMany({
+  const existingCount = await tx.spaceMember.count({
     where: { organizationId, userId: input.userId },
-    select: { spaceId: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   // Hold the selected rows through insertion so a pause or deletion cannot overtake the join.
   const managed = await tx.$queryRaw<Array<{ id: string }>>`
@@ -716,19 +714,29 @@ export async function addOrganizationMember(
   `;
   // An upgraded guest can land in an existing Space if sharing fills the last slot.
   // A new member always needs room for their own Space.
-  const total = spaces.length + managed.length;
-  if (total > MAX_SPACES_PER_MEMBER || (total === MAX_SPACES_PER_MEMBER && !spaces.length))
+  const total = existingCount + managed.length;
+  if (total > MAX_SPACES_PER_MEMBER || (total === MAX_SPACES_PER_MEMBER && !existingCount))
     throw new SpaceLimitError();
+  let landing: string | undefined;
+  if (total === MAX_SPACES_PER_MEMBER) {
+    const [available] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT s.id FROM space_members m JOIN spaces s ON s.id = m."spaceId"
+      WHERE m."organizationId" = ${organizationId} AND m."userId" = ${input.userId}
+        AND s."pausedAt" IS NULL AND s."deletingAt" IS NULL
+      ORDER BY m."createdAt", m.id LIMIT 1 FOR SHARE OF s, m
+    `;
+    landing = available?.id ?? managed[0]?.id;
+    if (!landing) throw new SpaceLimitError();
+  }
   // Memory keys commit independently. Check capacity before seeding either workspace.
   if (input.firstSignIn) await bootstrapUserSpace(tx, { id: input.userId });
   const spaceId =
-    total === MAX_SPACES_PER_MEMBER
-      ? spaces[0]!.spaceId
-      : await createOwnSpace(tx, {
-          organizationId,
-          userId: input.userId,
-          name: OWN_SPACE_NAME,
-        });
+    landing ??
+    (await createOwnSpace(tx, {
+      organizationId,
+      userId: input.userId,
+      name: OWN_SPACE_NAME,
+    }));
   await tx.spaceMember.createMany({
     data: managed.map(({ id }) => ({
       id: randomUUID(),

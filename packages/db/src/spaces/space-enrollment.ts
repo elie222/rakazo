@@ -64,6 +64,13 @@ export async function setSpaceEnrollment(
           throw new SpaceEnrollmentUnavailableError();
         // Replaying a save must not re-add someone who left or was removed.
         if (space.enrollOrganizationMembers === enabled) return null;
+        // Future members need a private Space. Paused Spaces can resume without another save.
+        if (enabled) {
+          const shared = await tx.space.count({
+            where: { organizationId, enrollOrganizationMembers: true },
+          });
+          if (shared >= MAX_SPACES_PER_MEMBER - 1) throw new SpaceLimitError();
+        }
         await tx.space.update({
           where: { id: spaceId },
           data: { enrollOrganizationMembers: enabled },
