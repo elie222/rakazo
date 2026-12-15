@@ -97,7 +97,7 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
-import { mountAccountImportRoute } from "./account/account-import.js";
+import { mountAccountImportRoute } from "./account/account-import-route.js";
 import { mountExportRoutes } from "./account/export-routes.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
