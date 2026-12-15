@@ -134,6 +134,13 @@ async function reconcileSpaceWrite(written: string) {
   const live = rawSelectedSpaceId();
   if (live && live !== written) await writeStoredValue(SPACE_KEY, live);
 }
+// Selection listeners can start roster reads before the new selection is durable.
+let pendingSelection: { generation: number; saved: Promise<boolean> } | undefined;
+export async function selectionIsDurable(generation: number) {
+  if (pendingSelection?.generation === generation && !(await pendingSelection.saved)) return false;
+  return generation === currentSpaceSelectionGeneration();
+}
+
 export async function selectSpace(id: string, canCommit?: () => boolean) {
   const requestGeneration = nextSpaceSelectionRequest();
   const ownsRequest = () => requestGeneration === spaceSelectionSeq() && canCommit?.() !== false;
@@ -156,10 +163,11 @@ export async function selectSpace(id: string, canCommit?: () => boolean) {
   // Generation ownership distinguishes A→B→A from "we still own this claim":
   // an ID-only check would treat a later same-id selection as ours.
   const claimGeneration = currentSpaceSelectionGeneration();
-  try {
-    await SecureStore.setItemAsync(SPACE_KEY, id);
-    await reconcileSpaceWrite(id);
-  } catch {
+  const saved = writeStoredValue(SPACE_KEY, id);
+  pendingSelection = { generation: claimGeneration, saved };
+  const persisted = await saved;
+  if (pendingSelection?.generation === claimGeneration) pendingSelection = undefined;
+  if (!persisted) {
     // Roll back the claim and heal durable state: a concurrent recovery may
     // have persisted the rolled-back id after reading it, which would leave
     // restart opening a Space the live session is not using. A newer
@@ -173,6 +181,7 @@ export async function selectSpace(id: string, canCommit?: () => boolean) {
     }
     return false;
   }
+  await reconcileSpaceWrite(id);
   // Playback belongs to the conversation being left; the listener in voice.ts
   // stops it once a switch to another Space is confirmed. A fallback that
   // failed to persist left its origin pending; this confirmed switch consumes
@@ -240,15 +249,13 @@ export async function acceptInboxSpace(
   rosterId: string,
   accountSpaceId: string,
 ) {
-  if (rosterId !== accountSpaceId) return false;
-  if (selectedSpaceId()) {
-    return selection === currentSpaceSelectionGeneration() && rosterId === selectedSpaceId();
-  }
-  const before = currentSpaceSelectionGeneration();
+  if (rosterId !== accountSpaceId || !(await selectionIsDurable(selection))) return false;
+  if (selection !== currentSpaceSelectionGeneration()) return false;
+  if (selectedSpaceId()) return rosterId === selectedSpaceId();
   if (!(await selectInitialSpace(accountSpaceId))) {
     throw new Error(t`Could not save the default space`);
   }
-  return currentSpaceSelectionGeneration() === before + 1 && selectedSpaceId() === rosterId;
+  return currentSpaceSelectionGeneration() === selection + 1 && selectedSpaceId() === rosterId;
 }
 export async function loadOrganizationSpaces(): Promise<Record<string, string>> {
   try {

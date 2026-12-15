@@ -18,9 +18,10 @@ it("ranks pins across spaces while retaining snoozed choices without message tex
     bots: [bot, { ...bot, id: "quiet", pinned: true, snoozedUntil: "2026-01-05T00:00:00Z" }],
   };
   const spaces = [
-    current,
+    { ...current, paused: false },
     {
       id: "personal",
+      paused: false,
       name: "Personal",
       bots: [
         {
@@ -51,6 +52,8 @@ it("ranks pins across spaces while retaining snoozed choices without message tex
     color: "#aabbcc",
   });
   expect(JSON.stringify(result)).not.toContain("preview");
+  const legacy = spaces.map((space) => ({ ...space, paused: undefined }));
+  expect(homeBots({ current, spaces: legacy } as SpaceNavigation)).toEqual([]);
   const paused = spaces.map((space) => ({ ...space, paused: true }));
   expect(homeBots({ current, spaces: paused } as SpaceNavigation)).toEqual([]);
 });
@@ -66,6 +69,6 @@ it("keeps an explicitly selectable chat beyond the first 200 recommendations", (
     status: "idle",
   }));
   const current = { id: "work", bots };
-  const navigation = { current, spaces: [current] } as SpaceNavigation;
+  const navigation = { current, spaces: [{ ...current, paused: false }] } as SpaceNavigation;
   expect(homeBots(navigation).at(-1)?.id).toBe("200");
 });

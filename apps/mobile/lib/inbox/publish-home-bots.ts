@@ -7,7 +7,7 @@ import {
   rpc,
   selectedSpaceId,
 } from "../api/api";
-import { checkAccountSession, selectSpace } from "../api/api-server";
+import { checkAccountSession, selectionIsDurable, selectSpace } from "../api/api-server";
 import type { MobileSpaceNavigation } from "../api/mobile-types";
 import { currentSessionGeneration, sessionOnlyInMemory } from "../api/session";
 import { selectSpaceAcrossOrganizations } from "../spaces/organizations";
@@ -62,6 +62,7 @@ export async function selectWidgetSpace(spaceId: string, botId: string, signal: 
     requestContext.apiBase === currentApiBase();
   const canCommit = () =>
     !signal.aborted && sameSession() && selection === currentSpaceSelectionGeneration();
+  if (!(await selectionIsDurable(selection)) || !canCommit()) return false;
   const alreadySelected = selectedSpaceId() === spaceId;
   const refreshCurrent = async () => {
     if (!canCommit()) return;

@@ -1410,8 +1410,30 @@ describe("mobile API server and Space selection", () => {
     await expect(acceptInboxSpace(selection, "work", "work")).resolves.toBe(false);
     await selectSpace("");
     await expect(acceptInboxSpace(selection, "team", "work")).resolves.toBe(false);
-    await expect(acceptInboxSpace(selection, "team", "team")).resolves.toBe(true);
+    await expect(acceptInboxSpace(selection, "work", "work")).resolves.toBe(false);
+    expect(selectedSpaceId()).toBeNull();
+    await expect(acceptInboxSpace(currentSpaceSelectionGeneration(), "team", "team")).resolves.toBe(
+      true,
+    );
     expect(selectedSpaceId()).toBe("team");
+  });
+
+  it("rejects a roster read during a space switch that rolls back", async () => {
+    mockSecureStore(new Map([["rakazo.space_id", "work"]]));
+    await loadApiBase();
+    const started = deferred();
+    const save = deferred();
+    vi.mocked(SecureStore.setItemAsync).mockImplementationOnce(() => {
+      started.resolve();
+      return save.promise;
+    });
+    const switching = selectSpace("team");
+    await started.promise;
+    const accepted = acceptInboxSpace(currentSpaceSelectionGeneration(), "team", "team");
+    save.reject(new Error("device locked"));
+    expect(await accepted).toBe(false);
+    expect(await switching).toBe(false);
+    expect(selectedSpaceId()).toBe("work");
   });
 
   it("keeps a newer selection when a widget rollback backup lands late", async () => {

@@ -1254,6 +1254,7 @@ describe("mobile API requests", () => {
 describe("widget destinations", () => {
   const team = {
     id: "team",
+    paused: false,
     inHomeOrganization: true,
     bots: [{ id: "planner", name: "Planner", color: "#abc", status: "idle" }],
   };

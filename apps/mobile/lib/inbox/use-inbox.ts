@@ -115,7 +115,12 @@ export function useInbox(
     try {
       const [navigation, nextMe] = await Promise.all([rpc("spaces/list"), rpc("me")]);
       if (!isCurrent()) return;
-      if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) return;
+      if (!(await acceptInboxSpace(selection, navigation.current.id, nextMe.spaceId))) {
+        // Auth recovery cleared a stale selection. Read both replies again without its header.
+        if (isCurrent() && !selectedSpaceId() && selection !== currentSpaceSelectionGeneration())
+          void coalescerRef.current?.invalidate();
+        return;
+      }
       if (!isCurrent() || navigation.current.id !== selectedSpaceId()) return;
       if (!nextMe.billingEnabled) {
         forgetReferrals();
