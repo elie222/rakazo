@@ -1,7 +1,7 @@
 import { createHash, createHmac, generateKeyPairSync, sign } from "node:crypto";
 import { DESKTOP_SSO_RETURN_URL, EXACT_SIGN_IN_CALLBACK_URL } from "@rakazo/contracts";
 import type * as Db from "@rakazo/db";
-import { AccountBeingDeletedError, bootstrapSessionSpace, recordSecurityEvent } from "@rakazo/db";
+import { recordSecurityEvent } from "@rakazo/db";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth, AuthEnv } from "./index.js";
@@ -1843,29 +1843,6 @@ describe("directory accounts", () => {
     provisionedUsers.add(id);
     return id;
   }
-
-  it.each(["scim", "personal"])(
-    "returns a conflict when deletion blocks %s workspace setup",
-    async (path) => {
-      const enrollMember = vi.fn();
-      setup({ directoryProvisioning: true, enrollMember }, false);
-      const credentials = { email: "deleting@example.test", password: "test-password-123" };
-      await request("/sign-up/email", { ...credentials, name: "Local" });
-      const user = rows("user")[0]!;
-      user.emailVerified = true;
-      cookies = "";
-      const sessions = rows("session").length;
-      const error = new AccountBeingDeletedError();
-      if (path === "scim") {
-        provisionedUsers.add(String(user.id));
-        enrollMember.mockRejectedValueOnce(error);
-      } else vi.mocked(bootstrapSessionSpace).mockRejectedValueOnce(error);
-      const refused = await request("/sign-in/email", credentials);
-      expect(refused.status).toBe(409);
-      expect(await refused.json()).toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
-      expect(rows("session")).toHaveLength(sessions);
-    },
-  );
 
   it("refuses a deactivated account's sign-in and its existing sessions", async () => {
     setup();

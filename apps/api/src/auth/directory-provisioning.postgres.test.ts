@@ -346,6 +346,27 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     },
   );
 
+  it.each(["scim", "personal"])(
+    "refuses %s setup during account deletion without issuing a session",
+    async (path) => {
+      const email = `deleting-${path}@example.test`;
+      if (path === "scim") {
+        expect((await scim("POST", "/Users", userResource(email, "deleting"))).status).toBe(201);
+      } else {
+        await system.user.create({ data: { id: randomUUID(), email, name: "Deleting" } });
+      }
+      const { id: userId } = await accountOf(email);
+      await system.user.update({
+        where: { id: userId },
+        data: { emailVerified: true, accountTeardownStarted: true },
+      });
+      const refused = await signInWithCode(email);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
+      expect(await system.session.count({ where: { userId } })).toBe(0);
+    },
+  );
+
   it("lets a directory deactivation finish before enrollment locks the account", async () => {
     const email = "directory-race@example.test";
     expect((await scim("POST", "/Users", userResource(email, "directory-race"))).status).toBe(201);

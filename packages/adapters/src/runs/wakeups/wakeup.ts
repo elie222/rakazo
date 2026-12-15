@@ -350,8 +350,8 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     private readonly pgPool: Pool,
     private readonly options: {
       listenerPool?: Pool;
-      /** Allow the API to serve while a background queue reconnects. */
-      retryInitialOutage?: boolean;
+      /** Keep the API serving through database outages and isolate fatal runner failures. */
+      embedded?: boolean;
       concurrency?: number;
       pollInterval?: number;
       /** Fetch due jobs in batches so idle slots share one poll instead of each polling. */
@@ -387,7 +387,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       await this.launchRunner();
     } catch (error) {
       if (
-        !this.options.retryInitialOutage ||
+        !this.options.embedded ||
         !this.outage.failed(error, "job queue", { fromDatabaseConnection: true })
       )
         throw error;
@@ -628,7 +628,11 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
         if (this.stopping) return;
         this.downSince ??= Date.now();
         this.runner = undefined;
-        if (!this.outage.failed(error, "job queue", { fromDatabaseConnection: true })) throw error;
+        if (!this.outage.failed(error, "job queue", { fromDatabaseConnection: true })) {
+          if (!this.options.embedded) throw error;
+          getLogger().error("job_queue.runner_stopped", error);
+          return;
+        }
       }
     }
   }

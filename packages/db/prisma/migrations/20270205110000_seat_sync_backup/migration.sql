@@ -57,6 +57,8 @@ FOR EACH ROW EXECUTE FUNCTION schedule_seat_sync();
 CREATE FUNCTION lock_seat_account_creation() RETURNS trigger
 LANGUAGE plpgsql AS $seat$
 BEGIN
+  -- Match the parent-before-seat lock order of cascading organization deletion.
+  PERFORM id FROM organization WHERE id = NEW."organizationId" FOR KEY SHARE;
   PERFORM pg_advisory_xact_lock(hashtextextended('seat-account:' || NEW."organizationId", 0));
   RETURN NEW;
 END;

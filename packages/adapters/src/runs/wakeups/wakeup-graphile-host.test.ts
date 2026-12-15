@@ -774,7 +774,7 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
     const next = mockRunner();
     run.mockRejectedValueOnce(tooMany).mockResolvedValueOnce(next.runner);
     const host = new GraphileJobWorkerHost({} as Pool, {
-      retryInitialOutage: true,
+      embedded: true,
       sleep: () => ready.promise,
       outage,
     });
@@ -829,6 +829,17 @@ describe("GraphileJobWorkerHost runner lifecycle", () => {
 
     await host.stop();
     expect(recovered.runner.stop).toHaveBeenCalled();
+  });
+
+  it("keeps a fatal embedded runner failure local and reports the queue down", async () => {
+    const first = mockRunner();
+    run.mockResolvedValueOnce(first.runner);
+    const host = new GraphileJobWorkerHost({} as Pool, { embedded: true });
+    await host.start(handlers());
+    first.rejectLife(new Error("runner exploded"));
+    await vi.waitFor(() => expect(host.jobsDownSince()).toBeDefined());
+    await host.stop();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it("leaves a runner failure that is not the database to the process, without restarting", async () => {

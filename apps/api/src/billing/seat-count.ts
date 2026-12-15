@@ -130,7 +130,7 @@ export async function startSeatWorker(
     : undefined;
   const host = new GraphileJobWorkerHost(pool, {
     listenerPool,
-    retryInitialOutage: true,
+    embedded: true,
     pollInterval: 5_000,
     drainTimeoutMs,
   });
