@@ -274,7 +274,7 @@ class RakazoNotificationService : Service() {
       .setContentText(copy.body)
       .setStyle(Notification.BigTextStyle().bigText(copy.body))
       .setContentIntent(openApp(run))
-      .addExtras(run.notificationExtras())
+      .addExtras(notificationExtras(run))
       .setAutoCancel(true)
       .setCategory(Notification.CATEGORY_MESSAGE)
       .build()
