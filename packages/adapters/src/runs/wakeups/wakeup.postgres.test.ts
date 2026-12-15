@@ -620,6 +620,31 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     return rows[0];
   }
 
+  it("repairs a rescheduled routine once and preserves the matching wake", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const publisher = new GraphileJobPublisher(testPool());
+    const id = `repair-${Date.now()}`;
+    const due = new Date(Date.now() + 60000);
+    const job = routineWakeupJob(id, due);
+    const key = job.replaceKey!;
+    const repair = () =>
+      system.$transaction((tx) => publisher.enqueueIn(tx, { ...job, keepExisting: true }));
+    try {
+      await publisher.enqueue(routineWakeupJob(id, new Date(Date.now() + 3600000)));
+      await repair();
+      const repaired = await keyedRow(key);
+      expect(repaired?.runAt).toEqual(due);
+      await repair();
+      expect(await keyedRow(key)).toEqual(repaired);
+    } finally {
+      await publisher.cancel(key);
+      await publisher.close();
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
+
   it("keeps attempts and run_at while a keyed job is still in backoff", async () => {
     const publisher = new GraphileJobPublisher(testPool());
     const key = `contract:keep-backoff:${Date.now()}`;

@@ -81,14 +81,14 @@ describePostgres("bounded routine reconciliation (PostgreSQL contract)", () => {
       await run(10);
       const routines = published.filter((job) => job.replaceKey?.startsWith(`routine:${prefix}`));
       expect(routines).toHaveLength(250);
-      // A future job from before a schedule edit must not hide the new due occurrence.
+      // A publisher outside Graphile must still receive repairs when unused jobs remain.
       await queue.enqueue(routineWakeupJob(`${prefix}0000`, new Date(Date.now() + 3600000)));
       await queue.enqueue(routineWakeupJob(`${prefix}0001`, nextRunAt));
       published.length = 0;
       await run(10);
       const repairs = published.map((job) => job.replaceKey);
       expect(repairs).toContain(`routine:${prefix}0000`);
-      expect(repairs).not.toContain(`routine:${prefix}0001`);
+      expect(repairs).toContain(`routine:${prefix}0001`);
       expect(new Set(routines.map((job) => job.replaceKey)).size).toBe(250);
       expect(routines.every((job) => job.availableAt?.getTime() === nextRunAt.getTime())).toBe(
         true,

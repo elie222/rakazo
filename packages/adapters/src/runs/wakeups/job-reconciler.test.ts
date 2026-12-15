@@ -209,6 +209,8 @@ describe("createJobReconciler", () => {
       payload: { routineId: "routine-1", scheduledFor: scheduledFor.toISOString() },
       availableAt: scheduledFor,
       replaceKey: "routine:routine-1",
+      keepExisting: true,
+      replaceLockedBefore: expect.any(Date),
     });
     expect(enqueue).toHaveBeenCalledWith({
       name: "computer.control-expire",
@@ -632,7 +634,8 @@ describe("createJobReconciler", () => {
     await reconciler.reconcileOnce();
     expect(prisma.routine.findMany).toHaveBeenCalledTimes(2);
     expect(vi.mocked(prisma.routine.findMany).mock.calls[1]?.[0]?.where?.AND).toHaveLength(1);
-    expect(enqueue.mock.calls.slice(0, 2)).toEqual(enqueue.mock.calls.slice(2));
+    const published = enqueue.mock.calls.map(([job]) => job.payload);
+    expect(published.slice(0, 2)).toEqual(published.slice(2));
   });
 
   it("stops between pages after in-flight publication and then releases leadership", async () => {

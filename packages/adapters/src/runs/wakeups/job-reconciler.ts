@@ -505,12 +505,13 @@ export function createJobReconciler(
               // with that write and preserve backoff only for the same occurrence.
               const current = await tx.$queryRaw<{ id: string }[]>`
                 SELECT id FROM routines WHERE id = ${id} AND active AND "nextRunAt" = ${nextRunAt}
-                AND NOT EXISTS (
-                  SELECT 1 FROM graphile_worker._private_jobs WHERE key = ${job.replaceKey}
-                  AND coalesce(payload->>'scheduledFor', payload->'payload'->>'scheduledFor') = ${nextRunAt.toISOString()}
-                  AND attempts < max_attempts AND (locked_at IS NULL OR locked_at > ${abandonedQueuedLockAt})
-                ) FOR UPDATE SKIP LOCKED`;
-              if (current.length) await deps.jobs.enqueueIn(tx, job);
+                FOR UPDATE SKIP LOCKED`;
+              if (current.length)
+                await deps.jobs.enqueueIn(tx, {
+                  ...job,
+                  keepExisting: true,
+                  replaceLockedBefore: abandonedQueuedLockAt,
+                });
             });
           }),
           ...controls.flatMap((computer) =>

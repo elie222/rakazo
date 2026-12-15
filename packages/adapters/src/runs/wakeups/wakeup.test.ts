@@ -5,6 +5,7 @@ import {
   messagingInboundSettleJob,
   messagingSendJob,
   messagingSendJobKey,
+  routineWakeupJob,
 } from "@rakazo/adapter-kit";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
@@ -386,6 +387,25 @@ describe("InMemoryJobQueue", () => {
       undefined,
       LAST_ATTEMPT,
     );
+    await queue.close();
+  });
+
+  it("runs the repaired routine at its new time even when a later timer exists", async () => {
+    vi.useFakeTimers();
+    const queue = new InMemoryJobQueue();
+    const target = handlers();
+    await queue.start(target);
+    const due = new Date(Date.now() + 1000);
+    await queue.enqueue(routineWakeupJob("edited", new Date(Date.now() + 5000)));
+    await queue.enqueue({ ...routineWakeupJob("edited", due), keepExisting: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledWith(
+      { routineId: "edited", scheduledFor: due.toISOString() },
+      undefined,
+      LAST_ATTEMPT,
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(target["routine.wakeup"]).toHaveBeenCalledTimes(1);
     await queue.close();
   });
 

@@ -89,7 +89,15 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     // queued in Graphile and would never run again under unsafe_dedupe.
     const existing = this.existingJob(stored.replaceKey);
     if (job.keepExisting && existing && existing.attempts < existing.maxAttempts) {
-      return;
+      if (job.name !== "routine.wakeup") return;
+      const { payload } = unwrapJobPayload(existing.payload);
+      if (
+        payload &&
+        typeof payload === "object" &&
+        "scheduledFor" in payload &&
+        payload.scheduledFor === job.payload.scheduledFor
+      )
+        return;
     }
     if (!existing) this.places += 1;
     stored.place = existing?.place ?? this.places;
