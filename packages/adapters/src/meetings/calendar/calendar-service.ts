@@ -340,6 +340,7 @@ export class MeetingCalendarService {
             include: { rules: true, bookings: true },
           });
           if (!connection) return;
+          if (!connection.disconnecting) await this.scheduleCalendarRefresh(connectionId);
           const recovered = connection.externalCalendarId
             ? null
             : await this.recoverConnection(connection, lease);
@@ -369,8 +370,7 @@ export class MeetingCalendarService {
             if (provider.schedulesPerSession) {
               // These participants are not tied to the calendar, so removing it keeps them.
               for (const booking of connection.bookings)
-                if (booking.startsAt > this.now())
-                  await this.removeBooking(connectionId, booking, lease);
+                await this.removeBooking(connectionId, booking, lease);
             }
             await provider.disconnect(calendarId, deadlineSignal(12_000, lease.signal));
             await prisma.$transaction(async (tx) => {
@@ -383,7 +383,6 @@ export class MeetingCalendarService {
             return;
           }
 
-          await this.scheduleCalendarRefresh(connectionId);
           const window = this.upcomingWindow();
           const events = [];
           let retryCancellation: unknown;
@@ -489,7 +488,13 @@ export class MeetingCalendarService {
                   where: { id: sessionId },
                   select: { externalId: true, closedAt: true, status: true },
                 });
-                if (session && !session.externalId) {
+                if (
+                  session &&
+                  (!session.externalId ||
+                    (provider.schedulesPerSession &&
+                      session.externalId !== externalId &&
+                      session.status === "scheduled"))
+                ) {
                   await tx.meetingSession.update({
                     where: { id: sessionId },
                     data: { externalId },

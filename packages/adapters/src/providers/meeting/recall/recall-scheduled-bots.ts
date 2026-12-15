@@ -1,10 +1,9 @@
-import type { MeetingJoinRequest } from "@rakazo/adapter-kit";
+import type { MeetingJoinRequest, MeetingProvider } from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
 import { cancelResponseBody, parseRetryAfter, readBoundedJsonResponse } from "@rakazo/core";
 import { z } from "zod";
 import { buildRecallBotConfig } from "./recall-meeting.js";
 
-const botList = z.object({ results: z.array(z.object({ id: z.string().uuid() })) });
 const createdBot = z.object({ id: z.string().uuid() });
 
 /**
@@ -12,20 +11,23 @@ const createdBot = z.object({ id: z.string().uuid() });
  * One bot serves one Rakazo meeting session, found again through the session in its metadata.
  */
 export class RecallScheduledBots {
-  constructor(private readonly options: { origin: string; apiKey: string; fetch?: typeof fetch }) {}
+  constructor(
+    private readonly options: {
+      meeting: Pick<MeetingProvider, "leave" | "find">;
+      origin: string;
+      apiKey: string;
+      fetch?: typeof fetch;
+    },
+  ) {}
 
   async schedule(request: MeetingJoinRequest, joinAt: Date, signal: AbortSignal) {
     const config = { ...buildRecallBotConfig(request), join_at: joinAt.toISOString() };
-    const existing = await this.find(request.sessionId, signal);
+    const existing = (await this.options.meeting.find(request.sessionId, signal))?.externalId;
     if (existing) {
-      // Keep the name and signed camera page current. Close to the start, the provider
-      // may refuse changes to a bot it is launching, which then keeps its settings.
       const response = await this.call(`bot/${existing}/`, signal, "PATCH", config);
       cancelResponseBody(response);
-      if (!response.ok && ![400, 404, 409].includes(response.status)) {
-        this.raise(response);
-      }
-      if (response.status !== 404) return existing;
+      if (response.ok) return existing;
+      if (response.status !== 404) this.raise(response);
     }
     const response = await this.call("bot/", signal, "POST", config);
     if (!response.ok) {
@@ -39,31 +41,9 @@ export class RecallScheduledBots {
   }
 
   async cancel(sessionId: string, externalId: string | null, signal: AbortSignal) {
-    const id = externalId ?? (await this.find(sessionId, signal));
+    const id = externalId ?? (await this.options.meeting.find(sessionId, signal))?.externalId;
     if (!id) return;
-    const removed = await this.call(`bot/${z.string().uuid().parse(id)}/`, signal, "DELETE");
-    cancelResponseBody(removed);
-    if (removed.ok || removed.status === 404) return;
-    if (removed.status !== 400 && removed.status !== 405 && removed.status !== 409) {
-      this.raise(removed);
-    }
-    // A bot that has already launched can no longer be deleted, only asked to leave.
-    const left = await this.call(`bot/${id}/leave_call/`, signal, "POST");
-    cancelResponseBody(left);
-    if (!left.ok && left.status !== 400 && left.status !== 404) this.raise(left);
-  }
-
-  private async find(sessionId: string, signal: AbortSignal) {
-    const query = new URLSearchParams({ metadata__meetingSessionId: sessionId });
-    const response = await this.call(`bot/?${query}`, signal);
-    if (!response.ok) {
-      cancelResponseBody(response);
-      this.raise(response);
-    }
-    const { results } = botList.parse(
-      await readBoundedJsonResponse<unknown>(response, 2 * 1024 * 1024, signal),
-    );
-    return results[0]?.id ?? null;
+    await this.options.meeting.leave(id, signal, { scheduled: true });
   }
 
   private raise(response: Response): never {

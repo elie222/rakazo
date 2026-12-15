@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { MeetingCalendarEvent, MeetingJoinRequest } from "@rakazo/adapter-kit";
+import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
 import { MeetingCalendarConnectRejected } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
 import type { ScheduledMeetingBots } from "./caldav-calendar-provider.js";
@@ -298,34 +298,6 @@ describe("CalDavCalendarProvider", () => {
       status: "disconnected",
     });
     expect(await provider.getConnection(randomUUID(), signal)).toBeNull();
-  });
-
-  it("reserves one participant per session and releases it with the last booking", async () => {
-    const { provider, bots } = setup();
-    const request: MeetingJoinRequest = {
-      sessionId: "session-1",
-      meetingUrl: "https://meet.google.com/abc-defg-hij",
-      platform: "google_meet",
-      botName: "Atlas · Rakazo",
-      expiresAt: new Date("2026-11-23T11:00:00Z"),
-    };
-    const startsAt = new Date("2026-11-23T09:00:00Z");
-    expect(await provider.schedule("event", "key", startsAt, request, signal)).toBe("bot-1");
-    expect(bots.schedule).toHaveBeenCalledWith(request, startsAt, signal);
-
-    await provider.unschedule("event", signal, {
-      sessionId: "session-1",
-      externalId: "bot-1",
-      lastBooking: false,
-    });
-    await provider.unschedule("event", signal);
-    expect(bots.cancel).not.toHaveBeenCalled();
-    await provider.unschedule("event", signal, {
-      sessionId: "session-1",
-      externalId: "bot-1",
-      lastBooking: true,
-    });
-    expect(bots.cancel).toHaveBeenCalledWith("session-1", "bot-1", signal);
   });
 
   it("accepts no change notifications and has no OAuth sign-in", () => {

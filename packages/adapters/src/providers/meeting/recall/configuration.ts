@@ -22,7 +22,7 @@ export async function configuredRecallMeeting(
 
   if (!useIntegratedCalendar) {
     const { RecallScheduledBots } = await import("./recall-scheduled-bots.js");
-    return { meeting, scheduledBots: new RecallScheduledBots({ origin, apiKey }) };
+    return { meeting, scheduledBots: new RecallScheduledBots({ origin, apiKey, meeting }) };
   }
 
   const oauthClientId = source.MEETING_CALENDAR_CLIENT_ID?.trim();

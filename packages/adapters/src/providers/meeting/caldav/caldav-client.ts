@@ -19,6 +19,7 @@ export interface CalDavAccount {
 interface CalDavCalendar {
   url: string;
   name: string;
+  timeZone?: string;
 }
 
 interface CalDavObject {
@@ -123,7 +124,7 @@ export class CalDavClient {
     private readonly fetch: (input: URL, init: RequestInit) => Promise<Response>,
   ) {}
 
-  /** Finds the calendar home through the principal, as RFC 6764 section 6 describes. */
+  /** Finds the calendar home from the supplied service endpoint through the principal. */
   async discoverHome(signal: AbortSignal): Promise<string> {
     const server = new URL(this.account.serverUrl);
     const principal = await this.propfind(
@@ -158,7 +159,7 @@ export class CalDavClient {
     const rows = await this.propfind(
       home,
       1,
-      "<d:resourcetype/><d:displayname/><c:supported-calendar-component-set/>",
+      "<d:resourcetype/><d:displayname/><c:calendar-timezone-id/><c:calendar-timezone/><c:supported-calendar-component-set/>",
       signal,
       MAX_DISCOVERY_BYTES,
     );
@@ -174,8 +175,12 @@ export class CalDavClient {
       if (components.length && !names.includes("VEVENT")) continue;
       // Each request goes through the same address checks, wherever the server points.
       const url = new URL(href, home);
-      calendars.push({ url: url.href, name: text(props.displayname) ?? "" });
-      if (calendars.length >= MAX_CALENDARS) break;
+      const timeZone =
+        text(props["calendar-timezone-id"]) ??
+        text(props["calendar-timezone"])?.match(/^TZID:([^\r\n]+)/mu)?.[1];
+      calendars.push({ url: url.href, name: text(props.displayname) ?? "", timeZone });
+      if (calendars.length > MAX_CALENDARS)
+        throw new CalDavProtocolError("Too many calendars to read safely.");
     }
     return calendars;
   }
@@ -278,12 +283,14 @@ export class CalDavClient {
   }
 
   private async read(response: Response, maxBytes: number) {
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
       cancelResponseBody(response);
       throw new CalDavAuthError();
     }
     if (!response.ok) {
       cancelResponseBody(response);
+      if ([404, 405, 501].includes(response.status))
+        throw new CalDavProtocolError("Invalid calendar endpoint.");
       throw new Error(`Calendar server returned HTTP ${response.status}.`);
     }
     const { text: body, truncated } = await readBoundedText(response, maxBytes);

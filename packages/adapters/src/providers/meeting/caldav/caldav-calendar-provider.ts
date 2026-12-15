@@ -169,9 +169,10 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     const client = this.client(account);
     for (const calendar of await client.calendars(signal)) {
       for (const object of await client.events(calendar.url, window, signal)) {
+        signal.throwIfAborted();
         for (const occurrence of expandCalendarObject(
           object.data,
-          window,
+          { ...window, timeZone: calendar.timeZone },
           isMeetingLink,
           attendeeEmails(account),
         )) {
@@ -197,10 +198,16 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     const client = this.client(account);
     const objectUrl = URL.parse(decoded.objectUrl);
     const calendars = await client.calendars(signal);
-    const calendar = calendars.find(
-      ({ url }) =>
-        objectUrl && objectUrl.origin === new URL(url).origin && objectUrl.href.startsWith(url),
-    );
+    const calendar = calendars.find(({ url }) => {
+      const base = new URL(url);
+      const directory = base.pathname.endsWith("/") ? base.pathname : base.pathname + "/";
+      return (
+        objectUrl &&
+        objectUrl.origin === base.origin &&
+        objectUrl.pathname.startsWith(directory) &&
+        !/%2f|%5c/iu.test(objectUrl.pathname)
+      );
+    });
     if (!calendar || !objectUrl) return null;
     const data = await client.object(objectUrl.href, signal);
     if (!data) return null;
@@ -209,7 +216,11 @@ export class CalDavCalendarProvider implements MeetingCalendarProvider {
     const anchor = decoded.recurrenceId ? Date.parse(decoded.recurrenceId) : this.now().getTime();
     const occurrences = expandCalendarObject(
       data,
-      { from: new Date(anchor - year), through: new Date(anchor + year) },
+      {
+        from: new Date(anchor - year),
+        through: new Date(anchor + year),
+        timeZone: calendar.timeZone,
+      },
       isMeetingLink,
       attendeeEmails(account),
     );

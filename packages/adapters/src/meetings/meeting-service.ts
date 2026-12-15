@@ -362,14 +362,26 @@ export class MeetingService {
             botId: bot.id,
             spaceId: bot.spaceId,
             provider: this.providerId,
-            OR: [{ externalId: { not: null }, closedAt: null }, { recordingId: { not: null } }],
+            OR: [
+              { externalId: { not: null }, closedAt: null },
+              { recordingId: { not: null } },
+              { scheduledFor: { not: null }, closedAt: null },
+            ],
           },
-          select: { id: true, provider: true, externalId: true, recordingId: true, closedAt: true },
+          select: {
+            id: true,
+            provider: true,
+            externalId: true,
+            recordingId: true,
+            closedAt: true,
+            scheduledFor: true,
+          },
         }),
     );
     const retirements = sessions.map((row) => {
       const job = workJob(row.id, "expire", new Date(Date.now() + BACKUP_AFTER));
       job.payload.detached = {
+        scheduled: !!row.scheduledFor && !row.closedAt,
         provider: row.provider,
         externalId: row.closedAt ? undefined : (row.externalId ?? undefined),
         recordingId: row.recordingId ?? undefined,
@@ -410,15 +422,19 @@ export class MeetingService {
             const retired = payload.detached;
             if (retired?.provider === this.providerId && retired) {
               const provider = this.provider();
-              if (retired.externalId) {
-                const current = await provider.get(retired.externalId, signal);
+              if (retired.externalId || retired.scheduled) {
+                const current = retired.externalId
+                  ? await provider.get(retired.externalId, signal)
+                  : await provider.find(payload.sessionId, signal);
                 const alreadyLeft =
                   current?.status === "ended" ||
                   current?.status === "processing" ||
                   (current?.status === "failed" &&
                     (current.error === "join" || current.error === "admission"));
                 if (current && !alreadyLeft) {
-                  await provider.leave(retired.externalId, signal);
+                  await provider.leave(current.externalId, signal, {
+                    scheduled: !!retired.scheduled,
+                  });
                 }
                 if (current?.recordingId)
                   await provider.deleteRecording(current.recordingId, signal);
@@ -544,7 +560,9 @@ export class MeetingService {
       },
       data: { status: "leaving" },
     });
-    const result = await provider.leave(row.externalId, signal);
+    const result = await provider.leave(row.externalId, signal, {
+      scheduled: !!row.scheduledFor && !row.receivedAt,
+    });
     if (result) {
       const actions = await this.observe(row.id, result);
       // The transaction has already written the backup for any next step.

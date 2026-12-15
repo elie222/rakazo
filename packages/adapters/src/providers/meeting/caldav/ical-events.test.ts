@@ -146,7 +146,7 @@ describe("expandCalendarObject", () => {
     expect(cancelled).toMatchObject({ declined: false, cancelled: true });
   });
 
-  it("skips all-day entries, events without a link stay listed without one, and bad data", () => {
+  it("keeps timed entries without meeting links and skips all-day entries", () => {
     const text = calendar(
       "BEGIN:VEVENT",
       "UID:holiday@example.test",
@@ -166,6 +166,9 @@ describe("expandCalendarObject", () => {
     expect(expandCalendarObject(text, window, isMeeting)).toMatchObject([
       { uid: "lunch@example.test", meetingUrl: null },
     ]);
+  });
+
+  it("skips malformed calendar data", () => {
     expect(expandCalendarObject("BEGIN:VCALENDAR\r\nnot ical", window, isMeeting)).toEqual([]);
   });
 
@@ -217,6 +220,26 @@ describe("expandCalendarObject", () => {
 });
 
 describe("time zones without VTIMEZONE", () => {
+  it("uses the first occurrence of a repeated local time in the calendar zone", () => {
+    const text = calendar(
+      "BEGIN:VEVENT",
+      "UID:fall",
+      "DTSTART:20261025T023000",
+      "DTEND:20261025T033000",
+      "END:VEVENT",
+    );
+    expect(
+      expandCalendarObject(
+        text,
+        {
+          from: new Date("2026-10-24"),
+          through: new Date("2026-10-26"),
+          timeZone: "Europe/Brussels",
+        },
+        isMeeting,
+      )[0]?.startsAt,
+    ).toEqual(new Date("2026-10-25T00:30:00Z"));
+  });
   it("reads an IANA TZID with the runtime's zone data", () => {
     const text = calendar(
       "BEGIN:VEVENT",

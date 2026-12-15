@@ -17,6 +17,7 @@ export interface ICalOccurrence {
 interface ICalWindow {
   from: Date;
   through: Date;
+  timeZone?: string;
 }
 
 /** Recognizes a supported meeting link in free text. Returns the link as written. */
@@ -55,23 +56,24 @@ function zoneOffsetMs(utc: number, timeZone: string) {
  * Some servers name an IANA zone in TZID without sending its VTIMEZONE. ical.js then reads
  * the time as floating, so convert it with the runtime's zone data instead.
  */
-function toUtc(time: ICAL.Time): Date {
+function toUtc(time: ICAL.Time, calendarZone?: string): Date {
   // ical.js keeps the unresolved TZID here; its typings omit it.
-  const tzid = (time as ICAL.Time & { timezone?: unknown }).timezone;
+  const tzid = (time as ICAL.Time & { timezone?: unknown }).timezone || calendarZone;
   if (typeof tzid !== "string") return time.toJSDate();
   if (time.isDate || time.zone?.tzid !== "floating" || !tzid) return time.toJSDate();
   const wall = Date.UTC(time.year, time.month - 1, time.day, time.hour, time.minute, time.second);
   try {
-    const guess = wall - zoneOffsetMs(wall, tzid);
-    return new Date(wall - zoneOffsetMs(guess, tzid));
+    // RFC 5545 uses the first instance of a repeated time and the pre-gap offset for missing times.
+    const before = zoneOffsetMs(wall - 86400000, tzid);
+    const candidate = wall - before;
+    const actual = zoneOffsetMs(candidate, tzid);
+    if (actual === before) return new Date(candidate);
+    const adjusted = wall - actual;
+    return new Date(zoneOffsetMs(adjusted, tzid) === actual ? adjusted : candidate);
   } catch (error) {
     if (error instanceof RangeError) return time.toJSDate();
     throw error;
   }
-}
-
-function utcRecurrenceId(time: ICAL.Time): string {
-  return toUtc(time).toISOString();
 }
 
 function textValue(component: ICAL.Component, name: string): string {
@@ -122,6 +124,7 @@ function occurrence(
   recurring: boolean,
   matches: MeetingLinkMatcher,
   emails: ReadonlySet<string>,
+  timeZone?: string,
 ): ICalOccurrence | null {
   // All-day entries are not meetings a participant can join at a set time.
   if (startDate.isDate) return null;
@@ -129,11 +132,11 @@ function occurrence(
   const status = textValue(component, "status").toUpperCase();
   return {
     uid: item.uid,
-    recurrenceId: recurrenceId ? utcRecurrenceId(recurrenceId) : null,
+    recurrenceId: recurrenceId ? toUtc(recurrenceId, timeZone).toISOString() : null,
     recurring,
     title: (item.summary ?? "").trim(),
-    startsAt: toUtc(startDate),
-    endsAt: toUtc(endDate),
+    startsAt: toUtc(startDate, timeZone),
+    endsAt: toUtc(endDate, timeZone),
     meetingUrl: findMeetingUrl(component, matches),
     cancelled: status === "CANCELLED",
     declined: declinedBy(component, emails),
@@ -188,6 +191,7 @@ export function expandCalendarObject(
             true,
             matches,
             emails,
+            window.timeZone,
           );
           if (inWindow(found)) results.push(found);
         }
@@ -203,6 +207,7 @@ export function expandCalendarObject(
           false,
           matches,
           emails,
+          window.timeZone,
         );
         if (inWindow(found)) results.push(found);
         continue;
@@ -216,7 +221,7 @@ export function expandCalendarObject(
       for (let scanned = 0; scanned < MAX_OCCURRENCES_SCANNED; scanned++) {
         const next = iterator.next();
         if (!next) break;
-        const original = toUtc(next).getTime();
+        const original = toUtc(next, window.timeZone).getTime();
         if (original > stopAfter) break;
         if (original < earliest) continue;
         scannedSlots.add(original);
@@ -229,12 +234,17 @@ export function expandCalendarObject(
           true,
           matches,
           emails,
+          window.timeZone,
         );
         if (inWindow(found)) results.push(found);
       }
       for (const exception of exceptions) {
         const moved = new ICAL.Event(exception);
-        if (!moved.recurrenceId || scannedSlots.has(toUtc(moved.recurrenceId).getTime())) continue;
+        if (
+          !moved.recurrenceId ||
+          scannedSlots.has(toUtc(moved.recurrenceId, window.timeZone).getTime())
+        )
+          continue;
         const found = occurrence(
           moved,
           moved.startDate,
@@ -243,6 +253,7 @@ export function expandCalendarObject(
           true,
           matches,
           emails,
+          window.timeZone,
         );
         if (inWindow(found)) results.push(found);
       }

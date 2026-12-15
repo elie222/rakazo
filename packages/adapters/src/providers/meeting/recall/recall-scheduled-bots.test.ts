@@ -1,6 +1,7 @@
 import type { MeetingJoinRequest } from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected } from "@rakazo/adapter-kit";
 import { describe, expect, it, vi } from "vitest";
+import { RecallMeetingProvider } from "./recall-meeting.js";
 import { RecallScheduledBots } from "./recall-scheduled-bots.js";
 
 const signal = new AbortController().signal;
@@ -25,6 +26,12 @@ function provider(routes: Record<string, () => Response>) {
     return route ? route() : new Response("", { status: 500 });
   }) as typeof globalThis.fetch;
   const bots = new RecallScheduledBots({
+    meeting: new RecallMeetingProvider({
+      origin: "https://eu-central-1.recall.ai",
+      apiKey: "key",
+      fetch,
+      verification: { secret: "secret", prefix: "webhook" },
+    }),
     origin: "https://eu-central-1.recall.ai",
     apiKey: "key",
     fetch,
@@ -55,17 +62,42 @@ describe("RecallScheduledBots", () => {
 
   it("updates the session's existing bot instead of creating a second one", async () => {
     const { bots, calls } = provider({
-      [`GET ${listPath}`]: json({ results: [{ id: botId }] }),
+      [`GET ${listPath}`]: json({
+        results: [{ id: botId, metadata: { meetingSessionId: request.sessionId } }],
+      }),
       [`PATCH /api/v1/bot/${botId}/`]: json({ id: botId }),
     });
     expect(await bots.schedule(request, joinAt, signal)).toBe(botId);
     expect(calls.map(({ method }) => method)).toEqual(["GET", "PATCH"]);
 
     const late = provider({
-      [`GET ${listPath}`]: json({ results: [{ id: botId }] }),
+      [`GET ${listPath}`]: json({
+        results: [{ id: botId, metadata: { meetingSessionId: request.sessionId } }],
+      }),
       [`PATCH /api/v1/bot/${botId}/`]: json({ code: "update_bot_failed" }, 400),
     });
-    expect(await late.bots.schedule(request, joinAt, signal)).toBe(botId);
+    await expect(late.bots.schedule(request, joinAt, signal)).rejects.toThrow("HTTP 400");
+  });
+
+  it("never changes another session's participant", async () => {
+    const { bots, calls } = provider({
+      [`GET ${listPath}`]: json({
+        results: [{ id: botId, metadata: { meetingSessionId: "different" } }],
+      }),
+    });
+    await bots.cancel(request.sessionId, null, signal);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps the booking when cancellation and leave are both refused", async () => {
+    const { bots } = provider({
+      [`DELETE /api/v1/bot/${botId}/`]: json({}, 400),
+      [`POST /api/v1/bot/${botId}/leave_call/`]: json({}, 400),
+      [`GET /api/v1/bot/${botId}/`]: json({ id: botId, status_changes: [] }),
+    });
+    await expect(bots.cancel(request.sessionId, botId, signal)).rejects.toThrow(
+      "could not remove participant",
+    );
   });
 
   it("reports a refused meeting as a definite rejection", async () => {
@@ -86,7 +118,9 @@ describe("RecallScheduledBots", () => {
     expect(deleted.calls.map(({ method }) => method)).toEqual(["DELETE"]);
 
     const launched = provider({
-      [`GET ${listPath}`]: json({ results: [{ id: botId }] }),
+      [`GET ${listPath}`]: json({
+        results: [{ id: botId, metadata: { meetingSessionId: request.sessionId } }],
+      }),
       [`DELETE /api/v1/bot/${botId}/`]: json({ detail: "already dispatched" }, 400),
       [`POST /api/v1/bot/${botId}/leave_call/`]: json({}),
     });

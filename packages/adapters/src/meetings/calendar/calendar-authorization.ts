@@ -10,6 +10,7 @@ import {
   MEETING_CALENDAR_CALLBACK_PATH,
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import { assertLeaseHeld, runAsSystem, runAsTenant, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { MeetingCalendarOptions } from "./calendar-service.js";
@@ -193,24 +194,10 @@ export class CalendarAuthorization {
           if (!consumed.count) {
             throw new ClientError("BAD_REQUEST", "Start the calendar sign-in again.");
           }
-          if (await tx.meetingCalendarConnection.findUnique({ where: { spaceId_userId: scope } })) {
-            throw new ClientError("CONFLICT", "A calendar is already connected in this Space.");
-          }
-          // Keep access checks and the reservation in one transaction. Revocation and
-          // deletion either precede this check or see the row they must disconnect.
-          const [member] = await tx.$queryRaw<{ id: string }[]>`
-            SELECT sm.id
-            FROM space_members sm
-            JOIN "user" u ON u.id = sm."userId"
-            JOIN spaces s ON s.id = sm."spaceId"
-            WHERE sm."spaceId" = ${scope.spaceId} AND sm."userId" = ${scope.userId}
-              AND u."deactivatedAt" IS NULL AND s."deletionClaimId" IS NULL
-            FOR SHARE OF sm, u, s
-          `;
-          if (!member)
-            throw new ClientError("FORBIDDEN", "Calendar access is no longer available.");
-          await tx.meetingCalendarConnection.create({
-            data: { ...scope, id: connectionId, provider: provider.id, createdAt: this.now() },
+          await reserveConnection(tx, scope, {
+            id: connectionId,
+            provider: provider.id,
+            createdAt: this.now(),
           });
           await this.options.jobs.enqueueIn(tx, backup);
         });
@@ -292,6 +279,7 @@ export class CalendarAuthorization {
     } catch (error) {
       if (error instanceof MeetingCalendarConnectRejected)
         throw new ClientError("BAD_REQUEST", error.message);
+      if (!(error instanceof MeetingCalendarConnectUnavailable)) throw error;
       throw new ClientError(
         "SERVICE_UNAVAILABLE",
         "Could not reach the calendar server. Try again shortly.",
@@ -303,30 +291,12 @@ export class CalendarAuthorization {
     const accountCiphertext = await accounts.seal(connectionId, details, scope);
     const backup = this.scheduler.backup(connectionId, CONNECT_TIMEOUT_MS);
     await prisma.$transaction(async (tx) => {
-      if (await tx.meetingCalendarConnection.findUnique({ where: { spaceId_userId: scope } })) {
-        throw new ClientError("CONFLICT", "A calendar is already connected in this Space.");
-      }
-      // Same access check as OAuth sign-in: revocation either precedes it or sees this row.
-      const [member] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT sm.id
-        FROM space_members sm
-        JOIN "user" u ON u.id = sm."userId"
-        JOIN spaces s ON s.id = sm."spaceId"
-        WHERE sm."spaceId" = ${scope.spaceId} AND sm."userId" = ${scope.userId}
-          AND u."deactivatedAt" IS NULL AND s."deletionClaimId" IS NULL
-        FOR SHARE OF sm, u, s
-      `;
-      if (!member) throw new ClientError("FORBIDDEN", "Calendar access is no longer available.");
-      await tx.meetingCalendarConnection.create({
-        data: {
-          ...scope,
-          id: connectionId,
-          provider: provider.id,
-          // The account is the calendar: there is no provider-side resource to recover.
-          externalCalendarId: randomUUID(),
-          accountCiphertext,
-          createdAt: this.now(),
-        },
+      await reserveConnection(tx, scope, {
+        id: connectionId,
+        provider: provider.id,
+        externalCalendarId: randomUUID(),
+        accountCiphertext,
+        createdAt: this.now(),
       });
       await this.options.jobs.enqueueIn(tx, backup);
     });
@@ -358,4 +328,29 @@ export class CalendarAuthorization {
   private redirectUri(webOrigin: string) {
     return new URL(MEETING_CALENDAR_CALLBACK_PATH, webOrigin).toString();
   }
+}
+
+async function reserveConnection(
+  tx: Prisma.TransactionClient,
+  scope: Owner,
+  data: Omit<Prisma.MeetingCalendarConnectionCreateManyInput, "spaceId" | "userId">,
+) {
+  // Keep access checks and the reservation in one transaction. Revocation and
+  // deletion either precede this check or see the row they must disconnect.
+  const [member] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT sm.id
+    FROM space_members sm
+    JOIN "user" u ON u.id = sm."userId"
+    JOIN spaces s ON s.id = sm."spaceId"
+    WHERE sm."spaceId" = ${scope.spaceId} AND sm."userId" = ${scope.userId}
+      AND u."deactivatedAt" IS NULL AND s."deletionClaimId" IS NULL
+    FOR SHARE OF sm, u, s
+  `;
+  if (!member) throw new ClientError("FORBIDDEN", "Calendar access is no longer available.");
+
+  const { count } = await tx.meetingCalendarConnection.createMany({
+    data: [{ ...scope, ...data }],
+    skipDuplicates: true,
+  });
+  if (!count) throw new ClientError("CONFLICT", "A calendar is already connected in this Space.");
 }

@@ -184,7 +184,16 @@ export class RecallMeetingProvider implements MeetingProvider {
     return this.observe(await this.read(response, bot, signal));
   }
 
-  async leave(externalId: string, signal: AbortSignal) {
+  async leave(externalId: string, signal: AbortSignal, options?: { scheduled: boolean }) {
+    if (options?.scheduled) {
+      const removed = await this.call(`bot/${id.parse(externalId)}/`, signal, "DELETE");
+      cancelResponseBody(removed);
+      if (removed.ok || removed.status === 404)
+        return { externalId, occurredAt: new Date(), status: "ended" as const };
+      // A dispatched participant must leave the call instead.
+      if (![400, 405, 409].includes(removed.status))
+        throw new Error(`Could not cancel scheduled participant (HTTP ${removed.status})`);
+    }
     const response = await this.call(`bot/${id.parse(externalId)}/leave_call/`, signal, "POST");
     if (response.status !== 400) cancelResponseBody(response);
     if (response.ok) return undefined;
