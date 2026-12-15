@@ -729,12 +729,24 @@ export async function acceptOrganizationInvitation(
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        const invitation = await findInvitation(tx, input);
-        const { organizationId } = invitation;
+        const target = await tx.invitation.findUnique({
+          where: { id: input.invitationId, status: PENDING },
+          select: { organizationId: true },
+        });
+        if (!target) throw new OrganizationInvitationNotFoundError();
+        const { organizationId } = target;
         if (!(await lockOrganizationJoin(tx, organizationId, input)))
           throw new OrganizationInvitationNotFoundError();
+        // Validate the invitation and address under the locks. Read committed also sees
+        // a first checkout that commits while the membership trigger waits for it.
+        const invitation = await findInvitation(tx, input);
         const claimed = await tx.invitation.updateMany({
-          where: { id: invitation.id, status: PENDING, expiresAt: { gt: new Date() } },
+          where: {
+            id: invitation.id,
+            organizationId,
+            status: PENDING,
+            expiresAt: { gt: new Date() },
+          },
           data: { status: "accepted" },
         });
         if (claimed.count !== 1) throw new OrganizationInvitationNotFoundError();
@@ -744,7 +756,7 @@ export async function acceptOrganizationInvitation(
       },
       {
         ...spaceCreationOptions(prisma),
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
       },
     ),
   );

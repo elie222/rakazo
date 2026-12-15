@@ -140,6 +140,38 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     return new URL(created.json.url as string).pathname.split("/").at(-1)!;
   }
 
+  it("backs up an invited seat when checkout commits while acceptance waits", async () => {
+    const owner = await person("checkout");
+    const invited = await person("invited");
+    const { organizationId } = owner;
+    const invitationId = await invite(owner, organizationId, invited.email);
+    const ready = deferred<void>();
+    const checkout = system.$transaction(async (tx) => {
+      await tx.billingAccount.create({ data: { organizationId, customerId: randomUUID() } });
+      ready.resolve();
+      await vi.waitFor(async () => {
+        const [row] = await tx.$queryRaw<{ blocked: boolean }[]>`
+          SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+            WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))) AS blocked
+        `;
+        expect(row?.blocked).toBe(true);
+      });
+    });
+    await Promise.race([ready.promise, checkout]);
+    await Promise.all([
+      checkout,
+      acceptOrganizationInvitation(system, {
+        invitationId,
+        userId: invited.id,
+        requireVerifiedEmail: true,
+      }),
+    ]);
+    const jobs = await system.$queryRaw`
+      SELECT id FROM graphile_worker.jobs WHERE key = ${`billing.sync-seats:${organizationId}`}
+    `;
+    expect(jobs).toHaveLength(1);
+  });
+
   /** Invites and accepts, returning the new member's actor in their own new Space. */
   async function join(inviter: Person, invitee: Person): Promise<Actor> {
     const invitationId = await invite(inviter, inviter.organizationId, invitee.email);

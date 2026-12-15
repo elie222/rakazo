@@ -59,6 +59,7 @@ import {
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
+  recoverSeatUpdates,
   resolveDeploymentModel,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
@@ -617,7 +618,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           mediaGeneration,
           billingEnabled: modelCreditsEnabled,
         },
-        {},
+        { reconcileDeadJobs: seatPool ? () => recoverSeatUpdates(seatPool) : undefined },
         { messagingDelivery, teamChat },
       )
     : undefined;

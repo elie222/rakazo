@@ -1,5 +1,6 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
 import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
+import { settleWithTimeout } from "@rakazo/core";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
 import { createListenerPool, organizationSeatCount } from "@rakazo/db";
 import type { BillingService } from "./billing.js";
@@ -127,7 +128,7 @@ export async function startSeatWorker(
       "billing.sync-seats": ({ organizationId }) => billing.syncSeats(organizationId),
     });
   } catch (error) {
-    await listenerPool?.end();
+    await settleWithTimeout(listenerPool?.end(), drainTimeoutMs);
     throw error;
   }
   return {
@@ -136,7 +137,7 @@ export async function startSeatWorker(
       try {
         await host.stop();
       } finally {
-        await listenerPool?.end();
+        await settleWithTimeout(listenerPool?.end(), drainTimeoutMs);
       }
     },
   };

@@ -63,11 +63,9 @@ export function voiceChatHoldsMessage(
 /**
  * Starts tasks in queue order after the prior task settles or reaches `maxWaitMs` from its
  * start. Failed tasks do not block the queue. A timeout only releases the queue; it does not
- * cancel the task or its effects. Pass null to wait for settlement even on long tasks.
+ * cancel the task or its effects.
  */
-export function createSerialQueue(
-  maxWaitMs: number | null = 10_000,
-): <T>(task: () => Promise<T>) => Promise<T> {
+export function createSerialQueue(maxWaitMs = 10_000): <T>(task: () => Promise<T>) => Promise<T> {
   // The last queued task's settlement or timeout; null while the queue is idle.
   let tail: Promise<void> | null = null;
   return (task) => {
@@ -77,8 +75,7 @@ export function createSerialQueue(
       () => undefined,
       () => undefined,
     );
-    const released =
-      maxWaitMs === null ? settled : previous.then(() => waitAtMost(settled, maxWaitMs));
+    const released = previous.then(() => waitAtMost(settled, maxWaitMs));
     tail = released;
     void released.then(() => {
       if (tail === released) tail = null;

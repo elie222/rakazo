@@ -75,7 +75,7 @@ export function organizationEnrollment(
   if (!enrollmentOrganizationId) return undefined;
   // This hook serves one organization. Wait here before taking a pool connection while
   // a previous join wraps keys. The transaction lock still coordinates other API processes.
-  const join = createSerialQueue(null);
+  const join = createSerialQueue();
   return async (input) => {
     const joined = await join(() =>
       enrollOrganizationMember(prisma, {
