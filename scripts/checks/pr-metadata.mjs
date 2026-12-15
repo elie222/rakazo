@@ -127,9 +127,15 @@ export function fileSizeProblems(before, after, files = []) {
 
 function baselineAt(ref, paths) {
   if (paths.length > 1) throw new Error("Keep a single max-file-lines baseline.");
-  return paths.length
-    ? JSON.parse(execFileSync("git", ["show", `${ref}:${paths[0].path}`], { encoding: "utf8" }))
-    : {};
+  if (!paths.length) return {};
+  const { path } = paths[0];
+  const entry = execFileSync("git", ["--literal-pathspecs", "ls-tree", ref, "--", path], {
+    encoding: "utf8",
+  });
+  if (!entry.startsWith("100644 blob ") && !entry.startsWith("100755 blob ")) {
+    throw new Error("The max-file-lines baseline must be a regular file.");
+  }
+  return JSON.parse(execFileSync("git", ["show", `${ref}:${path}`], { encoding: "utf8" }));
 }
 
 function changedFiles(base, head) {

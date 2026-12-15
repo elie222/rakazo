@@ -24,6 +24,7 @@ jobs:
           git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
           test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
           BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
+          test "$BASE_SHA" = "$(git rev-parse HEAD)"
           export BASE_SHA
           node scripts/checks/pr-metadata.mjs FETCH_HEAD
         env:
