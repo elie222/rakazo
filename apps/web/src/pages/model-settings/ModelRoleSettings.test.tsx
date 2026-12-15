@@ -203,15 +203,17 @@ describe("shared role editor", () => {
     });
     await renderRoles();
     const computer = container.querySelector('[data-testid="model-role-computer"]');
-    expect(computer?.textContent).toContain("Request timed out");
+    await vi.waitFor(() => expect(computer?.textContent).toContain("Request timed out"));
 
     api.forRole.mockResolvedValue(catalog);
     const main = container.querySelector('[data-testid="model-role-main"]');
     await click(
       [...main!.querySelectorAll("button")].find((button) => button.textContent === "Retry"),
     );
-    expect(computer?.textContent).not.toContain("Request timed out");
-    expect(trigger("Change Computer model")?.disabled).toBe(false);
+    await vi.waitFor(() => {
+      expect(computer?.textContent).not.toContain("Request timed out");
+      expect(trigger("Change Computer model")?.disabled).toBe(false);
+    });
   });
 
   it("selects an approval model through an existing connection and removes it back to the default", async () => {
