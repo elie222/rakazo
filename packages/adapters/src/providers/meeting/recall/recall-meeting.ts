@@ -11,7 +11,8 @@ import {
 } from "@rakazo/core";
 import { z } from "zod";
 
-export function checkRecallCapacity(response: Response) {
+export function checkReservationRetry(response: Response) {
+  if (response.status === 401 || response.status === 403) throw new RetryJobLaterError(60_000);
   if (response.status === 429 || response.status === 507) {
     throw new RetryJobLaterError(parseRetryAfter(response.headers.get("retry-after")) ?? 30_000);
   }
@@ -199,7 +200,7 @@ export class RecallMeetingProvider implements MeetingProvider {
     if (options?.scheduled) {
       const removed = await this.call(`bot/${id.parse(externalId)}/`, signal, "DELETE");
       cancelResponseBody(removed);
-      checkRecallCapacity(removed);
+      checkReservationRetry(removed);
       if (removed.ok || removed.status === 404)
         return { externalId, occurredAt: new Date(), status: "ended" as const };
       // A dispatched participant must leave the call instead.
@@ -208,7 +209,7 @@ export class RecallMeetingProvider implements MeetingProvider {
     }
     const response = await this.call(`bot/${id.parse(externalId)}/leave_call/`, signal, "POST");
     if (response.status !== 400) cancelResponseBody(response);
-    if (options?.scheduled) checkRecallCapacity(response);
+    if (options?.scheduled) checkReservationRetry(response);
     if (response.ok) return undefined;
     const refusal =
       response.status === 400 ? await classifyBotCommandRefusal(response, signal) : undefined;

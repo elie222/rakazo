@@ -135,6 +135,18 @@ describe("RecallScheduledBots", () => {
     });
   });
 
+  it("backs off when the provider refuses access to an existing reservation", async () => {
+    const { bots } = provider({
+      [`GET ${listPath}`]: json({
+        results: [{ id: botId, metadata: { meetingSessionId: request.sessionId } }],
+      }),
+      [`PATCH /api/v1/bot/${botId}/`]: json({}, 403),
+    });
+    await expect(bots.schedule(request, joinAt, signal)).rejects.toMatchObject({
+      delayMs: 60_000,
+    });
+  });
+
   it("never changes another session's participant", async () => {
     const { bots, calls } = provider({
       [`GET ${listPath}`]: json({
