@@ -68,6 +68,15 @@ export type SessionEntry = {
   launchSecrets?: string[];
 };
 
+type HealthWrite = {
+  value: string;
+  at: number;
+  status: McpServerHealthUpdate["status"];
+  revision?: number;
+  queued: boolean;
+  pending?: Promise<boolean>;
+};
+
 type PendingSession = {
   revision: number;
   promise: Promise<McpSession>;
@@ -151,16 +160,7 @@ function removeCredentialDir(dir: string) {
 export class McpSessions {
   private readonly sessions = new Map<string, SessionEntry>();
   private readonly connecting = new Map<string, PendingSession>();
-  private readonly healthWrites = new Map<
-    string,
-    {
-      value: string;
-      at: number;
-      status: McpServerHealthUpdate["status"];
-      revision?: number;
-      pending?: Promise<boolean>;
-    }
-  >();
+  private readonly healthWrites = new Map<string, HealthWrite>();
   private readonly installCleanups = new Set<() => Promise<void>>();
   /** Session keys whose npx package is being installed right now. */
   private readonly installing = new Set<string>();
@@ -261,8 +261,8 @@ export class McpSessions {
   }
 
   /**
-   * Persist a health observation without ever failing the caller. Unchanged observations
-   * are rewritten at most once a minute, so discovery on every turn is not a write each.
+   * Persist a health observation without ever failing the caller. Throttle repeats for one
+   * minute after a confirmed write, coalescing overlapping observations while it is pending.
    * `revision` is the one observed: a sign-in or edit bumps it, and a slower observation of
    * the old revision must not replace the new one's health.
    */
@@ -283,19 +283,32 @@ export class McpSessions {
     if (last && last.revision === options.revision && last.at > now) return;
     const duplicate = !options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS;
     if (duplicate && !last.pending) return;
-    // Keep a slow installing write ahead of its result without delaying stdio startup.
-    const persist = () =>
-      recordMcpServerHealth(this.prisma, serverId, { ...update, observedAt }, options.revision);
-    const pending = last?.pending
-      ? last.pending.then((written) => (duplicate && written) || persist())
-      : persist();
-    this.healthWrites.set(serverId, {
+    // Another worker can publish a failure after commit but before acknowledgement.
+    // Only a write that has not started yet can carry a newer observation.
+    if (duplicate && last.queued) {
+      last.at = now;
+      await last.pending;
+      return;
+    }
+    const entry: HealthWrite = {
       value,
       at: now,
       status: update.status,
       revision: options.revision,
-      pending,
-    });
+      queued: Boolean(last?.pending),
+    };
+    const persist = () => {
+      entry.queued = false;
+      return recordMcpServerHealth(
+        this.prisma,
+        serverId,
+        { ...update, observedAt: new Date(entry.at) },
+        options.revision,
+      );
+    };
+    const pending = last?.pending ? last.pending.then(persist) : persist();
+    entry.pending = pending;
+    this.healthWrites.set(serverId, entry);
     const written = await pending;
     const current = this.healthWrites.get(serverId);
     if (current?.pending !== pending) return;

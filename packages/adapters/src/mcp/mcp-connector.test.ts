@@ -1561,6 +1561,35 @@ describe("MCP connector session cache", () => {
       },
     );
 
+    it("publishes the last overlapping success after another worker reports a failure", async () => {
+      const release = deferred();
+      const row = { healthStatus: "unknown", healthCheckedAt: new Date(0) };
+      const updateMany = vi.fn(async ({ data }: { data: typeof row }) => {
+        if (data.healthCheckedAt < row.healthCheckedAt) return { count: 0 };
+        Object.assign(row, data);
+        await release.promise;
+        return { count: 1 };
+      });
+      const sessions = new McpSessions({ mcpServer: { updateMany } } as never, {} as never);
+      const report = (at: number) =>
+        sessions.recordHealth(
+          SERVER.id,
+          { status: "ok", toolCount: 2, observedAt: new Date(at) },
+          { revision: 1 },
+        );
+      const first = report(100);
+      // A worker updates the row after the first commit but before its acknowledgement.
+      Object.assign(row, { healthStatus: "error", healthCheckedAt: new Date(150) });
+      const second = report(200);
+      const third = report(300);
+      release.resolve();
+      await Promise.all([first, second, third]);
+      await report(400);
+      expect(row).toMatchObject({ healthStatus: "ok", healthCheckedAt: new Date(300) });
+      expect(updateMany).toHaveBeenCalledTimes(2);
+      await sessions.close();
+    });
+
     it("retries an identical fresh result if a newer manual check rejected the first write", async () => {
       const release = deferred();
       const updateMany = vi
