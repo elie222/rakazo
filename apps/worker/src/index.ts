@@ -226,8 +226,7 @@ async function main() {
     pageRevisionRuntime: new PiAgentRuntime(),
     mediaGeneration,
     meetingWork: meetingProvider && meetings.work.bind(meetings),
-    meetingCalendarSync:
-      meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
+    meetingCalendar,
     prisma,
     runtime,
     // Live per-account Codex catalog; never refreshes or writes credentials.

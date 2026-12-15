@@ -556,8 +556,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       analytics,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
-      meetingCalendarSync:
-        meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
+      meetingCalendar,
       contextStrategy,
       prisma,
       runtime: baseRuntime,

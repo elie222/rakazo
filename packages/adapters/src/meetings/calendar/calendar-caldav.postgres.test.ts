@@ -204,6 +204,12 @@ postgres("CalDAV meeting calendars (PostgreSQL)", () => {
       expect(reserved.get(sessionId)).toBe(externalId);
       hidden = false;
       await service.sync(stored.id);
+      await runAsTenant(second, () => service.setAutoJoin(second, botId, true));
+      expect((await listing(second)).events[0]).toMatchObject({ scheduled: true });
+      await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
+      expect((await listing(second)).events[0]).toMatchObject({ scheduled: false });
+      expect(bots.cancel).not.toHaveBeenCalled();
+      expect(reserved.get(sessionId)).toBe(externalId);
       await runAsTenant(second, () =>
         service.updateSelection(second, botId, secondEvent!.id, "once"),
       );

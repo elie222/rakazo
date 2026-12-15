@@ -457,6 +457,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         },
       ],
       ["meetingCalendar/complete", { code: "fake-code", state: "fake-state" }],
+      ["meetingCalendar/autoJoin", { botId: "missing-bot", enabled: true }],
       ["meetingCalendar/select", { botId: "missing-bot", eventId: "missing-event", scope: "once" }],
       ["meetingCalendar/skip", { botId: "missing-bot", eventId: "missing-event" }],
       ["meetingCalendar/removeSeries", { botId: "missing-bot", eventId: "missing-event" }],

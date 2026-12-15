@@ -310,7 +310,6 @@
   "packages/adapters/src/media/media-sources.ts:mediaSourceSchema",
   "packages/adapters/src/media/media-video-poll.ts:MediaVideoDeps",
   "packages/adapters/src/media/media-video-poll.ts:nextMediaPollAt",
-  "packages/adapters/src/meetings/calendar/calendar-rules.ts:CalendarRule",
   "packages/adapters/src/meetings/meeting-service.ts:keepDeletedBotMeetingsCounted",
   "packages/adapters/src/meetings/meeting-transcript.ts:meetingTranscriptStorageKey",
   "packages/adapters/src/memory/account-memory-provider.ts:AccountMemoryProvider",

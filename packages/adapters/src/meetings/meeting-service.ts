@@ -202,23 +202,26 @@ export class MeetingService {
     if (row.provider !== this.providerId) {
       throw new ClientError("SERVICE_UNAVAILABLE", "Remove the bot from the meeting directly.");
     }
-    await this.deps.prisma.$transaction(async (tx) => {
-      const { count } = await tx.meetingSession.updateMany({
-        where: {
-          id: sessionId,
-          closedAt: null,
-          status: { notIn: [...MEETING_LEFT_STATUSES] },
-        },
-        data: { status: "leaving" },
-      });
-      if (count)
-        await this.deps.jobs.enqueueIn(
-          tx,
-          workJob(sessionId, "leave", new Date(Date.now() + BACKUP_AFTER)),
-        );
-    });
+    const leave = await this.deps.prisma.$transaction((tx) => this.prepareLeave(tx, sessionId));
     await this.notify(actor.spaceId);
-    await this.attempt(sessionId, "leave");
+    await leave?.();
+  }
+
+  async prepareLeave(tx: Prisma.TransactionClient, sessionId: string) {
+    const { count } = await tx.meetingSession.updateMany({
+      where: {
+        id: sessionId,
+        closedAt: null,
+        status: { notIn: [...MEETING_LEFT_STATUSES] },
+      },
+      data: { status: "leaving" },
+    });
+    if (count)
+      await this.deps.jobs.enqueueIn(
+        tx,
+        workJob(sessionId, "leave", new Date(Date.now() + BACKUP_AFTER)),
+      );
+    return count ? () => this.attempt(sessionId, "leave") : undefined;
   }
 
   async transcript(actor: Actor, sessionId: string) {
@@ -648,7 +651,8 @@ export class MeetingService {
       : undefined;
     signal.throwIfAborted();
     const artifactAdded = await prisma.$transaction(async (tx) => {
-      const { count } = await tx.meetingSession.updateMany({
+      const [saved] = await tx.meetingSession.updateManyAndReturn({
+        select: { shareTranscript: true },
         where: { id: row.id, status: "processing", recordingId: row.recordingId },
         data: {
           status: "ready",
@@ -658,15 +662,15 @@ export class MeetingService {
           error: null,
         },
       });
-      if (count) {
-        if (row.shareTranscript) {
+      if (saved) {
+        if (saved.shareTranscript) {
           await tx.artifact.create({ data: meetingTranscriptArtifact(row, turns) });
         }
         const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
         cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
         await jobs.enqueueIn(tx, cleanup);
       }
-      return Boolean(count && row.shareTranscript);
+      return Boolean(saved?.shareTranscript);
     });
     await this.notify(row.spaceId, artifactAdded);
     await this.cleanupRecording({ ...row, recordingId: row.recordingId }, signal);

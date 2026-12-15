@@ -21,6 +21,7 @@ import {
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
+  SettingsSwitch,
 } from "../components/settings/settings-group";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
@@ -33,6 +34,7 @@ import { useScreenQuery } from "../lib/query/screen-query";
 
 type Account = { serverUrl: string; username: string; password: string };
 type Action =
+  | { kind: "autoJoin"; enabled: boolean }
   | { kind: "connect" | "disconnect" }
   | ({ kind: "connectAccount" } & Account)
   | { kind: MeetingCalendarAction; eventId: string };
@@ -82,6 +84,8 @@ export default function MeetingCalendarScreen() {
           if (!code) throw new Error(t`Calendar sign-in did not complete.`);
           return send("meetingCalendar/complete", { state, code });
         }
+        case "autoJoin":
+          return send("meetingCalendar/autoJoin", { botId, enabled: action.enabled });
         case "connectAccount":
           return send("meetingCalendar/connectAccount", {
             botId,
@@ -135,10 +139,17 @@ export default function MeetingCalendarScreen() {
         },
       );
     } else {
-      Alert.alert(title, message, [
-        { text: t`Cancel`, style: "cancel" },
-        ...actions.map(({ label, kind }) => ({ text: label, onPress: () => dispatch(kind) })),
-      ]);
+      // Android alerts fit three buttons. Back or tapping outside cancels a full menu.
+      const buttons = actions.map(({ label, kind }) => ({
+        text: label,
+        onPress: () => dispatch(kind),
+      }));
+      Alert.alert(
+        title,
+        message,
+        buttons.length === 3 ? buttons : [{ text: t`Cancel`, style: "cancel" }, ...buttons],
+        { cancelable: true },
+      );
     }
   }
 
@@ -181,6 +192,26 @@ export default function MeetingCalendarScreen() {
         </SettingsGroup>
       ) : (
         <>
+          {data.autoJoin ? (
+            <SettingsGroup
+              footer={
+                data.autoJoin === "another_bot"
+                  ? undefined
+                  : t`Transcripts are shared with this Space.`
+              }
+            >
+              {data.autoJoin === "another_bot" ? (
+                <SettingsRow title={t`Another bot joins this calendar automatically.`} />
+              ) : (
+                <SettingsSwitch
+                  label={t`Join all eligible meetings`}
+                  value={data.autoJoin === "this_bot"}
+                  disabled={save.pending}
+                  onChange={(enabled) => save.run({ kind: "autoJoin", enabled })}
+                />
+              )}
+            </SettingsGroup>
+          ) : null}
           <SettingsGroup label={t`Upcoming meetings`}>
             {data.events.length ? (
               data.events.map((event) => {
