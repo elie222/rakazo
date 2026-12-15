@@ -272,12 +272,14 @@ describe("OpenAI realtime session", () => {
     if (refusal === "refused") expect(failure).toMatchObject({ code: "VOICE_OUT_OF_CREDIT" });
   });
 
-  it("treats an unfollowed redirect as a refused upgrade", async () => {
-    rejectUpgrade =
-      "HTTP/1.1 307 Temporary Redirect\r\nLocation: /elsewhere\r\nContent-Length: 0\r\n\r\n";
-    const failure = await open().catch((error: unknown) => error);
-    expect(realtimeUpgradeRefusal(failure)).toBe("refused");
-  });
+  it.each(["307 Temporary Redirect\r\nLocation: /elsewhere", "200 OK"])(
+    "treats a %s answer as a refused upgrade",
+    async (status) => {
+      rejectUpgrade = `HTTP/1.1 ${status}\r\nContent-Length: 0\r\n\r\n`;
+      const failure = await open().catch((error: unknown) => error);
+      expect(realtimeUpgradeRefusal(failure)).toBe("refused");
+    },
+  );
 
   it("keeps a 429 upgrade a refusal when its body stalls", async () => {
     stallUpgrade = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 100\r\n\r\n{";
