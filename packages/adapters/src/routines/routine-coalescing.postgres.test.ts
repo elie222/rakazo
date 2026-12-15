@@ -456,6 +456,7 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
         events: {
           append: (input: Parameters<typeof appendEvent>[1]) => appendEvent(system, input),
           notify: async () => {
+            expect(wake).toBeTruthy();
             // A schedule edit replaces the queued wake after the transaction commits.
             await system.routine.update({
               where: { id: routine.id },

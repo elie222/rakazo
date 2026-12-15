@@ -396,6 +396,16 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     if (claimed.superseded.continuationRunId) {
       await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
     }
+    // The in-memory publisher runs immediately, so publish only after the claim commits.
+    // Lock and compare again so a concurrent edit keeps its own wake.
+    if (nextRunAt) {
+      await deps.prisma.$transaction(async (tx) => {
+        const current = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM routines WHERE id = ${routine.id} AND active
+            AND "nextRunAt" = ${nextRunAt} FOR UPDATE`;
+        if (current.length) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
+      });
+    }
     await deps.events.notify(thread.id, claimed.superseded.seq);
     await deps.events.publishSpaceChange?.(routine.spaceId, "runs");
   }
@@ -419,16 +429,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     // Best effort: the run is already queued.
   }
   if ("superseded" in claimed && claimed.superseded) {
-    // The in-memory publisher runs immediately, so publish only after the claim commits.
-    // Lock and compare again so a concurrent edit keeps its own wake.
-    if (nextRunAt) {
-      await deps.prisma.$transaction(async (tx) => {
-        const current = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM routines WHERE id = ${routine.id} AND active
-            AND "nextRunAt" = ${nextRunAt} FOR UPDATE`;
-        if (current.length) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
-      });
-    }
     return;
   }
   if (nextRunAt) {

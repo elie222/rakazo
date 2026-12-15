@@ -3,6 +3,7 @@ import type { JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
 import { routineWakeupJob, runContinueJob } from "@rakazo/adapter-kit";
 import {
   BACKGROUND_HELPER_TRIGGER,
+  mapConcurrent,
   settleWithTimeout,
   stuckWorkStatusMessages,
 } from "@rakazo/core";
@@ -497,7 +498,8 @@ export function createJobReconciler(
               }),
         ]);
         await publishAll([
-          ...routines.map(async ({ id, nextRunAt }) => {
+          // Leave pool connections available for workers during a full page of repairs.
+          mapConcurrent(routines, 4, async ({ id, nextRunAt }) => {
             if (!nextRunAt) return;
             const job = routineWakeupJob(id, nextRunAt);
             await deps.prisma.$transaction(async (tx) => {
