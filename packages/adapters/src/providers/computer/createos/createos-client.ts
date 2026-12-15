@@ -56,7 +56,10 @@ export class CreateOSClient {
     private readonly options: CreateOSSandboxProviderOptions,
     private readonly ensureRunning: (id: string, context: AdapterContext) => Promise<void>,
   ) {
-    this.baseUrl = (options.baseUrl?.trim() || DEFAULT_CREATEOS_BASE_URL).replace(/\/+$/, "");
+    const baseUrl = options.baseUrl?.trim() || DEFAULT_CREATEOS_BASE_URL;
+    let end = baseUrl.length;
+    while (end > 0 && baseUrl[end - 1] === "/") end--;
+    this.baseUrl = baseUrl.slice(0, end);
     assertSecureCreateOSBaseUrl(this.baseUrl);
     this.fetchImpl = options.fetch ?? globalThis.fetch.bind(globalThis);
   }
