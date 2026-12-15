@@ -63,6 +63,10 @@ export const MessagingStatusSchema = z.object({
   channelBots: z.array(z.object({ botId: Id, provider: z.string() })).optional(),
   /** Chat apps reached only through workspace installations; a link made without one is retired. */
   workspaceProviders: z.array(z.string()).optional(),
+  /** True when this user can bring their own Linq account (iMessage/SMS or WhatsApp). */
+  personalLinqAvailable: z.boolean().optional(),
+  /** True when this user is an admin who can configure deployment-wide messaging apps in the UI. */
+  canManageDeployment: z.boolean().optional(),
 });
 export type MessagingStatus = z.infer<typeof MessagingStatusSchema>;
 
@@ -90,3 +94,27 @@ export const MessagingAgentConnectionSchema = z.object({
   incoming: z.boolean(),
 });
 export type MessagingAgentConnection = z.infer<typeof MessagingAgentConnectionSchema>;
+
+export const PersonalLinqProviderSchema = z.enum(["linq", "linq-whatsapp"]);
+export type PersonalLinqProvider = z.infer<typeof PersonalLinqProviderSchema>;
+
+export const PersonalLinqConnectionSchema = z.object({
+  id: Id,
+  provider: PersonalLinqProviderSchema,
+  phoneNumber: z.string(),
+  botId: Id,
+  botName: z.string().optional(),
+  webhookUrl: z.string(),
+  allowedMarkets: z.array(z.string()).optional(),
+});
+export type PersonalLinqConnection = z.infer<typeof PersonalLinqConnectionSchema>;
+
+export const DeploymentMessagingProviderSchema = z.object({
+  provider: z.string(),
+  configured: z.boolean(),
+  enabled: z.boolean(),
+  source: z.enum(["database", "environment", "none"]),
+  address: z.string().optional(),
+  webhookUrl: z.string(),
+});
+export type DeploymentMessagingProvider = z.infer<typeof DeploymentMessagingProviderSchema>;

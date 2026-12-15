@@ -50,6 +50,10 @@ import {
   isMessagingSurfaceEnabled,
   messagingPlatformsFromEnv,
 } from "../messaging/messaging-platforms.js";
+import {
+  PersonalLinqInstallations,
+  PersonalLinqMessagingSurface,
+} from "../messaging/personal-linq-installations.js";
 import { ExpoPushProvider } from "../notifications/expo-push.js";
 import { PrismaPushTokenStore } from "../notifications/push-token-store.js";
 import { WorkActivities } from "../runs/lifecycle/work-activity.js";
@@ -234,17 +238,28 @@ export function configuredMessaging(input: {
     codecs.length > 0 &&
     (!isVitestRuntime() || input.deploymentCodecs !== undefined) &&
     (!input.openSignup || input.deploymentModelConfigured);
-  const surface = allowDeployment
-    ? new DeploymentMessagingSurface(
-        new DeploymentMessagingSettings(input.prisma, input.secrets, codecs),
-        {
-          pollInboundMessages: input.pollInboundMessages,
-          inboundOrigin: env.inboundOrigin,
-        },
-        envSurface,
-      )
+  const deploymentSettings = allowDeployment
+    ? new DeploymentMessagingSettings(input.prisma, input.secrets, codecs)
+    : undefined;
+  const mountContext = {
+    pollInboundMessages: input.pollInboundMessages,
+    inboundOrigin: env.inboundOrigin,
+  };
+  const deploymentSurface = deploymentSettings
+    ? new DeploymentMessagingSurface(deploymentSettings, mountContext, envSurface)
     : envSurface;
-  return installedMessaging(input.prisma, input.secrets, env, surface, input.jobs);
+  const personalLinq = allowDeployment
+    ? new PersonalLinqInstallations(input.prisma, input.secrets, input.jobs, env.inboundOrigin)
+    : undefined;
+  const surface = personalLinq
+    ? new PersonalLinqMessagingSurface(personalLinq, mountContext, deploymentSurface)
+    : deploymentSurface;
+  const installed = installedMessaging(input.prisma, input.secrets, env, surface, input.jobs);
+  return {
+    ...installed,
+    deploymentSettings,
+    personalLinq,
+  };
 }
 
 /** The configured meeting and calendar providers and the services over them. */

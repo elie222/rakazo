@@ -845,29 +845,25 @@ export interface MessagingSurface {
   platforms(): MessagingPlatformDescriptor[];
   /** Refresh enabled platforms on demand when deployment connections change at runtime. */
   resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
-  /**
-   * Look up one provider's descriptor (including while paused, so reply-only, splitting, and
-   * window rules still apply without loading unrelated providers).
-   */
+  /** Look up one provider's descriptor (including while paused). */
   describePlatform?(
     provider: string,
   ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
-  /** Resolve public linking destinations on demand, including recovery after a startup outage. */
+  /** Resolve public linking destinations on demand. */
   resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
-  /**
-   * Send-time eligibility check for a direct message target (for example recipient market or
-   * pilot allowlist checks re-run on retries). Absent or true allows the send.
-   */
+  /** Send-time eligibility check for a direct message target. Absent or true allows the send. */
   canSendDirect?(
     provider: string,
     target: { address: string; lastInboundAt: Date | null },
   ): Promise<boolean> | boolean;
-  /**
-   * Verify and process one platform webhook request. Parsed events reach the
-   * sink registered via onInbound before the returned response resolves.
-   * Returns null for a provider this surface does not host.
-   */
+  /** Verify and process one platform webhook request; returns null when unhandled. */
   handleWebhook(provider: string, request: Request): Promise<Response> | null;
+  /** Verify and process one webhook for `/api/v1/messaging/webhook/:provider/:installationId`. */
+  handleInstallationWebhook?(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null;
   /** Register the single downstream consumer of inbound events. */
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void;
   sendToThread(
