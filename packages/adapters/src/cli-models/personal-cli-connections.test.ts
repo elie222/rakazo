@@ -375,6 +375,7 @@ describe("cliModelRuntime", () => {
     "turn",
     "stop",
     "retry",
+    "expired",
     "ticket",
     "archive",
     "archived sum",
@@ -402,6 +403,7 @@ describe("cliModelRuntime", () => {
         let archived = false;
         let status = "running";
         let fence = 3;
+        let leaseExpiresAt = new Date(Date.now() + 300_000);
         let botLocked = false;
         let refreshed = false;
         let deleted = false;
@@ -426,6 +428,7 @@ describe("cliModelRuntime", () => {
             expect(sql).toContain('"leaseFence" =');
             expect(values).toEqual(["run-1", "worker", 3]);
             if (status !== "running" || values[2] !== fence) return [];
+            return [{ leaseExpiresAt }];
           }
           if (sql.includes("page_revision_requests")) {
             expect(currentDbContext()?.kind).toBe("system");
@@ -523,6 +526,7 @@ describe("cliModelRuntime", () => {
               else if (kind === "archive" || kind === "archived sum") archived = true;
               else if (kind === "stop") status = "cancelled";
               else if (kind === "retry") fence++;
+              else if (kind === "expired") leaseExpiresAt = new Date(0);
               else if (["catalog", "retained", "replaced"].includes(kind)) refreshed = true;
               else if (kind === "routine") deleted = true;
               else member = false;

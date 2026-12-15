@@ -204,6 +204,7 @@ export function disabledToolsForTurn(saved: readonly string[] | undefined, split
     disabledBuiltinTools.add("read_memory_archive");
     disabledBuiltinTools.add("delete_shared_memory");
     disabledBuiltinTools.add("task_catalog");
+    disabledBuiltinTools.add("schedule_list");
     for (const name of BUILTIN_AGENT_TOOL_NAMES) {
       if (name.startsWith("scratchpad_")) disabledBuiltinTools.add(name);
     }

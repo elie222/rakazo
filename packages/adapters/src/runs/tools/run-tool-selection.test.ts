@@ -156,7 +156,7 @@ describe("unavailableBuiltinToolReasons", () => {
 });
 
 describe("selectBuiltinToolsForRun", () => {
-  it("keeps shared notes out of split webhooks without changing ordinary turns", () => {
+  it("keeps routine prompts and shared notes out of split webhooks without changing ordinary turns", () => {
     const saved = ["remember"];
     const offered = (split: boolean) =>
       selectBuiltinToolsForRun({
@@ -168,8 +168,9 @@ describe("selectBuiltinToolsForRun", () => {
         messagingChannelRun: false,
         disabledBuiltinTools: [...disabledToolsForTurn(saved, split)],
       }).map((tool) => tool.name);
-    const notes = [
+    const sharedTools = [
       "task_catalog",
+      "schedule_list",
       "scratchpad_list",
       "scratchpad_add",
       "scratchpad_update",
@@ -177,8 +178,8 @@ describe("selectBuiltinToolsForRun", () => {
       "scratchpad_remove",
     ];
     const isolated = offered(true);
-    for (const name of notes) expect(isolated).not.toContain(name);
-    expect(offered(false)).toEqual(expect.arrayContaining(notes));
+    for (const name of sharedTools) expect(isolated).not.toContain(name);
+    expect(offered(false)).toEqual(expect.arrayContaining(sharedTools));
     expect(isolated).not.toContain("remember");
     expect(saved).toEqual(["remember"]);
   });
