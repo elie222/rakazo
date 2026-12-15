@@ -315,11 +315,12 @@ describe("deleteArtifactFamily", () => {
     return { calls, deferRootDeletes, prisma: prisma as unknown as PrismaClient };
   }
 
-  it("removes each blob before its row and versions before the root", async () => {
+  it("deletes a batch of versions in one read, each blob before its row and the root last", async () => {
     const client = familyClient([
       [
         { id: "root", storageKey: "blob-root", botId: "bot-1" },
         { id: "v2", storageKey: "blob-v2", botId: "bot-1" },
+        { id: "v3", storageKey: "blob-v3", botId: "bot-1" },
       ],
       [{ id: "root", storageKey: "blob-root", botId: "bot-1" }],
       [],
@@ -339,9 +340,12 @@ describe("deleteArtifactFamily", () => {
       ),
     ).resolves.toEqual({ ok: true });
 
+    expect(client.prisma.artifact.findMany).toHaveBeenCalledTimes(2);
     expect(client.calls).toEqual([
       "remove:blob-v2",
       "delete:v2",
+      "remove:blob-v3",
+      "delete:v3",
       "remove:blob-root",
       "delete:root",
     ]);
