@@ -1,4 +1,6 @@
-BEGIN;
+-- One statement keeps the local timeout and all DDL atomic for migration retries.
+DO $migration$
+BEGIN
 -- Concurrent index builds in this deploy disable the connection-wide lock timeout.
 SET LOCAL lock_timeout = '5s';
 -- A personal server's home can move across organizations. Existing rows have no
@@ -29,4 +31,5 @@ $$;
 
 CREATE TRIGGER mcp_inventory_origin BEFORE INSERT OR UPDATE OF "inventoryOrganizationId" ON mcp_servers
 FOR EACH ROW EXECUTE FUNCTION mcp_inventory_origin();
-COMMIT;
+END;
+$migration$;

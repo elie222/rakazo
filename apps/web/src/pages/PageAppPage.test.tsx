@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { spaceAvailabilityGeneration } from "@rakazo/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -17,14 +18,17 @@ vi.mock("../lib/pages/pages", () => ({
 vi.mock("../lib/pages/page-state", () => ({
   usePageStateSaver: () => ({ save: () => undefined, failed: false }),
 }));
-vi.mock("@rakazo/core", async (original) => ({
-  ...(await original<typeof import("@rakazo/core")>()),
-  followStream: () => () => undefined,
-}));
+async function* subscribe(_input: unknown, { signal }: { signal: AbortSignal }) {
+  yield { type: "organizations" };
+  if (!signal.aborted)
+    await new Promise<void>((resolve) =>
+      signal.addEventListener("abort", () => resolve(), { once: true }),
+    );
+}
 const read = vi.hoisted(() => ({ fails: false }));
 vi.mock("../lib/query/query", () => ({
   useSpaceQueries: () => ({
-    notifications: { subscribe: { call: () => undefined } },
+    notifications: { subscribe: { call: subscribe } },
     pages: {
       get: {
         queryOptions: ({ input }: { input: { pageId: string } }) => ({
@@ -123,5 +127,12 @@ it("says the page is gone when a refresh finds it deleted", async () => {
       "This page isn't available",
     ),
   );
+  act(() => root.unmount());
+});
+
+it("wakes paused sources when the standalone page receives an organization change", async () => {
+  const before = spaceAvailabilityGeneration();
+  await open("/page/p1?space=s1");
+  expect(spaceAvailabilityGeneration()).toBeGreaterThan(before);
   act(() => root.unmount());
 });

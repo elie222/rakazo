@@ -29,7 +29,11 @@ it.skipIf(!url)(
       const signal: { topic: string; payload: string } = JSON.parse(payload);
       if (
         topics.includes(signal.topic) ||
-        users.some((id) => signal.topic === `organization-changes:${id}`)
+        users.some(
+          (id) =>
+            signal.topic === `organization-changes:${id}` ||
+            signal.topic === `incoming-calls:${id}`,
+        )
       )
         received.push(signal);
     });
@@ -184,7 +188,12 @@ it.skipIf(!url)(
       expect(await readInventory()).toMatchObject([{ kind: "mcp", connectedMembers: 1 }]);
       for (const deletingAt of [new Date(), null]) {
         await system.space.update({ where: { id: other }, data: { deletingAt } });
-        await expectSignals([...topics.slice(0, 2), topics[3]!, `organization-changes:${userId}`]);
+        await expectSignals([
+          ...topics.slice(0, 2),
+          topics[3]!,
+          `organization-changes:${userId}`,
+          `incoming-calls:${userId}`,
+        ]);
         expect(await readInventory()).toHaveLength(deletingAt ? 0 : 1);
       }
       await system.mcpServer.delete({ where: { id: connector.id } });
@@ -204,7 +213,7 @@ it.skipIf(!url)(
       await system.spaceMember.deleteMany({ where: { spaceId, userId } });
       await expectSignals([...topics.slice(0, 2), `organization-changes:${userId}`]);
       const actor = { spaceId, userId: admin };
-      const landing = [`organization-changes:${admin}`];
+      const landing = [`organization-changes:${admin}`, `incoming-calls:${admin}`];
       await setSpacePaused(system, spaceId, true);
       await expectSignals(landing);
       await expect(getOrganizationIntegrations(system, actor)).rejects.toMatchObject({

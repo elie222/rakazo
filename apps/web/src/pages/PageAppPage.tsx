@@ -4,7 +4,7 @@ import {
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
 } from "@rakazo/contracts";
-import { followStream } from "@rakazo/core";
+import { followStream, signalSpaceAvailabilityChange } from "@rakazo/core";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -68,6 +68,7 @@ function PageApp({
       followStream(
         (signal) => subscribe(undefined, { signal }),
         (frame) => {
+          if (frame.type === "organizations") signalSpaceAvailabilityChange();
           if (frame.type === "pages") void spaceChanged("pages");
         },
       ),
