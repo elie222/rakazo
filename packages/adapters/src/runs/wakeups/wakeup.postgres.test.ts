@@ -830,6 +830,43 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
+  it("uses a read-only session for seat notifications and the runtime pool for queue writes", async () => {
+    const organizationId = `split-seat-${Date.now()}`;
+    const listenerPool = new Pool({
+      connectionString: databaseUrl,
+      application_name: organizationId,
+      max: 1,
+      options: "-c default_transaction_read_only=on",
+    });
+    const pool = testPool();
+    const host = new GraphileJobWorkerHost(pool, { listenerPool, pollInterval: 60_000 });
+    const seen: string[] = [];
+    try {
+      await host.start({
+        "billing.sync-seats": async (payload) => {
+          seen.push(payload.organizationId);
+        },
+      });
+      // A connection can exist before the LISTEN transaction commits.
+      await waitFor(async () => {
+        const listening = await pool.query(
+          `select 1 from pg_stat_activity where application_name = $1
+             and state = 'idle' and query ilike 'listen %'`,
+          [organizationId],
+        );
+        expect(listening.rowCount).toBe(1);
+      });
+      await pool.query(
+        `select graphile_worker.add_job('billing.sync-seats', json_build_object('organizationId', $1::text))`,
+        [organizationId],
+      );
+      await waitFor(() => expect(seen).toContain(organizationId));
+    } finally {
+      await host.stop();
+      await listenerPool.end();
+    }
+  });
+
   it("replaces a crashed seat delivery only after the seat lease expires", async () => {
     const org = `seat-recovery-${Date.now()}`;
     const key = `billing.sync-seats:${org}`;

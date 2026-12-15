@@ -320,6 +320,17 @@ export const JOB_DRAIN_TIMEOUT_MS = 45 * 60_000;
  */
 const IDLE_JOB_STOP_TIMEOUT_MS = 10_000;
 
+// Graphile 0.18 checks out its LISTEN client with a callback, including on reconnect.
+// Queue operations use connect() or query(). Keep both on the runtime login, even
+// when the session endpoint has a listener-only login.
+function graphilePool(pool: Pool, listener: Pool): Pool {
+  const split: Pool = Object.create(pool);
+  split.query = pool.query.bind(pool);
+  split.connect = ((callback?: Parameters<Pool["connect"]>[0]) =>
+    callback ? listener.connect(callback) : pool.connect()) as Pool["connect"];
+  return split;
+}
+
 export class GraphileJobWorkerHost implements JobWorkerHost {
   private runner: Runner | undefined;
   private handlers: Partial<BackgroundJobHandlers> | undefined;
@@ -337,6 +348,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
   constructor(
     private readonly pgPool: Pool,
     private readonly options: {
+      listenerPool?: Pool;
       concurrency?: number;
       pollInterval?: number;
       /** Fetch due jobs in batches so idle slots share one poll instead of each polling. */
@@ -527,7 +539,10 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     if (!this.options.workload && taskList["run.continue"])
       taskList[INTERACTIVE_RUN_TASK] = taskList["run.continue"];
     const runner = await run({
-      pgPool: this.pgPool,
+      pgPool: this.options.listenerPool
+        ? graphilePool(this.pgPool, this.options.listenerPool)
+        : this.pgPool,
+      noPreparedStatements: Boolean(this.options.listenerPool),
       concurrency: this.options.concurrency ?? 4,
       pollInterval: this.options.pollInterval ?? 500,
       // Graphile kills the process by re-raising SIGTERM once its own jobs stop, before the
