@@ -15,7 +15,7 @@ import {
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import {
   ComputerBusyError,
   computerReplacementRuns,
@@ -337,10 +337,11 @@ export async function retireComputer(
     await onProgress?.("recreating");
     phase = "recreating";
     if (oldRef) {
-      await bestEffort(
-        "release screen before replacement",
-        deps.sandbox.releaseScreen?.(oldRef, context),
-      );
+      try {
+        await deps.sandbox.releaseScreen?.(oldRef, context);
+      } catch {
+        getLogger().warn("computer.screen_release_failed", { "computer.id": computerId });
+      }
       try {
         await (mode === "recover"
           ? deps.sandbox.destroy(oldRef, context, { discardUnsaved: true })
