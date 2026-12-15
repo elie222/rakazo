@@ -69,7 +69,9 @@ struct HomeBot: Decodable, Identifiable {
   // Core supplies the wake time. WidgetKit can render after it passes while the app is closed.
   func snoozed(at date: Date) -> Bool { (wake ?? .distantPast) > date }
 
-  var link: URL? { chatLink(spaceId: spaceId, botId: id) }
+  var link: URL? {
+    chatLink(spaceId: spaceId, botId: id)?.appending(queryItems: [URLQueryItem(name: "widget", value: "1")])
+  }
 
   static func load(ids: [String]? = nil) -> [HomeBot] {
     guard let bundle = Bundle.main.bundleIdentifier,

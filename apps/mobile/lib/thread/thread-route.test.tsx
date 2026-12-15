@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   verify: vi.fn(),
   alert: vi.fn(),
   replace: vi.fn(),
-  params: {} as { spaceId?: string },
+  params: {} as { spaceId?: string; botId?: string; widget?: string },
 }));
 
 const { element } = vi.hoisted(() => ({
@@ -44,6 +44,7 @@ vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
   selectedSpaceId: () => state.selected,
 }));
+vi.mock("../inbox/publish-home-bots", () => ({ selectWidgetSpace: state.selectSpace }));
 vi.mock("../spaces/organizations", () => ({ selectSpaceAcrossOrganizations: state.selectSpace }));
 vi.mock("../api/verified-scope", () => ({ verifiedScope: state.verify }));
 vi.mock("../native/native", () => ({ useMobileTokens: () => ({}) }));
@@ -98,7 +99,7 @@ it("sends a signed-out widget tap to sign-in before switching spaces", async () 
 
 it("opens a widget target immediately when verification clears an inaccessible space", async () => {
   state.saved = false;
-  state.params = { spaceId: "space-2" };
+  state.params = { spaceId: "space-2", botId: "planner", widget: "1" };
   state.verify
     .mockImplementationOnce(async () => {
       state.selected = null;
@@ -111,6 +112,7 @@ it("opens a widget target immediately when verification clears an inaccessible s
   });
   await render();
   expect(state.alert).not.toHaveBeenCalled();
+  expect(state.selectSpace).toHaveBeenCalledWith("space-2", "planner", expect.any(AbortSignal));
   expect(state.selected).toBe("space-2");
   expect(container.textContent).toBe("thread:user-1");
 });

@@ -16,6 +16,7 @@ import {
 import { errorText } from "../lib/api/user-error";
 import { verifiedScope } from "../lib/api/verified-scope";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
+import { selectWidgetSpace } from "../lib/inbox/publish-home-bots";
 import { useMobileTokens } from "../lib/native/native";
 import {
   threadRouteSpaceOnFocus,
@@ -97,7 +98,11 @@ export default function ThreadRoute() {
   const tokens = useMobileTokens();
   const { t } = useLingui();
   const router = useRouter();
-  const { spaceId } = useLocalSearchParams<{ spaceId?: string | string[] }>();
+  const { spaceId, botId, widget } = useLocalSearchParams<{
+    spaceId?: string | string[];
+    botId?: string;
+    widget?: string;
+  }>();
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(() => selectedSpaceId());
   const [switchFailed, setSwitchFailed] = useState(false);
   const [appliedFocus, setAppliedFocus] = useState(focused);
@@ -126,22 +131,28 @@ export default function ThreadRoute() {
       setSwitchFailed(true);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     setSwitchFailed(false);
     const requestedSpaceId = next.spaceId;
-    void selectSpaceAcrossOrganizations(requestedSpaceId).then((switched) => {
-      if (cancelled) return;
-      // selectSpace commits the id before it resolves; a failed write rolls it back.
-      if (threadSpaceSwitchResult(requestedSpaceId, switched, selectedSpaceId()) === "ready") {
-        setActiveSpaceId(requestedSpaceId);
-        return;
-      }
-      setSwitchFailed(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeSpaceId, focused, generation, owner?.generation, spaceId]);
+    const selection =
+      widget === "1" && botId
+        ? selectWidgetSpace(requestedSpaceId, botId, controller.signal)
+        : selectSpaceAcrossOrganizations(requestedSpaceId);
+    void selection
+      .then((switched) => {
+        if (controller.signal.aborted) return;
+        // selectSpace commits the id before it resolves; a failed write rolls it back.
+        if (threadSpaceSwitchResult(requestedSpaceId, switched, selectedSpaceId()) === "ready") {
+          setActiveSpaceId(requestedSpaceId);
+          return;
+        }
+        setSwitchFailed(true);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSwitchFailed(true);
+      });
+    return () => controller.abort();
+  }, [activeSpaceId, botId, focused, generation, owner?.generation, spaceId, widget]);
 
   if (request.action === "show" && !focusSync.switchFailed)
     return (

@@ -9,7 +9,7 @@ import {
   Button,
 } from "@rakazo/ui-web";
 import type { ComponentType, ReactNode } from "react";
-import { Component, Suspense } from "react";
+import { Component } from "react";
 import { lazyComponent, recoverFailedView } from "../lib/platform/preload-recovery";
 
 type ErrorBoundaryProps = {
@@ -49,51 +49,41 @@ export function SectionLoadFailed() {
  * up. Browsers keep a failed module import for the page's lifetime, so loading
  * the chunk again takes a page refresh.
  */
-export function lazyOverlay<Props extends { onClose: () => void } | { onCancel: () => void }>(
+export function lazyOverlay<Props extends { onClose: () => void }>(
   load: () => Promise<ComponentType<Props>>,
 ) {
   const Overlay = lazyComponent(load);
   // biome-ignore lint/correctness/noComponentHookFactories: called once per overlay at module scope, like lazy().
   return function LazyOverlay(props: Props) {
-    const close = "onClose" in props ? props.onClose : props.onCancel;
-    const overlay = <Overlay {...props} />;
     return (
-      <ErrorBoundary fallback={<OverlayNotice onClose={close} />}>
-        {"onCancel" in props ? (
-          <Suspense fallback={<OverlayNotice loading onClose={close} />}>{overlay}</Suspense>
-        ) : (
-          overlay
-        )}
+      <ErrorBoundary
+        fallback={
+          <AlertDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) props.onClose();
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  <Trans>Could not load</Trans>
+                </AlertDialogTitle>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>
+                  <Trans>Close</Trans>
+                </AlertDialogCancel>
+                <Button onClick={() => window.location.reload()}>
+                  <Trans>Refresh</Trans>
+                </Button>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        }
+      >
+        <Overlay {...props} />
       </ErrorBoundary>
     );
   };
-}
-
-function OverlayNotice({ loading, onClose }: { loading?: boolean; onClose: () => void }) {
-  return (
-    <AlertDialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {loading ? <Trans>Loading…</Trans> : <Trans>Could not load</Trans>}
-          </AlertDialogTitle>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>
-            {loading ? <Trans>Cancel</Trans> : <Trans>Close</Trans>}
-          </AlertDialogCancel>
-          {!loading && (
-            <Button onClick={() => window.location.reload()}>
-              <Trans>Refresh</Trans>
-            </Button>
-          )}
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
 }
