@@ -217,13 +217,37 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(socket.sent).toEqual([twilioMediaCodec.clear(STREAM)]);
     session.emit({ type: "tool_call", callId: "resume", name: "person_answered", arguments: "{}" });
     session.emit({ type: "audio", payload: GREETING });
-    expect(socket.sent.at(-1)).toBe(twilioMediaCodec.audio(STREAM, GREETING));
+    expect(socket.sent).toEqual([twilioMediaCodec.clear(STREAM)]);
     await vi.waitFor(() => expect(writes).toHaveBeenCalledOnce());
-    expect(session.toolResults.map((result) => result.callId)).toEqual(["hold", "resume"]);
+    expect(session.toolResults).toHaveLength(0);
     release.resolve();
+    await vi.waitFor(() =>
+      expect(session.toolResults.map((result) => result.callId)).toEqual(["hold", "resume"]),
+    );
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent.at(-1)).toBe(twilioMediaCodec.audio(STREAM, GREETING));
     await bridge.drain();
     expect((await db.row(callId)).status).toBe("connected");
     expect((await db.card(run, callId))?.status).toBe("connected");
+  });
+
+  it("keeps audio muted until a failed resume is successfully retried", async () => {
+    const { bridge, calls, callId, socket, started } = await connect();
+    const session = await started();
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    vi.spyOn(calls, "setStatus").mockRejectedValueOnce(new Error("rollback"));
+    session.emit({ type: "tool_call", callId: "resume", name: "person_answered", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent).toEqual([twilioMediaCodec.clear(STREAM)]);
+    expect((await db.row(callId)).status).toBe("on_hold");
+    session.emit({ type: "tool_call", callId: "again", name: "person_answered", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(3));
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent.at(-1)).toBe(twilioMediaCodec.audio(STREAM, GREETING));
+    expect((await db.row(callId)).status).toBe("connected");
+    await bridge.drain();
   });
 
   it("keeps the bridge open for provider hangup when settling the card fails", async () => {
@@ -299,7 +323,10 @@ postgres("phone call bridge (PostgreSQL)", () => {
           throw new Error("voice unavailable");
         },
       );
-      const hangUp = vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("offline"));
+      const hangUp = vi
+        .spyOn(telephony, "hangUp")
+        .mockRejectedValueOnce(new Error("offline"))
+        .mockRejectedValueOnce(new Error("offline"));
       start();
       await opening.promise;
       try {
@@ -309,7 +336,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
         release.resolve();
         await bridge.drain();
       }
-      expect(hangUp).toHaveBeenCalledOnce();
+      expect(hangUp).toHaveBeenCalledTimes(2);
       expect((await db.row(callId)).status).not.toBe("ended");
       await calls.recover(callId);
       expect(telephony.calls.get(externalId)?.status).toBe("completed");
@@ -317,14 +344,12 @@ postgres("phone call bridge (PostgreSQL)", () => {
     },
   );
 
-  it("retries an unconfirmed agent hangup instead of reconnecting the call", async () => {
-    const { bridge, calls, telephony, callId, externalId, started } = await connect();
+  it("retries a transient agent hangup failure without a worker", async () => {
+    const { bridge, telephony, callId, externalId, started } = await connect();
     const session = await started();
     const hangUp = vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("unavailable"));
     session.emit({ type: "tool_call", callId: "finish", name: "end_call", arguments: "{}" });
     await bridge.drain();
-    expect((await db.row(callId)).status).not.toBe("ended");
-    await calls.recover(callId);
     expect(hangUp).toHaveBeenCalledTimes(2);
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
     expect(await db.row(callId)).toMatchObject({ status: "ended", endReason: "completed" });
@@ -335,6 +360,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const hangUp = vi.spyOn(telephony, "hangUp");
     const release = deferred();
     const session = await started();
+    session.finishInput = async () =>
+      session.emit({ type: "transcript", speaker: "party", text: "Yes" });
     const close = session.close.bind(session);
     vi.spyOn(session, "close").mockImplementation(async () => {
       await release.promise;
@@ -360,7 +387,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       await draining;
     }
     expect((await db.row(callId)).wakePending).toBe(false);
-    expect((await db.card(run, callId))?.lines).toBe(1);
+    expect((await db.card(run, callId))?.lines).toBe(2);
     expect(hangUp).toHaveBeenCalledOnce();
     expect(socket.closedWith).toBe(1000);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
@@ -443,13 +470,13 @@ postgres("phone call bridge (PostgreSQL)", () => {
   });
 
   it.each([false, true])(
-    "delivers opening audio before a setup stop (socket closed: %s)",
+    "delivers opening audio on setup interruption (socket closed: %s)",
     async (closed) => {
       const { bridge, sessions, socket, start } = await connect();
       start();
       socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
-      socket.receive({ event: "stop" });
-      if (closed) socket.close(1000);
+      if (closed) socket.close(1006);
+      else socket.receive({ event: "stop" });
       await vi.waitFor(() => expect(sessions[0]?.closed).toBe(true));
       await bridge.drain();
       expect(sessions[0]?.audio).toEqual([GREETING]);
@@ -489,6 +516,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
     const session = await started();
     const release = deferred();
     vi.spyOn(telephony, "hangUp").mockReturnValueOnce(release.promise);
+    session.finishInput = async () =>
+      session.emit({ type: "transcript", speaker: "party", text: "Bye" });
     const ending = calls.end(run, callId);
     try {
       await vi.waitFor(() => expect(session.closed).toBe(true));
@@ -500,6 +529,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       await ending;
       await bridge.drain();
     }
+    expect((await calls.transcript(run, callId)).lines.at(-1)?.text).toBe("Bye");
   });
 
   it("stores a final transcript delivered after media stops and before voice closes", async () => {

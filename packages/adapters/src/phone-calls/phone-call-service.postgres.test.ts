@@ -206,9 +206,12 @@ postgres("phone calls (PostgreSQL)", () => {
       db.prisma.phoneCall.update({ where: { id: callId }, data: { externalId: null } }),
     );
     await calls.end(run, callId);
-    const hangUp = vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("offline"));
+    const hangUp = vi
+      .spyOn(telephony, "hangUp")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"));
     await calls.started(callId, externalId!);
-    expect(hangUp).toHaveBeenCalledOnce();
+    expect(hangUp).toHaveBeenCalledTimes(2);
     expect((await row(callId)).status).not.toBe("ended");
     // Recovery read the empty ID before the publisher committed.
     await calls.finish(callId, { reason: "ended_by_user", unplaced: true });
@@ -267,7 +270,9 @@ postgres("phone calls (PostgreSQL)", () => {
     const callId = await placed(calls, run);
     const { externalId } = await row(callId);
     await calls.observe({ externalId: externalId!, status: "answered" });
-    vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("unavailable"));
+    vi.spyOn(telephony, "hangUp")
+      .mockRejectedValueOnce(new Error("unavailable"))
+      .mockRejectedValueOnce(new Error("unavailable"));
     await expect(calls.end(run, callId)).rejects.toThrow("unavailable");
     // Simulate the previous release rolling back its own concurrent hangup.
     await fixture(() =>

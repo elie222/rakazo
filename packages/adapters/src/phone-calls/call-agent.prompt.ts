@@ -61,6 +61,7 @@ export const CALL_AGENT_TOOL_REPLIES = {
   badKeys: "Only 0-9, * and # can be pressed.",
   pressed: "Pressed.",
   onHold: "You are on hold and cannot be heard until you call person_answered.",
+  statusFailed: "Could not save the hold change. Try the same tool again.",
   personAnswered: "You can be heard again. Greet them now.",
   asked:
     "Asked. Their answer will arrive as a message from them. Meanwhile tell the other side you are checking.",

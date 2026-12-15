@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type {
   JobPublisher,
   NotificationProvider,
@@ -22,7 +22,13 @@ import type {
   PhoneCallTranscript,
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
-import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
+import {
+  ClientError,
+  callableNumber,
+  displayPhoneNumber,
+  retry,
+  sliceWellFormed,
+} from "@rakazo/core";
 import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -44,6 +50,7 @@ import {
   phoneCallCardNonce,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
+import { callIdFor, hashToken } from "./phone-call-identity.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import { createCallWake } from "./phone-call-wakes.js";
 
@@ -68,9 +75,7 @@ export function phoneCallLeaseKey(callId: string): string {
 }
 
 /** Topic a call's holder listens on for new user lines and hang-ups; the payload names nothing. */
-export function phoneCallTopic(callId: string): string {
-  return `phone-call:${callId}`;
-}
+export const phoneCallTopic = phoneCallLeaseKey;
 
 export function phoneCallRecoverAt(now = Date.now()): Date {
   return new Date(now + PHONE_CALL_LEASE_MS + RECOVER_MARGIN_MS);
@@ -158,23 +163,6 @@ async function leaseLive(prisma: Pick<PrismaClient, "$queryRaw">, key: string): 
   const rows = await prisma.$queryRaw<unknown[]>`
     SELECT 1 FROM "leases" WHERE "key" = ${key} AND "expiresAt" > clock_timestamp()`;
   return rows.length > 0;
-}
-
-function hashToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-/** Whether `token` is the call's current media secret. */
-export function phoneCallTokenMatches(token: string, storedHash: string): boolean {
-  const given = Buffer.from(hashToken(token), "hex");
-  const stored = Buffer.from(storedHash, "hex");
-  return given.length === stored.length && timingSafeEqual(given, stored);
-}
-
-/** The call's id, derived from the approved tool call so a retried step finds the same call. */
-function callIdFor(effectKey: string): string {
-  const hex = createHash("sha256").update(`place_call:${effectKey}`).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 const ENDED_BY: Record<
@@ -824,7 +812,14 @@ export class PhoneCallService {
     reason: "ended_by_user" | "completed" | "failed",
   ) {
     try {
-      await this.deps.telephony.hangUp(externalId, AbortSignal.timeout(15_000));
+      // The API may start before workers that recognize the durable hangup job.
+      const signal = AbortSignal.timeout(15_000);
+      await retry(() => this.deps.telephony.hangUp(externalId, signal), {
+        attempts: 2,
+        delayMs: 250,
+        signal,
+        retryable: () => true,
+      });
       await this.finish(callId, { reason, endedAt: new Date() });
     } catch (error) {
       await bestEffort(

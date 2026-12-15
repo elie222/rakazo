@@ -30,6 +30,7 @@ import {
   callAgentUserMessage,
 } from "./call-agent.prompt.js";
 import { CALL_AGENT_TOOLS } from "./call-agent.tool-definition.js";
+import { phoneCallTokenMatches } from "./phone-call-identity.js";
 import { readPhoneCallFacts, readPhoneCallLines } from "./phone-call-readers.js";
 import type { PhoneCallService } from "./phone-call-service.js";
 import {
@@ -37,7 +38,6 @@ import {
   PHONE_CALL_ROUTES,
   phoneCallLeaseKey,
   phoneCallRecoverAt,
-  phoneCallTokenMatches,
   phoneCallTopic,
 } from "./phone-call-service.js";
 
@@ -138,14 +138,17 @@ export class PhoneCallBridge {
       for (const event of early.splice(0)) next(event);
       if (stopped.signal.aborted) ended.abort();
     };
+    const stopMedia = () => {
+      stopped.abort();
+      if (!early.length) ended.abort();
+    };
     const onMessage = (data: unknown) => {
       const event = parse(String(data));
       if (!event) return;
       if (started) {
         if (stopped.signal.aborted) return;
         if (event.type === "stop") {
-          stopped.abort();
-          if (!early.length) ended.abort();
+          stopMedia();
         } else if (event.type === "audio") {
           if (listener) listener(event);
           else if (early.length < EARLY_EVENTS) early.push(event);
@@ -177,7 +180,9 @@ export class PhoneCallBridge {
     socket.on("message", onMessage);
     socket.once("close", () => {
       clearTimeout(timer);
-      if (!stopped.signal.aborted || !early.length) ended.abort();
+      // A dropped socket must not cancel a handover already flushing its transcript.
+      if (early.length) stopMedia();
+      else ended.abort();
     });
     // An unhandled socket error would throw from the emitter; it ends this call's socket only.
     socket.on("error", (error) => {
@@ -406,25 +411,20 @@ export class PhoneCallBridge {
       if (socket.readyState === socket.OPEN) socket.send(message);
     };
 
-    // Tool events can overlap. Persist hold changes in the same order audio changes.
+    // Mute immediately. A queued resume may only unmute after commit, and never over a later hold.
+    let pendingHolds = 0;
+    const muted = () => onHold || pendingHolds > 0;
     let statusWrite = Promise.resolve();
-    const setStatus = (status: "connected" | "on_hold") => {
-      statusWrite = statusWrite.then(async () => {
-        await bestEffort("update a call's status", service.setStatus(call, status, lease));
-      });
-      return statusWrite;
-    };
 
     const toolCalls: Promise<void>[] = [];
     let session: RealtimeVoiceSession | undefined;
     let heardAudio = false;
-    let remoteEnded = false;
     let closing: Promise<unknown> | undefined;
     const closeSession = () => {
       if (!session) return;
       const voice = session;
       const close = async () => {
-        if (heardAudio && (input.ended.aborted || remoteEnded) && !lease.signal.aborted)
+        if (heardAudio && lifecycle.phase !== "handover" && !lease.signal.aborted)
           await bestEffort("finish caller audio", voice.finishInput?.());
         await bestEffort("close the call agent", voice.close());
       };
@@ -435,14 +435,14 @@ export class PhoneCallBridge {
       if ((done.signal.aborted || stopped.aborted) && event.type !== "transcript") return;
       switch (event.type) {
         case "audio":
-          if (!onHold) send(codec.audio(streamId, event.payload));
+          if (!muted()) send(codec.audio(streamId, event.payload));
           return;
         case "speech_started":
-          if (!onHold) send(codec.clear(streamId));
+          if (!muted()) send(codec.clear(streamId));
           return;
         case "transcript":
           // Hold announcements would fill the transcript before the conversation that matters.
-          if (onHold) return;
+          if (muted()) return;
           void record({ speaker: event.speaker, text: event.text, atMs: atMs() });
           return;
         case "tool_call":
@@ -481,14 +481,32 @@ export class PhoneCallBridge {
           return;
         }
         case "wait_on_hold":
-          onHold = true;
-          send(codec.clear(streamId));
-          reply(CALL_AGENT_TOOL_REPLIES.onHold, false);
-          return setStatus("on_hold");
-        case "person_answered":
-          onHold = false;
-          reply(CALL_AGENT_TOOL_REPLIES.personAnswered, true);
-          return setStatus("connected");
+        case "person_answered": {
+          const hold = name === "wait_on_hold";
+          if (hold) {
+            pendingHolds++;
+            send(codec.clear(streamId));
+          }
+          const change = statusWrite.then(async () => {
+            try {
+              await service.setStatus(call, hold ? "on_hold" : "connected", lease);
+              onHold = hold;
+            } catch (error) {
+              if (!done.signal.aborted) reply(CALL_AGENT_TOOL_REPLIES.statusFailed, true);
+              getLogger().error("phone_call.status_failed", { callId: call.id, error });
+              return;
+            } finally {
+              if (hold) pendingHolds--;
+            }
+            if (!done.signal.aborted)
+              reply(
+                hold ? CALL_AGENT_TOOL_REPLIES.onHold : CALL_AGENT_TOOL_REPLIES.personAnswered,
+                !hold,
+              );
+          });
+          statusWrite = bestEffort("reply to a call status change", change);
+          return statusWrite;
+        }
         case "ask_user": {
           const question = typeof args.question === "string" ? args.question : "";
           await bestEffort(
@@ -588,7 +606,6 @@ export class PhoneCallBridge {
     const readUserLines = async () => {
       const fresh = await this.load(call.id);
       if (!fresh || fresh.status === "ended" || fresh.endReason === "ended_by_user") {
-        remoteEnded = fresh?.status === "ended";
         // Gone with its Space, or settled elsewhere: nobody should stay on the line.
         if (!fresh && call.externalId) {
           await bestEffort(
