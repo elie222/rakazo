@@ -6,7 +6,7 @@ description: Take an open pull request to green — wait for CI, triage failing 
 # Watch a PR to green
 
 Take the PR on the current branch (or the number you were given) to a clean
-state: every check terminal and passing, every review comment answered.
+state: every check terminal and passing, every blocking review comment answered.
 
 `pr-digest`, shipped next to this file, does the observing. Use it instead of
 hand-rolling `gh api` calls — it collapses check runs, statuses, and review
@@ -128,8 +128,14 @@ do not mutate external checks without authorization.
 
 ## Comments
 
-Judge each on merits. Review bots are confidently wrong often enough to check,
-and a wrong fix is worse than a declined comment.
+Judge each on merits. Apply this triage to automated review updates, including
+T3 notifications. Read advisory findings once. For advisory feedback, skip style
+preferences, speculative risks and repeated claims without new evidence. They need no
+reply, push or extra review round. If an advisory exposes a concrete regression,
+security issue or data loss, address it before merging regardless of its label.
+Human feedback, inline threads and formal change requests still require attention.
+
+Verify blocking feedback against the current code before acting.
 
 - The flagged code should not exist (unrun harness, speculative path, scope the
   PR does not need) → remove it, validate, and reply that it was removed.
@@ -145,7 +151,7 @@ Do not add a "just in case" guard for a finding you have shown to be wrong;
 reply instead (AGENTS.md). Every push reruns CI, so handle every finding on the
 current head first and push the real fixes together.
 
-Mark a comment handled only after the change, the validation, and the reply have
+Mark a blocking comment handled only after the change, the validation, and the reply have
 all succeeded.
 
 ```bash
@@ -168,11 +174,15 @@ An edit to an inline or conversation root after your reply reopens the finding
 Qodo keeps its findings in one "Code Review by Qodo" comment that it edits on
 every new head, so the digest reads that comment's latest review and lists each
 finding Qodo has not marked resolved or outdated as `(qodo N)`, with its
-category and whether it is new. Each blocks until Qodo resolves it or you post a
-conversation comment that quotes the comment's permalink and the finding's
-title; one comment can answer several. An answered finding stays listed as
-answered and does not reopen when Qodo re-reviews a new head; a finding with a
-new title is a new finding, and an edit that adds one wakes `--watch`. The
+category and whether it is new. The digest lists low and medium severity
+findings and maintainability rule suggestions as advisory. Explicit high or
+critical severity and security tags take priority. Untagged bugs and unknown
+formats still require review. Check advisory titles even on a green verdict
+and read the source comment if the impact is unclear.
+
+For blocking findings, one reply can quote the sticky permalink and each
+finding title. Answered findings stay answered across pushes. If Qodo renames
+a finding, check for new evidence before making another change. The
 `qodo reviewed` line names the commit Qodo last covered; if it is not the head,
 Qodo has not produced a signal on that SHA yet. A Qodo summary, in-progress
 review, or blocked notice keeps the watch active. If the PR is routed to
@@ -183,7 +193,7 @@ Review summaries block only while that reviewer has an active change request;
 a later approval or dismissal clears it. A general comment does not override
 a change request.
 
-The digest prints each finding in full once, then lists it as a one-liner while
+The digest prints each blocking finding in full once, then lists it as a one-liner while
 it stays open, so nothing is hidden and re-observing is cheap. `--all` reprints
 everything. Fetch a raw body only when the excerpt genuinely isn't enough.
 
@@ -225,8 +235,8 @@ Finish only when one observation of a single SHA proves all of:
 2. Every review bot has produced a signal on that SHA. If none has ever
    appeared, require two consecutive observations separated by a full wait
    before concluding none is configured.
-3. Every root comment is answered — inline review threads and conversation
-   comments alike — and no new one appeared.
+3. Every blocking root comment is answered, including inline threads and
+   conversation comments. No new blocker appeared.
 4. At least one full wait happened after your last push or reply.
 
 For a UI change, once the screenshot gallery for that SHA is published, put the
