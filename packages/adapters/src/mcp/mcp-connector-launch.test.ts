@@ -92,7 +92,10 @@ describe("MCP connector managed stdio launch", () => {
   let env: Record<string, string>;
   let args: string[] | undefined;
   const updateMany = vi.fn(
-    async (_args: { where?: { revision?: number }; data: Record<string, unknown> }) => ({
+    async (_args: {
+      where?: { revision?: number; healthStatus?: string };
+      data: Record<string, unknown>;
+    }) => ({
       count: 1,
     }),
   );
@@ -544,51 +547,54 @@ describe("MCP connector managed stdio launch", () => {
     }
   });
 
-  it("keeps a newer revision's health when an older install settles", async () => {
-    const stored = { revision: 1, healthStatus: "unknown" as unknown };
-    updateMany.mockImplementation(async (args) => {
-      const revision = args.where?.revision;
-      if (revision !== undefined && revision !== stored.revision) return { count: 0 };
-      stored.healthStatus = args.data.healthStatus;
-      return { count: 1 };
-    });
-    let finishInstall: (() => Promise<void> | undefined) | undefined;
-    vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
-      options?.onInstall?.();
-      finishInstall = options?.onSettled;
-      return new Promise((_resolve, reject) => {
-        options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
-          once: true,
+  it.each([
+    { revision: 2, healthStatus: "installing" },
+    { revision: 1, healthStatus: "ok" },
+  ])(
+    "preserves another worker's $healthStatus result on revision $revision after a late install",
+    async (newer) => {
+      const stored = { revision: 1, healthStatus: "unknown" as unknown };
+      updateMany.mockImplementation(async (args) => {
+        const revision = args.where?.revision;
+        if (revision !== undefined && revision !== stored.revision) return { count: 0 };
+        if (args.where?.healthStatus && args.where.healthStatus !== stored.healthStatus)
+          return { count: 0 };
+        stored.healthStatus = args.data.healthStatus;
+        return { count: 1 };
+      });
+      let finishInstall: (() => Promise<void> | undefined) | undefined;
+      vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
+        options?.onInstall?.();
+        finishInstall = options?.onSettled;
+        return new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
+            once: true,
+          });
         });
       });
-    });
-    const controller = new AbortController();
-    const connector = connectorFor();
-    try {
-      const discovery = connector.discoverTools({
-        operationId: "test",
-        traceId: "test",
-        spaceId: "w1",
-        userId: "u1",
-        botId: "bot-1",
-        signal: controller.signal,
-      });
-      await vi.waitFor(() => expect(finishInstall).toBeDefined());
-      // An edit elsewhere moved the server on and its check failed.
-      Object.assign(stored, { revision: 2, healthStatus: "error" });
-      controller.abort(new Error("cancelled"));
-      await discovery;
-      await finishInstall?.();
-      expect(stored).toEqual({ revision: 2, healthStatus: "error" });
-      expect(updateMany.mock.calls.map(([args]) => args.where)).toEqual([
-        { id: "server-1", revision: 1 },
-        { id: "server-1", revision: 1 },
-      ]);
-    } finally {
-      updateMany.mockImplementation(async () => ({ count: 1 }));
-      await connector.close();
-    }
-  });
+      const controller = new AbortController();
+      const connector = connectorFor();
+      try {
+        const discovery = connector.discoverTools({
+          operationId: "test",
+          traceId: "test",
+          spaceId: "w1",
+          userId: "u1",
+          botId: "bot-1",
+          signal: controller.signal,
+        });
+        await vi.waitFor(() => expect(finishInstall).toBeDefined());
+        Object.assign(stored, newer);
+        controller.abort(new Error("cancelled"));
+        await discovery;
+        await finishInstall?.();
+        expect(stored).toEqual(newer);
+      } finally {
+        updateMany.mockImplementation(async () => ({ count: 1 }));
+        await connector.close();
+      }
+    },
+  );
 
   it("resets installing health after a timed out discovery's shared install settles", async () => {
     let finishInstall: (() => Promise<void> | undefined) | undefined;

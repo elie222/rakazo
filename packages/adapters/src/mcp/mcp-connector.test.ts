@@ -1746,6 +1746,57 @@ describe("MCP connector session cache", () => {
       });
     });
 
+    it("leaves another worker's recovery intact when a detached install settles", async () => {
+      const entered = deferred();
+      const release = deferred();
+      let settle: (() => unknown) | undefined;
+      vi.spyOn(installer, "ensureMcpPackage").mockImplementationOnce(async (_spec, options) => {
+        options?.onInstall?.();
+        settle = options?.onSettled;
+        entered.resolve();
+        await release.promise;
+        throw new Error("interrupted");
+      });
+      let status = "unknown";
+      const updateMany = async ({
+        where,
+        data,
+      }: {
+        where: { healthStatus?: string };
+        data: { healthStatus: string };
+      }) => {
+        if (!where.healthStatus || where.healthStatus === status) status = data.healthStatus;
+      };
+      const connector = new McpConnector(
+        { mcpServer: { ...NO_SHARED_SERVERS, updateMany } } as never,
+        {} as never,
+        { network: TEST_NETWORK, stdioEnabled: true, allowedCommands: ["npx"] },
+      );
+      try {
+        const server = {
+          ...SERVER,
+          transport: "stdio",
+          endpoint: null,
+          command: "npx",
+          args: ["-y", "@demo/mcp@1.0.0"],
+          revision: 1,
+        };
+        const pending = connector.probe(server as never, { spaceId: "w1", userId: "u1" });
+        await entered.promise;
+        const closing = connector.close();
+        release.resolve();
+        await Promise.all([pending, closing]);
+        expect(status).toBe("unknown");
+        status = "ok";
+        await settle?.();
+        expect(status).toBe("ok");
+      } finally {
+        release.resolve();
+        vi.restoreAllMocks();
+        await connector.close();
+      }
+    });
+
     it("suppresses stdio installer health writes too when recordHealth is false", async () => {
       let callbacksRan = 0;
       vi.spyOn(installer, "ensureMcpPackage").mockImplementation(async (_spec, options) => {
@@ -4043,6 +4094,44 @@ describe("MCP connector tool list cache", () => {
       expect(state.lists).toBe(2);
       expect(health).toEqual(["ok", "error", "ok"]);
     } finally {
+      await connector.close();
+    }
+  });
+
+  it("dates manual failure before discovery recovers during session cleanup", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const state = { failNext: false, initializations: 0 };
+    const connector = cachedConnector(state);
+    const closing = deferred();
+    const release = deferred();
+    try {
+      await connector.discoverTools(context);
+      const close = McpSession.prototype.close;
+      vi.spyOn(McpSession.prototype, "close").mockImplementationOnce(async function (
+        this: McpSession,
+        afterClose,
+      ) {
+        closing.resolve();
+        await release.promise;
+        await close.call(this, afterClose);
+      });
+      state.failNext = true;
+      const pending = connector.probe(SERVER as never, {
+        spaceId: "w1",
+        userId: "u1",
+        recordHealth: false,
+      });
+      await closing.promise;
+      vi.setSystemTime(Date.now() + 1000);
+      state.failNext = false;
+      expect(await connector.discoverTools(context)).toMatchObject([{ name: "mcp__demo__echo" }]);
+      release.resolve();
+      const result = await pending;
+      expect(result.status).toBe("error");
+      expect(result.observedAt?.getTime()).toBeLessThan(Date.now());
+    } finally {
+      release.resolve();
+      vi.useRealTimers();
       await connector.close();
     }
   });

@@ -9,7 +9,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { usableMcpServerIn } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
@@ -44,7 +44,6 @@ import type { McpOAuthBroker, OAuthMaterial } from "./mcp-oauth.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
 import type { McpServerHealthUpdate } from "./mcp-server-health.js";
-import { writeMcpServerHealth } from "./mcp-server-health.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
 import {
   currentMcpAssignment,
@@ -678,21 +677,11 @@ export class McpConnector implements ConnectorProvider {
     recordHealth: boolean,
     probe: Promise<McpServerProbe>,
   ): Promise<McpServerProbe> {
-    const result = await probe;
-    // Timestamp manual failures before invalidation can trigger a newer discovery.
-    const update =
-      !recordHealth && result.status === "error" ? { ...result, observedAt: new Date() } : result;
+    const update = await probe;
     if (update.status === "unknown") {
       // Save marks stdio servers installing even when the package is already present.
       if (recordHealth && server.transport === "stdio")
-        await bestEffort(
-          "clear interrupted MCP installation",
-          writeMcpServerHealth(
-            this.prisma,
-            { id: server.id, revision: server.revision, healthStatus: "installing" },
-            update,
-          ),
-        );
+        await this.sessions.clearInstallation(server);
       return update;
     }
     if (recordHealth) {
@@ -721,7 +710,7 @@ export class McpConnector implements ConnectorProvider {
     recordHealth: boolean,
   ): Promise<McpServerProbe> {
     let secrets: string[] = [];
-    let update: McpServerProbe;
+    let standalone: Parameters<typeof closeEntry>[0] | undefined;
     // A process this one already runs (or is starting) answers; never launch a second.
     const shared = this.sessions.hasRevision(key, server.revision);
     try {
@@ -746,20 +735,17 @@ export class McpConnector implements ConnectorProvider {
         const connected = await this.sessions.connectSession(server, context, () => undefined, {
           recordHealth,
         });
+        standalone = connected;
         secrets = [
           ...this.sessions.oauthSecrets(connected.material),
           ...(connected.launchSecrets ?? []),
         ];
-        try {
-          peer = connected.session.client.getServerVersion()?.name;
-          ({ tools } = await connected.session.listTools({ signal: context.signal }));
-        } finally {
-          await closeEntry(connected);
-        }
+        peer = connected.session.client.getServerVersion()?.name;
+        ({ tools } = await connected.session.listTools({ signal: context.signal }));
       }
       this.unavailable.delete(key);
       this.discoveryBackoff.delete(key);
-      update = {
+      return {
         status: "ok",
         message: null,
         toolCount: tools.length,
@@ -767,11 +753,14 @@ export class McpConnector implements ConnectorProvider {
       };
     } catch (error) {
       if (this.sessions.isClosed) return { status: "unknown" };
-      // Like discovery: a shared session that cannot list its tools is dropped.
+      // Discovery can reconnect while the failed session is still closing.
+      const observedAt = new Date();
       if (shared) await this.sessions.evictOnFailure(key, error, context.signal);
-      update = { status: "error", message: sanitizeConnectorError(error, secrets) };
+      if (this.sessions.isClosed) return { status: "unknown" };
+      return { status: "error", message: sanitizeConnectorError(error, secrets), observedAt };
+    } finally {
+      if (standalone) await closeEntry(standalone);
     }
-    return update;
   }
 
   close(): Promise<void> {

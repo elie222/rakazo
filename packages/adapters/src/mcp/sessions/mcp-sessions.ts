@@ -30,7 +30,7 @@ import {
   parseNpxLaunch,
 } from "../mcp-package-installer.js";
 import type { McpServerHealthUpdate } from "../mcp-server-health.js";
-import { recordMcpServerHealth } from "../mcp-server-health.js";
+import { recordMcpServerHealth, writeMcpServerHealth } from "../mcp-server-health.js";
 import { McpSession, mcpStdioRefusal } from "../mcp-transport.js";
 import { accessTokenExpiresAt, TOKEN_REFRESH_SKEW_MS } from "../oauth/mcp-oauth-material.js";
 import type { RemoteTransportDependencies } from "../remote-mcp.js";
@@ -152,7 +152,7 @@ export class McpSessions {
   private readonly connecting = new Map<string, PendingSession>();
   private readonly healthWrites = new Map<
     string,
-    { value: string; at: number; status: McpServerHealthUpdate["status"] }
+    { value: string; at: number; status: McpServerHealthUpdate["status"]; revision?: number }
   >();
   /** Session keys whose npx package is being installed right now. */
   private readonly installing = new Set<string>();
@@ -196,6 +196,21 @@ export class McpSessions {
     return this.installing.has(key);
   }
 
+  async clearInstallation(server: McpServer) {
+    // A detached install can settle after shutdown or another worker's successful check.
+    const marker = this.healthWrites.get(server.id);
+    if (marker?.status === "installing" && marker.revision === server.revision)
+      this.healthWrites.delete(server.id);
+    await bestEffort(
+      "clear MCP installation status",
+      writeMcpServerHealth(
+        this.prisma,
+        { id: server.id, revision: server.revision, healthStatus: "installing" },
+        { status: "unknown" },
+      ),
+    );
+  }
+
   clearProbeHealth(serverId: string) {
     if (this.healthWrites.get(serverId)?.status !== "installing")
       this.healthWrites.delete(serverId);
@@ -221,7 +236,12 @@ export class McpSessions {
     const last = this.healthWrites.get(serverId);
     const now = Date.now();
     if (!options.force && last?.value === value && now - last.at < HEALTH_REWRITE_MS) return;
-    this.healthWrites.set(serverId, { value, at: now, status: update.status });
+    this.healthWrites.set(serverId, {
+      value,
+      at: now,
+      status: update.status,
+      revision: options.revision,
+    });
     try {
       await recordMcpServerHealth(this.prisma, serverId, update, options.revision);
     } catch {
@@ -634,6 +654,7 @@ export class McpSessions {
           );
           const installKey = this.sessionKey(server, context);
           const recordInstallHealth = options?.recordHealth !== false;
+          let marking: Promise<void> | undefined;
           let installHealth: { value: string; at: number } | undefined;
           try {
             installedBin = await ensureMcpPackage(npx.spec, {
@@ -643,22 +664,19 @@ export class McpSessions {
               signal: context.signal,
               env: installEnv,
               onSettled: async () => {
+                await marking;
                 if (
                   recordInstallHealth &&
                   installHealth &&
                   this.healthWrites.get(server.id) === installHealth
                 )
-                  await this.recordHealth(
-                    server.id,
-                    { status: "unknown", message: null },
-                    { force: true, revision: server.revision },
-                  );
+                  await this.clearInstallation(server);
               },
               onInstall: () => {
                 this.installing.add(installKey);
                 if (!recordInstallHealth) return;
                 const installing = { status: "installing", message: null } as const;
-                void this.recordHealth(server.id, installing, {
+                marking = this.recordHealth(server.id, installing, {
                   force: true,
                   revision: server.revision,
                 });
@@ -666,6 +684,7 @@ export class McpSessions {
               },
             });
           } finally {
+            await marking;
             this.installing.delete(installKey);
           }
         }
