@@ -123,6 +123,7 @@ export async function failRunBeforeTurn(
   botName: string,
   lease: { attemptId: string; workerId: string; fence: number },
   message: string,
+  options?: { pauseRoutineOnRepeat?: boolean },
 ): Promise<boolean> {
   const failed = await deps.events.finalizeRun({
     spaceId: run.spaceId,
@@ -138,6 +139,14 @@ export async function failRunBeforeTurn(
   });
   if (!failed) return false;
   await enqueueSteeringContinuation(deps, failed.continuationRunId);
+  if (options?.pauseRoutineOnRepeat && run.trigger === "routine" && run.routineId) {
+    await pauseRoutineAfterRepeatedFailures(deps, {
+      routineId: run.routineId,
+      userId: run.userId,
+      spaceId: run.spaceId,
+      botId: run.botId,
+    });
+  }
   if (run.trigger === "bot_message") {
     await returnBotMessageOutcome(
       deps,
@@ -578,26 +587,14 @@ export async function retryRunSetup(
     const bot = await whileDatabaseDown("run setup", () =>
       deps.prisma.bot.findUnique({ where: { id: run.botId }, select: { name: true } }),
     );
-    const finalized = await failRunBeforeTurn(
+    await failRunBeforeTurn(
       deps,
       run,
       bot?.name ?? "",
       { attemptId: attempt.id, workerId, fence },
       setupMessage,
+      { pauseRoutineOnRepeat: diskTooLarge || recoveryRequired },
     );
-    if (
-      finalized &&
-      run.trigger === "routine" &&
-      run.routineId &&
-      (diskTooLarge || recoveryRequired)
-    ) {
-      await pauseRoutineAfterRepeatedFailures(deps, {
-        routineId: run.routineId,
-        userId: run.userId,
-        spaceId: run.spaceId,
-        botId: run.botId,
-      });
-    }
     return;
   }
   const retryDelay = providerOutage
