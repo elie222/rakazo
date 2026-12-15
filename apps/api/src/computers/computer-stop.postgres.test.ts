@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext, ComputerRef, JobPublisher, PortableFile } from "@rakazo/adapter-kit";
 import { SandboxDamagedError, SandboxRateLimitError } from "@rakazo/adapter-kit";
@@ -23,6 +24,7 @@ import {
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { handleRpcError } from "../rpc-errors.js";
 
 const describePostgres =
   process.env.VERIFY_DATABASE === "1" && process.env.DATABASE_URL ? describe : describe.skip;
@@ -32,6 +34,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 class FailingSandbox extends FakeSandboxProvider {
   saveError: Error | undefined;
   stopError: Error | undefined;
+  onStop: (() => Promise<void> | void) | undefined;
   exported = vi.fn();
   stopped = vi.fn();
 
@@ -51,6 +54,7 @@ class FailingSandbox extends FakeSandboxProvider {
   ): Promise<void> {
     this.stopped(options);
     if (this.stopError) throw this.stopError;
+    await this.onStop?.();
     await super.stop(computer, context);
   }
 }
@@ -157,21 +161,37 @@ describePostgres("computer stop (PostgreSQL)", () => {
       dataDir,
       env: {},
     } as unknown as RouterDeps);
-    const stop = async () => {
-      const { response } = await new RPCHandler(router).handle(
-        new Request("https://api.example.test/rpc/computer/stop", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ json: { botId: bot.id } }),
-        }),
-        { prefix: "/rpc", context: { actor } },
-      );
-      return response?.status;
-    };
+    const computerRequest = (path: string, json: Record<string, unknown>) =>
+      new Request(`https://api.example.test/rpc/computer/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json }),
+      });
+    const stopHandler = new RPCHandler(router);
+    const restartHandler = new RPCHandler(router, {
+      clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
+    });
+    const stop = async () =>
+      (
+        await stopHandler.handle(computerRequest("stop", { botId: bot.id }), {
+          prefix: "/rpc",
+          context: { actor },
+        })
+      ).response?.status;
+    const restart = async (expectedComputerId?: string) =>
+      (
+        await restartHandler.handle(
+          computerRequest("restart", {
+            botId: bot.id,
+            ...(expectedComputerId ? { expectedComputerId } : {}),
+          }),
+          { prefix: "/rpc", context: { actor } },
+        )
+      ).response?.status;
     const staleRead = (change: () => Promise<unknown>) => {
       afterRead = change;
     };
-    return { id, computer, sandbox, enqueue, jobs, stop, boot, staleRead };
+    return { id, bot, computer, sandbox, enqueue, jobs, stop, restart, boot, staleRead };
   }
 
   it.each([
@@ -266,6 +286,68 @@ describePostgres("computer stop (PostgreSQL)", () => {
     expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
       state: "running",
     });
+  });
+
+  it("does not overwrite or boot a computer another claimant took during Restart's stop", async () => {
+    const { computer, sandbox, restart } = await runningComputer();
+    const provision = vi.spyOn(sandbox, "provision");
+    const before = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    let newerStamp: Date | undefined;
+    sandbox.onStop = async () => {
+      const claimed = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      newerStamp = new Date(claimed.updatedAt.getTime() + 1_000);
+      await system.computer.update({
+        where: { id: computer.id },
+        data: { state: "suspending", updatedAt: newerStamp },
+      });
+    };
+
+    expect(await restart()).toBe(409);
+
+    expect(newerStamp).toBeDefined();
+    expect(sandbox.stopped).toHaveBeenCalledOnce();
+    expect(provision).not.toHaveBeenCalled();
+    expect(sandbox.boxes.get(before.providerRef!)?.running).toBe(false);
+    const after = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(after).toMatchObject({
+      state: "suspending",
+      kind: before.kind,
+      providerRef: before.providerRef,
+    });
+    expect(after.updatedAt.getTime()).toBe(newerStamp!.getTime());
+  });
+
+  it("refuses Restart before changing state, leases or the provider for a memory-preserving kind", async () => {
+    const { bot, computer, sandbox, restart } = await runningComputer();
+    await system.computer.update({ where: { id: computer.id }, data: { kind: "instabox" } });
+    const lease = await system.computerExecutionLease.create({
+      data: {
+        computerId: computer.id,
+        botId: bot.id,
+        runId: randomUUID(),
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const provision = vi.spyOn(sandbox, "provision");
+    const before = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+
+    expect(await restart()).toBe(400);
+
+    expect(sandbox.stopped).not.toHaveBeenCalled();
+    expect(provision).not.toHaveBeenCalled();
+    const after = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+    expect(after).toMatchObject({
+      state: before.state,
+      kind: "instabox",
+      providerRef: before.providerRef,
+    });
+    expect(after.updatedAt.getTime()).toBe(before.updatedAt.getTime());
+    const afterLease = await system.computerExecutionLease.findUniqueOrThrow({
+      where: { computerId_botId: { computerId: computer.id, botId: bot.id } },
+    });
+    expect(afterLease.expiresAt.getTime()).toBe(lease.expiresAt.getTime());
+    expect(afterLease.updatedAt.getTime()).toBe(lease.updatedAt.getTime());
+    expect(afterLease.fence).toBe(lease.fence);
   });
 
   it.each([

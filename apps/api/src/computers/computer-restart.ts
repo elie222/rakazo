@@ -1,12 +1,21 @@
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import {
-  EXECUTION_LEASE_MS,
   endTeachingWithLease,
+  hasLiveForeignRunLease,
+  isAbandonedLifecycleClaim,
   isSandboxGoneError,
+  rateLimitEnds,
+  scheduleComputerSleep,
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, ComputerStatus } from "@rakazo/contracts";
-import { ClientError, deadlineSignal, stoppedComputer, withAbort } from "@rakazo/core";
+import {
+  ClientError,
+  controlAfterPause,
+  deadlineSignal,
+  stoppedComputer,
+  withAbort,
+} from "@rakazo/core";
 import {
   computerServesBot,
   expireComputerExecutionLeases,
@@ -20,7 +29,6 @@ import type { getComputerBot } from "./computer-control.js";
 import {
   assertComputerRepairTarget,
   assertNotAnotherPersonsControl,
-  computerStatus,
   otherActiveRunOnComputer,
 } from "./computer-control.js";
 
@@ -40,67 +48,114 @@ export async function restartComputer(
   bootNow: () => Promise<ComputerStatus>,
 ): Promise<ComputerStatus> {
   if (!bot.computer) throw new IsolationError();
-  assertComputerRepairTarget(bot.computer.id, expectedComputerId);
-  assertNotAnotherPersonsControl(bot.computer, actor);
-  if (bot.computer.state === "quarantined") {
+  const computer = bot.computer;
+  assertComputerRepairTarget(computer.id, expectedComputerId);
+  assertNotAnotherPersonsControl(computer, actor);
+  if (computer.state === "quarantined") {
     throw new ClientError(
       "CONFLICT",
       "Computer is quarantined; recover it instead of restarting it",
     );
   }
-  const controlLeaseId = bot.computer.controlLeaseId;
+  const previousState = computer.state;
+  const previousStamp = computer.updatedAt;
+  const previousControl = {
+    controlHolder: computer.controlHolder,
+    controlLeaseId: computer.controlLeaseId,
+    controlLeaseExpiresAt: computer.controlLeaseExpiresAt,
+    controlBotId: computer.controlBotId,
+    controlUserId: computer.controlUserId,
+  };
+  const controlLeaseId = previousControl.controlLeaseId;
   const now = new Date();
-  const bootClaim = bot.computer.state === "booting" || bot.computer.state === "suspending";
-  if (bootClaim && now.getTime() - bot.computer.updatedAt.getTime() < EXECUTION_LEASE_MS) {
+  const bootClaim = previousState === "booting" || previousState === "suspending";
+  if (bootClaim && !isAbandonedLifecycleClaim(previousStamp, now.getTime())) {
     throw new ClientError("CONFLICT", "Computer is busy");
   }
+  if (bootClaim) {
+    // A stale stamp can still belong to a slow dedicated boot whose run lease heartbeats, or a
+    // Team boot still holding its execution lease. Never steal either; normal running restarts
+    // skip this because they intentionally interrupt this bot's own work.
+    const provisionStillLive =
+      computer.scope === "team"
+        ? previousState === "booting" &&
+          (await deps.prisma.computerExecutionLease.findFirst({
+            where: { computerId: computer.id, expiresAt: { gt: now } },
+            select: { id: true },
+          })) !== null
+        : await hasLiveForeignRunLease(deps.prisma, computer);
+    if (provisionStillLive) throw new ClientError("CONFLICT", "Computer is busy");
+  }
+  // Advance past the observed stamp so a second claim from the same read cannot also match,
+  // even when the clock is still in that millisecond or behind the stored stamp.
+  const claimStamp = new Date(Math.max(now.getTime(), previousStamp.getTime() + 1));
   const claimed = await deps.prisma.computer.updateMany({
     where: {
-      id: bot.computer.id,
-      state: bot.computer.state,
-      providerRef: bot.computer.providerRef,
-      kind: bot.computer.kind,
+      id: computer.id,
+      state: previousState,
+      providerRef: computer.providerRef,
+      kind: computer.kind,
       // An update, recovery or reset reserves the computer; forcing a restart over it would
       // stop the machine out from under that operation and boot into its reservation.
       maintenanceId: null,
-      controlHolder: bot.computer.controlHolder,
+      controlHolder: previousControl.controlHolder,
       controlLeaseId,
       // The bot may have moved off this computer since the read above; never stop a machine
       // it no longer serves, even if the caller named it correctly at dialog-open time.
-      AND: [computerServesBot(bot.id)],
+      AND: [computerServesBot(bot.id, { computerSwitching: false })],
       // Fence every claim on the read stamp: a restart or boot that completed meanwhile moved
       // it (even when it resumed the same machine and lease), and this stale request must
       // refuse instead of stopping that fresh session.
-      updatedAt: bot.computer.updatedAt,
+      updatedAt: previousStamp,
       executionLeases: {
         none: { botId: { not: bot.id }, expiresAt: { gt: now } },
       },
     },
-    data: { state: "suspending" },
+    data: {
+      state: "suspending",
+      updatedAt: claimStamp,
+      // Park any old screen control with the claim. Otherwise an ordinary expiry job for that
+      // lease can clear the row (and move updatedAt) while the provider stop is running,
+      // stranding the already-stopped guest behind a failed final write. Rollback restores it
+      // if the stop is refused before the guest is stopped; the final write releases it.
+      ...controlAfterPause(controlLeaseId),
+    },
   });
   if (claimed.count !== 1) {
     throw new ClientError("CONFLICT", "Computer is busy");
   }
-  const otherRun = await otherActiveRunOnComputer(deps.prisma, bot.computer.id, bot.id);
-  if (otherRun) {
-    await deps.prisma.computer.updateMany({
-      where: { id: bot.computer.id, state: "suspending" },
-      // Restore the claim stamp too, or the rollback re-arms the stale-claim wait it just used.
-      data: { state: bot.computer.state, updatedAt: bot.computer.updatedAt },
+  const restoreClaim = () =>
+    deps.prisma.computer.updateMany({
+      where: {
+        id: computer.id,
+        state: "suspending",
+        updatedAt: claimStamp,
+        maintenanceId: null,
+      },
+      data: {
+        state: previousState,
+        updatedAt: previousStamp,
+        ...previousControl,
+      },
     });
-    throw new ClientError("CONFLICT", "Other Team bots are still using this computer");
-  }
-  // The whole teardown is one rollback unit: any failure before the boot restores the row it
-  // claimed, so a failed restart never leaves an orphaned "suspending" claim blocking boots.
+  // The whole teardown is one rollback unit until the provider confirms the stop: any failure
+  // before then restores the row it claimed, so a failed restart never leaves an orphaned
+  // "suspending" claim blocking boots. After the stop lands, a failure must not restore the
+  // old running state.
   let paused = false;
   let gone = false;
   let stopAborted = false;
+  let stopConfirmed = false;
   try {
+    const otherRun = await otherActiveRunOnComputer(deps.prisma, computer.id, bot.id);
+    if (otherRun) {
+      throw new ClientError("CONFLICT", "Other Team bots are still using this computer");
+    }
     await expireComputerExecutionLeases(deps.prisma, {
-      computerId: bot.computer.id,
+      computerId: computer.id,
       botId: bot.id,
     });
-    if (bot.computer.providerRef) {
+    if (computer.providerRef) {
       try {
         const ctx = computerContext(actor, bot.id, "stop");
         // Outlasts providers' own stall handling (an archiving stop force-stops itself after
@@ -113,9 +168,10 @@ export async function restartComputer(
           },
           { once: true },
         );
+        if (stopSignal.aborted) stopAborted = true;
         const outcome = await withAbort(
           deps.sandbox.stop(
-            toComputerRef(bot.computer),
+            toComputerRef(computer),
             { ...ctx, signal: stopSignal },
             {
               discardUnsaved: true,
@@ -124,42 +180,54 @@ export async function restartComputer(
           stopSignal,
         );
         paused = outcome === "paused";
+        stopConfirmed = true;
       } catch (error) {
         // The sandbox is already gone: nothing left to stop.
         if (!isSandboxGoneError(error)) throw error;
         gone = true;
+        stopConfirmed = true;
       }
     }
     const stopped = await deps.prisma.computer.updateMany({
       where: {
-        id: bot.computer.id,
+        id: computer.id,
         state: "suspending",
-        providerRef: bot.computer.providerRef,
-        kind: bot.computer.kind,
-        controlLeaseId,
+        updatedAt: claimStamp,
+        providerRef: computer.providerRef,
+        kind: computer.kind,
+        maintenanceId: null,
       },
       // Only a provider-confirmed loss clears the reference: a normal stop keeps the machine
       // (paused, or archived by the provider), and the boot below resumes it with its latest disk
       // instead of restoring the older saved home over files the stop just archived.
-      data:
-        gone || !bot.computer.providerRef
-          ? stoppedComputer({ machine: "gone", control: "release" })
-          : stoppedComputer({ machine: "kept", control: "release" }),
+      data: {
+        ...stoppedComputer({
+          machine: gone || !computer.providerRef ? "gone" : "kept",
+          control: "release",
+        }),
+        updatedAt: claimStamp,
+      },
     });
-    if (stopped.count !== 1) return computerStatus(deps, actor, bot.id);
-    await recordComputerRunEnd(deps.prisma, bot.computer, gone || paused ? "gone" : "stopped");
+    if (stopped.count !== 1) {
+      // Lost the claim to another owner while stopping: never overwrite it, report success, or boot.
+      throw new ClientError("CONFLICT", "Computer is busy");
+    }
+    // recordComputerRunEnd catches its own write failures, so usage cleanup cannot strand the
+    // replacement boot.
+    await recordComputerRunEnd(deps.prisma, computer, gone || paused ? "gone" : "stopped");
   } catch (error) {
     // An aborted stop may still land provider-side after we stop waiting (some providers
     // ignore the signal), so the suspending claim stays: a new boot waits on it instead of
-    // racing the late stop, and it goes stale for reclaim like any abandoned claim.
-    if (!stopAborted) {
-      await bestEffort(
+    // racing the late stop, and it goes stale for reclaim like any abandoned claim. Once the
+    // stop landed, never put the old state back: the guest is no longer running.
+    if (!stopConfirmed && !stopAborted) {
+      const restored = await bestEffort(
         "restore computer state after a refused restart stop",
-        deps.prisma.computer.updateMany({
-          where: { id: bot.computer.id, state: "suspending" },
-          data: { state: bot.computer.state, updatedAt: bot.computer.updatedAt },
-        }),
+        restoreClaim(),
       );
+      if (previousState === "running" && restored?.count === 1) {
+        scheduleComputerSleep(deps.jobs, computer.id, undefined, rateLimitEnds(error));
+      }
     }
     throw error;
   }
@@ -171,7 +239,7 @@ export async function restartComputer(
   );
   await bestEffort(
     "cancel computer control expiry after restart",
-    deps.jobs.cancel(computerControlExpireJobKey(bot.computer.id, controlLeaseId ?? undefined)),
+    deps.jobs.cancel(computerControlExpireJobKey(computer.id, controlLeaseId ?? undefined)),
   );
   return bootNow();
 }

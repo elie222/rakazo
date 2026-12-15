@@ -66,6 +66,7 @@ export function toComputerStatus(
     controlHolder: string;
     controlBotId?: string | null;
     homeRevision: string;
+    providerRef?: string | null;
     maintenanceId?: string | null;
     diskUsedBytes?: bigint | null;
     diskFreeBytes?: bigint | null;
@@ -112,6 +113,15 @@ export function toComputerStatus(
     diskPercent !== null &&
     diskPercent >= DISK_WARNING_PERCENT &&
     diskPercent > (computer?.diskDismissedPercent ?? 0);
+  const forceRestartUnavailable =
+    !computer ||
+    capabilities.unavailable === true ||
+    capabilities.runsOnUserMachine ||
+    computer.state === "quarantined" ||
+    Boolean(computer.maintenanceId) ||
+    // A stale first boot with no machine yet has nothing to stop, so it can start fresh even
+    // where stopping a live machine would keep its running session.
+    (!capabilities.forceRestart && computer.providerRef !== null);
   return {
     botId,
     ...(computer?.id ? { computerId: computer.id } : {}),
@@ -135,6 +145,7 @@ export function toComputerStatus(
     ...(capabilities.inPlaceUpdate && computer?.state === "suspending"
       ? { repairBlocked: true }
       : {}),
+    ...(forceRestartUnavailable ? { forceRestartUnavailable: true } : {}),
     terminalAvailable: capabilities.terminal,
     ...(capabilities.runsOnUserMachine ? { runsOnUserMachine: true } : {}),
     ...(diskFull ? { diskFullPercent: diskPercent } : {}),

@@ -363,6 +363,17 @@ export function computerRoutes(ctx: RouterContext) {
       }),
       restart: authed.computer.restart.handler(async ({ context, input }) => {
         const bot = await computerBot(context.actor, input.botId);
+        const computer = bot.computer;
+        if (computer) {
+          const capabilities = sandboxKindCapabilities(computer.kind);
+          if (
+            capabilities.runsOnUserMachine ||
+            capabilities.unavailable ||
+            (!capabilities.forceRestart && computer.providerRef)
+          ) {
+            throw new ClientError("BAD_REQUEST", "This computer does not support force restart.");
+          }
+        }
         return restartComputer(deps, context.actor, bot, input.expectedComputerId, () =>
           bootNow(context.actor, bot),
         );

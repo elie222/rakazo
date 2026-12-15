@@ -117,7 +117,7 @@ export function useComputerControls({
   useEffect(() => {
     setScreenLoadError(null);
   }, [computerBot?.id, screenUrl]);
-  const computerBootEpoch = useRef(0);
+  const computerBoot = useRef<{ botId: string } | null>(null);
   const [refusedBootBotId, setRefusedBootBotId] = useState<string | null>(null);
   const controlRequests = useRef(new Set<string>());
 
@@ -134,8 +134,9 @@ export function useComputerControls({
     if (takeControl) controlRequests.current.add(targetBotId);
     setScreenUrlLoadedBotId(null);
     screenAwaitsRetry.current = false;
-    const epoch = ++computerBootEpoch.current;
-    const stillThisBoot = () => computerBootEpoch.current === epoch;
+    const boot = { botId: targetBotId };
+    computerBoot.current = boot;
+    const stillThisBoot = () => computerBoot.current === boot;
     const stillThisBot = () =>
       computerBotIdRef.current === targetBotId || activeBotId.current === targetBotId;
     const cached = computerCacheRef.current.get(targetBotId);
@@ -490,19 +491,22 @@ export function useComputerControls({
   const busyBotName =
     !running && refusedBootBotId === computer?.botId ? computer?.busyBotName : null;
   // A force restart replaces the machine, so the screen starts over like an explicit reconnect.
-  // Any boot still in flight is superseded: its late failure must not mask the new screen.
+  // This bot's boot still in flight is superseded: its late failure must not mask the new screen.
   const afterComputerRestart = async () => {
     if (!computerBot) return;
-    if (activeBotId.current !== computerBot.id) {
+    if (
+      computerBotIdRef.current !== computerBot.id ||
+      (computerRef.current && computerRef.current.botId !== computerBot.id)
+    ) {
       await refreshComputerFor(computerBot.id);
       return;
     }
-    computerBootEpoch.current += 1;
-    setBootingBotId(null);
+    if (computerBoot.current?.botId === computerBot.id) computerBoot.current = null;
+    setBootingBotId((current) => (current === computerBot.id ? null : current));
     setComputerError(null);
     setComputerErrorFromScreen(false);
     setScreenLoadError(null);
-    setScreenUrlLoadedBotId(null);
+    setScreenUrlLoadedBotId((current) => (current === computerBot.id ? null : current));
     screenAwaitsRetry.current = false;
     resetScreenReconnect();
     await refreshComputerFor(computerBot.id);

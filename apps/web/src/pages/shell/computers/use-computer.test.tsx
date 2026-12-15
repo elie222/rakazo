@@ -2,23 +2,20 @@
 
 import { COMPUTER_ALLOWANCE_USED_ERROR } from "@rakazo/contracts";
 import { SCREEN_RECONNECT_STABLE_MS } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
 import { act } from "react";
-import type { Root } from "react-dom/client";
-import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCREEN_FRAME_LOAD_TIMEOUT_MS, screenFrames } from "../../../lib/computers/computer-screen";
+import { createQueryRoot as createRoot } from "../../../lib/query/query-root.test-support";
 
-vi.mock("@rakazo/ui-web", () => ({
+vi.mock("@rakazo/ui-web", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rakazo/ui-web")>()),
   Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   Spinner: () => null,
 }));
 vi.mock("../../../components/computers/ComputerMaintenanceActions", () => ({
   ComputerMaintenanceActions: () => <button type="button">Restore last save</button>,
-}));
-vi.mock("../../../components/computers/ComputerRestartButton", () => ({
-  ComputerRestartButton: () => <button type="button">Restart computer</button>,
 }));
 
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -27,7 +24,7 @@ import type { ComputerState } from "./use-computer";
 import { useComputerControls, useComputerState } from "./use-computer";
 
 let container: HTMLDivElement;
-let root: Root;
+let root: ReturnType<typeof createRoot>;
 let state: ComputerState;
 let codes = 0;
 type ScreenAnswer = { url: string; singleUseSignIn?: { screen: string } };
@@ -41,7 +38,7 @@ let screenAnswer: () => ScreenAnswer = nextSingleUseScreen;
 const screenUrl = vi.fn(async () => screenAnswer());
 /** The bot whose chat is open, and the screen each render drew for it. */
 let activeId = "bot-1";
-const activeBotId = { current: activeId };
+const activeBotId: { current: string | undefined } = { current: activeId };
 let drawn: Array<{ botId: string; url: string | null }> = [];
 
 /** The hook with the frame the panel draws: gone while an error replaces the screen. */
@@ -1175,10 +1172,42 @@ async function renderRetryControls() {
       onUpgrade: vi.fn(),
       onSendError: vi.fn(),
     });
-    return <>{controls.computerScreenError}</>;
+    return (
+      <>
+        {controls.computerScreenError}
+        {controls.computerBooting}
+      </>
+    );
   }
   await act(async () => root.render(<Controls />));
   return boot;
+}
+
+function buttonNamed(label: string) {
+  const found = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === label,
+  );
+  if (!found) throw new Error(`No ${label} button`);
+  return found;
+}
+
+const clickButton = (label: string) => act(async () => buttonNamed(label).click());
+
+function stubRestartResponse(answer: () => Promise<Response> | Response) {
+  const requests: Array<{ procedure: string; input: unknown }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      if (!(input instanceof Request)) return new Response(null, { status: 204 });
+      const request = input;
+      const path = new URL(request.url).pathname;
+      if (!path.startsWith("/rpc/")) return new Response(null, { status: 204 });
+      const { json } = await request.json();
+      requests.push({ procedure: path.slice("/rpc/".length), input: json });
+      return answer();
+    }),
+  );
+  return requests;
 }
 
 it("starts a running computer with no screen only on explicit Reconnect", async () => {
@@ -1192,9 +1221,291 @@ it("starts a running computer with no screen only on explicit Reconnect", async 
   expect(boot).toHaveBeenCalledExactlyOnceWith({ botId: "bot-fixture" });
 });
 
-it("offers Recover for a computer that failed to boot", async () => {
-  await renderRetryControls();
-  await act(async () => state.commitComputer({ state: "error", kind: "browser" } as never));
+it("offers Recover and Force restart for a computer that failed to boot", async () => {
+  const boot = await renderRetryControls();
+  await act(async () =>
+    state.commitComputer({ botId: "bot-fixture", state: "error", kind: "browser" } as never),
+  );
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
-  expect(buttons).toEqual(["Restart computer", "Restore last save", "Restart computer"]);
+  expect(buttons).toEqual(["Restart computer", "Restore last save", "Force restart computer"]);
+  await act(async () => buttonNamed("Restart computer").click());
+  expect(boot).toHaveBeenCalledExactlyOnceWith({ botId: "bot-fixture" });
+});
+
+it.each(["error", "booting"] as const)(
+  "force-restarts from the %s panel without starting a separate boot",
+  async (computerState) => {
+    vi.useRealTimers();
+    const boot = await renderRetryControls();
+    const requests = stubRestartResponse(() =>
+      Response.json({ json: { botId: "bot-fixture", state: "booting" } }),
+    );
+    await act(async () =>
+      state.commitComputer({
+        botId: "bot-fixture",
+        computerId: "computer-1",
+        state: computerState,
+        kind: "browser",
+        canUpdate: false,
+      } as never),
+    );
+    await clickButton("Force restart computer");
+    await clickButton("Force restart");
+    await act(async () => {
+      await flush();
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toEqual({
+      procedure: "computer/restart",
+      input: { botId: "bot-fixture", expectedComputerId: "computer-1" },
+    });
+    expect(boot).not.toHaveBeenCalled();
+  },
+);
+
+it("restarts the shown computer without stranding another bot's booting spinner", async () => {
+  vi.useRealTimers();
+  const fixture = { id: "bot-fixture", name: "Fixture" } as never;
+  const other = { id: "bot-other", name: "Other" } as never;
+  const activeBotId = { current: "bot-fixture" as string | undefined };
+  const bootOther = deferred<{ botId: string; state: string }>();
+  const boot = vi.fn(({ botId }: { botId: string }) =>
+    botId === "bot-other" ? bootOther.promise : Promise.reject(new Error("unexpected boot")),
+  );
+  const rpc = { computer: { boot } } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function Controls() {
+    state = useComputerState({
+      rpc,
+      panel: null,
+      activeId: "bot-fixture",
+      activeBotId,
+    });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: null,
+      active: fixture,
+      bots: [fixture, other],
+      botsRef: { current: [fixture, other] },
+      activeBotId,
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return (
+      <>
+        {controls.computerScreenError}
+        {controls.computerBooting}
+      </>
+    );
+  }
+  await act(async () => root.render(<Controls />));
+  const requests = stubRestartResponse(() =>
+    Response.json({ json: { botId: "bot-fixture", state: "booting" } }),
+  );
+  let opening!: Promise<boolean>;
+  await act(async () => {
+    opening = controls.openComputer("bot-other");
+    await flush();
+  });
+  expect(boot).toHaveBeenCalledExactlyOnceWith({ botId: "bot-other" });
+  expect(state.bootingBotId).toBe("bot-other");
+  await act(async () => {
+    state.setComputerBotId("bot-fixture");
+    state.commitComputer({
+      botId: "bot-fixture",
+      computerId: "computer-1",
+      state: "error",
+      kind: "browser",
+      canUpdate: false,
+    } as never);
+  });
+  await clickButton("Force restart computer");
+  await clickButton("Force restart");
+  await act(async () => {
+    await flush();
+  });
+  expect(requests).toHaveLength(1);
+  expect(state.bootingBotId).toBe("bot-other");
+  await act(async () => {
+    bootOther.resolve({ botId: "bot-other", state: "booting" });
+    await opening;
+  });
+  expect(state.bootingBotId).toBeNull();
+});
+
+it("retries a failed single-use screen after force-restarting a group desktop", async () => {
+  vi.useRealTimers();
+  activeBotId.current = undefined;
+  const bot = { id: "bot-group", name: "Group bot" } as never;
+  const running = {
+    botId: "bot-group",
+    computerId: "computer-group",
+    state: "running",
+    kind: "browser",
+    canUpdate: false,
+    busyBotName: null,
+  } as never;
+  const status = vi.fn(async () => running);
+  const rpc = {
+    computer: {
+      screenUrl,
+      status,
+      boot: vi.fn(),
+      heartbeat: vi.fn(async () => ({ ok: true })),
+    },
+  } as never;
+  let controls!: ReturnType<typeof useComputerControls>;
+  function GroupControls() {
+    state = useComputerState({ rpc, panel: null, activeId: undefined, activeBotId });
+    controls = useComputerControls({
+      rpc,
+      state,
+      panel: null,
+      active: undefined,
+      bots: [bot],
+      botsRef: { current: [bot] },
+      activeBotId,
+      activeGroupId: { current: "group-1" },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return (
+      <>
+        {state.screenUrl && !state.screenLoadError
+          ? screenFrames(state.screenFrameKey, state.screenUrl, state.heldScreen).map((frame) => (
+              <iframe
+                key={frame.key}
+                ref={frame.held ? undefined : state.setScreenFrame}
+                data-src={frame.url}
+                title="screen"
+              />
+            ))
+          : null}
+        {controls.computerScreenError}
+        {controls.computerBooting}
+      </>
+    );
+  }
+  await act(async () => root.render(<GroupControls />));
+  await act(async () => {
+    state.setComputerOpen(true);
+    state.setComputerBotId("bot-group");
+    state.commitComputer(running);
+  });
+  await act(async () => {
+    await state.refreshComputerScreen("bot-group");
+  });
+  expect(code()).toBe("code-1");
+  await report("connecting");
+  await report("failed");
+  expect(state.screenAwaitsRetry.current).toBe(true);
+  expect(state.screenUrl).toBeNull();
+  // The failed screen waits for Retry; the error panel offers both Retry and Force restart.
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Screen not connected");
+
+  const requests = stubRestartResponse(() => Response.json({ json: running }));
+  await clickButton("Force restart computer");
+  await clickButton("Force restart");
+  await act(async () => {
+    await flush();
+  });
+  expect(requests).toHaveLength(1);
+  await vi.waitFor(() => expect(code()).toBe("code-2"));
+  expect(requests[0]).toEqual({
+    procedure: "computer/restart",
+    input: { botId: "bot-group", expectedComputerId: "computer-group" },
+  });
+  expect(status).toHaveBeenCalledWith({ botId: "bot-group" });
+  expect(state.computerError).toBeNull();
+  expect(state.screenAwaitsRetry.current).toBe(false);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector("iframe")?.dataset.src).toContain("code-2");
+});
+
+it("does not clear another bot's error or boot when a restart finishes after switching", async () => {
+  vi.useRealTimers();
+  activeBotId.current = undefined;
+  const first = { id: "bot-a", name: "First" } as never;
+  const second = { id: "bot-b", name: "Second" } as never;
+  const status = (botId: string, computerId: string) =>
+    ({
+      botId,
+      computerId,
+      state: "error",
+      kind: "browser",
+      canUpdate: false,
+      busyBotName: null,
+    }) as never;
+  const rpc = {
+    computer: {
+      status: vi.fn(async () => status("bot-a", "computer-a")),
+      screenUrl: vi.fn(async () => ({ url: null })),
+      boot: vi.fn(),
+      heartbeat: vi.fn(),
+    },
+  } as never;
+  function SwitchingControls() {
+    state = useComputerState({ rpc, panel: null, activeId: undefined, activeBotId });
+    const controls = useComputerControls({
+      rpc,
+      state,
+      panel: null,
+      active: undefined,
+      bots: [first, second],
+      botsRef: { current: [first, second] },
+      activeBotId,
+      activeGroupId: { current: "group-1" },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return (
+      <>
+        {controls.computerScreenError}
+        {controls.computerBooting}
+      </>
+    );
+  }
+  await act(async () => root.render(<SwitchingControls />));
+  await act(async () => {
+    state.setComputerOpen(true);
+    state.setComputerBotId("bot-a");
+    state.commitComputer(status("bot-a", "computer-a"));
+  });
+  const restarted = deferred<Response>();
+  const requests = stubRestartResponse(() => restarted.promise);
+  await clickButton("Force restart computer");
+  await clickButton("Force restart");
+  await act(async () => {
+    await flush();
+  });
+  expect(requests).toHaveLength(1);
+
+  await act(async () => {
+    state.setComputerBotId("bot-b");
+    state.commitComputer(status("bot-b", "computer-b"));
+  });
+  await act(async () => {
+    state.setComputerError("Second computer failed");
+    state.setBootingBotId("bot-b");
+  });
+  await act(async () => {
+    restarted.resolve(Response.json({ json: status("bot-a", "computer-a") }));
+    await flush();
+  });
+  expect(state.computerError).toBe("Second computer failed");
+  expect(state.bootingBotId).toBe("bot-b");
 });

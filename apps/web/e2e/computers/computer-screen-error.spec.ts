@@ -57,6 +57,10 @@ test(
     await captureScreenshot(page, testInfo, "computer-screen-connection-error");
 
     await expect(preview.getByRole("alert")).toContainText("Screen not connected");
+    await preview.getByRole("button", { name: "Force restart computer", exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("Force restart computer?");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await preview.getByRole("button", { name: "Restore last save", exact: true }).click();
     await expect(page.getByRole("alertdialog")).toContainText("Restore last save?");
     await captureScreenshot(page, testInfo, "computer-screen-recover-confirm");

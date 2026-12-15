@@ -312,6 +312,11 @@ export class BoatSandboxProvider extends LinuxDesktopSandbox implements SandboxP
         throw boatSizeError(failure);
       });
     }
+    await recordUnreferencedMachine(this.machines, {
+      provider: "boat",
+      machineId: created.sandbox.id,
+      homeKey: request.botId,
+    });
     return {
       ...this.ref(created.sandbox.id, request.botId, true),
       size: boatComputerSize(created.sandbox.type),

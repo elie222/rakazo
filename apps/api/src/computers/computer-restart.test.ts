@@ -4,7 +4,13 @@ import path from "node:path";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { AdapterContext } from "@rakazo/adapter-kit";
-import { FakeSandboxProvider, InMemoryJobQueue, LocalAgentHomeStore } from "@rakazo/adapters";
+import {
+  expireComputerControl,
+  FakeSandboxProvider,
+  InMemoryJobQueue,
+  LocalAgentHomeStore,
+} from "@rakazo/adapters";
+import { RELEASED_CONTROL } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
@@ -28,7 +34,17 @@ afterEach(async () => {
 });
 
 async function harness(
-  seed: { state: string; providerRef: string | null; scope?: string },
+  seed: {
+    state: string;
+    providerRef: string | null;
+    scope?: string;
+    controlHolder?: string;
+    controlLeaseId?: string | null;
+    controlLeaseExpiresAt?: Date | null;
+    controlBotId?: string | null;
+    controlUserId?: string | null;
+    liveExecutionLease?: boolean;
+  },
   otherRun: unknown = null,
 ) {
   dataDir = await mkdtemp(path.join(tmpdir(), "computer-restart-"));
@@ -43,11 +59,46 @@ async function harness(
     providerRef: seed.providerRef,
     scope: seed.scope ?? "dedicated",
     state: seed.state,
-    controlHolder: "none",
-    controlLeaseId: null,
+    controlHolder: seed.controlHolder ?? "none",
+    controlLeaseId: seed.controlLeaseId ?? null,
+    controlLeaseExpiresAt: seed.controlLeaseExpiresAt ?? null,
+    controlBotId: seed.controlBotId ?? null,
+    controlUserId: seed.controlUserId ?? null,
     maintenanceId: null,
     screenGeneration: 1,
     updatedAt: new Date(),
+  };
+  const matches = (where: Record<string, unknown>) => {
+    for (const key of [
+      "id",
+      "spaceId",
+      "state",
+      "providerRef",
+      "kind",
+      "updatedAt",
+      "maintenanceId",
+      "controlHolder",
+      "controlLeaseId",
+      "controlLeaseExpiresAt",
+      "controlBotId",
+      "controlUserId",
+    ] as const) {
+      if (!(key in where)) continue;
+      const expected = where[key];
+      const actual = row[key];
+      if (key === "state" && expected && typeof expected === "object") {
+        const typed = expected as { equals?: string; notIn?: string[] };
+        if (typed.notIn?.includes(row.state)) return false;
+        if (typed.equals !== undefined && typed.equals !== row.state) return false;
+      } else if (expected instanceof Date) {
+        if (!(actual instanceof Date) || actual.getTime() !== expected.getTime()) return false;
+      } else if (expected === null) {
+        if (actual !== null && actual !== undefined) return false;
+      } else if (actual !== expected) {
+        return false;
+      }
+    }
+    return true;
   };
   const prisma = {
     space: { findUnique: vi.fn(async () => null) },
@@ -77,27 +128,35 @@ async function harness(
         restorePending: false,
         screenGeneration: 0,
       })),
-      updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Row }) => {
-        // Model the atomic scalar predicates the lifecycle and route claims fence on.
-        for (const key of ["state", "providerRef", "kind", "updatedAt", "maintenanceId"] as const) {
-          if (!(key in where)) continue;
-          if (key === "state" && typeof where.state === "object") {
-            if ((where.state as { notIn: string[] }).notIn.includes(row.state)) return { count: 0 };
-          } else if (where[key] !== row[key]) return { count: 0 };
-        }
-        Object.assign(row, { updatedAt: new Date(row.updatedAt.getTime() + 1) }, data);
-        return { count: 1 };
-      }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: Record<string, unknown>;
+          data: Record<string, unknown>;
+        }) => {
+          // Model the atomic scalar predicates the lifecycle and route claims fence on.
+          if (!matches(where)) return { count: 0 };
+          // Prisma's @updatedAt moves the stamp on every write unless the caller set it.
+          const nextUpdatedAt =
+            "updatedAt" in data ? data.updatedAt : new Date(row.updatedAt.getTime() + 1);
+          Object.assign(row, data, { updatedAt: nextUpdatedAt });
+          return { count: 1 };
+        },
+      ),
     },
     computerExecutionLease: {
       updateMany: vi.fn(async () => ({ count: 0 })),
       findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => (seed.liveExecutionLease ? { id: "live-lease" } : null)),
     },
     computerRun: {
       updateMany: vi.fn(async () => ({ count: 0 })),
       createMany: vi.fn(async () => ({ count: 1 })),
     },
     run: { findFirst: vi.fn(async () => otherRun) },
+    $executeRaw: vi.fn(async () => 0),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
   } as unknown as PrismaClient;
   const deps = {
@@ -106,7 +165,23 @@ async function harness(
     home: new LocalAgentHomeStore(dataDir),
     dataDir,
     jobs: new InMemoryJobQueue(),
-    events: { publishSpaceChange: vi.fn() },
+    events: {
+      publishSpaceChange: vi.fn(),
+      draftRecordingsOfLease: vi.fn(async () => []),
+      releaseUserControl: vi.fn(
+        async (input: { spaceId: string; computerId: string; leaseId: string }) => {
+          const updated = await vi.mocked(prisma.computer.updateMany)({
+            where: {
+              id: input.computerId,
+              spaceId: input.spaceId,
+              controlLeaseId: input.leaseId,
+            } as never,
+            data: RELEASED_CONTROL as never,
+          });
+          return updated.count === 1;
+        },
+      ),
+    },
     env: {
       defaultProvider: "fake",
       defaultModel: "fake-model",
@@ -117,8 +192,6 @@ async function harness(
   } as unknown as RouterDeps;
   return { prisma, sandbox, provisioned, row, deps };
 }
-
-type Row = Awaited<ReturnType<typeof harness>>["row"];
 
 async function restart(deps: RouterDeps) {
   const handler = new RPCHandler(createRouter(deps), {
@@ -198,6 +271,36 @@ it("refuses to steal a fresh boot claim that may still be provisioning", async (
   expect(row.state).toBe("booting");
 });
 
+it("refuses an abandoned dedicated boot whose run lease is still live", async () => {
+  const { sandbox, row, deps } = await harness(
+    { state: "booting", providerRef: "vm-live" },
+    { id: "live-run" },
+  );
+  row.updatedAt = new Date(Date.now() - 10 * 60_000);
+  const stop = vi.spyOn(sandbox, "stop");
+  const response = await restart(deps);
+  expect(response.status).toBe(409);
+  expect(stop).not.toHaveBeenCalled();
+  expect(row.state).toBe("booting");
+  expect(row.providerRef).toBe("vm-live");
+});
+
+it("refuses an abandoned Team boot that still holds its execution lease", async () => {
+  const { sandbox, row, deps } = await harness({
+    state: "booting",
+    providerRef: "vm-live",
+    scope: "team",
+    liveExecutionLease: true,
+  });
+  row.updatedAt = new Date(Date.now() - 10 * 60_000);
+  const stop = vi.spyOn(sandbox, "stop");
+  const response = await restart(deps);
+  expect(response.status).toBe(409);
+  expect(stop).not.toHaveBeenCalled();
+  expect(row.state).toBe("booting");
+  expect(row.providerRef).toBe("vm-live");
+});
+
 it("refuses while another bot's run is using a shared computer", async () => {
   const { sandbox, provisioned, row, deps } = await harness(
     { state: "running", providerRef: null, scope: "team" },
@@ -209,4 +312,148 @@ it("refuses while another bot's run is using a shared computer", async () => {
   expect(response.status).toBe(409);
   expect(stop).not.toHaveBeenCalled();
   expect(row.state).toBe("running");
+});
+
+it("restores the claim and control when checking other Team runs fails", async () => {
+  const originalExpiry = new Date(Date.now() + 60_000);
+  const { prisma, sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+    scope: "team",
+    controlHolder: "user",
+    controlLeaseId: "lease-1",
+    controlLeaseExpiresAt: originalExpiry,
+    controlBotId: "bot",
+    controlUserId: "user",
+  });
+  row.providerRef = provisioned.providerRef;
+  const originalStamp = row.updatedAt;
+  vi.mocked(prisma.run.findFirst).mockRejectedValueOnce(new Error("run lookup failed"));
+  const stop = vi.spyOn(sandbox, "stop");
+  const response = await restart(deps);
+  expect(response.status).not.toBe(200);
+  expect(stop).not.toHaveBeenCalled();
+  expect(row.state).toBe("running");
+  expect(row.updatedAt.getTime()).toBe(originalStamp.getTime());
+  expect(row.controlHolder).toBe("user");
+  expect(row.controlLeaseId).toBe("lease-1");
+  expect(row.controlLeaseExpiresAt?.getTime()).toBe(originalExpiry.getTime());
+});
+
+it("finishes the restart when the old control lease expires during the stop", async () => {
+  const { sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+    controlHolder: "user",
+    controlLeaseId: "lease-1",
+    controlLeaseExpiresAt: new Date(Date.now() - 60_000),
+    controlBotId: "bot",
+    controlUserId: "user",
+  });
+  row.providerRef = provisioned.providerRef;
+  const realStop = sandbox.stop.bind(sandbox);
+  let expired: boolean | undefined;
+  let parked: { holder: string; leaseId: string | null; expiresAt: Date | null } | undefined;
+  vi.spyOn(sandbox, "stop").mockImplementation(async (ref, ctx) => {
+    parked = {
+      holder: row.controlHolder,
+      leaseId: row.controlLeaseId,
+      expiresAt: row.controlLeaseExpiresAt,
+    };
+    expired = await expireComputerControl(deps, "computer", "lease-1");
+    return realStop(ref, ctx);
+  });
+  const provision = vi.spyOn(sandbox, "provision");
+  const response = await restart(deps);
+  expect(response.status).toBe(200);
+  expect(expired).toBe(false);
+  expect(parked).toEqual({ holder: "none", leaseId: "lease-1", expiresAt: new Date(0) });
+  expect(provision).toHaveBeenCalled();
+  expect(row.state).toBe("running");
+  expect(row.providerRef).toBeTruthy();
+  expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
+});
+
+it("does not roll back a newer restart claim when the stop is refused", async () => {
+  const { sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+  });
+  row.providerRef = provisioned.providerRef;
+  let newerStamp: Date | undefined;
+  vi.spyOn(sandbox, "stop").mockImplementation(async () => {
+    newerStamp = new Date(row.updatedAt.getTime() + 1_000);
+    Object.assign(row, { state: "suspending", updatedAt: newerStamp });
+    throw new Error("provider refused stop");
+  });
+  const response = await restart(deps);
+  expect(response.status).not.toBe(200);
+  expect(newerStamp).toBeDefined();
+  expect(row.state).toBe("suspending");
+  expect(row.updatedAt.getTime()).toBe(newerStamp!.getTime());
+});
+
+it("restores a running computer and idle sleep when the provider refuses the stop", async () => {
+  const { sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+  });
+  row.providerRef = provisioned.providerRef;
+  const originalStamp = row.updatedAt;
+  vi.spyOn(sandbox, "stop").mockRejectedValue(new Error("provider refused stop"));
+  const enqueue = vi.spyOn(deps.jobs, "enqueue");
+  const response = await restart(deps);
+  expect(response.status).not.toBe(200);
+  expect(row.state).toBe("running");
+  expect(row.updatedAt.getTime()).toBe(originalStamp.getTime());
+  expect(enqueue).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "computer.sleep", payload: { computerId: "computer" } }),
+  );
+});
+
+it("does not restore running when recording the stopped row fails after the guest stopped", async () => {
+  const { prisma, sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+  });
+  row.providerRef = provisioned.providerRef;
+  const updateMany = vi.mocked(prisma.computer.updateMany) as unknown as {
+    getMockImplementation(): ((args: unknown) => Promise<unknown>) | undefined;
+    mockImplementation(fn: (args: { data?: unknown }) => Promise<unknown>): void;
+  };
+  const realUpdateMany = updateMany.getMockImplementation()!;
+  updateMany.mockImplementation(async (args) => {
+    if ((args.data as Record<string, unknown> | undefined)?.state === "stopped") {
+      throw new Error("database unavailable");
+    }
+    return realUpdateMany(args);
+  });
+  const stop = vi.spyOn(sandbox, "stop");
+  const provision = vi.spyOn(sandbox, "provision");
+  const response = await restart(deps);
+  expect(response.status).not.toBe(200);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(row.state).toBe("suspending");
+  expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(false);
+  expect(provision).not.toHaveBeenCalled();
+});
+
+it("boots the stopped computer even when recording its run end fails", async () => {
+  const { prisma, sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+  });
+  row.providerRef = provisioned.providerRef;
+  vi.mocked(prisma.computerRun.updateMany).mockRejectedValueOnce(new Error("run end write failed"));
+  const provision = vi.spyOn(sandbox, "provision");
+  const response = await restart(deps);
+  expect(response.status).toBe(200);
+  expect(
+    vi
+      .mocked(prisma.computerRun.updateMany)
+      .mock.calls.some((call) => call[0]?.data?.endReason === "stopped"),
+  ).toBe(true);
+  expect(provision).toHaveBeenCalled();
+  expect(row.state).toBe("running");
+  expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
 });

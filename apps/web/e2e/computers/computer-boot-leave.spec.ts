@@ -48,8 +48,13 @@ test("a retrying computer can be closed and keeps booting without a stale error 
   const preview = page.getByTestId("computer-preview");
   await expect(preview).toContainText("Computer failed to boot");
   await expect(page.getByText("error", { exact: true })).toHaveCount(0);
-  await preview.getByRole("button", { name: "Restart computer" }).click();
+  await preview.getByRole("button", { name: "Restart computer", exact: true }).click();
   await expect(preview).toContainText("Booting live desktop…");
+  await preview.getByRole("button", { name: "Force restart computer", exact: true }).click();
+  const restartConfirm = page.getByRole("alertdialog");
+  await expect(restartConfirm).toContainText("Force restart computer?");
+  await restartConfirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(restartConfirm).toHaveCount(0);
   await preview.hover();
   await preview.getByTestId("computer-preview-open").click();
   await expect.poll(() => held.length).toBe(1);

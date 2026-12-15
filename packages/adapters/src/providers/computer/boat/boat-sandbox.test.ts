@@ -4105,3 +4105,51 @@ describe("Boat computer snapshot", () => {
     await expect(provider.deleteMachine(machine, signal)).resolves.toBeUndefined();
   });
 });
+
+describe("Boat unreferenced machines", () => {
+  it("records a new sandbox for its computer until the computer stores it", async () => {
+    const api = new FakeBoatApi();
+    const records = new MachineRecords();
+    const provider = new BoatSandboxProvider(
+      { apiKey: "test-key", unreferencedMachines: records },
+      api,
+    );
+
+    const computer = await provider.provision({ botId: "bot-a", homePath: "/unused" }, context);
+
+    const [recorded] = records.dueIn();
+    expect(recorded).toMatchObject({
+      provider: "boat",
+      machineId: computer.providerRef,
+      homeKey: "bot-a",
+    });
+    // Not due while the start that made it may still be storing it.
+    expect(recorded?.dueInMs).toBeGreaterThan(15 * 60_000);
+  });
+
+  it("does not record a sandbox it reconnects to", async () => {
+    const api = new FakeBoatApi();
+    const computer = await new BoatSandboxProvider({ apiKey: "test-key" }, api).provision(
+      { botId: "bot-a", homePath: "/unused" },
+      context,
+    );
+    const records = new MachineRecords();
+    const provider = new BoatSandboxProvider(
+      { apiKey: "test-key", unreferencedMachines: records },
+      api,
+    );
+
+    const reused = await provider.provision(
+      {
+        botId: "bot-a",
+        homePath: "/unused",
+        providerRef: computer.providerRef,
+        providerKind: "boat",
+      },
+      context,
+    );
+
+    expect(reused).toMatchObject({ providerRef: computer.providerRef, fresh: false });
+    expect(records.due.size).toBe(0);
+  });
+});

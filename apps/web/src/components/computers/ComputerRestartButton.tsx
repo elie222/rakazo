@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ComputerStatus } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -20,36 +20,38 @@ export function ComputerRestartButton({
   computer: ComputerStatus | null;
   onChanged: () => Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
   // The computer the user agreed to restart, captured when the dialog opens: a background
   // status refresh must not retarget the confirmation at a replacement computer.
   const [target, setTarget] = useState<{ botId: string; expectedComputerId?: string } | null>(null);
   const { t } = useLingui();
+  // The shared status can belong to another bot's open computer; acting on this bot needs its own.
+  const canRestart =
+    computer !== null &&
+    computer.botId === botId &&
+    !computer.controlledByOther &&
+    !computer.forceRestartUnavailable;
+  useEffect(() => {
+    setTarget(null);
+  }, [botId, computer?.botId, computer?.computerId, canRestart]);
+  const targetMatches =
+    target !== null &&
+    canRestart &&
+    target.botId === botId &&
+    target.expectedComputerId === computer?.computerId;
   const restart = useSave({
     save: async (_input, rpc) => {
-      if (!target) return;
+      if (!target || !targetMatches) return;
       await rpc.computer.restart({
         botId: target.botId,
         ...(target.expectedComputerId ? { expectedComputerId: target.expectedComputerId } : {}),
       });
-      setConfirming(false);
       setTarget(null);
       await onChanged();
     },
   });
   const pending = restart.pending;
 
-  // The shared status can belong to another bot's open computer; acting on this bot needs its own.
-  if (computer?.botId !== botId) return null;
-  if (
-    computer.state !== "running" &&
-    computer.state !== "booting" &&
-    computer.state !== "error" &&
-    computer.state !== "suspended" &&
-    computer.state !== "stopped"
-  )
-    return null;
-  if (computer.controlledByOther) return null;
+  if (!canRestart) return null;
 
   return (
     <>
@@ -58,24 +60,19 @@ export function ComputerRestartButton({
         size="sm"
         disabled={pending}
         onClick={(event) => {
-          // The settings preview renders this inside a full-card Open button; don't open it.
           event.stopPropagation();
           setTarget({
             botId,
             ...(computer.computerId ? { expectedComputerId: computer.computerId } : {}),
           });
           restart.reset();
-          setConfirming(true);
         }}
       >
         <Trans>Force restart computer</Trans>
       </Button>
       <ConfirmDialog
-        open={confirming}
-        onCancel={() => {
-          setConfirming(false);
-          setTarget(null);
-        }}
+        open={targetMatches}
+        onCancel={() => setTarget(null)}
         title={<Trans>Force restart computer?</Trans>}
         description={
           <Trans>
@@ -86,7 +83,9 @@ export function ComputerRestartButton({
         error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
         busy={pending}
         confirmDisabled={pending}
-        onConfirm={() => restart.run()}
+        onConfirm={() => {
+          if (targetMatches) restart.run();
+        }}
         confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}
       />
     </>

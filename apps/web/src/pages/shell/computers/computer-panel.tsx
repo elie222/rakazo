@@ -129,10 +129,19 @@ function ComputerPreview({
     );
   }
   const canOpen = !computerScreenError && !showingRecoveryHint;
+  // Booting content carries its own control (force restart), so a full-preview overlay would block it.
+  const bootingPreview = !computerOpen && (booting || Boolean(computerBooting));
+  const fullPreviewOpen = canOpen && !bootingPreview;
   // The Open pill replaces the status text on hover; fade it so they never overlap.
-  const hideOnHover = canOpen
+  const hideOnHover = fullPreviewOpen
     ? "transition-opacity group-hover:opacity-0 group-has-[:focus-visible]:opacity-0"
     : "";
+  // Errors can grow past the preview ratio so their stacked recovery actions stay visible.
+  const previewSizing = computerScreenError
+    ? "py-6"
+    : showingRecoveryHint
+      ? ""
+      : "aspect-[16/10] overflow-hidden";
   return (
     <div>
       <div
@@ -140,9 +149,7 @@ function ComputerPreview({
         data-state={
           computer?.state === "running" && !runsOnUserMachine(computer) ? "running" : undefined
         }
-        className={`group relative rounded-xl bg-muted/50 ${
-          showingRecoveryHint ? "" : "aspect-[16/10] overflow-hidden"
-        }`}
+        className={`group relative rounded-xl bg-muted/50 ${previewSizing}`}
       >
         {computerOpen ? (
           <div
@@ -190,7 +197,11 @@ function ComputerPreview({
           <button
             type="button"
             data-testid="computer-preview-open"
-            className="absolute inset-0 flex cursor-pointer items-center justify-center bg-overlay/40 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            className={
+              fullPreviewOpen
+                ? "absolute inset-0 flex cursor-pointer items-center justify-center bg-overlay/40 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                : "absolute end-2 top-2 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            }
             aria-label={t`Open`}
             onClick={onOpen}
           >
