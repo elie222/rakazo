@@ -702,6 +702,24 @@ export async function resolveMemberMainModel(
   return { ...primary, credential };
 }
 
+// A personal CLI choice still wins when disconnected. It cannot fall through to another model.
+export function modelTakesPrecedence(
+  hostedProvider: string | undefined,
+  provider: string | null | undefined,
+  credential: ModelCredential,
+  modelId?: string | null,
+) {
+  if (credential) return true;
+  if (!provider) return false;
+  if (hasOwnerCliProfiles(provider)) return true;
+  return Boolean(
+    hostedProvider &&
+      (modelCreditOfferings()
+        ? modelId && approvedModelCreditOffering(provider, modelId)
+        : provider === hostedProvider),
+  );
+}
+
 /** Select configuration without loading secrets or applying a runtime-specific fallback. */
 export function selectConfiguredModel(input: {
   /** The bot's or the run's own model; null follows the main model. */
@@ -713,30 +731,20 @@ export function selectConfiguredModel(input: {
 }) {
   const { override: bot, overrideCredential, main } = input;
   const hasOverride = Boolean(bot?.modelProvider && usableModelId(bot.modelId));
-  // A personal CLI choice still wins when disconnected. It cannot fall through to another model.
-  const takesPrecedence = (
-    provider: string | null | undefined,
-    credential: ModelCredential,
-    modelId?: string | null,
-  ) => {
-    if (credential) return true;
-    if (!provider) return false;
-    if (hasOwnerCliProfiles(provider)) return true;
-    return Boolean(
-      input.hostedProvider &&
-        (modelCreditOfferings()
-          ? modelId && approvedModelCreditOffering(provider, modelId)
-          : provider === input.hostedProvider),
-    );
-  };
   // The override provider, model and credential must win together.
   const useOverride =
-    hasOverride && takesPrecedence(bot?.modelProvider, overrideCredential, bot?.modelId);
+    hasOverride &&
+    modelTakesPrecedence(
+      input.hostedProvider,
+      bot?.modelProvider,
+      overrideCredential,
+      bot?.modelId,
+    );
   const useMain =
     !useOverride &&
     main !== null &&
     (Boolean(main.credentialId || main.creditOfferingId || main.organizationConnectionId) ||
-      takesPrecedence(main.provider, main.credential, main.modelId));
+      modelTakesPrecedence(input.hostedProvider, main.provider, main.credential, main.modelId));
   const fallback = deploymentModelRole("main", input.defaults).primary;
   const selected = useOverride
     ? {

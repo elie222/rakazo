@@ -238,3 +238,30 @@ it("reports a disconnect between the credential and secret reads", async () => {
   expect(inspect).not.toHaveBeenCalled();
   expect(update).not.toHaveBeenCalled();
 });
+
+it("reports inherited routines when a shared override is unavailable to this member", async () => {
+  const { deps } = fixture();
+  const shared = {
+    modelProvider: "other",
+    modelId: "regular",
+    modelCredentialId: "teammate",
+    name: "Fallback",
+    routines: [{ name: "Daily" }],
+  };
+  Object.assign(deps.prisma.bot, {
+    findMany: async ({ where }: { where: { modelProvider?: string | null } }) =>
+      where.modelProvider === undefined
+        ? [shared, { ...shared, name: "Connected", modelProvider: input.provider, routines: [] }]
+        : [],
+  });
+  const credentials = deps.prisma.userModelCredential;
+  const connected = await credentials.findMany();
+  Object.assign(credentials, {
+    findMany: async ({ where }: { where: { provider: string } }) =>
+      where.provider === input.provider ? connected : [],
+  });
+  const { affectedNames } = await refreshCliModels(deps, actor, input, undefined, probe);
+  expect(affectedNames).toContain("Fallback");
+  expect(affectedNames).toContain("Daily");
+  expect(affectedNames).not.toContain("Connected");
+});

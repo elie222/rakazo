@@ -1,5 +1,6 @@
 import {
   findConnectedModelCredential,
+  modelTakesPrecedence,
   parseModelSecret,
   probeOwnerCliModels,
   providerCatalogCache,
@@ -8,6 +9,7 @@ import {
   withoutModelLock,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
+import { usableModelId } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { accountPreferencesChangesScope, runAsSystem } from "@rakazo/db";
@@ -197,7 +199,6 @@ export async function refreshCliModels(
         deps.prisma.bot.findMany({
           where: {
             ...visibleBot,
-            ...unpinned,
             space: {
               ...withoutModelLock,
               memberships: {
@@ -207,11 +208,28 @@ export async function refreshCliModels(
           },
           select: {
             name: true,
+            modelProvider: true,
+            modelId: true,
+            modelCredentialId: true,
             routines: { where: { userId: actor.userId, ...unpinned }, select: { name: true } },
           },
         }),
     );
+    const hosted = deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined;
     for (const bot of followers) {
+      const model = usableModelId(bot.modelId);
+      if (bot.modelProvider && model) {
+        if (modelTakesPrecedence(hosted, bot.modelProvider, null, model)) continue;
+        const connected = await findConnectedModelCredential(
+          deps.prisma,
+          deps.secrets,
+          actor,
+          bot.modelProvider,
+          model,
+          { preferredCredentialId: bot.modelCredentialId, replacement },
+        );
+        if (connected) continue;
+      }
       names.add(bot.name);
       for (const routine of bot.routines) names.add(routine.name);
     }
