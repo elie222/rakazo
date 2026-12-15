@@ -447,6 +447,9 @@ describePostgres("routine timer coalescing (PostgreSQL)", () => {
 
       if (sibling) {
         expect(await system.run.count({ where: { routineId: routine.id } })).toBe(2);
+        expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
+          status: "waiting_input",
+        });
         return;
       }
       expect(await system.run.findUnique({ where: { id: waiting.id } })).toMatchObject({
