@@ -202,23 +202,26 @@ export class MeetingService {
     if (row.provider !== this.providerId) {
       throw new ClientError("SERVICE_UNAVAILABLE", "Remove the bot from the meeting directly.");
     }
-    await this.deps.prisma.$transaction(async (tx) => {
-      const { count } = await tx.meetingSession.updateMany({
-        where: {
-          id: sessionId,
-          closedAt: null,
-          status: { notIn: [...MEETING_LEFT_STATUSES] },
-        },
-        data: { status: "leaving" },
-      });
-      if (count)
-        await this.deps.jobs.enqueueIn(
-          tx,
-          workJob(sessionId, "leave", new Date(Date.now() + BACKUP_AFTER)),
-        );
-    });
+    const leave = await this.deps.prisma.$transaction((tx) => this.prepareLeave(tx, sessionId));
     await this.notify(actor.spaceId);
-    await this.attempt(sessionId, "leave");
+    await leave?.();
+  }
+
+  async prepareLeave(tx: Prisma.TransactionClient, sessionId: string) {
+    const { count } = await tx.meetingSession.updateMany({
+      where: {
+        id: sessionId,
+        closedAt: null,
+        status: { notIn: [...MEETING_LEFT_STATUSES] },
+      },
+      data: { status: "leaving" },
+    });
+    if (count)
+      await this.deps.jobs.enqueueIn(
+        tx,
+        workJob(sessionId, "leave", new Date(Date.now() + BACKUP_AFTER)),
+      );
+    return count ? () => this.attempt(sessionId, "leave") : undefined;
   }
 
   async transcript(actor: Actor, sessionId: string) {

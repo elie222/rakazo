@@ -271,6 +271,7 @@ export async function createMeetingServices(input: {
       prisma,
       jobs,
       provider: calendarProvider,
+      meetings,
       webOrigin: input.webOrigin,
       oauthStateKey: resolveMeetingSigningKey(),
       enabled: (spaceId) => meetings.enabled(spaceId),

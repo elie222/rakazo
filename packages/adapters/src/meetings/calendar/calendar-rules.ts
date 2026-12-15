@@ -3,6 +3,9 @@ import type { MeetingCalendarEvent } from "@rakazo/adapter-kit";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
+import { safeIsSpaceOwner, visibleBotWhere } from "@rakazo/db";
+
+type Owner = { spaceId: string; userId: string };
 
 export type CalendarRule = { scope: string; targetId: string; botId: string | null };
 
@@ -30,8 +33,8 @@ export function meetingBookingKey(
 }
 
 export async function selectedCalendarRule(
-  db: Pick<Prisma.TransactionClient, "meetingCalendarRule" | "bot">,
-  connection: { id: string; spaceId: string },
+  db: Pick<Prisma.TransactionClient, "meetingCalendarRule" | "bot" | "spaceMember">,
+  connection: Owner & { id: string },
   event: MeetingCalendarEvent,
 ) {
   const rules = await db.meetingCalendarRule.findMany({
@@ -45,55 +48,43 @@ export async function selectedCalendarRule(
     },
     select: { scope: true, targetId: true, botId: true, shareTranscript: true },
   });
-  return matchCalendarRule(await activeCalendarRules(db, connection.spaceId, rules), event);
+  return matchCalendarRule(await activeCalendarRules(db, connection, rules), event);
 }
 
-export async function syncScheduledTranscriptSharing(
-  tx: Pick<Prisma.TransactionClient, "meetingSession" | "meetingCalendarBooking">,
-  owner: { userId: string; spaceId: string },
-  id: string,
-) {
-  // A private occurrence vetoes sharing for all duplicates booked by the same owner.
-  const shareTranscript = !(await tx.meetingCalendarBooking.findFirst({
-    where: {
-      sessionId: id,
-      connection: { userId: owner.userId, spaceId: owner.spaceId },
-      shareTranscript: false,
-    },
-    select: { eventId: true },
-  }));
-  await tx.meetingSession.updateMany({
-    where: {
-      id,
-      userId: owner.userId,
-      spaceId: owner.spaceId,
-      status: "scheduled",
-      receivedAt: null,
-      shareTranscript: !shareTranscript,
-    },
-    data: { shareTranscript },
-  });
+async function visibleActiveBots(db: Pick<Prisma.TransactionClient, "spaceMember">, owner: Owner) {
+  return {
+    spaceId: owner.spaceId,
+    archivedAt: null,
+    ...visibleBotWhere(owner.userId, await safeIsSpaceOwner(db, owner)),
+  };
 }
 
-async function lockActiveBot(tx: Prisma.TransactionClient, spaceId: string, botId: string) {
+async function lockActiveBot(tx: Prisma.TransactionClient, owner: Owner, botId: string) {
   // Serialize with archive and deletion, even if the route checked access before either committed.
   const [active] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${spaceId}
+      SELECT id FROM bots WHERE id = ${botId} AND "spaceId" = ${owner.spaceId}
         AND "archivedAt" IS NULL FOR SHARE
     `;
-  if (!active) throw new ClientError("NOT_FOUND", "This bot is no longer available.");
+  if (
+    !active ||
+    !(await tx.bot.findFirst({
+      where: { id: botId, ...(await visibleActiveBots(tx, owner)) },
+      select: { id: true },
+    }))
+  )
+    throw new ClientError("NOT_FOUND", "This bot is no longer available.");
 }
 
 export async function saveCalendarSelection(
   tx: Prisma.TransactionClient,
-  spaceId: string,
+  owner: Owner,
   connectionId: string,
   botId: string,
   event: MeetingCalendarEvent,
   action: MeetingCalendarAction,
   shareTranscript: boolean,
 ) {
-  await lockActiveBot(tx, spaceId, botId);
+  await lockActiveBot(tx, owner, botId);
   const scope = action === "series" || action === "removeSeries" ? "series" : "event";
   const targetId = scope === "series" ? event.seriesId : event.id;
   if (!targetId) throw new ClientError("BAD_REQUEST", "This meeting does not repeat.");
@@ -148,14 +139,14 @@ export async function saveCalendarSelection(
 
 // Rule bot IDs have no foreign key. Keep explicit skips even when a bot disappears.
 export async function activeCalendarRules<T extends CalendarRule>(
-  db: Pick<Prisma.TransactionClient, "bot">,
-  spaceId: string,
+  db: Pick<Prisma.TransactionClient, "bot" | "spaceMember">,
+  owner: Owner,
   rules: T[],
 ) {
   const ids = new Set(rules.flatMap((rule) => (rule.botId ? [rule.botId] : [])));
   if (!ids.size) return rules;
   const bots = await db.bot.findMany({
-    where: { id: { in: [...ids] }, spaceId, archivedAt: null },
+    where: { id: { in: [...ids] }, ...(await visibleActiveBots(db, owner)) },
     select: { id: true },
   });
   const active = new Set(bots.map((bot) => bot.id));
@@ -164,7 +155,7 @@ export async function activeCalendarRules<T extends CalendarRule>(
 
 export async function saveAutoJoin(
   tx: Prisma.TransactionClient,
-  spaceId: string,
+  owner: Owner,
   connectionId: string,
   botId: string,
   enabled: boolean,
@@ -172,12 +163,12 @@ export async function saveAutoJoin(
   const key = { connectionId, scope: "calendar", targetId: "*" };
   const where = { connectionId_scope_targetId: key };
   if (enabled) {
-    await lockActiveBot(tx, spaceId, botId);
+    await lockActiveBot(tx, owner, botId);
     const current = await tx.meetingCalendarRule.findUnique({ where });
     if (
       current?.botId &&
       current.botId !== botId &&
-      (await activeCalendarRules(tx, spaceId, [current])).length
+      (await activeCalendarRules(tx, owner, [current])).length
     )
       throw new ClientError("CONFLICT", "Another bot already joins this calendar.");
     await tx.meetingCalendarRule.upsert({

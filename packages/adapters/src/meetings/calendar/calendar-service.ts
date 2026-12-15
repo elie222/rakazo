@@ -13,6 +13,7 @@ import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { parseMeetingUrl } from "../meeting-link.js";
+import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
   MEETING_DAILY_LIMIT,
@@ -21,13 +22,17 @@ import {
 } from "../meeting-service.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import {
+  reclaimableBooking,
+  reconcileBookingOwner,
+  syncScheduledTranscriptSharing,
+} from "./calendar-bookings.js";
+import {
   activeCalendarRules,
   matchCalendarRule,
   meetingBookingKey,
   saveAutoJoin,
   saveCalendarSelection,
   selectedCalendarRule,
-  syncScheduledTranscriptSharing,
 } from "./calendar-rules.js";
 
 const CONNECT_RECOVERY_MS = 10 * 60_000;
@@ -53,6 +58,7 @@ type Booking = { eventId: string; sessionId: string; startsAt: Date };
 export interface MeetingCalendarOptions {
   prisma: PrismaClient;
   jobs: JobPublisher;
+  meetings?: Pick<MeetingService, "prepareLeave">;
   provider: MeetingCalendarProvider;
   webOrigin: string;
   enabled: (spaceId: string) => boolean;
@@ -105,7 +111,7 @@ export class MeetingCalendarService {
         where: { connectionId: connection.id, linked: true },
       }),
     ]);
-    const rules = await activeCalendarRules(prisma, actor.spaceId, storedRules);
+    const rules = await activeCalendarRules(prisma, actor, storedRules);
     const automatic = rules.find((rule) => rule.scope === "calendar")?.botId;
     const scheduled = new Set(bookings.map((booking) => booking.eventId));
     for await (const event of provider.listEvents(
@@ -172,11 +178,11 @@ export class MeetingCalendarService {
     const connection = await this.connection(actor);
     if (!connection?.externalCalendarId || connection.disconnecting)
       throw new ClientError("CONFLICT", "Connect a calendar first.");
-    const backup = this.backup(connection.id);
+    const backup = this.backup(connection.id, SYNC_MS, !enabled);
     await this.options.prisma.$transaction(async (tx) => {
       if (!(await this.lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
-      await saveAutoJoin(tx, actor.spaceId, connection.id, botId, enabled);
+      await saveAutoJoin(tx, actor, connection.id, botId, enabled);
       await this.options.jobs.enqueueIn(tx, backup);
     });
     await bestEffort("reconcile meeting calendar", this.runNow(backup));
@@ -199,21 +205,13 @@ export class MeetingCalendarService {
     if (!event || event.calendarId !== connection.externalCalendarId || !this.eligibleLink(event)) {
       throw new ClientError("NOT_FOUND", "This calendar meeting is no longer available.");
     }
-    const backup = this.backup(connection.id);
+    const backup = this.backup(connection.id, SYNC_MS, true);
     await prisma.$transaction(async (tx) => {
       // Lock this connection's row while recording the user's choices, so disconnect
       // and concurrent selections cannot leave rules on a calendar just removed.
       if (!(await this.lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
-      await saveCalendarSelection(
-        tx,
-        actor.spaceId,
-        connection.id,
-        botId,
-        event,
-        action,
-        shareTranscript,
-      );
+      await saveCalendarSelection(tx, actor, connection.id, botId, event, action, shareTranscript);
       await this.options.jobs.enqueueIn(tx, backup);
     });
     await bestEffort("reconcile meeting calendar", this.runNow(backup));
@@ -309,7 +307,7 @@ export class MeetingCalendarService {
     });
   }
 
-  async sync(connectionId: string) {
+  async sync(connectionId: string, cleanupSince?: number) {
     const { prisma, provider } = this.options;
     await runAsSystem("reconcile scheduled meetings for an owned calendar", () =>
       withLease(
@@ -353,7 +351,7 @@ export class MeetingCalendarService {
               await assertLeaseHeld(tx, lease);
               await tx.meetingCalendarConnection.deleteMany({ where: { id: connectionId } });
               for (const booking of connection.bookings)
-                await this.reconcileBookingOwner(tx, booking.sessionId);
+                await reconcileBookingOwner(tx, booking.sessionId, this.now());
             });
             await this.options.publish(connection);
             return;
@@ -366,6 +364,10 @@ export class MeetingCalendarService {
           for await (const event of provider.listEvents(calendarId, window, lease.signal))
             events.push(event);
 
+          const rules = await activeCalendarRules(prisma, connection, connection.rules);
+          const automatic = (event: MeetingCalendarEvent) =>
+            matchCalendarRule(rules, event)?.scope === "calendar";
+          events.sort((a, b) => Number(automatic(a)) - Number(automatic(b)));
           const bookings = new Map(
             connection.bookings.map((booking) => [booking.eventId, booking]),
           );
@@ -423,14 +425,24 @@ export class MeetingCalendarService {
                   await this.removeBooking(connectionId, previous, lease);
               }
 
-              const sessionId = await this.reserve(
-                connection,
-                event,
-                bot.id,
-                link.platform,
-                reservation,
-                lease,
-              );
+              const reserve = () =>
+                this.reserve(connection, event, bot.id, link.platform, reservation, lease);
+              let sessionId = await reserve();
+              if (sessionId === false && rule.scope !== "calendar") {
+                const candidate = await reclaimableBooking(
+                  prisma,
+                  connection,
+                  event,
+                  events,
+                  bookings,
+                  this.now(),
+                );
+                if (candidate && candidate.startsAt > this.now()) {
+                  await this.removeBooking(connectionId, candidate, lease);
+                  bookings.delete(candidate.eventId);
+                  sessionId = await reserve();
+                }
+              }
               if (!sessionId) continue;
 
               const booking = { eventId: event.id, sessionId, startsAt: event.startsAt };
@@ -511,7 +523,7 @@ export class MeetingCalendarService {
                   where: { connectionId_eventId: { connectionId, eventId: event.id } },
                   data: { linked: true },
                 });
-                await this.reconcileBookingOwner(tx, sessionId);
+                await reconcileBookingOwner(tx, sessionId, this.now());
                 const availableAt = new Date(event.startsAt.getTime() - ADMISSION_RECHECK_MS);
                 if (availableAt > this.now()) {
                   await this.options.jobs.enqueueIn(tx, {
@@ -536,7 +548,21 @@ export class MeetingCalendarService {
           for (const booking of bookings.values()) {
             if (booking.startsAt > this.now())
               await this.removeBooking(connectionId, booking, lease);
-            else past.push(booking.sessionId);
+            else if (cleanupSince !== undefined && booking.startsAt.getTime() > cleanupSince) {
+              // The cleanup may have waited behind a sync until the event left the upcoming window.
+              const event = await provider.getEvent(booking.eventId, lease.signal);
+              const rule =
+                event?.calendarId === calendarId
+                  ? await selectedCalendarRule(prisma, connection, event)
+                  : null;
+              const session = await prisma.meetingSession.findFirst({
+                where: { id: booking.sessionId },
+                select: { botId: true },
+              });
+              if (!rule?.botId || rule.botId !== session?.botId)
+                await this.removeBooking(connectionId, booking, lease);
+              else past.push(booking.sessionId);
+            } else past.push(booking.sessionId);
           }
           if (past.length) {
             await prisma.$transaction(async (tx) => {
@@ -735,7 +761,7 @@ export class MeetingCalendarService {
             (await countSpaceMeetingsForDay(tx, connection.spaceId, startsAt)) >=
               MEETING_DAILY_LIMIT
           ) {
-            return null;
+            return false as const;
           }
           const id = existing?.id ?? randomUUID();
           if (!existing) {
@@ -833,67 +859,26 @@ export class MeetingCalendarService {
   }
 
   private async removeBooking(connectionId: string, booking: Booking, lease: HeldLease) {
-    await this.options.provider.unschedule(booking.eventId, lease.signal);
-    await this.dropBooking(connectionId, booking, lease);
-  }
-
-  private async dropBooking(connectionId: string, booking: Booking, lease: HeldLease) {
-    await this.options.prisma.$transaction(async (tx) => {
+    // An already joined bot may need to leave even if calendar cancellation fails.
+    const failure = await this.options.provider.unschedule(booking.eventId, lease.signal).then(
+      () => null,
+      (error: unknown) => ({ error }),
+    );
+    if (failure && booking.startsAt > this.now()) throw failure.error;
+    const leave = await this.options.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      await tx.meetingCalendarBooking.deleteMany({
-        where: { connectionId, eventId: booking.eventId },
-      });
-      await this.reconcileBookingOwner(tx, booking.sessionId);
+      const target = { connectionId, eventId: booking.eventId };
+      if (!failure) await tx.meetingCalendarBooking.deleteMany({ where: target });
+      if (booking.startsAt <= this.now() && this.options.meetings) {
+        const { sessionId } = booking;
+        await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
+        if (!(await tx.meetingCalendarBooking.findFirst({ where: { sessionId, NOT: target } })))
+          return this.options.meetings.prepareLeave(tx, sessionId);
+      }
+      if (!failure) await reconcileBookingOwner(tx, booking.sessionId, this.now());
     });
-  }
-
-  private async reconcileBookingOwner(tx: Prisma.TransactionClient, sessionId: string) {
-    await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
-    const session = await tx.meetingSession.findFirst({
-      where: { id: sessionId, status: "scheduled", receivedAt: null },
-      select: { userId: true, spaceId: true },
-    });
-    if (!session) return;
-    const remaining = await tx.meetingCalendarBooking.findMany({
-      where: { sessionId },
-      orderBy: [{ connectionId: "asc" }, { eventId: "asc" }],
-      select: {
-        linked: true,
-        connection: { select: { userId: true, spaceId: true, disconnecting: true } },
-      },
-    });
-    if (!remaining.length) {
-      await tx.meetingSession.update({
-        where: { id: sessionId },
-        data: { status: "ended", activeKey: null, closedAt: this.now() },
-      });
-      return;
-    }
-
-    // Transfer only before any provider observation or captured content, and only
-    // to an active member who already booked this same provider bot.
-    const bookers = remaining
-      .filter(
-        ({ linked, connection }) =>
-          linked && !connection.disconnecting && connection.spaceId === session.spaceId,
-      )
-      .map(({ connection }) => ({ userId: connection.userId }));
-    if (bookers.some(({ userId }) => userId === session.userId))
-      return syncScheduledTranscriptSharing(tx, session, sessionId);
-    const members = await tx.spaceMember.findMany({
-      where: {
-        spaceId: session.spaceId,
-        userId: { in: bookers.map(({ userId }) => userId) },
-        member: { user: { deactivatedAt: null } },
-      },
-      select: { userId: true },
-    });
-    const active = new Set(members.map(({ userId }) => userId));
-    const owner = bookers.find(({ userId }) => active.has(userId));
-    if (owner) {
-      await tx.meetingSession.update({ where: { id: sessionId }, data: owner });
-      await syncScheduledTranscriptSharing(tx, { ...owner, spaceId: session.spaceId }, sessionId);
-    }
+    await leave?.();
+    if (failure) throw failure.error;
   }
 
   private connection({ spaceId, userId }: Owner): Promise<Connection | null> {
@@ -942,10 +927,10 @@ export class MeetingCalendarService {
     return expected.length === received.length && timingSafeEqual(expected, received) ? id : null;
   }
 
-  private backup(connectionId: string, workMs = SYNC_MS) {
+  private backup(connectionId: string, workMs = SYNC_MS, cleanup = false) {
     return {
       name: "meeting.calendar-sync" as const,
-      payload: { connectionId },
+      payload: { connectionId, ...(cleanup && { cleanupSince: this.now().getTime() }) },
       queueName: `meeting-calendar:${connectionId}`,
       replaceKey: `meeting-calendar:${randomUUID()}`,
       availableAt: new Date(this.now().getTime() + workMs + CLEANUP_MARGIN_MS),
@@ -953,7 +938,7 @@ export class MeetingCalendarService {
   }
 
   async prepareCalendarCleanup(tx: Prisma.TransactionClient, ids: string[]) {
-    const backups = ids.map((id) => this.backup(id));
+    const backups = ids.map((id) => this.backup(id, SYNC_MS, true));
     await this.options.jobs.enqueueManyIn(tx, backups);
     return () =>
       Promise.all(backups.map((job) => bestEffort("reconcile meeting calendar", this.runNow(job))));
@@ -964,7 +949,7 @@ export class MeetingCalendarService {
     { coalesceWhenBusy = false } = {},
   ) {
     try {
-      await this.sync(backup.payload.connectionId);
+      await this.sync(backup.payload.connectionId, backup.payload.cleanupSince);
     } catch (error) {
       if (coalesceWhenBusy && error instanceof LeaseHeldError) {
         // Keep the request's own backup until the shared catch-up is durable.

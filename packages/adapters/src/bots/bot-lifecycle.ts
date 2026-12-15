@@ -44,14 +44,17 @@ export async function releaseCalendarAutoJoin(
   tx: Prisma.TransactionClient,
   botId: string,
   deps: Pick<BotLifecycleDeps, "meetingCalendar" | "jobs">,
+  retainedUsers: string[] = [],
 ) {
   const removed = await runAsSystemInTransaction(
     tx,
-    "release auto-join on all members' calendars",
+    "release calendar rules for members losing bot access",
     () =>
       tx.$queryRaw<{ connectionId: string }[]>`
-      DELETE FROM meeting_calendar_rules WHERE "botId" = ${botId}
-      RETURNING "connectionId"
+      DELETE FROM meeting_calendar_rules r USING meeting_calendar_connections c
+      WHERE r."botId" = ${botId} AND c.id = r."connectionId"
+        AND NOT (c."userId" = ANY(${retainedUsers}::text[]))
+      RETURNING r."connectionId"
     `,
   );
   if (!removed.length) return;
@@ -62,9 +65,9 @@ export async function releaseCalendarAutoJoin(
     tx,
     ids.map((connectionId) => ({
       name: "meeting.calendar-sync" as const,
-      payload: { connectionId },
+      payload: { connectionId, cleanupSince: Date.now() },
       queueName: `meeting-calendar:${connectionId}`,
-      replaceKey: `meeting-calendar:retire:${connectionId}`,
+      replaceKey: `meeting-calendar:retire:${connectionId}:${botId}`,
     })),
   );
 }

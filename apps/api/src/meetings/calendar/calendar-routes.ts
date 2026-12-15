@@ -71,7 +71,7 @@ export function meetingCalendarRoutes(ctx: RouterContext) {
           configured().authorization.complete(actor, input.state, input.code, sessionId),
       ),
       autoJoin: authed.meetingCalendar.autoJoin.handler(async ({ context: { actor }, input }) => {
-        await repos.getBot(actor, input.botId);
+        if (input.enabled) await repos.getBot(actor, input.botId);
         await configured().setAutoJoin(actor, input.botId, input.enabled);
       }),
       select: authed.meetingCalendar.select.handler(async ({ context: { actor }, input }) => {

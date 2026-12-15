@@ -467,7 +467,8 @@ export function createRunRuntime(
     lifecycleEmail,
     meetingWork,
     meetingCalendarSync:
-      meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
+      meetingCalendar &&
+      (({ connectionId, cleanupSince }) => meetingCalendar.sync(connectionId, cleanupSince)),
     taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
   return { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };
