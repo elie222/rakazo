@@ -75,14 +75,20 @@ export function prefetchThread(
     sharedInflight(inflightThreads, key, async () => {
       const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
       const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
-        if (!existing || existing.threadId !== snap.threadId || existing.cursor <= snap.cursor)
+        if (!existing || existing.threadId !== snap.threadId || existing.cursor < snap.cursor)
           return snap;
         // Progress can arrive before the request that carries the corresponding run record.
-        const { snapshot } = reconcileRefreshedThread(existing, snap, existing.computer ?? null);
-        // A late response can fill missing details, but cannot overwrite newer computer state.
-        return existing.computer && existing.computer !== snapshot.computer
-          ? { ...snapshot, computer: existing.computer }
-          : snapshot;
+        const { snapshot, computer } = reconcileRefreshedThread(
+          existing,
+          snap,
+          existing.computer ?? null,
+        );
+        // At the same cursor reconciliation can clear a busy state for a live takeover.
+        // An older response can only fill in computer details the cache lacks.
+        const status = existing.cursor > snap.cursor ? (existing.computer ?? computer) : computer;
+        return (snapshot.computer ?? null) === status
+          ? snapshot
+          : { ...snapshot, computer: status ?? undefined };
       });
       cachedAt.set(key, Date.now());
       // A chat opened during the fetch shares this result and writes it back to the cache.

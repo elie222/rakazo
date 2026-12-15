@@ -177,6 +177,24 @@ export function useThreadSync({
     return queries.threads.get.queryKey({ input: target });
   }
 
+  function reconcileLatestPage(snap: ThreadSnapshot) {
+    const reconciled = reconcileRefreshedThread(
+      snapshotRef.current,
+      snap,
+      computerRef.current,
+      expandedHistoryThread.current === snap.threadId,
+    );
+    // An accepted latest page includes the tail even when it overlaps loaded history.
+    // A stale response that only hydrated a run still leaves the search window in place.
+    if (
+      pinnedAroundRef.current?.threadId === snap.threadId &&
+      reconciled.snapshot.cursor === snap.cursor
+    ) {
+      pinnedAroundRef.current = null;
+    }
+    return reconciled;
+  }
+
   function cacheLatestThread(threadKey: ReturnType<typeof cachedThreadKey>, value: ThreadSnapshot) {
     // A search window carries the latest cursor even when it omits the latest messages.
     if (pinnedAroundRef.current?.threadId === value.threadId) return;
@@ -265,12 +283,7 @@ export function useThreadSync({
       rpc.threads.get({ groupId: id }, signal ? { signal } : undefined));
     markOnce("rk:renderer:thread-response");
     if (activeGroupId.current !== id || request !== groupRefreshEpoch.current) return snap;
-    const reconciled = reconcileRefreshedThread(
-      snapshotRef.current,
-      snap,
-      computerRef.current,
-      expandedHistoryThread.current === snap.threadId,
-    );
+    const reconciled = reconcileLatestPage(snap);
     // Re-read the scroller: the await gave a chat switch time to remount the
     // transcript, so the pre-request element may now be detached. The replacement
     // can start at the top; only stick if no scroll occurred during the load.
@@ -327,12 +340,7 @@ export function useThreadSync({
     // can start at the top; only stick if no scroll occurred during the load.
     const scrollElement = messageScroll.current;
     const transcriptRemounted = scrollElement !== null && scrollElement !== preRequestElement;
-    const reconciled = reconcileRefreshedThread(
-      snapshotRef.current,
-      snap,
-      computerRef.current,
-      expandedHistoryThread.current === snap.threadId,
-    );
+    const reconciled = reconcileLatestPage(snap);
     webLogoAvatarActivity.reconcile(snap);
     commitSnapshot(reconciled.snapshot);
     cacheLatestThread(threadKey, reconciled.snapshot);
@@ -560,7 +568,12 @@ export function useThreadSync({
       webLogoAvatarActivity.resetSource(avatarSource);
       const left = snapshotRef.current;
       if (left?.botId === active.id && !left.groupId) {
-        cacheLatestThread(threadKey, left);
+        // Live computer events update the panel independently of the transcript.
+        const computer = computerRef.current;
+        if (computer?.botId === active.id) {
+          cacheComputerFor(active.id, { computer });
+          cacheLatestThread(threadKey, { ...left, computer });
+        } else cacheLatestThread(threadKey, left);
       }
     };
   }, [active?.id, active?.threadId, markBotReadIfVisible, notifyBrowserForEvent, meId]);

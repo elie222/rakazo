@@ -165,9 +165,18 @@ it.each(["suspended", null] as const)(
       expect(state.screenUrl).toBe("https://screen.test/preview");
       expect(screenUrl).toHaveBeenCalledExactlyOnceWith({ botId: "bot-1", preview: true });
       expect(get).toHaveBeenCalledTimes(initialState ? 0 : 1);
+      input.thread.snapshotRef.current = {
+        ...snapshot,
+        botId: "bot-1",
+        computer: { ...running, state: "suspended" },
+      };
     } finally {
       act(() => root.unmount());
     }
+    expect(queryClient.setQueryData).toHaveBeenLastCalledWith(
+      ["thread"],
+      expect.objectContaining({ computer: expect.objectContaining({ state: "running" }) }),
+    );
   },
 );
 
@@ -949,6 +958,37 @@ it.each([false, true])(
     expect(queryClient.setQueryData).not.toHaveBeenCalled();
   },
 );
+
+it("caches the latest page once a refresh replaces a search window", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const latest = {
+    groupId: "group-1",
+    threadId: "thread-1",
+    messages: [],
+    cursor: 43,
+    run: null,
+    olderCursor: 30,
+  };
+  const input = syncInput({ inGroup: true, get: async () => latest, commitSnapshot: vi.fn() });
+  let controls!: ReturnType<typeof useThreadSync>;
+  function Probe() {
+    controls = useThreadSync(input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  input.thread.expandedHistoryThread.current = latest.threadId;
+  input.thread.pinnedAroundRef.current = {
+    threadId: latest.threadId,
+    messageId: "search-hit",
+    messages: [],
+    olderCursor: 5,
+  };
+  input.thread.snapshotRef.current = { ...latest, cursor: 42, olderCursor: 5 };
+  await act(async () => void (await controls.refreshGroupThread("group-1")));
+  expect(queryClient.setQueryData).toHaveBeenCalledWith(["thread"], latest);
+  act(() => root.unmount());
+});
 
 it("skips threads.get on revisit when threads.head matches the cached snapshot cursor", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

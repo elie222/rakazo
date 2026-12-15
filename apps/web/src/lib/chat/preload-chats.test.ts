@@ -104,6 +104,23 @@ describe("preload-chats", () => {
     expect(fetched).toHaveLength(PRELOADED_CHATS);
   });
 
+  it("keeps a live takeover request when a prefetch has the same cursor", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-takeover");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const prefetched = prefetchThread(queries, rpc, target);
+    const run = { id: "r1", status: "waiting_takeover" };
+    queryClient.setQueryData(key, { ...snap(target), run } as ThreadSnapshot);
+    pending.resolve({
+      ...snap(target),
+      run: { ...run, status: "running" },
+      computer: { busyBotName: "Scout" },
+    } as ThreadSnapshot);
+    await expect(prefetched).resolves.toMatchObject({ run, computer: { busyBotName: null } });
+  });
+
   it("fills in the run for newer progress when a chat joins a slow prefetch", async () => {
     const pending = deferred<ThreadSnapshot>();
     const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
