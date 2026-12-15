@@ -74,7 +74,7 @@ describe("Google Gemini realtime session", () => {
       expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Hello" }),
     );
     expect(events.some((event) => event.type === "closed")).toBe(false);
-    sockets[0]!.send(JSON.stringify({ error: { code: 403, status: "PERMISSION_DENIED" } }));
+    sockets[0]!.send(JSON.stringify({ error: { status: "PERMISSION_DENIED" } }));
     await vi.waitFor(() =>
       expect(events).toContainEqual({ type: "closed", error: expect.any(String) }),
     );

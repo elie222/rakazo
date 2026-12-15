@@ -142,7 +142,9 @@ export function openGoogleRealtimeSession(
             status: msg.error.status,
           });
           // As with the other providers, only a fatal error ends a session that is already open.
-          const failure = realtimeError("Google Gemini", msg.error.code);
+          const failure =
+            realtimeError("Google Gemini", msg.error.code) ??
+            realtimeError("Google Gemini", msg.error.status?.toLowerCase());
           if (failure || !handle.opened)
             handle.fail(failure ?? new VoiceProviderUnavailableError());
           return;
