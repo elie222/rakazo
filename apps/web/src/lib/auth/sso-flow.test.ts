@@ -52,6 +52,7 @@ type SsoResult = { nonce: string; url: string };
 
 /** A desktop release that signs in through the browser, with no popup path to fall back to. */
 function browserDesktop() {
+  const events = new EventTarget();
   const reports: { name: string; attempt: string; at: number }[] = [];
   const fetch = async (_url: string, init: RequestInit) => {
     reports.push(JSON.parse(String(init.body)));
@@ -84,6 +85,8 @@ function browserDesktop() {
     }),
   );
   vi.stubGlobal("window", {
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
     rakazoDesktop: { sso },
     fetch,
     location,
@@ -101,6 +104,7 @@ function browserDesktop() {
     begin,
     callback: () => returnTo,
     reports,
+    hide: () => events.dispatchEvent(new Event("pagehide")),
     listening: () => listener !== undefined,
     complete: (returned: SsoResult) => listener?.(returned),
   };
@@ -329,7 +333,7 @@ it.each([
   ["/app", "/app", "desktop_sso_completed"],
   ["/onboarding", "/onboarding", "desktop_sso_completed"],
   ["/sign-in", "/sign-in?error=access_denied", "desktop_sso_return_failed"],
-  ["/sign-in", "/sign-in?error=INVALID_SIGN_IN_CODE", "desktop_sso_exchange_failed"],
+  ["/sign-in", "/sign-in?error=INVALID_SIGN_IN_CODE", "desktop_sso_invalid_code"],
 ])("finishes desktop SSO in the browser and lands on %s", async (callback, landing, outcome) => {
   const desktop = browserDesktop();
   let built = "";
@@ -357,6 +361,7 @@ it.each([
     `https://rakazo.example.test${landing}`,
   );
   expect(desktop.listening()).toBe(false);
+  desktop.hide();
   const attempt = desktop.reports[0]?.attempt;
   expect(attempt).not.toBe(nonce);
   expect(desktop.reports.every(({ at }, i) => i === 0 || at > desktop.reports[i - 1]!.at)).toBe(
@@ -413,7 +418,7 @@ it("a desktop that cannot open the browser fails the sign-in with the app's own 
   );
   expect(desktop.listening()).toBe(false);
   expect(desktop.location.assign).not.toHaveBeenCalled();
-  expect(desktop.reports.at(-1)?.name).toBe("desktop_sso_browser_failed");
+  expect(desktop.reports.at(-1)?.name).toBe("desktop_sso_handoff_failed");
 });
 
 it("a failure the app cannot name lands as the generic problem, not as Electron's wording", async () => {
@@ -529,6 +534,17 @@ it("records the matching return even if the native exchange stalls", async () =>
     "desktop_sso_timed_out",
   ]);
   expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it("reports document exit immediately and only once while browser sign-in is pending", async () => {
+  const desktop = browserDesktop();
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  await vi.waitFor(() => expect(desktop.sso.open).toHaveBeenCalledOnce());
+  desktop.hide();
+  expect(desktop.reports.at(-1)?.name).toBe("desktop_sso_cancelled");
+  await expect(flow).resolves.toEqual({ data: null, error: null });
+  expect(desktop.reports).toHaveLength(2);
+  expect(desktop.sso.cancel).toHaveBeenCalledOnce();
 });
 
 it("leaving the page cancels the browser attempt, so its late return cannot sign in", async () => {

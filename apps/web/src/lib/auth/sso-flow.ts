@@ -202,6 +202,12 @@ async function signInThroughBrowser(
   };
   void report("desktop_sso_started");
   let outcome: DesktopSsoEvent = "desktop_sso_setup_failed";
+  let finished = false;
+  const finish = (name: DesktopSsoEvent) => {
+    if (finished) return;
+    finished = true;
+    void report(name);
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cancelled = false;
   let rejectCancellation: (error: Error) => void = () => undefined;
@@ -209,14 +215,17 @@ async function signInThroughBrowser(
     rejectCancellation = reject;
   });
   const cancel = () => {
+    if (finished) return;
     cancelled = true;
+    finish("desktop_sso_cancelled");
     rejectCancellation(new Error("SSO attempt replaced"));
   };
   cancelActiveAttempt?.();
   cancelActiveAttempt = cancel;
+  window.addEventListener("pagehide", cancel);
   const timeout = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      outcome = "desktop_sso_timed_out";
+      finish("desktop_sso_timed_out");
       reject(new Error(t`Could not continue`));
     }, SSO_TIMEOUT_MS);
   });
@@ -258,7 +267,7 @@ async function signInThroughBrowser(
     const target = authorizationTarget(result);
     // The app's own reason for not opening the browser is for the person, unlike the way Electron
     // wraps it for the renderer.
-    outcome = "desktop_sso_browser_failed";
+    outcome = "desktop_sso_handoff_failed";
     const notOpened = sso.open(target.href, attempt.nonce).then(
       () => null,
       (error: unknown) => ({
@@ -270,12 +279,13 @@ async function signInThroughBrowser(
     const page = await Promise.race([returned, cancellation, timeout]);
     if (!sso.onCallback) void report("desktop_sso_callback_received");
     const error = page.searchParams.get("error");
-    outcome =
+    finish(
       error === null
         ? "desktop_sso_completed"
         : error === "INVALID_SIGN_IN_CODE"
-          ? "desktop_sso_exchange_failed"
-          : "desktop_sso_return_failed";
+          ? "desktop_sso_invalid_code"
+          : "desktop_sso_return_failed",
+    );
     window.location.assign(page.href);
     return result;
   } catch (error) {
@@ -284,7 +294,8 @@ async function signInThroughBrowser(
   } finally {
     if (cancelActiveAttempt === cancel) cancelActiveAttempt = undefined;
     clearTimeout(timer);
-    void report(cancelled ? "desktop_sso_cancelled" : outcome);
+    window.removeEventListener("pagehide", cancel);
+    finish(outcome);
     releaseCallback?.();
     release?.();
     // After success the app holds no attempt any more; after anything else, none may linger.

@@ -44,9 +44,9 @@ export const DesktopSsoEvent = z.enum([
   "desktop_sso_timed_out",
   "desktop_sso_cancelled",
   "desktop_sso_setup_failed",
-  "desktop_sso_browser_failed",
+  "desktop_sso_handoff_failed",
   "desktop_sso_return_failed",
-  "desktop_sso_exchange_failed",
+  "desktop_sso_invalid_code",
 ]);
 export type DesktopSsoEvent = z.infer<typeof DesktopSsoEvent>;
 export const AnalyticsScreenInput = z
