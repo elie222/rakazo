@@ -113,6 +113,7 @@ import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
+import { startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
@@ -301,24 +302,15 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       applicationName: "rakazo-api-jobs",
     });
   }
-  const jobPool = created.pool ?? ownedJobPool;
+  const jobPool = inMemoryJobs ? undefined : (created.pool ?? ownedJobPool);
+  if (!inMemoryJobs && !jobPool)
+    throw new Error("Graphile job publisher requires a PostgreSQL pool");
   const shutdown = new AbortController();
   const runDrain = drainRuns(shutdown.signal, RUN_DRAIN_MS);
   // Chat starts in the process that receives it; the worker only takes what this one can't.
   const runs = inMemoryJobs ? undefined : new RunStarter(realtime, { signal: shutdown.signal });
   const jobs =
-    inMemoryJobs ??
-    new RunJobPublisher(
-      prisma,
-      new GraphileJobPublisher(
-        jobPool ??
-          (() => {
-            throw new Error("Graphile job publisher requires a PostgreSQL pool");
-          })(),
-        prisma,
-      ),
-      runs!,
-    );
+    inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(jobPool!, prisma), runs!);
   foundation.useJobs(jobs);
   const ticketChanges = createTicketChangeNotifier({
     boardEvents,
@@ -382,6 +374,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? createBillingService({
         prisma,
         provider: billingProvider,
+        seatBackups: Boolean(jobPool),
         sandbox,
         mediaGeneration,
         realtime,
@@ -938,6 +931,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor);
   app.use("*", logRouteMiss);
 
+  const stopSeatWorker = await startSeatWorker(jobPool, billing, REQUEST_DRAIN_MS);
   let stopped: Promise<void> | undefined;
   return {
     app,
@@ -962,6 +956,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
         const stoppingHomeCleanup = stopHomeCleanup();
+        const stoppingSeats = stopSeatWorker?.();
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.
@@ -981,6 +976,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await runsStopped;
         await messagingRuntime?.stop();
         await requestsSettled;
+        await stoppingSeats;
         await settleWithTimeout(billing?.drainSeatUpdates(), REQUEST_DRAIN_MS);
         await botEmail?.drain?.();
         await email?.drain?.();

@@ -48,7 +48,13 @@ describePostgres("billing service (PostgreSQL)", () => {
       await db.prisma.$disconnect();
       await db.pool.end();
     };
-    billing = createBillingService({ prisma, provider: emulator, webOrigin, analytics });
+    billing = createBillingService({
+      prisma,
+      provider: emulator,
+      webOrigin,
+      analytics,
+      seatBackups: true,
+    });
     const createdAt = new Date();
     for (const id of [ownerId, memberId]) {
       await prisma.user.create({
@@ -143,28 +149,41 @@ describePostgres("billing service (PostgreSQL)", () => {
     await expect(billing.portal(member)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("refuses a stale seat writer after a provider lookup outlives the lease", async () => {
-    const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
-    const update = emulator.updateSeats.bind(emulator);
-    const writes = vi
-      .spyOn(emulator, "updateSeats")
-      .mockImplementationOnce(async (id, seats, beforeWrite) => {
-        await prisma.$executeRaw`UPDATE leases SET "expiresAt" = 'epoch' WHERE key = ${`billing-seats:${organizationId}`}`;
-        await update(id, seats, beforeWrite);
-      });
-    try {
-      await expect(billing.syncSeats(organizationId)).rejects.toMatchObject({ code: "CONFLICT" });
-      expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(1);
-    } finally {
-      writes.mockRestore();
-    }
-  });
+  it.each([-1, 10])(
+    "refuses a seat write when the provider lookup leaves %i seconds on the lease",
+    async (remainingSeconds) => {
+      const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+      const update = emulator.updateSeats.bind(emulator);
+      const writes = vi
+        .spyOn(emulator, "updateSeats")
+        .mockImplementationOnce(async (id, seats, beforeWrite) => {
+          await prisma.$executeRaw`
+          UPDATE leases SET "expiresAt" = clock_timestamp() + ${remainingSeconds}::int * interval '1 second'
+          WHERE key = ${`billing-seats:${organizationId}`}`;
+          await update(id, seats, beforeWrite);
+        });
+      try {
+        await expect(billing.syncSeats(organizationId)).rejects.toMatchObject({ code: "CONFLICT" });
+        expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(1);
+      } finally {
+        writes.mockRestore();
+      }
+    },
+  );
 
   it("pushes member count changes to the subscription", async () => {
     await billing.syncSeats(organizationId);
     const account = await billingAccountForOrganization(prisma, organizationId);
     expect(account?.seats).toBe(2);
   });
+
+  async function seatBackup() {
+    const [job] = await prisma.$queryRaw<{ due: boolean }[]>`
+      SELECT run_at <= now() AS due FROM graphile_worker.jobs
+      WHERE key = ${`billing.sync-seats:${organizationId}`}
+    `;
+    return job;
+  }
 
   async function addTemporaryMember() {
     const userId = `${memberId}-removed`;
@@ -181,10 +200,12 @@ describePostgres("billing service (PostgreSQL)", () => {
     const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
     const subscription = () => emulator.subscriptions.find((s) => s.customerId === customerId)!;
     const remove = await addTemporaryMember();
+    expect(await seatBackup()).toEqual({ due: false });
     const failure = new Error("provider snapshot unavailable");
     const lookup = vi.spyOn(emulator, "getCustomerSubscription").mockRejectedValueOnce(failure);
     try {
       await expect(billing.syncSeats(organizationId)).rejects.toBe(failure);
+      expect(await seatBackup()).toEqual({ due: true });
       expect(subscription().seats).toBe(3);
       expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
     } finally {
@@ -192,6 +213,7 @@ describePostgres("billing service (PostgreSQL)", () => {
       await remove();
     }
     await billing.syncSeats(organizationId);
+    expect(await seatBackup()).toBeUndefined();
     expect(subscription().seats).toBe(2);
   });
 
@@ -223,6 +245,8 @@ describePostgres("billing service (PostgreSQL)", () => {
         resume.resolve();
         await shutdown;
         await Promise.all([join, removal]);
+        // A join finishing late cannot cancel the removal’s newer retry.
+        expect(await seatBackup()).toEqual(secondWriter ? undefined : { due: false });
         expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(2);
         expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
       } finally {

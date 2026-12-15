@@ -22,7 +22,7 @@ import { headFollowers, isFollowerPayload, queuedAhead } from "./named-queue-ord
  * (see createBackgroundJobHandlers).
  */
 export function dispatchJob(
-  handlers: BackgroundJobHandlers,
+  handlers: Partial<BackgroundJobHandlers>,
   name: string,
   payload: unknown,
   execution?: BackgroundJobExecution,
