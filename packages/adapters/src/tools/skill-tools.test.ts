@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import {
+  expandTurnSkills,
   listAgentSkillRecords,
   loadSharedReferences,
   skillCreateFromTool,
@@ -745,6 +746,8 @@ it("loads referenced instance instructions only when a turn needs them", async (
     content: "",
     readOnly: true,
   }));
+  const queued = `Use skill: Σ\n\n${buildSkillMd({ name: "Σ", description: "Original", body: "Approved body" })}`;
+  expect(await expandTurnSkills(prisma, queued, skills, true)).toBe(queued);
   expect(await loadSharedReferences(prisma, "Hello", skills)).toEqual(skills);
   expect(findMany).not.toHaveBeenCalled();
   for (const prompt of ["/Σ", "Use @Σ", "Use @ς"]) {

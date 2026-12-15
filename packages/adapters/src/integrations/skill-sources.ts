@@ -4,6 +4,7 @@ import {
   AGENT_IMPORT_ARCHIVE_LIMITS,
   buildSkillMd,
   ClientError,
+  containsRandomToken,
   isTimeoutError,
   looksLikeCredential,
   openAgentImportArchive,
@@ -30,7 +31,19 @@ export function skillStoreUrl(value: string) {
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || url.port)
     throw invalid("Use HTTPS on the standard port and enter the token separately.");
-  if (url.href.length > 2048 || looksLikeCredential(url.href))
+  let path: string;
+  try {
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    throw invalid("Enter a valid URL path.");
+  }
+  if (
+    url.href.length > 2048 ||
+    path.includes("%") ||
+    looksLikeCredential(url.href) ||
+    looksLikeCredential(path) ||
+    containsRandomToken(path)
+  )
     throw invalid("Use a store URL without access tokens.");
   if (isBlockedHostname(url.hostname))
     throw invalid("Use a publicly reachable server or upload a ZIP.");
@@ -124,8 +137,11 @@ export async function previewSkillSource(
     outputSize += Buffer.byteLength(normalized);
     if (outputSize > MAX_CONTENT_BYTES) throw invalid("The formatted skills exceed 2 MiB.");
     if (
-      looksLikeCredential(normalized) ||
-      ("token" in input && input.token && normalized.includes(input.token))
+      [content, normalized, parsed.name, parsed.description].some(
+        (text) =>
+          looksLikeCredential(text) ||
+          ("token" in input && input.token && text.includes(input.token)),
+      )
     )
       throw invalid("Remove credentials from skill content before importing.");
     if (normalized.includes("\0")) throw invalid("A skill contains invalid text.");

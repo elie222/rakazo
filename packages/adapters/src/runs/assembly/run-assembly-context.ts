@@ -1,6 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import {
-  expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
   promptInvokesSkill,
@@ -25,7 +24,7 @@ import {
 import { inferScript } from "../../runtime/scripted-runtime.js";
 import { partitionTools } from "../../tools/builtin-tool-bridge.js";
 import type { FleetRun } from "../../tools/fleet-tools.js";
-import { builtinAgentSkillRecords, loadSharedReferences } from "../../tools/skill-tools.js";
+import { builtinAgentSkillRecords, expandTurnSkills } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
@@ -357,9 +356,11 @@ export async function buildTurnPrompt(
   const skillPrompt = [task.prompt, attachedFilesPrompt, missingImagesInstruction]
     .filter(Boolean)
     .join("\n\n");
-  const taskPrompt = expandSkillReferencesInPrompt(
+  const taskPrompt = await expandTurnSkills(
+    deps.prisma,
     skillPrompt,
-    await loadSharedReferences(deps.prisma, skillPrompt, runAgentSkills),
+    runAgentSkills,
+    run.trigger === "routine",
   );
   const invokedSkill = runSavedSkills.find(
     (skill) =>

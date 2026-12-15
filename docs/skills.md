@@ -26,8 +26,10 @@ Choose **Upload ZIP** for a local archive, or enter an HTTPS source and choose *
 
 - GitHub and GitLab.com accept a project URL or a folder link such as
   `https://gitlab.com/group/team/project/-/tree/main/skills`. For self-managed GitLab,
-  use the HTTPS clone URL ending in `.git` or a `/-/tree/` link. Folder links use
-  single-segment branches or tags.
+  use the HTTPS clone URL ending in `.git` or a `/-/tree/` link when the instance is
+  at the host root. Folder links use single-segment branches or tags. For GitLab
+  mounted under a URL prefix, use a direct ZIP archive URL or upload the ZIP.
+  A prefix and a nested group look identical in a clone URL.
 - For private sources, enter a read-only access token in **Access token**. Use GitHub
   Contents read permission, GitLab `read_api`, or a bearer token for a trusted store.
   Check the destination before sending a token. Rakazo clears it after the request.

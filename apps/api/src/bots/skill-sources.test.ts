@@ -148,3 +148,27 @@ it("reads a GitLab raw catalog directly and reports temporary outages separately
     }),
   ).rejects.toMatchObject({ kind: "SERVICE_UNAVAILABLE" });
 });
+
+it("checks decoded bookmark paths and decoded preview metadata for tokens", async () => {
+  const encoded = "%67hp_" + "A".repeat(36);
+  expect(() => skillStoreUrl(`https://example.org/${encoded}`)).toThrow();
+  const token = "example:token";
+  const escaped = '---\nname: brief\ndescription: "example\\x3atoken"\n---\nBody';
+  await expect(
+    previewSkillSource({ url: "https://example.org/catalog", token }, undefined, async () =>
+      response(strToU8(JSON.stringify({ skills: [{ content: escaped }] }))),
+    ),
+  ).rejects.toThrow("Remove credentials");
+});
+
+it.each(["github.com/team/guide/tree", "gitlab.com/team/guide/-/tree"])(
+  "handles encoded single-segment refs for %s",
+  async (path) => {
+    const fetchBytes = vi.fn(async () => response(zip));
+    await previewSkillSource({ url: `https://${path}/caf%C3%A9@v1/skills` }, undefined, fetchBytes);
+    expect(fetchBytes).toHaveBeenCalledWith(
+      expect.stringContaining("caf%C3%A9%40v1"),
+      expect.anything(),
+    );
+  },
+);

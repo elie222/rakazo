@@ -82,7 +82,11 @@ export function skillLibraryRoutes({ authed, deps }: RouterContext) {
     publish: skills.publish.handler(async ({ context, input }) => {
       await requireAdmin(deps, context.actor.userId);
       const skill = resolveSkillContent(input);
-      if (looksLikeCredential(skill.content) || containsRandomToken(skill.content))
+      if (
+        [skill.content, skill.name, skill.description].some(
+          (text) => looksLikeCredential(text) || containsRandomToken(text),
+        )
+      )
         throw new ClientError("BAD_REQUEST", "Remove credentials before publishing.");
       if (findSkillByName(builtinAgentSkillRecords(), skill.name))
         throw new ClientError("CONFLICT", "A built-in skill already uses that name.");

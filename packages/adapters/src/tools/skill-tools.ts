@@ -3,6 +3,7 @@ import type { SkillRecord, SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
+  expandSkillReferencesInPrompt,
   extractForcedSkillName,
   extractRoutineSkillMentions,
   findSkillByName,
@@ -281,6 +282,23 @@ export async function listAgentSkillRecords(
     seen.add(name);
     return true;
   });
+}
+
+export async function expandTurnSkills(
+  prisma: PrismaClient,
+  prompt: string,
+  skills: SkillRecord[],
+  routine: boolean,
+) {
+  // Scheduled tasks already carry the documents selected at fire time.
+  if (routine) {
+    const forced = extractForcedSkillName(prompt);
+    if (forced?.rest.startsWith("---")) {
+      const embedded = parseSkillMd(forced.rest);
+      if (!("error" in embedded) && embedded.name === forced.name) return prompt;
+    }
+  }
+  return expandSkillReferencesInPrompt(prompt, await loadSharedReferences(prisma, prompt, skills));
 }
 
 /** Load only shared instructions that will be expanded into this turn. */

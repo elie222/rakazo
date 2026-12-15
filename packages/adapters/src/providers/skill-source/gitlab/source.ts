@@ -1,7 +1,6 @@
 import { ClientError } from "@rakazo/core";
-import { safePath } from "../../../integrations/plugin-source.js";
 import type { SkillSourceRequest } from "../../../integrations/skill-source-request.js";
-import { skillFolder } from "../../../integrations/skill-source-request.js";
+import { skillFolder, skillRef } from "../../../integrations/skill-source-request.js";
 
 export function gitlabSource(url: URL): SkillSourceRequest | undefined {
   if (
@@ -27,7 +26,7 @@ export function gitlabSource(url: URL): SkillSourceRequest | undefined {
       `/api/v4/projects/${encodeURIComponent(path)}/repository/archive.zip`,
       url,
     );
-    if (ref) archive.searchParams.set("sha", safePath(ref));
+    if (ref) archive.searchParams.set("sha", skillRef(ref));
     return {
       url: archive.href,
       subdir: skillFolder(folders),

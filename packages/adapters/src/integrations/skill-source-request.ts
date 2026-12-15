@@ -7,6 +7,13 @@ export type SkillSourceRequest = {
   redirectOrigin?: string;
 };
 
+export function skillRef(segment: string) {
+  const ref = skillFolder([segment]);
+  if (!ref || ref.length > 200 || ref.includes("..") || /\s/.test(ref))
+    throw new ClientError("BAD_REQUEST", "Choose a single-segment branch or tag.");
+  return ref;
+}
+
 export function skillFolder(segments: string[]) {
   try {
     return segments.length
