@@ -138,6 +138,7 @@ export function openRealtimeSocket<T>(
 
     ws.on("unexpected-response", (req, res) => {
       lastError = `handshake ${res.statusCode ?? 0}`;
+      log.warn(`${config.providerName} refused a realtime socket`, { status: res.statusCode });
       clearTimeout(openTimer);
       reject(voiceRequestError(res.statusCode ?? 0, config.providerName, "starting a call", null));
       res.resume();
