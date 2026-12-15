@@ -31,6 +31,7 @@ import {
   approvalPreferenceFromMode,
   ClientError,
   callRequestClientNonce,
+  mergeDismissedChangelogIds,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
 import {
@@ -145,6 +146,10 @@ export function accountRoutes(ctx: RouterContext) {
     analytics: {
       screen: authed.analytics.screen.handler(async ({ context, input }) => {
         deps.analytics?.capture(context.actor.userId, { name: "screen_viewed", ...input });
+        return { ok: true as const };
+      }),
+      changelog: authed.analytics.changelog.handler(async ({ context, input }) => {
+        deps.analytics?.capture(context.actor.userId, { name: "product_changelog", ...input });
         return { ok: true as const };
       }),
       modelSignInStep: authed.analytics.modelSignInStep.handler(async ({ context, input }) => {
@@ -303,27 +308,31 @@ export function accountRoutes(ctx: RouterContext) {
           return undefined;
         };
         const updatingLabs = input.labToggle !== undefined;
+        const dismissChangelogIds = input.dismissChangelogIds;
         const baseData = {
           ...(input.locale === undefined ? {} : { locale: input.locale }),
           ...(botAvatarSet === undefined ? {} : { botAvatarSet }),
           ...input.chatPreferences,
         };
-        const updateUserLabs = async () => {
-          await deps.prisma.$transaction(async (tx) => {
-            const [row] = await tx.$queryRaw<Array<{ labs: string[] }>>`
-              SELECT "labs" FROM "user" WHERE "id" = ${userId} FOR UPDATE
-            `;
-            const nextLabs = computeNextLabs(row?.labs ?? []);
+        const updateUserLockedArrays = (includeBaseData: boolean) =>
+          deps.prisma.$transaction(async (tx) => {
+            const [row] = await tx.$queryRaw<
+              Array<{ labs: string[]; dismissedChangelogIds: string[] }>
+            >`SELECT "labs", "dismissedChangelogIds" FROM "user" WHERE "id" = ${userId} FOR UPDATE`;
+            const nextLabs = updatingLabs ? computeNextLabs(row?.labs ?? []) : undefined;
+            const nextDismissed = dismissChangelogIds
+              ? mergeDismissedChangelogIds(row?.dismissedChangelogIds ?? [], dismissChangelogIds)
+              : undefined;
             await tx.user.update({
               where: { id: userId },
               // An avatar style from an older app is accepted and ignored: there is only one.
               data: {
-                ...(input.timezone === undefined ? baseData : {}),
+                ...(includeBaseData ? baseData : {}),
                 ...(nextLabs === undefined ? {} : { labs: nextLabs }),
+                ...(nextDismissed === undefined ? {} : { dismissedChangelogIds: nextDismissed }),
               },
             });
           });
-        };
         if (input.timezone !== undefined) {
           // The routines that took the account zone keep their local schedule in the new
           // one, and the other fields (including labs) commit in the same save. The move's
@@ -335,14 +344,11 @@ export function accountRoutes(ctx: RouterContext) {
             baseData,
             updatingLabs ? computeNextLabs : undefined,
           );
-        } else if (updatingLabs) {
-          await updateUserLabs();
+          if (dismissChangelogIds) await updateUserLockedArrays(false);
+        } else if (updatingLabs || dismissChangelogIds) {
+          await updateUserLockedArrays(true);
         } else {
-          await deps.prisma.user.update({
-            where: { id: userId },
-            // An avatar style from an older app is accepted and ignored: there is only one.
-            data: baseData,
-          });
+          await deps.prisma.user.update({ where: { id: userId }, data: baseData });
         }
         await preferencesChanged(userId);
         if (botAvatarSet !== undefined) {

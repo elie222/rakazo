@@ -41,6 +41,7 @@ import {
 } from "../components/inbox/onboarding-checklist";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { PinnedPagesSection, usePinnedPages } from "../components/inbox/pinned-pages-section";
+import { ProductChangelogCard } from "../components/inbox/product-changelog-card";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
@@ -783,10 +784,25 @@ function Home({
   const showPins = !onShareSelect && !activityView && !showLoadFailure && hasPinnedPages;
   const showChecklist =
     !onShareSelect && !activityView && !showLoadFailure && !creatingFirstBot && checklist.visible;
+  const showChangelog = Boolean(
+    !onShareSelect &&
+      !activityView &&
+      !showLoadFailure &&
+      !creatingFirstBot &&
+      !showChecklist &&
+      me,
+  );
   const rows = activityView || showLoadFailure ? [] : listData;
   const hasListHeader = Boolean(
-    inlineError || spaceRecoveryId || showActivity || showPins || showChecklist,
+    inlineError || spaceRecoveryId || showActivity || showPins || showChecklist || showChangelog,
   );
+  const openFirstBotRoutines = () => {
+    const first = visible[0];
+    if (!first) return newBot();
+    void openMobileSpace(first.spaceId, () =>
+      router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
+    );
+  };
   const listHeader = (
     <>
       {inlineError ? <Text style={styles.error}>{inlineError}</Text> : null}
@@ -806,14 +822,16 @@ function Home({
           checklist={checklist}
           onWriteMessage={() => (visible[0] ? openBot(visible[0]) : newBot())}
           onOpenIntegrations={() => router.push("/integrations")}
-          onOpenRoutines={() => {
-            const first = visible[0];
-            if (!first) return newBot();
-            void openMobileSpace(first.spaceId, () =>
-              router.push({ pathname: "/routines", params: { botId: first.id, name: first.name } }),
-            );
-          }}
+          onOpenRoutines={openFirstBotRoutines}
           onCreateBot={() => newBot()}
+        />
+      ) : null}
+      {showChangelog ? (
+        <ProductChangelogCard
+          me={me}
+          onNavigate={(href) => router.push(href)}
+          onCreateBot={() => newBot()}
+          onOpenRoutines={openFirstBotRoutines}
         />
       ) : null}
       {showActivity ? (
