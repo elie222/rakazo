@@ -113,21 +113,32 @@ describe("trackConnections", () => {
     "drains wildcard RPC subscriptions on %s",
     async (mode) => {
       const responses: ServerResponse[] = [];
-      const { port, drain } = await start((_req, res) => {
+      const previousStreams = new Set<ServerResponse["socket"]>();
+      const { port, drain } = await start((req, res) => {
         res.writeHead(200, { "content-type": "text/event-stream" });
+        if (req.url === "/events") {
+          previousStreams.add(req.socket);
+          res.end("data: done\n\n");
+          return;
+        }
         res.write("data: hello\n\n");
         responses.push(res);
       });
+      await Promise.all([
+        get(port, "text/event-stream", "/events"),
+        get(port, "text/event-stream", "/events"),
+      ]);
       const clients = Promise.allSettled([
         get(port, "*/*", "/rpc/notifications/subscribe"),
         get(port, "*/*", "/rpc/threads/subscribe?cursor=1"),
       ]);
       await vi.waitFor(() => expect(responses).toHaveLength(2));
+      expect(responses.every((res) => previousStreams.has(res.socket))).toBe(true);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const deploy = new AbortController();
         const drained = drain(20_000, deploy.signal);
-        expect(responses.filter((res) => res.destroyed)).toHaveLength(1);
+        expect(responses.filter((res) => res.socket?.destroyed)).toHaveLength(1);
         if (mode === "natural end") {
           responses.find((res) => !res.destroyed)?.end("data: done\n\n");
           expect(await clients).toContainEqual({

@@ -35,7 +35,7 @@ function prepareForDrain(response: ServerResponse) {
 
 export function trackConnections(server: Server) {
   const sockets = new Set<Duplex>();
-  const streams = new Set<Duplex>();
+  const streams = new Set<Duplex | ServerResponse>();
   const pending = new Set<ServerResponse>();
   let draining = false;
   const forget = (socket: Duplex) => {
@@ -52,8 +52,10 @@ export function trackConnections(server: Server) {
   });
   server.prependListener("request", (request: IncomingMessage, response: ServerResponse) => {
     if (isStream(request) && !isSubscription(request)) {
-      streams.add(request.socket);
-      if (draining) request.socket.destroy();
+      // A proxy can reuse the socket for a subscription after this response ends.
+      streams.add(response);
+      response.once("close", () => streams.delete(response));
+      if (draining) response.destroy();
       return;
     }
     if (draining) prepareForDrain(response);
@@ -68,7 +70,7 @@ export function trackConnections(server: Server) {
   return async (graceMs: number, deploy?: AbortSignal) => {
     draining = true;
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-    for (const socket of streams) socket.destroy();
+    for (const stream of streams) stream.destroy();
     // Keep the remaining subscriptions live while their clients take turns moving to the new API.
     // These RPCs only start a stream on success. Until then auth may still return a finite error.
     const live = [...pending].filter(
