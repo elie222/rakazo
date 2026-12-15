@@ -267,7 +267,13 @@ export function liveScreenSession(input: {
     if (query) observation.treeComplete = false;
     const { tree } = observation;
     const { selection } = input.target;
-    if (looksLikeCredential(tree) || (selection && looksLikeCredential(selection))) {
+    // Windows JSON-quotes names and values. Scan escaped separators even in a truncated row.
+    const readable = tree.replace(/\\[nrtf]/g, " ").replaceAll('\\"', '"');
+    if (
+      looksLikeCredential(tree) ||
+      (readable !== tree && looksLikeCredential(readable)) ||
+      (selection && looksLikeCredential(selection))
+    ) {
       throw new ClientError("FORBIDDEN", SENSITIVE_WINDOW_MESSAGE);
     }
     view = observation;

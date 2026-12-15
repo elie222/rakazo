@@ -666,7 +666,7 @@ it("bounds a stalled action refresh and never repeats the uncertain action", asy
   }
 });
 
-it.each(["selection", "tree"])(
+it.each(["selection", "tree", "multiline name", "tabbed value"])(
   "blocks credentials in the %s before sharing text or starting images",
   async (source) => {
     const key = `ghp_${"a".repeat(36)}`;
@@ -676,6 +676,11 @@ it.each(["selection", "tree"])(
       source === "selection" ? key : undefined,
     );
     if (source === "tree") view.tree += `\n- [2] AXStaticText "${key}"`;
+    const token = "Example123".repeat(3);
+    if (source === "multiline name")
+      view.tree += `\n- [2] textfield ${JSON.stringify(`Bearer\r\n${token}`)}`;
+    if (source === "tabbed value")
+      view.tree += `\n- [2] textfield "Notes" = ${JSON.stringify(`"api-key":\n\t"${token}"`)}`;
     const send = vi.fn();
     session.begin(send);
     expect(await session.tool({ kind: "observe" }, true)).toBeUndefined();
