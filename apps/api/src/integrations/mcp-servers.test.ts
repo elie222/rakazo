@@ -1,4 +1,4 @@
-import { McpServerSchema } from "@rakazo/contracts";
+import { MCP_OAUTH_CLIENT_REQUIRED, McpServerSchema } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { assertMcpRemoteEndpoint, filterValidMcpServerDtos, mcpServerDto } from "./mcp-servers.js";
 
@@ -170,6 +170,27 @@ describe("filterValidMcpServerDtos", () => {
     healthCheckedAt: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
+  });
+
+  it("offers sign-in after a failed account probe only when its own server can supply the client", () => {
+    const parent = mcpServerDto(
+      { ...row("parent", "streamable_http"), endpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+      oauth,
+      viewer,
+    );
+    const child: typeof parent = {
+      ...parent,
+      id: "child",
+      accountOfId: parent.id,
+      oauthStatus: "none",
+      oauthClientId: null,
+      health: { ...parent.health, status: "error", code: MCP_OAUTH_CLIENT_REQUIRED },
+    };
+    expect(filterValidMcpServerDtos([child, parent])[0]?.health.status).toBe("unknown");
+    expect(
+      filterValidMcpServerDtos([child, { ...parent, endpoint: "https://other.example.test" }])[0]
+        ?.health.code,
+    ).toBe(MCP_OAUTH_CLIENT_REQUIRED);
   });
 
   it("keeps valid and normalized DTOs and skips rows that fail the output schema", () => {

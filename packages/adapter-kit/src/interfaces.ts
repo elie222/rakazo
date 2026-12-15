@@ -34,6 +34,7 @@ import type {
   ComputerRef,
   ConfigureBrowserEgress,
   ControlLeaseRef,
+  DevSandboxProviderMethods,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
@@ -128,7 +129,7 @@ import type {
   WebSearchRequest,
 } from "./web.js";
 
-export interface SandboxProvider {
+export interface SandboxProvider extends DevSandboxProviderMethods {
   /** Providers tied to one external desktop reject references belonging to another connection. */
   ownsReference?(computer: Pick<ComputerRef, "kind" | "providerRef">): boolean;
   /** True when every running minute is billed, so the active-lifetime cap applies. */
@@ -309,9 +310,7 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: SandboxDestroyOptions,
   ): Promise<void>;
-  /**
-   * Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent.
-   */
+  /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
 }
 
@@ -636,10 +635,10 @@ export interface ObjectStorage {
   /** Writes the whole stream as one object, replacing any object with that key. */
   put(key: string, body: AsyncIterable<Uint8Array>): Promise<void>;
   /** Throws when the object does not exist. */
-  get(key: string): AsyncIterable<Uint8Array>;
-  list(prefix: string): AsyncIterable<{ key: string; lastModified: Date }>;
+  get(key: string, signal?: AbortSignal): AsyncIterable<Uint8Array>;
+  list(prefix: string, signal?: AbortSignal): AsyncIterable<{ key: string; lastModified: Date }>;
   /** Missing keys are not an error. */
-  delete(keys: readonly string[]): Promise<void>;
+  delete(keys: readonly string[], signal?: AbortSignal): Promise<void>;
 }
 
 /** Identifies the data key being wrapped; implementations bind it into the wrap. */
@@ -704,6 +703,7 @@ export interface RealtimeFanout {
   describe(): AdapterDescriptor<{ distributed: boolean; push: boolean }>;
   publish(topic: string, payload: string): Promise<void>;
   subscribe(topic: string, onMessage: (payload: string) => void): Promise<() => Promise<void>>;
+  watchConnection?(listener: (connected: boolean) => void): () => void;
   close(): Promise<void>;
 }
 
@@ -810,13 +810,13 @@ export interface VoiceProvider {
   describe(): AdapterDescriptor<VoiceCapabilities>;
   verify(apiKey: string, context: AdapterContext): Promise<VoiceVerifyResult>;
   /**
-   * `options.language` narrows the listing for providers that advertise `languages`;
-   * `options.model` selects the speech model for providers whose voices belong to one.
+   * Filter by language or speech model when the provider supports it.
+   * `confirmedOnly` excludes suggested voices when the server cannot list its own.
    */
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: { language?: string; model?: string },
+    options?: { language?: string; model?: string; confirmedOnly?: boolean; realtime?: boolean },
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
@@ -845,29 +845,25 @@ export interface MessagingSurface {
   platforms(): MessagingPlatformDescriptor[];
   /** Refresh enabled platforms on demand when deployment connections change at runtime. */
   resolvePlatforms?(): Promise<MessagingPlatformDescriptor[]>;
-  /**
-   * Look up one provider's descriptor (including while paused, so reply-only, splitting, and
-   * window rules still apply without loading unrelated providers).
-   */
+  /** Look up one provider's descriptor (including while paused). */
   describePlatform?(
     provider: string,
   ): Promise<MessagingPlatformDescriptor | undefined> | MessagingPlatformDescriptor | undefined;
-  /** Resolve public linking destinations on demand, including recovery after a startup outage. */
+  /** Resolve public linking destinations on demand. */
   resolveAddresses?(signal?: AbortSignal): Promise<Record<string, string>>;
-  /**
-   * Send-time eligibility check for a direct message target (for example recipient market or
-   * pilot allowlist checks re-run on retries). Absent or true allows the send.
-   */
+  /** Send-time eligibility check for a direct message target. Absent or true allows the send. */
   canSendDirect?(
     provider: string,
     target: { address: string; lastInboundAt: Date | null },
   ): Promise<boolean> | boolean;
-  /**
-   * Verify and process one platform webhook request. Parsed events reach the
-   * sink registered via onInbound before the returned response resolves.
-   * Returns null for a provider this surface does not host.
-   */
+  /** Verify and process one platform webhook request; returns null when unhandled. */
   handleWebhook(provider: string, request: Request): Promise<Response> | null;
+  /** Verify and process one webhook for `/api/v1/messaging/webhook/:provider/:installationId`. */
+  handleInstallationWebhook?(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null;
   /** Register the single downstream consumer of inbound events. */
   onInbound(sink: (event: MessagingInboundEvent) => Promise<void>): void;
   sendToThread(

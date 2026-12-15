@@ -76,6 +76,11 @@ export const ES_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "No se pudo conectar con el servidor de actualizaciones.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "¿Permitir que tu proveedor de voz lea el contenido de {app} y controle la aplicación mientras hablas?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Recibirá tu audio y el texto de la ventana y podrá ver imágenes de toda la ventana de la aplicación.",
+  "Start live control": "Iniciar control en vivo",
   "Allow local computer access?": "¿Permitir el acceso a la computadora local?",
   "Allow bots to use this computer?": "¿Permitir que los bots usen esta computadora?",
   "Let a bot browse through this computer?":
@@ -159,8 +164,6 @@ export const ES_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "No se pudo acceder a esa dirección.",
   "A connection attempt is already running.": "Ya hay un intento de conexión en curso.",
   "Could not open that server. {detail}": "No se pudo abrir ese servidor. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "No se pudo volver a conectar con el servidor guardado. {detail}",
   "The server page did not become ready.": "La página del servidor no llegó a estar lista.",
   "Page failed to load.": "No se pudo cargar la página.",
   "Renderer stopped ({reason}).": "El renderizador se detuvo ({reason}).",
@@ -279,4 +282,27 @@ export const ES_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "¿Permitir que {name} muestre notificaciones?",
   "{name} was removed.": "{name} se eliminó.",
   "Move to Trash": "Trasladar a la papelera",
+  "Can't read this part of the screen.": "No se puede leer esta parte de la pantalla.",
+  "Can't tell which window is on top here.": "No se puede saber qué ventana está delante aquí.",
+  "Password fields can't be picked.": "Los campos de contraseña no se pueden seleccionar.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "No se puede seleccionar en este escritorio. Pulsa Intro para preguntar sin seleccionar.",
+  "Point and Ask": "Señalar y preguntar",
+  "Region of {app}": "Región de {app}",
+  Screen: "Pantalla",
+  "Screen region": "Región de la pantalla",
+  "This looks like a password or key, so it can't be picked.":
+    "Parece una contraseña o clave, así que no se puede seleccionar.",
+  "This window is private, so it can't be picked.":
+    "Esta ventana es privada, así que no se puede seleccionar.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Para seleccionar una región, permite Rakazo en Ajustes del Sistema > Privacidad y seguridad > Grabación de pantalla.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Para seleccionar, permite Rakazo en Ajustes del Sistema > Privacidad y seguridad > Accesibilidad.",
+  "Turn on accessibility support to pick.":
+    "Activa la compatibilidad con accesibilidad para seleccionar.",
+  "Can’t reach Rakazo Cloud": "No se puede conectar con Rakazo Cloud",
+  "Can’t reach {host}": "No se puede conectar con {host}",
+  "Reconnecting…": "Reconectando…",
+  "Switch server": "Cambiar servidor",
 };

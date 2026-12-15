@@ -33,7 +33,7 @@ export async function searchRunTools(
   );
   const alongside = new Set("alongside" in request ? request.alongside : []);
   const hasLocalToolOrApp = result.hits.some(
-    (hit) => !alongside.has(hit) && (hit.next === "use_tool" || hit.next === "connect_app"),
+    (hit) => hit.next === "use_tool" || hit.next === "connect_app",
   );
   if (
     !hasLocalToolOrApp &&
@@ -49,7 +49,7 @@ export async function searchRunTools(
       ctx.context.signal,
     );
     if (publicSearch.hits.length) {
-      result.hits = [...publicSearch.hits, ...result.hits].slice(0, request.limit);
+      result.hits = [...result.hits, ...publicSearch.hits].slice(0, request.limit);
     } else if (publicSearch.unavailable) {
       result.unavailableSources = [...(result.unavailableSources ?? []), "public MCP directory"];
     }

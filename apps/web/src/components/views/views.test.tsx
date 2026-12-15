@@ -109,6 +109,14 @@ describe("collection views", () => {
     expect(host.textContent).toContain("Prepare launch");
   });
 
+  it("names calendar weekdays in the app's language", async () => {
+    i18n.loadAndActivate({ locale: "es", messages: {} });
+    await act(async () =>
+      root.render(<CollectionCalendarView fields={fields} records={[]} onSelectRecord={vi.fn()} />),
+    );
+    expect(host.textContent).toContain(["dom", "lun", "mar", "mié", "jue", "vie", "sáb"].join(""));
+  });
+
   it("moves a record between columns on drag and drop", async () => {
     const onMove = vi.fn();
     const unassignedRecord: CollectionRecord = {

@@ -1,6 +1,6 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
-import type { UnreferencedMachine } from "./computers.js";
+import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 export interface BackgroundJobPayloads {
@@ -29,6 +29,10 @@ export interface BackgroundJobPayloads {
    * process, or settle it when the call already ended.
    */
   "phone_call.recover": { callId: string };
+  /** Retry termination independently of the media lease, which postpones recovery. */
+  "phone_call.hangup": { callId: string };
+  /** Wake the thread once the media holder finishes writing the final transcript. */
+  "phone_call.wake": { callId: string; threadId: string };
   "history.compact": { threadId: string; userId?: string };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {
@@ -144,6 +148,17 @@ export interface BackgroundJobPayloads {
   "computer.machine-cleanup": UnreferencedMachine;
   /** Deletes a retired member computer with its machine and home; `userId` is its member. */
   "computer.member-cleanup": { spaceId: string; userId: string; computerId: string };
+  /** Deletes an expired, failed, or deleting ephemeral dev sandbox. */
+  "dev-sandbox.cleanup": { sandboxId: string };
+  /** Deletes an ephemeral dev sandbox's provider machine after its row is gone (e.g. Space/Bot delete). */
+  "dev-sandbox.machine-delete": {
+    kind: string;
+    providerRef: string;
+    ownConnection: boolean;
+    connectionUserId: string | null;
+  };
+  /** Deletes a replaced or removed dev sandbox template snapshot at its provider. */
+  "dev-sandbox.template-delete": DevSandboxTemplateTarget;
   /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
   "team_chat.engage": { externalMessageId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */
@@ -161,7 +176,7 @@ export interface BackgroundJobPayloads {
       | "transcript"
       | "transcript-check"
       | "cleanup";
-    detached?: { provider: string; externalId?: string; recordingId?: string };
+    detached?: { provider: string; scheduled?: boolean; externalId?: string; recordingId?: string };
   };
   "purchase.poll": { purchaseId: string };
   /** Check a submitted video and post it when ready; the ID is the bot-visible job ID. */
@@ -286,6 +301,8 @@ const payloadSchemas = {
     releaseAnswerKey: z.uuid().optional(),
   }),
   "phone_call.recover": z.object({ callId: z.uuid() }),
+  "phone_call.hangup": z.object({ callId: z.uuid() }),
+  "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),
@@ -396,6 +413,21 @@ const payloadSchemas = {
     userId: z.string().min(1),
     computerId: z.string().min(1),
   }),
+  "dev-sandbox.cleanup": z.object({
+    sandboxId: z.string().min(1),
+  }),
+  "dev-sandbox.machine-delete": z.object({
+    kind: z.string().min(1),
+    providerRef: z.string().min(1),
+    ownConnection: z.boolean(),
+    connectionUserId: z.string().min(1).nullable(),
+  }),
+  "dev-sandbox.template-delete": z.object({
+    kind: z.string().min(1),
+    templateRef: z.string().min(1),
+    ownConnection: z.boolean(),
+    connectionUserId: z.string().min(1).nullable(),
+  }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
@@ -413,6 +445,7 @@ const payloadSchemas = {
     ]),
     detached: z
       .object({
+        scheduled: z.boolean().optional(),
         provider: z.string().min(1),
         externalId: z.string().min(1).optional(),
         recordingId: z.string().min(1).optional(),
@@ -632,20 +665,6 @@ export function callExpireJob(
     replaceKey: releaseAnswerKey
       ? callPickupBackupKey(callId, releaseAnswerKey)
       : `call.expire:${callId}`,
-  };
-}
-
-export function phoneCallRecoverJobKey(callId: string): string {
-  return `phone_call.recover:${callId}`;
-}
-
-/** Recovers a phone call once its lease would have lapsed without renewal. */
-export function phoneCallRecoverJob(callId: string, availableAt: Date): BackgroundJob {
-  return {
-    name: "phone_call.recover",
-    payload: { callId },
-    availableAt,
-    replaceKey: phoneCallRecoverJobKey(callId),
   };
 }
 

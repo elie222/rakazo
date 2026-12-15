@@ -18,6 +18,22 @@ const messaging = vi.hoisted(() => ({
   channels: { list: vi.fn(async () => []), respond: vi.fn(), leave: vi.fn() },
   connections: { list: vi.fn(async () => []), respond: vi.fn(), revoke: vi.fn() },
   identities: { unlink: vi.fn(), setBot: vi.fn() },
+  personal: {
+    list: vi.fn(async () => ({ available: false, connections: [] })),
+    prepare: vi.fn(async () => ({
+      id: "0123456789abcdef0123456789abcdef",
+      webhookUrl:
+        "https://api.example.test/api/v1/messaging/webhook/linq-whatsapp/0123456789abcdef0123456789abcdef",
+    })),
+    save: vi.fn(),
+    remove: vi.fn(),
+  },
+  deployment: {
+    list: vi.fn(async () => ({ available: false, providers: [] })),
+    save: vi.fn(),
+    setEnabled: vi.fn(),
+    remove: vi.fn(),
+  },
   link: {
     start: vi.fn(async () => ({
       code: "ABCD-2345",
@@ -61,10 +77,38 @@ vi.mock("@rakazo/ui-web", () => {
       </button>
     ),
     buttonVariants: () => "",
-    Dialog: Pass,
+    Dialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
+      open === false ? null : <div>{children}</div>,
     DialogClose: Pass,
     DialogContent: Pass,
+    DialogDescription: Pass,
+    DialogFooter: Pass,
+    DialogHeader: Pass,
     DialogTitle: Pass,
+    Field: Pass,
+    FieldDescription: Pass,
+    FieldLabel: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    Input: (props: ComponentProps<"input">) => <input {...props} />,
+    OptionSelect: ({
+      value,
+      options,
+      onValueChange,
+    }: {
+      value: string | null;
+      options: readonly { value: string; label: string }[];
+      onValueChange: (v: string) => void;
+    }) => (
+      <select value={value ?? ""} onChange={(e) => onValueChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    ),
+    useCopyText: () => [false, vi.fn(), false, vi.fn(), ""] as const,
     DropdownMenu: Pass,
     DropdownMenuContent: Pass,
     DropdownMenuGroup: Pass,
@@ -74,7 +118,7 @@ vi.mock("@rakazo/ui-web", () => {
     DropdownMenuSubContent: Pass,
     SectionHeading: Pass,
     cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
-    toast: { error: vi.fn() },
+    toast: { error: vi.fn(), success: vi.fn() },
     DropdownMenuTrigger: ({
       children,
       disabled,
