@@ -910,6 +910,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         })
       : undefined;
 
+  const seatWorker = await startSeatWorker(jobPool, billing, REQUEST_DRAIN_MS, seatUrl);
   app.route(
     "/",
     healthRoutes(
@@ -925,7 +926,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
-        degraded: secrets.describe().capabilities.degraded ?? false,
+        degraded: secrets.describe().capabilities.degraded === true || seatWorker?.down() === true,
         revision: env.gitSha ?? null,
       }),
       databaseProbe(prisma),
@@ -934,7 +935,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor);
   app.use("*", logRouteMiss);
 
-  const stopSeatWorker = await startSeatWorker(jobPool, billing, REQUEST_DRAIN_MS, seatUrl);
   let stopped: Promise<void> | undefined;
   return {
     app,
@@ -959,7 +959,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
         const stoppingHomeCleanup = stopHomeCleanup();
-        const stoppingSeats = stopSeatWorker?.();
+        const stoppingSeats = bestEffort("stop seat worker", seatWorker?.stop());
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.

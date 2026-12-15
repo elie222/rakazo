@@ -74,6 +74,7 @@ export function createDeadJobPruner(
   return async () => {
     // Every tick, so a dead last attempt is caught in the minutes before the queue frees it; a
     // failure here never holds up the pruning below.
+    await bestEffort("recover abandoned seat updates", recoverSeatUpdates(pool));
     await bestEffort("fail abandoned last attempts", failAbandonedLastAttempts(pool));
     const now = Date.now();
     if (lastRun !== undefined && now - lastRun < intervalMs) return;
@@ -119,6 +120,24 @@ export function createDeadJobPruner(
       "jobs.removed_by_type": byType.map(([type, count]) => `${type}=${count}`).join(","),
     });
   };
+}
+
+// Graphile keeps a crashed API's job locked for four hours. Once its seat lease is gone,
+// replace the keyed job so a late completion of the old attempt cannot delete the retry.
+async function recoverSeatUpdates(pool: Pick<Pool, "query">) {
+  await pool.query(`
+    SELECT graphile_worker.add_job('billing.sync-seats', jobs.payload, job_key => jobs.key)
+    FROM graphile_worker._private_jobs AS jobs
+    JOIN graphile_worker._private_tasks AS tasks ON tasks.id = jobs.task_id
+    WHERE tasks.identifier = 'billing.sync-seats'
+      AND jobs.key = 'billing.sync-seats:' || (jobs.payload->>'organizationId')
+      AND jobs.locked_at < now() - interval '5 minutes'
+      AND NOT EXISTS (
+        SELECT 1 FROM leases WHERE key = 'billing-seats:' || (jobs.payload->>'organizationId')
+          AND "expiresAt" > now()
+      )
+    LIMIT 1000 FOR UPDATE OF jobs SKIP LOCKED
+  `);
 }
 
 /** Reports before it fails, so a crash in between repeats a report rather than losing one. */
