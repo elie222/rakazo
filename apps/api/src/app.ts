@@ -113,7 +113,7 @@ import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
-import { startSeatWorker } from "./billing/seat-count.js";
+import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
@@ -270,7 +270,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingEmulator);
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
-  const seatListener = billingProvider && env.wakeupDriver !== "memory" && !seatUrl ? 1 : 0;
+  const seatListener = billingProvider && !seatUrl ? 1 : 0;
   const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 8);
   configureProviderTransactionPool(poolMax);
   const created = prismaOverride
@@ -319,6 +319,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const jobPool = inMemoryJobs ? undefined : (created.pool ?? ownedJobPool);
   if (!inMemoryJobs && !jobPool)
     throw new Error("Graphile job publisher requires a PostgreSQL pool");
+  const seatPool = jobPool ?? (billingProvider && (await migratedSeatPool(created.pool)));
   const shutdown = new AbortController();
   const runDrain = drainRuns(shutdown.signal, RUN_DRAIN_MS);
   // Chat starts in the process that receives it; the worker only takes what this one can't.
@@ -377,7 +378,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     ? createBillingService({
         prisma,
         provider: billingProvider,
-        seatBackups: Boolean(jobPool),
+        seatBackups: Boolean(seatPool),
         sandbox,
         mediaGeneration,
         realtime,
@@ -910,7 +911,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         })
       : undefined;
 
-  const seatWorker = await startSeatWorker(jobPool, billing, REQUEST_DRAIN_MS, seatUrl);
+  const seatWorker = await startSeatWorker(seatPool, billing, REQUEST_DRAIN_MS, seatUrl);
   app.route(
     "/",
     healthRoutes(

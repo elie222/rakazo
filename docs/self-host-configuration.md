@@ -192,7 +192,8 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
-With billing and PostgreSQL jobs, each API reserves one additional connection for the seat worker’s
+On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
+With billing enabled, each API reserves one additional connection for the seat worker’s
 listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.
 Queue operations still use `DATABASE_URL`, so the listener login needs no Graphile queue permissions.
 

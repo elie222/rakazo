@@ -852,44 +852,50 @@ export async function revokeOrganizationMember(
   prisma: PrismaClient,
   input: { organizationId: string; userId: string; memberUserId: string },
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    await lockOrganizationMembers(tx, input.organizationId);
-    await requireOrganizationManager(tx, input.organizationId, input.userId);
-    if (input.memberUserId === input.userId) throw new OrganizationAdminRequiredError();
-    const target = await tx.member.findUnique({
-      where: {
-        organizationId_userId: { organizationId: input.organizationId, userId: input.memberUserId },
-      },
-      select: { role: true },
-    });
-    if (!target) throw new OrganizationMemberNotFoundError();
-    if (isOwnerRole(target.role)) throw new OrganizationOwnerUnchangeableError();
-    if (target.role !== GUEST_ROLE)
-      await tx.member.update({
+  await prisma.$transaction(
+    async (tx) => {
+      await lockOrganizationMembers(tx, input.organizationId);
+      await requireOrganizationManager(tx, input.organizationId, input.userId);
+      if (input.memberUserId === input.userId) throw new OrganizationAdminRequiredError();
+      const target = await tx.member.findUnique({
         where: {
           organizationId_userId: {
             organizationId: input.organizationId,
             userId: input.memberUserId,
           },
         },
-        data: { role: GUEST_ROLE },
+        select: { role: true },
       });
-    await cancelInvitationsBy(tx, input);
-    // Nor can an invitation sent to them before bring them back.
-    const removed = await tx.user.findUnique({
-      where: { id: input.memberUserId },
-      select: { email: true },
-    });
-    if (removed)
-      await tx.invitation.updateMany({
-        where: {
-          organizationId: input.organizationId,
-          email: normalizeEmail(removed.email),
-          status: PENDING,
-        },
-        data: { status: "canceled" },
+      if (!target) throw new OrganizationMemberNotFoundError();
+      if (isOwnerRole(target.role)) throw new OrganizationOwnerUnchangeableError();
+      if (target.role !== GUEST_ROLE)
+        await tx.member.update({
+          where: {
+            organizationId_userId: {
+              organizationId: input.organizationId,
+              userId: input.memberUserId,
+            },
+          },
+          data: { role: GUEST_ROLE },
+        });
+      await cancelInvitationsBy(tx, input);
+      // Nor can an invitation sent to them before bring them back.
+      const removed = await tx.user.findUnique({
+        where: { id: input.memberUserId },
+        select: { email: true },
       });
-  });
+      if (removed)
+        await tx.invitation.updateMany({
+          where: {
+            organizationId: input.organizationId,
+            email: normalizeEmail(removed.email),
+            status: PENDING,
+          },
+          data: { status: "canceled" },
+        });
+    },
+    spaceCreationOptions(prisma, 2),
+  );
 }
 
 /** The last step: a removed person who belongs to no Space there any more is no longer listed. */
