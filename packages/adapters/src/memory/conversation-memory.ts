@@ -145,7 +145,15 @@ function conversationText(message: { id: string; blocks: unknown }): {
   const foldedReply = list
     .flatMap((block) => (block.kind === "steps" && block.peerReply ? [block.peerReply] : []))
     .at(-1);
-  return { content: (foldedReply ?? messageBlocksText(list)).trim() };
+  // What this bot told another bot is its own words, named for the bot it went to.
+  const sent = list.flatMap((block) =>
+    block.kind === "bot_message_sent" ? [`[to ${block.toBotName}] ${block.text.trim()}`] : [],
+  );
+  return {
+    content: [(foldedReply ?? messageBlocksText(list)).trim(), ...sent]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
 }
 
 /**

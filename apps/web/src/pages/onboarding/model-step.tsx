@@ -18,12 +18,23 @@ import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
+import { Notice } from "../../components/Notice";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
+import { ModelApiKeyAdvice } from "../model-settings/ModelApiKeyAdvice";
 import type { OnboardingModel } from "./use-onboarding-model";
 
 const CUSTOM_MODEL_OPTION = "__rakazo_custom_model__";
 
-export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId: string }) {
+export function ModelStep({
+  model,
+  fieldId,
+  onRetryCatalog,
+}: {
+  model: OnboardingModel;
+  fieldId: string;
+  /** Set when the provider list failed to load. */
+  onRetryCatalog?: () => void;
+}) {
   const { t } = useLingui();
   const [showMoreProviders, setShowMoreProviders] = useState(false);
   const {
@@ -74,6 +85,14 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
       <h1 className="text-display font-medium text-foreground">
         <Trans>Connect a model</Trans>
       </h1>
+      {onRetryCatalog ? (
+        <Notice tone="error" className="mt-8">
+          <Trans>Could not load models.</Trans>{" "}
+          <Button type="button" variant="text" onClick={onRetryCatalog}>
+            <Trans>Try again</Trans>
+          </Button>
+        </Notice>
+      ) : null}
       <div className="mt-8 block text-body font-medium text-foreground">
         {providerOptions.main.length > 0 ? (
           <div className="grid grid-cols-2 gap-2.5">
@@ -205,6 +224,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
               >
                 <Input
                   aria-label={t`API key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   required={compatibleKeyRequired}
@@ -222,6 +242,7 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 {subscriptionSignIn ? <Trans>Or paste an API key</Trans> : <Trans>API key</Trans>}
                 <Input
                   id={`${fieldId}-api-key`}
+                  aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
                   placeholder="sk-…"
@@ -231,6 +252,15 @@ export function ModelStep({ model, fieldId }: { model: OnboardingModel; fieldId:
                 />
               </label>
             )
+          ) : null}
+          {acceptsKey ? (
+            <ModelApiKeyAdvice
+              id={`${fieldId}-key-advice`}
+              show={
+                Boolean(apiKey.trim()) ||
+                (isOpenAiCompatible ? compatibleKeyRequired : !subscriptionSignIn)
+              }
+            />
           ) : null}
           {isOpenAiCompatible ? <CompatibleModelSelection model={model} /> : null}
           {!isOpenAiCompatible && acceptsKey && modelItems.length ? (

@@ -186,16 +186,17 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     });
     expect(registration.status).toBe(201);
     const { client_id: clientId } = (await registration.json()) as { client_id: string };
-    async function authorize() {
+    async function authorize({ omitResource = false } = {}) {
       const verifier = "v".repeat(43);
       const request = new URL(endpoints.authorization_endpoint);
+      const resourceParameter: Record<string, string> = omitResource ? {} : { resource };
       request.search = new URLSearchParams({
         client_id: clientId,
         redirect_uri: redirectUri,
         response_type: "code",
         code_challenge: createHash("sha256").update(verifier).digest("base64url"),
         code_challenge_method: "S256",
-        resource,
+        ...resourceParameter,
         scope: "mcp:use offline_access",
         state: "test-state",
       }).toString();
@@ -221,7 +222,7 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
           redirect_uri: redirectUri,
           code: code!,
           code_verifier: verifier,
-          resource,
+          ...resourceParameter,
         }),
       });
       expect(exchange.status).toBe(200);
@@ -252,6 +253,25 @@ describe.skipIf(!databaseUrl)("bot access with an API key, through the composed 
     };
     expect(result.result.structuredContent.bots.map(({ id }) => id)).toEqual([botId]);
     expect((await api("/models", {}, token)).status).toBe(401);
+  });
+
+  it("binds omitted resource indicators to MCP through authorization and refresh", async () => {
+    const { clientId, authorize, tokenUrl } = await connectMcpClient();
+    const grant = await authorize({ omitResource: true });
+    expect((await mcp(grant.access_token)).status).toBe(200);
+    expect((await api("/models", {}, grant.access_token)).status).toBe(401);
+
+    const refresh = await handles.app.request(tokenUrl, {
+      method: "POST",
+      body: new URLSearchParams({
+        client_id: clientId,
+        grant_type: "refresh_token",
+        refresh_token: grant.refresh_token,
+      }),
+    });
+    expect(refresh.status).toBe(200);
+    const current = (await refresh.json()) as { access_token: string };
+    expect((await mcp(current.access_token)).status).toBe(200);
   });
 
   it("keeps a disconnected client's credentials revoked after it is approved again", async () => {

@@ -1,11 +1,16 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { JobPublisher, NotificationProvider, RealtimeFanout } from "@rakazo/adapter-kit";
+import type { UserDeviceGateway } from "@rakazo/adapters";
 import { configuredPhoneCalls, PhoneCallBridge } from "@rakazo/adapters";
+import type { Actor } from "@rakazo/contracts";
 import type { ThreadEvents } from "@rakazo/db";
 import type { Hono } from "hono";
+import { isTrustedOrigin } from "../auth/trusted-origins.js";
+import { apiLiveVoice } from "../calls/app-live-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import type { AppEnv } from "../env.js";
+import { allowPhoneHandover } from "../http/drain.js";
 import { mountPhoneCallWebhooks } from "./phone-call-routes.js";
 import { openPhoneCallRealtime } from "./phone-call-voice.js";
 
@@ -21,7 +26,10 @@ export async function apiPhoneCalls(
     jobs: JobPublisher;
     realtime: RealtimeFanout;
     notifications?: NotificationProvider;
-    env: Pick<AppEnv, "apiUrl" | "publishedInboundOrigin">;
+    env: Pick<
+      AppEnv,
+      "apiUrl" | "publishedInboundOrigin" | "phoneCallsEnabled" | "webOrigin" | "authUrl"
+    >;
   },
 ) {
   const service = await configuredPhoneCalls({
@@ -35,24 +43,42 @@ export async function apiPhoneCalls(
       jobs: deps.jobs,
       realtime: deps.realtime,
       service,
+      onAuthenticated: allowPhoneHandover,
       openRealtime: (owner, request) => openPhoneCallRealtime(deps, owner, request),
     });
+  let closeLiveVoice: (() => Promise<void>) | undefined;
   return {
     service,
     /**
      * Mounts the provider's callbacks and returns the `upgrade` listeners: the main one takes
-     * phone audio and desktop device sockets, and the inbound-only one phone audio alone.
+     * phone audio, live voice chat, and desktop device sockets, and the inbound-only one phone
+     * audio alone.
      */
     serve(
       app: Hono,
       devices: { handleUpgrade: UpgradeListener } | undefined,
+      authenticate?: (request: Request) => Promise<Actor | null>,
+      userDevices?: UserDeviceGateway,
     ): { handleUpgrade?: UpgradeListener; handleInboundUpgrade?: UpgradeListener } {
-      if (!service || !bridge) return { handleUpgrade: devices?.handleUpgrade };
+      const liveVoice = authenticate
+        ? apiLiveVoice(
+            deps.env.phoneCallsEnabled,
+            {
+              ...deps,
+              authenticate,
+              userDevices,
+              trustedOrigin: (origin) => isTrustedOrigin(origin, deps.env),
+            },
+            devices,
+          )
+        : { upgrade: devices, close: async () => undefined };
+      closeLiveVoice = liveVoice.close;
+      if (!service || !bridge) return { handleUpgrade: liveVoice.upgrade?.handleUpgrade };
       mountPhoneCallWebhooks(app, service);
       return {
         handleUpgrade: (request, socket, head) => {
           if (bridge.handleUpgrade(request, socket, head)) return;
-          if (devices) devices.handleUpgrade(request, socket, head);
+          if (liveVoice.upgrade) liveVoice.upgrade.handleUpgrade(request, socket, head);
           else socket.destroy();
         },
         handleInboundUpgrade: (request, socket, head) => {
@@ -61,6 +87,8 @@ export async function apiPhoneCalls(
       };
     },
     /** Hands every live call to another process before this one stops. */
-    drain: async () => bridge?.drain(),
+    drain: async () => {
+      await Promise.all([bridge?.drain(), closeLiveVoice?.()]);
+    },
   };
 }

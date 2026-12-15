@@ -104,6 +104,7 @@ export function organizationsRoutes(ctx: RouterContext) {
             organizationId: renamed.id,
             target: { type: "organization", id: renamed.id, label: renamed.name },
           });
+          void deps.events?.publishOrganizationChange?.(renamed.id);
           return renamed;
         }),
       ),

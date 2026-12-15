@@ -1,5 +1,4 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { useLinkFavicon } from "@rakazo/chat-ui/web";
 import type {
   CapabilityInstall,
   McpServer,
@@ -51,6 +50,7 @@ import type { ErrorDetails } from "../../lib/query/user-error";
 import { errorCode, errorDetails } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { ErrorNotice } from "../ErrorNotice";
+import { AppLogo } from "./AppLogo";
 import { McpOAuthClientSetup } from "./McpOAuthClientSetup";
 import { AvailabilityControl, reachesOtherSpaces, useOwnSpaces } from "./space-availability";
 import { useCatalogIconVisibility } from "./use-catalog-icon-visibility";
@@ -110,38 +110,27 @@ export function PluginLogo({
   defer?: boolean;
 }) {
   const { ready, placeholderRef } = useCatalogIconVisibility(defer && Boolean(logo || site));
-  const [logoFailed, setLogoFailed] = useState(false);
-  const useLogo = Boolean(logo) && !logoFailed;
-  const favicon = useLinkFavicon(ready && !useLogo ? (site ?? "") : "");
-  const src = ready ? (useLogo ? logo : favicon.icon) : null;
-  const box = large ? "h-14 w-14 rounded-2xl text-heading2" : "h-10 w-10 rounded-xl text-body";
   const CategoryIcon =
     fallbackIcon === "skill"
       ? category && category in SKILL_CATEGORY_ICONS
         ? SKILL_CATEGORY_ICONS[category as keyof typeof SKILL_CATEGORY_ICONS]
         : Sparkles
       : null;
-  return src ? (
-    <img
-      src={src}
-      alt=""
-      loading={defer ? "eager" : "lazy"}
-      decoding="async"
-      onError={() => (useLogo ? setLogoFailed(true) : favicon.unusable())}
-      className={`${box} shrink-0 border border-border/60 bg-favicon-plate object-contain p-1.5`}
+  return (
+    <AppLogo
+      name={name}
+      logo={logo}
+      site={site}
+      large={large}
+      defer={defer}
+      ready={ready}
+      placeholderRef={placeholderRef}
+      fallback={
+        CategoryIcon ? (
+          <CategoryIcon size={large ? 24 : 18} className="text-muted-foreground" />
+        ) : undefined
+      }
     />
-  ) : (
-    <div
-      ref={placeholderRef}
-      aria-hidden="true"
-      className={`${box} grid shrink-0 place-items-center bg-accent font-semibold text-foreground`}
-    >
-      {CategoryIcon ? (
-        <CategoryIcon size={large ? 24 : 18} className="text-muted-foreground" />
-      ) : (
-        Array.from(name)[0]?.toUpperCase()
-      )}
-    </div>
   );
 }
 
@@ -206,9 +195,22 @@ export function PluginRow({
   );
 }
 
-function sourceHref(source: string, sha: string | undefined) {
-  const [repo, subdir] = source.split("#");
-  return subdir ? `${repo}/tree/${sha ?? "HEAD"}/${subdir}` : repo;
+function sourceHref(source: string, sha: string | undefined): string | null {
+  const [repo = "", subdir] = source.split("#");
+  let url: URL;
+  try {
+    url = new URL(repo);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (!subdir) return url.href;
+  const base = url.href.replace(/\/+$/, "");
+  const encodedSubdir = subdir
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  return `${base}/tree/${encodeURIComponent(sha ?? "HEAD")}/${encodedSubdir}`;
 }
 
 const SKILLS_SHOWN = 5;
@@ -444,7 +446,7 @@ export function PluginDetail({
     if (managed)
       return managed.connected ? (
         <Button variant="secondary" disabled={busy} onClick={managed.onManage}>
-          <Trans>Added</Trans>
+          <Trans>Manage</Trans>
         </Button>
       ) : (
         <Button
@@ -533,16 +535,21 @@ export function PluginDetail({
           <SectionHeading as="h2" variant="heading" className="truncate">
             {managed?.name ?? selection.name}
           </SectionHeading>
-          <a
-            href={sourceHref(selection.installedSource, detail?.resolvedSha)}
-            target="_blank"
-            rel="noreferrer"
-            title={detail ? `${selection.installedSource}@${detail.resolvedSha}` : undefined}
-            className="inline-flex items-center gap-1 text-body text-muted-foreground hover:text-foreground"
-          >
-            <Trans>View source</Trans>
-            <ArrowUpRight size={14} />
-          </a>
+          {(() => {
+            const href = sourceHref(selection.installedSource, detail?.resolvedSha);
+            return href ? (
+              <a
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                title={detail ? `${selection.installedSource}@${detail.resolvedSha}` : undefined}
+                className="inline-flex items-center gap-1 text-body text-muted-foreground hover:text-foreground"
+              >
+                <Trans>View source</Trans>
+                <ArrowUpRight size={14} />
+              </a>
+            ) : null;
+          })()}
         </div>
         <div className="flex shrink-0 gap-2 pt-2">{headerAction()}</div>
       </div>

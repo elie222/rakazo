@@ -65,6 +65,7 @@ describe("Pi OpenTelemetry", () => {
     "does not initialize or create spans with endpoint %j",
     async (endpoint) => {
       vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+      vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint);
       vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
       expect(
         await withPiTelemetry(ids, () =>
@@ -184,11 +185,13 @@ describe("Pi OpenTelemetry", () => {
   });
 
   it("keeps runs working when optional SDK initialization fails", async () => {
-    setup();
-    factory.mockImplementation(() => {
+    const { output } = setup();
+    factory.mockImplementationOnce(() => {
       throw new Error("invalid exporter config");
     });
     expect(await withPiTelemetry(ids, async () => "done")).toBe("done");
+    expect(await withPiTelemetry(ids, async () => "retry")).toBe("retry");
+    expect(output.getFinishedSpans()).toHaveLength(1);
   });
 
   it("maps a real Pi model stream's usage without exporting prompt or response", async () => {
@@ -456,31 +459,5 @@ describe("Pi OpenTelemetry", () => {
         server.close((error) => (error ? reject(error) : resolve())),
       );
     }
-  });
-
-  it("clears the cached exporter promise when initialization fails so later runs can retry", async () => {
-    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "https://otel.example.test";
-    let attempts = 0;
-    const startSpan = vi.fn(async (_options: unknown, fn: (span: unknown) => Promise<string>) =>
-      fn({}),
-    );
-    const loadExporter = async () => {
-      attempts += 1;
-      if (attempts === 1) throw new Error("transient init failure");
-      return {
-        context: { startSpan } as never,
-        shutdown: async () => undefined,
-      };
-    };
-
-    const request = { botId: "bot-1", runId: "run-1", routineId: null };
-    await expect(withPiTelemetry(request, async () => "first", loadExporter)).resolves.toBe(
-      "first",
-    );
-    await expect(withPiTelemetry(request, async () => "second", loadExporter)).resolves.toBe(
-      "second",
-    );
-    expect(attempts).toBe(2);
-    expect(startSpan).toHaveBeenCalledOnce();
   });
 });

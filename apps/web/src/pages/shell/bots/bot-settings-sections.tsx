@@ -5,7 +5,7 @@ import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BUILTIN_TOOL_NAMES,
 } from "@rakazo/contracts";
-import type { ChatModelChoice } from "@rakazo/core";
+import type { ChatModelChoice, ConnectableCliProvider } from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
 import {
   Button,
@@ -109,23 +109,29 @@ export function ModelRow({
   containerRef,
   locked,
   choices,
+  connectProviders,
+  onConnectProvider,
   value,
   onModelChange,
   thinkingOptions,
   thinkingLevel,
   onThinkingLevelChange,
+  disabled,
 }: {
   ids: string;
   containerRef: RefObject<HTMLDivElement | null>;
   /** The model the Space runs every bot on, shown in place of the bot's own. */
   locked?: string;
   choices: readonly ChatModelChoice[];
+  connectProviders?: readonly ConnectableCliProvider[];
+  onConnectProvider?: (provider: string) => void;
   value: string;
   onModelChange: (key: string) => void;
   thinkingOptions: ThinkingLevel[];
   /** The level in use, the model's default while none is saved. */
   thinkingLevel: ThinkingLevel;
   onThinkingLevelChange: (level: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <>
@@ -133,9 +139,11 @@ export function ModelRow({
         <ChatModelPicker
           id={`${ids}-model`}
           choices={choices}
+          connectProviders={connectProviders}
+          onConnectProvider={onConnectProvider}
           value={value}
           onChange={onModelChange}
-          disabled={locked !== undefined}
+          disabled={locked !== undefined || disabled}
           selectedLabel={locked}
         />
       </div>
@@ -148,6 +156,7 @@ export function ModelRow({
             id={`${ids}-thinking`}
             className="w-fit max-w-2/3"
             value={thinkingLevel}
+            disabled={disabled}
             onValueChange={onThinkingLevelChange}
             options={thinkingOptions.map((level) => ({
               value: level,
@@ -166,11 +175,13 @@ export function VoiceRow({
   voices,
   voiceId,
   onVoiceIdChange,
+  disabled,
 }: {
   ids: string;
   voices: ReadonlyArray<{ id: string; label: string }>;
   voiceId: string;
   onVoiceIdChange: (voiceId: string) => void;
+  disabled?: boolean;
 }) {
   const { t } = useLingui();
   return (
@@ -182,6 +193,7 @@ export function VoiceRow({
         id={`${ids}-voice`}
         className="w-fit max-w-2/3"
         value={voiceId}
+        disabled={disabled}
         onValueChange={onVoiceIdChange}
         options={[
           { value: "", label: t`Account default` },
@@ -253,12 +265,14 @@ export function DescriptionGroup({
   description,
   onDescriptionChange,
   onCommit,
+  disabled,
 }: {
   ids: string;
   description: string;
   onDescriptionChange: (description: string) => void;
   /** Saves the description when the field loses focus. */
   onCommit: () => void;
+  disabled?: boolean;
 }) {
   const { t } = useLingui();
   return (
@@ -268,6 +282,7 @@ export function DescriptionGroup({
         aria-label={t`How other bots see it`}
         value={description}
         maxLength={BOT_DESCRIPTION_MAX_LENGTH}
+        disabled={disabled}
         onChange={(e) => onDescriptionChange(e.target.value)}
         onBlur={onCommit}
         placeholder={t`What this bot is for`}
@@ -283,11 +298,13 @@ export function ToolsGroup({
   disabledBuiltinTools,
   onDisable,
   onEnable,
+  disabled,
 }: {
   ids: string;
   disabledBuiltinTools: string[];
   onDisable: (name: string) => void;
   onEnable: (name: string) => void;
+  disabled?: boolean;
 }) {
   const { t } = useLingui();
   return (
@@ -299,6 +316,7 @@ export function ToolsGroup({
               id={`${ids}-disabled-tools`}
               aria-label={t`Disable a tool`}
               value=""
+              disabled={disabled}
               onValueChange={(name) => {
                 if (name) onDisable(name);
               }}
@@ -322,6 +340,7 @@ export function ToolsGroup({
                 size="icon-xs"
                 aria-label={t`Enable ${humanizeTool(toolName)}`}
                 title={t`Enable ${humanizeTool(toolName)}`}
+                disabled={disabled}
                 onClick={() => onEnable(toolName)}
               >
                 <X className="size-4" />

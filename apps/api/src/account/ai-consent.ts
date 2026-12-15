@@ -362,12 +362,14 @@ export async function allowAiConsent(
     keys: string[];
     settingsScope?: SettingsScope;
     pageId?: string;
+    routineId?: string;
   },
 ) {
   // Checked against the same settings copy the member reviewed.
   const current = await aiConsentStatus(deps, actor, {
     settingsScope: input.settingsScope,
     pageId: input.pageId,
+    routineId: input.routineId,
   });
   const known = new Set(current.recipients.map((recipient) => recipient.key));
   if (

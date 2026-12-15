@@ -175,7 +175,7 @@ export function useSpaceRoster({
         );
       }
       const [navigation, archived, archivedGroupList] = await Promise.all([
-        rpc.spaces.list({ avatarFiles: true }),
+        rpc.spaces.list({ avatarFiles: true, inbox: true }),
         includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
         includeArchived ? rpc.groups.listArchived() : Promise.resolve(null),
       ]);
@@ -367,6 +367,9 @@ export function useSpaceRoster({
     refreshBots,
     reorderRosterBot,
     addCreatedBot,
+    botOrderEpochRef,
+    savingBotOrderRef,
+    pendingBotOrderRef,
   };
 }
 
@@ -474,13 +477,24 @@ export function useSpaceBootstrap({
       const { me, chat, ...lists } = state;
       const previous = queryClient.getQueryData(spaceSeedKey(userId ?? null, me.spaceId));
       if (!previous) return;
-      saveSeed(seedOnLeave(previous, { ...lists, me }, chat, snapshotRef.current), chat);
+      // A pinned search page can have the latest cursor while omitting recent messages.
+      saveSeed(
+        seedOnLeave(
+          previous,
+          { ...lists, me },
+          chat,
+          snapshotRef.current,
+          thread.pinnedAroundRef.current?.threadId,
+        ),
+        chat,
+      );
     };
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     const appliedAtStart = botsRefreshApplied.current;
+    const botOrderEpochAtStart = roster.botOrderEpochRef.current;
     void takeInitialBootstrap(botId ?? startChat?.botId, groupId)
       .then((bootstrap) => {
         // Kept for the space it belongs to, so switching back to it can paint at once.
@@ -492,7 +506,15 @@ export function useSpaceBootstrap({
         // committed (failed refreshes bump epoch but not botsRefreshApplied).
         const applyBotLists = appliedAtStart === botsRefreshApplied.current;
         if (applyBotLists) {
-          setBots(bootstrap.bots);
+          // A seeded shell shows its roster before this load answers, so the user may already
+          // have reordered it. This load was requested before that and would put the old order back.
+          if (
+            botOrderEpochAtStart === roster.botOrderEpochRef.current &&
+            !roster.savingBotOrderRef.current &&
+            roster.pendingBotOrderRef.current === null
+          ) {
+            setBots(bootstrap.bots);
+          }
           setBotSections(bootstrap.botSections);
           setArchivedBots(bootstrap.archivedBots);
           setArchivedGroups(bootstrap.archivedGroups);

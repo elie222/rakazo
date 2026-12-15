@@ -69,6 +69,12 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        // Importing Electron under Node can download its binary in every worker.
+        // Tests that exercise native APIs supply their own vi.mock("electron").
+        find: /^electron$/,
+        replacement: path.join(root, "apps/desktop/src/electron-test-stub.ts"),
+      },
+      {
         // The published dist keeps JSX inside .js files, which vite cannot parse;
         // tests load the package's shipped TypeScript source instead.
         find: /^@ronradtke\/react-native-markdown-display$/,

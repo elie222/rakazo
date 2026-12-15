@@ -290,7 +290,9 @@ beforeEach(() => {
     .mockImplementation((proc: string) =>
       proc === "connections/catalog"
         ? catalog.promise
-        : Promise.resolve(proc === "connections/list" ? [account] : []),
+        : proc === "capabilities/catalogSearch"
+          ? Promise.resolve({ enabled: true, results: [] })
+          : Promise.resolve(proc === "connections/list" ? [account] : []),
     );
   container = document.createElement("div");
   document.body.append(container);
@@ -408,7 +410,9 @@ it("offers Retry on a cold failure without leaving a loading placeholder", async
 it("never shows an answer for a Space that is no longer selected", async () => {
   await render();
   state.space = "space-b";
-  state.rpc.mockResolvedValue([]);
+  state.rpc.mockImplementation((proc: string) =>
+    Promise.resolve(proc === "capabilities/catalogSearch" ? { enabled: true, results: [] } : []),
+  );
   await act(async () => catalog.resolve([item]));
   await settle();
   expect(container.textContent).not.toContain("Example app");
@@ -725,14 +729,16 @@ it("waits for the new Space's plugins after a switch with a cached empty catalog
   await act(async () => catalog.resolve([]));
   await settle();
   await searchFor("missing");
-  expect(container.textContent).toContain("No apps match your search.");
+  await vi.waitFor(() => expect(container.textContent).toContain("No apps match your search."));
   state.focused = false;
   await render();
   state.space = "space-b";
   cached([], []);
   const finishPlugins = deferred<unknown>();
   state.marketplace.mockReturnValue(finishPlugins.promise);
-  state.rpc.mockResolvedValue([]);
+  state.rpc.mockImplementation((proc: string) =>
+    Promise.resolve(proc === "capabilities/catalogSearch" ? { enabled: true, results: [] } : []),
+  );
   state.focused = true;
   await render();
   expect(container.querySelector('[data-testid="integrations-loading"]')).toBeNull();
@@ -741,7 +747,7 @@ it("waits for the new Space's plugins after a switch with a cached empty catalog
     finishPlugins.resolve({ entries: [], unavailableRegistries: [], skippedEntries: 0 }),
   );
   await settle();
-  expect(container.textContent).toContain("No apps match your search.");
+  await vi.waitFor(() => expect(container.textContent).toContain("No apps match your search."));
 });
 
 it.each(["rename", "revoke", "uninstall", "connect"])(
@@ -1749,23 +1755,21 @@ function mockCatalogConnect() {
   });
 }
 
-it("looks a search up in the public catalog only when asked, and signs in from there", async () => {
+it("auto-searches the public catalog when nothing matches locally, and signs in from there", async () => {
   mockCatalogConnect();
   await render();
   await act(async () => catalog.resolve([]));
   await settle();
   await searchFor("tracker");
-  expect(container.textContent).toContain("No apps match your search.");
-  expect(state.rpc).not.toHaveBeenCalledWith("capabilities/catalogSearch", expect.anything());
-
-  await press("Search public MCP directory");
-  expect(state.rpc).toHaveBeenCalledWith(
-    "capabilities/catalogSearch",
-    { query: "tracker", usePublicCatalog: true },
-    expect.anything(),
+  await vi.waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "capabilities/catalogSearch",
+      { query: "tracker", usePublicCatalog: true },
+      expect.anything(),
+    ),
   );
   const rows = () => container.querySelector('[data-testid="integration-catalog-search"]');
-  expect(rows()?.textContent).toBe("TTrackerConnect");
+  await vi.waitFor(() => expect(rows()?.textContent).toBe("TTrackerConnect"));
   expect(container.textContent).not.toContain("No apps match your search.");
 
   await press("Connect");

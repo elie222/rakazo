@@ -8,6 +8,7 @@ import {
   connectedAppBlock,
   matchAppCatalog,
 } from "./app-connect.js";
+import { mcpEndpointRequiresOAuthClient } from "./mcp-oauth-issuers.js";
 
 const entry: ConnectionCatalogItem = {
   connectorId: "catalog",
@@ -67,4 +68,11 @@ describe("appConnectLabel", () => {
     ).toBe(true);
     expect(appConnectLabel({ ...card, name: " " })).toBe(card.provider);
   });
+});
+
+it("identifies known pre-registered OAuth MCP endpoints", () => {
+  expect(mcpEndpointRequiresOAuthClient("https://gmailmcp.googleapis.com/mcp/v1")).toBe(true);
+  expect(mcpEndpointRequiresOAuthClient("https://mcp.slack.com/mcp")).toBe(true);
+  expect(mcpEndpointRequiresOAuthClient("https://mcp.stripe.com")).toBe(false);
+  expect(mcpEndpointRequiresOAuthClient("http://gmailmcp.googleapis.com/mcp/v1")).toBe(false);
 });
