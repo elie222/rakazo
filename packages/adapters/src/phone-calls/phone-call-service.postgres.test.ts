@@ -436,6 +436,41 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId!)?.status).toBe("completed");
   });
 
+  it("ignores a stale hangup job after a rollback", async () => {
+    const { calls, telephony } = service();
+    const callId = await placed(calls, await seed());
+    const { externalId } = await row(callId);
+    telephony.calls.get(externalId!)!.status = "answered";
+    await calls.recover(callId, "hangup");
+    expect(telephony.calls.get(externalId!)?.redirects).toHaveLength(0);
+    await calls.recover(callId);
+    expect(telephony.calls.get(externalId!)?.redirects).toHaveLength(1);
+  });
+
+  it("skips hangup backups for an ended placement until its provider ID arrives", async () => {
+    const { calls, jobs } = service();
+    const callId = await placed(calls, await seed());
+    await fixture(() =>
+      db.prisma.phoneCall.update({
+        where: { id: callId },
+        data: {
+          status: "ended",
+          endedAt: new Date(),
+          userHangupPending: true,
+          externalId: null,
+          wakePending: true,
+        },
+      }),
+    );
+    await createPhoneCallWakeReconciler(db.prisma, jobs)();
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ replaceKey: phoneCallWakeJobKey(callId) }),
+    );
+    expect(jobs.enqueue).not.toHaveBeenCalledWith(
+      expect.objectContaining({ name: "phone_call.hangup", payload: { callId } }),
+    );
+  });
+
   it("recovers later calls on the page after a failed enqueue", async () => {
     const { calls, jobs } = service();
     const ids = [await placed(calls, await seed()), await placed(calls, await seed())].sort();

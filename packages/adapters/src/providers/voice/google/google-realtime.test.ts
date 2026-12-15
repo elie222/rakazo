@@ -241,7 +241,6 @@ describe("Google Gemini realtime session", () => {
               parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "CCCC" } }],
             },
             outputTranscription: { text: "You are free at 3pm." },
-            turnComplete: true,
           },
         }),
       ),
@@ -251,8 +250,8 @@ describe("Google Gemini realtime session", () => {
     expect(events.slice(2)).toEqual([
       { type: "audio", payload: "AAAA", itemId: "0" },
       { type: "audio", payload: "CCCC", itemId: "1" },
-      { type: "transcript", speaker: "agent", itemId: "1", text: "You are free at 3pm." },
       { type: "speech_started" },
+      { type: "transcript", speaker: "agent", itemId: "1", text: "You are free at 3pm." },
     ]);
 
     const finishing = session.finishInput?.();

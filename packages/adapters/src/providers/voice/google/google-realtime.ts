@@ -187,10 +187,10 @@ export function openGoogleRealtimeSession(
         if (!content) return;
 
         if (content.interrupted) {
-          flushTranscript("agent");
-          turn++;
           interrupted = true;
           emit({ type: "speech_started" });
+          flushTranscript("agent");
+          turn++;
         }
         if (content.inputTranscription?.text) {
           if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });

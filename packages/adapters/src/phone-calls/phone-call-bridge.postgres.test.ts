@@ -306,17 +306,21 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
   });
 
-  it("ends the call if the replacement cannot inherit the mute", async () => {
-    const { bridge, calls, started, callId, telephony, externalId } = await connect();
-    const session = await started();
-    vi.spyOn(calls, "setStatus").mockRejectedValue(new Error("rollback"));
-    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
-    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
-    await bridge.drain();
-    expect(await db.row(callId)).toMatchObject({ status: "ended", endReason: "failed" });
-    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
-    expect(session.closed).toBe(true);
-  });
+  it.each([false, true])(
+    "ends the call if the replacement cannot inherit the mute (hangup write failed: %s)",
+    async (failed) => {
+      const { bridge, calls, started, callId, telephony, externalId } = await connect();
+      const session = await started();
+      vi.spyOn(calls, "setStatus").mockRejectedValue(new Error("rollback"));
+      if (failed) vi.spyOn(calls, "requestHangup").mockRejectedValueOnce(new Error("offline"));
+      session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+      await bridge.drain();
+      expect(await db.row(callId)).toMatchObject({ status: "ended", endReason: "failed" });
+      expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
+      expect(session.closed).toBe(true);
+    },
+  );
 
   it("stays muted after a failed hold and refuses a resume after hangup intent", async () => {
     const { bridge, calls, callId, socket, started, run } = await connect();
@@ -394,6 +398,48 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
   });
 
+  it("transfers a live call when voice setup fails during drain", async () => {
+    const { bridge, telephony, externalId, start } = await connect(async () => {
+      throw new Error("voice unavailable");
+    });
+    start();
+    await bridge.drain();
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
+    expect(telephony.calls.get(externalId)?.status).not.toBe("completed");
+  });
+
+  it("keeps the goodbye playing when a queued resume loses to hangup", async () => {
+    const { bridge, calls, started, telephony, externalId } = await connect();
+    const session = await started();
+    const release = deferred();
+    const status = calls.setStatus.bind(calls);
+    const result = deferred<boolean>();
+    vi.spyOn(calls, "setStatus").mockImplementationOnce(async (...args) => {
+      await release.promise;
+      const saved = await status(...args);
+      result.resolve(saved);
+      return saved;
+    });
+    try {
+      session.emit({
+        type: "tool_call",
+        callId: "resume",
+        name: "person_answered",
+        arguments: "{}",
+      });
+      session.emit({ type: "tool_call", callId: "finish", name: "end_call", arguments: "{}" });
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+      release.resolve();
+      expect(await result.promise).toBe(false);
+      await flush();
+      expect(session.closed).toBe(false);
+      expect(telephony.calls.get(externalId)?.status).not.toBe("completed");
+    } finally {
+      release.resolve();
+      await bridge.drain();
+    }
+  });
+
   it.each(["ended_by_user", "failed"])(
     "retains the %s hangup retry when voice setup and provider hangup fail",
     async (reason) => {
@@ -417,6 +463,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
           await expect(calls.end(run, callId)).rejects.toThrow("offline");
       } finally {
         release.resolve();
+        if (reason === "failed") await vi.waitFor(() => expect(hangUp).toHaveBeenCalledTimes(2));
         await bridge.drain();
       }
       expect(hangUp).toHaveBeenCalledTimes(2);

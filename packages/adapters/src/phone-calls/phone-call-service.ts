@@ -55,6 +55,8 @@ import {
 } from "./phone-call-recovery.js";
 import { createCallWake } from "./phone-call-wakes.js";
 
+const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
+
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
   status: "/api/phone-calls/events",
@@ -503,8 +505,7 @@ export class PhoneCallService {
             id: call.id,
             threadId: call.threadId,
             status: from === "dialing" ? from : { in: [from, status] },
-            endReason: null,
-            userHangupPending: false,
+            ...NO_PENDING_HANGUP,
           },
           data: { status, connectedAt: source instanceof Date ? source : undefined },
         });
@@ -897,7 +898,7 @@ export class PhoneCallService {
    * Gives a call whose holder stopped renewing to a live process, or settles it if the provider
    * says it is over. The token rotates, so the old holder's stream cannot come back.
    */
-  async recover(callId: string): Promise<void> {
+  async recover(callId: string, task: "recover" | "hangup" = "recover"): Promise<void> {
     const call = await runAsSystem("recover a phone call", () =>
       this.deps.prisma.phoneCall.findUnique({
         where: { id: callId },
@@ -926,6 +927,8 @@ export class PhoneCallService {
       await this.finish(callId, { reason, unplaced: !call.externalId });
       return;
     }
+    // A previous release may have rolled back its hangup while this job was queued.
+    if (task === "hangup") return;
     // A holder still renewing pushed this job forward; one that ran anyway leaves it alone.
     if (await mediaPending(this.deps.prisma, callId)) {
       await renewPhoneCallRecovery(this.deps, callId);
@@ -964,8 +967,7 @@ export class PhoneCallService {
             id: callId,
             externalId,
             status: { not: "ended" },
-            endReason: null,
-            userHangupPending: false,
+            ...NO_PENDING_HANGUP,
           },
           data: { streamTokenHash: hashToken(token), handoverUntil: phoneCallRecoverAt() },
         });

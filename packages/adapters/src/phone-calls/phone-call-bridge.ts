@@ -537,8 +537,11 @@ export class PhoneCallBridge {
           }
           const change = statusWrite.then(async () => {
             try {
-              if (!(await service.setStatus(call, hold ? "on_hold" : "connected", lease)))
-                return stop();
+              if (!(await service.setStatus(call, hold ? "on_hold" : "connected", lease))) {
+                // Our own hangup intent rejects queued changes while the goodbye plays.
+                if (lifecycle.phase === "live") stop();
+                return;
+              }
               onHold = hold;
               holdWriteFailed = false;
             } catch (error) {
@@ -629,6 +632,7 @@ export class PhoneCallBridge {
       await writing;
       // The line dropped or the call moved while the agent connected: nothing failed here.
       if (done.signal.aborted || stopped.aborted) return false;
+      if (this.draining && (await redirect())) return true;
       // Nobody would speak on the line: end the call rather than leave it silent.
       getLogger().warn("phone_call.voice_unavailable", { callId: call.id, error });
       const requested = await service.requestHangup(call.id, {
@@ -724,17 +728,21 @@ export class PhoneCallBridge {
             "restore a phone hold",
             service.setStatus(call, "on_hold", lease),
           );
-          if (
-            saved === undefined &&
-            (await bestEffort(
-              "record a failed hold during handover",
-              service.requestHangup(call.id, { lease, reason: "failed" }),
-            ))
-          )
-            await bestEffort(
-              "end a call with an unsaved hold",
-              service.completeHangup(call.id, externalId, "failed"),
-            );
+          if (saved === undefined && !lease.signal.aborted) {
+            let terminate = false;
+            try {
+              terminate = !!(await service.requestHangup(call.id, { lease, reason: "failed" }));
+            } catch (error) {
+              // A storage outage must not let recovery reopen a locally muted call.
+              terminate = !(error instanceof LeaseLostError) && !lease.signal.aborted;
+              getLogger().error("phone_call.hold_hangup_failed", { callId: call.id, error });
+            }
+            if (terminate)
+              await bestEffort(
+                "end a call with an unsaved hold",
+                service.completeHangup(call.id, externalId, "failed"),
+              );
+          }
           if (saved) redirected = await redirect();
         } else redirected = await redirect();
         if (redirected) await abortableDelay(REDIRECT_TAIL_MS, signal);

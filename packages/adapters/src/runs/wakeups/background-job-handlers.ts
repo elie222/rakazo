@@ -208,9 +208,9 @@ export function createBackgroundJobHandlers(deps: {
       })
     )?.computer ?? null;
 
-  const recoverPhoneCall = async ({ callId }: BackgroundJobPayloads["phone_call.recover"]) => {
+  const recoverPhoneCall = async (callId: string, task: "recover" | "hangup") => {
     if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
-    await deps.phoneCalls.recover(callId);
+    await deps.phoneCalls.recover(callId, task);
   };
 
   return {
@@ -454,8 +454,8 @@ export function createBackgroundJobHandlers(deps: {
       if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
       await deps.phoneCalls.wakeAfterMedia(callId, threadId);
     },
-    "phone_call.recover": recoverPhoneCall,
-    "phone_call.hangup": recoverPhoneCall,
+    "phone_call.recover": ({ callId }) => recoverPhoneCall(callId, "recover"),
+    "phone_call.hangup": ({ callId }) => recoverPhoneCall(callId, "hangup"),
     "call.expire": asOwner(
       thread,
       async (payload: BackgroundJobPayloads["call.expire"], _execution, tenant) => {
