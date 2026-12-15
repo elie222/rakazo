@@ -59,11 +59,12 @@ jobs:
           package-manager-cache: false
       - name: Read current metadata, including edits since the original event
         id: metadata
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
-          digest=$(jq -c "$METADATA" "$RUNNER_TEMP/pr.json" | sha256sum)
+          digest=$(jq -ce "$METADATA" "$RUNNER_TEMP/pr.json" | sha256sum)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           test "$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" = "$PR_HEAD"
       - id: validate
@@ -84,14 +85,14 @@ jobs:
 
   report:
     needs: [pending, check]
-    if: ${{ always() }}
+    if: ${{ always() && (github.run_attempt == 1 || needs.check.outputs.digest != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
       statuses: write
       pull-requests: read
     env:
-      STATE: ${{ needs.check.result == 'success' && 'success' || 'failure' }}
+      STATE: error
     steps:
       # A report-only rerun must not replace a verdict for newer text on the same head.
       - name: Verify the checked metadata is current
@@ -99,19 +100,19 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.check.result == 'success' && 'success' || 'failure' }}
           CHECKED: ${{ needs.check.outputs.digest }}
           BASE_SHA: ${{ needs.check.outputs.base }}
         run: |
-          if ! gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/current.json"; then
-            echo "STATE=error" >> "$GITHUB_ENV"
-            exit 1
-          fi
-          current=$(jq -c "$METADATA" "$RUNNER_TEMP/current.json" | sha256sum)
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/current.json"
+          current=$(jq -ce "$METADATA" "$RUNNER_TEMP/current.json" | sha256sum)
+          base=$(jq -er '.base.sha | select(type == "string" and length > 0)' "$RUNNER_TEMP/current.json")
           if [[ "$current" != "$CHECKED" ]]; then
             echo "STALE=true" >> "$GITHUB_ENV"
-          elif [[ -n "$BASE_SHA" && "$BASE_SHA" != "$(jq -r .base.sha "$RUNNER_TEMP/current.json")" ]]; then
-            echo "STATE=error" >> "$GITHUB_ENV"
+          elif [[ -n "$BASE_SHA" && "$BASE_SHA" != "$base" ]]; then
             echo "::error::The base advanced during validation. Rerun the workflow."
             exit 1
+          else
+            echo "STATE=$RESULT" >> "$GITHUB_ENV"
           fi
       - *publish

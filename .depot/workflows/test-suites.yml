@@ -111,17 +111,32 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check source sizes against the merge base
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          export BASE_SHA
+          BASE_SHA=$(git rev-parse HEAD^1)
+          policy=$(mktemp -d "$RUNNER_TEMP/size-policy-XXXXXX")
+          revision=$BASE_SHA
+          # Bootstrap only against the exact pre-size checker that this change replaces.
+          checker=$(git rev-parse "$BASE_SHA:scripts/checks/pr-metadata.mjs")
+          if [[ "$checker" == 3f618945d90b97e0dbf438b50872441b5d94b25d ]]; then
+            revision=HEAD
+          fi
+          git archive "$revision" scripts/checks | tar -x -C "$policy"
+          node "$policy/scripts/checks/pr-metadata.mjs" --size-only
       - id: areas
         if: github.event_name == 'pull_request'
         run: bash .github/scripts/changed-areas.sh >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-workspace
         with:
           turbo: ${{ github.event_name == 'pull_request' && 'check' || 'none' }}
-      # Include sizing in the stable required Checks verdict, even before the separate
-      # trusted metadata workflow has published its PR-specific status.
-      - name: Check source sizes against the merge base
-        if: github.event_name == 'pull_request'
-        run: BASE_SHA="$(git rev-parse HEAD^1)" node scripts/checks/pr-metadata.mjs --size-only
       - name: Lint
         if: github.event_name == 'pull_request'
         run: pnpm lint
