@@ -154,7 +154,7 @@ export function RoutineModelSettings({
           <FieldDescription>
             <Trans>
               A run in the chat reads the whole conversation, so it can't use your computer. Turn
-              off Run in the chat to use it here.
+              off Run in the chat to show Use my computer here.
             </Trans>
           </FieldDescription>
         ) : null}
