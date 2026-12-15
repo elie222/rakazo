@@ -123,6 +123,7 @@ export class PhoneCallBridge {
       if (!event) return;
       if (started) {
         if (listener) listener(event);
+        else if (event.type === "stop") socket.close(1000, "done");
         else if (early.length < EARLY_EVENTS) early.push(event);
         return;
       }
@@ -267,7 +268,7 @@ export class PhoneCallBridge {
     signal: AbortSignal,
   ): Promise<boolean> {
     // A stream that arrives while this process stops moves on before it costs a voice session.
-    if (this.draining) return true;
+    if (this.draining) return !signal.aborted && socket.readyState === socket.OPEN;
     const { service } = this.deps;
     const codec = service.telephony.media;
     const owner = await runAsSystem("name the call's owner", () =>
@@ -280,23 +281,53 @@ export class PhoneCallBridge {
     const startedAt = (call.connectedAt ?? call.createdAt).getTime();
     const atMs = () => Math.max(0, Date.now() - startedAt);
     let onHold = call.status === "on_hold";
-    let ended = false;
+    const lifecycle: { phase: "live" | "ending" | "handover" | "stopped" } = { phase: "live" };
     let deliveredUserLines = earlier.filter((line) => line.speaker === "user").length;
-    let handingOver = false;
     const done = new AbortController();
-    const stop = () => done.abort();
+    const stop = () => {
+      if (done.signal.aborted) return;
+      lifecycle.phase = "stopped";
+      done.abort();
+    };
+    if (signal.aborted || socket.readyState !== socket.OPEN) return false;
     signal.addEventListener("abort", stop, { once: true });
     socket.once("close", stop);
 
-    const record = (lines: PhoneCallLine[]) =>
-      bestEffort("record call transcript", service.addLines(call, lines));
+    // Each append rewrites the sealed transcript. Share one append for lines arriving
+    // in the same turn or while the previous append is in flight, without a timer.
+    const pendingLines: PhoneCallLine[] = [];
+    let writing = Promise.resolve();
+    const record = (line: PhoneCallLine) => {
+      pendingLines.push(line);
+      if (pendingLines.length === 1) {
+        writing = writing.then(async () => {
+          await bestEffort(
+            "record call transcript",
+            service.addLines(call, pendingLines.splice(0)),
+          );
+        });
+      }
+      return writing;
+    };
     const send = (message: string) => {
       if (socket.readyState === socket.OPEN) socket.send(message);
     };
 
+    // Tool events can overlap. Persist hold changes in the same order audio changes.
+    let statusWrite = Promise.resolve();
+    const setStatus = (status: "connected" | "on_hold") => {
+      statusWrite = statusWrite.then(async () => {
+        await bestEffort("update a call's status", service.setStatus(call, status));
+      });
+      return statusWrite;
+    };
+
     const toolCalls: Promise<void>[] = [];
     let session: RealtimeVoiceSession | undefined;
+    let closing: Promise<unknown> | undefined;
+    const closeSession = () => (closing ??= bestEffort("close the call agent", session?.close()));
     const onEvent = (event: RealtimeVoiceEvent) => {
+      if (done.signal.aborted && event.type !== "transcript") return;
       switch (event.type) {
         case "audio":
           if (!onHold) send(codec.audio(streamId, event.payload));
@@ -307,9 +338,10 @@ export class PhoneCallBridge {
         case "transcript":
           // Hold announcements would fill the transcript before the conversation that matters.
           if (onHold) return;
-          void record([{ speaker: event.speaker, text: event.text, atMs: atMs() }]);
+          void record({ speaker: event.speaker, text: event.text, atMs: atMs() });
           return;
         case "tool_call":
+          if (lifecycle.phase !== "live") return;
           toolCalls.push(
             handleTool(event.callId, event.name, event.arguments).catch((error: unknown) =>
               getLogger().error("phone_call.tool_failed", { callId: call.id, error }),
@@ -336,21 +368,19 @@ export class PhoneCallBridge {
             return;
           }
           send(codec.keys(streamId, digits));
-          await record([{ speaker: "note", text: "Used the keypad", atMs: atMs() }]);
+          await record({ speaker: "note", text: "Used the keypad", atMs: atMs() });
           reply(CALL_AGENT_TOOL_REPLIES.pressed, false);
           return;
         }
         case "wait_on_hold":
           onHold = true;
           send(codec.clear(streamId));
-          await bestEffort("mark a call on hold", service.setStatus(call, "on_hold"));
           reply(CALL_AGENT_TOOL_REPLIES.onHold, false);
-          return;
+          return setStatus("on_hold");
         case "person_answered":
           onHold = false;
-          await bestEffort("mark a call connected", service.setStatus(call, "connected"));
           reply(CALL_AGENT_TOOL_REPLIES.personAnswered, true);
-          return;
+          return setStatus("connected");
         case "ask_user": {
           const question = typeof args.question === "string" ? args.question : "";
           await bestEffort(
@@ -362,15 +392,23 @@ export class PhoneCallBridge {
         }
         case "end_call": {
           const outcome = typeof args.outcome === "string" ? args.outcome : undefined;
-          ended = true;
+          lifecycle.phase = "ending";
           // Saved first: the other side may hang up during the goodbye, and whichever end
           // settles the call keeps it.
           if (outcome)
             await bestEffort("save a call's outcome", service.saveOutcome(call.id, outcome));
           reply(CALL_AGENT_TOOL_REPLIES.hangingUp, false);
           await new Promise<void>((resolve) => {
-            setTimeout(resolve, GOODBYE_MS);
-            done.signal.addEventListener("abort", () => resolve(), { once: true });
+            if (done.signal.aborted) return resolve();
+            const timer = setTimeout(resolve, GOODBYE_MS);
+            done.signal.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(timer);
+                resolve();
+              },
+              { once: true },
+            );
           });
           if (call.externalId) {
             await bestEffort(
@@ -378,8 +416,12 @@ export class PhoneCallBridge {
               service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
             );
           }
-          await service.finish(call.id, { reason: "completed", outcome });
+          const durationSeconds = Math.round(atMs() / 1000);
           stop();
+          // Closing can deliver a final transcript. Persist it before waking the bot.
+          await closeSession();
+          await writing;
+          await service.finish(call.id, { reason: "completed", outcome, durationSeconds });
           return;
         }
         default:
@@ -409,6 +451,7 @@ export class PhoneCallBridge {
         },
       );
     } catch (error) {
+      await writing;
       // The line dropped or the call moved while the agent connected: nothing failed here.
       if (done.signal.aborted) return false;
       // Nobody would speak on the line: end the call rather than leave it silent.
@@ -459,7 +502,8 @@ export class PhoneCallBridge {
         void deliverUserLines();
       })
       .catch(async (error: unknown) => {
-        await bestEffort("close the call agent", session?.close());
+        await closeSession();
+        await writing;
         throw error;
       });
     await deliverUserLines();
@@ -471,16 +515,19 @@ export class PhoneCallBridge {
       warnAt > 0 ? setTimeout(() => session?.instruct(CALL_AGENT_TIME_WARNING), warnAt) : undefined;
 
     const handOver = () => {
-      handingOver = true;
-      stop();
+      // Drain interrupts a goodbye, but only a live call can move to another process.
+      if (lifecycle.phase !== "live") return stop();
+      lifecycle.phase = "handover";
+      done.abort();
     };
     this.live.set(call.id, handOver);
-    // A drain that began while this call was being set up did not see it.
-    if (this.draining) handOver();
     listen((event) => {
+      if (done.signal.aborted) return;
       if (event.type === "audio") session?.appendAudio(event.payload);
       else if (event.type === "stop") stop();
     });
+    // A drain that began while this call was being set up did not see it.
+    if (this.draining) handOver();
     try {
       if (!done.signal.aborted) {
         await new Promise<void>((resolve) =>
@@ -494,10 +541,13 @@ export class PhoneCallBridge {
       this.live.delete(call.id);
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
-      await bestEffort("close the call agent", session.close());
-      if (!handingOver && socket.readyState === socket.OPEN) socket.close(1000, "done");
+      await closeSession();
+      // Closing can deliver final lines. Keep the lease until the next owner can read them.
+      await writing;
+      if (lifecycle.phase !== "handover" && socket.readyState === socket.OPEN)
+        socket.close(1000, "done");
     }
-    return handingOver && !ended;
+    return lifecycle.phase === "handover";
   }
 
   private async handOver(callId: string): Promise<void> {

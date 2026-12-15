@@ -4,6 +4,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -170,17 +171,51 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
   });
 
-  it("hangs up with the call agent's outcome", async () => {
-    const { run, bridge, telephony, callId, externalId, started } = await connect();
+  it("keeps a rapid resume behind a slow hold write", async () => {
+    const { run, bridge, calls, callId, socket, started } = await connect();
     const session = await started();
+    const release = deferred();
+    const setStatus = calls.setStatus.bind(calls);
+    const writes = vi.spyOn(calls, "setStatus").mockImplementationOnce(async (call, status) => {
+      await release.promise;
+      await setStatus(call, status);
+    });
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent).toEqual([twilioMediaCodec.clear(STREAM)]);
+    session.emit({ type: "tool_call", callId: "resume", name: "person_answered", arguments: "{}" });
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent.at(-1)).toBe(twilioMediaCodec.audio(STREAM, GREETING));
+    await vi.waitFor(() => expect(writes).toHaveBeenCalledOnce());
+    expect(session.toolResults.map((result) => result.callId)).toEqual(["hold", "resume"]);
+    release.resolve();
+    await bridge.drain();
+    expect((await db.row(callId)).status).toBe("connected");
+    expect((await db.card(run, callId))?.status).toBe("connected");
+  });
+
+  it("hangs up with the call agent's outcome", async () => {
+    const { run, bridge, telephony, callId, externalId, started, socket } = await connect();
+    const hangUp = vi.spyOn(telephony, "hangUp");
+    const session = await started();
+    const close = session.close.bind(session);
+    vi.spyOn(session, "close").mockImplementation(async () => {
+      session.emit({ type: "transcript", speaker: "agent", text: "Goodbye" });
+      await close();
+    });
     session.emit({
       type: "tool_call",
       callId: "tool-1",
       name: "end_call",
       arguments: JSON.stringify({ outcome: "Booked for 7pm" }),
     });
+    session.emit({ type: "tool_call", callId: "duplicate", name: "end_call", arguments: "{}" });
     await bridge.drain();
 
+    expect((await db.card(run, callId))?.lines).toBe(1);
+    expect(hangUp).toHaveBeenCalledOnce();
+    expect(socket.closedWith).toBe(1000);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
     expect(await db.row(callId)).toMatchObject({
       status: "ended",
@@ -218,6 +253,56 @@ postgres("phone call bridge (PostgreSQL)", () => {
       outcome: "Booked for 7pm",
       durationSeconds: 30,
     });
+  });
+
+  it("honors a stop buffered during setup before handing over", async () => {
+    const { bridge, telephony, externalId, socket, start } = await connect();
+    start();
+    socket.receive({ event: "stop" });
+    await bridge.drain();
+    expect(socket.closedWith).toBe(1000);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
+  });
+
+  it("does not redirect a stopped stream when draining in the same turn", async () => {
+    const { bridge, telephony, externalId, socket, started } = await connect();
+    const session = await started();
+    socket.receive({ event: "stop" });
+    session.emit({ type: "tool_call", callId: "late", name: "end_call", arguments: "{}" });
+    await bridge.drain();
+    expect(session.toolResults).toEqual([]);
+    expect(socket.closedWith).toBe(1000);
+    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
+  });
+
+  it("batches lines behind an active append before redirecting the stream", async () => {
+    const { run, bridge, calls, callId, started } = await connect();
+    const session = await started();
+    const entered = deferred();
+    const release = deferred();
+    const append = calls.addLines.bind(calls);
+    const writes = vi.spyOn(calls, "addLines").mockImplementationOnce(async (call, lines) => {
+      entered.resolve();
+      await release.promise;
+      return append(call, lines);
+    });
+    const redirect = calls.redirect.bind(calls);
+    let atRedirect: string[] = [];
+    vi.spyOn(calls, "redirect").mockImplementation(async (id, externalId) => {
+      atRedirect = (await calls.transcript(run, id)).lines.map((line) => line.text);
+      return redirect(id, externalId);
+    });
+    session.emit({ type: "transcript", speaker: "party", text: "Hello" });
+    await entered.promise;
+    session.emit({ type: "transcript", speaker: "agent", text: "A table for two?" });
+    session.emit({ type: "transcript", speaker: "party", text: "At seven?" });
+    const draining = bridge.drain();
+    await vi.waitFor(() => expect(session.closed).toBe(true));
+    release.resolve();
+    await draining;
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(atRedirect).toEqual(["Hello", "A table for two?", "At seven?"]);
+    expect((await db.card(run, callId))?.lines).toBe(3);
   });
 
   it("hands a call to another process on drain under a new token", async () => {

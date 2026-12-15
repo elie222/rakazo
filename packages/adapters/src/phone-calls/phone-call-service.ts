@@ -473,37 +473,44 @@ export class PhoneCallService {
     });
   }
 
-  /** Moves a live call between connected and on hold, on its row and its card. */
   async setStatus(
     call: { id: string; threadId: string },
     status: "connected" | "on_hold",
   ): Promise<void> {
-    await runAsSystem("update a call's status", () =>
-      this.deps.prisma.phoneCall.updateMany({
-        where: { id: call.id, status: { not: "ended" } },
-        data: { status },
-      }),
-    );
-    await updatePhoneCallCard(this.deps, call, (block) =>
-      block.status === status ? null : { ...block, status },
-    );
+    await this.transition(call, status === "connected" ? "on_hold" : "connected", status);
   }
 
-  /**
-   * The far end answered. Only a dialing call moves, so a late answered status never undoes a
-   * hold the call agent has already entered.
-   */
+  /** A late answer must never undo a hold or reset the connection time. */
   async answered(call: { id: string; threadId: string }, at = new Date()): Promise<void> {
-    const moved = await runAsSystem("mark a call answered", () =>
-      this.deps.prisma.phoneCall.updateMany({
-        where: { id: call.id, status: "dialing" },
-        data: { status: "connected", connectedAt: at },
-      }),
+    await this.transition(call, "dialing", "connected", at);
+  }
+
+  private async transition(
+    call: { id: string; threadId: string },
+    from: "dialing" | "connected" | "on_hold",
+    status: "connected" | "on_hold",
+    connectedAt?: Date,
+  ): Promise<void> {
+    const card = await runAsSystem("update a call's status", () =>
+      this.deps.prisma.$transaction(async (tx) => {
+        // Match finish and thread deletion: lock the thread before updating the call.
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
+        const moved = await tx.phoneCall.updateMany({
+          where: { id: call.id, threadId: call.threadId, status: from },
+          data: { status, connectedAt },
+        });
+        if (!moved.count) return null;
+        return changePhoneCallCard(tx, call, (block) =>
+          block.status === status ? null : { ...block, status },
+        );
+      }, THREAD_LOCK_TRANSACTION_OPTIONS),
     );
-    if (!moved.count) return;
-    await updatePhoneCallCard(this.deps, call, (block) =>
-      block.status === "dialing" ? { ...block, status: "connected" } : null,
-    );
+    if (card) {
+      void bestEffort(
+        "notify a phone call card change",
+        this.deps.events.notify(call.threadId, card.seq),
+      );
+    }
   }
 
   /** Records transcript lines, refreshes the card's count, and returns how many fit. */
@@ -666,7 +673,7 @@ export class PhoneCallService {
     );
     if (!result) return;
     if (result.card) {
-      await bestEffort(
+      void bestEffort(
         "notify a phone call card change",
         this.deps.events.notify(result.call.threadId, result.card.seq),
       );

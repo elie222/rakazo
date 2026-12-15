@@ -40,10 +40,7 @@ export async function updatePhoneCallCard(
     ),
   );
   if (!result) return null;
-  await bestEffort(
-    "notify a phone call card change",
-    deps.events.notify(call.threadId, result.seq),
-  );
+  void bestEffort("notify a phone call card change", deps.events.notify(call.threadId, result.seq));
   return result.next;
 }
 

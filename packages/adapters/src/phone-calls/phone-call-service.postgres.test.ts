@@ -94,6 +94,25 @@ postgres("phone calls (PostgreSQL)", () => {
     );
   });
 
+  it("keeps the card on hold through a late answer and ended through a racing resume", async () => {
+    const run = await seed();
+    const { calls } = service();
+    const id = await placed(calls, run);
+    const call = { id, threadId: run.threadId };
+    await calls.answered(call);
+    await calls.setStatus(call, "on_hold");
+    await calls.answered(call);
+    expect((await row(id)).status).toBe("on_hold");
+    expect((await card(run, id))?.status).toBe("on_hold");
+
+    await Promise.all([
+      calls.finish(id, { reason: "completed" }),
+      calls.setStatus(call, "connected"),
+    ]);
+    expect((await row(id)).status).toBe("ended");
+    expect((await card(run, id))?.status).toBe("ended");
+  });
+
   it("passes the user's lines to a live call and keeps calls to their owner", async () => {
     const run = await seed();
     const other = await seed();
