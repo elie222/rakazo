@@ -230,10 +230,12 @@ export function ModelSettingsOverlay({
     onClearInitialProvider,
   ]);
 
+  // A form's failure goes with it; left behind, it would show at the top of the lists.
   function closeConnection(reason: ModelSignInCancelReason = "left") {
     cancelOAuthAttempt(reason);
     intentRef.current = null;
     setConnectionAt(null);
+    model.leaveForm();
   }
 
   function openProvider(credentialId: string) {
@@ -568,7 +570,10 @@ export function ModelSettingsOverlay({
             connection={connectionPanel}
             footer={connectionFooter}
             models={providerModels(pageCredential)}
-            onBack={() => setPage(null)}
+            onBack={() => {
+              model.leaveForm();
+              setPage(null);
+            }}
             onOpenModel={(modelId) => openModel(pageCredential.id, modelId, page)}
           />
         ) : (
