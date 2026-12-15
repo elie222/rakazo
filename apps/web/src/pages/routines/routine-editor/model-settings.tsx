@@ -6,6 +6,7 @@ import {
   Button,
   Checkbox,
   Field,
+  FieldDescription,
   FieldLabel,
   OptionSelect,
   Popover,
@@ -148,6 +149,15 @@ export function RoutineModelSettings({
             </FieldLabel>
           </Field>
         )}
+
+        {computerOffered && draft.inChat && !draft.watch && !routineDraftEventTriggered(draft) ? (
+          <FieldDescription>
+            <Trans>
+              A run in the chat reads the whole conversation, so it can't use your computer. Turn
+              off Run in the chat to use it here.
+            </Trans>
+          </FieldDescription>
+        ) : null}
 
         {!draft.useComputer ? (
           <Field orientation="horizontal">
