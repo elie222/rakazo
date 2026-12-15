@@ -229,12 +229,16 @@ export async function checkCardSignIn(card: Card, connectionId: string): Promise
   const { store, block } = card;
   if (block.kind === "app_connect" && block.connectorId === MCP_PRESET_CONNECTOR_ID) {
     if (block.status === "connected") return "connected";
-    const servers = await rpc(store, "mcp/servers/list", undefined);
+    const servers = await rpc(store, "mcp/servers/list", undefined, {
+      space: card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "",
+    });
     const server = servers.find((entry) => entry.id === connectionId);
     return !server ? "stopped" : server.oauthStatus === "connected" ? "connected" : "pending";
   }
   if (block.kind === "mcp_approval") {
-    const servers = await rpc(store, "mcp/servers/list", undefined);
+    const servers = await rpc(store, "mcp/servers/list", undefined, {
+      space: card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "",
+    });
     const server = servers.find((entry) => entry.id === block.serverId);
     if (!server) return "stopped";
     if (server.oauthStatus !== "connected") return "pending";

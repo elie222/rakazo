@@ -73,7 +73,11 @@ export function useAppConnectAccount(
       offerSetup: true,
       onServer: ({ server, setupRequired }: RpcOutput<"mcp/servers/connect">) => {
         if (signal.aborted) return;
-        if (adding) setCreated(server);
+        if (
+          adding ||
+          (appCard && !intent.account && !server.organization && server.manageable !== false)
+        )
+          setCreated(server);
         if (setupRequired) setOauthSetupServer(server);
       },
     };

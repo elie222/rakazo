@@ -123,6 +123,7 @@ export type McpOAuthSummary = {
   /** Whether the stored material holds a credential; a lone generation marker holds none. */
   credential: boolean;
   hasBearerToken: boolean;
+  hasRequestHeaders?: boolean;
   /** An operator default client is configured for this server, so no client needs entering. */
   defaultClient: boolean;
 };
@@ -155,6 +156,7 @@ export function summarize(
       null,
     credential: hasCredential(material),
     hasBearerToken: Boolean(material.secret),
+    ...(Object.values(material.headers ?? {}).some(Boolean) ? { hasRequestHeaders: true } : {}),
     defaultClient: defaultClientApplies(defaults, material, endpoint),
   };
 }

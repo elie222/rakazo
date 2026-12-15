@@ -513,7 +513,7 @@ it("retries sign-in on the new inbox without creating another or authorizing the
 
 it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action) => {
   calls.mcpConnect.mockClear();
-  calls.mcpConnect.mockResolvedValueOnce({
+  const setup = {
     setupRequired: true,
     signIn: { status: "authorization_not_requested" },
     server: {
@@ -544,7 +544,8 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
       availability: { scope: "everywhere", botIds: [] },
       manageable: true,
     },
-  });
+  };
+  calls.mcpConnect.mockResolvedValueOnce(setup);
   calls.oauthBegin.mockResolvedValueOnce({ status: "already_connected" as const });
   calls.mcpUpdate.mockClear();
   calls.mark.mockClear();
@@ -587,11 +588,32 @@ it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action)
         }),
       );
 
-    const form = await vi.waitFor(() => {
-      const el = host.querySelector<HTMLFormElement>('[data-testid="mcp-oauth-client-setup"]');
-      expect(el).not.toBeNull();
-      return el!;
-    });
+    const getForm = () =>
+      vi.waitFor(() => {
+        const el = host.querySelector<HTMLFormElement>('[data-testid="mcp-oauth-client-setup"]');
+        expect(el).not.toBeNull();
+        return el!;
+      });
+    let form = await getForm();
+    if (action === "Connect") {
+      await act(async () =>
+        Array.from(form.querySelectorAll("button"))
+          .find((button) => button.textContent === "Cancel")
+          ?.click(),
+      );
+      calls.mcpConnect.mockResolvedValueOnce(setup);
+      await act(async () =>
+        Array.from(host.querySelectorAll("button"))
+          .find((button) => button.textContent === "Edit OAuth client")
+          ?.click(),
+      );
+      expect(calls.mcpConnect).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          account: expect.objectContaining({ id: "srv-gmail", editClient: true }),
+        }),
+      );
+      form = await getForm();
+    }
     expect(host.textContent).toContain("Create a Google OAuth web client");
     expect(host.textContent).toContain("Create Google OAuth client");
 

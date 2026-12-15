@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lockMcpOAuthMaterial, mcpToolName, persistPreparedSecret } from "@rakazo/adapters";
-import type { Actor, McpServerAccountInput, RpcInput } from "@rakazo/contracts";
+import type { Actor, McpServer, McpServerAccountInput, RpcInput } from "@rakazo/contracts";
 import {
   connectionToolRuleValue,
   McpServerConfigInput,
@@ -46,6 +46,15 @@ import { signalCapabilitiesChange } from "../spaces/organization-capabilities.js
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
+export function clientSetup(server: McpServer, issuer?: string) {
+  if (!server.manageable || server.organization) throw new IsolationError();
+  return {
+    server: issuer ? { ...server, oauthAuthorizationServer: issuer } : server,
+    setupRequired: true,
+    signIn: { status: "authorization_not_requested" as const },
+  };
+}
+
 /** Resolve the exact sign-in from the server callback, even if OAuth replaced the chat tab. */
 export async function finishAppOAuth(
   ctx: RouterContext,
@@ -63,7 +72,7 @@ export async function finishAppOAuth(
   if (!server) throw new AppCardChangedError();
   const summary = await ctx.mcpOAuth.summaryFor(server, actor);
   if (result === "authorization_not_requested") {
-    if (!summary.hasBearerToken) return false;
+    if (!summary.hasBearerToken && !summary.hasRequestHeaders) return false;
   } else if (summary.status !== "connected")
     throw new ClientError("CONFLICT", "Sign in to this account before continuing.");
   await markAppConnected(
@@ -92,6 +101,7 @@ export async function completeAppOAuth(
   } catch (error) {
     // The grant is committed. A stale chat must not turn a successful browser callback into a failure.
     if (!(error instanceof AppCardChangedError || error instanceof IsolationError)) throw error;
+    return "Signed in, but the chat card is no longer available for this account. Ask for a new connection card.";
   }
 }
 
@@ -266,7 +276,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               await copyToolRules(tx, actor.userId, current, row);
             });
             const event = input.card
-              ? await bindAccountToCard(tx, actor, input.card, parent.id, row.id)
+              ? await bindAccountToCard(tx, actor, input.card, current, row.id)
               : null;
             return { row, event };
           },
@@ -361,6 +371,19 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
   }
 
   return {
+    // A browser outside the web app cannot share the original tab's local storage.
+    sessionSpace: authed.mcp.oauth.sessionSpace.handler(async ({ context, input }) => {
+      const { userId } = context.actor;
+      const session = await runAsSystem(
+        "locate the member's own pending OAuth sign-in across their Spaces",
+        () =>
+          deps.prisma.mcpOAuthSession.findFirst({
+            where: { id: input.sessionId, userId, space: { memberships: { some: { userId } } } },
+            select: { spaceId: true },
+          }),
+      );
+      return session?.spaceId ?? null;
+    }),
     connectServer,
     addAccount: authed.mcp.servers.addAccount.handler(({ context, input }) =>
       addAccount(context.actor, input),
@@ -433,17 +456,24 @@ async function bindAccountToCard(
   tx: Prisma.TransactionClient,
   actor: Actor,
   card: NonNullable<McpServerAccountInput["card"]>,
-  parentId: string,
+  parent: { id: string; endpoint: string | null; enabled: boolean },
   serverId: string,
 ) {
   const { threadId, messageId } = card;
   const message = await readAccountCard(tx, actor, card);
+  const parentId = parent.id;
   // Only a deleted account may be replaced. A concurrent second click must roll back.
   const previous = storedMessageBlocks(message).find(
     (block) => block.kind === "app_connect" && block.accountParentId === parentId,
   );
   if (
-    previous?.kind === "app_connect" &&
+    previous?.kind !== "app_connect" ||
+    !parent.enabled ||
+    !parent.endpoint ||
+    normalizeMcpEndpoint(mcpPresetForBlock(previous)?.url) !== normalizeMcpEndpoint(parent.endpoint)
+  )
+    throw new AppCardChangedError();
+  if (
     previous.accountServerId &&
     (await tx.mcpServer.findFirst({
       where: { id: previous.accountServerId },

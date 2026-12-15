@@ -303,9 +303,10 @@ export const integrationsRpc = {
           }),
         )
         .output(McpOAuthBeginSchema),
+      sessionSpace: oc.input(z.object({ sessionId: Id })).output(Id.nullable()),
       complete: oc
         .input(z.object({ sessionId: Id, code: z.string().min(1), state: z.string().min(1) }))
-        .output(z.object({ ok: z.literal(true) })),
+        .output(z.object({ ok: z.literal(true), cardError: z.string().optional() })),
       disconnect: oc.input(z.object({ serverId: Id })).output(z.object({ ok: z.literal(true) })),
     },
   },

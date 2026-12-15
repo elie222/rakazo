@@ -5,14 +5,13 @@ import { assertEditableBotInSpace, IsolationError, personalOrOrganizationItemIn 
 export async function assignMcpServer(
   tx: Prisma.TransactionClient,
   actor: Actor,
-  input: { botId: string; serverId: string; revision?: number },
+  input: { botId: string; serverId: string },
 ) {
   const [bot, server] = await Promise.all([
     assertEditableBotInSpace(tx, actor, input.botId, { ignorePrivateMode: true }),
     tx.mcpServer.findFirst({
       where: {
         id: input.serverId,
-        revision: input.revision,
         ...personalOrOrganizationItemIn(actor),
         enabled: true,
       },
@@ -26,4 +25,30 @@ export async function assignMcpServer(
     create: { ...owner, spaceId: actor.spaceId },
     update: {},
   });
+}
+
+/** Chat access suffices to use an existing grant. Only a new assignment edits the bot. */
+export async function ensureAppServerAccess(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  input: { botId: string; serverId: string; revision: number },
+) {
+  const server = await tx.mcpServer.findFirst({
+    where: {
+      id: input.serverId,
+      revision: input.revision,
+      ...personalOrOrganizationItemIn(actor),
+      enabled: true,
+    },
+    select: {
+      allBots: true,
+      assignments: {
+        where: { botId: input.botId, userId: actor.userId, spaceId: actor.spaceId },
+        select: { id: true },
+        take: 1,
+      },
+    },
+  });
+  if (!server) throw new IsolationError();
+  if (!server.allBots && !server.assignments.length) await assignMcpServer(tx, actor, input);
 }

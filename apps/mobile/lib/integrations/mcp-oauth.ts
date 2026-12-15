@@ -54,6 +54,7 @@ export async function finishMcpSignIn(
     throw new Error(params.get("error_description") ?? t`Could not sign in`);
   }
   if (state !== started.sessionId) throw new Error(t`Could not sign in`);
-  await send("mcp/oauth/complete", { sessionId: started.sessionId, code, state });
+  const completed = await send("mcp/oauth/complete", { sessionId: started.sessionId, code, state });
+  if (completed.cardError) throw new Error(completed.cardError);
   return "connected";
 }

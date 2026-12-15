@@ -105,6 +105,54 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
     }),
   );
 
+  it("recovers the originating Space only for a session owner who still belongs to it", async () => {
+    const sessionId = randomUUID();
+    const spaceId = randomUUID();
+    const { userId } = actor;
+    const lookup = () => runAsTenant(actor, () => client().mcp.oauth.sessionSpace({ sessionId }));
+    await runAsSystem("seed browser callback fixture", async () => {
+      await prisma.space.create({
+        data: { id: spaceId, organizationId, name: "Callback", createdByUserId: userId },
+      });
+      const endpoint = "https://example.test/mcp";
+      const server = await prisma.mcpServer.create({
+        data: {
+          spaceId,
+          userId,
+          name: "Callback",
+          slug: "callback",
+          transport: "streamable_http",
+          endpoint,
+        },
+      });
+      await prisma.mcpOAuthSession.create({
+        data: {
+          id: sessionId,
+          userId,
+          spaceId,
+          serverId: server.id,
+          endpoint,
+          redirectUri: "https://example.test/callback",
+          oauthCiphertext: "fixture",
+        },
+      });
+    });
+    expect(await lookup()).toBeNull();
+    await runAsSystem("grant membership for the browser callback", async () => {
+      const member = { organizationId, userId, createdAt: new Date() };
+      await prisma.member.createMany({
+        data: { ...member, id: randomUUID(), role: "owner" },
+        skipDuplicates: true,
+      });
+      await prisma.spaceMember.create({ data: { ...member, id: randomUUID(), spaceId } });
+    });
+    expect(await lookup()).toBe(spaceId);
+    await runAsSystem("simulate another user's session", () =>
+      prisma.mcpOAuthSession.update({ where: { id: sessionId }, data: { userId: randomUUID() } }),
+    );
+    expect(await lookup()).toBeNull();
+  });
+
   it("pins an unfinished sign-in to its card and grants only the new account to the requesting bot", () =>
     runAsTenant(actor, async () => {
       const rpc = client();
@@ -161,6 +209,14 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         expectedEndpoint: endpoint,
         card: { threadId: thread.id, messageId: message.id },
       };
+      await prisma.mcpServer.update({
+        where: { id: parent.id },
+        data: { endpoint: "https://moved.example.test/mcp" },
+      });
+      await expect(
+        rpc.mcp.servers.addAccount({ id: parent.id, name: "Moved", card: input.card }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      await prisma.mcpServer.update({ where: { id: parent.id }, data: { endpoint } });
       const child = await rpc.mcp.servers.addAccount(input);
       expect(
         (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
@@ -201,12 +257,15 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         connectors: new ConnectorRegistry([]),
       }).mcp;
       const request = { name: "Gmail", endpoint, card, offerSetup: true };
-      vi.mocked(mcpOAuth.begin).mockRejectedValueOnce(new McpOAuthClientRequiredError(1));
+      vi.mocked(mcpOAuth.begin).mockRejectedValueOnce(
+        new McpOAuthClientRequiredError(1, "https://accounts.google.com"),
+      );
       const { server: replacement, setupRequired } = await servers.connect({
         ...request,
         account: { id: parent.id, addName: "Replacement" },
       });
       expect(setupRequired).toBe(true);
+      expect(replacement.oauthAuthorizationServer).toBe("https://accounts.google.com");
       expect(replacement.accountOfId).toBe(parent.id);
       await expect(
         servers.connect({ ...request, account: { id: parent.id, editClient: true } }),
@@ -250,10 +309,12 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       const row = await prisma.mcpServer.findUniqueOrThrow({ where: { id: replacement.id } });
       const summary = await mcpOAuth.summaryFor(row, actor);
       vi.spyOn(mcpOAuth, "summaryFor").mockResolvedValue({ ...summary, status: "connected" });
+      vi.mocked(mcpOAuth.begin).mockClear();
       await expect(oauth.begin({ serverId: parent.id, card })).rejects.toMatchObject({
         code: "CONFLICT",
       });
       expect(await prisma.botMcpServer.count({ where: { botId, serverId: parent.id } })).toBe(0);
+      expect(mcpOAuth.begin).not.toHaveBeenCalled();
       vi.spyOn(mcpOAuth, "complete")
         .mockResolvedValueOnce({
           serverId: parent.id,
@@ -269,7 +330,7 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         });
       await expect(
         oauth.complete({ sessionId: "obsolete", code: "code", state: "state" }),
-      ).resolves.toEqual({ ok: true });
+      ).resolves.toEqual({ ok: true, cardError: expect.any(String) });
       expect(await prisma.botMcpServer.count({ where: { botId, serverId: parent.id } })).toBe(0);
       expect(await prisma.run.count({ where: { threadId: thread.id, trigger: "follow_up" } })).toBe(
         0,
@@ -279,9 +340,6 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
       ).toMatchObject([{ status: "connected", accountServerId: row.id }]);
       expect(await prisma.botMcpServer.count({ where: { botId, serverId: row.id } })).toBe(1);
-      vi.mocked(mcpOAuth.begin).mockResolvedValue({ status: "authorization_not_requested" });
-      vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({ ...summary, hasBearerToken: true });
-      expect((await oauth.begin({ serverId: row.id, card })).status).toBe("already_connected");
       const runs = await prisma.run.findMany({
         where: { threadId: thread.id, trigger: "follow_up" },
         include: { task: true },
@@ -289,6 +347,24 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(runs).toHaveLength(1);
       expect(runs[0]?.task.prompt).toContain(row.name);
       expect(runs[0]?.task.prompt).toContain(row.slug);
+      vi.mocked(mcpOAuth.begin).mockResolvedValue({ status: "authorization_not_requested" });
+      for (const credential of [{ hasBearerToken: true }, { hasRequestHeaders: true }]) {
+        const next = await prisma.message.create({
+          data: {
+            threadId: thread.id,
+            botId,
+            role: "bot",
+            runId: run.id,
+            seq: "hasBearerToken" in credential ? 2 : 3,
+            blocks: message.blocks!,
+          },
+        });
+        vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({ ...summary, ...credential });
+        expect(
+          (await oauth.begin({ serverId: parent.id, card: { ...card, messageId: next.id } }))
+            .status,
+        ).toBe("already_connected");
+      }
     }));
 
   it("adds an account with the server's address and bots but its own client and tool names", () =>

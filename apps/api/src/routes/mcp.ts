@@ -496,6 +496,14 @@ export function mcpRoutes(ctx: RouterContext) {
       where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
     });
     if (server) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(server));
+    const appProvider = input.card?.appProvider;
+    if (appProvider && input.card) {
+      const card = { ...input.card, appProvider };
+      await deps.prisma.$transaction(
+        (tx) => accounts.checkAppAccount(tx, actor, card, input.serverId, server?.endpoint ?? null),
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      );
+    }
     if (server?.organizationId && !(await managesServer(actor, server.organizationId))) {
       const { status } = await mcpOAuth.summaryFor(server, actor);
       if (status === "connected") return { status: "already_connected" as const };
@@ -577,23 +585,10 @@ export function mcpRoutes(ctx: RouterContext) {
         ),
         connect: authed.mcp.servers.connect.handler(async ({ context, input }) => {
           const { actor } = context;
-          const { name, endpoint, account, offerSetup, ...oauth } = input;
-          const server = await accountRoutes.connectServer(actor, {
-            name,
-            endpoint,
-            account,
-            card: input.card,
-          });
+          const { name: _name, endpoint, account, offerSetup, ...oauth } = input;
+          const server = await accountRoutes.connectServer(actor, input);
           const serverId = server.id;
-          const setup = () => {
-            if (!server.manageable || server.organization) throw new IsolationError();
-            return {
-              server,
-              setupRequired: true,
-              signIn: { status: "authorization_not_requested" as const },
-            };
-          };
-          if (account?.editClient) return setup();
+          if (account?.editClient) return accounts.clientSetup(server);
           const signIn = await beginMcpOAuth(actor, {
             serverId,
             expectedEndpoint: endpoint,
@@ -606,10 +601,10 @@ export function mcpRoutes(ctx: RouterContext) {
               server.manageable &&
               !server.organization
             )
-              return null;
+              return accounts.clientSetup(server, error.authorizationServer);
             throw error;
           });
-          if (!signIn) return setup();
+          if ("setupRequired" in signIn) return signIn;
           if (signIn.status !== "authorization_required" && input.card) {
             if (await accounts.finishAppOAuth(ctx, actor, serverId, input.card, signIn.status))
               return { server, signIn: { status: "already_connected" as const } };
@@ -881,6 +876,7 @@ export function mcpRoutes(ctx: RouterContext) {
         }),
       },
       oauth: {
+        sessionSpace: accountRoutes.sessionSpace,
         begin: authed.mcp.oauth.begin.handler(async ({ context, input: { card, ...input } }) => {
           if (card && !card.appProvider)
             await checkMcpSignInCard(onboardingDeps, context.actor, {
@@ -914,8 +910,15 @@ export function mcpRoutes(ctx: RouterContext) {
           // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
           // A retry after any other failure finds the server connected and can approve again.
           const approval = card ?? (botId ? { botId } : undefined);
+          let cardError: string | undefined;
           if (card?.appProvider)
-            await accounts.completeAppOAuth(ctx, context.actor, serverId, card, revision);
+            cardError = await accounts.completeAppOAuth(
+              ctx,
+              context.actor,
+              serverId,
+              card,
+              revision,
+            );
           else if (approval)
             await approveMcpAssignment(context.actor, { ...approval, serverId }).catch((error) => {
               if (!(error instanceof IsolationError)) throw error;
@@ -941,7 +944,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 await mcpOAuth.summaryFor(server, context.actor),
               );
           })().catch((error) => getLogger().error("mcp server probe after oauth failed", error));
-          return { ok: true as const };
+          return { ok: true as const, ...(cardError ? { cardError } : {}) };
         }),
         disconnect: authed.mcp.oauth.disconnect.handler(async ({ context, input }) => {
           const server = await deps.prisma.mcpServer.findFirst({

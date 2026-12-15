@@ -172,8 +172,9 @@ async function signInInSystemBrowser(
       void client.mcp.oauth
         .complete({ sessionId: started.sessionId, code: callback.code, state: started.sessionId })
         .then(
-          () => {
+          (result) => {
             if (settled) return;
+            if (result.cardError) return finish(new Error(result.cardError));
             channel.postMessage({ type: "mcp-oauth-complete", sessionId: started.sessionId });
             finish("connected");
           },
@@ -288,8 +289,9 @@ async function signInInPopup(
       void client.mcp.oauth
         .complete({ sessionId: started.sessionId, code, state: started.sessionId })
         .then(
-          () => {
+          (result) => {
             if (settled) return;
+            if (result.cardError) return finish(new Error(result.cardError));
             // Other open views refresh on the same signal the callback page sends.
             channel.postMessage({ type: "mcp-oauth-complete", sessionId: started.sessionId });
             finish("connected");

@@ -26,7 +26,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { requireBotThread } from "../bots/bot-thread.js";
 import { appConnectedPrompt } from "../bots/hidden-turns.prompt.js";
-import { assignMcpServer } from "../integrations/assign-mcp-server.js";
+import { ensureAppServerAccess } from "../integrations/assign-mcp-server.js";
 import { queueConnectionFollowUp } from "../integrations/connection-follow-up.js";
 import { lockApprovalServers, lockMcpAssignments } from "../integrations/mcp-approval.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
@@ -513,7 +513,7 @@ export async function markAppConnected(
     for (const { message, requestingBotId, origin, next } of changes) {
       if (requestingBotId !== bot.id && !confirmedRequest) continue;
       if (signedIn)
-        await assignMcpServer(tx, actor, {
+        await ensureAppServerAccess(tx, actor, {
           botId,
           serverId: signedIn.id,
           revision: signedIn.revision,
