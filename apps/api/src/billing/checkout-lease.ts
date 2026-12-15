@@ -33,37 +33,49 @@ export async function withCheckoutLease<T>(
   /** Undoes `work`'s result when the lease turns out lost after it, before the error is thrown. */
   discard?: (result: T) => Promise<void>,
 ) {
-  const deadline = Date.now() + CHECKOUT_LEASE_MS;
   const whileHeld = <R>(lease: HeldLease, write: (tx: Prisma.TransactionClient) => Promise<R>) =>
     prisma.$transaction(async (tx) => {
       await boundLockWaits(tx);
       await assertLeaseHeld(tx, lease);
       return write(tx);
     });
-  const attempt = () =>
-    withLease(
-      prisma,
-      `billing-checkout:${organizationId}`,
-      { ttlMs: CHECKOUT_LEASE_MS },
-      async (lease) => {
-        const result = await work((write) =>
-          whileHeld(lease, write).catch((error: unknown) => {
-            // A write that waited too long on another lock rolled back: busy, like a lost lease.
-            if (isLockTimeout(error) || error instanceof LeaseLostError)
-              throw new BillingBusyError({ cause: error });
-            throw error;
-          }),
-        );
-        // A cancellation that took the lease over expired the sessions open at that moment, so a
-        // session created after it must not be handed back.
-        await whileHeld(lease, async () => undefined).catch(async (error: unknown) => {
-          await discard?.(result);
-          if (isLockTimeout(error)) throw new BillingBusyError({ cause: error });
-          throw error;
-        });
-        return result;
-      },
+  return withBillingLease(prisma, `billing-checkout:${organizationId}`, async (lease) => {
+    const result = await work((write) =>
+      whileHeld(lease, write).catch((error: unknown) => {
+        // A write that waited too long on another lock rolled back: busy, like a lost lease.
+        if (isLockTimeout(error) || error instanceof LeaseLostError)
+          throw new BillingBusyError({ cause: error });
+        throw error;
+      }),
     );
+    // A cancellation that took the lease over expired the sessions open at that moment, so a
+    // session created after it must not be handed back.
+    await whileHeld(lease, async () => undefined).catch(async (error: unknown) => {
+      await discard?.(result);
+      if (isLockTimeout(error)) throw new BillingBusyError({ cause: error });
+      throw error;
+    });
+    return result;
+  });
+}
+
+// A checkout can sync its subscription while holding its own lease. Seat writers
+// use a separate key so that sync never has to wait for itself.
+export function withSeatLease(
+  prisma: PrismaClient,
+  organizationId: string,
+  work: () => Promise<void>,
+) {
+  return withBillingLease(prisma, `billing-seats:${organizationId}`, work);
+}
+
+async function withBillingLease<T>(
+  prisma: PrismaClient,
+  key: string,
+  work: (lease: HeldLease) => Promise<T>,
+) {
+  const deadline = Date.now() + CHECKOUT_LEASE_MS;
+  const attempt = () => withLease(prisma, key, { ttlMs: CHECKOUT_LEASE_MS }, work);
   try {
     return await retry(attempt, {
       attempts: Number.POSITIVE_INFINITY,

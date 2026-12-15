@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import type { PrismaClient } from "../database/client.js";
-import { isUniqueViolation } from "../database/prisma-errors.js";
 
 type OrganizationClient = Pick<
   PrismaClient,
@@ -21,75 +20,60 @@ export async function createOrganizationWithDefaultSpace(
   input: { userId: string; orgId: string; name: string; slug: string },
 ): Promise<string> {
   const { userId, name, slug } = input;
-  let orgId = input.orgId;
-  try {
-    await prisma.organization.create({
-      data: { id: orgId, name, slug, createdAt: new Date() },
-    });
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
-    orgId = (await prisma.organization.findUniqueOrThrow({ where: { slug } })).id;
-  }
-  // Before the Space, so the trigger joining members to the default Space finds none and the
-  // SpaceMember below cannot collide, which would abort a caller's transaction.
-  await prisma.member
-    .create({
-      data: { id: newId(), organizationId: orgId, userId, role: "owner", createdAt: new Date() },
-    })
-    .catch((error: unknown) => {
-      if (!isUniqueViolation(error)) throw error;
-    });
-  await prisma.space
-    .create({
-      data: {
-        id: orgId,
-        organizationId: orgId,
-        name,
-        isDefault: true,
-        createdByUserId: userId,
-        createdAt: new Date(),
-      },
-    })
-    .catch((error: unknown) => {
-      if (!isUniqueViolation(error)) throw error;
-    });
-  await prisma.spaceMember
-    .create({
-      data: {
-        id: newId(),
-        spaceId: orgId,
-        organizationId: orgId,
-        userId,
-        role: "owner",
-        createdAt: new Date(),
-      },
-    })
-    .catch((error: unknown) => {
-      if (!isUniqueViolation(error)) throw error;
-    });
+  // A duplicate INSERT aborts an enclosing transaction even if caught in JavaScript.
+  // Skip existing rows so an interrupted first sign-in can finish its workspace.
+  const created = await prisma.organization.createMany({
+    data: { id: input.orgId, name, slug, createdAt: new Date() },
+    skipDuplicates: true,
+  });
+  const orgId = created.count
+    ? input.orgId
+    : (await prisma.organization.findUniqueOrThrow({ where: { slug } })).id;
+  await prisma.member.createMany({
+    data: { id: newId(), organizationId: orgId, userId, role: "owner", createdAt: new Date() },
+    skipDuplicates: true,
+  });
+  await prisma.space.createMany({
+    data: {
+      id: orgId,
+      organizationId: orgId,
+      name,
+      isDefault: true,
+      createdByUserId: userId,
+      createdAt: new Date(),
+    },
+    skipDuplicates: true,
+  });
+  await prisma.spaceMember.createMany({
+    data: {
+      id: newId(),
+      spaceId: orgId,
+      organizationId: orgId,
+      userId,
+      role: "owner",
+      createdAt: new Date(),
+    },
+    skipDuplicates: true,
+  });
   const hasMemory = await prisma.memoryDocument.findFirst({
     where: { spaceId: orgId, userId, scope: "user", path: "MEMORY.md" },
   });
   if (!hasMemory) {
-    await prisma.memoryDocument
-      .create({
-        data: {
-          spaceId: orgId,
-          userId,
-          scope: "user",
-          path: "MEMORY.md",
-          content: "# Space memory\n\nPreferences and context kept within this space live here.\n",
-        },
-      })
-      .catch((error: unknown) => {
-        if (!isUniqueViolation(error)) throw error;
-      });
-  }
-  await prisma.notificationPreference
-    .create({ data: { spaceId: orgId, userId } })
-    .catch((error: unknown) => {
-      if (!isUniqueViolation(error)) throw error;
+    await prisma.memoryDocument.createMany({
+      data: {
+        spaceId: orgId,
+        userId,
+        scope: "user",
+        path: "MEMORY.md",
+        content: "# Space memory\n\nPreferences and context kept within this space live here.\n",
+      },
+      skipDuplicates: true,
     });
+  }
+  await prisma.notificationPreference.createMany({
+    data: { spaceId: orgId, userId },
+    skipDuplicates: true,
+  });
   return orgId;
 }
 

@@ -1,9 +1,10 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
 import { BillingEmulator } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { billingAccountForOrganization, createBillingAccount, createDb } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   BILLING_RETURN_PATH,
   createBillingService,
@@ -146,6 +147,41 @@ describePostgres("billing service (PostgreSQL)", () => {
     await billing.syncSeats(organizationId);
     const account = await billingAccountForOrganization(prisma, organizationId);
     expect(account?.seats).toBe(2);
+  });
+
+  it("recounts after a removal overlaps an in-flight seat increase", async () => {
+    const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+    const userId = `${memberId}-removed`;
+    await prisma.user.create({
+      data: { id: userId, name: "Temporary", email: `${userId}@rakazo.test`, emailVerified: true },
+    });
+    await prisma.member.create({
+      data: { id: `m-${userId}`, userId, organizationId, role: "member", createdAt: new Date() },
+    });
+    const updating = deferred<void>();
+    const resume = deferred<void>();
+    const update = emulator.updateSeats.bind(emulator);
+    const writes = vi.spyOn(emulator, "updateSeats").mockImplementationOnce(async (id, seats) => {
+      updating.resolve();
+      await resume.promise;
+      await update(id, seats);
+    });
+    const join = billing.syncSeats(organizationId);
+    try {
+      await updating.promise;
+      await prisma.user.delete({ where: { id: userId } });
+      const removal = billing.syncSeats(organizationId);
+      resume.resolve();
+      await Promise.all([join, removal]);
+      expect(writes.mock.calls).toEqual([
+        [customerId, 3],
+        [customerId, 2],
+      ]);
+      expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
+    } finally {
+      resume.resolve();
+      writes.mockRestore();
+    }
   });
 
   it("corrects a missed seat recount at the next billing sync", async () => {

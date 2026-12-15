@@ -199,6 +199,8 @@ export async function claimOrganizationForDeletion(
     prisma.$transaction(
       async (tx) => {
         await lockUserOrganizations(tx, input.userId);
+        // Read a fresh snapshot after any pending join has committed.
+        await lockOrganizationSpaces(tx, input.organizationId);
         const [owner, otherMembers, otherOwned] = await Promise.all([
           tx.member.findFirst({
             where: { organizationId: input.organizationId, userId: input.userId, role: OWNER },
@@ -224,7 +226,6 @@ export async function claimOrganizationForDeletion(
         if (!owner) throw new IsolationError();
         if (otherMembers > 0) throw new SharedOrganizationError();
         if (otherOwned === 0) throw new CannotDeleteLastOrganizationError();
-        await lockOrganizationSpaces(tx, input.organizationId);
         // Any earlier claim counts, whichever operation placed it: an attempt that takes over
         // another's claim must never release it.
         const claimed: Prisma.SpaceWhereInput = {
@@ -254,7 +255,7 @@ export async function claimOrganizationForDeletion(
         for (const { id } of spaces) await claimSpaceForDeletion(tx, id, claimId);
         return { claimId, spaceIds: spaces.map((space) => space.id), fresh };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 }
