@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import { runSsoFlow } from "./browser-sign-in";
 import {
@@ -581,6 +581,19 @@ it("reports document exit immediately and only once while browser sign-in is pen
   await expect(flow).resolves.toEqual({ data: null, error: null });
   expect(desktop.reports).toHaveLength(2);
   expect(desktop.sso.cancel).toHaveBeenCalledOnce();
+});
+
+it("releases a native attempt prepared after the user left sign-in", async () => {
+  const desktop = browserDesktop();
+  const pending = deferred<{ nonce: string; challenge: string }>();
+  desktop.sso.prepare.mockReturnValueOnce(pending.promise);
+  const flow = runSsoFlow(desktop.begin, ["/app"]);
+  cancelSsoFlow();
+  await expect(flow).resolves.toEqual({ data: null, error: null });
+  pending.resolve({ nonce: "late", challenge: "challenge" });
+  await flush();
+  expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith("late");
+  expect(desktop.begin).not.toHaveBeenCalled();
 });
 
 it("leaving the page cancels the browser attempt, so its late return cannot sign in", async () => {

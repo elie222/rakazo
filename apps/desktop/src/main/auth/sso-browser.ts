@@ -253,13 +253,34 @@ export function createSsoHandlers(
     if (attempt?.webContents === event.sender) attempt.stop();
   };
 
-  /** Applies every cookie the exchange hands back, in order, as the server set them on the browser. */
+  // Only cookie changes and their rollback share a critical section. Exchanges run independently.
+  const writes = new WeakMap<WebContents["session"], Promise<boolean | undefined>>();
   const settleSession = async (nonce: string, attempt: Attempt, code: string): Promise<boolean> => {
-    const undo: Array<() => Promise<void>> = [];
     try {
       const setCookies = await exchange(attempt.origin, code, attempt.verifier);
       if (setCookies === null || attempts.get(nonce) !== attempt) return false;
-      const { cookies } = attempt.webContents.session;
+      const session = attempt.webContents.session;
+      const previous = writes.get(session) ?? Promise.resolve();
+      const write = bestEffort(
+        "install desktop sign-in session",
+        previous.then(() => installSession(session.cookies, nonce, attempt, setCookies)),
+      );
+      writes.set(session, write);
+      return (await write) ?? false;
+    } catch {
+      return false;
+    }
+  };
+
+  const installSession = async (
+    cookies: WebContents["session"]["cookies"],
+    nonce: string,
+    attempt: Attempt,
+    setCookies: string[],
+  ): Promise<boolean> => {
+    if (attempts.get(nonce) !== attempt) return false;
+    const undo: Array<() => Promise<void>> = [];
+    try {
       for (const line of setCookies) {
         const change = cookieChangeFrom(line);
         if (change === null) continue;

@@ -90,12 +90,12 @@ async function signInThroughBrowser(
       reject(new Error(t`Could not continue`));
     }, SSO_TIMEOUT_MS);
   });
-  let nonce: string | undefined;
+  let preparation: ReturnType<typeof sso.prepare> | undefined;
   let releaseCallback: (() => void) | undefined;
   let release: (() => void) | undefined;
   try {
-    const attempt = await Promise.race([sso.prepare(), cancellation, timeout]);
-    ({ nonce } = attempt);
+    preparation = sso.prepare();
+    const attempt = await Promise.race([preparation, cancellation, timeout]);
     releaseCallback = sso.onCallback?.((returnedNonce) => {
       if (returnedNonce === attempt.nonce) void report("desktop_sso_callback_received");
     });
@@ -167,7 +167,14 @@ async function signInThroughBrowser(
     finish(outcome);
     releaseCallback?.();
     release?.();
-    // After success the app holds no attempt any more; after anything else, none may linger.
-    if (nonce !== undefined) void sso.cancel(nonce);
+    // Cancellation or timeout can win before the native attempt returns its nonce.
+    if (preparation)
+      void bestEffort(
+        "release desktop sign-in",
+        preparation.then(
+          ({ nonce }) => sso.cancel(nonce),
+          () => undefined,
+        ),
+      );
   }
 }

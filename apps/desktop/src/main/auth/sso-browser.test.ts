@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { ClientError } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { WebContents } from "electron";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
@@ -360,6 +360,37 @@ describe("desktop SSO through the browser", () => {
       expect(page.send).toHaveBeenCalledExactlyOnceWith("desktop.sso.callback", nonce);
     },
   );
+
+  it("finishes rollback before installing a retry in the same session", async () => {
+    const { handlers, exchange } = signedIn(vi.fn<SessionExchange>(async () => [SESSION_COOKIE]));
+    const page = fakePage();
+    const first = await prepareAndOpen(handlers, page);
+    const removing = deferred();
+    const resume = deferred();
+    page.set.mockImplementationOnce(async (cookie) => {
+      handlers.cancel(page.event, first);
+      page.get.mockResolvedValueOnce([{ ...cookie, domain: "rakazo.example" }]);
+    });
+    page.remove.mockImplementationOnce(async () => {
+      removing.resolve();
+      await resume.promise;
+    });
+    const cancelled = handlers.complete(link(first, { code: "code_1" }));
+    await removing.promise;
+    const second = await prepareAndOpen(handlers, page);
+    const retry = handlers.complete(link(second, { code: "code_2" }));
+    await flush();
+    expect(exchange).toHaveBeenCalledTimes(2);
+    expect(page.set).toHaveBeenCalledOnce();
+    resume.resolve();
+    await Promise.all([cancelled, retry]);
+    expect(page.set).toHaveBeenCalledTimes(2);
+    expect(page.send).toHaveBeenLastCalledWith("desktop.sso.complete", {
+      nonce: second,
+      signedIn: true,
+      url: RETURN,
+    });
+  });
 
   it("restores the previous session when a later cookie fails", async () => {
     const { handlers } = signedIn(
