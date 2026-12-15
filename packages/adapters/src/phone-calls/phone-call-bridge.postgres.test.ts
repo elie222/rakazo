@@ -313,16 +313,22 @@ postgres("phone call bridge (PostgreSQL)", () => {
     await bridge.drain();
   });
 
-  it("persists the local mute before a replacement takes over a failed hold", async () => {
-    const { bridge, calls, started, callId, telephony, externalId } = await connect();
-    const session = await started();
-    vi.spyOn(calls, "setStatus").mockRejectedValueOnce(new Error("rollback"));
-    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
-    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
-    await bridge.drain();
-    expect((await db.row(callId)).status).toBe("on_hold");
-    expect(telephony.calls.get(externalId)?.redirects).toHaveLength(1);
-  });
+  it.each(["disconnect", "drain"])(
+    "persists the local mute after a failed hold on %s",
+    async (reason) => {
+      const { socket, bridge, calls, started, callId, telephony, externalId } = await connect();
+      const session = await started();
+      vi.spyOn(calls, "setStatus").mockRejectedValueOnce(new Error("rollback"));
+      session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+      await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+      if (reason === "disconnect") socket.close();
+      await bridge.drain();
+      expect((await db.row(callId)).status).toBe("on_hold");
+      expect(telephony.calls.get(externalId)?.redirects).toHaveLength(
+        reason === "disconnect" ? 0 : 1,
+      );
+    },
+  );
 
   it.each([false, true])(
     "ends the call if the replacement cannot inherit the mute (hangup write failed: %s)",
@@ -535,7 +541,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       await draining;
     }
     expect((await db.row(callId)).wakePending).toBe(false);
-    expect((await db.card(run, callId))?.lines).toBe(2);
+    expect((await db.card(run, callId))?.lines).toBe(1);
     expect(hangUp).toHaveBeenCalledOnce();
     expect(socket.closedWith).toBe(1000);
     expect(telephony.calls.get(externalId)?.redirects).toHaveLength(0);
@@ -763,7 +769,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
   });
 
   it("retries a final batch without duplicating lines after a lost acknowledgement", async () => {
-    const { run, bridge, calls, callId, started } = await connect();
+    const { run, bridge, calls, callId, started, socket } = await connect();
     const session = await started();
     const append = calls.addLines.bind(calls);
     const writes = vi
@@ -779,7 +785,9 @@ postgres("phone call bridge (PostgreSQL)", () => {
         throw new Error("lost acknowledgement");
       });
     session.emit({ type: "transcript", speaker: "party", text: "Confirmed" });
+    session.emit({ type: "audio", payload: GREETING });
     session.emit({ type: "transcript", speaker: "agent", text: "Thank you" });
+    socket.receive(JSON.parse(socket.sent.at(-1)!));
     await bridge.drain();
     expect(writes).toHaveBeenCalledTimes(3);
     const { lines } = await calls.transcript(run, callId);
@@ -891,7 +899,9 @@ postgres("phone call bridge (PostgreSQL)", () => {
     });
     session.emit({ type: "transcript", speaker: "party", text: "Hello" });
     await entered.promise;
+    session.emit({ type: "audio", payload: GREETING });
     session.emit({ type: "transcript", speaker: "agent", text: "A table for two?" });
+    socket.receive(JSON.parse(socket.sent.at(-1)!));
     session.emit({ type: "transcript", speaker: "party", text: "At seven?" });
     const draining = bridge.drain();
     await redirected.promise;

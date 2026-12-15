@@ -97,7 +97,7 @@ export interface RealtimeVoiceSessionRequest {
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
-  appendAudio(payload: string): boolean;
+  appendAudio(payload: string, boundedReplay?: boolean): boolean;
   /** Signal the end of caller audio and allow final transcription events before closing. */
   finishInput?(): Promise<void>;
   /** Stop the current reply before preparing a typed request. */

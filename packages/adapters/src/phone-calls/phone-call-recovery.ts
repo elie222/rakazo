@@ -40,7 +40,7 @@ export async function mediaPending(
 ): Promise<boolean> {
   const rows = await prisma.$queryRaw<unknown[]>`
     SELECT 1 FROM "leases" WHERE "key" = ${phoneCallLeaseKey(callId)} AND "fence" <> ${ownFence} AND "expiresAt" > clock_timestamp()
-    UNION ALL SELECT 1 FROM phone_calls WHERE id = ${callId} AND "handoverUntil" > clock_timestamp()`;
+    UNION ALL SELECT 1 FROM phone_calls WHERE id = ${callId} AND "handoverUntil" > (clock_timestamp() AT TIME ZONE 'UTC')`;
   return rows.length > 0;
 }
 

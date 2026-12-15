@@ -380,8 +380,11 @@ export function openOpenAiStyleRealtimeSession(
             responseId = undefined;
           }
         : undefined,
-      appendAudio: (audio) =>
-        handle.send({ type: "input_audio_buffer.append", audio }, { dropIfBackedUp: true }),
+      appendAudio: (audio, boundedReplay) =>
+        handle.send(
+          { type: "input_audio_buffer.append", audio },
+          { dropIfBackedUp: !boundedReplay },
+        ),
       finishInput: () => handle.finishInput({ type: "input_audio_buffer.commit" }),
       appendImage: config.windowImages
         ? (jpeg) => {

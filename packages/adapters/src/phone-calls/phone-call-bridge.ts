@@ -65,7 +65,7 @@ const LEASE_RETRY_MS = 500;
 /** Lets the call agent's goodbye play out before the line drops. */
 const GOODBYE_MS = 2_500;
 
-type MediaListener = (event: PhoneMediaEvent) => void;
+type MediaListener = (event: PhoneMediaEvent, replay?: boolean) => void;
 /** Starts or stops handing the socket's media events to `listener`; held ones go first. */
 type MediaInput = {
   listen: (listener: MediaListener | undefined) => void;
@@ -143,7 +143,7 @@ export class PhoneCallBridge {
     const listen: MediaInput["listen"] = (next) => {
       listener = next;
       if (!next) return;
-      for (const event of early ?? []) next(event);
+      for (const event of early ?? []) next(event, true);
       early = undefined;
       if (stopped.signal.aborted || socket.readyState !== socket.OPEN) ended.abort();
     };
@@ -556,7 +556,8 @@ export class PhoneCallBridge {
                 void record({ speaker: "note", text: CALL_AGENT_INTERRUPTED_NOTE, atMs: now });
               return;
             }
-            if (played && !muted()) {
+            if (!played) return;
+            if (!muted()) {
               const id = randomUUID();
               awaitingPlayback.set(id, { speaker: "agent", text: event.text, atMs: at });
               if (!stopped.aborted && socket.readyState === socket.OPEN)
@@ -762,7 +763,7 @@ export class PhoneCallBridge {
         });
         await deliverUserLines();
       }
-      listen((event) => {
+      listen((event, replay) => {
         if (event.type === "playback") {
           const line = awaitingPlayback.get(event.id);
           if (line) void record(line);
@@ -772,7 +773,7 @@ export class PhoneCallBridge {
         if (signal.aborted || (done.signal.aborted && lifecycle.phase !== "handover")) return;
         if (event.type === "audio") {
           const bytes = Buffer.byteLength(event.payload, "base64");
-          if (session?.appendAudio(event.payload)) {
+          if (session?.appendAudio(event.payload, replay)) {
             heardAudio = true;
             forwardedBytes += bytes;
           } else skip(bytes);
@@ -808,30 +809,32 @@ export class PhoneCallBridge {
       await Promise.allSettled(toolCalls);
       // Keep receiving speech until the provider switches streams. The new bridge buffers
       // its opening audio while this lease protects the final transcript writes.
-      if (lifecycle.phase === "handover") {
-        // A failed hold muted this bridge only. Persist it before another owner can speak.
-        if (holdWriteFailed && !stopped.aborted && !lease.signal.aborted) {
-          const saved = await bestEffort(
-            "restore a phone hold",
-            service.setStatus(call, "on_hold", lease),
-          );
-          if (saved === undefined && !lease.signal.aborted) {
-            let terminate = false;
-            try {
-              terminate = !!(await service.requestHangup(call.id, { lease, reason: "failed" }));
-            } catch (error) {
-              // A storage outage must not let recovery reopen a locally muted call.
-              terminate = !(error instanceof LeaseLostError) && !lease.signal.aborted;
-              getLogger().error("phone_call.hold_hangup_failed", { callId: call.id, error });
-            }
-            if (terminate)
-              await bestEffort(
-                "end a call with an unsaved hold",
-                service.completeHangup(call.id, externalId, "failed"),
-              );
+      let canRedirect = lifecycle.phase === "handover";
+      // A replacement may also take over after an unexpected disconnect.
+      if (holdWriteFailed && !lease.signal.aborted) {
+        const saved = await bestEffort(
+          "restore a phone hold",
+          service.setStatus(call, "on_hold", lease),
+        );
+        if (saved === undefined && !lease.signal.aborted) {
+          let terminate = false;
+          try {
+            terminate = !!(await service.requestHangup(call.id, { lease, reason: "failed" }));
+          } catch (error) {
+            // A storage outage must not let recovery reopen a locally muted call.
+            terminate = !(error instanceof LeaseLostError) && !lease.signal.aborted;
+            getLogger().error("phone_call.hold_hangup_failed", { callId: call.id, error });
           }
-          if (saved) redirected = await redirect();
-        } else redirected = await redirect();
+          if (terminate)
+            await bestEffort(
+              "end a call with an unsaved hold",
+              service.completeHangup(call.id, externalId, "failed"),
+            );
+        }
+        canRedirect &&= !!saved;
+      }
+      if (canRedirect) {
+        redirected = await redirect();
         if (redirected) await abortableDelay(PHONE_MEDIA_TAIL_MS, signal);
       }
       listen(undefined);

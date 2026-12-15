@@ -229,7 +229,7 @@ export function openGoogleRealtimeSession(
     },
     context,
     (handle) => ({
-      appendAudio: (payload) => {
+      appendAudio: (payload, boundedReplay) => {
         return handle.send(
           {
             realtimeInput: {
@@ -241,7 +241,7 @@ export function openGoogleRealtimeSession(
               ],
             },
           },
-          { dropIfBackedUp: true },
+          { dropIfBackedUp: !boundedReplay },
         );
       },
       finishInput: () => handle.finishInput({ realtimeInput: { audioStreamEnd: true } }),
