@@ -1,5 +1,5 @@
 import { CARD_TITLE_ESCAPED_CHARACTERS, redactSecrets } from "@rakazo/core";
-import { MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN } from "../secrets/vault/vault-redaction.js";
+import { MIN_REDACTED_HIDDEN_VALUE_EVERY_RUN } from "../../secrets/vault/vault-redaction.js";
 
 export type Refusal = { ok: false; error: string };
 

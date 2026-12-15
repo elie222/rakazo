@@ -23,8 +23,8 @@ import {
   parseRoutineWatchState,
   validateRoutineWatch,
 } from "../routines/routine-watch.js";
-import { ensureWebhookKey, eventsResult, routineEventsFor } from "./schedule-events.js";
-import { sharedAccountZone, userTimeZone } from "./schedule-timezone.js";
+import { ensureWebhookKey, eventsResult, routineEventsFor } from "./schedule/schedule-events.js";
+import { sharedAccountZone, userTimeZone } from "./schedule/schedule-timezone.js";
 import type { ResolvedSchedule } from "./schedule-timing.js";
 import {
   compactScheduleInput,
@@ -37,9 +37,9 @@ import {
 import { describeRoutineTiming } from "./schedule-update-view.js";
 import { scheduleWatch } from "./schedule-watch.js";
 
-export { eventsResult } from "./schedule-events.js";
-export { changeUserTimezone, userTimeZone } from "./schedule-timezone.js";
-export { cancelScheduleFromTool, updateScheduleFromTool } from "./schedule-update.js";
+export { eventsResult } from "./schedule/schedule-events.js";
+export { changeUserTimezone, userTimeZone } from "./schedule/schedule-timezone.js";
+export { cancelScheduleFromTool, updateScheduleFromTool } from "./schedule/schedule-update.js";
 
 export {
   compactScheduleInput,

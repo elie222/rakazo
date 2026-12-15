@@ -17,7 +17,8 @@ import {
   SpaceDeletionInProgressError,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
+import { stopCancelledGroupRuns } from "../../computers/computer-idle.js";
+import type { FleetDeps, FleetPrepareDeps, FleetPrepared, FleetRun } from "../fleet-tools.js";
 import { actorOf, NOT_FOUND, resolveBot, visibleActiveBotsWhere } from "./fleet-access.js";
 import type { Refusal } from "./fleet-fields.js";
 import {
@@ -28,7 +29,6 @@ import {
   singleLine,
   text,
 } from "./fleet-fields.js";
-import type { FleetDeps, FleetPrepareDeps, FleetPrepared, FleetRun } from "./fleet-tools.js";
 
 export type Member = { id: string; name: string };
 

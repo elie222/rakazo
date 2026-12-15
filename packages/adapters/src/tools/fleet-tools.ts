@@ -42,7 +42,7 @@ import {
   toolEventsFromArg,
 } from "../routines/routine-triggers.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
-import { actorOf, NOT_FOUND, resolveBot, unmanagedBotRefusal } from "./fleet-access.js";
+import { actorOf, NOT_FOUND, resolveBot, unmanagedBotRefusal } from "./fleet/fleet-access.js";
 import {
   cardName,
   credentialField,
@@ -51,9 +51,9 @@ import {
   refuse,
   singleLine,
   text,
-} from "./fleet-fields.js";
-import { prepareCreateGroup, prepareUpdateGroup } from "./fleet-groups.js";
-import { instructionsVersionOf, modelLabel } from "./fleet-list.js";
+} from "./fleet/fleet-fields.js";
+import { prepareCreateGroup, prepareUpdateGroup } from "./fleet/fleet-groups.js";
+import { instructionsVersionOf, modelLabel } from "./fleet/fleet-list.js";
 import type { ScheduleToolDeps } from "./schedule-tools.js";
 import {
   compactScheduleInput,
@@ -67,16 +67,16 @@ import {
 } from "./schedule-tools.js";
 import { describeRoutineTiming } from "./schedule-update-view.js";
 
-export { actorOf, NOT_FOUND, resolveBot, unmanagedBotRefusal } from "./fleet-access.js";
-export { cardName, credentialField, invisibleField } from "./fleet-fields.js";
-export { createFleetGroup, organizeBot, updateFleetGroup } from "./fleet-groups.js";
+export { actorOf, NOT_FOUND, resolveBot, unmanagedBotRefusal } from "./fleet/fleet-access.js";
+export { cardName, credentialField, invisibleField } from "./fleet/fleet-fields.js";
+export { createFleetGroup, organizeBot, updateFleetGroup } from "./fleet/fleet-groups.js";
 export {
   botModelLabel,
   type FleetListing,
   instructionsVersionOf,
   listFleet,
   modelLabel,
-} from "./fleet-list.js";
+} from "./fleet/fleet-list.js";
 
 /** The fleet writes resolved up front so an approval card can show what will run. */
 export type FleetApprovalToolName = Exclude<

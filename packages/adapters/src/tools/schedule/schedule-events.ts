@@ -1,4 +1,4 @@
-import type { RoutineEvents } from "../routines/routine-triggers.js";
+import type { RoutineEvents } from "../../routines/routine-triggers.js";
 import {
   hasRoutineEvents,
   NO_ROUTINE_EVENTS,
@@ -6,12 +6,12 @@ import {
   routineEventsView,
   storeBotWebhookKey,
   toolEventsFromArg,
-} from "../routines/routine-triggers.js";
+} from "../../routines/routine-triggers.js";
 import {
   ROUTINE_CHAT_TRIGGER_NOTE,
   ROUTINE_WEBHOOK_SETUP_NOTE,
-} from "../routines/routine-triggers.prompt.js";
-import type { ScheduleToolDeps } from "./schedule-tools.js";
+} from "../../routines/routine-triggers.prompt.js";
+import type { ScheduleToolDeps } from "../schedule-tools.js";
 
 /**
  * The events a schedule tool's `on` asks for on `botId`'s routine, checked as the routine

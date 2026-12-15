@@ -11,9 +11,9 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { routineEnded, routineEndInZone } from "../routines/routine-end.js";
-import { resolveScheduleTiming } from "./schedule-timing.js";
-import type { ScheduleToolDeps } from "./schedule-tools.js";
+import { routineEnded, routineEndInZone } from "../../routines/routine-end.js";
+import { resolveScheduleTiming } from "../schedule-timing.js";
+import type { ScheduleToolDeps } from "../schedule-tools.js";
 
 /** The user's saved timezone, so "every morning at 9" means their 9, not UTC's. */
 export async function userTimeZone(prisma: PrismaClient, userId: string): Promise<string> {
