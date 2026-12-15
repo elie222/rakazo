@@ -353,8 +353,13 @@ export async function setBotAccess(
   prisma: PrismaClient,
   actor: Pick<Actor, "spaceId" | "userId">,
   input: SetBotAccessInput,
+  onRestricted?: (
+    tx: Prisma.TransactionClient,
+    retainedUsers: string[],
+  ) => Promise<(() => Promise<unknown>) | undefined>,
 ): Promise<BotAccessDetails> {
-  return prisma.$transaction(async (tx) => {
+  let afterCommit: (() => Promise<unknown>) | undefined;
+  const details = await prisma.$transaction(async (tx) => {
     const locked = await lockBotForSettings(tx, actor, input.botId);
     const spaceOwner = await isSpaceOwner(tx, actor);
 
@@ -442,6 +447,11 @@ export async function setBotAccess(
           })),
         });
       }
+      afterCommit = await onRestricted?.(tx, [
+        locked.userId,
+        ...spaceMembers.filter((member) => isOwnerRole(member.role)).map((member) => member.userId),
+        ...deduped.keys(),
+      ]);
     } else {
       await tx.bot.update({
         where: { id: input.botId },
@@ -456,4 +466,6 @@ export async function setBotAccess(
 
     return readBotAccessDetails(tx, actor, input.botId, spaceOwner);
   });
+  void afterCommit?.();
+  return details;
 }

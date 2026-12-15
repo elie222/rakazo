@@ -1,7 +1,7 @@
 import type { AgentRunRequest, AgentRuntimeEvent, BackgroundJob } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
-import { speechFromBlocks } from "@rakazo/core";
+import { reduceLiveMessageBlocks, speechFromBlocks } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { AppendEventInput, Prisma } from "@rakazo/db";
 import {
@@ -1111,6 +1111,8 @@ describe("notes that can't be posted as messages", () => {
         { type: "text", text: "Checking the totals." },
         { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
         { type: "progress", text: "Reading totals.csv", activity: true },
+        { type: "progress", text: "Retrying", activity: true, modelRetry: true },
+        { type: "progress", text: "", activity: true, modelRetry: true },
         { type: "text", text: "They match." },
         { type: "done", text: "Checking the totals.They match." },
       ],
@@ -1118,7 +1120,11 @@ describe("notes that can't be posted as messages", () => {
     const lines = progress(append)
       .filter((event) => event.type === "thread.progress")
       .map((event) => event.payload as { text?: string; activity?: boolean });
-    expect(lines.some((line) => line.text === "Reading totals.csv")).toBe(false);
+    expect(lines.filter((line) => line.activity)).toEqual([
+      { reset: true, activity: true, text: "Checking the totals." },
+      { activity: true, modelRetry: true, text: "Retrying" },
+      { activity: true, text: "Checking the totals." },
+    ]);
     expect(lines.at(-1)).toMatchObject({ text: "They match." });
   });
 
@@ -2133,6 +2139,27 @@ describe("streamed text the person reads as the reply", () => {
       .filter((event) => event.type === "thread.progress")
       .map((event) => event.payload as Record<string, unknown>);
 
+  it("appends a reconnected reply to the fragment flushed by retry after a tool note", async () => {
+    const prefix = "The total for the entire month of November";
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    const { append } = await runTurn("", false, undefined, [], "fyi", {
+      runtimeEvents: [
+        { type: "text", text: "Checking the totals." },
+        { type: "tool", name: "read_file", args: {}, executionId: "call-1" },
+        { type: "text", text: prefix },
+        { type: "progress", text: "Retrying", activity: true, modelRetry: true },
+        { type: "progress", text: "", activity: true, modelRetry: true },
+        { type: "text", text: " is 42." },
+        { type: "done", text: prefix + " is 42." },
+      ],
+    }).finally(() => clock.mockRestore());
+    const blocks = progress(append).reduce<MessageBlock[]>(
+      (current, payload) => reduceLiveMessageBlocks(current, { type: "progress", payload }),
+      [],
+    );
+    expect(blocks.at(-1)).toMatchObject({ text: prefix + " is 42." });
+  });
+
   it("is marked as shown in chat mode, unlike status lines", async () => {
     const { append } = await runTurn("", false, undefined, [], "fyi", { runtimeEvents });
     const payloads = progress(append);
@@ -2697,6 +2724,27 @@ describe("a kept partial reply in later history", () => {
 });
 
 describe("public coarse thinking lifecycle", () => {
+  it("keeps thinking active when the recovered request clears its retry line", async () => {
+    const result = await runTurn("", false, "", [], "request", {
+      runtimeEvents: [
+        { type: "thinking", active: true },
+        { type: "progress", activity: true, modelRetry: true, text: "" },
+        { type: "thinking_delta", text: "Working" },
+        { type: "thinking", active: false },
+        { type: "done" },
+      ],
+    });
+    expect(
+      result.savedEvents
+        .filter((event) => event.type === "thread.meta" || event.type === "thread.progress")
+        .map((event) => event.payload),
+    ).toMatchObject([
+      { activity: { thinking: true } },
+      { activity: true, text: "" },
+      { thinkingDelta: "Working" },
+      { activity: { thinking: false } },
+    ]);
+  });
   it("coalesces explicit boundaries and keeps activity out of messages", async () => {
     const result = await runTurn("", false, "", [], "request", {
       runtimeEvents: [

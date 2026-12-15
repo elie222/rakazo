@@ -73,6 +73,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { createSettingsPageStyles } from "../../lib/settings/settings-page-styles";
 import { openFromSettingsSheet } from "../../lib/settings/settings-sheet";
+import { useOrganizations } from "../../lib/spaces/organizations";
 
 let hapticsSaveVersion = 0;
 
@@ -83,6 +84,7 @@ export default function General() {
   const router = useRouter();
   const styles = useThemedStyles(createSettingsPageStyles);
   // Read on every visit, so a failed read retries when the page is shown again.
+  const organizations = useOrganizations().data?.organizations;
   const meRead = accountRpcQuery("me");
   const { data: me, isLoading: loadingAccount } = useScreenQuery(meRead);
   useLiveStream(useIsFocused());
@@ -384,6 +386,18 @@ export default function General() {
         </SettingsGroup>
       ) : null}
 
+      {organizations &&
+      organizations.length > 1 &&
+      me?.chatPreferences?.unifiedInbox !== undefined ? (
+        <SettingsGroup label={t`Inbox`}>
+          <SettingsSwitch
+            label={t`Unified inbox`}
+            value={me.chatPreferences.unifiedInbox}
+            disabled={chatSaveDisabled}
+            onChange={(unifiedInbox) => chatSave.run({ unifiedInbox })}
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup>
         <SettingsSwitch
           label={t`Stream replies`}

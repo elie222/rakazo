@@ -221,6 +221,15 @@ export function passwordChangeInFlight() {
   return passwordChangesInFlight > 0;
 }
 const headerRecord = (headers: HeadersInit | undefined) => Object.fromEntries(new Headers(headers));
+export async function rejectAccountSession(context: ApiRequestContext) {
+  if (
+    context.headers.authorization &&
+    context.apiBase === currentApiBase() &&
+    context.sessionGeneration === currentSessionGeneration() &&
+    !passwordChangesInFlight
+  )
+    await rejectSession();
+}
 export async function fetchAuthenticatedAccountJson<T>(
   path: string,
   init: RequestInit,
@@ -235,15 +244,7 @@ export async function fetchAuthenticatedAccountJson<T>(
     },
     context.apiBase,
     async (response, signal) => {
-      if (
-        response.status === 401 &&
-        context.headers.authorization &&
-        context.apiBase === currentApiBase() &&
-        context.sessionGeneration === currentSessionGeneration() &&
-        !passwordChangesInFlight
-      ) {
-        await rejectSession();
-      }
+      if (response.status === 401) await rejectAccountSession(context);
       if (!response.ok || init.method === "DELETE") {
         cancelResponseBody(response);
         return { response, body: invalidJsonFallback };
@@ -731,12 +732,12 @@ async function request(
             ),
           options.timeoutMs ?? RPC_TIMEOUT_MS,
         );
-  // Bind recovery to the Space + selection epoch this request was sent with:
-  // a 401 arriving after the user switched Spaces — including A → B → A —
-  // belongs to a stale request and must not touch the current selection.
-  const requestHeaders = consentContext?.headers ?? (await authHeaders());
-  const requestSpaceId = requestHeaders["x-rakazo-space-id"];
   try {
+    // Bind recovery to the Space + selection epoch this request was sent with:
+    // a 401 arriving after the user switched Spaces — including A → B → A —
+    // belongs to a stale request and must not touch the current selection.
+    const requestHeaders = consentContext?.headers ?? (await authHeaders());
+    const requestSpaceId = requestHeaders["x-rakazo-space-id"];
     if (
       consentContext?.sessionGeneration !== undefined &&
       consentContext.sessionGeneration !== currentSessionGeneration()
@@ -806,6 +807,8 @@ async function request(
       if (
         unauthorized &&
         !requestSpaceId &&
+        !controller.signal.aborted &&
+        requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
         !options.requestContext &&
         !passwordChangesInFlight &&

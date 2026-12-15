@@ -5,6 +5,9 @@ import ExpoModulesCore
 public class RakazoLiveAudioModule: Module {
   private let queue = DispatchQueue(label: "com.rakazo.liveaudio")
   private let muteLock = NSLock()
+  private var meeting: MeetingWriter?
+  private var interruptedMeeting: String?
+  private var interruptionObserver: NSObjectProtocol?
   private var engine: AVAudioEngine?
   private var playerNode: AVAudioPlayerNode?
   private var playbackFormat: AVAudioFormat?
@@ -18,7 +21,29 @@ public class RakazoLiveAudioModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("RakazoLiveAudio")
-    Events("onAudio", "onPlaybackDrained")
+    Events("onAudio", "onPlaybackDrained", "onMeetingBlock", "onMeetingError")
+
+    AsyncFunction("prepareMeetingStorage") {
+      try MeetingWriter.prepareStorage()
+    }
+
+    AsyncFunction("startMeeting") { (uri: String, sampleRate: Double) in
+      let writer = try MeetingWriter(uri: uri, sampleRate: sampleRate)
+      try self.startEngine(sampleRate: sampleRate, writer: writer)
+    }
+
+    AsyncFunction("stopMeeting") { (uri: String) in
+      try self.queue.sync {
+        // A call or system interruption may already have finalized the file.
+        if self.interruptedMeeting == uri { return }
+        guard let writer = self.meeting, writer.uri == uri else {
+          throw CocoaError(.fileWriteUnknown)
+        }
+        self.meeting = nil
+        self.stopEngineLocked()
+        try writer.finish()
+      }
+    }
 
     AsyncFunction("start") { (sampleRate: Double) in
       try self.startEngine(sampleRate: sampleRate)
@@ -52,16 +77,21 @@ public class RakazoLiveAudioModule: Module {
     }
   }
 
-  private func startEngine(sampleRate: Double) throws {
+  private func startEngine(sampleRate: Double, writer: MeetingWriter? = nil) throws {
     try queue.sync {
+      if writer != nil && running { throw CocoaError(.fileWriteFileExists) }
       stopEngineLocked()
+      muteLock.lock()
+      muteGeneration &+= 1
+      if writer != nil { muted = false }
+      muteLock.unlock()
 
       var sessionActivated = false
       do {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(
           .playAndRecord,
-          mode: .voiceChat,
+          mode: writer == nil ? .voiceChat : .default,
           options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
         )
         try session.setPreferredSampleRate(sampleRate)
@@ -94,7 +124,7 @@ public class RakazoLiveAudioModule: Module {
         let player = AVAudioPlayerNode()
 
         // Enable hardware acoustic echo cancellation and noise suppression on the input node.
-        try? audioEngine.inputNode.setVoiceProcessingEnabled(true)
+        if writer == nil { try? audioEngine.inputNode.setVoiceProcessingEnabled(true) }
 
         audioEngine.attach(player)
         audioEngine.connect(player, to: audioEngine.mainMixerNode, format: playFmt)
@@ -124,6 +154,7 @@ public class RakazoLiveAudioModule: Module {
         self.generation &+= 1
         self.running = true
 
+        let backlog = writer.map { _ in MeetingBacklog() }
         audioEngine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: inputFormat) {
           [weak self] buffer, _ in
           guard let self = self else { return }
@@ -132,17 +163,44 @@ public class RakazoLiveAudioModule: Module {
           let capturedMuteGen = self.muteGeneration
           self.muteLock.unlock()
           if isMutedNow { return }
+          if let backlog, let writer {
+            switch backlog.admit() {
+            case .accepted: break
+            case .stopped: return
+            case .overflow:
+              self.queue.async { [weak self] in
+                guard let self, self.meeting === writer else { return }
+                self.stopEngineLocked()
+              }
+              return
+            }
+          }
           self.handleCapturedBuffer(
             buffer,
             inputRate: inputFormat.sampleRate,
             targetRate: sampleRate,
+            backlog: backlog,
             capturedMuteGen: capturedMuteGen
           )
         }
 
         audioEngine.prepare()
+        if let writer {
+          interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: session, queue: nil
+          ) { [weak self] note in
+            guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              type == AVAudioSession.InterruptionType.began.rawValue
+            else { return }
+            self?.queue.async { [weak self] in
+              guard let self, self.meeting === writer else { return }
+              self.stopEngineLocked()
+            }
+          }
+        }
         try audioEngine.start()
-        player.play()
+        meeting = writer
+        if writer == nil { player.play() }
       } catch {
         stopEngineLocked(deactivateSession: sessionActivated)
         throw error
@@ -154,9 +212,11 @@ public class RakazoLiveAudioModule: Module {
     _ buffer: AVAudioPCMBuffer,
     inputRate: Double,
     targetRate: Double,
+    backlog: MeetingBacklog?,
     capturedMuteGen: UInt64
   ) {
     queue.async { [weak self] in
+      defer { backlog?.release() }
       guard let self = self, self.running else { return }
       self.muteLock.lock()
       let stillUnmuted = !self.muted && self.muteGeneration == capturedMuteGen
@@ -191,7 +251,19 @@ public class RakazoLiveAudioModule: Module {
 
       let byteCount = Int(outBuffer.frameLength) * MemoryLayout<Int16>.size
       let data = Data(bytes: channelData[0], count: byteCount)
-      self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
+      if let writer = self.meeting {
+        do {
+          try writer.append(data) { index in
+            self.sendEvent("onMeetingBlock", ["uri": writer.uri, "index": index])
+          }
+        } catch {
+          self.meeting = nil
+          self.stopEngineLocked()
+          self.sendEvent("onMeetingError", ["uri": writer.uri])
+        }
+      } else {
+        self.sendEvent("onAudio", ["base64": data.base64EncodedString()])
+      }
     }
   }
 
@@ -246,6 +318,21 @@ public class RakazoLiveAudioModule: Module {
   }
 
   private func stopEngineLocked(deactivateSession: Bool = false) {
+    if let interruptionObserver {
+      NotificationCenter.default.removeObserver(interruptionObserver)
+      self.interruptionObserver = nil
+    }
+    if let writer = meeting {
+      meeting = nil
+      do {
+        try writer.finish()
+        interruptedMeeting = writer.uri
+      } catch {
+        // stopMeeting must reject an uncommitted tail, even after an interruption.
+        interruptedMeeting = nil
+      }
+      sendEvent("onMeetingError", ["uri": writer.uri])
+    }
     let wasRunning = running
     running = false
     generation &+= 1

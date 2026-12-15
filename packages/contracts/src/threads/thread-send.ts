@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { meetingTranscriptMessage } from "../meetings/meeting-transcript.prompt.js";
 import { NativeCalendarDeviceKey } from "../personal-calendar/personal-calendar.js";
 import { ATTACHMENT_COUNT_CEILING } from "./attachments.js";
 import { MAX_POINT_SOURCES, PointSourceInputSchema } from "./point-sources.js";
@@ -92,44 +93,75 @@ export function sendHasContent(input: {
   );
 }
 
-export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
-  if (!sendHasContent(input)) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Provide text, at least one attachment, or a quote",
-      path: ["text"],
-    });
-  }
-  if (input.replyQuotes && (input.replyToMessageId || input.replyQuote || input.fromPage)) {
-    ctx.addIssue({
-      code: "custom",
-      message: "replyQuotes replaces replyToMessageId and replyQuote",
-      path: ["replyQuotes"],
-    });
-  }
-  // Comments are saved ahead of the text, so together they keep to the message limit.
-  if (
-    input.replyQuotes &&
-    !messageTextFits(
-      [...input.replyQuotes.map((quote) => quote.comment), input.text?.trim()]
-        .filter(Boolean)
-        .join("\n\n"),
-    )
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      message: "The message and its quote comments are too long",
-      path: ["text"],
-    });
-  }
-  if (input.replyQuote && !input.replyToMessageId) {
-    ctx.addIssue({
-      code: "custom",
-      message: "replyQuote requires replyToMessageId",
-      path: ["replyQuote"],
-    });
-  }
-});
+export const threadSendInput = threadSendFields
+  .safeExtend({
+    // A space at the boundary between transcript parts belongs to the recording.
+    meetingTranscript: z.string().max(THREAD_MESSAGE_TEXT_MAX_LENGTH).regex(/\S/).optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.meetingTranscript) {
+      if (
+        messageTextFits(input.meetingTranscript) &&
+        !messageTextFits(meetingTranscriptMessage(input.meetingTranscript))
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["meetingTranscript"],
+          message: "The transcript is too long for one message.",
+        });
+      if (
+        !input.botId ||
+        !input.expectedThreadId ||
+        sendHasContent(input) ||
+        input.mentions?.length ||
+        input.replyToMessageId ||
+        input.replyQuote ||
+        input.fromPage
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["meetingTranscript"],
+          message: "Send a meeting transcript on its own to the original bot chat.",
+        });
+      return;
+    }
+    if (!sendHasContent(input)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Provide text, at least one attachment, or a quote",
+        path: ["text"],
+      });
+    }
+    if (input.replyQuotes && (input.replyToMessageId || input.replyQuote || input.fromPage)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "replyQuotes replaces replyToMessageId and replyQuote",
+        path: ["replyQuotes"],
+      });
+    }
+    // Comments are saved ahead of the text, so together they keep to the message limit.
+    if (
+      input.replyQuotes &&
+      !messageTextFits(
+        [...input.replyQuotes.map((quote) => quote.comment), input.text?.trim()]
+          .filter(Boolean)
+          .join("\n\n"),
+      )
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "The message and its quote comments are too long",
+        path: ["text"],
+      });
+    }
+    if (input.replyQuote && !input.replyToMessageId) {
+      ctx.addIssue({
+        code: "custom",
+        message: "replyQuote requires replyToMessageId",
+        path: ["replyQuote"],
+      });
+    }
+  });
 
 export const threadSendOutput = z.object({
   taskId: Id,

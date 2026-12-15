@@ -284,6 +284,11 @@ every tunnel on the checked address.
 RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS=api.example.com,*.downloads.example.com
 ```
 
+Proxies such as mihomo and sing-box can answer DNS with placeholder addresses from
+`198.18.0.0/15` (Fake-IP). Rakazo refuses those like any private address, so web fetches and
+connectors fail with "resolves to a private address". Make the proxy return real addresses to
+Rakazo: in mihomo, set `enhanced-mode: redir-host`.
+
 For mirrors of the installer and images, see [restricted networks](./self-host-restricted-network.md).
 
 ## Protected sign-in for shared logins

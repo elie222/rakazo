@@ -47,6 +47,11 @@ space only: it shows up in their space list next to their own spaces, and your o
 private. They don't join your organization or take a seat. Its [audit log](./self-host-audit-log.md) records what
 they do in the space, but never names their own vault items.
 
+To restrict new space access to organization members, turn off **Allow new guests** in
+**Settings → Organization → Policies**. This applies to existing invite links too. Guests
+keep the spaces they already joined. Owners and admins can find each **Guest** in
+**Organization → Members** and remove them from all of the organization's spaces at once.
+
 Sharing is per space, not per bot: you can't share one bot and keep the others private. To give
 someone just one bot, create a [new space](#create-a-space), set the bot up there, and invite only
 them. The bot can't message your other bots, and they can't message it (with the chat-app exception

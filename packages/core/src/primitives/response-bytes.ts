@@ -119,7 +119,9 @@ export async function readJsonObjectWithin<T extends object>(
   const bytes = await readResponseWithin(response, options);
   try {
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
-    return parsed && typeof parsed === "object" ? (parsed as Partial<T>) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Partial<T>)
+      : {};
   } catch {
     return {};
   }

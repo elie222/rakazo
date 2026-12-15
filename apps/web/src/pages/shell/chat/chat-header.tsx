@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
+import { meetingDestination, shownBotThreadId } from "@rakazo/core";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
 import { Gift, Menu, Video } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
@@ -12,6 +13,7 @@ import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
+import { canRecordMeeting } from "../meetings/recording-support";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazyOverlay(() =>
@@ -97,8 +99,14 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
-        {meetingsEnabled && !inGroup && active ? (
-          <MeetingsControl key={active.id} botId={active.id} />
+        {(meetingsEnabled || canRecordMeeting()) && !inGroup && active ? (
+          <MeetingsControl
+            key={active.id}
+            bot={meetingDestination(
+              active,
+              shownBotThreadId(active.id, activeSnapshot, active.threadId),
+            )}
+          />
         ) : null}
         {referral && !inGroup && active ? (
           <IconTooltip label={t`Invite a friend`}>
@@ -121,7 +129,8 @@ export function ChatHeader({
   );
 }
 
-function MeetingsControl({ botId }: { botId: string }) {
+function MeetingsControl({ bot }: { bot: ReturnType<typeof meetingDestination> }) {
+  const botId = bot.id;
   const { t } = useLingui();
   const { botId: routeBotId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -153,7 +162,7 @@ function MeetingsControl({ botId }: { botId: string }) {
       {view !== "closed" ? (
         <Suspense>
           <MeetingsDialog
-            botId={botId}
+            bot={bot}
             showCalendar={view === "calendar"}
             onClose={() => setView("closed")}
           />

@@ -5,7 +5,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import {
-  enforceSpaceInviteDomain,
+  enforceSpaceInvitePolicy,
   invitationEmailAllowance,
   lockJoinChecks,
   lockOrganizationMembers,
@@ -137,7 +137,7 @@ type InviteRow = {
     organizationId: string;
     isDefault: boolean;
     deletingAt: Date | null;
-    organization: { allowedDomains: string[] };
+    organization: { allowedDomains: string[]; allowGuests: boolean };
   };
 };
 
@@ -161,7 +161,7 @@ async function findInvite(
           organizationId: true,
           isDefault: true,
           deletingAt: true,
-          organization: { select: { allowedDomains: true } },
+          organization: { select: { allowedDomains: true, allowGuests: true } },
         },
       },
     },
@@ -192,9 +192,9 @@ export async function previewSpaceInvite(
 ): Promise<{ spaceId: string; spaceName: string; inviterName: string; alreadyMember: boolean }> {
   const { invite, alreadyMember } = await findInvite(prisma, input.token, input.userId);
   if (!alreadyMember)
-    await enforceSpaceInviteDomain(prisma, {
+    await enforceSpaceInvitePolicy(prisma, {
       organizationId: invite.space.organizationId,
-      allowedDomains: invite.space.organization.allowedDomains,
+      ...invite.space.organization,
       userId: input.userId,
       requireVerifiedEmail: input.requireVerifiedEmail,
     });
@@ -221,22 +221,21 @@ export async function acceptSpaceInvite(
         const { invite, alreadyMember } = await findInvite(tx, input.token, input.userId);
         const result = { spaceId: invite.spaceId, organizationId: invite.space.organizationId };
         if (alreadyMember) return { ...result, joined: false };
-        // A change to the allowed domains or to anyone's role takes the organization's member
-        // lock, so a join to an organization that limits its domains waits for one, before the
-        // Space's lock as everywhere else. An open organization's joins skip it, so a busy Space
-        // never holds up joins to its other Spaces; one that limits its domains meanwhile fails
-        // lockJoinChecks, and the retry takes the lock. All before the link is claimed, so
-        // someone refused never uses it up.
-        if (invite.space.organization.allowedDomains.length)
+        // A restricted join relies on membership, so lock it before the Space. Open joins
+        // skip that lock and retry if the policy changed while waiting for the Space.
+        if (
+          !invite.space.organization.allowGuests ||
+          invite.space.organization.allowedDomains.length
+        )
           await lockOrganizationMembers(tx, invite.space.organizationId);
         await lockSpaceDeletion(tx, invite.spaceId);
-        const allowedDomains = await lockJoinChecks(tx, {
+        const policy = await lockJoinChecks(tx, {
           organizationId: invite.space.organizationId,
           userId: input.userId,
         });
-        await enforceSpaceInviteDomain(tx, {
+        await enforceSpaceInvitePolicy(tx, {
           organizationId: invite.space.organizationId,
-          allowedDomains,
+          ...policy,
           userId: input.userId,
           requireVerifiedEmail: input.requireVerifiedEmail,
         });

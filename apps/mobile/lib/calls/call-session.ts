@@ -30,6 +30,7 @@ import { reportMobileError } from "../platform/monitoring";
 import type { DictationGiveUp } from "../voice/dictation";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure } from "../voice/voice-clip";
+import type { CallDepsContext } from "./call-deps";
 import { MAX_TURN_FAILURES, productionDeps } from "./call-deps";
 import {
   autoLanguageNeedsTranscription,
@@ -241,14 +242,13 @@ function set(patch: Partial<CallState>) {
 }
 
 export function startCall(
-  // `transcribe` says whether the voice provider can turn audio into text; a speak-only
-  // provider is fine as long as the device recognises speech itself.
   call: {
     botId: string;
     botName: string;
     botColor?: string;
     botAvatarSet?: BotAvatarSet;
     transcribe?: boolean;
+    deviceOnly?: boolean;
     /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
     realtime?: boolean;
     autoLanguage?: boolean;
@@ -276,7 +276,7 @@ export function startCall(
   // after the caller read `autoLanguage` stands.
   const choices = callAutoLanguageChoices();
   if ((call.autoLanguageChoices ?? choices) === choices) chosenAutoLanguage = autoLanguage;
-  deps = { ...ownDeps(call.requestContext, call.threadId), ...overrides };
+  deps = { ...ownDeps(call), ...overrides };
   switchBot = call.switchBot;
   callRunId = null;
   canTranscribe = call.transcribe ?? !autoLanguage;
@@ -979,17 +979,17 @@ function onCallEnded(ended: CallEnded): void {
   speakAndListen(farewell, { queue: afterReply });
 }
 
-/** This call's production deps; a hang-up or a newer call leaves them inert. */
-function ownDeps(requestContext?: ApiRequestContext, threadId?: string): CallDeps {
+function ownDeps(
+  call: Pick<CallDepsContext, "requestContext" | "threadId" | "deviceOnly"> = {},
+): CallDeps {
   const ownCallId = callId;
   return productionDeps({
     callId: ownCallId,
     autoLanguage: () => autoLanguage,
-    threadId,
+    threadId: call.threadId,
     generation: callSessionGeneration,
-    requestContext,
-    // The server rejected this call's session: stop listening instead of opening the
-    // microphone for another turn. The next ordinary request handles the sign-out.
+    requestContext: call.requestContext,
+    deviceOnly: call.deviceOnly,
     onUnauthorized: (own) => {
       if (deps.send === own.send) endCall();
     },

@@ -44,7 +44,6 @@ import {
 } from "../../../components/messages/ToolActivityDisclosure";
 import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
-import { PhoneCallCard } from "../../../components/phone-calls/PhoneCallCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
   isToolOnlyNarration,
@@ -57,6 +56,7 @@ import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import type { PageBlock } from "../../../lib/pages/page-cards";
 import { useOpenPage } from "../../../lib/pages/pages";
+import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
@@ -76,6 +76,10 @@ import {
 import { MessageHoverActions } from "./message-hover-actions";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
+
+const PhoneCallCard = lazyComponent(() =>
+  import("../../../components/phone-calls/PhoneCallCard").then((module) => module.PhoneCallCard),
+);
 
 export const MessageView = memo(function MessageView({
   artifactTarget,
@@ -835,7 +839,11 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "phone_call")
-            return <PhoneCallCard key={block.callId} block={block} />;
+            return (
+              <Suspense key={block.callId} fallback={null}>
+                <PhoneCallCard block={block} />
+              </Suspense>
+            );
           if (block.kind === "computer") {
             return (
               <ComputerCard

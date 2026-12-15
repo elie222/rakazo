@@ -19,6 +19,7 @@ it("marks only the reads a change kind covers as stale", async () => {
     usage: key("usage", "breakdown"),
     generation: key("botAvatars", "generation"),
     routines: key("routines", "list"),
+    routineMentions: key("routines", "listForMentions"),
     bots: key("bots", "list"),
   };
   for (const queryKey of Object.values(keys)) client.setQueryData(queryKey, []);
@@ -30,9 +31,16 @@ it("marks only the reads a change kind covers as stale", async () => {
   await spaceChanged("runs", client);
   expect(invalidated()).toEqual(["runs", "history", "usage"]);
   await spaceChanged("routines", client);
-  expect(invalidated()).toEqual(["runs", "history", "usage", "routines"]);
+  expect(invalidated()).toEqual(["runs", "history", "usage", "routines", "routineMentions"]);
   await spaceChanged("capabilities", client);
-  expect(invalidated()).toEqual(["runs", "history", "usage", "generation", "routines"]);
+  expect(invalidated()).toEqual([
+    "runs",
+    "history",
+    "usage",
+    "generation",
+    "routines",
+    "routineMentions",
+  ]);
 });
 
 it("marks applied main-role reads stale after a preferences signal, but not scoped ones", async () => {
