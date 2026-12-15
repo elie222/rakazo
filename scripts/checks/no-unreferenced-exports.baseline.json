@@ -122,7 +122,6 @@
   "apps/mobile/lib/inbox/saved-chats.ts:SavedInbox",
   "apps/mobile/lib/inbox/saved-chats.ts:savedThreadSnapshot",
   "apps/mobile/lib/inbox/sections/organize-target.ts:OrganizeChat",
-  "apps/mobile/lib/integrations/mcp-oauth.ts:McpSignIn",
   "apps/mobile/lib/messages/attachment-audio.ts:AttachmentAudioState",
   "apps/mobile/lib/messages/mermaid-webview.ts:DiagramMessage",
   "apps/mobile/lib/messages/message-action-sheet-store.ts:MessageActionSheet",

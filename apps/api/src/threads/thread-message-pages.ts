@@ -12,11 +12,28 @@ import {
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { PrismaClient } from "@rakazo/db";
-import { loadMessageAuthors, Prisma, storedMessageBlocks, storedReplyQuotes } from "@rakazo/db";
+import {
+  currentDbContext,
+  loadMessageAuthors,
+  Prisma,
+  storedMessageBlocks,
+  storedReplyQuotes,
+} from "@rakazo/db";
 
 import { exportBatches } from "../http/export-budget.js";
 
 type MessageDb = PrismaClient | Prisma.TransactionClient;
+
+/** Connection cards are standalone messages. Apply the same audience to history and live updates. */
+export function canReadThreadBlocks(blocks: unknown, viewerId: string | undefined) {
+  if (!Array.isArray(blocks)) return true;
+  return !blocks.some(
+    (block) =>
+      block?.kind === "app_connect" &&
+      block.requestedByUserId &&
+      block.requestedByUserId !== viewerId,
+  );
+}
 
 const replySelection = {
   threadId: true,
@@ -356,6 +373,9 @@ async function toThreadMessages(
   rows: MessageRow[],
   signal?: AbortSignal,
 ): Promise<ThreadMessage[]> {
+  const context = currentDbContext();
+  const viewerId = context?.kind === "tenant" ? context.userId : undefined;
+  rows = rows.filter((row) => canReadThreadBlocks(row.blocks, viewerId));
   // Resolve same-page reply targets in memory and batch-fetch only off-page parents.
   const rowsById = new Map<string, MessageRow>();
   for (const row of rows) rowsById.set(row.id, row);
@@ -375,9 +395,13 @@ async function toThreadMessages(
     for (const parent of parents) fetchedParents.set(parent.id, parent);
   }
   const resolvedRows = rows.map((row) => {
-    if (row.replyTo !== undefined || !row.replyToMessageId) return row;
-    const parent = rowsById.get(row.replyToMessageId) ?? fetchedParents.get(row.replyToMessageId);
-    return parent ? { ...row, replyTo: parent } : row;
+    if (!row.replyToMessageId) return row;
+    const parent =
+      row.replyTo ?? rowsById.get(row.replyToMessageId) ?? fetchedParents.get(row.replyToMessageId);
+    return {
+      ...row,
+      replyTo: parent && canReadThreadBlocks(parent.blocks, viewerId) ? parent : null,
+    };
   });
   const authors = await loadMessageAuthors(
     prisma,
