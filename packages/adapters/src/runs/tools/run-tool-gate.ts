@@ -675,13 +675,16 @@ export async function gateToolCall(
       reviewSettings,
       memberChecker,
     });
-    if (!judged) return;
+    if (!judged) {
+      gateDecision = "ask";
+      return;
+    }
     reviewReason = judged.reason;
     gateDecision = judged.decision;
     passedByReview = judged.decision === "allow";
   };
 
-  if (applied && plan === "judge" && (injectedReview || checker)) {
+  if (applied && plan === "judge") {
     if (!applied.duplicate) {
       await runAutoReview();
     } else {
