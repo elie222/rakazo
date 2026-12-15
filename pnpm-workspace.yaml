@@ -64,15 +64,21 @@ overrides:
   ajv@>=8 <8.18.0: 8.20.0
   terser@>=5 <5.51.3: 5.51.3
   yaml@>=2 <2.8.3: 2.9.1
-  glob@>=14 <14.0.6: 14.0.6
-  glob@>=13 <13.0.7: 13.0.7
+  # Legacy glob callbacks in asar and rimraf and the EAS merge import are patched below.
+  glob@<14.0.6: 14.0.6
+  rimraf@2: 2.6.3
+  "eas-cli>ts-deepmerge": 8.0.0
+  "eas-cli>diff": 9.0.0
+  css-what@<8.1.0: 8.1.0
+  katex@<0.18.2: 0.19.1
+  uuid@<9: 11.1.1
   js-yaml@>=4 <4.3.2: 4.3.2
   markdown-it@>=14 <14.3.3: 14.3.3
   node-forge@<1.4.4: 1.4.4
   nodemailer@<10.4.1: 10.4.1
   effect@<3.22.1: 3.22.4
   cross-spawn@>=7 <7.1.2: 7.1.2
-  minimatch@>=11 <11.0.7: 11.0.10
+  minimatch@>=7 <11.0.8: 11.0.10
   engine.io@>=6 <6.6.13: 6.6.13
   # Consumers that still use tar 7 streams are patched to use the tar 8 API.
   tar@>=7 <8.0.3: 8.0.3
@@ -85,6 +91,9 @@ auditConfig:
     - GHSA-fc5q-39xc-vjpf
 
 patchedDependencies:
+  "eas-cli@27.5.0": patches/eas-cli@27.5.0.patch
+  "@electron/asar@3.4.1": patches/@electron__asar@3.4.1.patch
+  "rimraf@2.6.3": patches/rimraf@2.6.3.patch
   "@daytona/sdk@0.231.0": patches/@daytona__sdk@0.231.0.patch
   "@expo/ui@58.1.1": patches/@expo__ui@58.1.1.patch
   dockerode@5.0.1: patches/dockerode@5.0.1.patch
