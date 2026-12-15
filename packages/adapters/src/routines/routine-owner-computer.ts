@@ -159,6 +159,7 @@ export async function routineRunUsesOwnerComputer(
           groupThread: !thread || thread.groupId !== null,
           botEventRoutines: eventRoutines.size > 0,
           approved: routine.computerPromptHash,
+          // With computer access the assembler uses this exact text and skips skill expansion.
           current: task ? promptFingerprint(task.prompt) : null,
         });
   if (refused) {

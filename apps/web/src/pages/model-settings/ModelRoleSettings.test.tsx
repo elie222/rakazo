@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import type { ModelCatalogEntry, ModelRoleView as Settings } from "@rakazo/contracts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -126,6 +126,7 @@ const rows = () =>
     (row) => row.querySelector("button")?.textContent,
   );
 beforeEach(() => {
+  notifyManager.setScheduler((callback) => callback());
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   i18n.loadAndActivate({ locale: "en", messages: {} });
   vi.stubGlobal(

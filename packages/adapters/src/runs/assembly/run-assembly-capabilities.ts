@@ -57,6 +57,7 @@ import { paymentWalletConnected } from "../../payments/payment-wallets.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
+import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
 import {
   ROUTINE_APP_DATA_NOTE,
   ROUTINE_MCP_EVENT_NOTE_START,
@@ -627,7 +628,11 @@ export async function resolveRunCapabilities(
     messagingChannelRun: nonOwnerChatRun,
     runUserId: run.userId,
     botUserId: bot.userId,
-    ownerComputerRoutine: parts.records.ownerComputerRoutine,
+    // Keep the approved run isolated from new skill text even when that match
+    // turns the device switch off. The settings view checks the same fingerprint.
+    ownerComputerRoutine:
+      parts.records.ownerComputerRoutine &&
+      routineComputerFingerprint(parts.records.task.prompt, parts.records.agentSkills) !== null,
   });
   let userComputer: UserComputerState;
   let userComputerShell = false;
@@ -944,7 +949,9 @@ export async function selectRunTools(
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
     ...recordedHistory,
-    ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt) ? [task.prompt] : []),
+    ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt)
+      ? [parts.turnContext.routinePrompt ?? task.prompt]
+      : []),
     ...historyToolResults(history),
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),

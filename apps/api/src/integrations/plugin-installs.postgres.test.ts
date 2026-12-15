@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import {
   EncryptedSecretStore,
+  listAgentSkillRecords,
   McpOAuthBroker,
   previewPluginInstall,
   skillReadFromTool,
@@ -322,6 +323,57 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
     }
   });
 
+  it(
+    "applies organization restrictions to installed skills, part changes and new personal installs",
+    asActor(async () => {
+      const rpc = client();
+      const request = { kind: "plugin" as const, ...(await input()) };
+      const personal = await rpc.capabilities.install({ ...request, pluginParts: ["skills"] });
+      const policy = (allowPersonalPlugins: boolean, allowPersonalMcp: boolean) =>
+        runAsSystem("change plugin policy", () =>
+          prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins, allowPersonalMcp },
+          }),
+        );
+      try {
+        const service = createAgentSkillsService(prisma);
+        const name = "plugin-test-skill";
+        const { id: skillId } = await service.get(actor, { name });
+        await policy(true, false);
+        await expect(
+          rpc.capabilities.pluginParts({ id: personal.id, parts: ["skills", "connector"] }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        await policy(false, false);
+        expect(await service.list(actor)).not.toContainEqual(
+          expect.objectContaining({ id: skillId }),
+        );
+        await expect(service.get(actor, { skillId })).rejects.toMatchObject({
+          name: "IsolationError",
+        });
+        expect(await skillReadFromTool(prisma, actor, { skillId })).toMatchObject({
+          error: "Skill not found.",
+        });
+        const shared = await rpc.capabilities.install({ ...request, organization: true });
+        try {
+          const managed = await service.get(actor, { name });
+          expect(managed.installId).toBe(shared.id);
+          expect(await listAgentSkillRecords(prisma, actor)).toContainEqual(
+            expect.objectContaining({ id: managed.id }),
+          );
+        } finally {
+          await rpc.capabilities.remove({ id: shared.id });
+        }
+        await expect(
+          rpc.capabilities.install({ ...request, pluginParts: ["skills"] }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      } finally {
+        await policy(true, true);
+        await rpc.capabilities.remove({ id: personal.id });
+      }
+    }),
+  );
+
   describe("personal and organization installs of the same plugin", () => {
     let personalId: string;
     let sharedId: string;
@@ -607,6 +659,16 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
             data: { prompt: "Run @Weekly review." },
           });
         });
+        await runAsSystem("a disabled plugin no longer shadows the shared skill", async () => {
+          await prisma.agentSkill.update({
+            where: { id: fixtures.shadow.id },
+            data: { name: destination, source: "plugin" },
+          });
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins: false },
+          });
+        });
         await rpc.agentSkills.update({ skillId: shared.id, name: "Monthly review" });
         await runAsTenant(teammate, async () => {
           expect(
@@ -616,6 +678,10 @@ describe.skipIf(!enabled)("plugin install lifecycle (PostgreSQL, offline provide
       } finally {
         await rpc.agentSkills.remove({ skillId: shared.id });
         await runAsSystem("remove routine skill rename fixture", async () => {
+          await prisma.organization.update({
+            where: { id: organizationId },
+            data: { allowPersonalPlugins: true },
+          });
           await prisma.bot.deleteMany({
             where: { id: { in: [fixtures.ownerBot.id, fixtures.teammateBot.id] } },
           });

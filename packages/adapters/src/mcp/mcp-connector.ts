@@ -177,7 +177,7 @@ export class McpConnector implements ConnectorProvider {
       await this.recordDiscoveryFailure(undefined, error, context, startedAt, []);
       throw error;
     }
-    if (tools.length <= DIRECT_TOOL_LIMIT) return tools;
+    if (context.pinnedWatch || tools.length <= DIRECT_TOOL_LIMIT) return tools;
     // Keep wrappers off "mcp_": see lazyCatalogTools.
     return lazyCatalogTools(catalogToolPrefix("mcp"), "mcp", "MCP", catalogEntries(tools));
   }
@@ -255,13 +255,13 @@ export class McpConnector implements ConnectorProvider {
       }),
     ]);
     const all = [...assigned, ...shared.map(sharedMcpAssignment)];
-    // Tool names come from the slug, so a member's own server keeps a name the organization's
-    // server also uses, and that one waits until one of them is renamed.
+    // Only a pinned watch can disambiguate same-slug servers by route.
     const ownSlugs = new Set(
       all.filter((item) => !item.server.organizationId).map((item) => item.server.slug),
     );
     const assignments = all.filter(
-      (item) => !item.server.organizationId || !ownSlugs.has(item.server.slug),
+      (item) =>
+        context.pinnedWatch || !item.server.organizationId || !ownSlugs.has(item.server.slug),
     );
     const catalogGroups = mcpCatalogGroups(assignments.map(({ server }) => server));
     const groups = await Promise.all(

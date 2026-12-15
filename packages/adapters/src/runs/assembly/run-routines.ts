@@ -10,7 +10,6 @@ import { ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   displayName,
-  expandSkillReferencesInPrompt,
   isOneShotRoutineCrons,
   nextRoutineRunDateAcross,
 } from "@rakazo/core";
@@ -42,7 +41,6 @@ import {
   parseRoutineWatch,
   tickRoutineWatch,
 } from "../../routines/routine-watch.js";
-import { listAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { enqueueCurrentRoutineWake } from "../wakeups/routine-wakeup.js";
@@ -242,10 +240,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   );
   const lastRunBeforeEnd =
     routine.endsAt !== null && nextRunAt === null && !isOneShotRoutineCrons(routine.crons);
-  const skillRecords = await listAgentSkillRecords(deps.prisma, {
-    spaceId: routine.spaceId,
-    userId: routine.userId,
-  });
   const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
   const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
   const claim = async (tx: Prisma.TransactionClient) => {
@@ -284,16 +278,14 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     }
     // The claim locks the row, so the prompt and the model are the versions
     // committed when it fired; a prompt edit that lands while the tick gathers
-    // its context must not pair with the newer model. Skill expansion runs on
-    // the already-loaded list.
+    // its context must not pair with the newer model. Resolve skills only during
+    // run assembly, so a queued task cannot retain a revoked plugin’s instructions.
     const current = await tx.routine.findUnique({
       where: { id: routine.id },
       select: { prompt: true, modelProvider: true, modelId: true, thinkingLevel: true },
     });
     if (!current) return null;
-    const routinePrompt =
-      expandSkillReferencesInPrompt(current.prompt, skillRecords) +
-      (watchTick?.run ? watchTick.note : "");
+    const routinePrompt = current.prompt + (watchTick?.run ? watchTick.note : "");
     let superseded: Awaited<ReturnType<typeof expireStuckRun>> = null;
     if (timerNonce) {
       const pending = await findPendingRoutineTick(tx, {
@@ -349,6 +341,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         threadId: thread.id,
         userId: routine.userId,
         prompt: routinePrompt,
+        routinePromptPluginFree: true,
+        routinePromptLength: current.prompt.length,
         status: "queued",
       },
     });
@@ -512,7 +506,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   }
   const task = await deps.prisma.task.findUnique({
     where: { id: failed.taskId },
-    select: { prompt: true },
+    select: {
+      prompt: true,
+      routinePromptLength: true,
+      routinePromptPluginFree: true,
+      routinePromptSnapshot: true,
+    },
   });
   if (!task) {
     await notifyAbandonedRetry();
@@ -564,6 +563,9 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           threadId: failed.threadId,
           userId: failed.userId,
           prompt: task.prompt,
+          routinePromptLength: task.routinePromptLength,
+          routinePromptPluginFree: task.routinePromptPluginFree,
+          routinePromptSnapshot: task.routinePromptSnapshot,
           status: "queued",
         },
       });

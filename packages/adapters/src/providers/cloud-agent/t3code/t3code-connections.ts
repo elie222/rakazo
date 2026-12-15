@@ -1,14 +1,16 @@
 import type { AdapterContext, ConnectorTool } from "@rakazo/adapter-kit";
-import { CloudAgentRequestRejected } from "@rakazo/adapter-kit";
 import type { McpServer, Prisma, PrismaClient } from "@rakazo/db";
-import { usableMcpServerIn } from "@rakazo/db";
+import { enabledMcpServerIn, usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
   CloudAgentActor,
   CloudAgentConnection,
   UserCloudAgents,
 } from "../../../cloud-agents/cloud-agent-factory.js";
-import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../../cloud-agents/cloud-agent-factory.js";
+import {
+  CloudAgentPermissionDenied,
+  USER_CLOUD_AGENT_KEY_PREFIX,
+} from "../../../cloud-agents/cloud-agent-factory.js";
 import { mcpToolAllowed } from "../../../mcp/mcp-tool-permissions.js";
 import type { McpOAuthBroker } from "../../../mcp/oauth/mcp-oauth.js";
 import { TOKEN_REFRESH_SKEW_MS } from "../../../mcp/oauth/mcp-oauth.js";
@@ -94,7 +96,12 @@ export class T3CodeConnections implements UserCloudAgents {
   ): Promise<CloudAgentConnection | null> {
     if (!key.startsWith(USER_CLOUD_AGENT_KEY_PREFIX)) return null;
     const server = await this.prisma.mcpServer.findFirst({
-      where: { id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length), ...(await this.usable(actor)) },
+      // Existing agents retain status and cleanup. Both launch and reply recheck current policy.
+      where: {
+        id: key.slice(USER_CLOUD_AGENT_KEY_PREFIX.length),
+        endpoint: { not: null },
+        ...(await enabledMcpServerIn(this.prisma, actor)),
+      },
     });
     if (
       actor.botIds &&
@@ -166,7 +173,7 @@ export class T3CodeConnections implements UserCloudAgents {
         !context.botId ||
         !(await this.authorized(server.id, actor, [context.botId]))
       )
-        throw new CloudAgentRequestRejected("expired");
+        throw new CloudAgentPermissionDenied();
     };
     return {
       key: `${USER_CLOUD_AGENT_KEY_PREFIX}${server.id}`,

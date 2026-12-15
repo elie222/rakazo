@@ -982,6 +982,36 @@ describe("MCP connector session cache", () => {
     await connector.close();
   });
 
+  it("keeps a same-slug shared server discoverable only for pinned watches", async () => {
+    const connector = new McpConnector(
+      {
+        mcpServer: { findMany: async () => [{ ...SERVER, id: "shared", organizationId: "org" }] },
+        spacePolicy: { findUnique: async () => null },
+        botMcpServer: { findMany: async () => [ASSIGNMENT] },
+      } as never,
+      {} as never,
+      { network: { ...TEST_NETWORK, fetch: mcpFetch({ failNext: false, initializations: 0 }) } },
+    );
+    const context = {
+      operationId: "watch",
+      traceId: "test",
+      spaceId: "w1",
+      userId: "u1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    };
+    try {
+      const ids = async (pinnedWatch: boolean) =>
+        (await connector.discoverTools({ ...context, pinnedWatch })).map(
+          (tool) => tool.route?.resourceId,
+        );
+      expect(await ids(false)).toEqual([SERVER.id]);
+      expect(await ids(true)).toEqual([SERVER.id, "shared"]);
+    } finally {
+      await connector.close();
+    }
+  });
+
   it("uses distinct catalog groups for assigned servers with colliding names", async () => {
     const first = { ...SERVER, name: "Notion", slug: "slug-a" };
     const second = { ...first, id: "server-2", slug: "slug-b" };
@@ -2321,7 +2351,12 @@ describe("MCP connector session cache", () => {
           findMany: vi.fn().mockResolvedValue([ASSIGNMENT]),
           findFirst: vi.fn().mockResolvedValue(ASSIGNMENT),
         },
-        space: { findFirst: vi.fn().mockResolvedValue(null) },
+        space: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+        },
         connection: { findMany: vi.fn().mockResolvedValue([]) },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         actionApprovalRule: { findMany: vi.fn().mockResolvedValue([]) },

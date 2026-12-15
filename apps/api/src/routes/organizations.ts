@@ -27,6 +27,7 @@ import { bestEffort } from "@rakazo/logging";
 import { deleteOrganization } from "../account/account-deletion.js";
 import { invitationRecipientKey, sendInvitationEmail } from "../email/invitation-email.js";
 import type { RouterDeps } from "../router.js";
+import { signalOrganizationCapabilities } from "../spaces/organization-capabilities.js";
 import { afterSpaceDeparture } from "../spaces/space-departure.js";
 import type { RouterContext } from "./context.js";
 import { organizationVaultRoutes } from "./organization-vault.js";
@@ -66,7 +67,15 @@ export function organizationsRoutes(ctx: RouterContext) {
             ...input,
             userId: context.actor.userId,
           });
-          if (changed) void deps.events?.publishOrganizationChange?.(input.organizationId);
+          if (changed) {
+            void deps.events?.publishOrganizationChange?.(input.organizationId);
+            if (
+              input.key === "allowPersonalMcp" ||
+              input.key === "allowPersonalPlugins" ||
+              input.key === "allowCustomApis"
+            )
+              void signalOrganizationCapabilities(deps.prisma, deps.events, input.organizationId);
+          }
           return { ok: true as const };
         }),
       ),

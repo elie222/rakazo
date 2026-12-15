@@ -20,6 +20,7 @@ import {
   allowConnectedTool,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
+  assertPersonalToolAllowed,
   assertToolAllowed,
   isUniqueViolation,
   JsonObject,
@@ -374,6 +375,20 @@ function installDto(row: {
   };
 }
 
+async function requirePluginPartsAllowed(
+  db: Pick<PrismaClient, "space">,
+  actor: Actor,
+  organizationId: string | null,
+  parts: readonly PluginPart[],
+) {
+  if (organizationId) return;
+  await assertPersonalToolAllowed(
+    db,
+    actor.spaceId,
+    parts.includes("connector") ? "plugin" : "pluginSkills",
+  );
+}
+
 export async function installPlugin(
   deps: PluginInstallDeps,
   actor: Actor,
@@ -409,6 +424,7 @@ export async function installPlugin(
     });
   }
   const servers = parts.includes("connector") ? plugin.mcpServers : [];
+  await requirePluginPartsAllowed(deps.prisma, actor, organizationId, parts);
   if (servers.length) await assertToolAllowed(deps.prisma, actor);
   return withPreparedServers(deps, actor, servers, signal, async (prepared) => {
     const source = plugin.source.gitUrl + (plugin.source.subdir ? `#${plugin.source.subdir}` : "");
@@ -419,6 +435,7 @@ export async function installPlugin(
       const row = await deps.prisma.$transaction(
         async (tx) => {
           await lockPluginInstalls(tx, actor, organizationId);
+          await requirePluginPartsAllowed(tx, actor, organizationId, parts);
           await lockOrganizationEndpoints(tx, organizationId, servers);
           if (
             organizationId &&
@@ -525,6 +542,9 @@ export async function setPluginParts(
   const current = installedPluginParts(installConfig(existing, "reject"));
   const adding = input.parts.filter((part) => !current.includes(part));
   const removing = current.filter((part) => !input.parts.includes(part));
+  // Keep removal available when a policy has changed.
+  if (adding.length)
+    await requirePluginPartsAllowed(deps.prisma, actor, existing.organizationId, adding);
   const plugin = adding.length
     ? await loadPlugin(deps, pinnedSource(existing), existing.digest, signal)
     : null;
@@ -536,6 +556,8 @@ export async function setPluginParts(
     try {
       const save = async (tx: Prisma.TransactionClient) => {
         await lockPluginInstalls(tx, actor, existing.organizationId);
+        if (adding.length)
+          await requirePluginPartsAllowed(tx, actor, existing.organizationId, added);
         await lockOrganizationEndpoints(tx, existing.organizationId, servers);
         const managedId = existing.organizationId
           ? await requireManagedOrganizationId(tx, actor)

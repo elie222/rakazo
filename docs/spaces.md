@@ -129,7 +129,9 @@ If adding everyone would exceed a member’s space limit, the change fails as a 
 The owner can remove people, and anyone else can **Leave**. What a person who leaves made in the
 space, such as bots, chats and routines, passes to the owner, with routines paused. Their runs
 there stop, a screen they were controlling is freed, and their own credentials for that space are
-deleted. Tools they had made available in their other spaces move to one of those spaces.
+deleted. A transferred tool watch stays paused until its new owner chooses a different tool
+or replaces the trigger. To use the same tool name, create a new watch with your own account.
+Tools they had made available in their other spaces move to one of those spaces.
 
 If the owner deletes their account, spaces in their own organization are deleted with it. A space
 in a team organization that carries on passes to its longest-standing full member instead.

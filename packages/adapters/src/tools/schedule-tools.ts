@@ -418,7 +418,6 @@ export async function scheduleCreateError(
   return endError({ crons: [resolved.cron], watch: null, nextRunAt: resolved.nextRunAt });
 }
 
-/** A routine that runs when something changes, from `schedule_create` with `watch`. */
 async function createWatchFromTool(
   deps: ScheduleToolDeps,
   input: {
@@ -437,15 +436,15 @@ async function createWatchFromTool(
 ) {
   const parsed = scheduleWatch(input.schedule);
   if (!parsed.success) return { error: parsed.error };
+  let binding: Awaited<ReturnType<typeof validateRoutineWatch>>;
   try {
-    // Match routine editing's space boundary before creating unattended work.
     const bot = await deps.prisma.bot.findFirst({
       where: { id: input.botId, spaceId: input.spaceId, archivedAt: null },
       include: { computer: true },
     });
     if (!bot) return { error: "Bot not found." };
     if (parsed.data.kind === "mcp") await validateMcpRoutineEvent(deps, input, parsed.data);
-    else await validateRoutineWatch(deps, parsed.data, input, bot.computer);
+    else binding = await validateRoutineWatch(deps, parsed.data, input, bot.computer);
   } catch (error) {
     if (parsed.data.kind === "mcp") return { error: mcpEventToolError(error) };
     return { error: error instanceof Error ? error.message : "Invalid change trigger." };
@@ -463,8 +462,6 @@ async function createWatchFromTool(
   }
   const keyError = await ensureWebhookKey(deps, input, input.events);
   if (keyError) return { error: keyError };
-  // As with a timed routine, a defaulted zone is read under a share lock in the same
-  // transaction as the insert, so a zone change cannot cross the creation.
   const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
     const end = toolRoutineEnd(input.endAt, timezone, {
       crons: [],
@@ -486,7 +483,7 @@ async function createWatchFromTool(
         timezone,
         notify: true,
         active: true,
-        watch: parsed.data as Prisma.InputJsonValue,
+        watch: { ...parsed.data, ...binding } as Prisma.InputJsonValue,
         ...input.events,
         eventFilters: {
           ...input.events.eventFilters,

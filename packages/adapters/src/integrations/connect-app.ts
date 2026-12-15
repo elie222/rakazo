@@ -17,17 +17,22 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  allowedCapabilityInstallWhere,
   appendEventInTransaction,
   assertToolAllowed,
   createThreadMessageInTransaction,
+  organizationPolicyForSpace,
   personalOrOrganizationItemIn,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   ToolNotAllowedError,
+  usableMcpServerIn,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { loadOrganizationReconnectCheck } from "./connection-context.js";
 import { DEFAULT_CONNECTOR_ID } from "./connector-registry.js";
+
+type PresetDb = Pick<PrismaClient, "capabilityInstall" | "mcpServer" | "space" | "spacePolicy">;
 
 const RECENT_MESSAGES = 50;
 
@@ -48,19 +53,23 @@ function installPresetId(config: unknown): string | null {
  * default endpoint, saved preset id, or server name/slug.
  */
 export async function mcpPresetCatalogItems(
-  prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
+  prisma: PresetDb,
   scope: { spaceId: string; userId: string },
   presets: readonly McpSourcePreset[],
 ): Promise<ConnectorCatalogItem[]> {
   if (presets.length === 0) return [];
-  const where = personalOrOrganizationItemIn(scope);
+  const [installsAllowed, serversAllowed, policy] = await Promise.all([
+    allowedCapabilityInstallWhere(prisma, scope.spaceId),
+    usableMcpServerIn(prisma, scope),
+    organizationPolicyForSpace(prisma, scope.spaceId),
+  ]);
   const [installs, servers] = await Promise.all([
     prisma.capabilityInstall.findMany({
-      where: { ...where, kind: "mcp" },
+      where: { ...personalOrOrganizationItemIn(scope), kind: "mcp", AND: [installsAllowed] },
       select: { source: true, secretId: true, config: true },
     }),
     prisma.mcpServer.findMany({
-      where: { ...where, enabled: true, endpoint: { not: null } },
+      where: { ...serversAllowed, endpoint: { not: null } },
       select: { endpoint: true, secretId: true, name: true, slug: true },
     }),
   ]);
@@ -82,7 +91,7 @@ export async function mcpPresetCatalogItems(
   ];
   const eligibleRows = (noAuth: boolean) =>
     noAuth ? saved : saved.filter((row) => Boolean(row.secretId));
-  return presets.map((preset) => {
+  return presets.flatMap((preset) => {
     const rows = eligibleRows(Boolean(preset.noAuth));
     const fixedUrl = normalizeMcpEndpoint(preset.url);
     let connected: boolean;
@@ -101,7 +110,7 @@ export async function mcpPresetCatalogItems(
           row.slugKey === idKey,
       );
     }
-    return mcpPresetCatalogItem(preset, connected);
+    return connected || policy.allowPersonalMcp ? [mcpPresetCatalogItem(preset, connected)] : [];
   });
 }
 
@@ -121,7 +130,7 @@ export function appendPresetsOutsideCatalog(
 }
 
 export async function isMcpPresetConnected(
-  prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
+  prisma: PresetDb,
   scope: { spaceId: string; userId: string },
   preset: McpSourcePreset,
 ): Promise<boolean> {

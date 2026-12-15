@@ -29,6 +29,7 @@ function withUnpausedSpaces(prisma: RouterDeps["prisma"]) {
       allowNeverAsk: true,
       allowPermanentApprovals: true,
       allowPersonalMcp: true,
+      allowCustomApis: true,
       allowPersonalPlugins: true,
       allowGuests: true,
     },
