@@ -236,6 +236,12 @@ describePostgres("billing service (PostgreSQL)", () => {
       try {
         await updating.promise;
         await remove();
+        // The provider still has two seats. A refresh already matching both members
+        // need not wait behind the paused write, which will recount before it returns.
+        const refreshed = vi.fn();
+        const refresh = billing.syncForActor(owner).then(refreshed);
+        await vi.waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
+        await refresh;
         // A waiting writer can time out while the holder keeps renewing its lease.
         const removal = secondWriter ? billing.syncSeats(organizationId) : undefined;
         const drained = vi.fn();
