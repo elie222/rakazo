@@ -9,6 +9,8 @@ struct WatchShelfChat: Codable, Hashable, Identifiable {
   let name: String
   var color: String?
   var avatar: Data?
+  /// The bot's Space, named when the account has several.
+  var space: String?
 }
 
 /// The bots the watch app saves for its complications, in the App Group both can read.
@@ -64,7 +66,9 @@ struct ChatEntity: AppEntity {
   let chat: WatchShelfChat
 
   var id: String { chat.id }
-  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(chat.name)") }
+  var displayRepresentation: DisplayRepresentation {
+    DisplayRepresentation(title: "\(chat.name)", subtitle: chat.space.map { "\($0)" })
+  }
 }
 
 struct ChatEntityQuery: EntityQuery {

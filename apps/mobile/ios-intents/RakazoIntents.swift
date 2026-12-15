@@ -469,6 +469,9 @@ struct RakazoSession {
     defer { stream.invalidateAndCancel() }
     do {
       let (bytes, response) = try await stream.bytes(for: request)
+      if let status = (response as? HTTPURLResponse)?.statusCode, status == 403 || status == 404 {
+        throw MessageBotError.rejected(status: status, message: nil)
+      }
       try checkResponse(response)
       var frame = Data()
       var previousLf = false
@@ -630,6 +633,7 @@ private struct BotRoutines: Decodable {
   let routines: [Routine]
 }
 struct ThreadEventSummary: Decodable {
+  let seq: Int?
   let runId: String?
   let type: String
 }
