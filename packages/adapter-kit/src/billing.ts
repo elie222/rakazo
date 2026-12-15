@@ -1,5 +1,8 @@
 import type { BillingCancellationReason, ByokTier } from "@rakazo/contracts";
 
+/** A seat write must fit inside the lease time reserved for each provider attempt. */
+export const BILLING_REQUEST_TIMEOUT_MS = 30_000;
+
 /** Provider-neutral subscription state. Vendor-specific states map onto these. */
 export type BillingSubscriptionStatus =
   | "trialing"

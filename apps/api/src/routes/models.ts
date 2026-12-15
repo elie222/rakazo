@@ -178,7 +178,8 @@ export function modelsRoutes(ctx: RouterContext) {
         return saved;
       } catch (error) {
         // The member is told why a save was refused; anything else is reported generically.
-        if (error instanceof ORPCError) throw new ModelSignInError(error.message);
+        if (error instanceof ORPCError || error instanceof ClientError)
+          throw new ModelSignInError(error.message);
         throw error;
       }
     };

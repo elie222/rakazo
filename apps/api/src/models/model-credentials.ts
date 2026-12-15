@@ -533,13 +533,18 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     actor: Actor,
     input: ModelConnectInput,
     signal: AbortSignal | undefined,
+    owner: "personal" | "organization" = "personal",
   ) => {
     // Before the submitted endpoint is contacted, not after: a blocked provider is not
     // probed, and its refusal is not replaced by whatever the probe would have said.
     assertModelProviderAllowed(input.provider);
     // Refused before the checks below, whose catch would turn it into a code-less error.
     dataRetentionForConnect(input);
-    const credential = await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
+    // Organization setup verifies only the submitted key, never a personal connection.
+    const credential =
+      owner === "organization"
+        ? null
+        : await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
     const cliInfo = connectablePersonalCli(input.provider);
     if (input.cli === true && !cliInfo) {
       throw new ORPCError("BAD_REQUEST", {

@@ -190,6 +190,7 @@ describe("deleteAccountContent private rows", () => {
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
     bot: model(),
     botDeletion: model(),
+    user: { updateMany: async () => ({ count: 1 }) },
     computer: model(),
     meetingCalendarConnection: { findFirst: vi.fn(async () => null) },
     page: model(),

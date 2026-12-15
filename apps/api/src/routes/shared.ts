@@ -374,15 +374,15 @@ export async function* mergeStreams<T extends unknown[]>(
 }
 
 export const SIGNAL_FAILURE_HOLD_MS = 30_000;
-export async function* userChanges<T extends symbol>(
+export async function* userChanges(
   userId: string,
   follow: ThreadEvents["followRosterChanges"],
-  change: T,
+  change: "roster" | "organizations",
   signal: AbortSignal,
-): AsyncGenerator<T> {
+) {
   if (!follow) return;
   try {
-    for await (const _ of follow(userId, signal)) yield change;
+    for await (const source of follow(userId, signal)) yield source ?? change;
   } catch (error) {
     await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
     throw error;

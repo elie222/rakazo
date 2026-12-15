@@ -70,7 +70,10 @@ describe("voice catalog", () => {
           createRouter({
             env: { mcpAllowPrivateEndpoint },
             prisma: {
-              space: unpausedSpace,
+              space: {
+                ...unpausedSpace,
+                findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }),
+              },
               userModelPreference: { findMany: vi.fn().mockResolvedValue([]) },
               userModelCredential: { findMany: vi.fn().mockResolvedValue([]) },
             },

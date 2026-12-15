@@ -106,9 +106,6 @@ import {
   withHeartbeats,
 } from "./shared.js";
 
-const ROSTER_CHANGED = Symbol("roster changed");
-const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
-
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 export function accountRoutes(ctx: RouterContext) {
@@ -594,13 +591,13 @@ export function accountRoutes(ctx: RouterContext) {
         const frames = withHeartbeats(context, (signal) =>
           context.spacePaused
             ? mergeStreams(
-                userChanges(userId, followRosterChanges, ROSTER_CHANGED, signal),
+                userChanges(userId, followRosterChanges, "roster", signal),
                 spaceChanges(signal, "integrationInventory"),
-                userChanges(userId, followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
+                userChanges(userId, followOrganizationChanges, "organizations", signal),
               )
             : mergeStreams(
                 followChatAlerts(userId, spaceId, signal, desktop.onListening),
-                userChanges(userId, followRosterChanges, ROSTER_CHANGED, signal),
+                userChanges(userId, followRosterChanges, "roster", signal),
                 spaceChanges(signal),
                 spaceChanges(signal, "meetingCalendar"),
                 spaceChanges(signal, "nativeCalendar"),
@@ -614,13 +611,13 @@ export function accountRoutes(ctx: RouterContext) {
                 ...(credentialProviderOriginsFor(userId).length
                   ? [spaceChanges(signal, "vault")]
                   : []),
-                userChanges(userId, followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
+                userChanges(userId, followOrganizationChanges, "organizations", signal),
               ),
         );
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
-          else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
-          else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
+          else if (next === "chat") yield { type: "roster" as const, chatOnly: true as const };
+          else if (typeof next === "string") yield { type: next };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }

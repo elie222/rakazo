@@ -32,6 +32,7 @@ type ThreadEvent = {
   createdAt?: string;
   botId?: string;
   type: string;
+  chatOnly?: boolean;
   seq?: number;
   runId?: string;
   threadId?: string;
@@ -91,7 +92,7 @@ export async function subscribeIncomingCallEvents(
  * kind once when the stream opens, then once per change. Kinds this build does not know are skipped.
  */
 export async function subscribeRosterSignals(
-  onSignal: () => void,
+  onSignal: (chatOnly: boolean) => void,
   signal: AbortSignal,
   onSpaceChange: (kind: SpaceChangeKind) => void = () => {},
   onOrganizationsChange: () => void = () => {},
@@ -101,7 +102,7 @@ export async function subscribeRosterSignals(
     "notifications/subscribe",
     {},
     (event) => {
-      if (event.type === "roster") onSignal();
+      if (event.type === "roster") onSignal(event.chatOnly === true);
       if (event.type === "organizations") onOrganizationsChange();
       const kind = SpaceChangeKind.safeParse(event.type);
       if (kind.success) onSpaceChange(kind.data);

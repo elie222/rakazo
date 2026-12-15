@@ -10,7 +10,11 @@ import {
 } from "@rakazo/adapters";
 import type { Actor, VoiceCatalogEntry } from "@rakazo/contracts";
 import { connectionDisplayName } from "@rakazo/contracts";
-import { newestModelCredentialOrder, personalModelIn } from "@rakazo/db";
+import {
+  newestModelCredentialOrder,
+  organizationPolicyForSpace,
+  personalModelIn,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { VoiceDeps } from "./voice.js";
 
@@ -24,10 +28,12 @@ export async function accountVoiceCatalog(
 ): Promise<VoiceCatalogEntry[]> {
   const catalog = listVoiceCatalog({ allowPrivateEndpoint: deps.env?.mcpAllowPrivateEndpoint });
   const allowlist = modelProviderAllowlist();
+  const { allowPersonalModels } = await organizationPolicyForSpace(deps.prisma, actor.spaceId);
   return Promise.all(
     catalog.map(async ({ modelConnection, ...entry }) => {
       // A model provider the deployment refuses can't lend voice a connection or a sign-in.
-      if (!modelConnection || !modelProviderAllowed(allowlist, entry.id)) return entry;
+      if (!allowPersonalModels || !modelConnection || !modelProviderAllowed(allowlist, entry.id))
+        return entry;
       const rows = await deps.prisma.userModelCredential.findMany({
         where: personalModelIn(actor, entry.id),
         orderBy: newestModelCredentialOrder,

@@ -16,6 +16,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import {
   isReadChangeKind,
   refreshOnboardingChecklist,
+  refreshSpaceMembers,
   spaceChanged,
 } from "../../lib/query/space-changes";
 import {
@@ -207,6 +208,7 @@ export function useBrowserNotifications(
       (frame) => {
         if (frame.type === "roster") {
           rosterRef.current?.changed();
+          if (!frame.chatOnly) void refreshSpaceMembers();
           void spaceChanged("browserRouting");
           void refreshOnboardingChecklist();
           void organizationUnreadMayHaveChanged();
@@ -214,6 +216,7 @@ export function useBrowserNotifications(
           signalSpaceAvailabilityChange();
           rosterRef.current?.changed();
           void organizationsChanged();
+          void refreshSpaceMembers();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");
         } else if (frame.type === "computerUpdates") computerUpdates.signalled();

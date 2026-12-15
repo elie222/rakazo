@@ -228,10 +228,23 @@ describe("voiceCredentialDetails", () => {
 });
 
 describe("accountVoiceCatalog", () => {
-  async function catalogFor(modelCredentials: Array<typeof xaiModelCredential>) {
-    const deps = modelConnectionDeps({}, {}, modelCredentials) as unknown as VoiceDeps;
+  async function catalogFor(
+    modelCredentials: Array<typeof xaiModelCredential>,
+    allowPersonalModels = true,
+  ) {
+    const deps = modelConnectionDeps(
+      {},
+      { space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels } }) } },
+      modelCredentials,
+    ) as unknown as VoiceDeps;
     return accountVoiceCatalog(deps, actor);
   }
+
+  it("keeps voice providers available without offering blocked model sign-in", async () => {
+    const xai = (await catalogFor([], false)).find((entry) => entry.id === "xai");
+    expect(xai).toBeDefined();
+    expect(xai).not.toHaveProperty("modelSignIn");
+  });
 
   it("lists each of the account's model connections a provider can use for voice", async () => {
     const second = { ...xaiModelCredential, id: "model-cred-2", label: "xAI 2" };
