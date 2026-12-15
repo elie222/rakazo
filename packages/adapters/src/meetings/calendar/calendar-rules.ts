@@ -13,11 +13,19 @@ export function matchCalendarRule<T extends CalendarRule>(
   rules: readonly T[],
   event: Pick<MeetingCalendarEvent, "id" | "seriesId">,
 ) {
-  return (
+  const selected =
     rules.find((rule) => rule.scope === "event" && rule.targetId === event.id) ??
     rules.find((rule) => rule.scope === "series" && rule.targetId === event.seriesId) ??
-    rules.find((rule) => rule.scope === "calendar")
-  );
+    rules.find((rule) => rule.scope === "calendar");
+  if (
+    selected?.scope === "calendar" &&
+    rules.some(
+      (rule) =>
+        rule.scope === "rejected" && rule.targetId === event.id && rule.botId === selected.botId,
+    )
+  )
+    return { ...selected, botId: null };
+  return selected;
 }
 
 export function meetingBookingKey(
@@ -42,7 +50,7 @@ export async function selectedCalendarRule(
       connectionId: connection.id,
       OR: [
         { scope: "calendar" },
-        { scope: "event", targetId: event.id },
+        { scope: { in: ["event", "rejected"] }, targetId: event.id },
         ...(event.seriesId ? [{ scope: "series", targetId: event.seriesId }] : []),
       ],
     },
@@ -219,4 +227,61 @@ export async function saveAutoJoin(
   } else {
     await tx.meetingCalendarRule.deleteMany({ where: { ...key, botId } });
   }
+}
+
+// Record the effect of the choice while the calendar is locked. A delayed job
+// cannot infer when a member opted out from the time the job was queued.
+export async function refreshWithdrawals(
+  tx: Prisma.TransactionClient,
+  owner: Owner,
+  connectionId: string,
+  now: Date,
+) {
+  const bookings = await tx.meetingCalendarBooking.findMany({
+    where: { connectionId, startsAt: { gt: now } },
+    select: { eventId: true, seriesId: true, sessionId: true, withdrawn: true },
+  });
+  if (!bookings.length) return;
+  const rules = await activeCalendarRules(
+    tx,
+    owner,
+    await tx.meetingCalendarRule.findMany({ where: { connectionId } }),
+  );
+  const sessions = await runAsSystemInTransaction(
+    tx,
+    "check bots on this calendar's shared bookings",
+    () =>
+      tx.meetingSession.findMany({
+        where: { id: { in: bookings.map((b) => b.sessionId) }, spaceId: owner.spaceId },
+        select: { id: true, botId: true },
+      }),
+  );
+  const bots = new Map(sessions.map((s) => [s.id, s.botId]));
+  const changed = bookings.filter((b) => {
+    const rule = matchCalendarRule(rules, { id: b.eventId, seriesId: b.seriesId });
+    return b.withdrawn !== (rule?.botId !== bots.get(b.sessionId));
+  });
+  for (const withdrawn of [true, false]) {
+    const ids = changed.filter((b) => b.withdrawn !== withdrawn).map((b) => b.eventId);
+    if (ids.length)
+      await tx.meetingCalendarBooking.updateMany({
+        where: { connectionId, eventId: { in: ids } },
+        data: { withdrawn },
+      });
+  }
+}
+
+export function recordSkippedEvent(
+  tx: Prisma.TransactionClient,
+  connectionId: string,
+  eventId: string,
+  eventStartsAt: Date,
+  botId: string | null = null,
+) {
+  const rule = { connectionId, scope: botId ? "rejected" : "event", targetId: eventId };
+  return tx.meetingCalendarRule.upsert({
+    where: { connectionId_scope_targetId: rule },
+    create: { ...rule, botId, eventStartsAt },
+    update: { botId, eventStartsAt },
+  });
 }

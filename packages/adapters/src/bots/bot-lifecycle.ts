@@ -59,13 +59,21 @@ export async function releaseCalendarAutoJoin(
   );
   if (!removed.length) return;
   const ids = [...new Set(removed.map(({ connectionId }) => connectionId))];
+  await runAsSystemInTransaction(
+    tx,
+    "withdraw future reservations for the retired bot",
+    () =>
+      tx.$executeRaw`UPDATE meeting_calendar_bookings b SET withdrawn = true
+      FROM meeting_sessions s WHERE s.id = b."sessionId" AND s."botId" = ${botId}
+        AND b."connectionId" = ANY(${ids}::text[]) AND b."startsAt" > NOW()`,
+  );
   if (deps.meetingCalendar) return deps.meetingCalendar.prepareCalendarCleanup(tx, ids);
   // The provider can be temporarily disabled. Keep cleanup durable until it returns.
   await deps.jobs.enqueueManyIn(
     tx,
     ids.map((connectionId) => ({
       name: "meeting.calendar-sync" as const,
-      payload: { connectionId, cleanupSince: Date.now() },
+      payload: { connectionId },
       queueName: `meeting-calendar:${connectionId}`,
       replaceKey: `meeting-calendar:retire:${connectionId}:${botId}`,
     })),

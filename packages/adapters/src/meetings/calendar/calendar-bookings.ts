@@ -140,24 +140,35 @@ export async function shouldCancelPastBooking(
   connection: { id: string; spaceId: string; userId: string },
   calendarId: string,
   booking: Booking,
-  cleanupSince: number,
   signal: AbortSignal,
 ) {
   const session = await db.meetingSession.findFirst({
     where: { id: booking.sessionId, closedAt: null },
     select: { botId: true, status: true },
   });
-  // Honor a pre-start cancellation delayed by the calendar lease. Later opt-outs
-  // also cancel pending admissions, but leave an ongoing recording alone.
-  if (
-    !session ||
-    (booking.startsAt.getTime() <= cleanupSince &&
-      !["scheduled", "joining", "waiting"].includes(session.status))
-  )
-    return false;
+  if (!session) return false;
+  if (!["scheduled", "joining", "waiting"].includes(session.status)) {
+    return Boolean(
+      await db.meetingCalendarBooking.findFirst({
+        where: {
+          connectionId: connection.id,
+          eventId: booking.eventId,
+          sessionId: booking.sessionId,
+          withdrawn: true,
+        },
+      }),
+    );
+  }
   const event = await provider.getEvent(booking.eventId, signal);
-  const rule =
-    event?.calendarId === calendarId ? await selectedCalendarRule(db, connection, event) : null;
+  if (
+    !event ||
+    event.calendarId !== calendarId ||
+    event.cancelled ||
+    event.declined ||
+    !event.meetingUrl
+  )
+    return true;
+  const rule = await selectedCalendarRule(db, connection, event);
   return !rule?.botId || rule.botId !== session.botId;
 }
 

@@ -174,12 +174,53 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       if (cleanupJob?.name !== "meeting.calendar-sync")
         throw new Error("Expected calendar cleanup job");
       const lateJoin = emulator.scheduled(secondReview.id);
+      await runAsSystem("admit a bot before its pre-start cancellation syncs", () =>
+        prisma.meetingSession.updateMany({
+          where: { spaceId, externalId: lateJoin, closedAt: null },
+          data: { status: "joined" },
+        }),
+      );
       clock = new Date(secondReview.startsAt + 1);
-      await service.sync(cleanupJob.payload.connectionId, cleanupJob.payload.cleanupSince);
+      await service.sync(cleanupJob.payload.connectionId);
       expect(leave).toHaveBeenCalledWith(lateJoin, expect.anything());
       expect(emulator.scheduled(secondReview.id)).toBeUndefined();
       clock = now;
 
+      await runAsTenant(second, () => service.setAutoJoin(second, botId, true));
+      const live = emulator.scheduled(secondReview.id);
+      const pendingZoom = secondEvents.find((event) => event.platform === "zoom")!;
+      const cancelled = emulator.scheduled(pendingZoom.id);
+      expect(cancelled).toBeTruthy();
+      clock = new Date(pendingZoom.startsAt + 1);
+      emulator.revision(pendingZoom.id, { is_deleted: true });
+      const lookup = emulator.provider.getEvent.bind(emulator.provider);
+      const unavailableEvent = vi
+        .spyOn(emulator.provider, "getEvent")
+        .mockImplementation(async (id, signal) => {
+          if (id === secondReview.id) throw new Error("event unavailable");
+          return lookup(id, signal);
+        });
+      await expect(service.sync(secondCalendar.id)).rejects.toThrow("event unavailable");
+      unavailableEvent.mockRestore();
+      expect(leave).toHaveBeenCalledWith(cancelled, expect.anything());
+      emulator.revision(pendingZoom.id, { is_deleted: false });
+      await runAsSystem("admit a bot before opting out of future calls", () =>
+        prisma.meetingSession.updateMany({
+          where: { spaceId, externalId: live, closedAt: null },
+          data: { status: "joined" },
+        }),
+      );
+      await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
+      await service.sync(cleanupJob.payload.connectionId);
+      expect(leave).not.toHaveBeenCalledWith(live, expect.anything());
+      await runAsSystem("finish the live call before replaying the calendar", () =>
+        prisma.meetingSession.updateMany({
+          where: { spaceId, externalId: live, closedAt: null },
+          data: { status: "ended", closedAt: clock, activeKey: null },
+        }),
+      );
+      clock = now;
+      await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
       await runAsTenant(second, () => service.setAutoJoin(second, botId, true));
       const firstCalendar = await runAsTenant(first, () =>
         prisma.meetingCalendarConnection.findFirstOrThrow({ where: first }),
@@ -456,7 +497,8 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
 
       const zoom = firstEvents.find(({ platform }) => platform === "zoom")!;
       const fullDay = new Date(zoom.startsAt);
-      const quotaSessions = Array.from({ length: 20 }, () => randomUUID());
+      // The canceled Zoom admission already consumed one slot.
+      const quotaSessions = Array.from({ length: 19 }, () => randomUUID());
       await runAsSystem("seed completed meetings on the calendar event's UTC day", () =>
         prisma.meetingSession.createMany({
           data: quotaSessions.map((id) => ({
