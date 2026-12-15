@@ -1,6 +1,7 @@
 import type { BotSecretDestination } from "@rakazo/contracts";
 import {
   AUTHENTICATOR_KEY_UNREADABLE,
+  UnreadableSecretError,
   BotSecretAuth,
   BotSecretName,
   botSecretDestinationSchema,
@@ -342,7 +343,7 @@ function readGivenValue<T>(read: () => T, refusal: (issues: z.ZodError["issues"]
   try {
     return read();
   } catch (error) {
-    if (!(error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
+    if (!(error instanceof UnreadableSecretError || error instanceof SyntaxError || error instanceof z.ZodError)) throw error;
     throw new VaultItemRefusedError(refusal(error instanceof z.ZodError ? error.issues : []));
   }
 }
