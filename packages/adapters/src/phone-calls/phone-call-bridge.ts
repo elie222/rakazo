@@ -206,11 +206,13 @@ export class PhoneCallBridge {
             {
               ttlMs: PHONE_CALL_LEASE_MS,
               onRenew: async () => {
-                if (!(await this.load(call.id))) {
+                const current = await this.load(call.id);
+                if (!current) {
                   removed = true;
                   return false;
                 }
-                await this.deps.jobs.enqueue(phoneCallRecoverJob(call.id, phoneCallRecoverAt()));
+                if (!current.endReason)
+                  await this.deps.jobs.enqueue(phoneCallRecoverJob(call.id, phoneCallRecoverAt()));
                 return true;
               },
             },

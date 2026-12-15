@@ -7,6 +7,8 @@ import type {
   TelephonyProvider,
 } from "@rakazo/adapter-kit";
 import {
+  phoneCallHangupJob,
+  phoneCallHangupJobKey,
   phoneCallRecoverJob,
   phoneCallRecoverJobKey,
   phoneCallWakeJob,
@@ -60,15 +62,6 @@ const RING_SECONDS = 45;
 export const PHONE_CALL_LEASE_MS = 30_000;
 const RECOVER_MARGIN_MS = 15_000;
 const MAX_FACTS = 12;
-
-// The media holder keeps rescheduling ordinary recovery until the line drops.
-function hangupKey(callId: string) {
-  return `phone_call.hangup:${callId}`;
-}
-
-function hangupJob(callId: string, availableAt: Date) {
-  return { ...phoneCallRecoverJob(callId, availableAt), replaceKey: hangupKey(callId) };
-}
 
 export function phoneCallLeaseKey(callId: string): string {
   return `phone-call:${callId}`;
@@ -512,7 +505,7 @@ export class PhoneCallService {
         // Match finish and thread deletion: lock the thread before updating the call.
         await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
         const moved = await tx.phoneCall.updateMany({
-          where: { id: call.id, threadId: call.threadId, status: from },
+          where: { id: call.id, threadId: call.threadId, status: from, endReason: null },
           data: { status, connectedAt: source instanceof Date ? source : undefined },
         });
         if (!moved.count) return null;
@@ -655,7 +648,7 @@ export class PhoneCallService {
           },
         });
         await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
-        if (call.endReason) await this.deps.jobs.cancelIn(tx, hangupKey(callId));
+        if (call.endReason) await this.deps.jobs.cancelIn(tx, phoneCallHangupJobKey(callId));
         if (wakePending)
           await this.deps.jobs.enqueueIn(
             tx,
@@ -763,8 +756,13 @@ export class PhoneCallService {
                 },
           select: { externalId: true },
         });
-        if (call)
-          await this.deps.jobs.enqueueIn(tx, hangupJob(callId, new Date(Date.now() + 25_000)));
+        if (call) {
+          await this.deps.jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
+          await this.deps.jobs.enqueueIn(
+            tx,
+            phoneCallHangupJob(callId, new Date(Date.now() + 25_000)),
+          );
+        }
         return call;
       }),
     );
@@ -782,7 +780,7 @@ export class PhoneCallService {
     } catch (error) {
       await bestEffort(
         "retry a phone hangup",
-        this.deps.jobs.enqueue(hangupJob(callId, new Date())),
+        this.deps.jobs.enqueue(phoneCallHangupJob(callId, new Date())),
       );
       throw error;
     }
@@ -838,7 +836,7 @@ export class PhoneCallService {
       outcome: call.outcome ?? undefined,
       durationSeconds:
         call.connectedAt && call.endedAt
-          ? Math.round((call.endedAt.getTime() - call.connectedAt.getTime()) / 1000)
+          ? Math.max(0, Math.round((call.endedAt.getTime() - call.connectedAt.getTime()) / 1000))
           : undefined,
       transcript: readPhoneCallLines(call).map((line) => `${line.speaker}: ${line.text}`),
     };

@@ -208,6 +208,11 @@ export function createBackgroundJobHandlers(deps: {
       })
     )?.computer ?? null;
 
+  const recoverPhoneCall = async ({ callId }: BackgroundJobPayloads["phone_call.recover"]) => {
+    if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
+    await deps.phoneCalls.recover(callId);
+  };
+
   return {
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
@@ -449,11 +454,8 @@ export function createBackgroundJobHandlers(deps: {
       if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
       await deps.phoneCalls.wakeAfterMedia(callId, threadId);
     },
-    "phone_call.recover": async ({ callId }) => {
-      // Fails, so the job is retried, rather than dropping a live call this worker cannot see.
-      if (!deps.phoneCalls) throw new Error("Phone calls are not configured in this process");
-      await deps.phoneCalls.recover(callId);
-    },
+    "phone_call.recover": recoverPhoneCall,
+    "phone_call.hangup": recoverPhoneCall,
     "call.expire": asOwner(
       thread,
       async (payload: BackgroundJobPayloads["call.expire"], _execution, tenant) => {

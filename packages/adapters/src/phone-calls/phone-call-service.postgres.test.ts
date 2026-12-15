@@ -191,11 +191,19 @@ postgres("phone calls (PostgreSQL)", () => {
     vi.spyOn(telephony, "hangUp").mockRejectedValueOnce(new Error("unavailable"));
     await expect(calls.end(run, callId)).rejects.toThrow("unavailable");
     const retry = jobs.enqueue.mock.calls.at(-1)?.[0];
+    await createPhoneCallWakeReconciler(db.prisma, jobs)();
+    expect(jobs.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "phone_call.hangup",
+        payload: { callId },
+        keepExisting: true,
+      }),
+    );
     expect(retry?.replaceKey).toBeTruthy();
     expect(retry?.replaceKey).not.toBe(phoneCallRecoverJobKey(callId));
     expect(jobs.enqueueIn).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ replaceKey: retry?.replaceKey, name: "phone_call.recover" }),
+      expect.objectContaining({ replaceKey: retry?.replaceKey, name: "phone_call.hangup" }),
     );
     expect(await calls.readForBot(run, callId)).toMatchObject({
       status: "connected",
@@ -204,6 +212,19 @@ postgres("phone calls (PostgreSQL)", () => {
     await calls.recover(callId);
     expect(await row(callId)).toMatchObject({ status: "ended", endReason: "ended_by_user" });
     expect(telephony.calls.get(externalId!)?.status).toBe("completed");
+  });
+
+  it("ignores a late answer while hangup is pending", async () => {
+    const { calls } = service();
+    const run = await seed();
+    const callId = await placed(calls, run);
+    await calls.requestHangup(callId, { actor: run });
+    await calls.answered({ id: callId, threadId: run.threadId }, new Date(Date.now() + 2000));
+    await calls.recover(callId);
+    expect(await calls.readForBot(run, callId)).toMatchObject({
+      status: "ended",
+      durationSeconds: undefined,
+    });
   });
 
   it("does not redirect when a hangup starts during the provider status check", async () => {

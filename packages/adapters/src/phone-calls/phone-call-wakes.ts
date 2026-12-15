@@ -1,5 +1,5 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
-import { phoneCallWakeJob } from "@rakazo/adapter-kit";
+import { phoneCallHangupJob, phoneCallWakeJob } from "@rakazo/adapter-kit";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -58,10 +58,13 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
   let cursor: string | undefined;
   const batch = 100;
   return async () => {
-    const pending = await runAsSystem("recover pending phone call follow-ups", () =>
+    const pending = await runAsSystem("recover pending phone call work", () =>
       prisma.phoneCall.findMany({
-        where: { wakePending: true, id: cursor ? { gt: cursor } : undefined },
-        select: { id: true, threadId: true },
+        where: {
+          OR: [{ wakePending: true }, { endedAt: null, endReason: { not: null } }],
+          id: cursor ? { gt: cursor } : undefined,
+        },
+        select: { id: true, threadId: true, wakePending: true },
         orderBy: { id: "asc" },
         take: batch,
       }),
@@ -70,10 +73,13 @@ export function createPhoneCallWakeReconciler(prisma: PrismaClient, jobs: JobPub
     const now = new Date();
     const replaceLockedBefore = new Date(now.getTime() - 5 * 60_000);
     for (const call of pending) {
+      const job = call.wakePending
+        ? phoneCallWakeJob(call.id, call.threadId, now)
+        : phoneCallHangupJob(call.id, now);
       await bestEffort(
-        "recover a pending phone call follow-up",
+        "recover a pending phone call job",
         jobs.enqueue({
-          ...phoneCallWakeJob(call.id, call.threadId, now),
+          ...job,
           keepExisting: true,
           replaceLockedBefore,
         }),
