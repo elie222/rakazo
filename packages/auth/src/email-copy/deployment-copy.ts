@@ -77,7 +77,10 @@ export function emailCopyReader(
       <Id extends EmailCopyId>(id: Id, locale: string): SayCopy<Id> =>
       (key, values) => {
         const copy = load(id);
-        const text = copy?.[locale]?.[key] ?? copy?.en?.[key];
+        const localized = copy && Object.hasOwn(copy, locale) ? copy[locale] : undefined;
+        const text =
+          (localized && Object.hasOwn(localized, key) ? localized[key] : undefined) ??
+          copy?.en?.[key];
         if (text === undefined) throw new Error(`The ${id} email has no copy`);
         return translate(undefined, text, values);
       },

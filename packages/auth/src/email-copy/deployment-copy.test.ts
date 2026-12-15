@@ -56,6 +56,8 @@ describe("deployment email copy", () => {
     expect(copy.available("welcome")).toBe(false);
     expect(copy.copy("referral", "de")("body", { weeks: 3 })).toBe("Test de body 3");
     expect(copy.copy("referral", "fr")("body", { weeks: 3 })).toBe("Test body 3");
+    expect(copy.copy("referral", "toString")("subject")).toBe("Test subject");
+    expect(copy.copy("referral", "constructor")("subject")).toBe("Test subject");
     expect(reports).toEqual([
       { email: "referral", problems: [] },
       { email: "welcome", off: "missing", problems: [expect.any(String)] },
