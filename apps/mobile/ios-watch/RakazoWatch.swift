@@ -239,6 +239,9 @@ private struct WatchChats: View {
           WatchRequest(action: .picture, scope: scope, bot: id, pictureKey: key))
         guard let data = reply.picture else { continue }
         picture = data
+      } catch WatchFailure.reload where !refreshAccess {
+        // The refreshed roster can still include a bot whose picture is unavailable.
+        continue
       } catch WatchFailure.reload, WatchFailure.signIn {
         // A picture check can be the first sign that a saved bot is no longer accessible.
         guard batch == pictureBatch, self.scope == scope, phase == .active else { return }
