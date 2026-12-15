@@ -268,6 +268,22 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
       throw new Error("OIDC_ISSUER must be an HTTPS issuer URL");
     }
   }
+  // Some providers publish client-scoped keys under a non-standard discovery document; the
+  // issuer above still binds the verified ID token.
+  const discoveryUrl = optional(source.OIDC_DISCOVERY_URL);
+  if (discoveryUrl) {
+    try {
+      const url = new URL(discoveryUrl);
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+        throw new Error();
+    } catch {
+      throw new Error("OIDC_DISCOVERY_URL must be an HTTPS URL");
+    }
+    if (!issuer || !clientId || !clientSecret)
+      throw new Error(
+        "OIDC_DISCOVERY_URL requires OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET",
+      );
+  }
   for (const key of [
     "RAKAZO_FIRST_ACCOUNT_SETUP",
     "AUTH_PASSWORD_ENABLED",
@@ -309,6 +325,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
           issuer,
           clientId,
           clientSecret,
+          discoveryUrl,
           name: optional(source.OIDC_NAME) ?? "SSO",
           scopes: (optional(source.OIDC_SCOPES) ?? "openid email profile")
             .split(/[\s,]+/)

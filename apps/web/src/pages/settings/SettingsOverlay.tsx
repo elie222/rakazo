@@ -62,6 +62,8 @@ export function SettingsOverlay({
   email,
   name,
   section: requestedSection,
+  initialModelProvider,
+  onClearInitialModelProvider,
   onSectionChange,
   onNameSaved,
   timezone,
@@ -95,6 +97,9 @@ export function SettingsOverlay({
   email?: string | null;
   name: string;
   section: SettingsSection;
+  /** Opens Models directly on this provider's connection setup form. */
+  initialModelProvider?: string | null;
+  onClearInitialModelProvider?: () => void;
   onSectionChange: (section: SettingsSection) => void;
   onNameSaved?: () => Promise<void>;
   timezone: string | null;
@@ -295,7 +300,7 @@ export function SettingsOverlay({
         initialFocus={() =>
           section === "usage" ? (usageRef.current ?? panelRef.current) : panelRef.current
         }
-        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
+        className="flex h-[min(760px,calc(100%-2rem))] max-h-[calc(100%-2rem)] w-[min(936px,calc(100%-2rem))] flex-col gap-0 overflow-hidden rounded-2xl p-0 pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-[936px]"
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 md:contents">
@@ -505,7 +510,13 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "updates" && showUpdates ? <DesktopUpdateSection /> : null}
                   {section === "models" ? (
-                    <ModelSettingsOverlay embedded scope="account" onClose={requestClose} />
+                    <ModelSettingsOverlay
+                      embedded
+                      scope="account"
+                      initialProvider={initialModelProvider}
+                      onClearInitialProvider={onClearInitialModelProvider}
+                      onClose={requestClose}
+                    />
                   ) : null}
                   {section === "memory" ? (
                     <MemorySettingsOverlay onBusyChange={setMemoryBusy} />

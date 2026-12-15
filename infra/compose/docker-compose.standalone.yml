@@ -8,7 +8,7 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    pids_limit: 200
+    pids_limit: 512
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2g}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-rakazo}
@@ -76,6 +76,7 @@ services:
     user: root
     security_opt:
       - no-new-privileges:true
+      - label=disable
     pids_limit: 256
     mem_limit: 512m
     environment:
@@ -573,6 +574,7 @@ services:
       TRUSTED_PROXIES:
       CLIENT_IP_HEADER:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-SSO}

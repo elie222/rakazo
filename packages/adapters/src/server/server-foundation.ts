@@ -24,7 +24,11 @@ import type { Experiments } from "../analytics/experiments.js";
 import { addExperimentTags, createExperiments } from "../analytics/experiments.js";
 import { createProductAnalytics } from "../analytics/product-analytics.js";
 import type { ApnsVoipConfig } from "../calls/apns-voip.js";
-import { createApnsActivityProvider, createApnsVoipProvider } from "../calls/apns-voip-config.js";
+import {
+  createApnsActivityProvider,
+  createApnsDesktopProvider,
+  createApnsVoipProvider,
+} from "../calls/apns-voip-config.js";
 import { PrismaMeetingCalendarAccounts } from "../meetings/calendar/calendar-accounts.js";
 import { meetingCalendarScope } from "../meetings/calendar/calendar-notifications.js";
 import { MeetingCalendarService } from "../meetings/calendar/calendar-service.js";
@@ -165,7 +169,9 @@ export async function startServerFoundation(input: {
   };
 }
 
-/** Phone push, VoIP calls and live status cards, built alike in the API and the worker. */
+/**
+ * Phone and desktop push, VoIP calls and live status cards, built alike in the API and the worker.
+ */
 export async function createPushDelivery(input: {
   prisma: PrismaClient;
   jobs: JobPublisher;
@@ -191,6 +197,7 @@ export async function createPushDelivery(input: {
       jobs: input.jobs,
       accessToken: input.expoAccessToken,
       voip: await createApnsVoipProvider(apnsVoip),
+      desktop: await createApnsDesktopProvider(apnsVoip),
     });
   const activityPush = await createApnsActivityProvider(apnsVoip);
   const workActivities = activityPush

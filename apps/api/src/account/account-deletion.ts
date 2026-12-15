@@ -1,4 +1,5 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
+import { devSandboxTemplateDeleteJob } from "@rakazo/adapter-kit";
 import {
   destroyBot,
   forgetPageShareSecrets,
@@ -511,9 +512,14 @@ async function deleteClaimedSpaces(
       input.onReleased?.(spaceId);
       continue;
     }
-    const cleanup = await Promise.allSettled(
-      deleted.artifactKeys.map((storageKey) => deps.artifacts.remove(storageKey, context(spaceId))),
-    );
+    const cleanup = await Promise.allSettled([
+      ...deleted.artifactKeys.map((storageKey) =>
+        deps.artifacts.remove(storageKey, context(spaceId)),
+      ),
+      ...(deleted.devSandboxTemplates ?? []).map((template) =>
+        deps.jobs.enqueue(devSandboxTemplateDeleteJob(template)),
+      ),
+    ]);
     for (const result of cleanup) {
       if (result.status === "rejected") getLogger().error("space file cleanup", result.reason);
     }

@@ -150,8 +150,6 @@ export const AR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "تعذّر الوصول إلى هذا العنوان.",
   "A connection attempt is already running.": "توجد محاولة اتصال قيد التشغيل بالفعل.",
   "Could not open that server. {detail}": "تعذّر فتح هذا الخادم. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "تعذّرت إعادة الاتصال بالخادم المحفوظ. {detail}",
   "The server page did not become ready.": "لم تصبح صفحة الخادم جاهزة.",
   "Page failed to load.": "فشل تحميل الصفحة.",
   "Renderer stopped ({reason}).": "توقف العارض ({reason}).",
@@ -265,4 +263,25 @@ export const AR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "هل تسمح لـ {name} بعرض الإشعارات؟",
   "{name} was removed.": "تمت إزالة {name}.",
   "Move to Trash": "نقل إلى سلة المهملات",
+  "Can't read this part of the screen.": "تتعذر قراءة هذا الجزء من الشاشة.",
+  "Can't tell which window is on top here.": "يتعذر معرفة النافذة التي في المقدمة هنا.",
+  "Password fields can't be picked.": "لا يمكن اختيار حقول كلمات السر.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "الاختيار غير متاح على سطح المكتب هذا. اضغط على Enter للسؤال دون اختيار.",
+  "Point and Ask": "أشِر واسأل",
+  "Region of {app}": "منطقة من {app}",
+  Screen: "الشاشة",
+  "Screen region": "منطقة من الشاشة",
+  "This looks like a password or key, so it can't be picked.":
+    "يبدو هذا ككلمة سر أو مفتاح، لذا لا يمكن اختياره.",
+  "This window is private, so it can't be picked.": "هذه النافذة خاصة، لذا لا يمكن اختيارها.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "لاختيار منطقة، اسمح لـ Rakazo في إعدادات النظام > الخصوصية والأمن > تسجيل الشاشة.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "للاختيار، اسمح لـ Rakazo في إعدادات النظام > الخصوصية والأمن > تسهيلات الاستخدام.",
+  "Turn on accessibility support to pick.": "شغّل دعم تسهيلات الاستخدام للاختيار.",
+  "Can’t reach Rakazo Cloud": "تعذّر الوصول إلى Rakazo Cloud",
+  "Can’t reach {host}": "تعذّر الوصول إلى {host}",
+  "Reconnecting…": "جارٍ إعادة الاتصال…",
+  "Switch server": "تبديل الخادم",
 };

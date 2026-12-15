@@ -1,0 +1,242 @@
+import type {
+  AdapterContext,
+  RealtimeAudioFormat,
+  RealtimeVoiceEvent,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
+} from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
+import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
+import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
+
+export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
+const REALTIME_URL =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const DEFAULT_VOICE = "Aoede";
+const GEMINI_INPUT_RATE = 16_000;
+const GEMINI_OUTPUT_RATE = 24_000;
+
+interface GeminiLiveServerMessage {
+  setupComplete?: Record<string, unknown>;
+  serverContent?: {
+    interrupted?: boolean;
+    turnComplete?: boolean;
+    generationComplete?: boolean;
+    inputTranscription?: { text?: string };
+    outputTranscription?: { text?: string };
+    modelTurn?: {
+      parts?: {
+        inlineData?: { mimeType?: string; data?: string };
+        text?: string;
+      }[];
+    };
+  };
+  toolCall?: {
+    functionCalls?: {
+      id?: string;
+      name?: string;
+      args?: Record<string, unknown>;
+    }[];
+  };
+  error?: { code?: number; message?: string; status?: string };
+}
+
+function encodeInboundForGemini(payload: string, format: RealtimeAudioFormat): string {
+  const bytes = Buffer.from(payload, "base64");
+  const pcm16k =
+    format === "pcm16_24k"
+      ? resamplePcm16(bytes, GEMINI_OUTPUT_RATE, GEMINI_INPUT_RATE)
+      : resamplePcm16(ulawToPcm16(bytes), 8_000, GEMINI_INPUT_RATE);
+  return Buffer.from(pcm16k.buffer, pcm16k.byteOffset, pcm16k.byteLength).toString("base64");
+}
+
+function encodeOutboundFromGemini(payload: string, format: RealtimeAudioFormat): string {
+  if (format === "pcm16_24k") return payload;
+  const bytes = Buffer.from(payload, "base64");
+  const ulaw = pcm16ToUlaw(resamplePcm16(bytes, GEMINI_OUTPUT_RATE, 8_000));
+  return Buffer.from(ulaw.buffer, ulaw.byteOffset, ulaw.byteLength).toString("base64");
+}
+
+function normalizeModelName(model: string): string {
+  return model.startsWith("models/") ? model : `models/${model}`;
+}
+
+/** Opens a Google Gemini Live (`BidiGenerateContent`) bidirectional audio session. */
+export function openGoogleRealtimeSession(
+  request: RealtimeVoiceSessionRequest,
+  context: AdapterContext,
+  /** Tests point this at a local server. */
+  options: { url?: string } = {},
+): Promise<RealtimeVoiceSession> {
+  const model = normalizeModelName(request.model || GOOGLE_REALTIME_MODEL);
+  const url = new URL(options.url ?? REALTIME_URL);
+  const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
+  const log = getLogger();
+  const voiceName = request.voiceId?.trim() || DEFAULT_VOICE;
+  const toolNameByCallId = new Map<string, string>();
+  let partyTranscript = "";
+  let agentTranscript = "";
+
+  const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
+  const flushTranscript = (speaker: "party" | "agent") => {
+    const text = (speaker === "party" ? partyTranscript : agentTranscript).trim();
+    if (speaker === "party") partyTranscript = "";
+    else agentTranscript = "";
+    if (text) emit({ type: "transcript", speaker, text });
+  };
+
+  return openRealtimeSocket<RealtimeVoiceSession>(
+    {
+      providerName: "Google Gemini",
+      url,
+      headers: { "x-goog-api-key": request.apiKey },
+      signal: request.signal,
+      acceptBinaryJson: true,
+      onOpen: (handle) => {
+        const setup: Record<string, unknown> = {
+          model,
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
+          },
+          systemInstruction: {
+            parts: [{ text: request.instructions }],
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+        };
+        if (request.tools.length > 0) {
+          setup.tools = [
+            {
+              functionDeclarations: request.tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                parameters: tool.parameters,
+              })),
+            },
+          ];
+        }
+        handle.send({ setup });
+      },
+      onMessage: (raw, handle) => {
+        let msg: GeminiLiveServerMessage;
+        try {
+          msg = JSON.parse(raw) as GeminiLiveServerMessage;
+        } catch {
+          log.warn("Google Gemini realtime sent an unreadable event");
+          return;
+        }
+
+        if (msg.setupComplete !== undefined) {
+          handle.markOpened();
+          return;
+        }
+
+        if (msg.error) {
+          log.warn("Google Gemini realtime error", {
+            code: msg.error.code,
+            status: msg.error.status,
+          });
+          handle.failBeforeOpen(
+            msg.error.message || msg.error.status || "The voice service refused the call.",
+          );
+          return;
+        }
+
+        if (msg.toolCall?.functionCalls) {
+          flushTranscript("party");
+          for (const call of msg.toolCall.functionCalls) {
+            if (!call.id || !call.name) continue;
+            toolNameByCallId.set(call.id, call.name);
+            emit({
+              type: "tool_call",
+              callId: call.id,
+              name: call.name,
+              arguments: JSON.stringify(call.args ?? {}),
+            });
+          }
+        }
+
+        const content = msg.serverContent;
+        if (!content) return;
+
+        if (content.interrupted) {
+          flushTranscript("agent");
+          emit({ type: "speech_started" });
+        }
+        if (content.inputTranscription?.text) {
+          partyTranscript += content.inputTranscription.text;
+        }
+        if (content.outputTranscription?.text) {
+          flushTranscript("party");
+          agentTranscript += content.outputTranscription.text;
+        }
+        for (const part of content.modelTurn?.parts ?? []) {
+          if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
+            flushTranscript("party");
+            emit({
+              type: "audio",
+              payload: encodeOutboundFromGemini(part.inlineData.data, format),
+            });
+          }
+        }
+        if (content.turnComplete || content.generationComplete) {
+          flushTranscript("party");
+          flushTranscript("agent");
+        }
+      },
+      onClose: (closedOnPurpose, error) => {
+        flushTranscript("party");
+        flushTranscript("agent");
+        emit(closedOnPurpose ? { type: "closed" } : { type: "closed", error });
+      },
+    },
+    context,
+    (handle) => ({
+      appendAudio: (payload) => {
+        handle.send(
+          {
+            realtimeInput: {
+              mediaChunks: [
+                {
+                  mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
+                  data: encodeInboundForGemini(payload, format),
+                },
+              ],
+            },
+          },
+          { dropIfBackedUp: true },
+        );
+      },
+      instruct: (text) => {
+        handle.send({
+          clientContent: {
+            turns: [{ role: "user", parts: [{ text }] }],
+            turnComplete: true,
+          },
+        });
+      },
+      toolResult: (callId, output, respond) => {
+        const name = toolNameByCallId.get(callId) ?? "";
+        toolNameByCallId.delete(callId);
+        handle.send({
+          toolResponse: {
+            functionResponses: [
+              {
+                id: callId,
+                name,
+                response: { output },
+                ...(respond ? {} : { scheduling: "SILENT" }),
+              },
+            ],
+          },
+        });
+      },
+      close: () => handle.close(),
+    }),
+  );
+}

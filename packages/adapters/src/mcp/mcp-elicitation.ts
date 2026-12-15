@@ -23,7 +23,6 @@ import {
 } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
-import { MCP_APP_CLIENT_CAPABILITIES } from "./mcp-app.js";
 import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 
 /** Form mode only: a server never sends this client to a URL. */
@@ -522,9 +521,13 @@ async function answerInputRequests(
   return answers;
 }
 
-/** What this client tells every server it can do: show apps, and when asked for, take questions. */
+/**
+ * What this client tells MCP servers it can do. MCP Apps (`io.modelcontextprotocol/ui`) are not
+ * advertised because the app host intentionally refuses `tools/call`; advertising it causes
+ * servers to defer write tools to interactive forms that cannot be submitted here.
+ */
 export function mcpClientCapabilities(elicitation: boolean): ClientCapabilities {
-  return { ...MCP_APP_CLIENT_CAPABILITIES, ...(elicitation ? MCP_ELICITATION_CAPABILITIES : {}) };
+  return elicitation ? { ...MCP_ELICITATION_CAPABILITIES } : {};
 }
 
 /** Aborts once every one of `signals` has; never, when there are none. `stop` drops its
