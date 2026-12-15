@@ -43,13 +43,13 @@ import { InstalledConnectorProvider } from "../../integrations/installed-connect
 import { IntegrationProviderSettings } from "../../integrations/integration-provider-settings.js";
 import { McpEventClient } from "../../mcp/events/event-client.js";
 import { McpConnector, mcpStdioOptionsFromEnv } from "../../mcp/mcp-connector.js";
-import { McpOAuthBroker } from "../../mcp/mcp-oauth.js";
-import type { McpOAuthDefaultClients } from "../../mcp/mcp-oauth-default-clients.js";
+import { McpOAuthBroker } from "../../mcp/oauth/mcp-oauth.js";
+import type { McpOAuthDefaultClients } from "../../mcp/oauth/mcp-oauth-default-clients.js";
 import {
   defaultListsServer,
   McpOAuthDefaultClientSettings,
   parseMcpOAuthDefaultClients,
-} from "../../mcp/mcp-oauth-default-clients.js";
+} from "../../mcp/oauth/mcp-oauth-default-clients.js";
 import { reconcileMediaVideos } from "../../media/media-video-poll.js";
 import { createMessagingContextLoader } from "../../messaging/messaging-context.js";
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";

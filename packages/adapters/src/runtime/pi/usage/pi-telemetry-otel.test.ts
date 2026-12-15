@@ -10,6 +10,7 @@ import {
 } from "@opentelemetry/sdk-trace";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, expect, it, vi } from "vitest";
+import { shutdownPiTelemetry, withPiTelemetry } from "./pi-telemetry.js";
 import {
   createPiTelemetryExporter,
   otelPiContext,
@@ -70,10 +71,10 @@ it("exports OTLP/HTTP with standard endpoint, headers and service name on shutdo
   }
 });
 
-it("sends protobuf when the traces protocol asks for it, over the general protocol", async () => {
+it("exports with only a traces endpoint and prefers the traces protocol", async () => {
   const contentTypes: Array<string | undefined> = [];
   const server = createServer((request, response) => {
-    if (request.method === "POST" && request.url === "/v1/traces") {
+    if (request.method === "POST" && request.url === "/custom/traces") {
       contentTypes.push(request.headers["content-type"]);
     }
     request.resume();
@@ -82,23 +83,21 @@ it("sends protobuf when the traces protocol asks for it, over the general protoc
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   vi.stubEnv(
-    "OTEL_EXPORTER_OTLP_ENDPOINT",
-    `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+    `http://127.0.0.1:${(server.address() as AddressInfo).port}/custom/traces`,
   );
   vi.stubEnv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json");
   vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/protobuf");
-  const exporter = await createPiTelemetryExporter();
   try {
-    await exporter.context.startSpan({ name: "pi.ai.request" }, async () => {});
-    await exporter.shutdown();
-    expect(contentTypes).toEqual(["application/x-protobuf"]);
+    await withPiTelemetry({ botId: "bot", runId: "run", routineId: null }, async () => {});
   } finally {
-    await exporter.shutdown().catch(() => undefined);
+    await shutdownPiTelemetry();
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
   }
+  expect(contentTypes).toEqual(["application/x-protobuf"]);
 });
 
 it("warns when the collector refuses an export", async () => {

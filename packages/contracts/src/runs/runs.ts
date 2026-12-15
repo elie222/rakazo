@@ -25,6 +25,10 @@ export const COMPUTER_DAMAGED_ERROR =
 export const COMPUTER_RECOVERY_REQUIRED_ERROR =
   "This computer stopped working. Recover the computer to rebuild it.";
 
+/** The stopped computer's disk outgrew every machine the provider can start it on. */
+export const COMPUTER_DISK_TOO_LARGE_ERROR =
+  "This computer's files are too large for it to start. Recover the computer to start again from its last save.";
+
 /** Whether an error says the computer hours are spent, which only a plan change can fix. */
 export function isComputerAllowanceUsed(message: string | null | undefined): boolean {
   return message?.startsWith(COMPUTER_ALLOWANCE_USED_ERROR) ?? false;

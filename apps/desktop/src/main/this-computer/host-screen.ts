@@ -9,9 +9,10 @@ import {
   agentDesktopCli,
   createAgentDesktopHostScreen,
 } from "@rakazo/adapters/agent-desktop-host-screen";
+import type { CuaHostScreenOptions } from "@rakazo/adapters/cua-host-screen";
 import { createCuaHostScreen, cuaDriverConnector } from "@rakazo/adapters/cua-host-screen";
-import type { HostScreen } from "@rakazo/adapters/host-screen";
-import { HostScreenError } from "@rakazo/adapters/host-screen";
+import type { HostScreen, HostScreenScope } from "@rakazo/adapters/host-screen";
+import { EXPIRED_LIVE_GRANT_MESSAGE, HostScreenError } from "@rakazo/adapters/host-screen";
 
 export const SCREEN_LOCKED_MESSAGE =
   "The user's screen is locked, so their apps can't be seen or used. Ask them to unlock it, then try again.";
@@ -182,11 +183,14 @@ export function createDesktopHostScreen(options: {
   permissions: ScreenPermissionApi;
   /** A locked screen hides every window, so apps opened behind it show none. */
   locked: () => boolean;
+  liveTarget?: (grant: string) => { appId: string; pid: number; signal: AbortSignal } | undefined;
+  watch?: CuaHostScreenOptions["watch"];
   fitImage?: AgentDesktopHostScreenOptions["fitImage"];
 }): HostScreen | undefined {
   let screen: HostScreen;
   if (options.platform === "darwin")
     screen = createCuaHostScreen({
+      watch: options.watch,
       connect: async () =>
         cuaDriverConnector({ command: await options.driver(), home: options.home })(),
       permissions: () => ensureScreenPermissions(options.permissions),
@@ -202,14 +206,48 @@ export function createDesktopHostScreen(options: {
   const unlocked = () => {
     if (options.locked()) throw new HostScreenError(SCREEN_LOCKED_MESSAGE);
   };
+  function liveTarget(grant: string, app: string) {
+    const target = options.liveTarget?.(grant);
+    if (!target?.appId || target.signal.aborted) return;
+    if (options.platform === "win32") {
+      // The picker uses ProcessName, while a chat approval can include the .exe suffix.
+      const name = target.appId.toLowerCase();
+      const requested = app.toLowerCase();
+      if (requested !== name && requested !== `${name}.exe`) return;
+    } else if (target.appId !== app) return;
+    return target;
+  }
+  function selected(scope: HostScreenScope, app: string) {
+    if (!scope.live && !scope.snapshot && !scope.liveGrant) return { scope, app };
+    const target = scope.liveGrant && liveTarget(scope.liveGrant, app);
+    if (!target) throw new HostScreenError(EXPIRED_LIVE_GRANT_MESSAGE);
+    return {
+      app: target.appId,
+      scope: { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) },
+    };
+  }
   return {
+    hasLiveGrant(grant, app) {
+      return !options.locked() && !!liveTarget(grant, app);
+    },
+    async *watch(scope, app) {
+      unlocked();
+      if (!screen.watch) return;
+      const target = selected(scope, app);
+      for await (const frame of screen.watch(target.scope, target.app)) {
+        unlocked();
+        yield frame;
+      }
+    },
     observe: async (scope, app, observeOptions) => {
       unlocked();
-      return screen.observe(scope, app, observeOptions);
+      const target = selected(scope, app);
+      return screen.observe(target.scope, target.app, observeOptions);
     },
     act: async (scope, app, actions) => {
       unlocked();
-      return screen.act(scope, app, actions);
+      const target = selected(scope, app);
+      return screen.act(target.scope, target.app, actions);
     },
     close: () => screen.close(),
   };

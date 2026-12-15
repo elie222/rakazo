@@ -20,6 +20,7 @@ import { useEventListener } from "../../../lib/use-event-listener";
 import { MessagePinsProvider } from "../chat/message-pins";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import { isEditableTarget } from "../shell-shortcuts";
+import { PointLive } from "./point-live";
 import { PointPanelContext } from "./point-panel-context";
 import { pointPanelParts } from "./point-panel-parts";
 import type { PointAsk } from "./use-point-ask";
@@ -64,7 +65,13 @@ export function PointAskLayout({
   composer: ReactNode;
 }) {
   const { t } = useLingui();
-  const { bridge, state, bots, active, open: openBot } = pointAsk;
+  const { bridge, state, bots, active, owner, choices, navigate } = pointAsk;
+  const selected = bots.find((bot) => bot.id === state.botId);
+  useEffect(() => {
+    if (selected && selected.id !== active?.id && state.phase !== "panel")
+      navigate(`/app/${selected.id}`);
+  }, [selected, active?.id, navigate, state.phase]);
+
   const composing = state.phase !== "panel";
   const contentRef = useRef<HTMLDivElement>(null);
   const [closing, setClosing] = useState(false);
@@ -107,6 +114,12 @@ export function PointAskLayout({
     void bridge.close();
   }
 
+  function openBot(id: string) {
+    if (!owner || !bots.some((bot) => bot.id === id)) return;
+    void bridge.setBots(choices, id, owner);
+    if (state.phase === "panel") navigate(`/app/${id}`);
+  }
+
   function cycle(step: 1 | -1) {
     if (bots.length < 2 || pointAsk.sending) return;
     const index = bots.findIndex((bot) => bot.id === active?.id);
@@ -143,7 +156,31 @@ export function PointAskLayout({
           )}
         >
           {bots.length ? (
-            composer
+            <div className="flex items-center">
+              <div className="point-composer min-w-0 flex-1">{composer}</div>
+              {pointAsk.live &&
+              active &&
+              state.botId === active.id &&
+              state.liveDeviceId &&
+              state.sources.length === 1 &&
+              state.phase === "composing" &&
+              state.sources[0]?.source.role !== "region" ? (
+                <PointLive
+                  key={JSON.stringify([state.session, active.id, state.liveDeviceId, picked])}
+                  alternateApp={state.liveAlternate}
+                  shareWindow={(enabled) => bridge.shareWindow?.(state.session, enabled)}
+                  onHighlight={(label, window) =>
+                    void bridge.highlight?.(state.session, label, window)
+                  }
+                  selection={state.sources[0]!.source.label}
+                  targetApp={state.liveApp ?? state.sources[0]!.source.app}
+                  app={state.sources[0]!.source.app}
+                  deviceId={state.liveDeviceId}
+                  botId={active.id}
+                  close={close}
+                />
+              ) : null}
+            </div>
           ) : (
             <div className="flex items-center gap-2 py-2 ps-4 pe-2 text-body-sm">
               <span className="flex-1">{t`Point and Ask needs a bot with private chats.`}</span>
