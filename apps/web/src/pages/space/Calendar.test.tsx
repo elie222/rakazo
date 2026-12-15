@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
 import type { CalendarEntry, CreateCalendarEntryInput } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -25,6 +26,7 @@ vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 import { CalendarPage } from "./Calendar";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+i18n.loadAndActivate({ locale: "en", messages: {} });
 
 afterEach(() => vi.useRealTimers());
 
@@ -137,5 +139,40 @@ it("starts each new event without the times of the one before", async () => {
     );
   } finally {
     unmount();
+  }
+});
+
+it("names weekdays in the app's language and statuses by their label", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 10, 9) });
+  i18n.loadAndActivate({ locale: "es", messages: {} });
+  api.calendar.range.mockResolvedValue([
+    {
+      id: "rec:1",
+      source: "collection",
+      title: "Offsite",
+      startsAt: new Date(2026, 5, 10).toISOString(),
+      endsAt: null,
+      allDay: true,
+      status: "planned",
+      notes: null,
+      editable: false,
+      collectionId: null,
+      recordId: "1",
+      routineId: null,
+      botId: null,
+      meetingSessionId: null,
+    },
+  ]);
+  const unmount = await mount();
+  try {
+    await click("Offsite");
+    const text = document.body.textContent ?? "";
+    expect(text).toContain(["dom", "lun", "mar", "mié", "jue", "vie", "sáb"].join(""));
+    // Tests render English copy, so this checks the status label instead of the raw value.
+    expect(text).toContain("Planned");
+    expect(text).not.toMatch(/\bplanned\b/);
+  } finally {
+    unmount();
+    i18n.loadAndActivate({ locale: "en", messages: {} });
   }
 });

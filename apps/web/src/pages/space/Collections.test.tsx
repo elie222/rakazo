@@ -448,3 +448,36 @@ it("starts a new record empty after another list's record was cancelled", async 
   });
   view.unmount();
 });
+
+it("shows a date saved with a time in the record edit form as the viewer's day", async () => {
+  vi.stubEnv("TZ", "Asia/Tokyo");
+  api.collections.list.mockResolvedValue([
+    {
+      ...collection,
+      fields: [...collection.fields, { id: "due", name: "Due", type: "date" as const }],
+    },
+  ]);
+  api.collections.records.list.mockResolvedValue([
+    { ...record, values: { ...record.values, due: "2026-12-01T20:00:00.000Z" } },
+  ]);
+  const view = mount();
+  const card = await waitForElement(() =>
+    Array.from(view.container.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Follow up with Acme"),
+    ),
+  );
+  act(() => card.click());
+  const edit = await waitForElement(() =>
+    Array.from(document.body.querySelectorAll("button")).find(
+      (el) => el.textContent?.trim() === "Edit",
+    ),
+  );
+  act(() => edit.click());
+
+  const due = await waitForElement(() =>
+    document.body.querySelector<HTMLInputElement>("#rec-field-due"),
+  );
+  expect(due.value).toBe("2026-12-02");
+  view.unmount();
+  vi.unstubAllEnvs();
+});
