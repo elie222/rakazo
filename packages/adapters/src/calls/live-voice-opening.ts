@@ -10,8 +10,8 @@ import { liveVoiceBotCallContext, liveVoiceBotCallOpening } from "./live-voice.p
 
 /** Enough of an event or a routine to talk about; the bot itself reads the rest in the chat. */
 const TASK_MAX = 1_500;
-/** A muted device sends no sound, so the bot does not wait for it longer than this. */
-const DEVICE_SOUND_MS = 2_500;
+/** A muted device sends no sound, so it is not waited for longer than this. */
+const DEVICE_SOUND_MS = 5_000;
 
 export interface LiveVoiceOpening {
   /** Why the bot called. */
@@ -60,20 +60,30 @@ export async function loadLiveVoiceOpening(
 }
 
 /**
- * Runs `speak` once the device is on the call, which its first sound shows: what the bot says
- * before that plays to nobody.
+ * Keeps what the bot says until the device is on the call, which its first sound shows: earlier
+ * it plays to nobody. So the bot can start on its first words while the device still connects.
  */
-export function onDeviceSound(speak: () => void): { heard(): void; end(): void } {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const end = () => {
-    clearTimeout(timer);
-    timer = undefined;
-  };
-  const heard = () => {
-    if (!timer) return;
-    end();
-    speak();
-  };
-  timer = setTimeout(heard, DEVICE_SOUND_MS);
-  return { heard, end };
+export class HeldOpening {
+  private held: [payload: string, awaited?: boolean][] | undefined = [];
+  private readonly timer = setTimeout(() => this.deviceHeard(), DEVICE_SOUND_MS);
+
+  constructor(private readonly play: (payload: string, awaited?: boolean) => void) {}
+
+  /** Plays it now, or once the device is there. */
+  say(payload: string, awaited?: boolean): void {
+    if (this.held) this.held.push([payload, awaited]);
+    else this.play(payload, awaited);
+  }
+
+  deviceHeard(): void {
+    if (!this.held) return;
+    clearTimeout(this.timer);
+    const held = this.held;
+    this.held = undefined;
+    for (const audio of held) this.play(...audio);
+  }
+
+  end(): void {
+    clearTimeout(this.timer);
+  }
 }
