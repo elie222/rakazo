@@ -89,8 +89,11 @@ export type RealtimeVoiceEvent =
    * `toolResult`. It follows the `transcript` of those words, when there were any.
    */
   | { type: "delegation"; callId: string }
-  /** The session ended; `error` says why when it was not closed on purpose. */
-  | { type: "closed"; error?: string };
+  /**
+   * The session ended; `error` says why when it was not closed on purpose, and `renewable` that a
+   * new session, told what was said so far in `delegation.context`, can go on with the call.
+   */
+  | { type: "closed"; error?: string; renewable?: boolean };
 
 export interface RealtimeVoiceSessionRequest {
   apiKey: string;

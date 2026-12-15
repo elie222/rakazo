@@ -1,23 +1,13 @@
 import type { RealtimeVoiceSessionRequest } from "@rakazo/adapter-kit";
+import { isLoud } from "../../../voice/pcm-loudness.js";
 import { hasWords, LiveTranscript } from "./live-transcript.js";
 
-/** RMS of a PCM16 chunk above which the model is speaking; its stream never pauses. */
-const LOUD = 250;
 /** Keeps the pauses inside a sentence. */
 const HANGOVER_MS = 400;
 /** The caller's last words can be transcribed just after the delegation they caused. */
 const LATE_WORDS_MS = 250;
 const MISSING_WORDS_MS = 1_000;
 const CLOSE_GRACE_MS = 3_000;
-
-/** Whether a chunk of PCM16 holds speech rather than silence or faint noise. */
-export function isLoud(pcm: Buffer): boolean {
-  const samples = pcm.length >> 1;
-  if (!samples) return false;
-  let sum = 0;
-  for (let i = 0; i < samples; i++) sum += pcm.readInt16LE(i * 2) ** 2;
-  return Math.sqrt(sum / samples) > LOUD;
-}
 
 /** Why the service ended a session nobody here closed. */
 function endReason(reason: string | undefined): string {
@@ -34,6 +24,7 @@ export class LiveConversation {
   private readonly transcript: LiveTranscript;
   private closing: Promise<void> | undefined;
   private endedBecause: string | undefined;
+  private refused = false;
   private lastLoudAt = Number.NEGATIVE_INFINITY;
   private heldQuiet: Buffer | undefined;
   /** Delegations waiting for the words that caused them to finish arriving. */
@@ -112,6 +103,7 @@ export class LiveConversation {
   /** The service closed the session, on its own or because `close` asked for it. */
   serviceClosed(reason: string | undefined): void {
     this.endedBecause = endReason(reason);
+    this.refused = reason === "content";
     this.confirmClosed();
   }
 
@@ -120,7 +112,9 @@ export class LiveConversation {
     this.confirmClosed();
     this.stop();
     const reason = this.closing ? undefined : (this.endedBecause ?? error);
-    this.onEvent(reason ? { type: "closed", error: reason } : { type: "closed" });
+    this.onEvent(
+      reason ? { type: "closed", error: reason, renewable: !this.refused } : { type: "closed" },
+    );
   }
 
   /** Reports the last words, asks the service to finish, and drops the connection after it did. */

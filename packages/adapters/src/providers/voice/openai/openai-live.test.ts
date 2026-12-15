@@ -271,6 +271,10 @@ it("says why the service ended the call", async () => {
   await until(() => events.some((event) => event.type === "closed"));
   expect(events).toEqual([
     { type: "transcript", speaker: "agent", text: "Chwila" },
-    { type: "closed", error: "The call reached the longest time the voice service allows." },
+    {
+      type: "closed",
+      error: "The call reached the longest time the voice service allows.",
+      renewable: true,
+    },
   ]);
 });
