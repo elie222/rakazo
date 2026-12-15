@@ -487,8 +487,8 @@ export class PhoneCallService {
     call: { id: string; threadId: string },
     status: "connected" | "on_hold",
     lease: HeldLease,
-  ): Promise<void> {
-    await this.transition(call, status === "connected" ? "on_hold" : "connected", status, lease);
+  ): Promise<boolean> {
+    return this.transition(call, status === "connected" ? "on_hold" : "connected", status, lease);
   }
 
   /** A late answer must never undo a hold or reset the connection time. */
@@ -501,7 +501,7 @@ export class PhoneCallService {
     from: "dialing" | "connected" | "on_hold",
     status: "connected" | "on_hold",
     source: Date | HeldLease,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const card = await runAsSystem("update a call's status", () =>
       this.deps.prisma.$transaction(async (tx) => {
         // Match finish and thread deletion: lock the thread before updating the call.
@@ -510,13 +510,13 @@ export class PhoneCallService {
           where: {
             id: call.id,
             threadId: call.threadId,
-            status: from,
+            status: from === "dialing" ? from : { in: [from, status] },
             endReason: null,
             userHangupPending: false,
           },
           data: { status, connectedAt: source instanceof Date ? source : undefined },
         });
-        if (!moved.count) return null;
+        if (!moved.count) return false as const;
         if (!(source instanceof Date)) await assertLeaseHeld(tx, source);
         return changePhoneCallCard(tx, call, (block) =>
           block.status === status ? null : { ...block, status },
@@ -529,6 +529,7 @@ export class PhoneCallService {
         this.deps.events.notify(call.threadId, card.seq),
       );
     }
+    return card !== false;
   }
 
   /** Records transcript lines, refreshes the card's count, and returns how many fit. */

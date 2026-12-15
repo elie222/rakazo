@@ -5,6 +5,7 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import { deferred, flush } from "@rakazo/core/test-async";
+import { withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -15,6 +16,7 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
+import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-service.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -152,6 +154,22 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(sessions).toHaveLength(0);
   });
 
+  it("replays a short call when the terminal callback deferred the wake to media", async () => {
+    const { bridge, calls, callId, socket, sessions, start, externalId } = await connect();
+    vi.spyOn(calls, "answered").mockImplementationOnce(async () => {
+      await withLease(db.prisma, phoneCallLeaseKey(callId), { ttlMs: PHONE_CALL_LEASE_MS }, () =>
+        calls.observe({ externalId, status: "completed" }),
+      );
+    });
+    start();
+    socket.receive({ event: "media", media: { payload: GREETING, track: "inbound" } });
+    await bridge.drain();
+    expect(sessions[0]?.audio).toEqual([GREETING]);
+    expect(sessions[0]?.closed).toBe(true);
+    expect(socket.sent).toEqual([]);
+    expect((await db.row(callId)).wakePending).toBe(false);
+  });
+
   it("uses the provider's connection time when it answers during setup", async () => {
     const { bridge, calls, socket, run, callId, started } = await connect();
     const answered = calls.answered.bind(calls);
@@ -210,7 +228,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       .spyOn(calls, "setStatus")
       .mockImplementationOnce(async (call, status, lease) => {
         await release.promise;
-        await setStatus(call, status, lease);
+        return setStatus(call, status, lease);
       });
     session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
     session.emit({ type: "audio", payload: GREETING });
@@ -247,6 +265,21 @@ postgres("phone call bridge (PostgreSQL)", () => {
     session.emit({ type: "audio", payload: GREETING });
     expect(socket.sent.at(-1)).toBe(twilioMediaCodec.audio(STREAM, GREETING));
     expect((await db.row(callId)).status).toBe("connected");
+    await bridge.drain();
+  });
+
+  it("stays muted after a failed hold and refuses a resume after hangup intent", async () => {
+    const { bridge, calls, callId, socket, started, run } = await connect();
+    const session = await started();
+    vi.spyOn(calls, "setStatus").mockRejectedValueOnce(new Error("rollback"));
+    session.emit({ type: "tool_call", callId: "hold", name: "wait_on_hold", arguments: "{}" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    session.emit({ type: "audio", payload: GREETING });
+    expect(socket.sent).toEqual([twilioMediaCodec.clear(STREAM)]);
+    await calls.requestHangup(callId, { actor: run });
+    session.emit({ type: "tool_call", callId: "resume", name: "person_answered", arguments: "{}" });
+    await vi.waitFor(() => expect(session.closed).toBe(true));
+    expect(session.toolResults).toHaveLength(1);
     await bridge.drain();
   });
 
@@ -660,13 +693,16 @@ postgres("phone call bridge (PostgreSQL)", () => {
   });
 
   it("hands a call to another process on drain under a new token", async () => {
-    const { bridge, calls, telephony, callId, externalId, socket, started } = await connect();
+    const { bridge, calls, telephony, callId, externalId, socket, started, run } = await connect();
     vi.spyOn(calls, "wakeAfterMedia").mockRejectedValue(new Error("thread lock timeout"));
     const session = await started();
     const before = await db.row(callId);
+    session.finishInput = async () =>
+      session.emit({ type: "transcript", speaker: "party", text: "Last words" });
 
     await bridge.drain();
 
+    expect((await calls.transcript(run, callId)).lines.at(-1)?.text).toBe("Last words");
     expect(session.closed).toBe(true);
     // The provider moves the stream; this process leaves the socket to it.
     expect(socket.closedWith).toBeUndefined();

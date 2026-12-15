@@ -68,6 +68,7 @@ type MediaListener = (event: PhoneMediaEvent) => void;
 /** Starts or stops handing the socket's media events to `listener`; held ones go first. */
 type MediaInput = {
   listen: (listener: MediaListener | undefined) => void;
+  stopMedia: () => void;
   stopped: AbortSignal;
   ended: AbortSignal;
 };
@@ -80,6 +81,7 @@ type LoadedCall = {
   threadId: string;
   status: string;
   endReason: string | null;
+  wakePending: boolean;
   externalId: string | null;
   toLabel: string;
   goal: string;
@@ -165,7 +167,7 @@ export class PhoneCallBridge {
       const finished = this.run(
         socket,
         event,
-        { listen, stopped: stopped.signal, ended: ended.signal },
+        { listen, stopMedia, stopped: stopped.signal, ended: ended.signal },
         authenticated,
       ).catch((error: unknown) => {
         getLogger().error("phone_call.bridge_failed", { error });
@@ -300,6 +302,7 @@ export class PhoneCallBridge {
           status: true,
           endReason: true,
           userHangupPending: true,
+          wakePending: true,
           externalId: true,
           toLabel: true,
           goal: true,
@@ -338,15 +341,15 @@ export class PhoneCallBridge {
     const signal = AbortSignal.any([lease.signal, input.ended]);
     const call = await this.load(initial.id, initial.threadId);
     const externalId = call?.externalId;
-    if (
-      !call ||
-      !externalId ||
-      call.status === "ended" ||
-      call.endReason ||
-      call.streamTokenHash !== initial.streamTokenHash
-    ) {
+    if (!call || !externalId || call.streamTokenHash !== initial.streamTokenHash) {
       socket.close(1000, "ended");
       return false;
+    }
+    if (call.status === "ended" || call.endReason) {
+      // A terminal callback that saw this lease waits for its buffered speech. Stop
+      // accepting new frames and tools, then let listen replay only what was queued.
+      input.stopMedia();
+      if (!call.wakePending || signal.aborted) return false;
     }
     // A stream that arrives while this process stops moves on before it costs a voice session.
     if (this.draining && !stopped.aborted)
@@ -424,7 +427,7 @@ export class PhoneCallBridge {
       if (!session) return;
       const voice = session;
       const close = async () => {
-        if (heardAudio && lifecycle.phase !== "handover" && !lease.signal.aborted)
+        if (heardAudio && !lease.signal.aborted)
           await bestEffort("finish caller audio", voice.finishInput?.());
         await bestEffort("close the call agent", voice.close());
       };
@@ -489,9 +492,11 @@ export class PhoneCallBridge {
           }
           const change = statusWrite.then(async () => {
             try {
-              await service.setStatus(call, hold ? "on_hold" : "connected", lease);
+              if (!(await service.setStatus(call, hold ? "on_hold" : "connected", lease)))
+                return stop();
               onHold = hold;
             } catch (error) {
+              onHold = true;
               if (!done.signal.aborted) reply(CALL_AGENT_TOOL_REPLIES.statusFailed, true);
               getLogger().error("phone_call.status_failed", { callId: call.id, error });
               return;
@@ -630,36 +635,35 @@ export class PhoneCallBridge {
       reading = reading.then(() => bestEffort("deliver user lines to a call", readUserLines()));
       return reading;
     };
-    // Replay opening audio before a terminal status read can stop the session.
-    listen((event) => {
-      if (done.signal.aborted) return;
-      if (event.type === "audio") {
-        heardAudio = true;
-        session?.appendAudio(event.payload);
-      }
-    });
-    const unsubscribe = await this.deps.realtime
-      ?.subscribe(phoneCallTopic(call.id), () => {
-        void deliverUserLines();
-      })
-      .catch(async (error: unknown) => {
-        listen(undefined);
-        await closeSession();
-        await writing;
-        throw error;
-      });
-    await deliverUserLines();
-    // A missed signal must not lose the user's reply for the rest of the call.
-    const sweep = setInterval(() => void deliverUserLines(), PHONE_CALL_LEASE_MS / 2);
-
-    const warnAt = call.maxSeconds * 1000 - 60_000 - atMs();
-    const warning =
-      warnAt > 0 ? setTimeout(() => session?.instruct(CALL_AGENT_TIME_WARNING), warnAt) : undefined;
-
-    this.live.set(call.id, handOver);
-    // A drain that began while this call was being set up did not see it.
-    if (this.draining) handOver();
+    let unsubscribe: (() => Promise<void>) | undefined;
+    let sweep: ReturnType<typeof setInterval> | undefined;
+    let warning: ReturnType<typeof setTimeout> | undefined;
     try {
+      // Replay opening audio before a terminal status read can stop the session.
+      listen((event) => {
+        if (done.signal.aborted) return;
+        if (event.type === "audio") {
+          heardAudio = true;
+          session?.appendAudio(event.payload);
+        }
+      });
+      if (done.signal.aborted) return false;
+      unsubscribe = await this.deps.realtime?.subscribe(phoneCallTopic(call.id), () => {
+        void deliverUserLines();
+      });
+      await deliverUserLines();
+      // A missed signal must not lose the user's reply for the rest of the call.
+      sweep = setInterval(() => void deliverUserLines(), PHONE_CALL_LEASE_MS / 2);
+
+      const warnAt = call.maxSeconds * 1000 - 60_000 - atMs();
+      warning =
+        warnAt > 0
+          ? setTimeout(() => session?.instruct(CALL_AGENT_TIME_WARNING), warnAt)
+          : undefined;
+
+      this.live.set(call.id, handOver);
+      // A drain that began while this call was being set up did not see it.
+      if (this.draining) handOver();
       if (!done.signal.aborted) {
         await new Promise<void>((resolve) =>
           done.signal.addEventListener("abort", () => resolve(), { once: true }),
@@ -668,7 +672,7 @@ export class PhoneCallBridge {
     } finally {
       listen(undefined);
       if (warning) clearTimeout(warning);
-      clearInterval(sweep);
+      if (sweep) clearInterval(sweep);
       this.live.delete(call.id);
       await bestEffort("stop listening for call messages", unsubscribe?.());
       await Promise.allSettled(toolCalls);
