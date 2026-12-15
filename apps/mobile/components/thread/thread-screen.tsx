@@ -526,6 +526,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const headerOptions = useThreadHeader({
+    threadId: shownThreadId,
     botId,
     groupId,
     inGroup,

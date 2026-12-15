@@ -8,9 +8,17 @@ const format = { sampleRate: VOICE_LIVE_SAMPLE_RATE, channels: 1 };
 const second = format.sampleRate * 2;
 const batch = 10;
 
-export type Recording = { id: string; threadId: string; started: number };
+export type Recording = {
+  botId: string;
+  botName: string;
+  spaceId: string;
+  id: string;
+  threadId: string;
+  started: number;
+};
 export type RecordingStore = {
   close?(): void;
+  claim?(id: string): Promise<() => void>;
   list(): Promise<Recording[]>;
   create(record: Recording): Promise<void>;
   sizes(id: string): Promise<number[]>;
@@ -30,8 +38,20 @@ type RecordingState = {
   storageFailed: boolean;
 };
 
-export function newRecording(threadId: string): Recording {
-  return { id: newClientId(), started: Date.now(), threadId };
+export function newRecording(bot: {
+  id: string;
+  name: string;
+  spaceId: string;
+  threadId: string;
+}): Recording {
+  return {
+    id: newClientId(),
+    started: Date.now(),
+    threadId: bot.threadId,
+    botId: bot.id,
+    botName: bot.name,
+    spaceId: bot.spaceId,
+  };
 }
 
 export const emptyRecording: RecordingState = {

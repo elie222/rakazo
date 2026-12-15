@@ -32,6 +32,7 @@ class RakazoLiveAudioModule : Module() {
   private val playQueue = LinkedBlockingQueue<Pair<Int, ByteArray>>()
 
   private var meeting: MeetingCapture? = null
+  private var interruptedMeeting: String? = null
   private var audioRecord: AudioRecord? = null
   private var audioTrack: AudioTrack? = null
   private var aec: AcousticEchoCanceler? = null
@@ -55,6 +56,7 @@ class RakazoLiveAudioModule : Module() {
 
     AsyncFunction("stopMeeting") { uri: String ->
       synchronized(lock) {
+        if (interruptedMeeting == uri) return@synchronized
         val current = checkNotNull(meeting)
         check(current.uri == uri)
         meeting = null
@@ -104,7 +106,7 @@ class RakazoLiveAudioModule : Module() {
     synchronized(lock) {
       meeting?.let {
         meeting = null
-        runCatching { it.stop() }
+        interruptedMeeting = runCatching { it.stop(); it.uri }.getOrNull()
         sendEvent("onMeetingError", mapOf("uri" to it.uri))
       }
       stopEngineLocked()

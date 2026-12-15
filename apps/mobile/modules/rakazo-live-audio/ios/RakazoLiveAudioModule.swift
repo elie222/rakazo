@@ -6,6 +6,8 @@ public class RakazoLiveAudioModule: Module {
   private let queue = DispatchQueue(label: "com.rakazo.liveaudio")
   private let muteLock = NSLock()
   private var meeting: MeetingWriter?
+  private var interruptedMeeting: String?
+  private var interruptionObserver: NSObjectProtocol?
   private var engine: AVAudioEngine?
   private var playerNode: AVAudioPlayerNode?
   private var playbackFormat: AVAudioFormat?
@@ -21,6 +23,10 @@ public class RakazoLiveAudioModule: Module {
     Name("RakazoLiveAudio")
     Events("onAudio", "onPlaybackDrained", "onMeetingBlock", "onMeetingError")
 
+    AsyncFunction("prepareMeetingStorage") {
+      try MeetingWriter.prepareStorage()
+    }
+
     AsyncFunction("startMeeting") { (uri: String, sampleRate: Double) in
       let writer = try MeetingWriter(uri: uri, sampleRate: sampleRate)
       try self.startEngine(sampleRate: sampleRate, writer: writer)
@@ -28,6 +34,8 @@ public class RakazoLiveAudioModule: Module {
 
     AsyncFunction("stopMeeting") { (uri: String) in
       try self.queue.sync {
+        // A call or system interruption may already have finalized the file.
+        if self.interruptedMeeting == uri { return }
         guard let writer = self.meeting, writer.uri == uri else {
           throw CocoaError(.fileWriteUnknown)
         }
@@ -163,6 +171,19 @@ public class RakazoLiveAudioModule: Module {
         }
 
         audioEngine.prepare()
+        if let writer {
+          interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: session, queue: nil
+          ) { [weak self] note in
+            guard let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              type == AVAudioSession.InterruptionType.began.rawValue
+            else { return }
+            self?.queue.async { [weak self] in
+              guard let self, self.meeting === writer else { return }
+              self.stopEngineLocked()
+            }
+          }
+        }
         try audioEngine.start()
         meeting = writer
         if writer == nil { player.play() }
@@ -281,9 +302,19 @@ public class RakazoLiveAudioModule: Module {
   }
 
   private func stopEngineLocked(deactivateSession: Bool = false) {
+    if let interruptionObserver {
+      NotificationCenter.default.removeObserver(interruptionObserver)
+      self.interruptionObserver = nil
+    }
     if let writer = meeting {
       meeting = nil
-      try? writer.finish()
+      do {
+        try writer.finish()
+        interruptedMeeting = writer.uri
+      } catch {
+        // stopMeeting must reject an uncommitted tail, even after an interruption.
+        interruptedMeeting = nil
+      }
       sendEvent("onMeetingError", ["uri": writer.uri])
     }
     let wasRunning = running

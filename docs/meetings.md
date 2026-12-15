@@ -13,6 +13,8 @@ On mobile, the microphone saves audio independently of live captions. Captions c
 
 If transcription pauses, recording can continue offline. Choose **Retry transcription** when your connection or provider is back. To recover after an interruption, reopen **Record meeting** for the same bot on the same device and select the date under **Saved on this device**. Retry fills in missing sections. You can also export a WAV file without transcription.
 
+To export or delete audio after losing access to a chat, open **Meeting recordings** in your account settings (Profile on mobile). This list is for the signed-in account on this device. It cannot send transcripts or request transcription. Close an open recording before managing it elsewhere.
+
 Allow about 173 MB per hour. Only audio already saved can be recovered after a crash. Export important recordings before clearing site data, uninstalling the app, or changing devices. Deleting a local recording removes its local transcript too. Messages already sent remain in the chat.
 
 ## Send a bot to a meeting

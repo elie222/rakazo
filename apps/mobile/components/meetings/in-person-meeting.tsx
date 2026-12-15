@@ -15,14 +15,15 @@ import { useSave } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
 
-export function InPersonMeeting({ bot, onClose }: { bot: MeetingBot; onClose: () => void }) {
+export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: () => void }) {
   const { t } = useLingui();
   const router = useRouter();
   const tokens = useMobileTokens();
   const focused = useIsFocused();
   const call = useCallActive();
-  const { id, spaceId, name } = bot;
-  const device = useMemo(() => mobileMeetingDevice({ id, spaceId }), [id, spaceId]);
+  const spaceId = bot?.spaceId;
+  const name = bot?.name;
+  const device = useMemo(() => mobileMeetingDevice(spaceId), [spaceId]);
   const send = useSave({
     save: (message: MeetingMessage, request) => request("threads/send", message),
     onSaved: () => router.back(),
@@ -46,32 +47,41 @@ export function InPersonMeeting({ bot, onClose }: { bot: MeetingBot; onClose: ()
     <>
       {m.phase === "ready" ? (
         <>
-          <Text style={{ color: tokens.mutedForeground }}>
-            {bot.conversationMode === "private"
-              ? t`Get permission to record, transcribe and send to your private chat with ${name}. A copy of the audio is saved on this device.`
-              : t`Get permission to record, transcribe and send to the shared chat with ${name}. A copy of the audio is saved on this device.`}
-          </Text>
-          <NativeActionButton
-            label={t`Start recording`}
-            disabled={call}
-            onPress={() => void m.open()}
-          />
-          <NativeActionButton
-            prominence="secondary"
-            label={t`Back to meetings`}
-            onPress={onClose}
-          />
+          {bot ? (
+            <>
+              <Text style={{ color: tokens.mutedForeground }}>
+                {bot.conversationMode === "private"
+                  ? t`Get permission to record, transcribe and send to your private chat with ${name}. A copy of the audio is saved on this device.`
+                  : t`Get permission to record, transcribe and send to the shared chat with ${name}. A copy of the audio is saved on this device.`}
+              </Text>
+              <NativeActionButton
+                label={t`Start recording`}
+                disabled={call}
+                onPress={() => void m.open()}
+              />
+              <NativeActionButton
+                prominence="secondary"
+                label={t`Back to meetings`}
+                onPress={onClose}
+              />
+            </>
+          ) : null}
           {m.records.length ? (
             <SettingsGroup label={t`Saved on this device`}>
               {m.records.map((r) => (
                 <SettingsRow
                   key={r.id}
                   title={meetingTime(r.started)}
+                  detail={bot ? undefined : r.botName}
                   chevron="right"
                   onPress={() => void m.open(r)}
                 />
               ))}
             </SettingsGroup>
+          ) : !bot ? (
+            <Text
+              style={{ color: tokens.mutedForeground }}
+            >{t`No recordings on this device.`}</Text>
           ) : null}
         </>
       ) : null}
@@ -117,7 +127,7 @@ export function InPersonMeeting({ bot, onClose }: { bot: MeetingBot; onClose: ()
       ) : null}
       {m.phase === "stopped" ? (
         <>
-          {m.complete && m.text && !m.tooLong ? (
+          {bot && m.complete && m.text && !m.tooLong ? (
             <NativeActionButton
               label={t`Send transcript`}
               busy={send.pending}

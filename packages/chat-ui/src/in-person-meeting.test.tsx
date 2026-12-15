@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import type { Recording, RecordingStore } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { MeetingDevice } from "./in-person-meeting";
+import type { MeetingBot, MeetingDevice } from "./in-person-meeting";
 import { useInPersonMeeting } from "./in-person-meeting";
 
 const bot = {
@@ -47,8 +48,8 @@ function fixture() {
     download: vi.fn(),
   };
   let meeting: ReturnType<typeof useInPersonMeeting>;
-  function Screen() {
-    meeting = useInPersonMeeting(bot, device, send);
+  function Screen({ target }: { target?: MeetingBot }) {
+    meeting = useInPersonMeeting(target, device, send);
     return null;
   }
   return {
@@ -60,8 +61,8 @@ function fixture() {
     get meeting() {
       return meeting;
     },
-    async mount() {
-      await act(async () => root.render(<Screen />));
+    async mount(target: MeetingBot | null = bot) {
+      await act(async () => root.render(<Screen target={target ?? undefined} />));
     },
     async speak(length: number, value = 24) {
       await act(async () => {
@@ -212,4 +213,60 @@ it("keeps the confirmed background audio exportable if the final native write fa
   expect(f.meeting.savedMs).toBe(1000);
   expect(f.meeting.complete).toBe(false);
   expect(f.send).not.toHaveBeenCalled();
+});
+
+it("keeps a recording out of a replacement chat and allows local management without a bot", async () => {
+  const f = fixture();
+  f.transcribe.mockResolvedValue("Private discussion");
+  await f.mount();
+  await act(() => f.meeting.open());
+  await f.speak(second);
+  await f.mount({ ...bot, threadId: "shared", conversationMode: "shared" });
+  await act(async () => f.meeting.stop(true));
+  expect(f.send).not.toHaveBeenCalled();
+  expect(f.meeting.records).toHaveLength(0);
+  await act(async () => f.meeting.back());
+  await f.mount(null);
+  expect(f.meeting.records).toHaveLength(1);
+  await act(() => f.meeting.open(f.meeting.records[0]));
+  f.meeting.submit();
+  await act(async () => {
+    await f.meeting.retry();
+    await f.meeting.download();
+    await f.meeting.back(true);
+  });
+  expect(f.transcribe).toHaveBeenCalledOnce();
+  expect(f.send).not.toHaveBeenCalled();
+  expect(f.device.download).toHaveBeenCalledOnce();
+  expect(f.storage.remove).toHaveBeenCalledOnce();
+});
+
+it("refuses to recover or delete another tab's unfinished recording", async () => {
+  const f = fixture();
+  const release = vi.fn();
+  f.storage.claim = async () => release;
+  await f.mount();
+  await act(() => f.meeting.open());
+  await f.speak(second);
+  await act(async () => f.meeting.stop());
+  await act(async () => f.meeting.back());
+  expect(release).toHaveBeenCalledOnce();
+  f.storage.claim = async () => {
+    throw new ClientError("CONFLICT", "Recording in use");
+  };
+  await act(() => f.meeting.open(f.meeting.records[0]));
+  expect(f.meeting.problem).toBe("locked");
+  expect(f.meeting.phase).toBe("ready");
+  await act(async () => f.meeting.back(true));
+  expect(f.storage.remove).not.toHaveBeenCalled();
+});
+
+it("distinguishes microphone contention from denied permission", async () => {
+  const f = fixture();
+  f.device.capture = async () => {
+    throw new ClientError("CONFLICT", "Microphone in use", "MICROPHONE_BUSY");
+  };
+  await f.mount();
+  await act(() => f.meeting.open());
+  expect(f.meeting.problem).toBe("busy");
 });

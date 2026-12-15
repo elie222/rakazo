@@ -2,8 +2,9 @@ import { t } from "@lingui/core/macro";
 import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meeting";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { voiceWorkInProgress } from "../../../lib/calls/call-activity";
+import { beginMeetingCapture } from "../../../lib/calls/call-activity";
 import { readTranscriptionBody, transcriptionLanguage } from "../../../lib/calls/dictation";
 import { bytesToBase64, float32ToPcm16AtTargetRate } from "../../../lib/calls/live-voice-client";
 import { ensureVoiceConsent, invalidateVoiceConsent } from "../../../lib/calls/voice-consent";
@@ -33,6 +34,18 @@ async function openStore(scope: string): Promise<RecordingStore> {
   const range = (...path: string[]) => IDBKeyRange.bound([scope, ...path], [scope, ...path, []]);
   return {
     close: () => db.close(),
+    claim(id) {
+      // An exclusive lock covers capture, tail transcription, export and deletion.
+      // The browser releases it even when the recording tab crashes.
+      return new Promise<() => void>((resolve, reject) => {
+        navigator.locks
+          .request(`rakazo-meeting:${id}`, { ifAvailable: true }, (lock) => {
+            if (!lock) throw new ClientError("CONFLICT", "Recording in use");
+            return new Promise<void>((unlock) => resolve(unlock));
+          })
+          .catch(reject);
+      });
+    },
     list: () => run("readonly", (s) => s.getAll(range("index"))),
     async create(record) {
       // Browsers may evict best-effort storage under disk pressure.
@@ -62,16 +75,15 @@ async function openStore(scope: string): Promise<RecordingStore> {
 
 export function browserMeetingDevice(
   userId: string | null,
-  bot: Pick<MeetingBot, "id" | "spaceId">,
+  spaceId?: MeetingBot["spaceId"],
 ): MeetingDevice {
-  const spaceId = bot.spaceId;
   return {
     async open() {
       if (!userId) throw new Error("No signed-in user");
-      return openStore(JSON.stringify([userId, spaceId, bot.id]));
+      return openStore(userId);
     },
     async capture(signal, recording, interrupted) {
-      if (voiceWorkInProgress()) throw new Error("Microphone busy");
+      beginMeetingCapture(interrupted, signal);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       let context: AudioContext | undefined;
       const release = () => {
@@ -99,6 +111,7 @@ export function browserMeetingDevice(
       await context.resume();
     },
     async transcribe(wav, signal) {
+      if (!spaceId) throw new Error("Missing meeting destination");
       await ensureVoiceConsent(spaceId, undefined, signal);
       const response = await fetch("/api/voice/transcribe", {
         method: "POST",

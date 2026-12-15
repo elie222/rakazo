@@ -24,6 +24,7 @@ export default function MeetingsDialog({
   showCalendar: boolean;
   onClose: () => void;
 }) {
+  const [destination] = useState(bot);
   const botId = bot.id;
   const { t } = useLingui();
   const [inPerson, setInPerson] = useState(false);
@@ -48,7 +49,9 @@ export default function MeetingsDialog({
     : list.data?.meetings.find((meeting) => meeting.id === selected && meeting.transcriptAvailable);
   const error = join.error ?? leave.error ?? list.error;
   if (inPerson)
-    return <InPersonMeeting bot={bot} onClose={onClose} onBack={() => setInPerson(false)} />;
+    return (
+      <InPersonMeeting bot={destination} onClose={onClose} onBack={() => setInPerson(false)} />
+    );
   return (
     <OverlayDialog
       onClose={onClose}

@@ -2,17 +2,20 @@ import { t } from "@lingui/core/macro";
 import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meeting";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import { Directory, File, Paths } from "expo-file-system";
 import { Platform } from "react-native";
 import { captureApiRequestContext, currentApiBase } from "../api/api";
 import { loadVerifiedScope } from "../api/session";
 import { captureSessionScope, verifiedScope } from "../api/verified-scope";
 import { startCallBackground, stopCallBackground } from "../calls/call-background";
+import { getSnapshot } from "../calls/call-session";
 import { currentForeground } from "../platform/app-foreground";
 import { bytesToBase64 } from "../voice/voice";
 import { microphonePermission, transcribeClip } from "../voice/voice-clip";
 
 type MeetingAudio = {
+  prepareMeetingStorage(): Promise<void>;
   startMeeting(uri: string, sampleRate: number): Promise<void>;
   stopMeeting(uri: string): Promise<void>;
   addListener(
@@ -25,6 +28,8 @@ type MeetingAudio = {
   ): { remove(): void };
 };
 
+const claimed = new Set<string>();
+
 function files(root: Directory): RecordingStore {
   const folder = (id: string) => new Directory(root, id);
   const audio = (id: string, index: number) => new File(folder(id), `${index}.pcm`);
@@ -35,6 +40,13 @@ function files(root: Directory): RecordingStore {
     await temporary.move(file);
   }
   return {
+    async claim(id) {
+      if (claimed.has(id)) throw new ClientError("CONFLICT", "Recording in use");
+      claimed.add(id);
+      return () => {
+        claimed.delete(id);
+      };
+    },
     async list() {
       if (!root.exists) return [];
       const result = [];
@@ -42,8 +54,8 @@ function files(root: Directory): RecordingStore {
         if (!(entry instanceof Directory)) continue;
         const meta = new File(entry, "meeting.json");
         if (!meta.exists) continue;
-        const { started, threadId } = JSON.parse(await meta.text());
-        result.push({ id: entry.name, started, threadId });
+        const record = JSON.parse(await meta.text());
+        result.push({ ...record, id: entry.name });
       }
       return result;
     },
@@ -76,7 +88,7 @@ function files(root: Directory): RecordingStore {
   };
 }
 
-export function mobileMeetingDevice(bot: Pick<MeetingBot, "id" | "spaceId">): MeetingDevice {
+export function mobileMeetingDevice(spaceId?: MeetingBot["spaceId"]): MeetingDevice {
   const current = captureSessionScope();
   let root: Directory;
   return {
@@ -87,10 +99,12 @@ export function mobileMeetingDevice(bot: Pick<MeetingBot, "id" | "spaceId">): Me
       root = new Directory(
         Paths.document,
         "meetings",
-        ...[user.apiBase, user.userId, bot.spaceId, bot.id].map(
-          (part) => `id-${encodeURIComponent(part)}`,
-        ),
+        ...[user.apiBase, user.userId].map((part) => `id-${encodeURIComponent(part)}`),
       );
+      if (Platform.OS === "ios") {
+        const { requireNativeModule } = await import("expo-modules-core");
+        await requireNativeModule<MeetingAudio>("RakazoLiveAudio").prepareMeetingStorage();
+      }
       return files(root);
     },
     async capture(signal, recording, interrupted) {
@@ -99,6 +113,7 @@ export function mobileMeetingDevice(bot: Pick<MeetingBot, "id" | "spaceId">): Me
       if (!audio?.startMeeting || !(await microphonePermission(signal)).granted)
         throw new Error("Microphone unavailable");
       if (signal.aborted) return;
+      if (getSnapshot()) throw new ClientError("CONFLICT", "Microphone in use", "MICROPHONE_BUSY");
       const uri = new Directory(root, recording.record.id).uri;
       if (Platform.OS === "android") {
         const active = await startCallBackground(t`Recording meeting`, "meeting");
@@ -133,7 +148,8 @@ export function mobileMeetingDevice(bot: Pick<MeetingBot, "id" | "spaceId">): Me
       await started;
     },
     async transcribe(wav, signal) {
-      const context = await captureApiRequestContext(bot.spaceId);
+      if (!spaceId) throw new Error("Missing meeting destination");
+      const context = await captureApiRequestContext(spaceId);
       if (!current()) throw new Error("Session changed");
       return transcribeClip({ base64: bytesToBase64(wav), mimeType: "audio/wav" }, signal, context);
     },

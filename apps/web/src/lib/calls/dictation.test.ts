@@ -1,7 +1,7 @@
 import { MAX_TRANSCRIPTION_RESPONSE_BYTES, VOICE_RESPONSE_TIMEOUT_MS } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { voiceWorkInProgress } from "./call-activity";
+import { beginCallAnswer, beginMeetingCapture, voiceWorkInProgress } from "./call-activity";
 import {
   callInputAvailable,
   dictation as composerDictation,
@@ -2326,4 +2326,15 @@ describe("transcriptionLanguage", () => {
     vi.stubGlobal("navigator", { language: "es-ES" });
     expect(transcriptionLanguage()).toBe("es");
   });
+});
+
+it("stops meeting capture before an incoming call takes over the microphone", () => {
+  const controller = new AbortController();
+  beginMeetingCapture(() => controller.abort(), controller.signal);
+  expect(voiceWorkInProgress()).toBe(true);
+  const done = beginCallAnswer();
+  expect(controller.signal.aborted).toBe(true);
+  expect(() => beginMeetingCapture(vi.fn(), new AbortController().signal)).toThrow();
+  done();
+  expect(voiceWorkInProgress()).toBe(false);
 });

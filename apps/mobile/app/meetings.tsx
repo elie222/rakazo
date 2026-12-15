@@ -29,7 +29,12 @@ export default function MeetingsScreen() {
   const { t } = useLingui();
   const dateLocale = useDateLocale();
   const router = useRouter();
-  const { botId = "", record } = useLocalSearchParams<{ botId?: string; record?: string }>();
+  const {
+    botId = "",
+    record,
+    threadId,
+  } = useLocalSearchParams<{ botId?: string; record?: string; threadId?: string }>();
+  const library = record === "saved";
   const [inPerson, setInPerson] = useState(record === "1");
   const liveBot = useScreenQuery(rpcQuery("bots/get", { botId }), { enabled: Boolean(botId) }).data;
   const [savedBot, setSavedBot] = useState<MeetingBot>();
@@ -85,16 +90,22 @@ export default function MeetingsScreen() {
   const busy = join.pending || leave.pending;
   const error = join.error ?? leave.error ?? list.error;
   const errorMessage = error ? errorText(error, t`Could not update meetings`) : "";
-  useScreenHeader({ title: inPerson ? t`In-person meeting` : t`Meetings` });
+  useScreenHeader({
+    title: library ? t`Meeting recordings` : inPerson ? t`In-person meeting` : t`Meetings`,
+  });
 
-  if (inPerson && bot) {
+  if (library || (inPerson && bot)) {
     return (
       <ScrollView
         style={[styles.screen, sideInsets]}
         contentContainerStyle={styles.content}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <InPersonMeeting key={bot.id} bot={bot} onClose={() => setInPerson(false)} />
+        <InPersonMeeting
+          key={bot?.id}
+          bot={!library && bot ? { ...bot, threadId: threadId || bot.threadId } : undefined}
+          onClose={() => setInPerson(false)}
+        />
       </ScrollView>
     );
   }

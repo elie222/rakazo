@@ -1,7 +1,13 @@
 import type { Bot } from "@rakazo/contracts";
 import { messageTextFits } from "@rakazo/contracts";
 import type { Recording, RecordingStore } from "@rakazo/core";
-import { emptyRecording, LocalRecording, newRecording, transcriptTime } from "@rakazo/core";
+import {
+  ClientError,
+  emptyRecording,
+  LocalRecording,
+  newRecording,
+  transcriptTime,
+} from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import { useTimeout } from "./hooks.js";
 
@@ -25,7 +31,7 @@ export type MeetingDevice = {
 };
 
 export function useInPersonMeeting(
-  bot: MeetingBot,
+  bot: MeetingBot | undefined,
   device: MeetingDevice,
   send: (message: MeetingMessage) => void,
   foreground = true,
@@ -34,10 +40,13 @@ export function useInPersonMeeting(
   const [phase, setPhase] = useState<
     "loading" | "ready" | "starting" | "recording" | "saving" | "stopped"
   >("loading");
-  const [problem, setProblem] = useState<"storage" | "microphone" | "interrupted" | "export">();
+  const [problem, setProblem] = useState<
+    "storage" | "busy" | "locked" | "microphone" | "interrupted" | "export"
+  >();
   const [state, setState] = useState(emptyRecording);
   const store = useRef<RecordingStore | undefined>(undefined);
   const session = useRef<LocalRecording | undefined>(undefined);
+  const release = useRef<(() => void) | undefined>(undefined);
   const capture = useRef<AbortController | undefined>(undefined);
   const submitWhenReady = useRef(false);
   const [exporting, setExporting] = useState(false);
@@ -70,8 +79,12 @@ export function useInPersonMeeting(
       capture.current = undefined;
       store.current = undefined;
       const pending = session.current?.close();
-      if (pending) void pending.then(() => opened?.close?.());
-      else opened?.close?.();
+      const unlock = release.current;
+      release.current = undefined;
+      void Promise.resolve(pending).then(() => {
+        unlock?.();
+        opened?.close?.();
+      });
       session.current = undefined;
     };
   }, [device]);
@@ -97,7 +110,8 @@ export function useInPersonMeeting(
   async function open(saved?: Recording) {
     const storage = store.current;
     if (!storage || session.current) return;
-    const record = saved ?? newRecording(bot.threadId);
+    const record = saved ?? (bot && newRecording(bot));
+    if (!record) return;
     const current = new LocalRecording(record, storage, device.transcribe, (next) => {
       if (session.current !== current) return;
       setState(next);
@@ -107,6 +121,22 @@ export function useInPersonMeeting(
     setState(emptyRecording);
     setProblem(undefined);
     setPhase(saved ? "loading" : "starting");
+    const controller = new AbortController();
+    if (!saved) capture.current = controller;
+    if (storage.claim) {
+      try {
+        const unlock = await storage.claim(record.id);
+        if (session.current !== current) return unlock();
+        release.current = unlock;
+      } catch (error) {
+        if (session.current !== current) return;
+        capture.current = undefined;
+        session.current = undefined;
+        setProblem(error instanceof ClientError ? "locked" : "storage");
+        setPhase("ready");
+        return;
+      }
+    }
     if (saved) {
       try {
         await current.recover();
@@ -116,8 +146,7 @@ export function useInPersonMeeting(
       if (session.current === current) setPhase("stopped");
       return;
     }
-    const controller = new AbortController();
-    capture.current = controller;
+    if (controller.signal.aborted) return;
     let created = false;
     try {
       await storage.create(record);
@@ -126,9 +155,15 @@ export function useInPersonMeeting(
       setRecords((old) => [record, ...old]);
       await device.capture(controller.signal, current, interrupt);
       if (!controller.signal.aborted) setPhase("recording");
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted) return;
-      setProblem(created ? "microphone" : "storage");
+      setProblem(
+        error instanceof ClientError && error.code === "MICROPHONE_BUSY"
+          ? "busy"
+          : created
+            ? "microphone"
+            : "storage",
+      );
       stop();
     }
   }
@@ -138,7 +173,16 @@ export function useInPersonMeeting(
 
   function submit() {
     const record = session.current?.record;
-    if (record && state.complete && state.text && messageTextFits(state.text)) {
+    if (
+      bot &&
+      record &&
+      record.botId === bot.id &&
+      record.spaceId === bot.spaceId &&
+      record.threadId === bot.threadId &&
+      state.complete &&
+      state.text &&
+      messageTextFits(state.text)
+    ) {
       send({
         botId: bot.id,
         expectedThreadId: record.threadId,
@@ -169,6 +213,8 @@ export function useInPersonMeeting(
         return;
       }
     }
+    release.current?.();
+    release.current = undefined;
     session.current = undefined;
     setProblem(undefined);
     setState(emptyRecording);
@@ -188,7 +234,11 @@ export function useInPersonMeeting(
   }
   return {
     ...state,
-    records,
+    records: bot
+      ? records.filter(
+          (r) => r.botId === bot.id && r.spaceId === bot.spaceId && r.threadId === bot.threadId,
+        )
+      : records,
     phase,
     problem,
     open,
@@ -199,13 +249,14 @@ export function useInPersonMeeting(
     download,
     exporting,
     needsRetry:
-      state.paused ||
-      (phase === "stopped" &&
-        !state.complete &&
-        !state.transcribing &&
-        state.savedMs > 0 &&
-        !state.storageFailed),
-    retry: () => session.current?.retry(),
+      Boolean(bot) &&
+      (state.paused ||
+        (phase === "stopped" &&
+          !state.complete &&
+          !state.transcribing &&
+          state.savedMs > 0 &&
+          !state.storageFailed)),
+    retry: () => bot && session.current?.retry(),
     duration: transcriptTime(state.savedMs),
     tooLong: !messageTextFits(state.text),
     active: phase === "recording" || phase === "starting" || phase === "saving",

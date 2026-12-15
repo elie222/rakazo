@@ -81,7 +81,7 @@ function nameList(names: string[], locale: string) {
 
 export function recordingStatus(state: {
   phase: "loading" | "ready" | "starting" | "recording" | "saving" | "stopped";
-  problem?: "storage" | "microphone" | "interrupted" | "export";
+  problem?: "storage" | "busy" | "locked" | "microphone" | "interrupted" | "export";
   storageFailed: boolean;
   quiet: boolean;
   savedMs: number;
@@ -96,6 +96,16 @@ export function recordingStatus(state: {
       id: "Storage error. Only {duration} confirmed saved.",
       message: "Storage error. Only {duration} confirmed saved.",
       values,
+    });
+  if (state.problem === "busy")
+    return i18n._({
+      id: "The microphone is in use. End the call or dictation first.",
+      message: "The microphone is in use. End the call or dictation first.",
+    });
+  if (state.problem === "locked")
+    return i18n._({
+      id: "This recording is already open. Close it there first.",
+      message: "This recording is already open. Close it there first.",
     });
   if (state.problem === "microphone")
     return i18n._({

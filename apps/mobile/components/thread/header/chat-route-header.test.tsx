@@ -54,7 +54,7 @@ it("declares a bot chat's title and its invite gift when the screen is created",
 });
 
 it("declares a bot chat's … menu, which leads with the bot's profile", () => {
-  const options = header({ botId: "bot-1", name: "Helper" });
+  const options = header({ botId: "bot-1", threadId: "displayed", name: "Helper" });
   const [menu] = rightItems(options) as {
     type: string;
     menu: { items: { label: string; onPress: () => void }[] };
@@ -64,7 +64,7 @@ it("declares a bot chat's … menu, which leads with the bot's profile", () => {
   menu?.menu.items[1]?.onPress();
   expect(push).toHaveBeenCalledWith({
     pathname: "/meetings",
-    params: { botId: "bot-1", record: "1" },
+    params: { botId: "bot-1", threadId: "displayed", record: "1" },
   });
   menu?.menu.items[0]?.onPress();
   expect(push).toHaveBeenCalledWith({

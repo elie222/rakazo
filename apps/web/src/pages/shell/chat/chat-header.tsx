@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { MEETING_CALENDAR_RETURN_PARAM } from "@rakazo/contracts";
+import { shownBotThreadId } from "@rakazo/core";
 import { BotAvatar, Button, GroupAvatar } from "@rakazo/ui-web";
 import { Gift, Menu, Video } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
@@ -98,7 +99,14 @@ export function ChatHeader({
       )}
       <div className="flex items-center justify-self-end gap-2">
         {(meetingsEnabled || typeof indexedDB !== "undefined") && !inGroup && active ? (
-          <MeetingsControl key={active.id} bot={active} />
+          <MeetingsControl
+            key={active.id}
+            bot={{
+              ...active,
+              threadId:
+                shownBotThreadId(active.id, activeSnapshot, active.threadId) ?? active.threadId,
+            }}
+          />
         ) : null}
         {referral && !inGroup && active ? (
           <IconTooltip label={t`Invite a friend`}>

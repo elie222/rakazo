@@ -8,10 +8,22 @@ final class MeetingWriter {
   private var pending = Data()
   private var index = 0
 
-  init(uri: String, sampleRate: Double) throws {
-    let root = try FileManager.default.url(
+  private static func root() throws -> URL {
+    try FileManager.default.url(
       for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false
     ).appendingPathComponent("meetings").resolvingSymlinksInPath()
+  }
+
+  static func prepareStorage() throws {
+    var directory = try root()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try directory.setResourceValues(values)
+  }
+
+  init(uri: String, sampleRate: Double) throws {
+    let root = try Self.root()
     guard let url = URL(string: uri), url.isFileURL,
       url.resolvingSymlinksInPath().path.hasPrefix(root.path + "/"),
       FileManager.default.fileExists(atPath: url.appendingPathComponent("meeting.json").path),

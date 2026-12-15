@@ -18,14 +18,15 @@ export function InPersonMeeting({
   onClose,
   onBack,
 }: {
-  bot: MeetingBot;
+  bot?: MeetingBot;
   onClose: () => void;
-  onBack: () => void;
+  onBack?: () => void;
 }) {
   const { t } = useLingui();
   const user = useQueryUserId();
-  const { id, spaceId, name } = bot;
-  const device = useMemo(() => browserMeetingDevice(user, { id, spaceId }), [user, id, spaceId]);
+  const spaceId = bot?.spaceId;
+  const name = bot?.name;
+  const device = useMemo(() => browserMeetingDevice(user, spaceId), [user, spaceId]);
   const send = useSave({
     save: (message: MeetingMessage, rpc) => rpc.threads.send(message),
     onSaved: onClose,
@@ -44,7 +45,7 @@ export function InPersonMeeting({
   const status = recordingStatus(m);
   return (
     <OverlayDialog
-      title={t`Record meeting`}
+      title={bot ? t`Record meeting` : t`Meeting recordings`}
       onClose={onClose}
       closeDisabled={m.active || busy}
       size="md"
@@ -54,19 +55,23 @@ export function InPersonMeeting({
     >
       {m.phase === "ready" ? (
         <>
-          <p className="text-muted-foreground">
-            {bot.conversationMode === "private"
-              ? t`Get permission to record, transcribe and send to your private chat with ${name}. A copy of the audio is saved on this device.`
-              : t`Get permission to record, transcribe and send to the shared chat with ${name}. A copy of the audio is saved on this device.`}
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onBack}>
-              <Trans>Back to meetings</Trans>
-            </Button>
-            <Button onClick={() => void m.open()}>
-              <Trans>Start recording</Trans>
-            </Button>
-          </div>
+          {bot ? (
+            <>
+              <p className="text-muted-foreground">
+                {bot.conversationMode === "private"
+                  ? t`Get permission to record, transcribe and send to your private chat with ${name}. A copy of the audio is saved on this device.`
+                  : t`Get permission to record, transcribe and send to the shared chat with ${name}. A copy of the audio is saved on this device.`}
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={onBack}>
+                  <Trans>Back to meetings</Trans>
+                </Button>
+                <Button onClick={() => void m.open()}>
+                  <Trans>Start recording</Trans>
+                </Button>
+              </div>
+            </>
+          ) : null}
           {m.records.length ? (
             <div className="flex flex-col items-start gap-1 border-t pt-3">
               <p className="font-medium">
@@ -75,9 +80,12 @@ export function InPersonMeeting({
               {m.records.map((r) => (
                 <Button key={r.id} variant="ghost" onClick={() => void m.open(r)}>
                   {meetingTime(r.started)}
+                  {!bot ? <span className="text-muted-foreground">{r.botName}</span> : null}
                 </Button>
               ))}
             </div>
+          ) : !bot ? (
+            <Trans>No recordings on this device.</Trans>
           ) : null}
         </>
       ) : null}
@@ -140,7 +148,7 @@ export function InPersonMeeting({
           <Button disabled={busy} variant="ghost" onClick={() => setConfirm(true)}>
             <Trans>Delete</Trans>
           </Button>
-          {m.complete && m.text && !m.tooLong ? (
+          {bot && m.complete && m.text && !m.tooLong ? (
             <Button disabled={busy} onClick={m.submit}>
               <Trans>Send transcript</Trans>
             </Button>
