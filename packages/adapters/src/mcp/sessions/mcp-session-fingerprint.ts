@@ -11,6 +11,10 @@ export async function mcpSessionFingerprint(value: string): Promise<ArrayBuffer>
   return crypto.subtle.sign("HMAC", await sessionKey(), Buffer.from(value));
 }
 
+export async function mcpCacheKey(value: string): Promise<string> {
+  return Buffer.from(await mcpSessionFingerprint(value)).toString("hex");
+}
+
 export async function matchesMcpSession(signature: ArrayBuffer, value: string): Promise<boolean> {
   return crypto.subtle.verify("HMAC", await sessionKey(), signature, Buffer.from(value));
 }
@@ -27,7 +31,7 @@ export async function remoteMcpSessionKey(
     options.allowPrivateEndpoint === true,
     options.elicitation === true,
     options.headers && Object.keys(options.headers).length > 0
-      ? Buffer.from(await mcpSessionFingerprint(JSON.stringify(options.headers))).toString("hex")
+      ? await mcpCacheKey(JSON.stringify(options.headers))
       : null,
   ]);
 }
