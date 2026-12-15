@@ -104,16 +104,20 @@ export async function startSeatWorker(
 ) {
   if (!pool || !billing) return;
   // Graphile needs a session for LISTEN, which a transaction pooler cannot provide.
-  const owned = directUrl
-    ? createPool(directUrl, { poolMax: 6, applicationName: "rakazo-api-seats" })
+  const listenerPool = directUrl
+    ? createPool(directUrl, { poolMax: 1, applicationName: "rakazo-api-seat-listener" })
     : undefined;
-  const host = new GraphileJobWorkerHost(owned ?? pool, { pollInterval: 5_000, drainTimeoutMs });
+  const host = new GraphileJobWorkerHost(pool, {
+    listenerPool,
+    pollInterval: 5_000,
+    drainTimeoutMs,
+  });
   try {
     await host.start({
       "billing.sync-seats": ({ organizationId }) => billing.syncSeats(organizationId),
     });
   } catch (error) {
-    await owned?.end();
+    await listenerPool?.end();
     throw error;
   }
   return {
@@ -122,7 +126,7 @@ export async function startSeatWorker(
       try {
         await host.stop();
       } finally {
-        await owned?.end();
+        await listenerPool?.end();
       }
     },
   };

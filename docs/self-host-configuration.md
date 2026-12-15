@@ -193,8 +193,8 @@ The API and worker each keep a pool of 8 Postgres connections by default. `DB_PO
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
 With billing and PostgreSQL jobs, each API reserves one additional connection for the seat worker’s
-listener. When `REALTIME_DATABASE_URL` differs, the seat worker instead uses a separate pool of up
-to six connections at that address. That database role also needs access to the Graphile job queue.
+listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.
+Queue operations still use `DATABASE_URL`, so the listener login needs no Graphile queue permissions.
 
 `REALTIME_DATABASE_URL` sends the long-lived `LISTEN` connections that carry live updates to a
 different address than `DATABASE_URL`, for example a direct connection when `DATABASE_URL` goes
