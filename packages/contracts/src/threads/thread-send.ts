@@ -95,7 +95,8 @@ export function sendHasContent(input: {
 
 export const threadSendInput = threadSendFields
   .safeExtend({
-    meetingTranscript: z.string().trim().min(1).max(THREAD_MESSAGE_TEXT_MAX_LENGTH).optional(),
+    // A space at the boundary between transcript parts belongs to the recording.
+    meetingTranscript: z.string().max(THREAD_MESSAGE_TEXT_MAX_LENGTH).regex(/\S/).optional(),
   })
   .superRefine((input, ctx) => {
     if (input.meetingTranscript) {

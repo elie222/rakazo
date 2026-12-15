@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { messageTextFits } from "@rakazo/contracts";
+import { messageTextFits, threadSendInput } from "@rakazo/contracts";
 import type { Recording, RecordingStore } from "@rakazo/core";
 import {
   ClientError,
@@ -41,7 +41,7 @@ it("retries long meetings as ordered transcript parts in the original chat", asy
   const retry = parts.slice(2);
   expect(retry.slice(0, 2)).toEqual(parts.slice(0, 2));
   expect(new Set(retry.map((part) => part.clientNonce)).size).toBe(retry.length);
-  expect(retry.map((part) => part.meetingTranscript).join("")).toBe(speech);
+  expect(retry.map((part) => threadSendInput.parse(part).meetingTranscript).join("")).toBe(speech);
   expect(retry.some((part) => part.meetingTranscript.includes("🎧"))).toBe(true);
   for (const part of retry) {
     expect(part.expectedThreadId).toBe(bot.threadId);
