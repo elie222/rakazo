@@ -16,7 +16,11 @@ export class ComputerPreparation {
     if (current) return current.done;
 
     const controller = new AbortController();
-    const done = setup(controller.signal)
+    // Register before invoking provider code, which may synchronously invalidate setup.
+    const done = Promise.resolve()
+      .then(() => {
+        if (!controller.signal.aborted) return setup(controller.signal);
+      })
       .then(() => {
         // Teardown can race a provider call that ignores cancellation. It may even have
         // started another setup under the same id before the first one returns.

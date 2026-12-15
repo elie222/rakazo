@@ -7,6 +7,7 @@ it("does not let a late completion publish or remove a newer preparation for the
   const old = deferred<void>();
   const next = deferred<void>();
   const first = preparations.prepare("machine", () => old.promise);
+  await Promise.resolve();
   preparations.forget("machine");
   const second = preparations.prepare("machine", () => next.promise);
   old.resolve();
@@ -26,4 +27,11 @@ it("retries failed setup and preserves completed setup through a pause", async (
   await preparations.prepare("machine", async () => {});
   preparations.cancelPending("machine");
   expect(preparations.isReady("machine")).toBe(true);
+});
+
+it("honors teardown initiated by setup itself", async () => {
+  const preparations = new ComputerPreparation("test machine");
+  const first = preparations.prepare("machine", async () => preparations.forget("machine"));
+  await expect(first).rejects.toThrow("invalidated");
+  expect(preparations.isReady("machine")).toBe(false);
 });
