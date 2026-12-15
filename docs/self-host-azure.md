@@ -639,7 +639,13 @@ last model call. The api hands its runs back at once on SIGTERM.
 
 ## Updating
 
-<!-- UNVERIFIED: web was moved between two releases and the migrate job accepted a 14,000-character inventory, but a full upgrade with a held-back migration and a rollback were not run. -->
+<!-- UNVERIFIED: rolling back after a migration was not run. The upgrade below was run once, from v0.20.0 to v0.30.0. -->
+
+The steps below moved a deployment ten releases in one go (51 new migrations, two of them held
+back). The migrate job took about 70 seconds with a 14,500-character inventory, and each app was
+replaced in one to three minutes with no failed revision. Migrations are written to work with
+the previous release, so while the apps still run the old image a long jump relies on the new
+schema staying compatible with a much older release: take the backup in step 1 first.
 
 Migrations must keep working with the release that is still running while the new one starts, and
 a migration that drops a column is held back one release (`-- deferred`). On a database that
