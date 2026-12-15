@@ -101,7 +101,10 @@ export function useSidebarView({
       now,
     );
     if (!inbox.labels.size) return sections;
-    return unifiedSidebarGroups(sections, inbox.spaces);
+    return unifiedSidebarGroups<Space["bots"][number], Space["groups"][number]>(
+      sections,
+      inbox.spaces,
+    );
   }, [inbox, searchQuery, mini, t, now]);
   // The Dock badge ignores the roster search box: a filter must not hide unread chats.
   const unreadChatCount = useMemo(
