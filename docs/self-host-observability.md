@@ -214,6 +214,11 @@ The server uses receipt time if the client clock differs by more than five minut
 - `desktop_sso_callback_received` means the app accepted the matching return before
   exchanging the code. Older desktop builds can only report this after the exchange.
 - `desktop_sso_completed` means the app reported success and the page is navigating.
+- `desktop_sso_cancelled` means the page left the flow or a new attempt replaced it.
+- `desktop_sso_setup_failed` means the app could not prepare a valid sign-in request.
+- `desktop_sso_browser_failed` means the app could not launch browser sign-in.
+- `desktop_sso_exchange_failed` means the app reported an invalid sign-in code or failed to establish the session.
+- `desktop_sso_return_failed` means the callback carried another error.
 - `desktop_sso_timed_out` means the five-minute wait elapsed. A closed browser can
   also cause this. Cancelling or replacing an attempt does not count as a timeout.
 

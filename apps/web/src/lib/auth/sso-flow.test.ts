@@ -325,12 +325,12 @@ it("includes authorization time in the callback deadline", async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it.each<[string, string]>([
-  ["/app", "/app"],
-  ["/onboarding", "/onboarding"],
-  // The provider's refusal arrives on the page the app lands, beside the return, never in it.
-  ["/sign-in", "/sign-in?error=access_denied"],
-])("finishes desktop SSO in the browser and lands on %s", async (callback, landing) => {
+it.each([
+  ["/app", "/app", "desktop_sso_completed"],
+  ["/onboarding", "/onboarding", "desktop_sso_completed"],
+  ["/sign-in", "/sign-in?error=access_denied", "desktop_sso_return_failed"],
+  ["/sign-in", "/sign-in?error=INVALID_SIGN_IN_CODE", "desktop_sso_exchange_failed"],
+])("finishes desktop SSO in the browser and lands on %s", async (callback, landing, outcome) => {
   const desktop = browserDesktop();
   let built = "";
   const flow = runSsoFlow(
@@ -365,7 +365,7 @@ it.each<[string, string]>([
   expect(desktop.reports.map(({ name, attempt }) => ({ name, attempt }))).toEqual([
     { name: "desktop_sso_started", attempt },
     { name: "desktop_sso_callback_received", attempt },
-    ...(landing.includes("error=") ? [] : [{ name: "desktop_sso_completed", attempt }]),
+    { name: outcome, attempt },
   ]);
   expect(desktop.sso.cancel).toHaveBeenCalledExactlyOnceWith(nonce);
   expect(window.open).not.toHaveBeenCalled();
@@ -413,6 +413,7 @@ it("a desktop that cannot open the browser fails the sign-in with the app's own 
   );
   expect(desktop.listening()).toBe(false);
   expect(desktop.location.assign).not.toHaveBeenCalled();
+  expect(desktop.reports.at(-1)?.name).toBe("desktop_sso_browser_failed");
 });
 
 it("a failure the app cannot name lands as the generic problem, not as Electron's wording", async () => {
@@ -479,6 +480,7 @@ it("a server error or an unsafe provider page never reaches the browser", async 
   expect(desktop.sso.open).not.toHaveBeenCalled();
   expect(desktop.sso.cancel).toHaveBeenCalledTimes(2);
   expect(desktop.sso.onComplete).toHaveBeenCalledTimes(2);
+  expect(desktop.reports.at(-1)?.name).toBe("desktop_sso_setup_failed");
 });
 
 it("times out a browser sign-in that never returns, and ends the attempt in the app", async () => {
@@ -542,7 +544,10 @@ it("leaving the page cancels the browser attempt, so its late return cannot sign
   );
   expect(desktop.listening()).toBe(false);
   expect(desktop.location.assign).not.toHaveBeenCalled();
-  expect(desktop.reports.map((r) => r.name)).toEqual(["desktop_sso_started"]);
+  expect(desktop.reports.map((r) => r.name)).toEqual([
+    "desktop_sso_started",
+    "desktop_sso_cancelled",
+  ]);
 });
 
 it("retry cancels the attempt before it, even while begin is pending", async () => {
