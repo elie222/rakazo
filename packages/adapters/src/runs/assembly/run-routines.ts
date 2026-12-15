@@ -393,16 +393,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   // Enqueue continuation first so a thread-signal failure cannot strand the run.
   await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
   if ("superseded" in claimed && claimed.superseded) {
-    // The in-memory publisher runs immediately, so publish only after the claim commits.
-    // Lock and compare again so a concurrent edit keeps its own wake.
-    if (nextRunAt) {
-      await deps.prisma.$transaction(async (tx) => {
-        const current = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM routines WHERE id = ${routine.id} AND active
-            AND "nextRunAt" = ${nextRunAt} FOR UPDATE`;
-        if (current.length) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
-      });
-    }
     if (claimed.superseded.continuationRunId) {
       await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
     }
@@ -428,7 +418,19 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   } catch {
     // Best effort: the run is already queued.
   }
-  if ("superseded" in claimed && claimed.superseded) return;
+  if ("superseded" in claimed && claimed.superseded) {
+    // The in-memory publisher runs immediately, so publish only after the claim commits.
+    // Lock and compare again so a concurrent edit keeps its own wake.
+    if (nextRunAt) {
+      await deps.prisma.$transaction(async (tx) => {
+        const current = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM routines WHERE id = ${routine.id} AND active
+            AND "nextRunAt" = ${nextRunAt} FOR UPDATE`;
+        if (current.length) await deps.jobs.enqueueIn(tx, routineWakeupJob(routine.id, nextRunAt));
+      });
+    }
+    return;
+  }
   if (nextRunAt) {
     await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
   } else {
