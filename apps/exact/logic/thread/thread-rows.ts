@@ -467,10 +467,10 @@ export function replyTargetLabel(
   return `${author}: ${oneLine(text)}`;
 }
 
-function presentThread(thread: OpenThread, viewerId: string) {
+function presentThread(thread: OpenThread) {
   const all = thread.snapshot?.messages ?? [];
   const messages = threadWindowMessages(all, thread.newerCursor);
-  const folded = foldPeerReplies(messages, { includePeerReceipts: true, viewerId });
+  const folded = foldPeerReplies(messages, { includePeerReceipts: true });
   const displayed = projectMessageReactions(folded.messages);
   return {
     messages,
@@ -491,7 +491,7 @@ export function threadView(
   showToolActivity: boolean,
   revealedToolMessage: string,
   memberLooks?: ReadonlyMap<string, { color: string; avatarSet: string }>,
-  presented = presentThread(thread, viewerId),
+  presented = presentThread(thread),
 ): Thread {
   const snapshot = thread.snapshot;
   if (!snapshot) return emptyThread();
@@ -637,7 +637,7 @@ export function locateMessageRow(
   messageId: string,
   viewerId: string,
 ): { rowId: string; revealedToolMessage: string } {
-  const presented = presentThread(thread, viewerId);
+  const presented = presentThread(thread);
   const rows = threadView(thread, 0, viewerId, "", false, messageId, undefined, presented).rows;
   const rowFor = (id: string) =>
     rows.find((entry) => entry.messageId === id) ??

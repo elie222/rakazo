@@ -173,9 +173,7 @@ export function useComposerActions({
     if (!pendingSends.length || !activeSnapshot) return null;
     const { messages, threadId } = activeSnapshot;
     const shown = withPendingSends(messages, pendingSends, activeThreadKey, threadId, meId);
-    return shown === messages
-      ? null
-      : foldPeerReplies(shown, { includePeerReceipts: true, viewerId: meId });
+    return shown === messages ? null : foldPeerReplies(shown, { includePeerReceipts: true });
   }, [activeSnapshot, activeThreadKey, meId, pendingSends]);
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {

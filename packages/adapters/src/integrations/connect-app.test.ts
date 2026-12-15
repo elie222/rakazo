@@ -1,6 +1,6 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import type { ConnectionCatalogItem, McpSourcePreset, MessageBlock } from "@rakazo/contracts";
-import { MCP_PRESET_CONNECTOR_ID, userVisibleMessages } from "@rakazo/core";
+import { MCP_PRESET_CONNECTOR_ID } from "@rakazo/core";
 import type * as db from "@rakazo/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectApp } from "./connect-app.js";
@@ -357,10 +357,8 @@ describe("built-in MCP presets", () => {
         linearPreset,
       ]);
     await request("first", "show");
-    const message = { ...stored[0]!, id: "message" };
-    expect(userVisibleMessages([message], { viewerId: "teammate" })).toHaveLength(0);
-    expect(userVisibleMessages([message], { viewerId: f.context.userId })).toHaveLength(1);
-    const card = message.blocks[0];
+    const card = stored[0]?.blocks[0];
+    expect(card).toMatchObject({ requestedByUserId: f.context.userId });
     if (card?.kind !== "app_connect") throw new Error("Missing app card");
     card.status = "connected";
     expect(await request("first", "repeat")).toMatchObject({

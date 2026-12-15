@@ -512,7 +512,9 @@ export function mcpRoutes(ctx: RouterContext) {
     if (server?.organizationId && !(await managesServer(actor, server.organizationId))) {
       const { status } = await mcpOAuth.summaryFor(server, actor);
       if (status === "connected") return { status: "already_connected" as const };
-      if (status === "none") return { status: "authorization_not_requested" as const };
+      // No handshake took place, so stored headers alone cannot confirm a chat request.
+      if (status === "none" && !appProvider)
+        return { status: "authorization_not_requested" as const };
       throw new OrganizationAdminRequiredError();
     }
     try {

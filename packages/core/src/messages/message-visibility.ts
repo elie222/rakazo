@@ -12,7 +12,6 @@ type PresentableMessage = {
 };
 
 export type UserVisibleMessagesOptions = {
-  viewerId?: string;
   /**
    * Keep `bot_message_sent` / `bot_message_received` rows as compact chips
    * (web CollaborationMarker; mobile AgentEventLabel). Peer replies fold under the received chip.
@@ -165,9 +164,6 @@ export function foldPeerReplies<T extends PresentableMessage>(
     // What woke the bot (a webhook, an email, a chat message) is its prompt, not a message to
     // show; like a scheduled routine, only what the bot does with it appears.
     if (isDeliveryMessage(message.blocks)) return false;
-    // The tool posts a standalone card. Only the requester can act on its personal account.
-    const card = message.blocks.find((block) => block.kind === "app_connect");
-    if (card?.requestedByUserId && card.requestedByUserId !== options.viewerId) return false;
     if (message.runId && backgroundRunIds.has(message.runId)) {
       return message.blocks.some(isBackgroundInputBlock);
     }

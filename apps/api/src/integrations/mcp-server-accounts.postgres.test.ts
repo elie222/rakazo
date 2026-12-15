@@ -19,6 +19,7 @@ import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { applyMoves, prepareMoves } from "../routes/mcp-server-accounts.js";
 import { rehomeItemsLeaving } from "../spaces/name-claims.js";
+import { loadMessagePage } from "../threads/thread-message-pages.js";
 import { MCP_OAUTH_PENDING_MESSAGE } from "./mcp-servers.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
@@ -182,27 +183,30 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           status: "completed",
         },
       });
-      const message = await prisma.message.create({
-        data: {
-          threadId: thread.id,
-          botId,
-          runId: run.id,
-          role: "bot",
-          seq: 1,
-          blocks: [
-            {
-              kind: "app_connect",
-              connectorId: "mcp_preset",
-              provider: "gmail",
-              name: "Gmail",
-              description: "",
-              logo: null,
-              status: "pending",
-              accountParentId: parent.id,
-            },
-          ],
-        },
-      });
+      const createCard = (seq: number, accountParentId?: string) =>
+        prisma.message.create({
+          data: {
+            threadId: thread.id,
+            botId,
+            runId: run.id,
+            role: "bot",
+            seq,
+            blocks: [
+              {
+                kind: "app_connect",
+                connectorId: "mcp_preset",
+                provider: "gmail",
+                name: "Gmail",
+                description: "",
+                logo: null,
+                status: "pending",
+                ...(accountParentId ? { accountParentId } : {}),
+                requestedByUserId: actor.userId,
+              },
+            ],
+          },
+        });
+      const message = await createCard(1, parent.id);
       const input = {
         id: parent.id,
         name: "Other",
@@ -218,6 +222,11 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       ).rejects.toMatchObject({ code: "CONFLICT" });
       await prisma.mcpServer.update({ where: { id: parent.id }, data: { endpoint } });
       const child = await rpc.mcp.servers.addAccount(input);
+      const read = () =>
+        loadMessagePage(prisma, thread.id, undefined, 10, { messageId: message.id }, true);
+      expect((await read()).messages[0]?.blocks).toMatchObject([{ accountServerId: child.id }]);
+      const teammate = await runAsTenant({ ...actor, userId: "teammate" }, read);
+      expect(teammate.messages).toEqual([]);
       expect(
         (await prisma.message.findUniqueOrThrow({ where: { id: message.id } })).blocks,
       ).toMatchObject([{ accountServerId: child.id }]);
@@ -391,21 +400,49 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(runs[0]?.task.prompt).toContain(row.slug);
       vi.mocked(mcpOAuth.begin).mockResolvedValue({ status: "authorization_not_requested" });
       for (const credential of [{ hasBearerToken: true }, { hasRequestHeaders: true }]) {
-        const next = await prisma.message.create({
-          data: {
-            threadId: thread.id,
-            botId,
-            role: "bot",
-            runId: run.id,
-            seq: "hasBearerToken" in credential ? 2 : 3,
-            blocks: message.blocks!,
-          },
-        });
+        const next = await createCard("hasBearerToken" in credential ? 2 : 3, parent.id);
         vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({ ...summary, ...credential });
         expect(
           (await oauth.begin({ serverId: parent.id, card: { ...card, messageId: next.id } }))
             .status,
         ).toBe("already_connected");
+      }
+      // An ordinary member cannot probe a shared server. Its headers do not prove access.
+      const member = { organizationId, userId: actor.userId };
+      const shared = await runAsSystem("seed shared sign-in", async () => {
+        await prisma.member.upsert({
+          where: { organizationId_userId: member },
+          update: { role: "member" },
+          create: { ...member, id: randomUUID(), role: "member", createdAt: new Date() },
+        });
+        return prisma.mcpServer.create({
+          data: {
+            organizationId,
+            name: "Shared",
+            slug: "shared",
+            transport: "streamable_http",
+            endpoint,
+          },
+        });
+      });
+      try {
+        const sharedCard = await createCard(4);
+        vi.mocked(mcpOAuth.summaryFor).mockResolvedValue({
+          ...summary,
+          status: "none",
+          hasRequestHeaders: true,
+        });
+        await expect(
+          oauth.begin({ serverId: shared.id, card: { ...card, messageId: sharedCard.id } }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      } finally {
+        await runAsSystem("restore organization fixture", async () => {
+          await prisma.mcpServer.delete({ where: { id: shared.id } });
+          await prisma.member.update({
+            where: { organizationId_userId: member },
+            data: { role: "owner" },
+          });
+        });
       }
     }));
 

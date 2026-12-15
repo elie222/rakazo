@@ -228,12 +228,8 @@ export async function beginCardSignIn(
 export async function checkCardSignIn(card: Card, connectionId: string): Promise<string> {
   const { store, block } = card;
   if (block.kind === "app_connect" && block.connectorId === MCP_PRESET_CONNECTOR_ID) {
-    if (block.status === "connected") return "connected";
-    const servers = await rpc(store, "mcp/servers/list", undefined, {
-      space: card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "",
-    });
-    const server = servers.find((entry) => entry.id === connectionId);
-    return !server ? "stopped" : server.oauthStatus === "connected" ? "connected" : "pending";
+    // The thread stream updates this card only after the callback has granted bot access.
+    return block.status;
   }
   if (block.kind === "mcp_approval") {
     const servers = await rpc(store, "mcp/servers/list", undefined, {
