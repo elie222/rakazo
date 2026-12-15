@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { RpcInput, SetBotAccessInput } from "@rakazo/contracts";
 import { Alert } from "react-native";
+import { selectedSpaceId } from "../../lib/api/api";
 import { rpcQuery, useSave } from "../../lib/query/query";
 import { useScreenQuery } from "../../lib/query/screen-query";
 import { SettingsGroup } from "../settings/settings-group";
+import { LoadFailure } from "../ui/load-failure";
 import { MenuPicker } from "../ui/menu-picker";
 
 export function BotSharing({
@@ -18,17 +20,25 @@ export function BotSharing({
   const { t } = useLingui();
   const query = rpcQuery("bots/getAccess", { botId });
   const access = useScreenQuery(query);
+  const spaceId = selectedSpaceId();
   const save = useSave({
     save: (input: SetBotAccessInput | RpcInput<"bots/distribute">, send) =>
       "userId" in input ? send("bots/distribute", input) : send("bots/setAccess", input),
-    stale: [query.queryKey, rpcQuery("bots/get", { botId }).queryKey],
+    stale: [
+      query.queryKey,
+      rpcQuery("bots/get", { botId }).queryKey,
+      ...(spaceId ? [rpcQuery("spaces/members/list", { spaceId }).queryKey] : []),
+    ],
     onFailed: (error) => {
       onFailed(error);
       void access.refetch();
     },
   });
   const data = access.data;
-  if (!data) return null;
+  if (!data)
+    return access.isError ? (
+      <LoadFailure message={t`Could not load access`} onRetry={() => void access.refetch()} />
+    ) : null;
   const sharing = privateChats ? data.organizationSharing : undefined;
   const base = { botId, expectedUpdatedAt: data.updatedAt };
   const roles = [
@@ -58,7 +68,13 @@ export function BotSharing({
               { text: t`Cancel`, style: "cancel" },
               {
                 text: t`Continue`,
-                onPress: () => save.run({ ...base, access, spaceRole: "user", members: [] }),
+                onPress: () =>
+                  save.run({
+                    ...base,
+                    access,
+                    spaceRole: privateChats ? "user" : data.spaceRole,
+                    members: [],
+                  }),
               },
             ],
           );
