@@ -537,21 +537,26 @@ export function liveScreenSession(input: {
         afterView?.();
       });
     },
-    async tool(args: Record<string, unknown>, currentResponse = false) {
+    async tool(args: Record<string, unknown>, currentResponse = false, cancellation?: AbortSignal) {
       const turn = current;
-      if (!turn || input.signal.aborted || busy) return;
+      if (!turn || input.signal.aborted || cancellation?.aborted || busy) return;
+      const signal = AbortSignal.any([
+        turn.signal,
+        input.signal,
+        ...(cancellation ? [cancellation] : []),
+      ]);
       const { revision: requested, ...raw } = args;
       if (pending) {
         if (!currentResponse) return;
         const result = await pending;
-        return turn.signal.aborted || input.signal.aborted ? undefined : result;
+        return signal.aborted ? undefined : result;
       }
       if (!view?.snapshot) {
         const read = observe.safeParse(raw);
         if (!currentResponse || !read.success) return;
         busy = true;
         try {
-          return await run(read.data, AbortSignal.any([turn.signal, input.signal]));
+          return await run(read.data, signal);
         } finally {
           if (current === turn) busy = false;
         }
@@ -559,7 +564,7 @@ export function liveScreenSession(input: {
       if (requested !== revision) {
         if (!currentResponse || refreshed) return;
         refreshed = true;
-        return run("refresh", AbortSignal.any([turn.signal, input.signal]));
+        return run("refresh", signal);
       }
       if (
         raw.kind === "highlight" &&
@@ -568,15 +573,11 @@ export function liveScreenSession(input: {
         raw.label.length <= 160 &&
         controlRows(view.tree).some((row) => row.label === raw.label)
       ) {
-        return run(
-          { kind: "highlight", label: raw.label },
-          AbortSignal.any([turn.signal, input.signal]),
-        );
+        return run({ kind: "highlight", label: raw.label }, signal);
       }
       const parsed = command.safeParse(raw);
       if (!parsed.success) return SCREEN_REPLIES.stale;
       const action = parsed.data;
-      const signal = AbortSignal.any([turn.signal, input.signal]);
       busy = true;
       previewed = true;
       try {
@@ -619,7 +620,7 @@ export function liveScreenSession(input: {
           }
         }
         const result = await run(action, signal);
-        return turn.signal.aborted || input.signal.aborted ? undefined : result;
+        return signal.aborted ? undefined : result;
       } finally {
         if (current === turn) busy = false;
       }

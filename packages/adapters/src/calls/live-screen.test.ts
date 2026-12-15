@@ -24,9 +24,13 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   let revoked = false;
   type Filter = { result: { path: string[]; equals: string } };
   let observedOn = "laptop";
-  const matchesDevice = (where: Filter) =>
-    where.result.path[0] === "deviceId" && where.result.equals === observedOn;
-  const findMany = vi.fn(async ({ where }: { where: Filter & { id?: string } }) =>
+  let trigger = "user";
+  type History = Filter & { run: { trigger: { in: string[] } } };
+  const matchesDevice = (where: History) =>
+    where.run.trigger.in.includes(trigger) &&
+    where.result.path[0] === "deviceId" &&
+    where.result.equals === observedOn;
+  const findMany = vi.fn(async ({ where }: { where: History & { id?: string } }) =>
     !matchesDevice(where) || (revoked && where.id === "grant")
       ? []
       : [{ id: "grant", request: { app: "Notes" } }],
@@ -40,7 +44,7 @@ it("requires the caller's private bot, a matching app grant and no block on eith
     userActionApprovalRule: { findMany: async () => rules },
     externalEffect: {
       findMany,
-      findFirst: async ({ where }: { where: Filter & { AND: Filter[] } }) =>
+      findFirst: async ({ where }: { where: History & { AND: Filter[] } }) =>
         matchesDevice(where) &&
         where.AND.some(
           ({ result }) => result.path[0] === "bundleId" && result.equals === "com.example.Notes",
@@ -56,6 +60,10 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   expect(await check(id)).toBeUndefined();
   expect(findMany).toHaveBeenCalledTimes(2);
   revoked = false;
+  trigger = "routine";
+  expect(await check()).toBeUndefined();
+  trigger = "follow_up";
+  expect(await check()).toBe("grant");
   observedOn = "other";
   expect(await check()).toBeUndefined();
   observedOn = "laptop";
@@ -68,6 +76,9 @@ it("requires the caller's private bot, a matching app grant and no block on eith
   expect(await check()).toBeUndefined();
   target.app = "com.example.Notes";
   expect(await check()).toBe("mac-grant");
+  trigger = "routine";
+  expect(await check()).toBeUndefined();
+  trigger = "user";
   observedOn = "other";
   expect(await check()).toBeUndefined();
   observedOn = "laptop";
@@ -416,6 +427,22 @@ it("requires a one-use decision for an indirect click and revokes it on interrup
   session.decide(id, true);
   expect(await pending).toBeUndefined();
   expect(requests.some((r) => r.method === "screenAct")).toBe(false);
+});
+
+it("dismisses a withdrawn tool approval without ending the caller's turn", async () => {
+  const { session, approval, requests, context, highlight } = fixture();
+  const call = new AbortController();
+  session.begin();
+  await context.promise;
+  const pending = session.tool(click, true, call.signal);
+  const id = approval.mock.calls[0]?.[0].id;
+  call.abort();
+  expect(approval).toHaveBeenLastCalledWith();
+  session.decide(id, true);
+  expect(await pending).toBeUndefined();
+  expect(requests.map((r) => r.method)).toEqual(["screenObserve"]);
+  await session.tool({ kind: "highlight", revision: 1, label: "Green" });
+  expect(highlight).toHaveBeenCalledOnce();
 });
 
 it("rejects element numbers embedded in a label and old observations", async () => {

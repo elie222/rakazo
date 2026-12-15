@@ -63,6 +63,8 @@ export type RealtimeVoiceEvent =
   | {
       type: "tool_call";
       currentResponse?: boolean;
+      /** Aborts if the provider withdraws this pending call. */
+      signal?: AbortSignal;
       callId: string;
       name: string;
       arguments: string;

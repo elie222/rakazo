@@ -173,6 +173,17 @@ describe("Point and Ask controller", () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it("guides within a Windows window whose title exceeds 512 characters", async () => {
+    const { point, backend, ask, frames } = setup();
+    const { session } = await ask(150);
+    await point.shareWindow(session, true);
+    const title = "A".repeat(1024);
+    await point.highlight(session, "File", title);
+    expect(backend.highlight).toHaveBeenCalledWith(4242, "File", expect.any(AbortSignal), title);
+    expect(frames.at(-1)?.picks[0]?.label).toBe("File");
+    await point.shareWindow(session, false);
+  });
+
   it("guides within the selected process without changing the source or applying stale requests", async () => {
     const { point, backend, ask, frames } = setup({ mac: true });
     const state = await ask(150);

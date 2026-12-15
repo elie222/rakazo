@@ -221,6 +221,7 @@ export function openOpenAiStyleRealtimeSession(
   }
   let imageId: string | undefined;
   let viewId: string | undefined;
+  const screenOutputs = new Set<string>();
 
   return openRealtimeSocket<RealtimeVoiceSession>(
     {
@@ -393,6 +394,9 @@ export function openOpenAiStyleRealtimeSession(
           speechItem = undefined;
         }
         if (config.screen && !respond) {
+          for (const id of screenOutputs)
+            handle.send({ type: "conversation.item.delete", item_id: id });
+          screenOutputs.clear();
           if (viewId) handle.send({ type: "conversation.item.delete", item_id: viewId });
           if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });
           imageId = undefined;
@@ -422,10 +426,12 @@ export function openOpenAiStyleRealtimeSession(
       },
       toolResult: (callId, output, respond) => {
         if (config.screen && !pendingCalls.delete(callId)) return;
-        handle.send({
+        const id = config.screen ? newClientId().replaceAll("-", "") : undefined;
+        const sent = handle.send({
           type: "conversation.item.create",
-          item: { type: "function_call_output", call_id: callId, output },
+          item: { id, type: "function_call_output", call_id: callId, output },
         });
+        if (sent && id) screenOutputs.add(id);
         if (config.screen) {
           needsResponse ||= respond;
           if (pendingCalls.size || !needsResponse) return;

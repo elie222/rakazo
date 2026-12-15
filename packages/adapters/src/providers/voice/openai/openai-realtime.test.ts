@@ -230,6 +230,17 @@ describe("OpenAI realtime session", () => {
       "conversation.item.create",
       "response.create",
     ]);
+    const outputs = received.slice(1, 3).map(({ item }) => (item as { id: string }).id);
+    expect(new Set(outputs).size).toBe(2);
+    session.appendText?.("New window", false);
+    await until(() => received.length >= 7);
+    expect(received.slice(4, 6)).toEqual(
+      outputs.map((item_id) => ({ type: "conversation.item.delete", item_id })),
+    );
+    expect(received[6]).toMatchObject({
+      type: "conversation.item.create",
+      item: { type: "message" },
+    });
     await session.close();
   });
 

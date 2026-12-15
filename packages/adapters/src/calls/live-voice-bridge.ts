@@ -370,13 +370,9 @@ export class LiveVoiceBridge {
         );
       };
 
-      const handleBotTool = async (
-        toolCallId: string,
-        name: string,
-        rawArgs: string,
-        currentResponse = false,
-      ) => {
-        const args = parseJsonObject(rawArgs) ?? {};
+      const handleBotTool = async (event: Extract<RealtimeVoiceEvent, { type: "tool_call" }>) => {
+        const { callId: toolCallId, name, currentResponse, signal } = event;
+        const args = parseJsonObject(event.arguments) ?? {};
 
         if (name === "end_call") {
           const farewell = typeof args.farewell === "string" ? args.farewell.trim() : undefined;
@@ -388,7 +384,8 @@ export class LiveVoiceBridge {
         }
 
         if (params.screen && name === "screen" && screen && hasUserSpoken) {
-          const result = await screen.tool(args, currentResponse);
+          const result = await screen.tool(args, currentResponse, signal);
+          if (signal?.aborted) return;
           providerSession?.toolResult(
             toolCallId,
             result ?? SCREEN_REPLIES.stale,
@@ -476,10 +473,7 @@ export class LiveVoiceBridge {
             return;
           }
           case "tool_call":
-            void bestEffort(
-              "live-voice.tool-call",
-              handleBotTool(event.callId, event.name, event.arguments, event.currentResponse),
-            );
+            void bestEffort("live-voice.tool-call", handleBotTool(event));
             return;
           case "closed":
             void cleanup(event.error);

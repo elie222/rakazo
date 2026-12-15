@@ -31,6 +31,7 @@ interface GeminiLiveServerMessage {
       }[];
     };
   };
+  toolCallCancellation?: { ids?: string[] };
   toolCall?: {
     functionCalls?: {
       id?: string;
@@ -73,7 +74,7 @@ export function openGoogleRealtimeSession(
   const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
   const log = getLogger();
   const voiceName = request.voiceId?.trim() || DEFAULT_VOICE;
-  const toolNameByCallId = new Map<string, string>();
+  const calls = new Map<string, { name: string; controller?: AbortController }>();
   let partyTranscript = "";
   let interrupted = false;
   let awaitingCorrection = false;
@@ -154,14 +155,20 @@ export function openGoogleRealtimeSession(
           return;
         }
 
+        for (const id of msg.toolCallCancellation?.ids ?? []) {
+          calls.get(id)?.controller?.abort();
+          calls.delete(id);
+        }
         if (!awaitingCorrection && msg.toolCall?.functionCalls) {
           flushTranscript("party");
           for (const call of msg.toolCall.functionCalls) {
             if (!call.id || !call.name) continue;
-            toolNameByCallId.set(call.id, call.name);
+            const controller = screen && call.name === "screen" ? new AbortController() : undefined;
+            calls.set(call.id, { name: call.name, controller });
             emit({
               type: "tool_call",
               ...(screen ? { currentResponse: true } : {}),
+              ...(controller ? { signal: controller.signal } : {}),
               callId: call.id,
               name: call.name,
               arguments: JSON.stringify(call.args ?? {}),
@@ -251,8 +258,10 @@ export function openGoogleRealtimeSession(
         });
       },
       toolResult: (callId, output, respond) => {
-        const name = toolNameByCallId.get(callId) ?? "";
-        toolNameByCallId.delete(callId);
+        const call = calls.get(callId);
+        if (!call) return;
+        const { name } = call;
+        calls.delete(callId);
         handle.send({
           toolResponse: {
             functionResponses: [

@@ -159,7 +159,7 @@ export function PointLive({
               {microphoneError}
             </p>
           )}
-          {microphoneError && caption && (
+          {caption && (
             <p className="max-h-24 overflow-auto break-words px-2 text-body-sm">{caption}</p>
           )}
           {approval && (

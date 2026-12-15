@@ -93,6 +93,12 @@ describe("Google Gemini realtime session", () => {
     while (!events.some((e) => e.type === "tool_call"))
       await new Promise((resolve) => setImmediate(resolve));
     expect(events.at(-1)).toMatchObject({ type: "tool_call", currentResponse: true });
+    const read = events.find((event) => event.type === "tool_call");
+    expect(read?.signal?.aborted).toBe(false);
+    sockets[0]!.send(JSON.stringify({ toolCallCancellation: { ids: ["read"] } }));
+    await new Promise<void>((resolve) =>
+      read?.signal?.addEventListener("abort", () => resolve(), { once: true }),
+    );
     session.interrupt?.();
     sockets[0]!.send(
       JSON.stringify({

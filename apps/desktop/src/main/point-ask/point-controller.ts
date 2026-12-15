@@ -454,7 +454,7 @@ export function createPointController(host: PointHost) {
       !label ||
       typeof window !== "string" ||
       (!window && platform !== "win32") ||
-      window.length > 512
+      window.length > 4096
     )
       return;
     const pid = Number(pick.windowKey.split(":")[0]);

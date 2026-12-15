@@ -129,6 +129,13 @@ export async function screenApprovalId(
   const where = {
     ...computerApprovalWhere(run, pairedSince),
     ...(live && {
+      // Unattended routines can use this device but cannot establish live chat consent.
+      run: {
+        userId: run.userId,
+        trigger: { in: ["user", "follow_up"] },
+        sourceMessage: { role: "user", authorUserId: run.userId },
+        bot: { conversationMode: "private" },
+      },
       status: "completed" as const,
       result: { path: ["deviceId"], equals: live.deviceId },
       ...(live.approvalId && { id: live.approvalId }),
