@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/in-person-meeting";
-import { useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
+import { sendMeetingTranscript, useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
 
 import {
   meetingTime,
@@ -29,7 +29,8 @@ export function InPersonMeeting({ bot, onClose }: { bot?: MeetingBot; onClose: (
   const spaceId = bot?.spaceId;
   const device = useMemo(() => mobileMeetingDevice(spaceId), [spaceId]);
   const send = useSave({
-    save: (message: MeetingMessage, request) => request("threads/send", message),
+    save: (message: MeetingMessage, request) =>
+      sendMeetingTranscript(message, (part) => request("threads/send", part)),
     onSaved: () => router.back(),
     closesScreen: true,
   });

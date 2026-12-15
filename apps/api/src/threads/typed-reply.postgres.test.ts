@@ -241,6 +241,33 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  it("leaves computer control with the user on a transcript send and replay", async () => {
+    const { run } = await waitingCard();
+    const wait = (id: string) =>
+      system.run.update({ where: { id }, data: { status: "waiting_takeover" } });
+    await wait(run.id);
+    const release = vi.fn().mockResolvedValue(undefined);
+    const clientNonce = randomUUID();
+    const submit = () =>
+      runAsTenant(actor, () =>
+        sendThreadMessage(
+          { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+          actor,
+          privateTarget(),
+          { meetingTranscript: "Done", clientNonce },
+          release,
+        ),
+      );
+    const sent = await submit();
+    expect(sent.runId).not.toBe(run.id);
+    expect(await system.steeringMessage.count({ where: { runId: run.id } })).toBe(0);
+    await wait(sent.runId);
+    enqueue.mockClear();
+    expect((await submit()).runId).toBe(sent.runId);
+    expect(release).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it("keeps a pending question open when meeting speech arrives", async () => {
     const { run } = await waitingCard({
       kind: "ask",

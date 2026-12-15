@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { messageTextFits } from "@rakazo/contracts";
 import type { Recording, RecordingStore } from "@rakazo/core";
 import {
   ClientError,
@@ -10,8 +11,8 @@ import { deferred, flush } from "@rakazo/core/test-async";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { MeetingBot, MeetingDevice } from "./in-person-meeting";
-import { useInPersonMeeting } from "./in-person-meeting";
+import type { MeetingBot, MeetingDevice, MeetingMessage } from "./in-person-meeting";
+import { sendMeetingTranscript, useInPersonMeeting } from "./in-person-meeting";
 
 const bot = {
   id: "notes",
@@ -21,6 +22,33 @@ const bot = {
   conversationMode: "private",
 } as const;
 const second = 48_000;
+it("retries long meetings as ordered transcript parts in the original chat", async () => {
+  const speech = `${"a".repeat(49_999)}🎧${" R&D <draft>".repeat(9500)}`;
+  const message = {
+    botId: bot.id,
+    expectedThreadId: bot.threadId,
+    clientNonce: "meeting",
+    meetingTranscript: speech,
+  };
+  const parts: MeetingMessage[] = [];
+  const submit = () =>
+    sendMeetingTranscript(message, async (part) => {
+      parts.push(part);
+      if (parts.length === 2) throw new Error("Lost response");
+    });
+  await expect(submit()).rejects.toThrow("Lost response");
+  await submit();
+  const retry = parts.slice(2);
+  expect(retry.slice(0, 2)).toEqual(parts.slice(0, 2));
+  expect(new Set(retry.map((part) => part.clientNonce)).size).toBe(retry.length);
+  expect(retry.map((part) => part.meetingTranscript).join("")).toBe(speech);
+  expect(retry.some((part) => part.meetingTranscript.includes("🎧"))).toBe(true);
+  for (const part of retry) {
+    expect(part.expectedThreadId).toBe(bot.threadId);
+    expect(messageTextFits(meetingTranscriptMessage(part.meetingTranscript))).toBe(true);
+  }
+});
+
 function fixture() {
   const blocks: Uint8Array[] = [];
   const captions = new Map<number, string>();

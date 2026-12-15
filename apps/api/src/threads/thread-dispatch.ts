@@ -278,12 +278,13 @@ export async function sendThreadMessage(
       throw new ClientError("BAD_REQUEST", "The transcript is too long for one message.");
     input = { ...input, text };
   }
-  const existing = await replayExistingSend(
-    deps,
-    target.threadId,
-    input.clientNonce,
-    releaseTakeover,
-  );
+  // A transcript is reference material, including when a retry replays an earlier send.
+  const replay = () =>
+    replayExistingSend(deps, target.threadId, input.clientNonce, {
+      releaseTakeover,
+      transcript: Boolean(input.meetingTranscript),
+    });
+  const existing = await replay();
   if (existing) return existing;
   // Live events carry the call id so a spoken turn joins the call card on first
   // paint; without it the bubble shows loose until a refetch reads the nonce.
@@ -553,7 +554,7 @@ export async function sendThreadMessage(
           : activeRuns.filter(
               (run) =>
                 QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run) &&
+                !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
                 runHoldsChat(run),
             );
         const active =
@@ -945,12 +946,7 @@ export async function sendThreadMessage(
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   const committed = await withTransactionRetry(commit).catch(async (error) => {
-    const winner = await replayExistingSend(
-      deps,
-      target.threadId,
-      input.clientNonce,
-      releaseTakeover,
-    );
+    const winner = await replay();
     if (winner) return { replay: winner } as const;
     throw error;
   });
@@ -983,7 +979,7 @@ export async function sendThreadMessage(
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
-  if (releaseTakeover) {
+  if (releaseTakeover && !input.meetingTranscript) {
     for (const run of committed.runs) {
       if (steersMessageFrom(run, actor)) await releaseTakeover(run.id);
     }

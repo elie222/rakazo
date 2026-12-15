@@ -123,7 +123,7 @@ export function recordingStatus(state: {
   quiet: boolean;
   savedMs: number;
   duration: string;
-  tooLong: boolean;
+  multipart: boolean;
   text: string;
   complete: boolean;
 }) {
@@ -184,10 +184,10 @@ export function recordingStatus(state: {
     return i18n._({
       id: "The original chat could not be verified. Your recording is saved here and cannot be sent.",
     });
-  if (state.tooLong)
+  if (state.multipart)
     return i18n._({
-      id: "Transcript too long for one message. Copy the text to send in parts.",
-      message: "Transcript too long for one message. Copy the text to send in parts.",
+      id: "This transcript will be sent in multiple messages.",
+      message: "This transcript will be sent in multiple messages.",
     });
   if (!state.savedMs) return i18n._({ id: "No audio recorded.", message: "No audio recorded." });
   if (state.complete && !state.text)

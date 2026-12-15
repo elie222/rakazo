@@ -1,4 +1,4 @@
-import { messageTextFits } from "@rakazo/contracts";
+import { messageTextFits, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import type { meetingDestination, Recording, RecordingStore } from "@rakazo/core";
 import {
   ClientError,
@@ -6,6 +6,7 @@ import {
   LocalRecording,
   meetingTranscriptMessage,
   newRecording,
+  sliceWellFormed,
   transcriptTime,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +19,33 @@ export type MeetingMessage = {
   clientNonce: string;
   meetingTranscript: string;
 };
+
+// Keep each part on the transcript path. Retrying after a partial send reuses the
+// same nonce for each offset, so a lost acknowledgement cannot duplicate a part.
+export async function sendMeetingTranscript(
+  message: MeetingMessage,
+  send: (part: MeetingMessage) => Promise<unknown>,
+) {
+  const text = message.meetingTranscript;
+  for (let offset = 0; offset < text.length; ) {
+    const remaining = text.slice(offset);
+    let part = sliceWellFormed(remaining, THREAD_MESSAGE_TEXT_MAX_LENGTH);
+    while (!messageTextFits(meetingTranscriptMessage(part))) {
+      part = sliceWellFormed(part, Math.floor(part.length / 2));
+    }
+    if (part.length < remaining.length) {
+      const space = part.lastIndexOf(" ");
+      if (space > part.length / 2) part = part.slice(0, space + 1);
+    }
+    if (part.trim())
+      await send({
+        ...message,
+        meetingTranscript: part,
+        clientNonce: offset ? `${message.clientNonce}:${offset}` : message.clientNonce,
+      });
+    offset += part.length;
+  }
+}
 
 export type MeetingDevice = {
   open: () => Promise<RecordingStore>;
@@ -223,14 +251,12 @@ export function useInPersonMeeting(
         record.spaceId !== bot.spaceId ||
         record.threadId !== bot.threadId),
   );
-  const tooLong = state.complete && !messageTextFits(meetingTranscriptMessage(state.text));
   const canSend = Boolean(
     bot?.conversationMode &&
       record &&
       !destinationChanged &&
       state.complete &&
       state.text &&
-      !tooLong &&
       phase === "stopped",
   );
   function submit() {
@@ -311,7 +337,7 @@ export function useInPersonMeeting(
           !state.storageFailed)),
     retry: () => bot && !fileTask.current && session.current?.retry(),
     duration: transcriptTime(state.savedMs),
-    tooLong,
+    multipart: canSend && !messageTextFits(meetingTranscriptMessage(state.text)),
     capturing,
     canSend,
     destinationChanged,
