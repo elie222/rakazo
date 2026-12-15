@@ -1,5 +1,5 @@
 // Checks a pull request's title, description and file scope against the conventions in AGENTS.md.
-// CI runs it on every pull request a person opens (PR_TITLE, PR_BODY and BASE_SHA in the env).
+// Bot PRs skip editorial checks but still enforce the file size baseline.
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
@@ -101,7 +101,7 @@ export function pullRequestProblems({ title, body, files }) {
   ];
 }
 
-const sizeBaseline = "scripts/checks/ratchets/max-file-lines.baseline.json";
+const sizeBaseline = /^scripts\/checks\/ratchets\/(?:[^/]+\/)*max-file-lines\.baseline\.json$/;
 
 export function fileSizeProblems(before, after) {
   return Object.entries(after)
@@ -109,8 +109,11 @@ export function fileSizeProblems(before, after) {
     .map(([path]) => `Split ${path} instead of raising its 1,000-line exception.`);
 }
 
-function baselineAt(ref) {
-  return JSON.parse(execFileSync("git", ["show", `${ref}:${sizeBaseline}`], { encoding: "utf8" }));
+function baselineAt(ref, paths) {
+  if (paths.length > 1) throw new Error("Keep a single max-file-lines baseline.");
+  return paths.length
+    ? JSON.parse(execFileSync("git", ["show", `${ref}:${paths[0].path}`], { encoding: "utf8" }))
+    : {};
 }
 
 function changedFiles(base) {
@@ -126,16 +129,29 @@ function changedFiles(base) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { PR_TITLE = "", PR_BODY = "", BASE_SHA } = process.env;
+  const { PR_AUTHOR_TYPE, PR_TITLE = "", PR_BODY = "", BASE_SHA } = process.env;
   if (!BASE_SHA) throw new Error("Set BASE_SHA to the pull request's base commit.");
   const files = changedFiles(BASE_SHA);
-  const problems = pullRequestProblems({
-    title: PR_TITLE,
-    body: PR_BODY,
-    files,
-  });
-  if (files.some((file) => file.path === sizeBaseline && file.status !== "D")) {
-    problems.push(...fileSizeProblems(baselineAt(BASE_SHA), baselineAt("HEAD")));
+  const problems =
+    PR_AUTHOR_TYPE === "Bot"
+      ? []
+      : pullRequestProblems({
+          title: PR_TITLE,
+          body: PR_BODY,
+          files,
+        });
+  const changed = files.filter((file) => sizeBaseline.test(file.path));
+  if (changed.length) {
+    // --no-renames reports a rule moving into a topic folder as a deletion and an addition.
+    const before = baselineAt(
+      BASE_SHA,
+      changed.filter((file) => file.status !== "A"),
+    );
+    const after = baselineAt(
+      "HEAD",
+      changed.filter((file) => file.status !== "D"),
+    );
+    problems.push(...fileSizeProblems(before, after));
   }
   for (const problem of problems) console.error(`::error::${problem}`);
   process.exitCode = problems.length > 0 ? 1 : 0;
