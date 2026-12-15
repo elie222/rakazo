@@ -390,7 +390,7 @@ describe("InMemoryJobQueue", () => {
     await queue.close();
   });
 
-  it("skips a routine repair while the same occurrence is running", async () => {
+  it("repairs a running occurrence only once its lock is stale", async () => {
     vi.useFakeTimers();
     const queue = new InMemoryJobQueue();
     const pending = deferred();
@@ -401,9 +401,19 @@ describe("InMemoryJobQueue", () => {
       await queue.enqueue(job);
       await vi.advanceTimersByTimeAsync(1);
       expect(wake).toHaveBeenCalledOnce();
-      await queue.enqueue({ ...job, keepExisting: true });
+      const repair = () =>
+        queue.enqueue({
+          ...job,
+          keepExisting: true,
+          replaceLockedBefore: new Date(Date.now() - 1000),
+        });
+      await repair();
       await vi.advanceTimersByTimeAsync(1);
       expect(wake).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1000);
+      await repair();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(wake).toHaveBeenCalledTimes(2);
     } finally {
       pending.resolve();
       await queue.close();

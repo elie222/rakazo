@@ -70,7 +70,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   private readonly scheduled = new Map<ReturnType<typeof setTimeout>, QueuedJob>();
   private readonly keyed = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly active = new Set<Promise<void>>();
-  private readonly running = new Set<QueuedJob>();
+  private readonly running = new Map<QueuedJob, number>();
   private places = 0;
   private readonly failures = new Map<BackgroundJob["name"], number>();
   private readonly closingJobs: QueuedJob[] = [];
@@ -101,7 +101,10 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
         };
         // Dispatch removes the keyed timer before the routine advances its schedule.
         if (pending && matches(existing)) return;
-        for (const running of this.running) if (matches(running)) return;
+        for (const [running, startedAt] of this.running) {
+          if (job.replaceLockedBefore && startedAt <= job.replaceLockedBefore.getTime()) continue;
+          if (matches(running)) return;
+        }
       } else if (pending) return;
     }
     if (!existing) this.places += 1;
@@ -200,7 +203,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     return [
       ...[...this.scheduled].map(([timer, job]) => of(job, false, timer)),
       ...this.closingJobs.map((job) => of(job, false)),
-      ...[...this.running].map((job) => of(job, true)),
+      ...[...this.running.keys()].map((job) => of(job, true)),
     ].filter(({ job }) => job.queueName === queueName && !job.ended) satisfies OrderedJob[];
   }
 
@@ -267,7 +270,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
   }
 
   private dispatch(handlers: BackgroundJobHandlers, job: QueuedJob): Promise<void> {
-    this.running.add(job);
+    this.running.set(job, Date.now());
     const unpacked = unwrapJobPayload(job.payload);
     const active = runCorrelatedJob({
       name: job.name,
