@@ -192,6 +192,22 @@ describe("useThreadVoiceCall hand-over", () => {
     },
   );
 
+  it("keeps a call local when the confirmation preference cannot be read", async () => {
+    vi.mocked(needsDeviceVoiceConfirmation).mockRejectedValueOnce(new Error("Locked"));
+    vi.mocked(loadDeviceVoiceEnabled).mockClear();
+    vi.mocked(saveDeviceVoiceEnabled).mockClear();
+    vi.mocked(rpc).mockClear();
+    render("riley");
+    await startVoiceCall?.();
+    await flush();
+    expect(startCall).toHaveBeenCalledWith(
+      expect.objectContaining({ deviceOnly: true, realtime: false, transcribe: false }),
+    );
+    expect(loadDeviceVoiceEnabled).not.toHaveBeenCalled();
+    expect(saveDeviceVoiceEnabled).not.toHaveBeenCalled();
+    expect(vi.mocked(rpc).mock.calls.some(([method]) => method === "voice/status")).toBe(false);
+  });
+
   it("ignores a chooser answer after leaving and reopening the same chat", async () => {
     vi.mocked(saveDeviceVoiceEnabled).mockClear();
     vi.mocked(needsDeviceVoiceConfirmation).mockResolvedValueOnce(true);

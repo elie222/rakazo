@@ -149,6 +149,8 @@ export default function VoiceSettings() {
   const loadRevision = useRef(0);
   const speechModelSave = useRef<string | null>(null);
   const [deviceVoice, setDeviceVoice] = useState(false);
+  const [setupProvider, setSetupProvider] = useState<string | null>(null);
+  const showingDevice = deviceVoice && setupProvider !== provider;
   const [deviceVoiceReady, setDeviceVoiceReady] = useState(!deviceSettings);
   const [callSounds, setCallSounds] = useState<boolean | null>(null);
   const [waitSound, setWaitSound] = useState<boolean | null>(null);
@@ -235,6 +237,7 @@ export default function VoiceSettings() {
   useFocusEffect(
     useCallback(() => {
       open();
+      setSetupProvider(null);
       if (!deviceSettings) return;
       const revision = ++deviceVoiceRevision.current;
       void loadDeviceVoiceEnabled()
@@ -315,13 +318,13 @@ export default function VoiceSettings() {
   async function saveDeviceVoice(next: boolean, intent?: "restore"): Promise<boolean> {
     deviceVoiceSaveInFlight.current = true;
     deviceVoiceRevision.current++;
-    setDeviceVoice(next);
     try {
       if (intent) await saveDeviceVoiceEnabled(next, intent);
       else await saveDeviceVoiceEnabled(next);
+      setDeviceVoice(next);
       return true;
     } catch (err) {
-      setDeviceVoice(!next);
+      setSetupProvider(null);
       setError(errorText(err, t`Could not save that preference`));
       return false;
     } finally {
@@ -330,13 +333,13 @@ export default function VoiceSettings() {
     }
   }
 
-  async function toggleDeviceVoice() {
+  async function chooseDeviceVoice() {
     if (pending !== null || !deviceVoiceReady) return;
     setPending("device-voice");
     setError(null);
     if (status) setLoadError(null);
     try {
-      await saveDeviceVoice(!deviceVoice);
+      if (await saveDeviceVoice(true)) setSetupProvider(null);
     } finally {
       setPending(null);
     }
@@ -350,9 +353,11 @@ export default function VoiceSettings() {
     setError(null);
     if (status) setLoadError(null);
     try {
-      const unconfirmed = deviceSettings && (await needsDeviceVoiceConfirmation());
-      if (deviceSettings && !(await saveDeviceVoice(false))) return;
       const cred = credentials.find((entry) => entry.provider === nextProvider);
+      const browsing = nextProvider !== INCLUDED_VOICE && !cred?.voiceId;
+      const activate = deviceSettings && !browsing;
+      const unconfirmed = activate && (await needsDeviceVoiceConfirmation());
+      if (activate && !(await saveDeviceVoice(false))) return;
       const selection = voiceProviderSelection(nextProvider, status, cred, scope);
       if (selection) {
         try {
@@ -367,6 +372,7 @@ export default function VoiceSettings() {
           return;
         }
       }
+      setSetupProvider(browsing ? nextProvider : null);
       selectedProvider.current = nextProvider;
       setProvider(nextProvider);
       setApiKey("");
@@ -454,6 +460,7 @@ export default function VoiceSettings() {
         voiceId: connected.voiceId ?? "",
       };
       setStatus(savedStatus);
+      if (deviceSettings && connected.voiceId) await saveDeviceVoice(false);
       // A replacement server or model can have a different set of voices.
       setVoices([]);
       setCredentials(merge);
@@ -561,6 +568,7 @@ export default function VoiceSettings() {
         scope,
       });
       setStatus(saved);
+      if (deviceSettings) await saveDeviceVoice(false);
       edited.current.delete("voiceId");
       // A cached revisit initializes the picker from credentials, not status.
       const merge = (current: VoiceCredential[] = []) =>
@@ -629,15 +637,15 @@ export default function VoiceSettings() {
             label={t`Provider`}
             disabled={pending !== null || !deviceVoiceReady}
             choices={providerChoices}
-            value={deviceVoice ? DEVICE_CHOICE : provider}
+            value={showingDevice ? DEVICE_CHOICE : provider}
             onChange={(key) => {
-              if (key === (deviceVoice ? DEVICE_CHOICE : provider)) return;
-              void (key === DEVICE_CHOICE ? toggleDeviceVoice() : chooseProvider(key));
+              if (key === (showingDevice ? DEVICE_CHOICE : provider)) return;
+              void (key === DEVICE_CHOICE ? chooseDeviceVoice() : chooseProvider(key));
             }}
           />
         </View>
       ) : null}
-      {deviceVoiceReady && deviceVoice ? (
+      {deviceVoiceReady && showingDevice ? (
         <Text style={styles.note}>
           {t`System voice quality varies by device. Connect a voice provider for better calls.`}
         </Text>
@@ -651,7 +659,7 @@ export default function VoiceSettings() {
           onPress={() => void disconnect(OPENAI_COMPATIBLE_PROVIDER_ID)}
         />
       ) : null}
-      {selected && deviceVoiceReady && !deviceVoice ? (
+      {selected && deviceVoiceReady && !showingDevice ? (
         <>
           {managesConnection && selfHosted ? (
             <TextInput

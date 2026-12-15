@@ -240,7 +240,10 @@ export function useThreadVoiceCall({
       setupSession === currentSessionGeneration() &&
       selectedSpaceId() === spaceId;
     try {
-      if (await needsDeviceVoiceConfirmation()) {
+      const confirmation = await bestEffort("read voice choice", needsDeviceVoiceConfirmation());
+      // An unreadable preference cannot authorize hosted speech, even if storage recovers mid-call.
+      const deviceOnly = confirmation === undefined;
+      if (confirmation) {
         const status = await bestEffort("check for included live voice", loadVoiceStatus());
         if (!stillHere()) return;
         if (status?.included === "active" && status.realtime) {
@@ -267,9 +270,11 @@ export function useThreadVoiceCall({
         Promise.all([
           resolveVoiceCallPlan({
             autoLanguage,
-            loadDeviceVoiceEnabled,
+            loadDeviceVoiceEnabled: deviceOnly ? async () => true : loadDeviceVoiceEnabled,
             dictationAvailable,
-            loadVoiceStatus,
+            loadVoiceStatus: deviceOnly
+              ? async () => ({ ready: false, transcribe: false })
+              : loadVoiceStatus,
           }),
           loadCallCallerName(() => rpc("me")),
           loadCallGreetingEnabled().catch(() => true),
@@ -328,6 +333,7 @@ export function useThreadVoiceCall({
         botName,
         botColor: mentionBots.find((bot) => bot.id === targetBotId)?.color,
         botAvatarSet: mentionBots.find((bot) => bot.id === targetBotId)?.avatarSet,
+        deviceOnly,
         transcribe: plan.transcribe,
         realtime: plan.kind === "provider" && plan.realtime === true,
         autoLanguage,
@@ -345,7 +351,7 @@ export function useThreadVoiceCall({
         },
       });
       if (!startedCallId) return;
-      if (plan.kind === "device" && !autoLanguage) {
+      if (!deviceOnly && plan.kind === "device" && !autoLanguage) {
         void probeProviderTranscribe(loadVoiceStatus)
           .then((enabled) => {
             if (enabled) setCallProviderTranscribe(true, startedCallId);

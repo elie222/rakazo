@@ -203,6 +203,7 @@ beforeEach(() => {
   queryClient.clear();
   activeProvider = "fish-audio";
   state.load.mockReset().mockResolvedValue(true);
+  state.needsConfirmation.mockReset().mockResolvedValue(false);
   state.save.mockReset().mockResolvedValue(undefined);
   state.held = null;
   state.push.mockReset();
@@ -439,9 +440,31 @@ it.each(["Fish Audio", "New provider"])(
     selected(name);
     unselected("This device");
     expect(state.rpc).not.toHaveBeenCalledWith("voice/setVoice", expect.anything());
-    if (name === "New provider") expect(container.textContent).toContain("Connect");
+    if (name === "New provider") {
+      expect(container.textContent).toContain("Connect");
+      expect(state.save).not.toHaveBeenCalled();
+    } else expect(state.save).toHaveBeenCalledWith(false);
   },
 );
+
+it("keeps an unconfirmed device preference until provider setup succeeds", async () => {
+  state.needsConfirmation.mockResolvedValue(true);
+  const original = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((proc: string, args?: { provider: string }) =>
+    proc === "voice/connect" ? { provider: "new", voiceId: "new-voice" } : original(proc, args),
+  );
+  await render();
+  await click("New provider");
+  expect(state.save).not.toHaveBeenCalled();
+  const finish = await revisit();
+  await finish();
+  selected("This device");
+  expect(state.save).not.toHaveBeenCalled();
+  await click("New provider");
+  await typeInto("API key", "example-test-key");
+  await click("Connect");
+  expect(state.save).toHaveBeenCalledExactlyOnceWith(false);
+});
 
 it("clears stale voices if the refresh fails after activating a provider", async () => {
   state.load.mockResolvedValue(false);

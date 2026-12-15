@@ -23,7 +23,7 @@ import {
   voiceProviderSelection,
   voiceUsesServerEndpoint,
 } from "@rakazo/contracts";
-import { fetchFresh } from "@rakazo/core/query";
+import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -286,8 +286,9 @@ export function VoiceSettingsOverlay({
       markPending("voice");
       try {
         const saved = await rpc.voice.setVoice(selection);
+        readsVersion.current++;
         setStatus(saved);
-        queryClient.setQueryData(queries.voice.status.queryKey(scoped), saved);
+        await writeSaved(queryClient, queries.voice.status.queryKey(scoped), () => saved);
       } catch (err) {
         setError(errorText(err, t`Could not save that voice`));
         return;

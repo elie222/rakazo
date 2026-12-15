@@ -1606,6 +1606,16 @@ it("follows cloud and personal defaults from another client and can reactivate t
       provider: "elevenlabs",
       voiceId: "rachel",
     });
+
+    const stale = deferred<typeof personal>();
+    voice.status.mockReturnValueOnce(stale.promise);
+    await act(async () => spaceChanged("preferences", client));
+    voice.setVoice.mockResolvedValue(cloud);
+    await choose(selects(container)[0], "Cloud default");
+    await act(async () => stale.resolve(personal));
+    expect(selects(container)[0]?.textContent).toContain("Cloud default");
+    const key = spaceQueries(null, null).voice.status.queryKey({ input: { scope: "account" } });
+    expect(client.getQueryData(key)).toEqual(cloud);
   } finally {
     await act(async () => root.unmount());
     container.remove();
