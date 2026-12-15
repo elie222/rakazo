@@ -146,7 +146,9 @@ postgres("live voice bridge (PostgreSQL)", () => {
       client,
       toClient,
       /** Takes the call back on a new connection, sending what was recorded meanwhile. */
-      comeBack: async (options: { as?: Actor; token?: string; recorded?: string[] } = {}) => {
+      comeBack: async (
+        options: { as?: Actor; token?: string; recorded?: string[]; firstSeq?: number } = {},
+      ) => {
         caller = options.as ?? ({ userId, spaceId } as Actor);
         const started = toClient.find((message) => message.type === "ready");
         const back = open("&resume=return");
@@ -155,9 +157,12 @@ postgres("live voice bridge (PostgreSQL)", () => {
         const say = (message: object) => back.client.send(JSON.stringify(message));
         say({ type: "return", token: options.token ?? started?.resume?.token, received: 0 });
         options.recorded?.forEach((payload, index) => {
-          say({ type: "audio", seq: index + 1, payload });
+          say({ type: "audio", seq: (options.firstSeq ?? 1) + index, payload });
         });
-        say({ type: "alive", received: 0 });
+        const alive = () => say({ type: "alive", received: 0 });
+        alive();
+        const beat = setInterval(alive, 500);
+        back.client.once("close", () => clearInterval(beat));
         await vi.waitFor(() => expect(back.toClient).not.toEqual([]));
         return back;
       },
@@ -509,6 +514,32 @@ postgres("live voice bridge (PostgreSQL)", () => {
       "bot: To był piątek.",
       "bot: Już sprawdzam.",
     ]);
+  });
+
+  it("tells what a noisy connection loss swallowed, unless the caller said something", async () => {
+    const { session, client, comeBack } = await connect({ delegates: true, resume: true });
+    const speech = Buffer.from(
+      Int16Array.from({ length: 24_000 }, (_, i) => 8_000 * Math.sin(i / 5)).buffer,
+    ).toString("base64");
+    const miss = async (from: WebSocket, text: string, firstSeq: number) => {
+      from.terminate();
+      await once(from, "close");
+      session.emit({ type: "audio", payload: speech });
+      session.say(text);
+      return comeBack({ recorded: [speech], firstSeq });
+    };
+    // Loud, and nothing in it was a word.
+    const { client: second } = await miss(client, "Smok mieszkał za górami.", 1);
+    const told = [LIVE_VOICE_TOOL_REPLIES.missedWords("Smok mieszkał za górami.")];
+    await vi.waitFor(() => expect(session.instructions).toEqual(told), LULL);
+
+    // The model has said it.
+    session.say("Smok mieszkał za górami.");
+    await miss(second, "Miał zielone łuski.", 2);
+    session.emit({ type: "party_speaking" });
+    session.hear("Stop, wystarczy.");
+    await new Promise((resolve) => setTimeout(resolve, 4_500));
+    expect(session.instructions).toEqual(told);
   });
 
   it("gives a call back only to its own device and user", async () => {

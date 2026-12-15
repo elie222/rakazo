@@ -27,8 +27,8 @@ const MIN_MISSED_MS = 500;
 const MIN_SPOKEN_MS = 300;
 /** A device sends audio more often than this, so its last words may go on after a longer gap. */
 const CUT_OFF_MS = 250;
-/** The model has heard and transcribed what the caller said this long after the audio ends. */
-const HEARD_MS = 1_500;
+/** The first word of what the caller said is transcribed within this time of it, even a lone one. */
+const HEARD_MS = 2_000;
 
 /** A connection closed with one of these ended the call; any other loss may be taken back. */
 const HANG_UP_CODES = new Set([1000, 1001]);
@@ -44,10 +44,14 @@ interface Unconfirmed {
 interface LiveVoiceReturn {
   /** Until the model has heard what the caller said while the connection was gone. */
   catchUpMs: number;
-  /** Speech of the model that the device plays only now. */
+  /** Speech of the model that did not reach the device. */
+  missedMs: number;
+  /** How much of it the device plays only now. */
   replayMs: number;
-  /** What to tell the caller again: the finished lines, empty for half a line. */
+  /** What to tell the caller instead: the finished lines, empty for half a line. */
   unheard?: string;
+  /** The part of it they asked for, which matters also when they went on talking. */
+  awaited?: string;
 }
 
 interface LiveVoiceDeviceHost {
@@ -228,7 +232,7 @@ export class LiveVoiceDevice {
       if (message.type === "alive") this.finishReturn();
     } else if (this.away) {
       // The same connection goes on, so nothing was lost; it was only late.
-      this.back({ catchUpMs: HEARD_MS, replayMs: 0 });
+      this.back({ catchUpMs: HEARD_MS, missedMs: 0, replayMs: 0 });
     } else {
       this.letHeardOut();
     }
@@ -273,24 +277,28 @@ export class LiveVoiceDevice {
     this.host.away();
   }
 
-  /** Everything the caller said is in, so it is clear whether the model's words still matter. */
+  /**
+   * Everything the device recorded is in. A caller who was silent hears what they missed; after
+   * sound that may have been words, the model has to hear it first.
+   */
   private finishReturn(): void {
     this.returning = false;
     const spokenMs = this.hearsUntil - Date.now();
-    const spoke = spokenMs >= MIN_SPOKEN_MS;
+    const maybeSpoke = spokenMs >= MIN_SPOKEN_MS;
     const missedMs = this.unconfirmed.reduce(
       (sum, { message }) => sum + (message.type === "audio" ? audioMs(message.payload) : 0),
       0,
     );
-    const replay = !spoke && missedMs <= MAX_REPLAY_MS;
-    // A caller who went on talking needs only what they asked for.
-    const lines = this.unconfirmed.flatMap(({ message, awaited }) =>
-      message.type === "transcript" && message.speaker === "bot" && (awaited || !spoke)
-        ? [message.text]
-        : [],
-    );
-    const matters = !spoke || this.unconfirmed.some(({ awaited }) => awaited);
-    const tellAgain = !replay && missedMs >= MIN_MISSED_MS && matters;
+    const replay = !maybeSpoke && missedMs <= MAX_REPLAY_MS;
+    const lines = (missed: Unconfirmed[]) =>
+      missed
+        .flatMap(({ message }) =>
+          message.type === "transcript" && message.speaker === "bot" ? [message.text] : [],
+        )
+        .join(" ");
+    const tell = !replay && missedMs >= MIN_MISSED_MS;
+    const unheard = tell ? lines(this.unconfirmed) : undefined;
+    const asked = tell ? this.unconfirmed.filter(({ awaited }) => awaited) : [];
     for (const { message } of this.unconfirmed) {
       if (replay || message.type !== "audio") this.transmit(message);
     }
@@ -298,9 +306,11 @@ export class LiveVoiceDevice {
       this.unconfirmed = this.unconfirmed.filter(({ message }) => message.type !== "audio");
     }
     this.back({
-      catchUpMs: spoke ? spokenMs + HEARD_MS : 0,
+      catchUpMs: maybeSpoke ? spokenMs + HEARD_MS : 0,
+      missedMs,
       replayMs: replay ? missedMs : 0,
-      ...(tellAgain ? { unheard: lines.join(" ") } : {}),
+      ...(unheard === undefined ? {} : { unheard }),
+      ...(asked.length ? { awaited: lines(asked) } : {}),
     });
   }
 

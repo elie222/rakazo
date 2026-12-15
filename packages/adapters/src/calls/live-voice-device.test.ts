@@ -3,9 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { LiveVoiceDevice } from "./live-voice-device.js";
 
-const ms = (length: number, sample = 0) =>
-  Buffer.alloc(length * 48, Buffer.from(Int16Array.of(sample).buffer)).toString("base64");
-const speech = (length: number) => ms(length, 8_000);
+const tone = (length: number, hz: number) => {
+  const wave = (_: unknown, i: number) => 8_000 * Math.sin((2 * Math.PI * hz * i) / 24_000);
+  return Buffer.from(Int16Array.from({ length: length * 24 }, wave).buffer).toString("base64");
+};
+const ms = (length: number) => tone(length, 0);
+const speech = (length: number) => tone(length, 800);
 
 class FakeSocket extends EventEmitter {
   readonly OPEN = 1;
@@ -81,15 +84,23 @@ it("plays what a silent caller missed, once, and hears recorded audio once", () 
   comeBack(2, ms(80), ms(90));
   expect(socket.heard()).toEqual([700, "Missed."]);
   expect(heard).toEqual([ms(80), ms(90)]);
-  expect(events).toEqual(["away", { catchUpMs: 0, replayMs: 700 }]);
+  expect(events).toEqual(["away", { catchUpMs: 0, missedMs: 700, replayMs: 700 }]);
 });
 
-it("drops what the caller missed when they went on talking, except what they asked for", () => {
+it("takes the rumble of wind and traffic for silence", () => {
+  socket.terminate();
+  say("Missed.", 700);
+  comeBack(0, tone(400, 50));
+  expect(events.at(-1)).toMatchObject({ catchUpMs: 0, replayMs: 700 });
+});
+
+it("plays nothing to a caller who may have talked, and marks what they asked for", () => {
   socket.terminate();
   say("Anything else?", 1_000);
   comeBack(0, speech(400));
   expect(socket.heard()).toEqual(["Anything else?"]);
-  expect(events.at(-1)).toEqual({ catchUpMs: 1_900, replayMs: 0 });
+  const missed = { catchUpMs: 2_400, replayMs: 0 };
+  expect(events.at(-1)).toEqual({ ...missed, missedMs: 1_000, unheard: "Anything else?" });
 
   open(true);
   socket.terminate();
@@ -97,14 +108,19 @@ it("drops what the caller missed when they went on talking, except what they ask
   say("It is sunny.", 1_000, true);
   comeBack(0, speech(400));
   expect(socket.heard()).toEqual(["Nice.", "It is sunny."]);
-  expect(events.at(-1)).toEqual({ catchUpMs: 1_900, replayMs: 0, unheard: "It is sunny." });
+  expect(events.at(-1)).toEqual({
+    ...missed,
+    missedMs: 2_000,
+    unheard: "Nice. It is sunny.",
+    awaited: "It is sunny.",
+  });
 });
 
 it("says again a result that broke off before its line was finished", () => {
   socket.terminate();
   device.send({ type: "audio", payload: speech(1_000) }, true);
   comeBack(0, speech(400));
-  expect(events.at(-1)).toEqual({ catchUpMs: 1_900, replayMs: 0, unheard: "" });
+  expect(events.at(-1)).toMatchObject({ replayMs: 0, unheard: "", awaited: "" });
 });
 
 it("does not play a long stretch of old speech", () => {
@@ -179,7 +195,7 @@ it("waits for the rest of a sentence the connection cut in two", () => {
   // The old connection delivers a part of it just before the new one is there.
   socket.say({ type: "audio", seq: 2, payload: speech(1_000) });
   comeBack(0, speech(80), speech(1_000), speech(500));
-  for (let halfSeconds = 0; halfSeconds < 5; halfSeconds += 1) {
+  for (let halfSeconds = 0; halfSeconds < 6; halfSeconds += 1) {
     vi.advanceTimersByTime(500);
     socket.say({ type: "alive", received: 0 });
   }

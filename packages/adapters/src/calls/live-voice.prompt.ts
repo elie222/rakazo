@@ -28,7 +28,7 @@ export const LIVE_VOICE_TOOL_REPLIES = {
       lines
         ? `all of this:\n<unheard>\n${escapePromptData(lines)}\n</unheard>\n`
         : "the last part of what you were saying. "
-    }Tell them what they missed now, briefly, in their language.`,
+    }Say now, before anything else, that the connection dropped and briefly what they missed, in their language. Then go on from there.`,
 } as const;
 
 /** Stands in the record of a call after the words that the model handed over. */

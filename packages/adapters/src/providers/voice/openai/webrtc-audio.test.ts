@@ -27,7 +27,7 @@ it("catches up on a backlog in the caller's pauses, without cutting speech", () 
   const queue = new FrameQueue();
   queue.push(Buffer.concat([tone(4), Buffer.alloc(FRAME * 30), tone(4)]));
   // After the first words, the pause shrinks to what still holds the backlog at its limit.
-  expect(loudness(queue, 18)).toBe("...xxxx......xxxx.");
+  expect(loudness(queue, 19)).toBe("...xxxx.......xxxx.");
 });
 
 it("catches up in the caller's pauses when there is noise around them too", () => {

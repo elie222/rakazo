@@ -69,7 +69,9 @@ export class LiveConversation {
   heard(text: string | undefined, at = 0): void {
     if (!text || this.closing) return;
     this.transcript.add("party", text, at);
-    if (hasWords(text)) this.onEvent({ type: "party_speaking" });
+    if (hasWords(text) && !this.transcript.endsInCue("party")) {
+      this.onEvent({ type: "party_speaking" });
+    }
     this.lastWordAt = Date.now();
     this.wordsSinceDelegation = true;
     for (const entry of this.waiting) {

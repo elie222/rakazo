@@ -20,8 +20,9 @@ const EARLY_ANSWER_MS = 600;
 /** The first words of a result can be dated this long before the model is said to have read it. */
 const EARLY_RESULT_MS = 400;
 const SENTENCE_END = /[.!?…。！？]\s*$/u;
-/** Delivery cues such as "[chuckle]" that the model writes between its words. */
-const CUES = /\s*\[[\p{Ll} ]+\]/gu;
+/** Sounds such as "[chuckle]" between the words; a line can end in the middle of one. */
+const CUES = /\s*\[[\p{Ll} ]+(?:\]|$)/gu;
+const ENDS_IN_CUE = /\[[\p{Ll} ]*\]?\s*$/u;
 
 /**
  * Cuts GPT Live's two continuous transcripts into finished lines. The API sends only text
@@ -44,6 +45,12 @@ export class LiveTranscript {
     const line = this.open(speaker) ?? this.begin(speaker, at);
     line.words.push({ text, at });
     this.arm(line);
+  }
+
+  /** Whether the last fragment of the open line is a sound rather than words. */
+  endsInCue(speaker: Speaker): boolean {
+    const words = this.open(speaker)?.words ?? [];
+    return ENDS_IN_CUE.test(words.map(({ text }) => text).join(""));
   }
 
   /** The model is audible, so its line goes on even while no words arrive, as in long numbers. */

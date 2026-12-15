@@ -312,6 +312,8 @@ export class LiveVoiceBridge {
     let screen: ReturnType<typeof liveScreenSession> | undefined;
     /** What a call about the screen gets from its device. */
     let takeScreenMessage: ((message: LiveVoiceClientMessage) => void) | undefined;
+    /** When the caller last said words, rather than made a sound. */
+    let wordsAt = 0;
     let delegations: LiveVoiceDelegations | undefined;
     const floor = new LiveVoiceFloor();
     /** Chat writes of the call, one after another so they keep the order of the conversation. */
@@ -334,13 +336,26 @@ export class LiveVoiceBridge {
         log.info("live voice device out of reach");
         floor.hold();
       },
-      back: ({ catchUpMs, replayMs, unheard }) => {
-        log.info("live voice device back", { catchUpMs, replayMs });
+      back: ({ catchUpMs, missedMs, replayMs, unheard, awaited }) => {
+        const missed = replayMs ? "replayed" : unheard === undefined ? "nothing" : "to tell";
+        log.info("live voice device back", { missed, missedMs, catchUpMs });
         floor.release({ catchUpMs, replayMs });
         if (unheard === undefined) return;
+        const backAt = Date.now();
+        const tell = (lines: string) => model?.instruct(LIVE_VOICE_TOOL_REPLIES.missedWords(lines));
         floor.speak({
-          say: () => model?.instruct(LIVE_VOICE_TOOL_REPLIES.missedWords(unheard)),
-          unprompted: true,
+          say: () => {
+            // Loud is not enough: wind and traffic are too. The model has heard it by now.
+            const spoke = wordsAt >= backAt;
+            const told = !spoke ? "all" : awaited === undefined ? "nothing" : "what they asked for";
+            log.info("live voice missed speech", { told, missedMs });
+            if (!spoke) tell(unheard);
+            else if (awaited !== undefined) {
+              floor.speak({ say: () => tell(awaited), unprompted: true, stillTrue: () => true });
+            }
+          },
+          // A model in the middle of a story would go on with it and leave the gap.
+          unprompted: false,
           stillTrue: () => true,
         });
       },
@@ -595,6 +610,7 @@ export class LiveVoiceBridge {
             device.send({ type: "speech_started" });
             return;
           case "party_speaking":
+            wordsAt = Date.now();
             floor.callerSpoke();
             if (floor.stopReplay()) device.send({ type: "speech_started" });
             delegations?.speaking();
@@ -606,7 +622,10 @@ export class LiveVoiceBridge {
               screen?.transcript(event.text);
               hasUserSpoken = true;
             }
-            if (speaker === "user") floor.callerFinished();
+            if (speaker === "user") {
+              wordsAt = Date.now();
+              floor.callerFinished();
+            }
             // A model that takes tools does not mark which lines are results.
             const awaited = speaker === "bot" && (event.relayed ?? !delegations);
             device.send({ type: "transcript", speaker, text: event.text }, awaited);
