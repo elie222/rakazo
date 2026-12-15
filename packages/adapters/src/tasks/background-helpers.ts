@@ -63,6 +63,12 @@ export function backgroundHelpersAllowed(turn: { trigger: string }): boolean {
   return turn.trigger !== HELPER_RESULT_TRIGGER && isConversationalRun(turn.trigger);
 }
 
+/** A run that cannot start helpers is not offered them, and only one that talks can stop them. */
+export function helperToolAllowed(tool: string, trigger: string): boolean {
+  if (tool === "run_subagent") return backgroundHelpersAllowed({ trigger });
+  return tool !== "stop_subagent" || isConversationalRun(trigger);
+}
+
 /** A catalog provider id, including the stored Azure alias. Display labels are not ids. */
 function isCatalogProviderId(provider: string): boolean {
   const canonical = canonicalPiProviderId(provider);
@@ -134,7 +140,12 @@ export async function startBackgroundHelper(
     modelId = resolved.model;
   }
   const clientNonce = `background-helper:${input.effectKey}`;
-  const started = { ok: true as const, name: input.name, note: startedNote(input.name) };
+  const started = (id: string | null) => ({
+    ok: true as const,
+    ...(id ? { id } : {}),
+    name: input.name,
+    note: startedNote(input.name),
+  });
   const card: HelperBlock = {
     kind: "subagent",
     agentId: input.executionId,
@@ -150,10 +161,11 @@ export async function startBackgroundHelper(
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
     // The cap belongs to the bot, including starts in different conversations.
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
-    if (
-      await tx.run.findFirst({ where: { spaceId: run.spaceId, clientNonce }, select: { id: true } })
-    )
-      return null;
+    const earlier = await tx.run.findFirst({
+      where: { spaceId: run.spaceId, clientNonce },
+      select: { sourceMessageId: true },
+    });
+    if (earlier) return { cardId: earlier.sourceMessageId, helperRunId: undefined };
     const running = await tx.run.count({
       where: {
         botId: bot.id,
@@ -248,17 +260,18 @@ export async function startBackgroundHelper(
         payload: { messageId: input.id, role: "user", blocks: attachments },
       });
     }
-    return { eventSeq: event.seq, helperRunId: helperRun.id };
+    return { cardId: message.id, eventSeq: event.seq, helperRunId: helperRun.id };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "full") {
     return {
       error: backgroundHelperLimitNote(MAX_PARALLEL_SUBAGENTS),
     };
   }
-  if (!committed) return started;
-  await deps.events.notify(thread.id, committed.eventSeq);
-  await wakeRun(deps.jobs, committed.helperRunId);
-  return started;
+  if (committed.helperRunId) {
+    await deps.events.notify(thread.id, committed.eventSeq);
+    await wakeRun(deps.jobs, committed.helperRunId);
+  }
+  return started(committed.cardId);
 }
 
 /**

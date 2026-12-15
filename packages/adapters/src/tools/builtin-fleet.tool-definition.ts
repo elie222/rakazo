@@ -138,6 +138,19 @@ export const fleetTools: ConnectorTool[] = [
     },
   },
   {
+    name: "stop_subagent",
+    label: "Stopping a subagent",
+    description:
+      "Stop a working subagent when the user cancels or changes its task. Returns what it had already done. For a change, then start a new one with the corrected task and what is done.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Id run_subagent returned." },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "create_space",
     description:
       "Propose a new space in the current organization when the user asks for a separate data boundary. A space can contain many bots and groups, but its chats, files, memory, tools, and integrations stay isolated from other spaces. Creating the space is the whole action; do not create bots in it unless the user asks later.",
