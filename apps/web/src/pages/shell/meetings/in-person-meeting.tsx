@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/hooks";
-import { useInPersonMeeting } from "@rakazo/chat-ui/hooks";
+import type { MeetingBot, MeetingMessage } from "@rakazo/chat-ui/in-person-meeting";
+import { useInPersonMeeting } from "@rakazo/chat-ui/in-person-meeting";
 import { meetingTime, recordingStatus } from "@rakazo/i18n/meeting";
 import { Button } from "@rakazo/ui-web";
 import { useEffect, useMemo, useRef, useState } from "react";

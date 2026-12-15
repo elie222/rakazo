@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/hooks";
+import type { MeetingBot, MeetingDevice } from "@rakazo/chat-ui/in-person-meeting";
 import { VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { RecordingStore } from "@rakazo/core";
 import { Directory, File, Paths } from "expo-file-system";

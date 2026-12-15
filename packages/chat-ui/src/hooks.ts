@@ -1,9 +1,3 @@
-export {
-  type MeetingBot,
-  type MeetingDevice,
-  type MeetingMessage,
-  useInPersonMeeting,
-} from "./in-person-meeting.js";
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { ListSearchOptions } from "@rakazo/core";
