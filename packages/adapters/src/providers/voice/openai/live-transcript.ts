@@ -19,7 +19,7 @@ const START_OVER_MS = 1_000;
 const EARLY_ANSWER_MS = 600;
 /** The first words of a result can be dated this long before the model is said to have read it. */
 const EARLY_RESULT_MS = 400;
-const SENTENCE_START = /^\s+\p{Lu}/u;
+const SENTENCE_END = /[.!?…。！？]\s*$/u;
 /** Delivery cues such as "[chuckle]" that the model writes between its words. */
 const CUES = /\s*\[[\p{Ll} ]+\]/gu;
 
@@ -36,7 +36,7 @@ export class LiveTranscript {
 
   /** `at` is the fragment's place on the session's clock. */
   add(speaker: Speaker, text: string, at: number): void {
-    if (speaker === "agent" && startsOver(this.open(speaker), text, at)) this.finish(speaker);
+    if (speaker === "agent" && this.endsBefore(text, at)) this.finish(speaker);
     const line = this.open(speaker) ?? this.begin(speaker, at);
     line.words.push({ text, at });
     this.arm(line);
@@ -49,20 +49,21 @@ export class LiveTranscript {
   }
 
   /**
-   * The model read a handed-over result at this moment: what it says from here on is that
-   * result. Its first words can arrive, and even be dated, just before this moment.
+   * The model read a handed-over result at this moment: what it says next is that result, once
+   * it has finished its sentence. The first words can arrive, and be dated, just before this.
    */
   relayFrom(at: number): void {
-    const line = this.open("agent");
-    const early = line?.words.findLast(
-      (word) => word.at < at && word.at >= at - EARLY_RESULT_MS && SENTENCE_START.test(word.text),
-    );
-    const from = early?.at ?? at;
-    const words = line?.words.filter((word) => word.at >= from) ?? [];
-    if (line) line.words = line.words.filter((word) => word.at < from);
-    this.finish("agent");
     this.relaying = true;
-    for (const word of words) this.add("agent", word.text, word.at);
+    const words = this.open("agent")?.words ?? [];
+    const first = words.findLastIndex(
+      (word, index) =>
+        word.at >= at - EARLY_RESULT_MS &&
+        (index === 0 || SENTENCE_END.test(words[index - 1]!.text)),
+    );
+    if (first < 0) return;
+    const result = words.splice(first);
+    this.finish("agent");
+    for (const word of result) this.add("agent", word.text, word.at);
   }
 
   /** Finishes the speaker's open line, after any line that began before it. */
@@ -73,6 +74,16 @@ export class LiveTranscript {
 
   finishAll(): void {
     this.emitFirst(this.lines.length);
+  }
+
+  /** Whether the model's open line is over and this fragment begins another. */
+  private endsBefore(text: string, at: number): boolean {
+    const line = this.open("agent");
+    const last = line?.words.at(-1);
+    if (!line || !last) return false;
+    if (this.relaying && !line.relayed && SENTENCE_END.test(last.text)) return true;
+    // After a pause it can go on with its line, or drop it and begin another sentence.
+    return at - last.at >= START_OVER_MS && /^\s+\p{Lu}/u.test(text);
   }
 
   private open(speaker: Speaker): Line | undefined {
@@ -110,14 +121,12 @@ export class LiveTranscript {
         .join("")
         .replace(CUES, "")
         .trim();
-      // Background noise is transcribed as lone punctuation.
-      if (/[\p{L}\p{N}]/u.test(text)) this.emit(line.speaker, text, line.relayed);
+      if (hasWords(text)) this.emit(line.speaker, text, line.relayed);
     }
   }
 }
 
-/** Whether the model, after a pause, begins another sentence instead of going on with its line. */
-function startsOver(line: Line | undefined, text: string, at: number): boolean {
-  const last = line?.words.at(-1);
-  return last !== undefined && at - last.at >= START_OVER_MS && SENTENCE_START.test(text);
+/** Whether a fragment says something; background noise is transcribed as lone punctuation. */
+export function hasWords(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text);
 }

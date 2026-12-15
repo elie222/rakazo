@@ -120,6 +120,20 @@ it("keeps the first word of a result whole when it is dated just before the resu
   expect(lines).toEqual(["agent: Już sprawdzam.", "agent (relayed): W samym Krakowie."]);
 });
 
+it("lets the model finish its sentence before a result that arrives in the middle of it", () => {
+  transcript.add("agent", " Patrzę,", 18_400);
+  transcript.add("agent", " który to", 19_000);
+  transcript.relayFrom(19_200);
+  transcript.add("agent", " był dzień...", 19_400);
+  transcript.add("agent", " To był", 19_800);
+  transcript.add("agent", " piątek.", 20_000);
+  transcript.finishAll();
+  expect(lines).toEqual([
+    "agent: Patrzę, który to był dzień...",
+    "agent (relayed): To był piątek.",
+  ]);
+});
+
 it("drops background noise transcribed as punctuation", () => {
   say("party", " . ", "…");
   transcript.finishAll();
