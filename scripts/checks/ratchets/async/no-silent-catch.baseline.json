@@ -124,7 +124,6 @@
   "apps/web/src/lib/platform/use-desktop-badge.ts": 2,
   "apps/web/src/lib/spaces/organizations.ts": 1,
   "apps/web/src/pages/integrations/McpServersOverlay.tsx": 3,
-  "apps/web/src/pages/onboarding/Onboarding.tsx": 1,
   "apps/web/src/pages/plugins/PluginsOverlay.tsx": 4,
   "apps/web/src/pages/plugins/use-plugin-connections.ts": 1,
   "apps/web/src/pages/routines/RoutineEditor.tsx": 1,
