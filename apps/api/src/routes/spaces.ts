@@ -229,8 +229,6 @@ export function spacesRoutes(ctx: RouterContext) {
               userId: context.actor.userId,
               memberUserId: input.userId,
             });
-            if (departure.guestOrganizationId)
-              void deps.events?.publishOrganizationChange?.(departure.guestOrganizationId);
             await recordAuditEvent({
               action: "space.member.removed",
               actor: { type: "user", id: context.actor.userId },
@@ -252,8 +250,6 @@ export function spacesRoutes(ctx: RouterContext) {
               spaceId: input.spaceId,
               userId: context.actor.userId,
             });
-            if (departure.guestOrganizationId)
-              void deps.events?.publishOrganizationChange?.(departure.guestOrganizationId);
             await recordAuditEvent({
               action: "space.member.left",
               actor: { type: "user", id: context.actor.userId },

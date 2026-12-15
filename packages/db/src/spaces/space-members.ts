@@ -67,7 +67,6 @@ type DepartureDeps = { prisma: PrismaClient; jobs: Pick<JobPublisher, "enqueueMa
  * screens, then expires their leases, as after archiving a group.
  */
 export type SpaceDeparture = {
-  guestOrganizationId?: string;
   cancelledRunIds: string[];
   /** Runs queued for other members' follow-ups that waited behind a cancelled run. */
   continuationRunIds: string[];
@@ -509,14 +508,18 @@ async function departSpace(
               id: true,
               organizationId: true,
               role: true,
-              member: { select: { role: true } },
             },
           });
           if (!departing) throw new SpaceMemberNotFoundError();
-          // A removal from the organization stops for someone who has joined it again meanwhile:
-          // they are a full member once more, and keep their Spaces.
-          if (fallbackOwnerId && departing.member.role !== GUEST_ROLE)
-            throw new SpaceMemberNotFoundError();
+          if (fallbackOwnerId) {
+            // Serialize the handover with a guest upgrade, even when other Spaces remain
+            // and cleanup would never write the organization membership.
+            const [guest] = await tx.$queryRaw<Array<{ id: string }>>`
+              SELECT id FROM "member" WHERE "organizationId" = ${departing.organizationId}
+                AND "userId" = ${userId} AND role = ${GUEST_ROLE} FOR UPDATE
+            `;
+            if (!guest) throw new SpaceMemberNotFoundError();
+          }
           const others = await tx.spaceMember.findMany({
             where: { spaceId, userId: { not: userId } },
             select: { id: true, userId: true, role: true, member: { select: { role: true } } },
@@ -715,9 +718,6 @@ async function departSpace(
             },
           });
           return {
-            ...(departing.member.role === GUEST_ROLE
-              ? { guestOrganizationId: departing.organizationId }
-              : {}),
             cancelledRunIds,
             continuationRunIds,
             computers: targets,

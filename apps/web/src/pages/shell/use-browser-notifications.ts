@@ -214,6 +214,7 @@ export function useBrowserNotifications(
           void organizationUnreadMayHaveChanged();
         } else if (frame.type === "organizations") {
           void organizationsChanged();
+          void refreshSpaceMembers();
           // A new role can change which shared skills and plugins the person manages.
           void spaceChanged("capabilities");
         } else if (frame.type === "computerUpdates") computerUpdates.signalled();

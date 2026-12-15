@@ -174,7 +174,11 @@ describe("useRosterSignals", () => {
 
   it("re-reads organizations on their signal", async () => {
     await act(async () => root.render(<Stream />));
+    const key = ["scope", "spaces/members/list", {}];
+    queryClient.setQueryData(key, {});
     await act(async () => streams[0]!.organizations());
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    queryClient.clear();
     expect(organizations.refreshOrganizationReads).toHaveBeenCalledOnce();
   });
 

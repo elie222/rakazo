@@ -1471,6 +1471,46 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     ).resolves.toEqual([{ userId: owner.id, role: "owner" }]);
   });
 
+  it("preserves both Spaces when a guest upgrade races removal cleanup", async () => {
+    const owner = await person("rejoin-owner");
+    const member = await person("rejoin-member");
+    const { organizationId } = owner;
+    await join(owner, member);
+    const spaceId = await sharedSpace(owner, "Shared");
+    expect(
+      (
+        await call({ ...owner.actor, spaceId }, "spaces/members/add", {
+          spaceId,
+          userId: member.id,
+        })
+      ).status,
+    ).toBe(200);
+    await revokeOrganizationMember(system, {
+      organizationId,
+      userId: owner.id,
+      memberUserId: member.id,
+    });
+
+    const departures = await changeWhileWaiting(
+      organizationId,
+      (tx) =>
+        tx.member.update({
+          where: { organizationId_userId: { organizationId, userId: member.id } },
+          data: { role: "member" },
+        }),
+      () =>
+        leaveOrganizationSpaces(
+          { prisma: system, jobs: { enqueueManyIn: async () => undefined } },
+          { organizationId, userId: member.id, removedBy: owner.id },
+          async () => undefined,
+        ),
+    );
+    expect(departures).toEqual([]);
+    expect(await system.spaceMember.count({ where: { organizationId, userId: member.id } })).toBe(
+      2,
+    );
+  });
+
   it("revokes a member before their Spaces change hands, so they cannot outrun the removal", async () => {
     const owner = await person("owner");
     const member = await person("member");
@@ -2006,6 +2046,49 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     await expect(
       system.spaceInvite.count({ where: { spaceId: clients, acceptedAt: null } }),
     ).resolves.toBe(1);
+  });
+
+  it("signals only managers when cleanup deletes guests outside the membership routes", async () => {
+    const owner = await person("owner");
+    const admin = await person("admin");
+    const member = await person("member");
+    const guest = await person("guest");
+    const another = await person("another");
+    const organizationId = owner.organizationId;
+    const rows = [
+      [admin, "member, admin"],
+      [member, "member"],
+      [guest, "guest"],
+      [another, "guest"],
+    ] as const;
+    await system.member.createMany({
+      data: rows.map(([user, role]) => ({
+        id: randomUUID(),
+        organizationId,
+        userId: user.id,
+        role,
+        createdAt: new Date(),
+      })),
+    });
+    const listener = await db.pool.connect();
+    const topic = (who: Person) => `organization-changes:${who.id}`;
+    const topics = [owner, admin, member, guest, another].map(topic);
+    const received: { topic: string; payload: string }[] = [];
+    listener.on("notification", ({ payload }) => {
+      if (!payload) return;
+      const signal = JSON.parse(payload);
+      if (topics.includes(signal.topic)) received.push(signal);
+    });
+    try {
+      await listener.query("LISTEN rakazo_events");
+      await system.member.deleteMany({ where: { organizationId, role: "guest" } });
+      await listener.query("SELECT 1");
+      expect(received.sort((a, b) => a.topic.localeCompare(b.topic))).toEqual(
+        [topic(owner), topic(admin)].sort().map((topic) => ({ topic, payload: "" })),
+      );
+    } finally {
+      listener.release(true);
+    }
   });
 
   it("signals each member, and only them, after every change to the members", async () => {
