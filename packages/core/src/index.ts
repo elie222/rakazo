@@ -1,3 +1,11 @@
+export {
+  containsMeetingTranscript,
+  escapePromptData,
+  meetingTranscriptMessage,
+  recordedSpeech,
+  unescapePromptData,
+  visibleTranscriptBlock,
+} from "@rakazo/contracts";
 export * from "./account/ai-consent.js";
 export * from "./account/auth-flow.js";
 export * from "./account/email-typo.js";
@@ -101,7 +109,6 @@ export * from "./locale/ui-locale.js";
 export * from "./meetings/calendar-availability.js";
 export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
-export * from "./meetings/meeting-transcript.prompt.js";
 export * from "./messages/attachments.js";
 export * from "./messages/events.js";
 export * from "./messages/markdown-plain.js";
@@ -147,7 +154,6 @@ export * from "./primitives/format-time-until.js";
 export * from "./primitives/http-response.js";
 export * from "./primitives/keyed-listeners.js";
 export * from "./primitives/list-search.js";
-export * from "./primitives/prompt-data.js";
 export * from "./primitives/query-refresh.js";
 export * from "./primitives/records.js";
 export * from "./primitives/refresh-coalescer.js";

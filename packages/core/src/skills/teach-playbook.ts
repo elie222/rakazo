@@ -1,4 +1,4 @@
-import { containsMeetingTranscript } from "../meetings/meeting-transcript.prompt.js";
+import { containsMeetingTranscript } from "@rakazo/contracts";
 import {
   DEFAULT_APPROVAL,
   DEFAULT_FAILURE,

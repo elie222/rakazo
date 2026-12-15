@@ -1,7 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
+import { meetingTranscriptMessage, REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { meetingTranscriptMessage } from "../meetings/meeting-transcript.prompt.js";
 import {
   deriveMessageQuote,
   messageReplyExcerpt,

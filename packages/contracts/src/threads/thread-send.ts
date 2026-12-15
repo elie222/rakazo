@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { meetingTranscriptMessage } from "../meetings/meeting-transcript.prompt.js";
 import { NativeCalendarDeviceKey } from "../personal-calendar/personal-calendar.js";
 import { ATTACHMENT_COUNT_CEILING } from "./attachments.js";
 import { MAX_POINT_SOURCES, PointSourceInputSchema } from "./point-sources.js";
@@ -98,6 +99,15 @@ export const threadSendInput = threadSendFields
   })
   .superRefine((input, ctx) => {
     if (input.meetingTranscript) {
+      if (
+        messageTextFits(input.meetingTranscript) &&
+        !messageTextFits(meetingTranscriptMessage(input.meetingTranscript))
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["meetingTranscript"],
+          message: "The transcript is too long for one message.",
+        });
       if (
         !input.botId ||
         !input.expectedThreadId ||

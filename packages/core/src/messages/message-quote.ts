@@ -1,12 +1,16 @@
 import type { MessageBlock, ReplyPreview } from "@rakazo/contracts";
-import { droppedTableHtmlText, linkLabel, truncateReplyQuote } from "@rakazo/contracts";
+import {
+  droppedTableHtmlText,
+  linkLabel,
+  truncateReplyQuote,
+  visibleTranscriptBlock,
+} from "@rakazo/contracts";
 import { toText } from "hast-util-to-text";
 import { toHast } from "mdast-util-to-hast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
-import { visibleTranscriptBlock } from "../meetings/meeting-transcript.prompt.js";
 import { blocksToAgentHistoryText } from "./attachments.js";
 import {
   compactReplyExcerpt,

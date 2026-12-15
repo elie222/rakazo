@@ -1,5 +1,5 @@
+import { containsMeetingTranscript } from "@rakazo/contracts";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { containsMeetingTranscript } from "../meetings/meeting-transcript.prompt.js";
 import { ClientError } from "../primitives/client-error.js";
 import { formatForcedSkillPrompt } from "./agent-skill.prompt.js";
 

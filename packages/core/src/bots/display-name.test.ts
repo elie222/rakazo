@@ -1,5 +1,5 @@
+import { meetingTranscriptMessage } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { meetingTranscriptMessage } from "../meetings/meeting-transcript.prompt.js";
 import { accountDisplay, displayMessageBlock, displayName } from "./display-name.js";
 
 import { identitySource } from "./identity-source.js";

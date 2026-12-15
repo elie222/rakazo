@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { visibleTranscriptBlock } from "../meetings/meeting-transcript.prompt.js";
+import { visibleTranscriptBlock } from "@rakazo/contracts";
 import { identitySource, preserveIdentitySource } from "./identity-source.js";
 
 /** Deliberately narrow: complete tokens only, never substrings of prose or short handles. */

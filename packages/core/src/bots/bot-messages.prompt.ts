@@ -1,7 +1,6 @@
 import type { BotMessageIntent } from "@rakazo/contracts";
-import { BOT_DESCRIPTION_MAX_LENGTH } from "@rakazo/contracts";
+import { BOT_DESCRIPTION_MAX_LENGTH, escapePromptData } from "@rakazo/contracts";
 import { truncatePlainText } from "../messages/markdown-plain.js";
-import { escapePromptData } from "../primitives/prompt-data.js";
 import type { BotAddress } from "./bot-messages.js";
 import { BOT_DIRECTORY_DESCRIPTIONS_MAX_LENGTH, isQuietPeerUpdate } from "./bot-messages.js";
 
