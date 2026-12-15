@@ -294,8 +294,9 @@ describe("Pi JSONL session symlink safety", () => {
       await rm(transcript);
       try {
         await symlink(victim, transcript);
-      } catch {
-        return; // Windows without symlink privilege: the swap is planted by CI instead.
+      } catch (error) {
+        if (process.platform === "win32") return; // No symlink privilege here; CI on Linux plants the swap.
+        throw error;
       }
       await appendOnce(session);
       expect(await readFile(victim, "utf8")).toBe("original\n");
@@ -320,8 +321,9 @@ describe("Pi JSONL session symlink safety", () => {
       await rm(transcript);
       try {
         await symlink(victimDir, transcript, "junction");
-      } catch {
-        return; // Even junctions are refused in this environment.
+      } catch (error) {
+        if (process.platform === "win32") return; // Even junctions are refused in this environment.
+        throw error;
       }
       await appendOnce(session);
       expect(await readFile(victim, "utf8")).toBe("original\n");
