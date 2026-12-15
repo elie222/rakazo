@@ -108,11 +108,6 @@ describe("connect_app execution", () => {
     expect(await f.call("unavailable")).toHaveProperty("error");
     expect(stored).toHaveLength(0);
   });
-  it("returns connected state without posting", async () => {
-    const f = fixture([{ ...entry, connected: true }]);
-    expect(await f.call()).toMatchObject({ status: "connected" });
-    expect(stored).toHaveLength(0);
-  });
   it("dedupes replay even after the original card connects", async () => {
     const f = fixture();
     await f.call();
@@ -156,7 +151,7 @@ it("falls back to the catalog when search does not recognize a featured alias", 
   });
 });
 
-it("treats an app connected through a later provider as connected", async () => {
+it("offers another account through the provider already in use", async () => {
   const f = fixture();
   const providers = [
     { describe: () => ({ id: "fake" }), catalog: async () => [entry] },
@@ -166,8 +161,8 @@ it("treats an app connected through a later provider as connected", async () => 
     },
   ] as unknown as ManagedConnectorProvider[];
   const result = await connectApp(f.deps, providers, f.context, f.target, "Gmail", "effect");
-  expect(result).toMatchObject({ status: "connected" });
-  expect(stored).toHaveLength(0);
+  expect(result).toMatchObject({ status: "pending" });
+  expect(stored[0]?.blocks[0]).toMatchObject({ connectorId: "other", status: "pending" });
 });
 
 describe("connected apps that need reconnecting", () => {
@@ -175,11 +170,11 @@ describe("connected apps that need reconnecting", () => {
     const f = fixture([{ ...entry, connected: true }]);
     const needsReconnect = vi.fn(async () => reconnect);
     f.providers[0]!.needsReconnect = needsReconnect;
-    expect(await f.call()).toMatchObject({ status: reconnect ? "pending" : "connected" });
+    const result = await f.call();
+    expect(result.status).toBe("pending");
+    expect(result.message?.includes("must reconnect")).toBe(reconnect);
     expect(needsReconnect).toHaveBeenCalledWith(f.context, entry.slug);
-    expect(stored.map((message) => message.blocks)).toEqual(
-      reconnect ? [[expect.objectContaining({ connectorId: "fake", status: "pending" })]] : [],
-    );
+    expect(stored[0]?.blocks[0]).toMatchObject({ connectorId: "fake", status: "pending" });
   });
   it("tells the bot to reconnect and reuses the pending card on replay", async () => {
     const f = fixture([{ ...entry, connected: true }]);
@@ -230,6 +225,7 @@ describe("built-in MCP presets", () => {
   function presetFixture(
     installs: { source: string; secretId: string | null; config?: unknown }[] = [],
     servers: {
+      id?: string;
       endpoint: string | null;
       secretId: string | null;
       name?: string;
@@ -296,7 +292,7 @@ describe("built-in MCP presets", () => {
     expect(stored).toHaveLength(0);
   });
 
-  it("requires a saved secret before treating an OAuth preset MCP server as connected", async () => {
+  it("offers another OAuth account even when the original server has a saved secret", async () => {
     const unsigned = presetFixture(
       [],
       [{ endpoint: "https://mcp.linear.app/mcp", secretId: null }],
@@ -310,14 +306,14 @@ describe("built-in MCP presets", () => {
 
     const signedIn = presetFixture(
       [],
-      [{ endpoint: "https://mcp.linear.app/mcp", secretId: "secret-1" }],
+      [{ id: "original", endpoint: "https://mcp.linear.app/mcp", secretId: "secret-1" }],
     );
     expect(
       await connectApp(signedIn.deps, [], signedIn.context, signedIn.target, "linear", "e2", [
         linearPreset,
       ]),
-    ).toMatchObject({ status: "connected" });
-    expect(stored).toHaveLength(0);
+    ).toMatchObject({ status: "pending" });
+    expect(stored[0]?.blocks[0]).toMatchObject({ status: "pending", accountParentId: "original" });
   });
 
   it("offers editable-URL presets and treats them as connected once signed in", async () => {

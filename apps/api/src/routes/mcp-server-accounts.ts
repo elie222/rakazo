@@ -122,15 +122,13 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         "BAD_REQUEST",
         "Add accounts to this MCP server from the Space it was added in.",
       );
-    const hasCredentials = Object.values(input.headers).some(Boolean) || Boolean(input.oauthClient);
     const matchesExpected = (server: { endpoint: string | null; transport: string }) =>
       (!input.expectedTransport || server.transport === input.expectedTransport) &&
       (!input.expectedEndpoint ||
         (Boolean(server.endpoint) &&
           URL.canParse(server.endpoint!) &&
           new URL(server.endpoint!).href === new URL(input.expectedEndpoint).href));
-    if (hasCredentials && !matchesExpected(parent))
-      throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
+    if (!matchesExpected(parent)) throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
     const accountConfig = (server: typeof parent) =>
       McpServerConfigInput.parse({
         slug: accountSlug(server.slug, input.name),
@@ -168,7 +166,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         )
           throw new ClientError(
             "CONFLICT",
-            hasCredentials && !matchesExpected(current)
+            !matchesExpected(current)
               ? ACCOUNT_ADDRESS_CHANGED
               : "This MCP server changed. Try again.",
           );

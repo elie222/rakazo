@@ -931,7 +931,16 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
           expectedTransport: config.transport,
         }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
-      // Without any, such a form still saves; the account keeps its server's address.
+      // A chat card starts OAuth immediately after adding the account, before it has credentials.
+      await expect(
+        rpc.mcp.servers.addAccount({
+          id: drive.id,
+          name: "From chat",
+          headers: {},
+          expectedEndpoint: config.endpoint,
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+      // A rename without credentials still saves; the account keeps its server's address.
       const renamed = await rpc.mcp.servers.update({
         id: work.id,
         config: { ...config, slug: work.slug, name: "Drive (Office)" },

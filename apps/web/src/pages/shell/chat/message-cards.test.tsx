@@ -25,6 +25,10 @@ const calls = vi.hoisted(() => ({
     server: { id: "server-1" },
     signIn: { status: "already_connected" as const },
   })),
+  addAccount: vi.fn(async () => ({
+    id: "second",
+    endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+  })),
   mcpList: vi.fn(async () => [] as Array<Record<string, unknown>>),
   mcpUpdate: vi.fn(async () => ({ id: "server-1" })),
   approve: vi.fn(async () => ({ ok: true })),
@@ -46,7 +50,12 @@ vi.mock("../../../lib/query/rpc", () => {
     },
     mcp: {
       oauth: { begin: calls.oauthBegin },
-      servers: { connect: calls.mcpConnect, list: calls.mcpList, update: calls.mcpUpdate },
+      servers: {
+        addAccount: calls.addAccount,
+        connect: calls.mcpConnect,
+        list: calls.mcpList,
+        update: calls.mcpUpdate,
+      },
       assignments: { approve: calls.approve },
     },
   };
@@ -307,10 +316,65 @@ it("lets the user enter a URL for an editable-URL MCP preset card such as T3 Cod
   }
 });
 
-it("opens inline OAuth client setup on a preset card when the server requires a client ID", async () => {
-  calls.mcpConnect.mockRejectedValueOnce(
-    Object.assign(new Error("Needs an OAuth client ID"), { code: "MCP_OAUTH_CLIENT_REQUIRED" }),
-  );
+it("retries sign-in on the new inbox without creating another or authorizing the original", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  calls.oauthBegin
+    .mockRejectedValueOnce(new Error("Sign-in failed"))
+    .mockResolvedValueOnce({ status: "already_connected" });
+  try {
+    await act(async () =>
+      root.render(
+        <AppConnectCard
+          botId="bot"
+          threadId="chat"
+          block={{
+            kind: "app_connect",
+            connectorId: "mcp_preset",
+            provider: "gmail",
+            name: "Gmail",
+            description: "",
+            logo: null,
+            status: "pending",
+            accountParentId: "original",
+          }}
+        />,
+      ),
+    );
+    const button = (label: string) =>
+      Array.from(host.querySelectorAll("button")).find((el) => el.textContent === label)!;
+    await act(async () => button("Add another").click());
+    expect(button("Connect").disabled).toBe(true);
+    const input = host.querySelector("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "Work",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Connect").click());
+    await act(async () => button("Connect").click());
+    expect(calls.addAccount).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: "original", name: "Work" }),
+    );
+    expect(calls.oauthBegin.mock.calls.slice(-2)).toEqual(
+      Array(2).fill([expect.objectContaining({ serverId: "second" })]),
+    );
+    expect(host.textContent).toContain("Connected");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it.each(["Connect", "Edit OAuth client"])("%s opens OAuth setup", async (action) => {
+  calls.mcpConnect.mockClear();
+  if (action === "Connect")
+    calls.mcpConnect.mockRejectedValueOnce(
+      Object.assign(new Error("Needs an OAuth client ID"), { code: "MCP_OAUTH_CLIENT_REQUIRED" }),
+    );
   calls.mcpList.mockResolvedValueOnce([
     {
       id: "srv-gmail",
@@ -361,6 +425,7 @@ it("opens inline OAuth client setup on a preset card when the server requires a 
               kind: "app_connect",
               connectorId: "mcp_preset",
               provider: "gmail",
+              accountParentId: action === "Connect" ? undefined : "srv-gmail",
               name: "Gmail",
               description: "Search, read, draft, and send email.",
               logo: null,
@@ -371,8 +436,11 @@ it("opens inline OAuth client setup on a preset card when the server requires a 
       ),
     );
 
-    const connectBtn = host.querySelector<HTMLButtonElement>("button");
+    const connectBtn = Array.from(host.querySelectorAll("button")).find(
+      (el) => el.textContent === action,
+    );
     await act(async () => connectBtn?.click());
+    if (action === "Edit OAuth client") expect(calls.mcpConnect).not.toHaveBeenCalled();
 
     const form = await vi.waitFor(() => {
       const el = host.querySelector<HTMLFormElement>('[data-testid="mcp-oauth-client-setup"]');

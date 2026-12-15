@@ -220,14 +220,37 @@ export async function connectApp(
         checkShared({ provider: entry.slug, providerRef: row.providerRef ?? null }),
       )
     : entry.connected && ((await provider?.needsReconnect?.(context, entry.slug)) ?? false);
-  if (entry.connected && !reconnect)
-    return {
-      status: "connected",
-      message: "This app is already connected and its tools are available.",
-    };
+  const preset =
+    entry.connectorId === MCP_PRESET_CONNECTOR_ID
+      ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
+      : undefined;
+  const oauthEndpoint = preset?.signIn && !preset.deviceFlow && preset.url;
+  if (entry.connected && !reconnect && !provider && !oauthEndpoint)
+    return { status: "connected", message: "A connection is saved. Access has not been verified." };
+
+  // A saved OAuth client alone can mark a preset connected, even before sign-in succeeds.
+  const parent = oauthEndpoint
+    ? (
+        await deps.prisma.mcpServer.findMany({
+          where: {
+            spaceId: context.spaceId,
+            userId: context.userId,
+            organizationId: null,
+            enabled: true,
+            installId: null,
+            accountOfId: null,
+            endpoint: { not: null },
+            transport: { not: "stdio" },
+          },
+          select: { id: true, endpoint: true },
+          orderBy: { createdAt: "asc" },
+        })
+      ).find((server) => normalizeEndpoint(server.endpoint) === normalizeEndpoint(oauthEndpoint))
+    : undefined;
   const block = {
     ...appConnectCard({ ...entry, connected: false }),
-    ...(orgOnly ? { organizationConnectionId: shared.id } : {}),
+    ...(orgOnly && reconnect ? { organizationConnectionId: shared.id } : {}),
+    ...(parent ? { accountParentId: parent.id } : {}),
   };
   const committed = await deps.prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
@@ -250,7 +273,8 @@ export async function connectApp(
           (candidate) =>
             matchesAppConnection(candidate, entry.connectorId, entry.slug, DEFAULT_CONNECTOR_ID) &&
             candidate.status === "pending" &&
-            candidate.organizationConnectionId === block.organizationConnectionId,
+            candidate.organizationConnectionId === block.organizationConnectionId &&
+            candidate.accountParentId === block.accountParentId,
         ),
       )
     )
@@ -286,10 +310,6 @@ export async function connectApp(
       message: `${shown} The saved connection gives this app no tools, so the user must reconnect it. Wait for them to do so.`,
     };
   }
-  const preset =
-    entry.connectorId === MCP_PRESET_CONNECTOR_ID
-      ? presets.find((candidate) => candidate.id.toLowerCase() === entry.slug.toLowerCase())
-      : undefined;
   const presetUrl = preset?.url;
   const hasDefaultClient =
     presetUrl && mcpEndpointRequiresOAuthClient(presetUrl) && deps.hasDefaultMcpOAuthClient

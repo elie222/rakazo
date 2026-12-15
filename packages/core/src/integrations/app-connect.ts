@@ -1,6 +1,8 @@
 import type {
   Connection,
   ConnectionCatalogItem,
+  McpServer,
+  McpServerAccountInput,
   McpSourcePreset,
   MessageBlock,
 } from "@rakazo/contracts";
@@ -239,4 +241,36 @@ export function appConnectRequest(block: AppConnectBlock) {
           displayName: appConnectLabel(block),
         },
       };
+}
+
+/** Keep a cancelled sign-in tied to its new account so retry never creates a second one. */
+export async function appConnectAccount(
+  parentId: string | undefined,
+  endpoint: string,
+  name: string | null,
+  account: McpServer | null,
+  add: (input: McpServerAccountInput) => Promise<McpServer>,
+) {
+  if (!parentId || name === null) return null;
+  return (
+    account ?? add({ id: parentId, name: name.trim(), headers: {}, expectedEndpoint: endpoint })
+  );
+}
+
+/** A saved card must never open a credential form for a different account or address. */
+export function appConnectSetupServer(
+  servers: readonly McpServer[],
+  id: string | undefined,
+  endpoint: string,
+) {
+  return servers.find(
+    (server) =>
+      server.id === id &&
+      server.enabled &&
+      server.manageable !== false &&
+      !server.organization &&
+      server.endpoint &&
+      URL.canParse(server.endpoint) &&
+      new URL(server.endpoint).href === new URL(endpoint).href,
+  );
 }

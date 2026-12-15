@@ -3,11 +3,14 @@ import { useLingui } from "@lingui/react/macro";
 import type { McpServer, MessageBlock } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
+  appConnectAccount,
   appConnectedInput,
   appConnectRequest,
+  appConnectSetupServer,
   appConnectState,
   errorCode,
   findOAuthSetupServer,
+  mcpEndpointRequiresOAuthClient,
   mcpPresetForBlock,
   mcpPresetFormState,
   mcpPresetInstallInput,
@@ -22,7 +25,8 @@ import type { ViewProps } from "react-native";
 import { AppState, Linking, StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { appConnectPresentation } from "../../lib/cards/app-connect";
-import { finishMcpSignIn } from "../../lib/integrations/mcp-oauth";
+import type { McpSignIn } from "../../lib/integrations/mcp-oauth";
+import { finishMcpSignIn, signInToMcpServer } from "../../lib/integrations/mcp-oauth";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { openExternalUrl } from "../../lib/platform/open-url";
 import { refreshRpcQueries, rpcQuery, useSave } from "../../lib/query/query";
@@ -103,6 +107,8 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
+  const [accountName, setAccountName] = useState<string | null>(null);
+  const [account, setAccount] = useState<McpServer | null>(null);
   const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [slowWaiting, setSlowWaiting] = useState(false);
@@ -115,7 +121,14 @@ export function AppConnectCard({
   useEffect(() => () => connectionAttempt.current?.abort(), []);
 
   const connect = useSave({
-    save: async ({ endpoint, credential }: { endpoint: string; credential: string }, send) => {
+    save: async (
+      {
+        endpoint,
+        credential,
+        editClient,
+      }: { endpoint: string; credential: string; editClient?: boolean },
+      send,
+    ) => {
       if (!threadId) return false;
       connectionAttempt.current?.abort();
       const controller = new AbortController();
@@ -169,15 +182,42 @@ export function AppConnectCard({
             return false;
           }
           if (presetAuthMode === "oauth") {
-            try {
-              const started = await send("mcp/servers/connect", {
-                name: preset.name,
-                endpoint,
-                client: "mobile",
-                botId,
-              });
+            if (editClient) {
+              const servers = await send("mcp/servers/list", undefined);
               if (controller.signal.aborted) return false;
-              const result = await finishMcpSignIn(send, started.signIn);
+              const server = appConnectSetupServer(
+                servers,
+                account?.id ?? block.accountParentId,
+                endpoint,
+              );
+              if (!server) throw new Error(t`Could not load OAuth clients`);
+              setOauthSetupServer(server);
+              return false;
+            }
+            let target = account;
+            try {
+              target = await appConnectAccount(
+                block.accountParentId,
+                endpoint,
+                accountName,
+                account,
+                (input) => send("mcp/servers/addAccount", input),
+              );
+              if (controller.signal.aborted) return false;
+              setAccount(target);
+              let result: McpSignIn;
+              if (target) {
+                result = await signInToMcpServer(send, target.id);
+              } else {
+                const started = await send("mcp/servers/connect", {
+                  name: preset.name,
+                  endpoint,
+                  client: "mobile",
+                  botId,
+                });
+                if (controller.signal.aborted) return false;
+                result = await finishMcpSignIn(send, started.signIn);
+              }
               if (controller.signal.aborted) return false;
               if (result === "connected" || result === "already_connected") {
                 return await completeCard();
@@ -191,6 +231,10 @@ export function AppConnectCard({
                 !controller.signal.aborted &&
                 errorCode(oauthError) === MCP_OAUTH_CLIENT_REQUIRED
               ) {
+                if (target) {
+                  setOauthSetupServer(target);
+                  return false;
+                }
                 const servers =
                   (await bestEffort(
                     "load MCP servers for OAuth setup",
@@ -287,7 +331,7 @@ export function AppConnectCard({
             onAccessibilityAction={onAccessibilityAction}
             style={{ color: tokens.foreground, ...typeScale.cardTitle }}
           >
-            {view.title}
+            {account?.name ?? view.title}
           </Text>
           <Text style={{ color: tokens.mutedForeground, ...typeScale.secondary }} numberOfLines={1}>
             {block.organizationConnectionId ? t`Organization` : view.description}
@@ -306,6 +350,7 @@ export function AppConnectCard({
             }
             fill={false}
             busy={busy}
+            disabled={busy || (accountName !== null && !accountName.trim())}
             style={{ alignSelf: "center" }}
             onPress={authorize}
           />
@@ -321,6 +366,40 @@ export function AppConnectCard({
           >{t`Needs sign-in`}</Text>
         ) : null}
       </View>
+      {view.showAuthorize && block.accountParentId && !oauthSetupServer && !readOnly && threadId ? (
+        <View style={styles.tokenForm}>
+          {(accountName === null || account) && mcpEndpointRequiresOAuthClient(endpoint) ? (
+            <NativeActionButton
+              fill={false}
+              prominence="secondary"
+              disabled={busy}
+              label={t`Edit OAuth client`}
+              onPress={() => connect.run({ endpoint, credential: "", editClient: true })}
+            />
+          ) : null}
+          {accountName !== null && !account ? (
+            <TextInput
+              accessibilityLabel={t`Account name`}
+              placeholder={t`Account name`}
+              maxLength={60}
+              value={accountName}
+              editable={!busy}
+              onChangeText={setAccountName}
+              placeholderTextColor={native.tertiaryLabel}
+              style={[styles.tokenInput, { borderColor: tokens.border, color: tokens.foreground }]}
+            />
+          ) : null}
+          {!account ? (
+            <NativeActionButton
+              fill={false}
+              prominence="secondary"
+              disabled={busy}
+              label={accountName === null ? t`Add another` : t`Cancel`}
+              onPress={() => setAccountName(accountName === null ? "" : null)}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {view.showAuthorize && devicePrompt ? (
         <View style={[styles.deviceRow, { backgroundColor: native.fillPressed }]}>
           <Text selectable style={[styles.deviceCode, { color: tokens.foreground }]}>

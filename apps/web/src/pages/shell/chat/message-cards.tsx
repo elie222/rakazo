@@ -3,10 +3,13 @@ import { useLinkPrompt } from "@rakazo/chat-ui/web";
 import type { McpServer, MessageBlock } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import {
+  appConnectAccount,
   appConnectedInput,
   appConnectRequest,
+  appConnectSetupServer,
   appConnectState,
   findOAuthSetupServer,
+  mcpEndpointRequiresOAuthClient,
   mcpPresetForBlock,
   mcpPresetFormState,
   mcpPresetInstallInput,
@@ -187,6 +190,8 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
+  const [accountName, setAccountName] = useState<string | null>(null);
+  const [account, setAccount] = useState<McpServer | null>(null);
   const [oauthSetupServer, setOauthSetupServer] = useState<McpServer | null>(null);
   const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
@@ -213,7 +218,7 @@ export function AppConnectCard({
       .catch(() => undefined);
   }
 
-  async function authorize() {
+  async function authorize(editClient = false) {
     if (!canAuthorize) return;
     if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
@@ -261,15 +266,42 @@ export function AppConnectCard({
           return;
         }
         if (presetAuthMode === "oauth") {
-          try {
-            const result = await connectMcpEndpoint({
-              name: preset.name,
+          if (editClient) {
+            const servers = await rpc.mcp.servers.list(undefined, { signal: controller.signal });
+            if (controller.signal.aborted) return;
+            const server = appConnectSetupServer(
+              servers,
+              account?.id ?? block.accountParentId,
               endpoint,
-              botId,
-              spaceId,
-              signal: controller.signal,
-              onSlow: () => setBusy(false),
-            });
+            );
+            if (!server) throw new Error(t`Could not load OAuth clients`);
+            setOauthSetupServer(server);
+            return;
+          }
+          let target = account;
+          try {
+            target = await appConnectAccount(
+              block.accountParentId,
+              endpoint,
+              accountName,
+              account,
+              (input) => rpc.mcp.servers.addAccount(input),
+            );
+            if (controller.signal.aborted) return;
+            setAccount(target);
+            const result = target
+              ? await connectMcpOauth(target.id, spaceId, undefined, {
+                  signal: controller.signal,
+                  onSlow: () => setBusy(false),
+                })
+              : await connectMcpEndpoint({
+                  name: preset.name,
+                  endpoint,
+                  botId,
+                  spaceId,
+                  signal: controller.signal,
+                  onSlow: () => setBusy(false),
+                });
             if (controller.signal.aborted) return;
             if (result === "connected" || result === "already_connected") {
               await finishConnect();
@@ -278,6 +310,10 @@ export function AppConnectCard({
             }
           } catch (oauthError) {
             if (!controller.signal.aborted && errorCode(oauthError) === MCP_OAUTH_CLIENT_REQUIRED) {
+              if (target) {
+                setOauthSetupServer(target);
+                return;
+              }
               const servers =
                 (await bestEffort(
                   "load MCP servers for OAuth setup",
@@ -345,7 +381,9 @@ export function AppConnectCard({
       <div className="flex items-center gap-3.5">
         <AppLogo name={block.name} logo={block.logo} site={preset?.site} />
         <span className="min-w-0 flex-1">
-          <span className="block text-body-lg font-medium text-foreground">{block.name}</span>
+          <span className="block text-body-lg font-medium text-foreground">
+            {account?.name ?? block.name}
+          </span>
           <span className="block truncate text-body-sm text-muted-foreground">
             {block.organizationConnectionId ? <Trans>Organization</Trans> : block.description}
           </span>
@@ -353,7 +391,10 @@ export function AppConnectCard({
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
         ) : needsForm || oauthSetupServer ? null : canAuthorize ? (
-          <Button disabled={busy} onClick={() => void authorize()}>
+          <Button
+            disabled={busy || (accountName !== null && !accountName.trim())}
+            onClick={() => void authorize()}
+          >
             {busy ? t`Waiting…` : block.organizationConnectionId ? t`Reconnect` : t`Connect`}
           </Button>
         ) : (
@@ -362,6 +403,40 @@ export function AppConnectCard({
           </span>
         )}
       </div>
+      {status !== "connected" && block.accountParentId && !oauthSetupServer ? (
+        <div className="mt-3 flex items-center gap-2">
+          {(accountName === null || account) && mcpEndpointRequiresOAuthClient(endpoint) ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => void authorize(true)}
+            >
+              <Trans>Edit OAuth client</Trans>
+            </Button>
+          ) : null}
+          {accountName !== null && !account ? (
+            <Input
+              aria-label={t`Account name`}
+              placeholder={t`Account name`}
+              maxLength={60}
+              value={accountName}
+              disabled={busy}
+              onChange={(event) => setAccountName(event.target.value)}
+            />
+          ) : null}
+          {!account ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => setAccountName(accountName === null ? "" : null)}
+            >
+              {accountName === null ? t`Add another` : t`Cancel`}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {status !== "connected" && devicePrompt ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
           <code className="font-mono text-body-lg font-medium tracking-wider text-foreground">
