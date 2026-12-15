@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { LiveVoiceClient } from "../../../lib/calls/live-voice-client";
 import { selectedSpaceId } from "../../../lib/query/rpc";
+import { approvalText } from "./approval-text";
 
 export function PointLive({
   app,
@@ -163,8 +164,8 @@ export function PointLive({
             <div className="flex flex-col gap-2 px-2 text-body-sm">
               <p className="max-h-24 overflow-auto whitespace-pre-wrap break-words">
                 {approval.value === undefined
-                  ? t`Click ${approval.control}?`
-                  : t`Replace the contents of ${approval.control} with “${approval.value}”?`}
+                  ? t`Click ${approvalText(approval.control)}?`
+                  : t`Replace the contents of ${approvalText(approval.control)} with “${approvalText(approval.value)}”?`}
               </p>
               <div className="flex justify-end gap-2">
                 <Button

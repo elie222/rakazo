@@ -12,7 +12,7 @@ import {
 import type { CuaHostScreenOptions } from "@rakazo/adapters/cua-host-screen";
 import { createCuaHostScreen, cuaDriverConnector } from "@rakazo/adapters/cua-host-screen";
 import type { HostScreen, HostScreenScope } from "@rakazo/adapters/host-screen";
-import { HostScreenError } from "@rakazo/adapters/host-screen";
+import { EXPIRED_LIVE_GRANT_MESSAGE, HostScreenError } from "@rakazo/adapters/host-screen";
 
 export const SCREEN_LOCKED_MESSAGE =
   "The user's screen is locked, so their apps can't be seen or used. Ask them to unlock it, then try again.";
@@ -209,7 +209,7 @@ export function createDesktopHostScreen(options: {
   function selected(scope: HostScreenScope) {
     if (!scope.live && !scope.snapshot && !scope.liveGrant) return scope;
     const target = scope.liveGrant && options.liveTarget?.(scope.liveGrant);
-    if (!target) throw new HostScreenError("Select the app again to start live control.");
+    if (!target) throw new HostScreenError(EXPIRED_LIVE_GRANT_MESSAGE);
     return { ...scope, pid: target.pid, signal: AbortSignal.any([scope.signal, target.signal]) };
   }
   return {

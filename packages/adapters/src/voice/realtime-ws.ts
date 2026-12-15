@@ -204,6 +204,13 @@ export function openOpenAiStyleRealtimeSession(
   let responseId: string | undefined;
   let interrupted = false;
   let responseActive = false;
+  let awaitingCreation = false;
+  let cancelledCreations = 0;
+  function createResponse(handle: RealtimeSocketHandle) {
+    const sent = handle.send({ type: "response.create" });
+    if (config.screen && sent) awaitingCreation = true;
+    return sent;
+  }
   let imageId: string | undefined;
   let viewId: string | undefined;
 
@@ -235,6 +242,12 @@ export function openOpenAiStyleRealtimeSession(
             if (!interrupted && event.delta) emit({ type: "audio", payload: event.delta });
             return;
           case "response.created":
+            // A cancelled creation can arrive after the caller has already sent a correction.
+            if (cancelledCreations) {
+              cancelledCreations--;
+              return;
+            }
+            awaitingCreation = false;
             if (interrupted) {
               handle.send({ type: "response.cancel", response_id: event.response?.id });
               return;
@@ -328,7 +341,12 @@ export function openOpenAiStyleRealtimeSession(
             resetCalls();
             interrupted = true;
             speechItem = undefined;
-            if (responseActive) handle.send({ type: "response.cancel", response_id: responseId });
+            if (awaitingCreation) {
+              cancelledCreations++;
+              awaitingCreation = false;
+              handle.send({ type: "response.cancel" });
+            } else if (responseActive)
+              handle.send({ type: "response.cancel", response_id: responseId });
             responseActive = false;
             responseId = undefined;
           }
@@ -370,14 +388,14 @@ export function openOpenAiStyleRealtimeSession(
             content: [{ type: "input_text", text }],
           },
         });
-        return sent && (!respond || handle.send({ type: "response.create" }));
+        return sent && (!respond || createResponse(handle));
       },
       instruct: (text) => {
         handle.send({
           type: "conversation.item.create",
           item: { type: "message", role: "system", content: [{ type: "input_text", text }] },
         });
-        handle.send({ type: "response.create" });
+        createResponse(handle);
       },
       toolResult: (callId, output, respond) => {
         if (config.screen && !pendingCalls.delete(callId)) return;
@@ -390,7 +408,7 @@ export function openOpenAiStyleRealtimeSession(
           if (pendingCalls.size || !needsResponse) return;
           needsResponse = false;
         } else if (!respond) return;
-        handle.send({ type: "response.create" });
+        createResponse(handle);
       },
       close: () => handle.close(),
     }),

@@ -476,7 +476,16 @@ export async function* liveWindowFrames(pid: number, windowId: number, signal: A
   try {
     for await (const frame of lines) {
       if (signal.aborted) return;
-      yield frame;
+      let parsed: { jpeg: unknown; text: unknown };
+      try {
+        parsed = JSON.parse(frame);
+      } catch {
+        // A stopped capture can leave a partial line containing private text.
+        return;
+      }
+      const { jpeg, text } = parsed;
+      if (typeof jpeg !== "string" || typeof text !== "string") return;
+      yield { jpeg, text };
     }
   } finally {
     signal.removeEventListener("abort", stop);

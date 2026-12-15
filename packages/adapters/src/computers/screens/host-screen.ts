@@ -165,6 +165,9 @@ export class HostScreenError extends Error {
   }
 }
 
+export const EXPIRED_LIVE_GRANT_MESSAGE = "Select the app again to start live control.";
+export const SENSITIVE_WINDOW_MESSAGE =
+  "This window may contain a password or key. Hide it before starting live control.";
 export const PRIVATE_WINDOW_MESSAGE = "Private window.";
 export const STALE_WINDOW_MESSAGE = "The window changed.";
 

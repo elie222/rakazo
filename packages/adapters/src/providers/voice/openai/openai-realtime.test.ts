@@ -176,6 +176,30 @@ describe("OpenAI realtime session", () => {
     await session.close();
   });
 
+  it("cancels a pending creation before a quick correction and ignores its late reply", async () => {
+    const session = await open({ screen: true });
+    session.appendText?.("First", true);
+    session.interrupt?.();
+    session.appendText?.("Correction", true);
+    await until(() => received.length >= 6);
+    expect(received.slice(1).map((event) => event.type)).toEqual([
+      "conversation.item.create",
+      "response.create",
+      "response.cancel",
+      "conversation.item.create",
+      "response.create",
+    ]);
+    for (const id of ["first", "correction"]) {
+      sockets[0]!.send(JSON.stringify({ type: "response.created", response: { id } }));
+      sockets[0]!.send(
+        JSON.stringify({ type: "response.output_audio.delta", response_id: id, delta: id }),
+      );
+    }
+    await until(() => events.length > 0);
+    expect(events).toEqual([{ type: "audio", payload: "correction" }]);
+    await session.close();
+  });
+
   it("cancels an active reply before typed input and suppresses its late audio", async () => {
     const session = await open({ screen: true });
     const socket = sockets[0]!;

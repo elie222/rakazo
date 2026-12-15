@@ -369,6 +369,31 @@ it("withholds returned and cached trees when permission is revoked", async () =>
   expect(next.refused).toHaveBeenCalledOnce();
 });
 
+it("preserves known desktop refusals across the device transport", async () => {
+  const expired = fixture();
+  expired.devices.request = () => {
+    throw new Error("Select the app again to start live control.");
+  };
+  expired.session.begin();
+  await expired.session.tool({ kind: "observe" }, true);
+  expect(expired.refused).toHaveBeenCalledWith(
+    expect.objectContaining({
+      kind: "FORBIDDEN",
+      message: "Select the app again to start live control.",
+    }),
+  );
+
+  const { session, context, finish, refused } = fixture(false, "The window changed.");
+  session.begin();
+  await context.promise;
+  session.transcript("Click Green");
+  finish.resolve();
+  expect(await session.tool(click)).toBeUndefined();
+  expect(refused).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "CONFLICT", message: "The window changed." }),
+  );
+});
+
 it("warns against retrying uncertain actions without passing driver text to the model", async () => {
   const { session, context, finish } = fixture(false, "private diagnostic");
   session.begin();

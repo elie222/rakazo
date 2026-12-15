@@ -80,7 +80,7 @@ describe("Cua host screen", () => {
       },
       async function* () {
         title = "Private Browsing";
-        yield "private";
+        yield { jpeg: "private", text: "" };
       },
     );
     const live = { ...scope, live: true, pid: 41 };
@@ -115,9 +115,22 @@ describe("Cua host screen", () => {
     await screen.close();
   });
 
+  it("stops before forwarding a changed frame with a newly visible credential", async () => {
+    const { screen } = driver(runningTextEdit, async function* () {
+      yield { jpeg: "first", text: "safe" };
+      yield { jpeg: "second", text: `ghp_${"a".repeat(36)}` };
+    });
+    const live = { ...scope, live: true, pid: 41 };
+    const { snapshot } = await screen.observe(live, "TextEdit");
+    const frames = screen.watch!({ ...live, snapshot }, "TextEdit")[Symbol.asyncIterator]();
+    expect((await frames.next()).value).toBe("first");
+    await expect(frames.next()).rejects.toThrow(/password or key/);
+    await screen.close();
+  });
+
   it("binds window images to the observed app and snapshot", async () => {
     const { screen } = driver(runningTextEdit, async function* (pid, id) {
-      yield `${pid}/${id}`;
+      yield { jpeg: `${pid}/${id}`, text: "safe" };
     });
     const { snapshot } = await screen.observe({ ...scope, live: true }, "TextEdit");
     const read = async (app: string, token = snapshot) => {

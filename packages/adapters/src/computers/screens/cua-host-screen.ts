@@ -4,6 +4,7 @@ import {
   getDefaultEnvironment,
   StdioClientTransport,
 } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { looksLikeCredential } from "@rakazo/core/credentials";
 import { pollUntil } from "@rakazo/core/retry";
 import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host-screen.js";
 import {
@@ -14,6 +15,7 @@ import {
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
+  SENSITIVE_WINDOW_MESSAGE,
   screenSnapshot,
 } from "./host-screen.js";
 
@@ -30,7 +32,11 @@ export interface CuaToolClient {
 }
 
 export interface CuaHostScreenOptions {
-  watch?: (pid: number, windowId: number, signal: AbortSignal) => AsyncIterable<string>;
+  watch?: (
+    pid: number,
+    windowId: number,
+    signal: AbortSignal,
+  ) => AsyncIterable<{ jpeg: string; text: string }>;
   /** Starts a driver process. Called again after the previous one exits or idles out. */
   connect: () => Promise<CuaToolClient>;
   /** Resolves once the OS lets this app read and drive other apps; throws a HostScreenError otherwise. */
@@ -391,7 +397,9 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
           )
             return;
           checkLiveWindow(app, current.title);
-          yield frame;
+          if (looksLikeCredential(frame.text) || looksLikeCredential(current.title ?? ""))
+            throw new HostScreenError(SENSITIVE_WINDOW_MESSAGE);
+          yield frame.jpeg;
         }
         return;
       }

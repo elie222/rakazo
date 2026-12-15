@@ -304,11 +304,50 @@ func highlight(_ id: Int, _ pid: pid_t, _ label: String, _ number: CGWindowID) {
   emit(["id": id, "status": "ok", "frame": rectInfo(match)])
 }
 
+// Read locally without replacing the driver's numbered snapshot. Skip images if the
+// capture cannot be matched to one accessible window or the scan is incomplete.
+func liveText(_ pid: pid_t, _ number: CGWindowID) -> String? {
+  let app = AXUIElementCreateApplication(pid)
+  AXUIElementSetMessagingTimeout(app, 0.15)
+  guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, number)
+      as? [[String: Any]])?.first,
+    info[kCGWindowOwnerPID as String] as? pid_t == pid,
+    let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+    let rect = CGRect(dictionaryRepresentation: bounds),
+    let windows = elements(app, kAXWindowsAttribute) else { return nil }
+  var stack = windows.filter { frame(of: $0) == rectInfo(rect) }
+  guard stack.count == 1 else { return nil }
+  var text = ""
+  var remaining = 128_000
+  var seen = 0
+  while let item = stack.popLast() {
+    seen += 1
+    guard seen <= maxGuard, !isProtected(item),
+      let children = elements(item, kAXChildrenAttribute) else { return nil }
+    for name in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute] {
+      var value: CFTypeRef?
+      switch AXUIElementCopyAttributeValue(item, name as CFString, &value) {
+      case .success:
+        if let string = value as? String {
+          remaining -= string.utf16.count + 1
+          guard remaining >= 0 else { return nil }
+          text += string + "\n"
+        }
+      case .attributeUnsupported, .noValue, .notImplemented: break
+      default: return nil
+      }
+    }
+    stack.append(contentsOf: children)
+  }
+  return seen > 1 && !text.isEmpty ? text : nil
+}
+
 // The live session only gets changed frames of this exact window. Never capture a display.
 @available(macOS 13, *)
 final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
   private let context = CIContext()
   private var previous: Data?
+  private var target: (pid_t, CGWindowID)?
   private var stream: SCStream?
 
   func start(pid: pid_t, windowID: CGWindowID) async throws {
@@ -317,6 +356,7 @@ final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
     guard let window = content.windows.first(where: {
       $0.windowID == windowID && $0.owningApplication?.processID == pid
     }) else { exit(1) }
+    target = (pid, windowID)
     let config = SCStreamConfiguration()
     let scale = min(1, 1024 / max(1, window.frame.width, window.frame.height))
     config.width = max(1, Int(window.frame.width * scale))
@@ -345,8 +385,9 @@ final class LiveWindow: NSObject, SCStreamOutput, SCStreamDelegate {
           CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.65
         ]),
       jpeg.count < 512 * 1024, jpeg != previous else { return }
+    guard let (pid, number) = target, let text = liveText(pid, number), !screenLocked() else { exit(0) }
     previous = jpeg
-    print(jpeg.base64EncodedString())
+    emit(["jpeg": jpeg.base64EncodedString(), "text": text])
     fflush(stdout)
   }
 }

@@ -12,7 +12,7 @@ import {
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import type { PrismaClient } from "@rakazo/db";
 import { listApprovalRules, runAsTenant } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
 import {
@@ -25,7 +25,12 @@ import type {
   HostScreenActResult,
   HostScreenObservation,
 } from "../computers/screens/host-screen.js";
-import { PRIVATE_WINDOW_MESSAGE, STALE_WINDOW_MESSAGE } from "../computers/screens/host-screen.js";
+import {
+  EXPIRED_LIVE_GRANT_MESSAGE,
+  PRIVATE_WINDOW_MESSAGE,
+  SENSITIVE_WINDOW_MESSAGE,
+  STALE_WINDOW_MESSAGE,
+} from "../computers/screens/host-screen.js";
 import {
   DISCONNECTED_MESSAGE,
   UserDeviceOfflineError,
@@ -35,6 +40,20 @@ import { SCREEN_REPLIES } from "./live-voice.prompt.js";
 
 const WINDOW_TIMEOUT_MESSAGE = "Live window request timed out.";
 
+// The desktop transport serializes errors. Only restore known user-facing refusals.
+function refusal(error: unknown) {
+  if (error instanceof ClientError) return error;
+  const message = error instanceof Error ? error.message : error;
+  switch (message) {
+    case PRIVATE_WINDOW_MESSAGE:
+    case SENSITIVE_WINDOW_MESSAGE:
+    case EXPIRED_LIVE_GRANT_MESSAGE:
+      return new ClientError("FORBIDDEN", message);
+    case STALE_WINDOW_MESSAGE:
+      return new ClientError("CONFLICT", message);
+  }
+}
+
 // Device diagnostics may include private window text. Only log known categories.
 function failureReason(error: unknown) {
   if (error instanceof UserDeviceOfflineError) return "offline";
@@ -43,10 +62,6 @@ function failureReason(error: unknown) {
       return "disconnected";
     case WINDOW_TIMEOUT_MESSAGE:
       return "timeout";
-    case PRIVATE_WINDOW_MESSAGE:
-      return "private_window";
-    case STALE_WINDOW_MESSAGE:
-      return "stale_window";
     default:
       return "unknown";
   }
@@ -216,17 +231,19 @@ export function liveScreenSession(input: {
     const { tree } = observation;
     const { selection } = input.target;
     if (looksLikeCredential(tree) || (selection && looksLikeCredential(selection))) {
-      throw new ClientError(
-        "FORBIDDEN",
-        "This window may contain a password or key. Hide it before starting live control.",
-      );
+      throw new ClientError("FORBIDDEN", SENSITIVE_WINDOW_MESSAGE);
     }
     view = observation;
     const remaining = Math.floor(10_000 - (performance.now() - started));
     if (observation.canWatch && observation.snapshot && input.image && remaining > 0) {
       watching = new AbortController();
       const frames = deadlineSignal(remaining, AbortSignal.any([signal, watching.signal]));
-      void bestEffort("live-screen.watch", watch(observation.snapshot, frames, input.image));
+      void watch(observation.snapshot, frames, input.image).catch((error: unknown) => {
+        if (frames.aborted) return;
+        const denied = refusal(error);
+        if (denied) input.refused(denied);
+        else getLogger().warn("live_screen.watch_failed", { reason: failureReason(error) });
+      });
     }
     return {
       revision: ++revision,
@@ -320,6 +337,8 @@ export function liveScreenSession(input: {
         getLogger().info("live_screen.first_result", {
           elapsedMs: Math.round(performance.now() - started),
         });
+      const denied = refusal(result.error);
+      if (denied) throw denied;
       if (result.error)
         getLogger().warn("live_screen.action_error", {
           action: action.kind,
@@ -339,8 +358,9 @@ export function liveScreenSession(input: {
   function run(action: z.infer<typeof command> | "refresh", signal: AbortSignal) {
     return runAsTenant(actor, () => execute(action, signal)).catch((error: unknown) => {
       if (signal.aborted) return;
-      if (error instanceof ClientError) {
-        input.refused(error);
+      const denied = refusal(error);
+      if (denied) {
+        input.refused(denied);
         return;
       }
       getLogger().warn("live_screen.request_failed", {
