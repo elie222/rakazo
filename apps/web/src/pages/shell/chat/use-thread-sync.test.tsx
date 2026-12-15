@@ -986,6 +986,9 @@ it("caches a contiguous latest page when a live message follows a disconnected s
       input.thread.snapshotRef.current = next;
     },
   });
+  const older = deferred<typeof latest>();
+  const messages = vi.fn(() => older.promise);
+  input.rpc = { threads: { get: input.rpc.threads.get, messages } } as never;
   let controls!: ReturnType<typeof useThreadSync>;
   function Probe() {
     controls = useThreadSync(input);
@@ -1001,7 +1004,17 @@ it("caches a contiguous latest page when a live message follows a disconnected s
     olderCursor: 5,
   };
   input.thread.snapshotRef.current = { ...latest, messages: [hit, live], olderCursor: 5 };
+  input.thread.snapshot = input.thread.snapshotRef.current;
+  await act(async () => root.render(createElement(Probe)));
+  let loading!: Promise<void>;
+  act(() => {
+    loading = controls.loadOlder();
+  });
+  expect(messages).toHaveBeenCalledOnce();
   await act(async () => void (await controls.refreshGroupThread("group-1")));
+  older.resolve({ ...latest, messages: [message(4)], olderCursor: 4 });
+  await act(async () => await loading);
+  expect(input.thread.updateSnapshot).not.toHaveBeenCalled();
   expect(queryClient.setQueryData).toHaveBeenCalledWith(["thread"], latest);
   act(() => root.unmount());
   expect(queryClient.setQueryData).toHaveBeenLastCalledWith(["thread"], latest);

@@ -139,6 +139,22 @@ describe("preload-chats", () => {
     await expect(prefetched).resolves.toBe(queryClient.getQueryData(key));
   });
 
+  it("refreshes unchanged computer status when only the transcript advanced", async () => {
+    const pending = deferred<ThreadSnapshot>();
+    const rpc = { threads: { get: () => pending.promise } } as unknown as RpcClient;
+    const queries = fakeQueries("space-busy");
+    const target = { botId: "bot-1" };
+    const key = queries.threads.get.queryKey({ input: target });
+    const run = { id: "r1", status: "running" };
+    const initial = { ...snap(target), run, computer: { busyBotName: null } } as ThreadSnapshot;
+    queryClient.setQueryData(key, initial);
+    const prefetched = prefetchThread(queries, rpc, target);
+    queryClient.setQueryData(key, { ...initial, cursor: 10 });
+    const computer = { busyBotName: "Scout" };
+    pending.resolve({ ...initial, cursor: 4, computer } as ThreadSnapshot);
+    await expect(prefetched).resolves.toMatchObject({ cursor: 10, computer });
+  });
+
   it("preserves a newer cached snapshot when a slower prefetch resolves with an older cursor", async () => {
     const pending = deferred<ThreadSnapshot>();
     const rpc = { threads: { get: vi.fn(() => pending.promise) } } as unknown as RpcClient;

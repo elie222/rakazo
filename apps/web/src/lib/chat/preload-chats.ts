@@ -73,6 +73,7 @@ export function prefetchThread(
   return bestEffort(
     "prefetch thread snapshot",
     sharedInflight(inflightThreads, key, async () => {
+      const initialComputer = queryClient.getQueryData<ThreadSnapshot>(queryKey)?.computer;
       const snap = await rpc.threads.get(target, signal ? { signal } : undefined);
       const latest = queryClient.setQueryData<ThreadSnapshot>(queryKey, (existing) => {
         if (!existing || existing.threadId !== snap.threadId || existing.cursor < snap.cursor)
@@ -83,9 +84,12 @@ export function prefetchThread(
           snap,
           existing.computer ?? null,
         );
-        // At the same cursor reconciliation can clear a busy state for a live takeover.
-        // An older response can only fill in computer details the cache lacks.
-        const status = existing.cursor > snap.cursor ? (existing.computer ?? computer) : computer;
+        // Transcript events can advance the cursor without changing the cached computer.
+        const keepComputer =
+          existing.cursor > snap.cursor &&
+          existing.computer &&
+          (existing.computer !== initialComputer || !computer);
+        const status = keepComputer ? existing.computer : computer;
         return (snapshot.computer ?? null) === status
           ? snapshot
           : { ...snapshot, computer: status ?? undefined };

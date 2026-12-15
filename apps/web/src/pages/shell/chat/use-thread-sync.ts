@@ -405,7 +405,8 @@ export function useThreadSync({
         ...(targetGroupId ? { groupId: targetGroupId } : { botId: targetBotId! }),
         before,
       });
-      if (!stillCurrent()) return;
+      // A refresh can replace a search window while this page is in flight.
+      if (!stillCurrent() || snapshotRef.current?.olderCursor !== before) return;
       expandedHistoryThread.current = page.threadId;
       updateSnapshot((prev) => prependThreadMessagePage(prev, page));
       window.requestAnimationFrame(() => {
