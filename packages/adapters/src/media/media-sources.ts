@@ -5,6 +5,7 @@ import {
   appliedModelRole,
   JsonColumnMismatchError,
   newestModelCredentialOrder,
+  personalModelIn,
   readJsonColumn,
   reportJsonColumnOnce,
 } from "@rakazo/db";
@@ -83,6 +84,8 @@ export interface MediaSourceDeps {
   mediaGeneration?: MediaGenerationProvider;
 }
 
+type MediaScope = { userId: string; spaceId: string };
+
 type ConnectionMedia = NonNullable<ModelProviderDefinition["media"]>;
 
 export function connectionMedia(provider: string): ConnectionMedia | undefined {
@@ -98,10 +101,13 @@ export const ROLE_KIND = { image: "images", video: "video" } as const satisfies 
 /** The owner's connections whose provider makes some media, newest first. */
 export async function mediaConnections(
   prisma: Pick<PrismaClient, "userModelCredential">,
-  userId: string,
+  scope: MediaScope,
 ) {
   const connections = await prisma.userModelCredential.findMany({
-    where: { userId, provider: { in: Object.keys(modelProviders).filter(connectionMedia) } },
+    where: {
+      ...personalModelIn(scope),
+      provider: { in: Object.keys(modelProviders).filter(connectionMedia) },
+    },
     orderBy: newestModelCredentialOrder,
     select: { id: true, provider: true, label: true },
   });
@@ -131,18 +137,18 @@ export function mediaChoice(
 /** Builds the connection's media provider from its stored key; undefined once it is gone. */
 async function connectionProvider(
   deps: MediaSourceDeps,
-  userId: string,
+  scope: MediaScope,
   connectionId: string,
   models: { imageModel?: string; videoModel?: string },
 ): Promise<MediaGenerationProvider | undefined> {
   const connection = await deps.prisma.userModelCredential.findFirst({
-    where: { id: connectionId, userId },
+    where: { id: connectionId, ...personalModelIn(scope) },
     select: { provider: true, secretId: true },
   });
   const media = connection && connectionMedia(connection.provider);
   if (!media) return undefined;
   const row = await deps.prisma.secret.findFirst({
-    where: { id: connection.secretId, userId, spaceId: null },
+    where: { id: connection.secretId, userId: scope.userId, spaceId: null },
   });
   if (!row) return undefined;
   const plaintext = await readModelCredential(deps.secretStore, row.ciphertext, row.id, "media");
@@ -162,12 +168,12 @@ async function connectionProvider(
 /** The provider that made, or will keep checking, a video job saved with this source. */
 export function mediaVideoProviderForSource(
   deps: MediaSourceDeps,
-  userId: string,
+  scope: MediaScope,
   source: MediaSourceRecord,
 ): Promise<MediaGenerationProvider | undefined> {
   return source.kind === "hosted"
     ? Promise.resolve(deps.mediaGeneration)
-    : connectionProvider(deps, userId, source.connectionId, { videoModel: source.model });
+    : connectionProvider(deps, scope, source.connectionId, { videoModel: source.model });
 }
 
 /**
@@ -178,7 +184,7 @@ export async function resolveRunMediaSources(
   deps: MediaSourceDeps,
   scope: { userId: string; spaceId: string },
 ): Promise<RunMediaSources> {
-  const connections = await mediaConnections(deps.prisma, scope.userId);
+  const connections = await mediaConnections(deps.prisma, scope);
   // A choice can only name a connection, so without one there is nothing to read.
   const [image, video] = connections.length
     ? await Promise.all([
@@ -201,7 +207,7 @@ export async function resolveRunMediaSources(
       // A failed key lookup is not kept, so a later call in the same turn tries it again.
       own ??= connectionProvider(
         deps,
-        scope.userId,
+        scope,
         connection.id,
         role === "image" ? { imageModel: model } : { videoModel: model },
       ).catch((error: unknown) => {
@@ -223,7 +229,7 @@ export async function imageConnectionProvider(
   prisma: MediaSourceDeps["prisma"],
   scope: { userId: string; spaceId: string },
 ): Promise<string | undefined> {
-  const connections = await mediaConnections(prisma, scope.userId);
+  const connections = await mediaConnections(prisma, scope);
   if (!connections.length) return undefined;
   const chosen = await appliedModelRole(prisma, scope, "image");
   return mediaChoice("image", connections, chosen?.primary ?? null)?.connection.provider;

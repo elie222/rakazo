@@ -9,7 +9,7 @@ export function integrationSummary({
 }: RpcOutput<"organizations/integrations">[number]) {
   const title = name ?? (kind === "mcp" ? t`MCP servers` : t`Other apps`);
   const personal = connectedMembers
-    ? t`${plural(connectedMembers, { one: "# connected member", other: "# connected members" })}`
+    ? t`${plural(connectedMembers, { one: "# member", other: "# members" })}`
     : null;
   const organization = shared
     ? t`${plural(shared, { one: "# shared connection", other: "# shared connections" })}`

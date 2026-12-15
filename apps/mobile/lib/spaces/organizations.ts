@@ -84,6 +84,7 @@ export function refreshOrganizationReads(): Promise<void> {
     predicate: ({ queryKey }) =>
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
+      queryKey.includes("organizations/integrations") ||
       queryKey.includes("billing/status") ||
       queryKey.includes("cloudComputers/size/get") ||
       queryKey.includes("models/organizationConnections/available"),

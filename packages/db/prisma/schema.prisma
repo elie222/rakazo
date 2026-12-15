@@ -747,6 +747,13 @@ model Organization {
   logo         String?
   createdAt    DateTime
   metadata     String?
+  allowGuests Boolean @default(true)
+  allowPersonalMcp Boolean @default(true)
+  allowCustomApis Boolean @default(true)
+  allowPersonalPlugins Boolean @default(true)
+  allowPersonalModels Boolean @default(true)
+  allowNeverAsk Boolean @default(true)
+  allowPermanentApprovals Boolean @default(true)
   /// Email domains new members must be on; empty lets anyone in.
   allowedDomains String[]          @default([])
   members      Member[]

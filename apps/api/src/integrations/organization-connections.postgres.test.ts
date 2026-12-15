@@ -142,7 +142,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
     }),
   );
 
-  it("summarizes active services only for managers, without private labels or foreign accounts", async () => {
+  it("counts unique members per inventory row for managers without disclosing private or foreign accounts", async () => {
     const app = {
       connectorId: "fixture",
       provider: "slack",
@@ -174,6 +174,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
           { ...app, spaceId: second, userId: user("member") },
           { ...app, spaceId: main, userId: user("guest") },
           { ...app, spaceId: main, userId: user("member"), provider: "private@example.test" },
+          { ...app, spaceId: second, userId: user("member"), provider: "another-private-app" },
           { ...app, organizationId: team },
           { ...app, organizationId: team, displayName: "Revoked", status: "revoked" },
           { ...app, organizationId: other, provider: "gmail" },
@@ -198,6 +199,7 @@ describe.skipIf(!enabled)("organization app connections (PostgreSQL)", () => {
           { name: null, kind: "app", connectedMembers: 1, shared: 0 },
           { name: null, kind: "mcp", connectedMembers: 1, shared: 0 },
         ]);
+      expect(connector.listConnectedRefs).not.toHaveBeenCalled();
     } finally {
       await runAsSystem("remove integration inventory", async () => {
         await prisma.connection.deleteMany({

@@ -11,6 +11,25 @@ const key = (...procedure: string[]) => [
   { type: "query" },
 ];
 
+it.each(["integrations", "capabilities"] as const)(
+  "refreshes an open inventory on %s changes",
+  async (kind) => {
+    const client = new QueryClient();
+    const queryKey = key("organizations", "integrations");
+    client.setQueryData(queryKey, []);
+    const observer = new QueryObserver(client, {
+      queryKey,
+      staleTime: Infinity,
+      queryFn: async () => [{ name: "Slack" }],
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    await spaceChanged(kind, client);
+    expect(observer.getCurrentResult().data).toEqual([{ name: "Slack" }]);
+    unsubscribe();
+    client.clear();
+  },
+);
+
 it("marks only the reads a change kind covers as stale", async () => {
   const client = new QueryClient();
   const keys = {

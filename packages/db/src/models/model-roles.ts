@@ -19,6 +19,7 @@ import { Prisma } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
+import { personalModelIn } from "./model-credentials.js";
 
 type Scope = { userId: string; spaceId: string };
 /** A model role, or a media one, which keeps only a primary. */
@@ -107,7 +108,15 @@ export async function appliedModelRole(
   role: StoredRole,
   requested?: SettingsScope,
 ): Promise<ModelRoleSettings> {
-  return getModelRole(prisma, await modelRoleTarget(prisma, scope, requested), role);
+  const target = await modelRoleTarget(prisma, scope, requested);
+  const { table, owner } = roleRows(prisma, target);
+  // Keep account settings intact for other organizations. Managed choices have no personal key.
+  const where = {
+    ...owner,
+    role,
+    OR: [{ credentialId: null }, { credential: personalModelIn(scope) }],
+  };
+  return readModelRole(table, where);
 }
 
 /** The member's own ordered models for a purpose; empty when the deployment's defaults apply. */
@@ -117,8 +126,15 @@ export async function getModelRole(
   role: StoredRole,
 ): Promise<ModelRoleSettings> {
   const { table, owner } = roleRows(prisma, target);
+  return readModelRole(table, { ...owner, role });
+}
+
+async function readModelRole(
+  table: RoleRows,
+  where: RoleOwner & { role: StoredRole },
+): Promise<ModelRoleSettings> {
   const rows = await table.findMany({
-    where: { ...owner, role },
+    where,
     orderBy: [{ position: "asc" }],
     select: storedChoice,
   });

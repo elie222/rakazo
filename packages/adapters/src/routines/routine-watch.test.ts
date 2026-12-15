@@ -2193,7 +2193,12 @@ describe("watch tool guard", () => {
       const install = makeInstall(extraCount);
       const fetch = vi.fn(async () => Response.json([{ id: "m1" }]));
       const prisma = {
-        space: { findFirst: vi.fn(async () => null) },
+        space: {
+          findUniqueOrThrow: async () => ({
+            organization: { allowPersonalMcp: true, allowCustomApis: true },
+          }),
+          findFirst: vi.fn(async () => null),
+        },
         connection: { findMany: vi.fn(async () => []) },
         spacePolicy: { findUnique: async () => null },
         spaceSettingOverride: { findUnique: vi.fn(async () => null) },

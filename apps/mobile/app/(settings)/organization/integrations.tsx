@@ -52,13 +52,19 @@ export default function OrganizationIntegrations() {
       ) : inventory.isPending ? (
         <ActivityIndicator />
       ) : (
-        <SettingsGroup>
+        <SettingsGroup
+          footer={
+            inventory.data.length
+              ? t`Counts reflect saved connections and enabled MCP servers. Provider status is not checked.`
+              : undefined
+          }
+        >
           {inventory.data.length ? (
             inventory.data.map((row) => (
               <SettingsRow key={row.name ?? row.kind} {...integrationSummary(row)} />
             ))
           ) : (
-            <SettingsRow title={t`No active integrations`} />
+            <SettingsRow title={t`No integrations recorded`} />
           )}
         </SettingsGroup>
       )}

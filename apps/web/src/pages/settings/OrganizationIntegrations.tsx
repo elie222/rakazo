@@ -23,23 +23,31 @@ export function OrganizationIntegrations({ onBack }: { onBack: () => void }) {
       ) : inventory.isError ? (
         <Notice tone="error">{errorText(inventory.error)}</Notice>
       ) : inventory.data.length ? (
-        <SettingsGroup as="ul">
-          {inventory.data.map((row) => {
-            const { title, detail } = integrationSummary(row);
-            return (
-              <li
-                key={row.name ?? row.kind}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-body"
-              >
-                <span>{title}</span>
-                <span className="text-muted-foreground text-body-sm">{detail}</span>
-              </li>
-            );
-          })}
-        </SettingsGroup>
+        <>
+          <SettingsGroup as="ul">
+            {inventory.data.map((row) => {
+              const { title, detail } = integrationSummary(row);
+              return (
+                <li
+                  key={row.name ?? row.kind}
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-body"
+                >
+                  <span>{title}</span>
+                  <span className="text-muted-foreground text-body-sm">{detail}</span>
+                </li>
+              );
+            })}
+          </SettingsGroup>
+          <p className="text-body-sm text-muted-foreground">
+            <Trans>
+              Counts reflect saved connections and enabled MCP servers. Provider status is not
+              checked.
+            </Trans>
+          </p>
+        </>
       ) : (
         <p className="text-body text-muted-foreground">
-          <Trans>No active integrations</Trans>
+          <Trans>No integrations recorded</Trans>
         </p>
       )}
     </div>

@@ -137,7 +137,7 @@ async function savedJobSource(
   if (!record) return null;
   const deps = { ...ctx.deps, mediaGeneration: ctx.providers.mediaGeneration };
   return async () => {
-    const provider = await mediaVideoProviderForSource(deps, run.userId, record);
+    const provider = await mediaVideoProviderForSource(deps, run, record);
     return provider && { record, provider };
   };
 }

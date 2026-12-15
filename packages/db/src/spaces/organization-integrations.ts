@@ -22,6 +22,7 @@ export async function organizationIntegrations(
   const organizationId = await managedOrganizationId(db, actor);
   if (!organizationId) throw new OrganizationAdminRequiredError();
 
+  // This inventory reflects saved status. Opening it must not contact members’ providers.
   // Personal integrations count only where they were created. Account-wide availability
   // and cross-Space grants must never import items from another organization.
   const items = await db.$queryRaw<Array<{ provider: string | null; userId: string | null }>>`
@@ -52,6 +53,7 @@ export async function organizationIntegrations(
   for (const item of items) {
     const kind = item.provider === null ? "mcp" : "app";
     const name = item.provider === null ? null : serviceName(item.provider);
+    // Each row counts people once, including across all apps grouped under Other apps.
     const key = name ?? kind;
     const service = services.get(key) ?? { name, kind, members: new Set<string>(), shared: 0 };
     if (item.userId === null) service.shared++;

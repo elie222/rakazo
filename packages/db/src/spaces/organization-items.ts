@@ -111,12 +111,31 @@ export async function managedOrganizationId(
   return member && organizationRole(member.role) !== "member" ? space.organizationId : null;
 }
 
-/** `personalOrOrganizationItemIn` for lists: the same rows, read through indexes. */
-export async function personalOrOrganizationItemListIn(
-  db: Pick<PrismaClient, "space">,
-  scope: Scope,
-) {
-  return personalOrManagedOrganizationItemIn(scope, await sharingOrganizationId(db, scope));
+/** Filter before resolving a name, so a disabled personal plugin cannot shadow a shared skill. */
+export async function availableSkillsIn(db: Pick<PrismaClient, "space">, scope: Scope) {
+  const space = await db.space.findFirst({
+    where: { id: scope.spaceId, organization: LIVE_ORGANIZATION },
+    select: {
+      organizationId: true,
+      organization: {
+        select: {
+          allowPersonalPlugins: true,
+          members: {
+            where: { userId: scope.userId, role: { not: GUEST_ROLE } },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
+    },
+  });
+  const shared = space?.organization.members.length ? space.organizationId : null;
+  return {
+    ...personalOrManagedOrganizationItemIn(scope, shared),
+    ...(!space?.organization.allowPersonalPlugins
+      ? { NOT: { source: "plugin", organizationId: null } }
+      : {}),
+  };
 }
 
 /** Hold authorization through an organization item write. */

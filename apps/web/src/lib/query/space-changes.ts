@@ -21,6 +21,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   ],
   capabilities: [],
   integrations: [
+    ["organizations", "integrations"],
     ["connections", "catalog"],
     ["connections", "list"],
     ["connections", "tools"],

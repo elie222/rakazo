@@ -15,6 +15,7 @@ import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystemInTransaction } from "../database/row-security.js";
 import { personalOrOrganizationItemIn } from "./organization-items.js";
+import { organizationPolicyForSpace } from "./organization-policy.js";
 import { isSpaceOwner, requireSpaceOwner } from "./space-members.js";
 
 type SpaceRef = { spaceId: string; userId: string };
@@ -89,10 +90,32 @@ export async function usableMcpServerIn(
   db: PolicyDb,
   scope: SpaceRef,
 ): Promise<Prisma.McpServerWhereInput> {
+  const personal = (plugin: boolean) => ({
+    user: {
+      members: {
+        some: {
+          organization: {
+            spaces: { some: { id: scope.spaceId } },
+            allowPersonalMcp: true,
+            ...(plugin ? { allowPersonalPlugins: true } : {}),
+          },
+        },
+      },
+    },
+  });
   return {
     enabled: true,
     ...personalOrOrganizationItemIn(scope),
-    AND: [await allowedMcpServerWhere(db, scope.spaceId)],
+    AND: [
+      await allowedMcpServerWhere(db, scope.spaceId),
+      {
+        OR: [
+          { organizationId: { not: null } },
+          { installId: null, ...personal(false) },
+          personal(true),
+        ],
+      },
+    ],
   };
 }
 
@@ -108,11 +131,23 @@ export async function allowedConnections<Row extends { provider: string }>(
 
 /** The installed capabilities runs in the Space may use, for an `AND`. */
 export async function allowedCapabilityInstallWhere(
-  db: PolicyDb,
+  db: PolicyDb & Pick<PrismaClient, "space">,
   spaceId: string,
 ): Promise<Prisma.CapabilityInstallWhereInput> {
-  const { allowedTools: allowed } = await readSpacePolicy(db, spaceId);
-  return allowed ? { id: { in: allowedSpaceToolIds(allowed, "capability") } } : {};
+  const [{ allowedTools: allowed }, policy] = await Promise.all([
+    readSpacePolicy(db, spaceId),
+    organizationPolicyForSpace(db, spaceId),
+  ]);
+  const blocked = [
+    ...(policy.allowPersonalMcp ? [] : ["mcp"]),
+    ...(policy.allowCustomApis ? [] : ["api", "graphql"]),
+  ];
+  return {
+    ...(allowed ? { id: { in: allowedSpaceToolIds(allowed, "capability") } } : {}),
+    ...(blocked.length
+      ? { OR: [{ organizationId: { not: null } }, { kind: { notIn: blocked } }] }
+      : {}),
+  };
 }
 
 /**
@@ -225,18 +260,41 @@ export function mcpServerToolKeys(server: { id: string; installId: string | null
   ];
 }
 
+export async function assertPersonalToolAllowed(
+  db: Pick<PrismaClient, "space">,
+  spaceId: string,
+  kind: "mcp" | "plugin" | "api" | "graphql",
+) {
+  const policy = await organizationPolicyForSpace(db, spaceId);
+  if ((kind === "mcp" || kind === "plugin") && !policy.allowPersonalMcp)
+    throw new ToolNotAllowedError("Your organization only allows shared MCP servers.");
+  if (kind === "plugin" && !policy.allowPersonalPlugins)
+    throw new ToolNotAllowedError("Your organization only allows shared plugins.");
+  if ((kind === "api" || kind === "graphql") && !policy.allowCustomApis)
+    throw new ToolNotAllowedError("Your organization does not allow custom API connections.");
+}
+
+export async function assertMcpConnectionAllowed(
+  db: MemberDb & Pick<PrismaClient, "space">,
+  ref: SpaceRef,
+  server: { id: string; installId: string | null; organizationId: string | null },
+) {
+  if (!server.organizationId)
+    await assertPersonalToolAllowed(db, ref.spaceId, server.installId ? "plugin" : "mcp");
+  await assertToolAllowed(db, ref, mcpServerToolKeys(server));
+}
+
 /** Signing a server in connects it, so a limited Space's member signs in only allowed ones. */
 export async function assertMcpServerAllowed(
-  db: MemberDb & Pick<PrismaClient, "mcpServer">,
+  db: MemberDb & Pick<PrismaClient, "mcpServer" | "space">,
   ref: SpaceRef,
   serverId: string,
 ): Promise<void> {
-  if ((await readSpacePolicy(db, ref.spaceId)).allowedTools === null) return;
   const server = await db.mcpServer.findUnique({
     where: { id: serverId },
-    select: { id: true, installId: true },
+    select: { id: true, installId: true, organizationId: true },
   });
-  if (server) await assertToolAllowed(db, ref, mcpServerToolKeys(server));
+  if (server) await assertMcpConnectionAllowed(db, ref, server);
 }
 
 /**
@@ -250,9 +308,12 @@ export async function allowSignedInMcpServer(
 ): Promise<void> {
   const server = await tx.mcpServer.findUnique({
     where: { id: serverId },
-    select: { id: true, installId: true },
+    select: { id: true, installId: true, organizationId: true },
   });
-  if (server) await allowConnectedTool(tx, ref, mcpServerToolKeys(server));
+  if (!server) return;
+  if (!server.organizationId)
+    await assertPersonalToolAllowed(tx, ref.spaceId, server.installId ? "plugin" : "mcp");
+  await allowConnectedTool(tx, ref, mcpServerToolKeys(server));
 }
 
 /**

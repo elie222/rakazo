@@ -46,7 +46,6 @@ import {
   deleteUnreferencedCredentialSecret,
   deploymentModelChangesScope,
   findModelCredential,
-  getModelRole,
   modelCredentialProviderFilter,
   modelRoleTarget,
   Prisma,
@@ -81,6 +80,7 @@ import {
   persistModelCredential,
   prepareAllowedThinkingLevels,
   prepareModelReconnectSettings,
+  requirePersonalModels,
   saveConnectionModelSettings,
   throwIfAborted,
 } from "../models/model-credentials.js";
@@ -212,9 +212,7 @@ export function modelsRoutes(ctx: RouterContext) {
         const { actor } = context;
         const { role, scope } = input;
         const [settings, deployment] = await Promise.all([
-          modelRoleTarget(deps.prisma, actor, scope).then((target) =>
-            getModelRole(deps.prisma, target, role),
-          ),
+          appliedModelRole(deps.prisma, actor, role, scope),
           deploymentDefault(actor, role, scope),
         ]);
         return withImageInput(actor, role, { ...settings, ...deployment });
@@ -361,6 +359,7 @@ export function modelsRoutes(ctx: RouterContext) {
       }),
       probeOpenAiCompatible: authed.models.probeOpenAiCompatible.handler(
         async ({ context, input }) => {
+          await requirePersonalModels(deps, context.actor);
           assertModelProviderAllowed(OPENAI_COMPATIBLE_PROVIDER_ID);
           const preset = compatibleEndpointPreset(input.baseUrl);
           let apiKey = input.apiKey;
@@ -433,6 +432,7 @@ export function modelsRoutes(ctx: RouterContext) {
         },
       ),
       probeCatalog: authed.models.probeCatalog.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         assertModelProviderAllowed(input.provider);
         try {
           const models = await probeCatalogProviderModels(
@@ -446,6 +446,7 @@ export function modelsRoutes(ctx: RouterContext) {
         }
       }),
       probeCli: authed.models.probeCli.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         try {
           return await probePersonalCliModels(
             input.provider,
@@ -553,6 +554,7 @@ export function modelsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       setDefault: authed.models.setDefault.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         assertModelProviderAllowed(input.provider);
         const modelId = usableModelId(input.modelId);
         if (!modelId) throw new ORPCError("BAD_REQUEST", { message: "Choose a model" });
@@ -746,6 +748,7 @@ export function modelsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       saveModelSettings: authed.models.saveModelSettings.handler(async ({ context, input }) => {
+        await requirePersonalModels(deps, context.actor);
         await saveConnectionModelSettings(deps, context.actor, input).catch((error: unknown) => {
           throw secretStoreOutage(error);
         });

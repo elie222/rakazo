@@ -76,6 +76,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("models/list");
           }
           if (kind === "integrations") {
+            void refreshRpcQueries("organizations/integrations");
             void refreshRpcQueries("connections/catalog");
             void refreshRpcQueries("connections/list");
             void refreshRpcQueries("connections/tools");
