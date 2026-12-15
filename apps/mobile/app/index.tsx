@@ -82,7 +82,6 @@ import {
   selectInboxSpace,
 } from "../lib/inbox/inbox-spaces";
 import { applyUnreadOverrides, withoutArchiving } from "../lib/inbox/inbox-swipe";
-import { openInboxChat } from "../lib/inbox/open-mobile-space";
 import { inboxChats, preloadChats } from "../lib/inbox/preload-chats";
 import { loadSavedInbox } from "../lib/inbox/saved-chats";
 import type { OrganizeTarget } from "../lib/inbox/sections/organize-target";
@@ -107,6 +106,7 @@ import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notif
 import { registerPushToken } from "../lib/notifications/push";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
 import {
+  openInboxChat,
   organizationSwitchEpoch,
   selectSpaceAcrossOrganizations,
   subscribeOrganizationSwitch,

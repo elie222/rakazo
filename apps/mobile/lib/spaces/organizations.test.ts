@@ -2,7 +2,6 @@ import type { OrganizationList } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adoptDeletedSpaceFallback } from "../api/api-server";
-import { openInboxChat } from "../inbox/open-mobile-space";
 import { markNavigatorMounted } from "../navigation/navigator-mounted";
 import { queryClient } from "../query/query";
 import type { Organization } from "./organizations";
@@ -10,6 +9,7 @@ import {
   activeOrganization,
   ensureOrganizations,
   leaveDeletedOrganization,
+  openInboxChat,
   organizationSwitchActions,
   organizationSwitchEpoch,
   selectSpaceAcrossOrganizations,
@@ -209,6 +209,25 @@ describe("selectSpaceAcrossOrganizations", () => {
     expect(await Promise.all([pending, queued])).toEqual([false, false]);
     expect(state.selected).toBe("new-account");
     expect(state.remembered).toEqual({});
+  });
+
+  it("cancels a pending chat when the user picks an organization during lookup", async () => {
+    const started = deferred();
+    const response = deferred<OrganizationList>();
+    state.rpc.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const opened = vi.fn();
+    const failed = vi.fn();
+    const chat = openInboxChat("space-b2", opened, failed);
+    await started.promise;
+    const choice = switchOrganization(home, list.organizations);
+    response.resolve(list);
+    await Promise.all([chat, choice]);
+    expect(opened).not.toHaveBeenCalled();
+    expect(failed).not.toHaveBeenCalled();
+    expect(state.selected).toBe(home.defaultSpaceId);
   });
 
   it("returns to the secondary Space left through a chat result", async () => {

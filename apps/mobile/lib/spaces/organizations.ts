@@ -6,6 +6,7 @@ import {
   organizationLandingSpaceId,
   organizationOfSpace,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { tokens } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
@@ -160,6 +161,31 @@ async function enterSpace(
 
 let switching: Promise<boolean> | null = null;
 
+// A manual organization pick supersedes an inbox tap as soon as it is queued.
+let latestOpen = 0;
+
+export async function openInboxChat(
+  spaceId: string | undefined,
+  open: () => void,
+  onFailure: () => void,
+) {
+  const request = ++latestOpen;
+  const account = currentSessionAccountGeneration();
+  const current = () => request === latestOpen && account === currentSessionAccountGeneration();
+  const selected =
+    !spaceId ||
+    (await bestEffort(
+      "select chat Space",
+      selectSpaceAcrossOrganizations(
+        spaceId,
+        async (id) => current() && (selectedSpaceId() === id || selectSpace(id)),
+      ),
+    ));
+  if (!current()) return;
+  if (selected) open();
+  else onFailure();
+}
+
 /**
  * Opens `target` where this device last left it, and returns to its inbox. A pick made while a
  * switch is still under way waits for it, then switches again, so the last pick wins.
@@ -168,6 +194,7 @@ export function switchOrganization(
   target: Organization,
   organizations: readonly Organization[],
 ): Promise<boolean> {
+  latestOpen++;
   return afterPendingSwitch(() => switchNow(target, organizations));
 }
 
