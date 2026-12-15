@@ -147,14 +147,23 @@ export const pipeCommands: PipeCommands = (from, to, options) =>
           for (const line of text.split(/\r?\n/)) if (line) options.onLine(line);
         });
       }
-      child.once("error", (error) => fail(error.message));
-      child.once("close", (code) => {
-        if (code !== 0 && failures.length === 0)
-          fail(`${path.basename(command.command)} ${command.args[0]} exited with code ${code}`);
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
         if (--pending > 0) return;
         // The first failure is the cause; the other side was stopped because of it.
         if (failures.length > 0) reject(new Error(failures[0]));
         else resolve();
+      };
+      child.once("error", (error) => {
+        fail(error.message);
+        done();
+      });
+      child.once("close", (code) => {
+        if (code !== 0 && failures.length === 0)
+          fail(`${path.basename(command.command)} ${command.args[0]} exited with code ${code}`);
+        done();
       });
     }
   });

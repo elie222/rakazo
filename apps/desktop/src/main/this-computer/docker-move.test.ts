@@ -303,4 +303,14 @@ describe("pipeCommands", () => {
       pipeCommands(node("process.stdout.write('x')"), node("process.exit(4)"), options()),
     ).rejects.toThrow(/exited with code 4/);
   });
+
+  it("rejects instead of hanging when spawning a command fails", async () => {
+    await expect(
+      pipeCommands(
+        { command: "/nonexistent-rakazo-binary-for-test", args: [] },
+        node("process.stdin.resume()"),
+        options(),
+      ),
+    ).rejects.toThrow(/ENOENT/);
+  });
 });
