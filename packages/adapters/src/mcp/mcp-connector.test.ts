@@ -3889,6 +3889,41 @@ describe("MCP connector tool list cache", () => {
     }
   });
 
+  it.each(["connecting", "revalidating"])(
+    "does not reopen a session when shutdown starts while %s",
+    async (phase) => {
+      const state = { failNext: false, initializations: 0 };
+      vi.stubGlobal("fetch", mcpFetch(state));
+      const server = { ...SERVER, secretId: "credential" } as never;
+      const prisma = {
+        secret: { findFirst: async () => ({ id: "credential", ciphertext: "ref" }) },
+      };
+      const load = vi.fn(async () => "{}");
+      const sessions = new McpSessions(prisma as never, { load } as never, {
+        network: TEST_NETWORK,
+      });
+      if (phase === "revalidating") await sessions.withSession(server, context, async () => {});
+      const entered = deferred();
+      const release = deferred();
+      load.mockImplementationOnce(async () => {
+        entered.resolve();
+        await release.promise;
+        return "{}";
+      });
+      const use = vi.fn(async () => {});
+      const pending = sessions.withSession(server, context, use);
+      await entered.promise;
+      const closing = sessions.close();
+      if (phase === "revalidating") await closing;
+      release.resolve();
+      await expect(pending).rejects.toThrow("closed");
+      await closing;
+      expect(use).not.toHaveBeenCalled();
+      expect(state.initializations).toBeLessThanOrEqual(1);
+      expect(sessions.get(sessions.sessionKey(server, context))).toBeUndefined();
+    },
+  );
+
   it("refreshes health after a shared probe times out while checking credentials", async () => {
     const state: Parameters<typeof mcpFetch>[0] = { failNext: false, initializations: 0 };
     vi.stubGlobal("fetch", mcpFetch(state));

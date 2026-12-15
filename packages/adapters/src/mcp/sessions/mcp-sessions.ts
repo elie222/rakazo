@@ -156,6 +156,7 @@ export class McpSessions {
   >();
   /** Session keys whose npx package is being installed right now. */
   private readonly installing = new Set<string>();
+  private closed = false;
   private reaper?: ReturnType<typeof setInterval>;
   private resolvedPackagesRoot?: string;
   private readonly inFlight = new WeakMap<McpSession, number>();
@@ -229,6 +230,7 @@ export class McpSessions {
   }
 
   async close(probes: Iterable<Promise<unknown>> = []): Promise<void> {
+    this.closed = true;
     this.unsubscribe();
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
@@ -237,6 +239,10 @@ export class McpSessions {
     await Promise.all([...this.sessions.values()].map((entry) => closeEntry(entry)));
     this.sessions.clear();
     this.connecting.clear();
+  }
+
+  private assertOpen(): void {
+    if (this.closed) throw new Error("MCP session cache has closed");
   }
 
   private packagesRoot(): string {
@@ -273,7 +279,7 @@ export class McpSessions {
 
   private startReaper(): void {
     const idleMs = this.options.idleMs ?? DEFAULT_MCP_STDIO_IDLE_MS;
-    if (this.reaper || idleMs <= 0) return;
+    if (this.closed || this.reaper || idleMs <= 0) return;
     this.reaper = setInterval(
       () => void this.reapIdle(),
       Math.max(1_000, Math.min(idleMs / 2, 60_000)),
@@ -353,6 +359,7 @@ export class McpSessions {
       } catch (error) {
         // No tool has run yet: reconnect once with the current credentials.
         context.signal.throwIfAborted();
+        this.assertOpen();
         if (retriedRotation || !(error instanceof McpSecretChangedError)) throw error;
         retriedRotation = true;
         // Cleanup may leave the old secret row readable after the server moved on.
@@ -365,6 +372,7 @@ export class McpSessions {
         continue;
       }
       context.signal.throwIfAborted();
+      this.assertOpen();
       const { session } = entry;
       this.inFlight.set(session, (this.inFlight.get(session) ?? 0) + 1);
       try {
@@ -392,6 +400,7 @@ export class McpSessions {
     context: AdapterContext,
     options?: { recordHealth?: boolean },
   ): Promise<McpSession> {
+    this.assertOpen();
     const sessionKey = this.sessionKey(server, context);
     const existing = this.sessions.get(sessionKey);
     if (existing && existing.revision === server.revision) {
@@ -445,7 +454,10 @@ export class McpSessions {
       await this.evict(sessionKey);
       return this.sessionFor(server, context, options);
     }
-    if (existing) await this.evict(sessionKey);
+    if (existing) {
+      await this.evict(sessionKey);
+      return this.sessionFor(server, context, options);
+    }
 
     let connected: SessionEntry | undefined;
     let adoptedNewRef = false;
@@ -548,6 +560,7 @@ export class McpSessions {
     credentialDir?: string;
     launchSecrets?: string[];
   }> {
+    this.assertOpen();
     let session = new McpSession({ name: `rakazo-${server.slug}`, elicitation: true });
     let credentialDir: string | undefined;
     const launchSecrets: string[] = [];
@@ -719,6 +732,7 @@ export class McpSessions {
             launchEnv[key] = path;
           }
         }
+        this.assertOpen();
         await session.connectStdio({
           command,
           args: npx ? npx.binArgs : args,
@@ -748,8 +762,9 @@ export class McpSessions {
           ...(material.headers ?? {}),
           ...(staticToken ? { Authorization: staticToken } : {}),
         };
-        const connect = () =>
-          session.connectRemote({
+        const connect = () => {
+          this.assertOpen();
+          return session.connectRemote({
             url,
             urlPolicy: {
               allowHttpLocalhost: localHttp,
@@ -764,6 +779,7 @@ export class McpSessions {
             network: this.options.network,
             signal: context.signal,
           });
+        };
         try {
           await connect();
         } catch (error) {
