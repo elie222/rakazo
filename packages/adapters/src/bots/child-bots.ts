@@ -391,7 +391,7 @@ export async function archiveBot(
       syncCalendars: await releaseCalendarAutoJoin(tx, bot.id, deps),
     };
   });
-  await syncCalendars?.();
+  void syncCalendars?.();
   // Activity leaves out archived bots' runs, and their routines are paused.
   await deps.events?.publishSpaceChange?.(bot.spaceId, "runs");
   await deps.events?.publishSpaceChange?.(bot.spaceId, "routines");
@@ -590,7 +590,7 @@ export async function destroyBot(
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
   if (!deletion) return { removedGroupIds: [] as string[], alreadyRemoved: true };
-  await deletion.syncCalendars?.();
+  void deletion.syncCalendars?.();
   if (deletion.meetingRetirements?.length) {
     await deps.meetings?.retireDeletedBotSessions(deletion.meetingRetirements);
   }

@@ -50,12 +50,12 @@ export async function releaseCalendarAutoJoin(
     "release auto-join on all members' calendars",
     () =>
       tx.$queryRaw<{ connectionId: string }[]>`
-      DELETE FROM meeting_calendar_rules WHERE "botId" = ${botId} AND scope = 'calendar'
+      DELETE FROM meeting_calendar_rules WHERE "botId" = ${botId}
       RETURNING "connectionId"
     `,
   );
   if (!removed.length) return;
-  const ids = removed.map(({ connectionId }) => connectionId);
+  const ids = [...new Set(removed.map(({ connectionId }) => connectionId))];
   if (deps.meetingCalendar) return deps.meetingCalendar.prepareCalendarCleanup(tx, ids);
   // The provider can be temporarily disabled. Keep cleanup durable until it returns.
   await deps.jobs.enqueueManyIn(

@@ -125,13 +125,57 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         service.updateSelection(first, botId, firstReview.id, "removeSeries"),
       );
       expect((await listing(first)).events[0]?.selection).toBe("another_bot");
+      // Two provider events for one meeting share a single recording.
+      emulator.revision(lastReview.id, {
+        start_time: new Date(firstReview.startsAt).toISOString(),
+        end_time: new Date(firstReview.endsAt).toISOString(),
+      });
+      const sharing = async () => {
+        const externalId = emulator.scheduled(firstReview.id);
+        expect(externalId).toBeTruthy();
+        expect(emulator.scheduled(lastReview.id)).toBe(externalId);
+        return runAsTenant(
+          first,
+          async () =>
+            (
+              await prisma.meetingSession.findFirstOrThrow({
+                where: { botId: otherBot, externalId, status: "scheduled" },
+              })
+            ).shareTranscript,
+        );
+      };
+      await runAsTenant(first, () =>
+        service.updateSelection(first, otherBot, firstReview.id, "once"),
+      );
+      expect(await sharing()).toBe(false);
+      await runAsTenant(first, () =>
+        service.updateSelection(first, otherBot, firstReview.id, "once", true),
+      );
+      expect(await sharing()).toBe(true);
+      await runAsTenant(first, () =>
+        service.updateSelection(first, otherBot, lastReview.id, "once"),
+      );
+      expect(await sharing()).toBe(false);
+      emulator.revision(lastReview.id, {
+        start_time: new Date(lastReview.startsAt).toISOString(),
+        end_time: new Date(lastReview.endsAt).toISOString(),
+      });
+      await runAsTenant(first, () =>
+        prisma.meetingSession.updateMany({
+          where: { botId: otherBot, status: "scheduled" },
+          data: { status: "ended", activeKey: null, closedAt: now },
+        }),
+      );
       const sync = await runAsTenant(second, () =>
         prisma.$transaction(async (tx) => {
           await tx.bot.update({ where: { id: otherBot }, data: { archivedAt: now } });
           return releaseCalendarAutoJoin(tx, otherBot, { jobs, meetingCalendar: service });
         }),
       );
+      await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
       await sync?.();
+      expect(emulator.scheduled(firstReview.id)).toBeTruthy();
+      await runAsTenant(first, () => service.setAutoJoin(first, botId, false));
       expect(emulator.scheduled(firstReview.id)).toBeUndefined();
       await expect(
         runAsTenant(first, () => service.setAutoJoin(first, otherBot, true)),
@@ -140,14 +184,18 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         prisma.bot.update({ where: { id: otherBot }, data: { archivedAt: null } }),
       );
       expect((await listing(first)).autoJoin).toBe("off");
-      // A previous release could delete the bot without clearing the calendar default.
+      // Rules have no bot foreign key. A stale series must yield to a new calendar owner.
       await runAsTenant(first, () => service.setAutoJoin(first, otherBot, true));
+      await runAsTenant(first, () =>
+        service.updateSelection(first, otherBot, firstReview.id, "series"),
+      );
       await runAsSystem("delete the calendar owner bot", () =>
         prisma.bot.delete({ where: { id: otherBot } }),
       );
       expect((await listing(first)).autoJoin).toBe("off");
       await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
       expect((await listing(first)).autoJoin).toBe("this_bot");
+      expect((await listing(first)).events[0]?.selection).toBe("once");
       expect((await listing(second)).autoJoin).toBe("off");
       expect(emulator.scheduled(firstReview.id)).toBeTruthy();
       expect(emulator.scheduled(lastReview.id)).toBeTruthy();
