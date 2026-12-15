@@ -6,6 +6,7 @@ import {
 } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import { pollUntil } from "@rakazo/core/retry";
+import { bestEffort } from "@rakazo/logging";
 import type {
   HostScreen,
   HostScreenAction,
@@ -231,7 +232,8 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
   ): Promise<CuaApp> {
     const { pid: selectedPid, application } = scope;
     if (selectedPid && application) {
-      const app = await application(selectedPid, signal);
+      const app = await bestEffort("look up selected app", application(selectedPid, signal));
+      signal.throwIfAborted();
       if (app) {
         if (app.appId !== query) throw new HostScreenError(EXPIRED_LIVE_GRANT_MESSAGE);
         return { name: app.name, pid: selectedPid, bundle_id: app.appId, running: true };
