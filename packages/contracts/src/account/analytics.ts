@@ -56,6 +56,21 @@ export const AnalyticsScreenInput = z
     surface: AnalyticsSurface,
   })
   .strict();
+export const AnalyticsChangelogAction = z.enum([
+  "viewed",
+  "opened_details",
+  "cta_clicked",
+  "read_more_clicked",
+  "dismissed",
+]);
+export type AnalyticsChangelogAction = z.infer<typeof AnalyticsChangelogAction>;
+export const AnalyticsChangelogInput = z
+  .object({
+    entryId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,119}$/),
+    action: AnalyticsChangelogAction,
+    surface: AnalyticsSurface,
+  })
+  .strict();
 export const AnalyticsBotSetting = z.enum([
   "name",
   "description",
@@ -175,6 +190,7 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
   z.object({ name: z.literal("signed_in") }).strict(),
   z.object({ name: DesktopSsoEvent }).strict(),
   z.object({ name: z.literal("screen_viewed"), ...AnalyticsScreenInput.shape }).strict(),
+  z.object({ name: z.literal("product_changelog"), ...AnalyticsChangelogInput.shape }).strict(),
   z.object({ name: z.literal("message_sent"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_started"), trigger: AnalyticsTrigger }).strict(),
   z.object({ name: z.literal("run_completed"), trigger: AnalyticsTrigger }).strict(),
