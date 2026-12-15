@@ -25,7 +25,6 @@ import type {
   UserDeviceGateway,
 } from "@rakazo/adapters";
 import {
-  BillingEmulator,
   CodexCatalogCache,
   closeServerFoundation,
   configuredMessaging,
@@ -34,6 +33,7 @@ import {
   createArtifactStore,
   createCloudAgentConnection,
   createConnectorRuntime,
+  createDeadJobPruner,
   createDubPartnerProgram,
   createLifecycleEmailSender,
   createMediaGenerationProvider,
@@ -59,7 +59,6 @@ import {
   RUN_DRAIN_MS,
   RunJobPublisher,
   RunStarter,
-  recoverSeatUpdates,
   resolveDeploymentModel,
   ScriptedAgentRuntime,
   SpaceMemoryProviderResolver,
@@ -72,7 +71,7 @@ import {
 } from "@rakazo/adapters";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
-import { isLocalhostOrLoopbackIp, SERVER_BUILD_HEADER } from "@rakazo/contracts";
+import { SERVER_BUILD_HEADER } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
 import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
 import type { Pool, PrismaClient } from "@rakazo/db";
@@ -114,6 +113,7 @@ import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
+import { localBillingProvider } from "./billing/provider.js";
 import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
@@ -259,16 +259,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
   const stripeBilling = stripeBillingConfigFromEnv(env);
-  const localBillingEmulator =
-    !billingOverride && !stripeBilling && env.billingEmulator
-      ? new BillingEmulator({ modelCredits: true })
-      : undefined;
-  if (localBillingEmulator && !isLocalhostOrLoopbackIp(env.apiHost)) {
-    throw new Error("BILLING_EMULATOR requires API_HOST to be a loopback host");
-  }
-  const billingProvider: BillingProvider | undefined =
+  const billingProvider =
     billingOverride ??
-    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingEmulator);
+    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingProvider(env));
   // Graphile holds one LISTEN connection for the lifetime of the billing worker.
   const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
   const seatListener = billingProvider && !seatUrl ? 1 : 0;
@@ -283,7 +276,6 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         encryptContent: env.contentEncryption,
         onQuerySuccess: () => databaseOutage.querySucceeded(),
       });
-  // Built before anything listens, so a bad TRUSTED_PROXIES entry stops startup.
   const clientIp = createClientIpResolver({
     // Unset trusts the proxies a stack is built with: on loopback or on the API's own networks.
     // Trusting none would make the web proxy every client, one sign-in rate-limit bucket for all.
@@ -618,7 +610,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           mediaGeneration,
           billingEnabled: modelCreditsEnabled,
         },
-        { reconcileDeadJobs: seatPool ? () => recoverSeatUpdates(seatPool) : undefined },
+        { reconcileDeadJobs: seatPool ? createDeadJobPruner(seatPool) : undefined },
         { messagingDelivery, teamChat },
       )
     : undefined;
@@ -931,7 +923,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
-        degraded: secrets.describe().capabilities.degraded === true || seatWorker?.down() === true,
+        seatQueueDown: seatWorker?.down(),
+        degraded: secrets.describe().capabilities.degraded === true,
         revision: env.gitSha ?? null,
       }),
       databaseProbe(prisma),
@@ -989,10 +982,11 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await botEmail?.drain?.();
         await email?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
-        // A stalled rename must keep its database lock, but cannot hold up the rest of shutdown.
-        const closingPool = bestEffort("close database pool", created.pool?.end());
-        if (cacheCleanup === "done") await closingPool;
-        await bestEffort("close job database pool", ownedJobPool?.end());
+        // A stalled cache rename or seat listener can still hold a connection.
+        const pool = bestEffort("close database pool", created.pool?.end());
+        const jobPoolClose = bestEffort("close job database pool", ownedJobPool?.end());
+        const closing = cacheCleanup === "done" ? Promise.all([pool, jobPoolClose]) : jobPoolClose;
+        await settleWithTimeout(closing, REQUEST_DRAIN_MS);
         await analytics?.flush();
         await logger.flush({ timeoutMs: 2_000 });
       })();

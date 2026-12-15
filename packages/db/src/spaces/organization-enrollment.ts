@@ -26,6 +26,16 @@ export async function enrollOrganizationMember(
   const result = await withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
+        // Directory updates lock the SCIM row before reconciling the account.
+        // lockOrganizationJoin already takes a shared lock on the account.
+        if (source === "scim") {
+          const [provisioned] = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM scim_users WHERE "userId" = ${userId} AND active
+              AND "connectionId" = 'directory' AND lower(trim("primaryEmail")) = ${normalizeEmail(email)}
+            FOR SHARE
+          `;
+          if (!provisioned) return { skipped: "directory_mismatch" };
+        }
         const domains = await lockOrganizationJoin(tx, organizationId, input);
         if (!domains) return { skipped: "organization_unavailable" };
         if (!emailMatchesAllowedDomains(email, domains)) return { skipped: "domain_mismatch" };
@@ -38,14 +48,6 @@ export async function enrollOrganizationMember(
             AND "emailVerified" AND "deactivatedAt" IS NULL FOR SHARE
         `;
         if (!user) return { skipped: "account_ineligible" };
-        if (source === "scim") {
-          const [provisioned] = await tx.$queryRaw<Array<{ id: string }>>`
-            SELECT id FROM scim_users WHERE "userId" = ${userId} AND active
-              AND "connectionId" = 'directory' AND lower(trim("primaryEmail")) = ${normalizeEmail(email)}
-            FOR SHARE
-          `;
-          if (!provisioned) return { skipped: "directory_mismatch" };
-        }
         if (
           await tx.member.findUnique({
             where: { organizationId_userId: { organizationId, userId } },

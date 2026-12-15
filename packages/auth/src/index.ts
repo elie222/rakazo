@@ -26,12 +26,7 @@ import {
   signupPolicyFromEnv,
 } from "@rakazo/core";
 import type { PrismaClient, SecurityEventType } from "@rakazo/db";
-import {
-  bootstrapSessionSpace,
-  clearAccountIdentity,
-  recordSecurityEvent,
-  runAsSystem,
-} from "@rakazo/db";
+import { clearAccountIdentity, recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import { betterAuth } from "better-auth";
@@ -279,7 +274,10 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     const policy = signupPolicyFromEnv(env);
     return env.admitsSignup && !env.admitsSignup(headers) ? { ...policy, enabled: false } : policy;
   };
-  const { provisioned, claimable } = directoryAdmission(prisma, env.directoryProvisioning);
+  const { provisioned, claimable, setupWorkspace } = directoryAdmission(
+    prisma,
+    env.directoryProvisioning,
+  );
   // SSO-only deployments keep every email credential closed, codes included.
   const emailCodeSignIn = Boolean(env.email) && env.passwordAuth !== false;
   // SSO-only deployments keep the identity provider as the only way in.
@@ -869,17 +867,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                   message: "Registration is closed",
                 });
               }
-              if (env.enrollMember && user.emailVerified) {
-                const source =
-                  oidcSignIn && env.oidc
-                    ? "oidc"
-                    : (await provisioned(user.id))
-                      ? "scim"
-                      : undefined;
-                const { id: userId, email } = user;
-                if (source && (await env.enrollMember({ userId, email, source }))) return;
-              }
-              await bootstrapSessionSpace(prisma, user);
+              await setupWorkspace(user, oidcSignIn && Boolean(env.oidc), env.enrollMember);
             }
           },
           after: async (session, ctx) => {

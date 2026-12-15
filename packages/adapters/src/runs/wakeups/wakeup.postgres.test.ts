@@ -956,6 +956,13 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
       await pool.query("delete from leases where key = $1", [lease]);
       await prune();
       expect(await jobState(key)).toMatchObject({ attempts: 0, locked_at: null });
+      await pool.query(
+        `update graphile_worker._private_jobs set attempts = max_attempts,
+          run_at = now() - interval '30 days', updated_at = now() - interval '30 days' where key = $1`,
+        [key],
+      );
+      await prune();
+      expect(await jobState(key)).toBeUndefined();
     } finally {
       await pool.query("delete from leases where key = $1", [lease]);
       await pool.query("delete from graphile_worker._private_jobs where key = $1", [key]);

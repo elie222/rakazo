@@ -1,9 +1,14 @@
 import type { BillingProvider, BillingSubscriptionStatus } from "@rakazo/adapter-kit";
 import { SEAT_JOB_PREFIX, SEAT_SYNC_TASK } from "@rakazo/adapter-kit";
 import { GraphileJobWorkerHost, holdsBillingSubscription } from "@rakazo/adapters";
-import { settleWithTimeout } from "@rakazo/core";
+import { createRefreshCoalescer, settleWithTimeout } from "@rakazo/core";
 import type { BillingAccount, Pool, PrismaClient } from "@rakazo/db";
-import { createListenerPool, organizationSeatCount } from "@rakazo/db";
+import {
+  createListenerPool,
+  DatabaseOutage,
+  organizationSeatCount,
+  retryWhileDatabaseUnavailable,
+} from "@rakazo/db";
 import type { BillingService } from "./billing.js";
 import { withSeatLease } from "./checkout-lease.js";
 
@@ -25,6 +30,10 @@ export function createSeatReconciliation(
 ) {
   type Target = { customerId: string } | { organizationId: string };
   const pending = new Set<Promise<void>>();
+
+  // Keep one local lease contender per team. A change during a write needs a
+  // trailing pass to settle its own backup revision, even after the final recount.
+  const teams = new Map<string, { invalidate: () => Promise<void>; active: Promise<void> }>();
 
   async function updateSeats(where: Target) {
     const account = await prisma.billingAccount.findUnique({ where });
@@ -84,12 +93,19 @@ export function createSeatReconciliation(
 
   return {
     async reconcileSeats(where: Target) {
-      const update = withBackup(where);
+      const team = "organizationId" in where ? where.organizationId : undefined;
+      const invalidate = team
+        ? (teams.get(team)?.invalidate ??
+          createRefreshCoalescer(() => withBackup(where)).invalidate)
+        : undefined;
+      const update = invalidate ? invalidate() : withBackup(where);
+      if (team && invalidate) teams.set(team, { invalidate, active: update });
       pending.add(update);
       try {
         await update;
       } finally {
         pending.delete(update);
+        if (team && teams.get(team)?.active === update) teams.delete(team);
       }
     },
     async drainSeatUpdates() {
@@ -102,8 +118,12 @@ export function createSeatReconciliation(
 // when this API handles ordinary run wakeups in memory.
 export async function migratedSeatPool(pool?: Pool) {
   if (!pool) return;
-  const { rows } = await pool.query<{ installed: boolean }>(
-    "SELECT to_regnamespace('graphile_worker') IS NOT NULL AS installed",
+  const { rows } = await retryWhileDatabaseUnavailable(
+    () =>
+      pool.query<{ installed: boolean }>(
+        "SELECT to_regnamespace('graphile_worker') IS NOT NULL AS installed",
+      ),
+    { source: "seat queue discovery", waitMs: 5_000 },
   );
   return rows[0]?.installed ? pool : undefined;
 }
@@ -122,6 +142,9 @@ export async function startSeatWorker(
     : undefined;
   const host = new GraphileJobWorkerHost(pool, {
     listenerPool,
+    embedded: true,
+    // Listener failures must not throttle unrelated API recovery work.
+    outage: new DatabaseOutage(),
     pollInterval: 5_000,
     drainTimeoutMs,
   });

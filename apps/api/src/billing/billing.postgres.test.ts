@@ -1,5 +1,5 @@
 import type { ProductAnalytics } from "@rakazo/adapter-kit";
-import { BillingEmulator } from "@rakazo/adapters";
+import { BillingEmulator, InMemoryRealtimeFanout } from "@rakazo/adapters";
 import type { Actor, AnalyticsEvent, AnalyticsPersonProperties } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -39,6 +39,7 @@ describePostgres("billing service (PostgreSQL)", () => {
   };
   let prisma: PrismaClient;
   let close: () => Promise<void>;
+  const realtime = new InMemoryRealtimeFanout();
   let billing: ReturnType<typeof createBillingService>;
 
   beforeAll(async () => {
@@ -54,6 +55,7 @@ describePostgres("billing service (PostgreSQL)", () => {
       webOrigin,
       analytics,
       seatBackups: true,
+      realtime,
     });
     const createdAt = new Date();
     for (const id of [ownerId, memberId]) {
@@ -181,9 +183,18 @@ describePostgres("billing service (PostgreSQL)", () => {
   );
 
   it("pushes member count changes to the subscription", async () => {
-    await billing.syncSeats(organizationId);
-    const account = await billingAccountForOrganization(prisma, organizationId);
-    expect(account?.seats).toBe(2);
+    const changed = deferred<void>();
+    const unsubscribe = await realtime.subscribe(`organization-changes:${ownerId}`, () =>
+      changed.resolve(),
+    );
+    try {
+      await billing.syncSeats(organizationId);
+      await changed.promise;
+      const account = await billingAccountForOrganization(prisma, organizationId);
+      expect(account?.seats).toBe(2);
+    } finally {
+      await unsubscribe();
+    }
   });
 
   it("refreshes a matching seat snapshot overwritten during a provider update", async () => {
@@ -200,6 +211,29 @@ describePostgres("billing service (PostgreSQL)", () => {
       );
     } finally {
       write.mockRestore();
+    }
+  });
+
+  it("notifies members when a refresh corrects an intervening seat write", async () => {
+    const { customerId } = (await billingAccountForOrganization(prisma, organizationId))!;
+    const changed = deferred<void>();
+    const unsubscribe = await realtime.subscribe(`organization-changes:${ownerId}`, () =>
+      changed.resolve(),
+    );
+    const lookup = emulator.getCustomerSubscription.bind(emulator);
+    const read = vi
+      .spyOn(emulator, "getCustomerSubscription")
+      .mockImplementationOnce(async (id) => {
+        await prisma.billingAccount.update({ where: { organizationId }, data: { seats: 1 } });
+        return lookup(id);
+      });
+    try {
+      await billing.sync(customerId);
+      await changed.promise;
+      expect((await billingAccountForOrganization(prisma, organizationId))?.seats).toBe(2);
+    } finally {
+      read.mockRestore();
+      await unsubscribe();
     }
   });
 
@@ -267,6 +301,8 @@ describePostgres("billing service (PostgreSQL)", () => {
       lookup.mockRestore();
       await remove();
     }
+    // Removing the member must not defer the retry made due by the failed snapshot.
+    expect(await seatBackup()).toEqual({ due: true, timely: true });
     await billing.syncSeats(organizationId);
     expect(await seatBackup()).toBeUndefined();
     expect(subscription().seats).toBe(2);
@@ -297,8 +333,10 @@ describePostgres("billing service (PostgreSQL)", () => {
         const refresh = billing.syncForActor(owner).then(refreshed);
         await vi.waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
         await refresh;
-        // A waiting writer can time out while the holder keeps renewing its lease.
-        const removal = secondWriter ? billing.syncSeats(organizationId) : undefined;
+        // A burst while the provider is busy needs only one trailing pass.
+        const removal = secondWriter
+          ? Promise.all(Array.from({ length: 8 }, () => billing.syncSeats(organizationId)))
+          : undefined;
         const drained = vi.fn();
         const shutdown = billing.drainSeatUpdates().then(drained);
         await flush();
@@ -306,6 +344,7 @@ describePostgres("billing service (PostgreSQL)", () => {
         resume.resolve();
         await shutdown;
         await Promise.all([join, removal]);
+        expect(writes).toHaveBeenCalledTimes(secondWriter ? 3 : 2);
         // A join finishing late cannot cancel the removal’s newer retry.
         expect(await seatBackup()).toEqual(secondWriter ? undefined : { due: false, timely: true });
         expect(emulator.subscriptions.find((s) => s.customerId === customerId)?.seats).toBe(2);

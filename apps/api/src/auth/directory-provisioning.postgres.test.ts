@@ -368,6 +368,61 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     },
   );
 
+  it.each(["scim", "personal"])(
+    "refuses %s setup during account deletion without issuing a session",
+    async (path) => {
+      const email = `deleting-${path}@example.test`;
+      if (path === "scim") {
+        expect((await scim("POST", "/Users", userResource(email, "deleting"))).status).toBe(201);
+      } else {
+        await system.user.create({ data: { id: randomUUID(), email, name: "Deleting" } });
+      }
+      const { id: userId } = await accountOf(email);
+      await system.user.update({
+        where: { id: userId },
+        data: { emailVerified: true, accountTeardownStarted: true },
+      });
+      const refused = await signInWithCode(email);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
+      expect(await system.session.count({ where: { userId } })).toBe(0);
+    },
+  );
+
+  it("refuses sign-in when directory deactivation wins the enrollment race", async () => {
+    const email = "directory-race@example.test";
+    expect((await scim("POST", "/Users", userResource(email, "directory-race"))).status).toBe(201);
+    const { id: userId } = await accountOf(email);
+    await system.user.update({ where: { id: userId }, data: { emailVerified: true } });
+    const locked = deferred<number>();
+    const release = deferred<void>();
+    const deactivate = system.$transaction(async (tx) => {
+      await tx.scimUser.updateMany({ where: { userId }, data: { active: false } });
+      const [row] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
+      locked.resolve(row!.pid);
+      await release.promise;
+      await tx.$queryRaw`SELECT id FROM "user" WHERE id = ${userId} FOR UPDATE NOWAIT`;
+      await tx.user.update({ where: { id: userId }, data: { deactivatedAt: new Date() } });
+    });
+    const pid = await locked.promise;
+    const signIn = signInWithCode(email);
+    try {
+      await vi.waitFor(async () => {
+        const rows = await system.$queryRaw<Array<{ pid: number }>>`
+          SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+        expect(rows).not.toHaveLength(0);
+      });
+    } finally {
+      release.resolve();
+    }
+    await deactivate;
+    const refused = await signIn;
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: "ACCOUNT_DEACTIVATED" });
+    expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
+    expect(await system.session.count({ where: { userId } })).toBe(0);
+  });
+
   it("can retry the first sign-in after enrollment rolls back", async () => {
     const email = "retry-enrollment@example.test";
     const userId = randomUUID();

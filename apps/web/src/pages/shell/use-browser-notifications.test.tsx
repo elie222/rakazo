@@ -315,7 +315,7 @@ describe("useBrowserNotifications chat alerts", () => {
       streams[0]!.push({ type });
       streams[0]!.push({ type: "heartbeat" });
       await flush();
-      expect(roster.changed).toHaveBeenCalledTimes(type === "roster" ? 2 : 1);
+      expect(roster.changed).toHaveBeenCalledTimes(2);
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
       queryClient.removeQueries({ queryKey: key });
       expect(shown()).toEqual([]);

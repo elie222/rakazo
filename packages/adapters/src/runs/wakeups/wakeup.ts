@@ -29,7 +29,6 @@ export {
   ABANDONED_LAST_ATTEMPT_MS,
   createDeadJobPruner,
   DEAD_JOB_RETENTION_DAYS,
-  recoverSeatUpdates,
 } from "./job-give-up.js";
 
 type RunLookup = Pick<PrismaClient, "run">;
@@ -371,6 +370,8 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     private readonly pgPool: Pool,
     private readonly options: {
       listenerPool?: Pool;
+      /** Keep the API serving through database outages and isolate fatal runner failures. */
+      embedded?: boolean;
       concurrency?: number;
       pollInterval?: number;
       /** Fetch due jobs in batches so idle slots share one poll instead of each polling. */
@@ -383,7 +384,7 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
       drainTimeoutMs?: number;
       /** Test seam for the idle stop bound. */
       idleStopTimeoutMs?: number;
-      /** Test seam for the process's database outage streak. */
+      /** An embedded queue can track its own connection failures. */
       outage?: DatabaseOutage;
     } = {},
   ) {}
@@ -402,7 +403,16 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
     this.executions.start();
     this.abandoned = abandonment();
     this.handlers = handlers;
-    await this.launchRunner();
+    try {
+      await this.launchRunner();
+    } catch (error) {
+      if (
+        !this.options.embedded ||
+        !this.outage.failed(error, "job queue", { fromDatabaseConnection: true })
+      )
+        throw error;
+      this.downSince = Date.now();
+    }
     // run() resolves once the runner is up; runner.promise can still reject later
     // (e.g. Postgres 53300). Observe it so a dead runner cannot leave the worker
     // process idle forever while unhandledRejection swallows that same error.
@@ -619,35 +629,29 @@ export class GraphileJobWorkerHost implements JobWorkerHost {
   }
 
   private async supervise(): Promise<void> {
-    for (;;) {
-      const runner = this.runner;
-      if (!runner || this.stopping) return;
+    let attempt = 0;
+    while (!this.stopping) {
       try {
-        await runner.promise;
+        if (!this.runner) {
+          await this.delay(databaseCapacityBackoffMs(attempt++));
+          if (this.stopping) return;
+          await this.launchRunner();
+          if (this.stopping || !this.runner) return;
+          this.outage.succeeded();
+          attempt = 0;
+        }
+        await this.runner.promise;
         // Graphile stopped by itself, as after a breaking migration notice: nothing claims jobs.
         if (!this.stopping) this.downSince ??= Date.now();
         return;
       } catch (error) {
         if (this.stopping) return;
         this.downSince ??= Date.now();
-        if (this.runner === runner) this.runner = undefined;
-        // Read-only, unreachable or saturated: relaunch with backoff once it is back.
-        if (!this.outage.failed(error, "job queue", { fromDatabaseConnection: true })) throw error;
-        // Back off after every lifecycle 53300 (runner death or failed relaunch),
-        // not only when launchRunner rejects — otherwise a runner that starts then
-        // dies again under saturation reconnects with no delay.
-        for (let attempt = 0; ; attempt += 1) {
-          if (this.stopping) return;
-          await this.delay(databaseCapacityBackoffMs(attempt));
-          if (this.stopping) return;
-          try {
-            await this.launchRunner();
-            if (this.stopping || !this.runner) return;
-            break;
-          } catch (startError) {
-            if (!this.outage.failed(startError, "job queue", { fromDatabaseConnection: true }))
-              throw startError;
-          }
+        this.runner = undefined;
+        if (!this.outage.failed(error, "job queue", { fromDatabaseConnection: true })) {
+          if (!this.options.embedded) throw error;
+          getLogger().error("job_queue.runner_stopped", error);
+          return;
         }
       }
     }

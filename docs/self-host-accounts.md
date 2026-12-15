@@ -392,7 +392,8 @@ invalid, expired or wrong-account codes fail. No password needs to be created fo
 
 Once account teardown begins, signing in cannot recreate a workspace or enroll the same
 account again. If deletion stops after removing the last workspace, an operator can
-[resume account deletion](./self-host.md) with the admin CLI.
+[resume account deletion](./self-host.md) with the admin CLI. The command requires the
+database job runner (`WAKEUP_DRIVER=graphile`).
 
 ## Google and Apple sign-in
 

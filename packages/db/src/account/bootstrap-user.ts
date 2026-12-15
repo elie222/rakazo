@@ -137,9 +137,16 @@ export async function bootstrapUserSpace(
   return { spaceId };
 }
 
-class AccountBeingDeletedError extends ClientError {
+export class AccountDeactivatedError extends ClientError {
   constructor() {
-    super("CONFLICT", "Your account is being deleted");
+    super("FORBIDDEN", "This account is deactivated", "ACCOUNT_DEACTIVATED");
+    this.name = "AccountDeactivatedError";
+  }
+}
+
+export class AccountBeingDeletedError extends ClientError {
+  constructor() {
+    super("CONFLICT", "Your account is being deleted", "ACCOUNT_BEING_DELETED");
     this.name = "AccountBeingDeletedError";
   }
 }
@@ -154,8 +161,8 @@ export async function waitForWorkspaceSetup(db: Pick<PrismaClient, "$queryRaw">,
 
 export async function lockWorkspaceSetup(tx: Prisma.TransactionClient, userId: string) {
   await waitForWorkspaceSetup(tx, userId);
-  const [available] = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM "user"
+  const [available] = await tx.$queryRaw<Array<{ deactivatedAt: Date | null }>>`
+    SELECT "deactivatedAt" FROM "user"
     WHERE id = ${userId} AND NOT "accountTeardownStarted"
       AND NOT EXISTS (
         SELECT 1 FROM "leases"
@@ -165,6 +172,7 @@ export async function lockWorkspaceSetup(tx: Prisma.TransactionClient, userId: s
     FOR SHARE
   `;
   if (!available) throw new AccountBeingDeletedError();
+  return available;
 }
 
 /** The ordinary sign-in and directory enrollment paths must agree which one ran first. */
@@ -172,7 +180,8 @@ export async function bootstrapSessionSpace(prisma: PrismaClient, user: { id: st
   return withTransactionRetry(() =>
     prisma.$transaction(
       async (tx) => {
-        await lockWorkspaceSetup(tx, user.id);
+        const account = await lockWorkspaceSetup(tx, user.id);
+        if (account.deactivatedAt) throw new AccountDeactivatedError();
         const membership = await tx.spaceMember.findFirst({
           where: { userId: user.id, space: { deletingAt: null } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
