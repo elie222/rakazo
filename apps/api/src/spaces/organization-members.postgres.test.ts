@@ -9,12 +9,15 @@ import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   acceptOrganizationInvitation,
+  addOrganizationMember,
   asSystem,
   assertNoOwnedOrganizationWithMembers,
+  claimSpacesLeavingWithAccount,
   createDb,
   createThreadEvents,
   installAuditEventStore,
   leaveOrganizationSpaces,
+  lockOrganizationJoin,
   lockOrganizationMembers,
   MAX_SPACES_PER_MEMBER,
   OrganizationAdminRequiredError,
@@ -1997,6 +2000,46 @@ describePostgres("organization members and invitations (PostgreSQL)", () => {
     }
     return pending;
   }
+
+  it("keeps a guest from becoming a full member during Space teardown", async () => {
+    const owner = await person("owner");
+    const guest = await person("guest");
+    const spaceId = await sharedSpace(owner, "Existing");
+    const link = await call(owner.actor, "spaces/invites/create", { spaceId });
+    const token = new URL(link.json.url as string).pathname.split("/").at(-1)!;
+    expect((await call(guest.actor, "spaces/invites/accept", { token })).status).toBe(200);
+    const invitationId = await invite(owner, owner.organizationId, guest.email);
+    await system.space.update({ where: { id: spaceId }, data: { deletingAt: new Date() } });
+    const result = await call(guest.actor, "organizations/invitations/accept", { invitationId });
+    expect(result.status).toBe(409);
+    expect(await role(owner.organizationId, guest.id)).toEqual({ role: "guest" });
+  });
+
+  it("does not claim a Space for account deletion while another member joins it", async () => {
+    const owner = await person("owner");
+    const leaver = await person("leaver");
+    const newcomer = await person("newcomer");
+    const { organizationId } = owner;
+    await join(owner, leaver);
+    const spaceId = await sharedSpace({ ...leaver, organizationId }, "Team");
+    await system.space.update({
+      where: { id: spaceId },
+      data: { enrollOrganizationMembers: true },
+    });
+
+    const result = await changeWhileWaiting(
+      organizationId,
+      async (tx) => {
+        await lockOrganizationJoin(tx, organizationId, { userId: newcomer.id });
+        await addOrganizationMember(tx, organizationId, { userId: newcomer.id }, "member");
+      },
+      () => claimSpacesLeavingWithAccount(system, leaver.id),
+    );
+    expect(result).toMatchObject({ spaceIds: expect.not.arrayContaining([spaceId]) });
+    expect(
+      (await system.space.findUniqueOrThrow({ where: { id: spaceId } })).deletingAt,
+    ).toBeNull();
+  });
 
   it("uses the current sharing choices after waiting to join and signals the invitee", async () => {
     const owner = await person("sharing-owner");

@@ -21,6 +21,7 @@ import {
   createOwnSpace,
   lockOrganizationSpaces,
   MAX_SPACES_PER_MEMBER,
+  SpaceDeletionInProgressError,
   SpaceLimitError,
 } from "./spaces.js";
 
@@ -684,7 +685,12 @@ export async function addOrganizationMember(
   });
   if (existing && existing.role !== GUEST_ROLE) throw new AlreadyOrganizationMemberError();
   if (existing) {
-    // A guest in some of its Spaces becomes a full member, keeping those Spaces.
+    // Promotion would keep an already claimed Space alive after its resources were removed.
+    const deleting = await tx.spaceMember.findFirst({
+      where: { organizationId, userId: input.userId, space: { deletingAt: { not: null } } },
+      select: { id: true },
+    });
+    if (deleting) throw new SpaceDeletionInProgressError();
     await tx.member.update({ where: { id: existing.id }, data: { role } });
   } else {
     const memberId = randomUUID();
