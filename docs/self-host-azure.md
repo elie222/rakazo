@@ -687,7 +687,7 @@ rollback safe.
 
 ## Monitoring and alerts
 
-<!-- UNVERIFIED: the alerts and the workspace query were not run; the two `logs show` commands were. -->
+<!-- UNVERIFIED: the alert rules were created and enabled with these commands, but none has fired and the workspace query was not run; the two `logs show` commands were. -->
 
 Console output goes to Log Analytics. The worker has no probe, so alert on restarts, which is how a
 crashing worker shows up:
