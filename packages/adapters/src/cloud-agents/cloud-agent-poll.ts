@@ -372,6 +372,7 @@ async function finishPoll(
         });
         // Each reply authorizes only its own generation. A stale origin must
         // never grant access to a personal connection for a later reply.
+        // compat-shim(after v0.30.0): older writers advance generation without updating the origin.
         const originId =
           saved.generation === 0
             ? message.runId

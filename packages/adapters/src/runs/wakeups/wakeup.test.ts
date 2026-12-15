@@ -93,7 +93,10 @@ describe("InMemoryJobQueue", () => {
           job: { payload: cleanup.payload, attempts: 0, maxAttempts: 25 },
         },
       ]);
-    const db = { $queryRaw: query, $executeRaw: vi.fn() } as unknown as PrismaClient;
+    const db = {
+      $queryRaw: query,
+      $executeRaw: vi.fn().mockResolvedValue(1),
+    } as unknown as PrismaClient;
     const queue = new InMemoryJobQueue(db);
     const target = handlers();
     await queue.start(target);
@@ -110,7 +113,11 @@ describe("InMemoryJobQueue", () => {
       .fn()
       .mockResolvedValueOnce([{ installed: false }])
       .mockResolvedValueOnce([]);
-    const execute = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(1);
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce(1)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(1);
     const db = { $queryRaw: query, $executeRaw: execute } as unknown as PrismaClient;
     const tx = { $executeRawUnsafe: vi.fn() };
     const first = new InMemoryJobQueue(db);
@@ -146,13 +153,17 @@ describe("InMemoryJobQueue", () => {
     await second.awaitIdle();
     expect(remove).toHaveBeenCalledOnce();
     expect(second.failureCounts()).toHaveLength(1);
-    vi.setSystemTime(new Date(Date.now() + 60000));
+    // The retry write failed. Only the persisted lease can be recovered.
+    const leased = JSON.parse(execute.mock.calls[0]![1]);
+    query.mockResolvedValue([{ key: cleanup.replaceKey, job: leased }]);
+    vi.setSystemTime(new Date(leased.availableAt));
+    await vi.advanceTimersByTimeAsync(60_000);
     await second.awaitIdle();
     expect(remove).toHaveBeenCalledTimes(2);
     expect(execute).toHaveBeenLastCalledWith(
       expect.arrayContaining([expect.stringContaining("DELETE FROM cli_profile_cleanups")]),
       cleanup.replaceKey,
-      JSON.stringify(job.payload),
+      execute.mock.calls[2]![1],
     );
     await second.cancelIn(tx, cleanup.replaceKey);
     expect(tx.$executeRawUnsafe).toHaveBeenLastCalledWith(
@@ -164,7 +175,7 @@ describe("InMemoryJobQueue", () => {
 
   it("persists the remaining cleanup budget and deadline across restarts", async () => {
     vi.useFakeTimers();
-    const update = vi.fn(async () => 1);
+    const update = vi.fn().mockResolvedValue(1);
     const row = {
       key: cleanup.replaceKey,
       payload: cleanup.payload,
@@ -177,6 +188,7 @@ describe("InMemoryJobQueue", () => {
       throw new RetryJobLaterError(60000);
     };
     for (const attempts of [2, 3]) {
+      update.mockClear();
       const queue = new InMemoryJobQueue({
         $queryRaw: vi
           .fn()
@@ -194,6 +206,8 @@ describe("InMemoryJobQueue", () => {
         next.toISOString(),
         row.key,
         JSON.stringify(row.payload),
+        attempts - 1,
+        update.mock.calls[0]?.at(2),
       );
       expect(queue.failureCounts()).toHaveLength(attempts === 3 ? 1 : 0);
       await queue.close();
@@ -205,7 +219,7 @@ describe("InMemoryJobQueue", () => {
 
   it("acknowledges only the original cleanup when its handler queues a replacement", async () => {
     const backups: string[] = [];
-    const acknowledge = vi.fn();
+    const acknowledge = vi.fn().mockResolvedValue(1);
     const queue = new InMemoryJobQueue({
       $queryRaw: vi
         .fn()
@@ -223,7 +237,13 @@ describe("InMemoryJobQueue", () => {
     await queue.awaitIdle();
     expect(backups).toHaveLength(2);
     expect(backups[0]).not.toEqual(backups[1]);
-    expect(acknowledge).toHaveBeenCalledWith(expect.anything(), cleanup.replaceKey, backups[0]);
+    expect(acknowledge).toHaveBeenCalledWith(
+      expect.anything(),
+      cleanup.replaceKey,
+      backups[0],
+      0,
+      expect.any(String),
+    );
     await queue.close();
   });
 

@@ -623,6 +623,29 @@ describe("acpAgentRuntime", () => {
     expect(requests("session/resume")).toHaveLength(1);
   });
 
+  it("does not spend a backup on an expired personal sign-in", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), {
+      ownerAgent: async () => ({
+        descriptor: descriptor({ sessionMeta: () => ({ fake: { signedOut: true } }) }),
+        start: async (write) => write(),
+      }),
+    });
+    const resolveFallbackModel = vi.fn();
+    const { error } = await collect(
+      runtime,
+      request({
+        model: {
+          ...request().model,
+          cliProfile: { ownerId: "user", profileId: "profile", secretId: "fixture" },
+        },
+        fallbackModels: [{ provider: "other", id: "backup" }],
+        resolveFallbackModel,
+      }),
+    );
+    expect(resolveFallbackModel).not.toHaveBeenCalled();
+    expect(error).toMatchObject({ code: "FORBIDDEN" });
+  });
+
   it("does not launch or spend a backup when the sign-in was revoked during setup", async () => {
     const start = vi.fn(async () => {
       throw new ClientError("FORBIDDEN", "Revoked");

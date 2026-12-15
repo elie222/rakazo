@@ -1103,6 +1103,47 @@ describePostgres("Graphile background jobs (PostgreSQL contract)", () => {
     }
   });
 
+  it("ignores replica timers after cleanup finishes or moves to a retry", async () => {
+    const db = createDb(databaseUrl!);
+    const system = asSystem(db.prisma);
+    const first = new InMemoryJobQueue(system);
+    const second = new InMemoryJobQueue(system);
+    const done = ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000005");
+    const retry = ownerCliCleanupJob("fixture", "owner", "00000000-0000-4000-8000-000000000006");
+    const cleanup = vi.fn(async () => undefined);
+    const clock = vi.spyOn(Date, "now");
+    try {
+      await first.start(
+        handlers({
+          "cli.profile.cleanup": async (payload) => {
+            if ("profileId" in payload && payload.profileId === retry.payload.profileId)
+              throw new RetryJobLaterError(60_000);
+          },
+        }),
+      );
+      await first.enqueue(done);
+      await first.enqueue(retry);
+      await second.start(handlers({ "cli.profile.cleanup": cleanup }));
+      clock.mockReturnValue(retry.availableAt.getTime());
+      await first.awaitIdle();
+      await second.awaitIdle();
+      expect(cleanup).not.toHaveBeenCalled();
+      expect(await keyedRow(done.replaceKey)).toBeNull();
+      expect(await keyedRow(retry.replaceKey)).toMatchObject({
+        attempts: 1,
+        runAt: new Date(Date.now() + 60_000),
+      });
+    } finally {
+      clock.mockRestore();
+      await first.close();
+      await second.close();
+      await first.cancel(done.replaceKey);
+      await first.cancel(retry.replaceKey);
+      await db.prisma.$disconnect();
+      await db.pool.end();
+    }
+  });
+
   it("recovers held profile cleanup after the in-memory queue restarts", async () => {
     const db = createDb(databaseUrl!);
     const system = asSystem(db.prisma);

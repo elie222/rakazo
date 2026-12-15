@@ -227,7 +227,7 @@ export function createBackgroundJobHandlers(deps: {
           if (user) throw new RetryJobLaterError(60_000);
           await removeOwnerCliAccounts(payload.deletedUserId);
         } else {
-          // A transactional cancellation still dispatches on the in-memory queue.
+          // A profile can reconnect after the cleanup was claimed.
           const { userId, provider, profileId } = payload;
           const saved = await runAsSystem(
             "check whether the CLI profile is still connected",

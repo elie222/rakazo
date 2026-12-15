@@ -712,9 +712,9 @@ async function runAcpTurn(
     }
     if (error instanceof AcpRequestError && error.code === AUTH_REQUIRED) {
       // Shaped like a provider's 401 so the run's error is shown as a sign-in problem.
-      throw new Error(
-        `${descriptor.label} API error (401): ${descriptor.label} on this server is not signed in.${descriptor.signIn ? ` ${descriptor.signIn}` : ""}`,
-      );
+      const message = `${descriptor.label} API error (401): ${descriptor.label} on this server is not signed in.${descriptor.signIn ? ` ${descriptor.signIn}` : ""}`;
+      if (owner) throw new ClientError("FORBIDDEN", message);
+      throw new Error(message);
     }
     if (error instanceof AcpRequestError) {
       throw new Error(`${descriptor.label} error: ${sanitizeSensitiveText(error.message)}`);

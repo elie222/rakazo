@@ -107,8 +107,10 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     if (this.closed) throw new Error("Background job publisher is closed");
     if (this.stopped) throw new Error("Background job publisher is stopped");
     if (tx && job.name === "cli.profile.cleanup") {
-      if (this.graphile) await enqueueGraphileJob(tx, job, stored.payload);
-      else {
+      if (this.graphile) {
+        stored.availableAt ??= new Date();
+        await enqueueGraphileJob(tx, { ...job, availableAt: stored.availableAt }, stored.payload);
+      } else {
         stored.prismaCleanup = true;
         await tx.$executeRawUnsafe(
           `INSERT INTO cli_profile_cleanups (key, job) VALUES ($1, $2::jsonb)
@@ -161,8 +163,8 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     if (stored.replaceKey) this.keyed.set(stored.replaceKey, timer);
   }
 
-  // Only the backup commits with the caller. The timer can still fire on rollback,
-  // so the handler checks the current credential before touching a profile.
+  // Only the backup commits with the caller. A timer firing after rollback
+  // cannot claim the missing row.
   async enqueueIn(tx: JobTransaction, job: BackgroundJob): Promise<void> {
     await this.queue(job, this.prisma ? tx : undefined);
   }
@@ -382,9 +384,27 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
     return [...this.failures].map(([name, count]) => ({ name, count }));
   }
 
+  // Move the deadline atomically to lease this exact attempt. A crashed replica
+  // leaves a recoverable deadline, and a late handler cannot settle a newer lease.
+  private async moveCleanup(job: QueuedJob, next: QueuedJob) {
+    if (!this.prisma) return false;
+    if (job.prismaCleanup)
+      return this.prisma.$executeRaw`
+        UPDATE cli_profile_cleanups SET job = ${JSON.stringify(cleanupSnapshot(next))}::jsonb
+        WHERE key = ${job.replaceKey} AND job = ${JSON.stringify(cleanupSnapshot(job))}::jsonb`;
+    return this.prisma.$executeRaw`
+      UPDATE graphile_worker._private_jobs
+      SET attempts = ${next.attempts}, run_at = ${next.availableAt?.toISOString()}::timestamptz
+      WHERE key = ${job.replaceKey} AND locked_at IS NULL
+        AND payload::jsonb = ${JSON.stringify(job.payload)}::jsonb
+        AND attempts = ${job.attempts}
+        AND date_trunc('milliseconds', run_at) = ${job.availableAt?.toISOString()}::timestamptz`;
+  }
+
   private dispatch(handlers: BackgroundJobHandlers, job: QueuedJob): Promise<void> {
     this.running.add(job);
     const unpacked = unwrapJobPayload(job.payload);
+    let lease: QueuedJob | undefined;
     const active = runCorrelatedJob({
       name: job.name,
       payload: unpacked.payload,
@@ -392,19 +412,22 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
       deferral: jobDeferral,
       // Handlers normally get one attempt. A held job hasn't used it yet.
       run: async () => {
-        await dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT);
         if (this.prisma && job.name === "cli.profile.cleanup" && job.replaceKey) {
-          // The wrapped payload includes a unique job ID. A replacement can reuse
-          // both the key and business payload while this timer is running.
+          lease = { ...job, availableAt: new Date(Date.now() + 300_000) };
+          if (!(await this.moveCleanup(job, lease))) return;
+        }
+        await dispatchJob(handlers, job.name, unpacked.payload, undefined, LAST_ATTEMPT);
+        if (this.prisma && lease) {
           if (job.prismaCleanup)
             await this.prisma.$executeRaw`
             DELETE FROM cli_profile_cleanups WHERE key = ${job.replaceKey}
-              AND job->'payload' = ${JSON.stringify(job.payload)}::jsonb`;
+              AND job = ${JSON.stringify(cleanupSnapshot(lease))}::jsonb`;
           else
             await this.prisma.$executeRaw`
             DELETE FROM graphile_worker._private_jobs
             WHERE key = ${job.replaceKey} AND locked_at IS NULL
-              AND payload::jsonb = ${JSON.stringify(job.payload)}::jsonb`;
+              AND payload::jsonb = ${JSON.stringify(job.payload)}::jsonb
+              AND attempts = ${lease.attempts} AND run_at = ${lease.availableAt?.toISOString()}::timestamptz`;
         }
       },
     })
@@ -413,24 +436,7 @@ export class InMemoryJobQueue implements JobPublisher, JobQueueOrder, JobWorkerH
         const availableAt = new Date(Date.now() + error.delayMs);
         if (!error.held) job.attempts++;
         if (job.name === "cli.profile.cleanup") {
-          // A replacement can share the key. Only advance this specific backup.
-          if (this.prisma && job.replaceKey) {
-            try {
-              if (job.prismaCleanup)
-                await this.prisma.$executeRaw`
-            UPDATE cli_profile_cleanups SET job = ${JSON.stringify(cleanupSnapshot({ ...job, availableAt }))}::jsonb
-            WHERE key = ${job.replaceKey} AND job->'payload' = ${JSON.stringify(job.payload)}::jsonb`;
-              else
-                await this.prisma.$executeRaw`
-            UPDATE graphile_worker._private_jobs
-            SET attempts = ${job.attempts}, run_at = ${availableAt.toISOString()}::timestamptz
-            WHERE key = ${job.replaceKey} AND locked_at IS NULL
-              AND payload::jsonb = ${JSON.stringify(job.payload)}::jsonb`;
-            } catch {
-              // The original backup still covers a restart. Keep the local timer alive too.
-              this.failures.set(job.name, (this.failures.get(job.name) ?? 0) + 1);
-            }
-          }
+          if (lease && !(await this.moveCleanup(lease, { ...job, availableAt }))) return;
           if (job.attempts >= job.maxAttempts) throw error;
         } else if (!error.held) throw error;
         // Keep its queue position, but never displace a newer job or restart a closing queue.

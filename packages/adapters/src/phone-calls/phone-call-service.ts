@@ -26,6 +26,7 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { advisoryLock } from "../locks/advisory-lock.js";
+import { completionModelPin } from "../models/model-selection.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -659,6 +660,7 @@ export class PhoneCallService {
             status: "queued",
             trigger: "phone_call",
             delegatedFromRunId: call.runId,
+            ...(await completionModelPin(tx, call, call.runId)),
             clientNonce,
           },
           select: { id: true },
