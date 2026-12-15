@@ -284,4 +284,9 @@ export const TR_MESSAGES: Record<string, string> = {
   "Can’t reach {host}": "{host} adresine ulaşılamıyor",
   "Reconnecting…": "Yeniden bağlanılıyor…",
   "Switch server": "Sunucuyu değiştir",
+
+  // Local runtime
+  "Restart local runtime?": "Yerel çalışma zamanı yeniden başlatılsın mı?",
+  "Stop local computers first. Restarting interrupts running tasks and the local server.":
+    "Önce yerel bilgisayarları durdurun. Yeniden başlatma, çalışan görevleri ve yerel sunucuyu kesintiye uğratır.",
 };

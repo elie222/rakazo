@@ -126,7 +126,11 @@ export const ipcChannels = {
   "desktop.bots.quitAndStop": appPage<Desktop["bots"]["quitAndStop"]>(undefined),
   "desktop.bots.quitAndStopAvailable": appPage<Desktop["bots"]["quitAndStopAvailable"]>(false),
   "desktop.clipboard.write": appPage<Desktop["clipboard"]["writeText"]>(false),
+  "desktop.computer.localResources":
+    appPage<NonNullable<Desktop["computer"]["localResources"]>>(null),
   "desktop.computer.requestAccess": appPage<Desktop["computer"]["requestAccess"]>(REJECTS),
+  "desktop.computer.restartLocalRuntime":
+    appPage<NonNullable<Desktop["computer"]["restartLocalRuntime"]>>(undefined),
   "desktop.computer.revokeAccess": appPage<Desktop["computer"]["revokeAccess"]>(undefined),
   "desktop.device.setAllowed": appPage<Desktop["device"]["setAllowed"]>(null),
   "desktop.device.setBrowserEgress":

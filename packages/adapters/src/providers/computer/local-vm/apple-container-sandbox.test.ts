@@ -308,6 +308,51 @@ describe("AppleContainerSandboxProvider", () => {
     },
   );
 
+  it("applies per-provision local sizing without changing the provider's environment values", async () => {
+    const fake = fakeCli();
+    const provider = new AppleContainerSandboxProvider({
+      cli: fake.cli,
+      computerImage: "computer:test",
+      cpus: "3",
+      memory: "3g",
+      readyTimeoutMs: 5_000,
+    });
+    await provider.provision(
+      {
+        botId: "bot-a",
+        homePath: "/unused",
+        localResources: { cpus: 8, memoryGb: 6 },
+      },
+      context,
+    );
+    await provider.provision({ botId: "bot-b", homePath: "/unused" }, context);
+    const runs = fake.calls().filter((call) => call.argv[0] === "run");
+    const option = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
+    expect(runs).toHaveLength(2);
+    expect(option(runs[0]!.argv, "--cpus")).toBe("8");
+    expect(option(runs[0]!.argv, "--memory")).toBe("6g");
+    expect(option(runs[1]!.argv, "--cpus")).toBe("3");
+    expect(option(runs[1]!.argv, "--memory")).toBe("3g");
+  });
+
+  it("keeps a running VM unchanged when its local sizing changes", async () => {
+    const fake = fakeCli({ "rakazo-old": { botId: "bot-a" } });
+    const before = fake.vms()["rakazo-old"];
+    const computer = await fake.provider.provision(
+      {
+        botId: "bot-a",
+        homePath: "/unused",
+        providerKind: "local-vm",
+        providerRef: "rakazo-old",
+        localResources: { cpus: 8, memoryGb: 8 },
+      },
+      context,
+    );
+    expect(computer).toMatchObject({ providerRef: "rakazo-old", fresh: false });
+    expect(fake.calls().some((call) => call.argv[0] === "run")).toBe(false);
+    expect(fake.vms()["rakazo-old"]).toEqual(before);
+  });
+
   it("re-applies the firewall when reusing a running VM of the same bot", async () => {
     const fake = fakeCli({ "rakazo-old": { botId: "bot-a" } });
     const computer = await fake.provider.provision(

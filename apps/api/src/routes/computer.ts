@@ -9,7 +9,6 @@ import type {
 import { computerControlExpireJobKey, SandboxFileTooLargeError } from "@rakazo/adapter-kit";
 import {
   applyTeachingDesktopInput,
-  ComputerScreenUnavailableError,
   checkpointAndStopComputer,
   computerUpdateView,
   controlLeaseExpiresAt,
@@ -90,6 +89,8 @@ import {
   withViewOnly,
 } from "../computers/computer-control.js";
 import { scrollPoint } from "../computers/computer-input.js";
+import { connectScreenWithLocalDeadline } from "../computers/screen-deadline.js";
+import { computerLocalResourceRoutes } from "./computer-local-resources.js";
 import type { RouterContext } from "./context.js";
 import { computerContext } from "./shared.js";
 
@@ -833,23 +834,29 @@ export function computerRoutes(ctx: RouterContext) {
           input.controlLeaseId,
         );
         const interactive = holder && !input.viewOnly;
-        const session = await deps.sandbox
-          .connectScreen(
-            await wakeableComputerRef(deps.prisma, computer),
-            {
-              view: "stream",
-              interactive,
-              controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
-            },
-            await computerScreenContext(deps.prisma, context.actor, computer.id, bot.id, "screen"),
-          )
-          .catch(async (error: unknown) => {
-            if (error instanceof ComputerScreenUnavailableError) {
-              throw new ClientError("CONFLICT", error.message);
-            }
-            await recordFailure(context.actor, bot.id, computer, error);
-            return null;
-          });
+        const screenContext = await computerScreenContext(
+          deps.prisma,
+          context.actor,
+          computer.id,
+          bot.id,
+          "screen",
+        );
+        const { session, screenTimeoutSeconds } = await connectScreenWithLocalDeadline({
+          prisma: deps.prisma,
+          computer,
+          signal: context.signal,
+          connect: async (signal) =>
+            deps.sandbox.connectScreen(
+              await wakeableComputerRef(deps.prisma, computer),
+              {
+                view: "stream",
+                interactive,
+                controlToken: interactive ? (computer.controlLeaseId ?? undefined) : undefined,
+              },
+              signal ? { ...screenContext, signal } : screenContext,
+            ),
+          onError: (error) => recordFailure(context.actor, bot.id, computer, error),
+        });
         if (!session?.url) return { url: null };
         if (!input.preview) scheduleComputerSleep(deps.jobs, bot.computer.id);
         const viewUrl = withViewOnly(session.url, !interactive);
@@ -882,6 +889,7 @@ export function computerRoutes(ctx: RouterContext) {
         return {
           url,
           externalUrl,
+          ...(screenTimeoutSeconds === undefined ? {} : { screenTimeoutSeconds }),
           // The view is part of what a screen shows: taking or releasing control changes it.
           ...(session.singleUseSignIn
             ? {
@@ -892,6 +900,7 @@ export function computerRoutes(ctx: RouterContext) {
             : {}),
         };
       }),
+      ...computerLocalResourceRoutes(ctx),
       preview: authed.computer.preview.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
         const computer = bot.computer;

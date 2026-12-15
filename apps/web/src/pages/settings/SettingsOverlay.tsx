@@ -23,6 +23,10 @@ import {
   useThisComputer,
 } from "../../components/computers/ComputerDeviceSettings";
 import { computersAreUnavailable } from "../../components/computers/ComputersUnavailableHint";
+import {
+  globalLocalResourcesQuery,
+  LocalComputerResourcesSettings,
+} from "../../components/computers/LocalComputerResources";
 import { PhonePairingSettings } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
@@ -148,6 +152,7 @@ export function SettingsOverlay({
   const cloud = useCloudComputers();
   const devices = useQuery(userDevicesQuery(useQueryUserId()));
   const { thisComputer, plainHttp } = useThisComputer();
+  const localResources = useQuery(globalLocalResourcesQuery());
   // With computer settings on, the tab always shows, so someone with none can see how to add one.
   const showComputer =
     computerSettingsEnabled ||
@@ -158,6 +163,7 @@ export function SettingsOverlay({
     (devices.data?.phones.length ?? 0) > 0 ||
     devices.isError ||
     thisComputer !== null ||
+    localResources.data != null ||
     plainHttp;
   const showUpdates = Boolean(desktopBridge()?.update);
   const { navItems, hasPhoneAccess } = useSettingsNavItems({
@@ -496,6 +502,7 @@ export function SettingsOverlay({
                         />
                       </ComputerSettingsPanel>
                       <ComputerDeviceSettings />
+                      <LocalComputerResourcesSettings />
                     </div>
                   ) : null}
                   {section === "labs" ? (

@@ -1,13 +1,29 @@
 import { timingSafeEqual } from "node:crypto";
-import { sandboxKindCapabilities } from "@rakazo/adapters";
-import { LOCAL_COMPUTER_HOST_PATH, LOCAL_SETTINGS_TOKEN_HEADER } from "@rakazo/contracts";
+import { totalmem } from "node:os";
+import { sandboxKindCapabilities, sandboxKindsWhere } from "@rakazo/adapters";
+import {
+  DEFAULT_LOCAL_COMPUTER_RESOURCES,
+  LOCAL_SETTINGS_TOKEN_HEADER,
+  LocalComputerResourcesSchema,
+} from "@rakazo/contracts";
+import {
+  LOCAL_COMPUTER_HOST_PATH,
+  LOCAL_COMPUTER_RESOURCES_PATH,
+} from "@rakazo/contracts/local-settings";
 import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-signup";
 import type { PrismaClient } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { Prisma, readJsonColumn, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { parse } from "hono/utils/cookie";
-import { readBoundedBody } from "../http/http-body.js";
+import * as z from "zod";
+import { parseJson, readBoundedBody } from "../http/http-body.js";
+
+const LOCAL_RESOURCES_ACTIVE_STATES = ["running", "booting"];
+const StoredLocalResources = LocalComputerResourcesSchema.nullable();
+const LocalResourcesRequestSchema = z.strictObject({
+  resources: LocalComputerResourcesSchema.nullable().optional(),
+});
 
 export function validLocalSettingsToken(
   expected: string | undefined,
@@ -32,6 +48,61 @@ export function localSignupAdmitter(stackToken: string) {
     );
 }
 
+/** Aggregates only: no computer or bot identity leaves the server. */
+async function localResourceState(prisma: PrismaClient) {
+  return runAsSystem("read local computer resources", async () => {
+    const [settings, computers] = await Promise.all([
+      prisma.deploymentSettings.findUnique({
+        where: { id: "default" },
+        select: { localResources: true },
+      }),
+      prisma.computer.findMany({
+        where: {
+          state: { in: LOCAL_RESOURCES_ACTIVE_STATES },
+          kind: {
+            in: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
+          },
+        },
+        select: {
+          scope: true,
+          bots: {
+            where: { archivedAt: null, computer: { scope: "dedicated" } },
+            select: { id: true, localResources: true },
+            take: 1,
+          },
+        },
+      }),
+    ]);
+    const defaults = readJsonColumn(
+      StoredLocalResources,
+      settings?.localResources ?? null,
+      { table: "deployment_settings", column: "localResources", id: "default" },
+      { fallback: null },
+    ) ?? { ...DEFAULT_LOCAL_COMPUTER_RESOURCES };
+    let inheritedCount = 0;
+    let overriddenMemoryGb = 0;
+    for (const computer of computers) {
+      const bot = computer.scope === "dedicated" ? computer.bots[0] : undefined;
+      const override = bot
+        ? readJsonColumn(
+            StoredLocalResources,
+            bot.localResources ?? null,
+            { table: "bots", column: "localResources", id: bot.id },
+            { fallback: null },
+          )
+        : null;
+      if (override) overriddenMemoryGb += override.memoryGb;
+      else inheritedCount += 1;
+    }
+    return {
+      defaults,
+      inheritedCount,
+      overriddenMemoryGb,
+      hostMemoryGb: Math.round(totalmem() / 1024 ** 3),
+    };
+  });
+}
+
 /** Native host choice uses a local OS capability, never an app account. */
 export function mountLocalComputerHost(
   app: Hono,
@@ -42,6 +113,8 @@ export function mountLocalComputerHost(
   },
 ) {
   const offersHostComputer = sandboxKindCapabilities(deps.sandboxProvider).offersHostComputer;
+  const offersLocalResources =
+    sandboxKindCapabilities(deps.sandboxProvider).localResources === true;
   // A choice saved under an earlier provider would hand new bots a computer nothing can run.
   if (!offersHostComputer) {
     void bestEffort(
@@ -54,7 +127,7 @@ export function mountLocalComputerHost(
       ),
     );
   }
-  // Only the native main process holds this token. Public sessions never authorize this route.
+  // Only the native main process holds this token. Public sessions never authorize these routes.
   app.post(LOCAL_COMPUTER_HOST_PATH, async (c) => {
     c.header("cache-control", "no-store");
     if (!validLocalSettingsToken(deps.token, c.req.header(LOCAL_SETTINGS_TOKEN_HEADER))) {
@@ -81,6 +154,28 @@ export function mountLocalComputerHost(
       }),
     );
     return c.json({ ok: true });
+  });
+  app.post(LOCAL_COMPUTER_RESOURCES_PATH, async (c) => {
+    c.header("cache-control", "no-store");
+    if (!validLocalSettingsToken(deps.token, c.req.header(LOCAL_SETTINGS_TOKEN_HEADER))) {
+      return c.json({ error: "Local settings are unavailable" }, 401);
+    }
+    if (!offersLocalResources) return c.json({ error: "Unavailable" }, 403);
+    const body = await readBoundedBody(c.req.raw, 1024);
+    if (body === null) return c.json({ error: "Request too large" }, 413);
+    const request = LocalResourcesRequestSchema.safeParse(parseJson(body));
+    if (!request.success) return c.json({ error: "Invalid local resources" }, 400);
+    if (request.data.resources !== undefined) {
+      const localResources = request.data.resources ?? Prisma.DbNull;
+      await runAsSystem("locally authorized local computer resources", () =>
+        deps.prisma.deploymentSettings.upsert({
+          where: { id: "default" },
+          create: { id: "default", localResources },
+          update: { localResources },
+        }),
+      );
+    }
+    return c.json(await localResourceState(deps.prisma));
   });
   // Old native clients must fail closed rather than select a profile implicitly.
   app.all("/api/desktop-settings/rpc/*", (c) => c.json({ error: "Unavailable" }, 403));

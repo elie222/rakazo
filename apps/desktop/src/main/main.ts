@@ -95,6 +95,7 @@ import {
 import { prepareHostComputer } from "./this-computer/host-computer.js";
 import type { ScreenPermissionApi } from "./this-computer/host-screen.js";
 import { desktopScreenFactory } from "./this-computer/host-screen.js";
+import { registerLocalComputerIpc } from "./this-computer/local-resources-ipc.js";
 import {
   createLocalComputerChoice,
   saveLocalComputerHost,
@@ -859,6 +860,10 @@ app.whenReady().then(async () => {
       browser.clearAuthCache(),
       browser.clearCodeCaches({}),
     ]);
+  });
+  registerLocalComputerIpc({
+    isSwitching: isSetupSaveInProgress,
+    stackDir: stackDir(app.getPath("userData")),
   });
   handleIpc(
     "desktop.computer.requestAccess",

@@ -3,6 +3,7 @@ import { Id, IsoDate, SandboxKind } from "../ids.js";
 import type { ProviderSettingsField } from "../models/provider-settings.js";
 import { ProviderSettingsFieldSchema } from "../models/provider-settings.js";
 import type { SettingsScope } from "../settings-scope.js";
+import { LOCAL_SCREEN_TIMEOUT_SECONDS } from "./local-resources.js";
 
 /** Null uses the computer image's browser. Only explicit choices download an extra browser. */
 export const ComputerBrowserSchema = z.enum(["camouwolf"]);
@@ -120,6 +121,8 @@ export const ComputerScreenSchema = z.object({
    * same screen. Absent when the URL can be loaded again, and from older servers.
    */
   singleUseSignIn: z.object({ screen: z.string() }).optional(),
+  /** How long a configured local screen may take to connect before the app treats it as not loaded. */
+  screenTimeoutSeconds: z.literal(LOCAL_SCREEN_TIMEOUT_SECONDS).optional(),
 });
 
 export const ComputerReleaseReasonSchema = z.enum(["done", "skipped"]);

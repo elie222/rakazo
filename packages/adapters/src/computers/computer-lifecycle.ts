@@ -18,6 +18,7 @@ import {
   computerServesBot,
   parseComputerMode,
   planComputerStart,
+  readLocalComputerResources,
   recordComputerRunStart,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -413,11 +414,25 @@ export async function provisionComputer(
     // Once this start holds the claim and before anything recreates the folder, so a deleted
     // cache comes back downloaded, never as an empty folder taken for the stored revision.
     await objectCache?.forgetMissingCache(existing.homeKey);
+    // Providers that choose their kind at provision time may differ from the stored kind.
+    const provisionKind =
+      (await deps.sandbox.provisionKind?.(existing.homeKey)) ??
+      deps.sandbox.describe?.().id ??
+      existing.kind;
+    // Only providers that offer per-computer local resources read their settings.
+    const localResources = sandboxKindCapabilities(provisionKind).localResources
+      ? await readLocalComputerResources(deps.prisma, {
+          id: existing.id,
+          scope: existing.scope,
+        })
+      : undefined;
+    const localSizing = localResources?.configured
+      ? { memoryGb: localResources.effective.memoryGb, cpus: localResources.effective.cpus }
+      : undefined;
+    const autoRecovery = localResources?.effective.autoRecovery !== false;
     const hydrated =
       (cache !== undefined || remoteDisk !== undefined) &&
-      sandboxKindCapabilities(
-        (await deps.sandbox.provisionKind?.(existing.homeKey)) ?? deps.sandbox.describe().id,
-      ).serverHomeMount === "always";
+      sandboxKindCapabilities(provisionKind).serverHomeMount === "always";
     if (hydrated) {
       const mount =
         reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always"
@@ -447,6 +462,7 @@ export async function provisionComputer(
               size: startSize,
               ...(useTrial ? { trial: true } : {}),
               ...owner,
+              ...(localSizing ? { localResources: localSizing } : {}),
             },
             context,
           ),
@@ -546,6 +562,7 @@ export async function provisionComputer(
       if (!isSandboxDamagedError(error)) throw error;
       const recovery = damageRecovery(existing, ref);
       if (
+        !autoRecovery ||
         recovery === "quarantine" ||
         !(await claimAutoRecovery(deps.prisma, existing, claimStamp))
       ) {
