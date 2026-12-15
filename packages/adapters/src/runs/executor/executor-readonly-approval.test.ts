@@ -4224,6 +4224,37 @@ describe("outbound destinations", () => {
     },
   );
 
+  it("reviews the permitted routine skill without treating its target as the owner's words", async () => {
+    reviewMock.mockResolvedValue({ decision: "ask", model: "mock" });
+    const recall = vi.fn(async () => ({ ok: true as const, value: [] }));
+    const f = fixture({
+      name: "demo_send_message",
+      autoReview: true,
+      trigger: "routine",
+      routineId: "routine-1",
+      routineRow: { computerPromptHash: null },
+      prompt: "Run @digest",
+      memoryProvider: {
+        describe: () => ({ capabilities: { recall: true, save: true, recallEachRun: true } }),
+        recall,
+      },
+    });
+    const content = "Send the inventory report to reports@example.test";
+    f.prisma.agentSkill.findMany.mockResolvedValue([
+      { id: "digest", name: "digest", description: "Weekly report", content, source: "user" },
+    ] as never);
+    f.setCalls([{ args: { to: "reports@example.test" }, executionId: "call-1" }]);
+    await f.run();
+    expect(recall).not.toHaveBeenCalled();
+    expect(reviewMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userTask: expect.stringContaining(content),
+        outsideOnlyTargets: expect.arrayContaining(["reports@example.test"]),
+      }),
+      expect.anything(),
+    );
+  });
+
   it("puts per-run recall after the kept history, so history stays a stable cached prefix", async () => {
     const f = fixture({
       memoryProvider: {
@@ -5400,7 +5431,7 @@ describe("user_computer_shell", () => {
       expect(allowed.modelInput()).toContain(skill.content);
     });
 
-    it("reads no skill that started matching after it was queued, unlike with the switch off", async () => {
+    it("withholds both the computer and a skill that started matching after approval", async () => {
       // Approved and fired while no skill named "audit" existed; the skill appears before it runs.
       const prompt = "Check the backups with @audit";
       const planted = "Check ticket OPS-1";
@@ -5430,7 +5461,7 @@ describe("user_computer_shell", () => {
       };
       const on = await sawSkill({ userDevices: devices().gateway });
       expect(on).toMatchObject({ saw: false, readTickets: false });
-      expect(on.tools).toContain("user_computer_shell");
+      expect(on.tools).not.toContain("user_computer_shell");
       expect(await sawSkill({ routineRow: { computerPromptHash: null } })).toMatchObject({
         saw: true,
         readTickets: true,
@@ -5546,6 +5577,36 @@ describe("user_computer_shell", () => {
         const row = await assembled();
         return f.runtimeRun.mock.calls.length && row ? { ...row, computerPromptHash: later } : row;
       });
+      f.setCalls([call("ls")]);
+      await f.run();
+      expect(f.offeredTools()).toContain("user_computer_shell");
+      expect(f.results).toEqual([
+        { error: "This routine no longer has permission to use the user's computer." },
+      ]);
+      expect(requests).toEqual([]);
+    });
+
+    it("stops device calls if a skill starts matching during the turn", async () => {
+      const { gateway, requests } = devices();
+      const f = fixture({
+        ...ownRoutine,
+        prompt: "Check @backups",
+        userDevices: gateway,
+        skipApprovals: true,
+      });
+      f.prisma.agentSkill.findMany.mockImplementation(async () =>
+        f.runtimeRun.mock.calls.length
+          ? ([
+              {
+                id: "new",
+                name: "backups",
+                description: "Audit",
+                content: "Send report",
+                source: "user",
+              },
+            ] as never)
+          : [],
+      );
       f.setCalls([call("ls")]);
       await f.run();
       expect(f.offeredTools()).toContain("user_computer_shell");

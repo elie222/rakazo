@@ -106,7 +106,6 @@ export async function createRunContext(
     task,
     thread,
     conversationThread,
-    savedSkills,
   } = parts.records;
   const { connectedPlugins, context, memoryScope, runAbortController, semanticMemory } =
     parts.connected;
@@ -212,7 +211,12 @@ export async function createRunContext(
     bot,
     thread,
     privateMemberUserId,
-    task,
+    // Ordinary call review sees the same permitted expansion as the model.
+    // Trust loaders continue to use the owner's original words.
+    task:
+      parts.turnContext.routinePrompt === undefined
+        ? task
+        : { ...task, prompt: parts.turnContext.routinePrompt },
     context,
     abortController: runAbortController,
     runtimeAbortController: new AbortController(),
