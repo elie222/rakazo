@@ -97,8 +97,10 @@ describe("OpenAI realtime session", () => {
     const session = await open({ screen: true });
     expect(received[0]).toMatchObject({
       session: {
+        reasoning: { effort: "minimal" },
         audio: {
           input: {
+            transcription: { model: "gpt-realtime-whisper", language: "fr" },
             turn_detection: {
               type: "server_vad",
               silence_duration_ms: 220,

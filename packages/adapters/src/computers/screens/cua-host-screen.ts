@@ -262,6 +262,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       {
         pid: found.pid,
         window_id: found.windowId,
+        ...(live ? { include_screenshot: false } : {}),
         max_elements: HOST_SCREEN_MAX_ELEMENTS,
         max_image_dimension: HOST_SCREEN_MAX_IMAGE_DIMENSION,
         ...(query ? { query } : {}),
