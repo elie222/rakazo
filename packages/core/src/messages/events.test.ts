@@ -212,16 +212,34 @@ describe("reduceLiveMessageBlocks", () => {
     ]);
   });
 
-  it("replaces punctuated activity text with its tool step", () => {
-    const activity = reduceLiveMessageBlocks([], {
-      type: "progress",
-      payload: { text: "Running: echo done.", activity: true },
-    });
-
-    expect(reduceLiveMessageBlocks(activity, { type: "tool", name: "shell" })).toEqual([
-      { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
-    ]);
-  });
+  it.each(["Running: echo done.", "Running a command"])(
+    "shows the step immediately under %s",
+    (text) => {
+      const previous: MessageBlock[] = [
+        { kind: "text", text: "Ready." },
+        { kind: "steps", steps: [{ label: "Read", count: 1 }] },
+      ];
+      const activity = reduceLiveMessageBlocks(previous, {
+        type: "progress",
+        payload: { text, activity: true },
+      });
+      const running = reduceLiveMessageBlocks(activity, { type: "tool", name: "shell" });
+      const steps = {
+        kind: "steps",
+        steps: [
+          { label: "Read", count: 1 },
+          { label: "Shell", count: 1 },
+        ],
+      };
+      expect(running).toEqual([previous[0], steps, { kind: "progress", activity: true, text }]);
+      expect(
+        reduceLiveMessageBlocks(running, {
+          type: "progress",
+          payload: { activity: true, text: "" },
+        }),
+      ).toEqual([previous[0], steps]);
+    },
+  );
 
   it("keeps a tool waiting on an unfinished sentence when a reset drops the text", () => {
     let blocks = reduceLiveMessageBlocks([], {

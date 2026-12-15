@@ -15,12 +15,7 @@ for (const [name, details, summary] of [
   ],
 ] as const) {
   test(`${name} offers Try again beside Choose a model`, async ({ page }, testInfo) => {
-    await signup(
-      page,
-      `unusable-answer-${Date.now()}@rakazo.test`,
-      "password12",
-      "Unusable Answer",
-    );
+    await signup(page, `${name}-${Date.now()}@rakazo.test`, "password12", "Unusable Answer");
     await completeOnboarding(page);
     await page.route("**/rpc/threads/get", async (route) => {
       const response = await route.fetch();

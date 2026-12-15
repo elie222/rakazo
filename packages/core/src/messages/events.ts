@@ -364,10 +364,7 @@ function applyLiveUpdate(
   // A status may sit above a sentence still being written. Resume that sentence on
   // the next update, keeping its shown flag and any steps waiting for punctuation.
   const status = blocks.at(-1);
-  const overlay =
-    status?.kind === "progress" && status.activity && blocks.at(-2)?.kind === "progress"
-      ? blocks.pop()
-      : undefined;
+  const overlay = status?.kind === "progress" && status.activity ? blocks.pop() : undefined;
   const last = blocks.at(-1);
   const tail = last?.kind === "progress" ? last : undefined;
   if (tail) blocks.pop();

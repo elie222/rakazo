@@ -26,7 +26,6 @@ export function ThreadWorkingFooter({
     <View
       accessible
       accessibilityLabel={`${working}. ${label}`}
-      accessibilityLiveRegion="polite"
       accessibilityRole="text"
       style={{ minHeight: 40, marginTop: 12, justifyContent: "center" }}
     >

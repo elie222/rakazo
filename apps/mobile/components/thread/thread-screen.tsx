@@ -357,7 +357,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const retryLabel = activity?.modelRetry ? modelRetryLabel() : undefined;
   const activityLine = retryLabel ?? (activity?.text.trim() || undefined);
   useEffect(() => {
-    if (Platform.OS === "ios" && focused && retryLabel) announceToScreenReader(retryLabel);
+    if (focused && retryLabel) announceToScreenReader(retryLabel);
   }, [focused, retryLabel]);
   const workingRoutine = workingRoutineName(snap?.activeRuns ?? (snap?.run ? [snap.run] : []));
   const userBubble = useMemo(
