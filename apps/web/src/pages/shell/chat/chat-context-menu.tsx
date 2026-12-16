@@ -19,7 +19,7 @@ const BotContextMenu = lazyOverlay(() =>
 );
 
 type ChatRead = ReturnType<typeof useChatRead>;
-type MenuBot = SpaceBot & Partial<Pick<Bot, "canEdit" | "canManageAccess">>;
+type MenuBot = SpaceBot;
 type MenuGroup = SpaceGroup;
 
 export type ChatMenuTarget = { kind: "bot" | "group"; id: string };

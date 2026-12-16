@@ -117,8 +117,26 @@ export function useSpaceRoster({
   const [spaces, setSpaces] = useState<Space[]>(seed?.spaces ?? []);
   const spacesRef = useRef(spaces);
   spacesRef.current = spaces;
+  const otherSpaceOrderEpochRef = useRef(new Map<string, number>());
   const pendingOtherSpaceOrderRef = useRef(new Map<string, ReorderBotsInput>());
   const savingOtherSpacesRef = useRef(new Set<string>());
+  const mergeOtherSpaceOrder = useCallback(
+    (previous: Space[], incoming: Space[], capturedEpochs: ReadonlyMap<string, number>) =>
+      incoming.map((space) => {
+        const movedSinceCapture =
+          otherSpaceOrderEpochRef.current.get(space.id) !== capturedEpochs.get(space.id);
+        if (
+          !movedSinceCapture &&
+          !savingOtherSpacesRef.current.has(space.id) &&
+          !pendingOtherSpaceOrderRef.current.has(space.id)
+        ) {
+          return space;
+        }
+        const local = previous.find((item) => item.id === space.id);
+        return local ? { ...space, bots: local.bots } : space;
+      }),
+    [],
+  );
   // Until the server says otherwise, an account with nothing in sight is treated as new.
   const [firstBotDue, setFirstBotDue] = useState(true);
   const [archivedBots, setArchivedBots] = useState<Bot[]>(seed?.archivedBots ?? []);
@@ -188,6 +206,7 @@ export function useSpaceRoster({
       markOnce("rk:renderer:bots-request-start");
       const request = ++botsRefreshEpoch.current;
       const botOrderEpoch = botOrderEpochRef.current;
+      const otherSpaceEpochs = new Map(otherSpaceOrderEpochRef.current);
       const preserveBotOrder = savingBotOrderRef.current || pendingBotOrderRef.current !== null;
       const archivedRequest = includeArchived ? ++archivedBotsRefreshEpoch.current : null;
       if (meMissingRef.current) {
@@ -231,23 +250,14 @@ export function useSpaceRoster({
       }
       setBotSections((previous) => replaceEqualDeep(previous, sections));
       setGroups((previous) => replaceEqualDeep(previous, groupList));
-      setSpaces((previous) => {
-        const merged =
-          !replaceBotOrder &&
-          (savingOtherSpacesRef.current.size > 0 || pendingOtherSpaceOrderRef.current.size > 0)
-            ? navigation.spaces.map((space) => {
-                if (
-                  !savingOtherSpacesRef.current.has(space.id) &&
-                  !pendingOtherSpaceOrderRef.current.has(space.id)
-                ) {
-                  return space;
-                }
-                const local = previous.find((item) => item.id === space.id);
-                return local ? { ...space, bots: local.bots } : space;
-              })
-            : navigation.spaces;
-        return replaceEqualDeep(previous, merged);
-      });
+      setSpaces((previous) =>
+        replaceEqualDeep(
+          previous,
+          replaceBotOrder
+            ? navigation.spaces
+            : mergeOtherSpaceOrder(previous, navigation.spaces, otherSpaceEpochs),
+        ),
+      );
       setFirstBotDue(navigation.firstBotDue !== false);
       setInitialBotsLoaded(true);
       botsRefreshApplied.current = request;
@@ -397,6 +407,10 @@ export function useSpaceRoster({
         const reordered = reorderBotTo(space.bots, sourceId, targetId);
         if (reordered === space.bots) return;
         const nextBots = [...reordered];
+        otherSpaceOrderEpochRef.current.set(
+          spaceId,
+          (otherSpaceOrderEpochRef.current.get(spaceId) ?? 0) + 1,
+        );
         const nextSpaces = spacesRef.current.map((item) =>
           item.id === spaceId ? { ...item, bots: nextBots } : item,
         );
@@ -476,6 +490,8 @@ export function useSpaceRoster({
     botOrderEpochRef,
     savingBotOrderRef,
     pendingBotOrderRef,
+    otherSpaceOrderEpochRef,
+    mergeOtherSpaceOrder,
   };
 }
 
@@ -601,6 +617,7 @@ export function useSpaceBootstrap({
     let cancelled = false;
     const appliedAtStart = botsRefreshApplied.current;
     const botOrderEpochAtStart = roster.botOrderEpochRef.current;
+    const otherSpaceEpochsAtStart = new Map(roster.otherSpaceOrderEpochRef.current);
     void takeInitialBootstrap(botId ?? startChat?.botId, groupId)
       .then((bootstrap) => {
         // Kept for the space it belongs to, so switching back to it can paint at once.
@@ -625,7 +642,9 @@ export function useSpaceBootstrap({
           setArchivedBots(bootstrap.archivedBots);
           setArchivedGroups(bootstrap.archivedGroups);
           setGroups(groupList);
-          setSpaces(bootstrap.spaces);
+          setSpaces((previous) =>
+            roster.mergeOtherSpaceOrder(previous, bootstrap.spaces, otherSpaceEpochsAtStart),
+          );
           setFirstBotDue(bootstrap.firstBotDue !== false);
           setInitialBotsLoaded(true);
         }

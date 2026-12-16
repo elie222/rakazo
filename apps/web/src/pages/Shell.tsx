@@ -48,7 +48,7 @@ import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
-import { rightPanelStorageKey } from "./shell/right-panel-state";
+import { rightPanelStorageKey, writeRightPanelState } from "./shell/right-panel-state";
 import { KeyboardShortcuts, ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
 import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
 import { isApplePlatform } from "./shell/shell-shortcuts";
@@ -524,10 +524,14 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   });
   function openChatSettings(kind: "bot" | "group", id: string, spaceId = bootstrapMe?.spaceId) {
     const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
+    const nextPanel = kind === "bot" ? "settings" : "group-settings";
     const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
-    rightPanel.openPanelInChat(destKey, kind === "bot" ? "settings" : "group-settings", () =>
-      spaceId && spaceId !== bootstrapMe?.spaceId ? openSpaceChat(spaceId, path) : navigate(path),
-    );
+    if (spaceId && spaceId !== bootstrapMe?.spaceId) {
+      if (destKey) writeRightPanelState(destKey, nextPanel);
+      openSpaceChat(spaceId, path);
+      return;
+    }
+    rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
   }
 
   useRightPanelRestore({

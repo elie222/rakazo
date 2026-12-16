@@ -86,6 +86,8 @@ describe("useChatMenu across spaces", () => {
       unread: false,
       snoozedUntil: null,
       conversationMode: "shared",
+      canEdit: false,
+      canManageAccess: false,
     } as unknown as SpaceBot;
 
     let menuState: ChatMenuState | undefined;
@@ -150,6 +152,9 @@ describe("useChatMenu across spaces", () => {
 
     expect(capturedMenu.props).not.toBeNull();
     expect(capturedMenu.props!.sections).toEqual([otherSection]);
+    expect(capturedMenu.props!.onClear).toBeUndefined();
+    expect(capturedMenu.props!.onArchive).toBeUndefined();
+    expect(capturedMenu.props!.onDelete).toBeUndefined();
 
     // Pin uses space-2's client, not space-1's.
     await act(async () => {

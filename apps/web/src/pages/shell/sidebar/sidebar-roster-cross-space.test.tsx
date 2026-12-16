@@ -3,6 +3,7 @@
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import type { AppBootstrap, Bot, Space, SpaceBot } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -72,14 +73,13 @@ describe("cross-space roster reordering", () => {
   });
 
   it("reorders bots in a non-active Space and refuses drops across different Spaces", async () => {
+    const staleList = deferred<{
+      current: { bots: Bot[]; groups: never[]; botSections: never[] };
+      spaces: Space[];
+    }>();
     const activeReorder = vi.fn(async () => ({ ok: true as const }));
     const rpc = {
-      spaces: {
-        list: vi.fn(async () => ({
-          current: { bots: [], groups: [], botSections: [] },
-          spaces: [],
-        })),
-      },
+      spaces: { list: vi.fn(() => staleList.promise) },
       bots: {
         reorder: activeReorder,
         update: vi.fn(async () => ({})),
@@ -126,11 +126,13 @@ describe("cross-space roster reordering", () => {
 
     let latestSpaces: Space[] = [];
     let drop!: ReturnType<typeof useRosterDrop>;
+    let refreshBots!: () => Promise<void>;
 
     function Harness() {
       const { navigate, redirectKeepingOverlay } = useShellNavigation();
       const roster = useSpaceRoster({ rpc, seed, navigate, redirectKeepingOverlay });
       const activeGroupId = useRef<string | undefined>(undefined);
+      refreshBots = roster.refreshBots;
       drop = useRosterDrop({
         rpc,
         bots: roster.bots,
@@ -156,6 +158,9 @@ describe("cross-space roster reordering", () => {
         </I18nProvider>,
       );
     });
+
+    // A roster read starts before the reorder and answers after the reorder finishes.
+    const inFlightRefresh = refreshBots();
 
     // Start dragging bot2a (from space-2).
     await act(async () => {
@@ -185,6 +190,19 @@ describe("cross-space roster reordering", () => {
       expectedBotIds: ["b2a", "b2b"],
     });
     expect(activeReorder).not.toHaveBeenCalled();
+
+    // Now the stale read resolves with the old order; it must not undo the completed move.
+    await act(async () => {
+      staleList.resolve({
+        current: { bots: [bot1 as unknown as Bot], groups: [], botSections: [] },
+        spaces: seed.spaces,
+      });
+      await inFlightRefresh;
+    });
+    expect(latestSpaces.find((s) => s.id === "space-2")?.bots.map((b) => b.id)).toEqual([
+      "b2b",
+      "b2a",
+    ]);
 
     await act(async () => root.unmount());
   });
