@@ -119,6 +119,54 @@ describe("thread event reduction", () => {
     expect(answerableAskMessageIds(asked, "someone-else")).toEqual(new Set());
   });
 
+  it("makes a background helper tool question answerable and clears it when settled", () => {
+    const initial = snapshot([]);
+    const asked = reduceThreadSnapshot(initial, {
+      type: "thread.message.created",
+      threadId: initial.threadId,
+      runId: "helper-run",
+      payload: {
+        messageId: "helper-question",
+        role: "bot",
+        trigger: "helper",
+        userId: "me",
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { source: "Gmail", message: "Read email?", fields: [] },
+            status: "pending",
+            expiresAt: "2026-11-18T00:04:00.000Z",
+            publicKey: "key",
+          },
+        ],
+      },
+    });
+    expect(asked?.run).toBeNull();
+    expect(answerableAskMessageIds(asked, "me")).toEqual(new Set(["helper-question"]));
+    expect(answerableAskMessageIds(asked, "someone-else")).toEqual(new Set());
+
+    const settled = reduceThreadSnapshot(asked, {
+      type: "thread.message.updated",
+      threadId: initial.threadId,
+      runId: "helper-run",
+      payload: {
+        messageId: "helper-question",
+        role: "bot",
+        blocks: [
+          {
+            kind: "tool_question",
+            question: { source: "Gmail", message: "Read email?", fields: [] },
+            status: "accepted",
+            expiresAt: "2026-11-18T00:04:00.000Z",
+            publicKey: "key",
+          },
+        ],
+      },
+    });
+    expect(settled?.activeRuns).toEqual([]);
+    expect(answerableAskMessageIds(settled, "me")).toEqual(new Set());
+  });
+
   it("keeps a private card answerable through a new send receipt and run start", () => {
     const paused = { ...threadRun("paused"), status: "waiting_input" as const };
     const ask = {
