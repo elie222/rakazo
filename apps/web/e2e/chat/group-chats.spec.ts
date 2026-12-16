@@ -163,7 +163,7 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   });
   await expect(composer).toHaveValue(`${draft}にほんご`);
   await expect(composer).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
-  await expect(mention).toBeHidden();
+  await expect(mention).toBeVisible();
   await captureScreenshot(page, testInfo, "group-composer-ime");
   await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
   await cdp.detach();
