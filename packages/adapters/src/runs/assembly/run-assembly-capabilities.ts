@@ -85,6 +85,7 @@ import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  devSandboxAvailability,
   dispatchToolName,
   offersAgentConnectionTools,
   selectBuiltinToolsForRun,
@@ -703,6 +704,7 @@ export async function resolveRunCapabilities(
     callClientNonceForRun,
     voiceCall,
     acceptsImages,
+    computerKind: parts.computer.computerKind,
     computerAvailable,
     graphicalToolsAllowed,
     computerScreenshotAllowed: graphical && !heldForTakeover,
@@ -815,6 +817,9 @@ export async function selectRunTools(
     select: { id: true },
     take: 1,
   });
+  const sandbox = computerAvailable
+    ? await devSandboxAvailability(deps.sandbox, run.userId, parts.capabilities.computerKind)
+    : undefined;
   const builtins = [
     ...selectBuiltinToolsForRun({
       ticketBoardEnabled,
@@ -829,16 +834,7 @@ export async function selectRunTools(
       teamChatCapabilities: await teamChatRunCapabilities(deps, run, conversationThread),
       memoryArchiveAvailable: parts.turnContext.memoryArchiveAvailable,
       computerAvailable,
-      devSandboxesAvailable:
-        computerAvailable &&
-        Boolean(
-          deps.sandbox.resolveDevSandboxConnection
-            ? await bestEffort(
-                "dev-sandbox.resolve_connection",
-                deps.sandbox.resolveDevSandboxConnection(run.userId),
-              )
-            : null,
-        ),
+      devSandboxesAvailable: sandbox?.available,
       graphicalToolsAllowed,
       computerScreenshotAllowed:
         computerScreenshotAllowed &&
@@ -968,6 +964,8 @@ export async function selectRunTools(
       trigger: run.trigger,
       disabledBuiltinTools: bot.disabledBuiltinTools,
       computerAvailable,
+      sandboxProviderWithoutConnection:
+        ownerStartedRun && !nonOwnerChatRun ? sandbox?.missingProvider : undefined,
     },
     tools,
   );
