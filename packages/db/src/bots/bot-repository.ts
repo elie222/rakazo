@@ -295,6 +295,7 @@ export function createRepos(
           })
         : spaceIds.map((spaceId) => ({ spaceId, role: "member" }));
     const ownerSpaceIds = memberships.filter((m) => isOwnerRole(m.role)).map((m) => m.spaceId);
+    const ownerSpaceSet = new Set(ownerSpaceIds);
     const memberSpaceIds = memberships.filter((m) => !isOwnerRole(m.role)).map((m) => m.spaceId);
     if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
     const where: Prisma.BotWhereInput = {
@@ -312,6 +313,7 @@ export function createRepos(
         select: {
           id: true,
           spaceId: true,
+          userId: true,
           name: true,
           color: true,
           avatarSet: true,
@@ -322,6 +324,7 @@ export function createRepos(
           parentBotId: true,
           conversationMode: true,
           access: true,
+          members: { where: { userId }, select: { role: true } },
           thread: { select: { id: true, reads: readStateFor(userId) } },
           memberThreads: {
             where: { memberUserId: userId },
@@ -336,6 +339,7 @@ export function createRepos(
     return bots.map((bot) => {
       if (!bot.thread) throw new IsolationError("Bot is missing its thread");
       const activeRun = primaryActiveRun(bot.runs);
+      const spaceOwner = ownerSpaceSet.has(bot.spaceId);
       return {
         id: bot.id,
         spaceId: bot.spaceId,
@@ -356,6 +360,8 @@ export function createRepos(
         updatedAt: rosterUpdatedAt(bot.thread.messages[0], bot.updatedAt).toISOString(),
         conversationMode: conversationModeOf(bot),
         access: botAccessOf(bot),
+        canEdit: canEditBotRecord(bot, userId, spaceOwner, bot.members?.[0]?.role),
+        canManageAccess: canManageBotAccessRecord(bot, userId, spaceOwner),
       };
     });
   }
