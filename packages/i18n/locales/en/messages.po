@@ -2616,12 +2616,12 @@ msgstr "Available to"
 msgid "Available to shell commands as {commandVariable}"
 msgstr "Available to shell commands as {commandVariable}"
 
-#: apps/web/src/pages/settings/settings-search.ts
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Avatar"
 msgstr "Avatar"
 
-#. js-lingui-explicit-id
-#: packages/i18n/src/avatar-messages.ts
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Avatar"
 msgstr "Avatar"
 
