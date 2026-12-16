@@ -2629,6 +2629,8 @@ model Computer {
   homeDiskMountTokenId    String?
   kind                    String
   providerRef             String?
+  /// Local VM memory reserved at startup, in GB. Counted only while the computer is active.
+  localMemoryGb           Int?
   state                   String                   @default("stopped")
   controlHolder           String                   @default("none")
   controlLeaseId          String?

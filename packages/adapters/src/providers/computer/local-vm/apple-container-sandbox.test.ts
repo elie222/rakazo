@@ -338,6 +338,7 @@ describe("AppleContainerSandboxProvider", () => {
   it("keeps a running VM unchanged when its local sizing changes", async () => {
     const fake = fakeCli({ "rakazo-old": { botId: "bot-a" } });
     const before = fake.vms()["rakazo-old"];
+    const beforeLocalVmCreate = vi.fn(async () => {});
     const computer = await fake.provider.provision(
       {
         botId: "bot-a",
@@ -345,10 +346,12 @@ describe("AppleContainerSandboxProvider", () => {
         providerKind: "local-vm",
         providerRef: "rakazo-old",
         localResources: { cpus: 8, memoryGb: 8 },
+        beforeLocalVmCreate,
       },
       context,
     );
     expect(computer).toMatchObject({ providerRef: "rakazo-old", fresh: false });
+    expect(beforeLocalVmCreate).not.toHaveBeenCalled();
     expect(fake.calls().some((call) => call.argv[0] === "run")).toBe(false);
     expect(fake.vms()["rakazo-old"]).toEqual(before);
   });
@@ -398,6 +401,28 @@ describe("AppleContainerSandboxProvider", () => {
     );
     expect(Object.keys(fake.vms()).sort()).toEqual([computer.providerRef, "rakazo-other"].sort());
     expect(fake.calls().map((call) => call.argv.join(" "))).toContain("network rm rakazo-orphan");
+  });
+
+  it("refuses to replace a missing VM when the capacity check fails", async () => {
+    const fake = fakeCli();
+    const beforeLocalVmCreate = vi.fn(async () => {
+      throw new Error("not enough memory");
+    });
+    await expect(
+      fake.provider.provision(
+        {
+          botId: "bot-a",
+          homePath: "/unused",
+          providerKind: "local-vm",
+          providerRef: "rakazo-missing",
+          beforeLocalVmCreate,
+        },
+        context,
+      ),
+    ).rejects.toThrow(/not enough memory/);
+    expect(beforeLocalVmCreate).toHaveBeenCalledTimes(1);
+    expect(fake.vms()).toEqual({});
+    expect(fake.calls().map((call) => call.argv[0])).toEqual(["inspect"]);
   });
 
   it("fails closed and removes the VM and network when the image has no nft", async () => {

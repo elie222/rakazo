@@ -113,6 +113,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       providerRef?: string;
       providerKind?: ComputerRef["kind"];
       localResources?: LocalComputerSizing;
+      beforeLocalVmCreate?: () => Promise<void>;
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
@@ -132,7 +133,10 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
         await this.waitForReady(name, request.botId, context);
         return { id: name, botId: request.botId, kind: KIND, providerRef: name, fresh: false };
       }
+      await request.beforeLocalVmCreate?.();
       if (existing) await this.remove(name).catch(() => {});
+    } else {
+      await request.beforeLocalVmCreate?.();
     }
     await this.removeOrphans(request.botId, request.providerRef, signal);
     const name = `rakazo-${randomUUID()}`;

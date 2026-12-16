@@ -1,10 +1,14 @@
 import type { LocalComputerResources } from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb, Prisma } from "../database/client.js";
 import { asSystem, runAsTenant } from "../database/row-security.js";
-import { readLocalComputerResources } from "./local-resources.js";
+import {
+  assertLocalComputerMemoryAvailable,
+  readLocalComputerResources,
+} from "./local-resources.js";
 
 // Needs DATABASE_URL as the runtime login and DATABASE_MIGRATION_URL as the owner, as
 // `pnpm test:integration` provides after `pnpm db:migrate`.
@@ -116,6 +120,47 @@ describePostgres("local computer resources (PostgreSQL)", () => {
     localResources,
     ...extra,
   });
+
+  const memoryFixtures = [
+    teamComputer,
+    dedicatedComputer,
+    archivedComputer,
+    memberComputer,
+    foreignComputer,
+  ];
+  const setMemory = (
+    computerId: string,
+    state: string,
+    localMemoryGb: number | null = null,
+    kind = "local-vm",
+  ) =>
+    system.computer.update({
+      where: { id: computerId },
+      data: { state, localMemoryGb, kind },
+    });
+  const resetMemoryFixtures = () =>
+    system.computer.updateMany({
+      where: { id: { in: memoryFixtures } },
+      data: { state: "stopped", localMemoryGb: null, kind: "local-vm" },
+    });
+  const assertMemory = (computerId: string, memoryGb: number, hostMemoryBytes: number) =>
+    runAsTenant(tenantA, () =>
+      assertLocalComputerMemoryAvailable(prisma, {
+        computerId,
+        memoryGb,
+        localKinds: ["local-vm"],
+        hostMemoryBytes,
+      }),
+    );
+  const memoryRefusal = async (computerId: string, memoryGb: number, hostMemoryBytes: number) => {
+    try {
+      await assertMemory(computerId, memoryGb, hostMemoryBytes);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ClientError);
+      return (error as ClientError).message;
+    }
+    throw new Error("Expected local computer memory refusal");
+  };
 
   beforeAll(async () => {
     owner = createDb(migrationUrl!);
@@ -330,6 +375,69 @@ describePostgres("local computer resources (PostgreSQL)", () => {
         where: { id: dedicatedBot },
         data: { localResources: dedicatedOverride },
       });
+    }
+  });
+
+  it("counts other active local computers across Spaces and refuses without leaking ids", async () => {
+    const host = 8 * 1024 ** 3;
+    try {
+      await setMemory(teamComputer, "running", 8);
+      await setMemory(dedicatedComputer, "stopped", 8);
+      await setMemory(archivedComputer, "suspended", 8);
+      await setMemory(memberComputer, "running", 8, "docker");
+      await setMemory(foreignComputer, "running", 8, "desktop");
+      await assertMemory(teamComputer, 2, host);
+
+      await setMemory(dedicatedComputer, "running", 2);
+      await setMemory(archivedComputer, "suspending", 2);
+      await setMemory(memberComputer, "stopped");
+      // During a provider switch the claim reserves memory before activation updates the kind.
+      await setMemory(foreignComputer, "booting", 2, "docker");
+      const refusal = await memoryRefusal(teamComputer, 2, host);
+      expect(refusal).not.toContain(suffix);
+    } finally {
+      await resetMemoryFixtures();
+    }
+  });
+
+  it("charges 2 GB for an active local computer with no memory snapshot", async () => {
+    const host = 8 * 1024 ** 3;
+    try {
+      await resetMemoryFixtures();
+      await setMemory(dedicatedComputer, "running");
+      await setMemory(archivedComputer, "booting");
+      await assertMemory(teamComputer, 2, host);
+      await setMemory(foreignComputer, "suspending");
+      await memoryRefusal(teamComputer, 2, host);
+    } finally {
+      await resetMemoryFixtures();
+    }
+  });
+
+  it("keeps an active reservation when settings lower its memory", async () => {
+    const host = 8 * 1024 ** 3;
+    try {
+      await resetMemoryFixtures();
+      await setMemory(dedicatedComputer, "running", 6);
+      await system.deploymentSettings.update({
+        where: { id: "default" },
+        data: { localResources: { ...globalDefaults, memoryGb: 2 } },
+      });
+      await system.bot.update({
+        where: { id: dedicatedBot },
+        data: { localResources: { ...dedicatedOverride, memoryGb: 2 } },
+      });
+      await memoryRefusal(teamComputer, 2, host);
+    } finally {
+      await system.deploymentSettings.update({
+        where: { id: "default" },
+        data: { localResources: globalDefaults },
+      });
+      await system.bot.update({
+        where: { id: dedicatedBot },
+        data: { localResources: dedicatedOverride },
+      });
+      await resetMemoryFixtures();
     }
   });
 });

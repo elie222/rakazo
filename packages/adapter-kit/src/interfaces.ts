@@ -184,8 +184,9 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
        */
       timezone?: string;
       language?: string;
-      /** Validated sizing for providers whose kind capabilities declare `localResources`. */
       localResources?: LocalComputerSizing;
+      /** Await before creating or replacing a local VM. Skip when reusing a running VM. */
+      beforeLocalVmCreate?: () => Promise<void>;
     },
     context: AdapterContext,
   ): Promise<ComputerRef>;

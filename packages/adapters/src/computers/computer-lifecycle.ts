@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { totalmem } from "node:os";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import {
   computerControlExpireJobKey,
@@ -10,18 +11,15 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import {
-  abortableDelay,
-  anySignal,
-  deadlineSignal,
-  isAbortError,
-  isRetryableError,
-  pollUntil,
-} from "@rakazo/core";
+  COMPUTER_RECOVERY_REQUIRED_ERROR,
+  DEFAULT_LOCAL_COMPUTER_RESOURCES,
+} from "@rakazo/contracts";
+import { abortableDelay, isAbortError, isRetryableError, pollUntil } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  assertLocalComputerMemoryAvailable,
   computerServesBot,
   parseComputerMode,
   planComputerStart,
@@ -70,7 +68,7 @@ import {
   isSandboxPausedError,
   isSandboxUnsafeStopError,
 } from "./sandbox/sandbox-errors.js";
-import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
+import { sandboxKindCapabilities, sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   controlExpiryContext,
   endTeachingWithLease,
@@ -287,7 +285,18 @@ export async function provisionComputer(
     }
   }
 
-  const ownConnection = await assertComputerStartAllowance(deps, existing);
+  // A computer that bills starts only while its organization has allowance left this period.
+  const offeredKind = await deps.sandbox.provisionKind?.(existing.homeKey);
+  const startKind = offeredKind ?? existing.kind;
+  const ownConnection = (await deps.sandbox.ownConnection?.(existing.homeKey)) ?? false;
+  if (
+    await sandboxAllowanceUsedUp(deps, {
+      spaceId: existing.spaceId,
+      kind: startKind,
+      ownConnection,
+    })
+  )
+    throw new SandboxAllowanceUsedError();
 
   // If we first observe abandoned "booting", remember that stamp before waiting. A concurrent
   // reclaim bumps updatedAt while state stays "booting"; fencing the claim on the pre-wait
@@ -363,6 +372,33 @@ export async function provisionComputer(
   const reconnecting =
     Boolean(existing.providerRef) &&
     (existing.state === "running" || existing.state === "suspending");
+  // Providers that choose their kind at provision time may differ from the stored kind.
+  const provisionKind = offeredKind ?? deps.sandbox.describe?.().id ?? existing.kind;
+  const provisionCapabilities = sandboxKindCapabilities(provisionKind);
+  const localKind = provisionCapabilities.localResources === true;
+  // Only providers that offer per-computer local resources read their settings.
+  const localResources = localKind
+    ? await readLocalComputerResources(deps.prisma, { id: existing.id, scope: existing.scope })
+    : undefined;
+  const localSizing = localResources?.configured
+    ? { memoryGb: localResources.effective.memoryGb, cpus: localResources.effective.cpus }
+    : undefined;
+  const autoRecovery = localResources?.effective.autoRecovery !== false;
+  const requestedLocalMemoryGb = localKind
+    ? (localSizing?.memoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb)
+    : undefined;
+  const previousLocalMemoryGb = existing.localMemoryGb ?? null;
+  const memorySnapshot = (localMemoryGb: number | null) =>
+    localKind || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
+  const assertLocalMemory = async () => {
+    if (requestedLocalMemoryGb === undefined) return;
+    await assertLocalComputerMemoryAvailable(deps.prisma, {
+      computerId,
+      memoryGb: requestedLocalMemoryGb,
+      localKinds: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
+      hostMemoryBytes: deps.hostMemoryBytes ?? totalmem(),
+    });
+  };
   // Reconnect can allocate a replacement too. Claim it before any provider call,
   // and compare the observed reference so a delayed caller cannot replace a winner.
   // An abandoned "booting" row is claimed only when no other live execution lease remains,
@@ -390,6 +426,18 @@ export async function provisionComputer(
   // worker that observed the same stamp could also claim and provision.
   const observedStamp = reclaimStamp ?? suspendStamp ?? existing.updatedAt;
   const claimStamp = new Date(Math.max(Date.now(), observedStamp.getTime() + 1));
+  // Keep an active guest's larger allocation reserved until the provider resolves reuse.
+  const claimLocalMemoryGb =
+    requestedLocalMemoryGb === undefined
+      ? reconnecting
+        ? previousLocalMemoryGb
+        : null
+      : reconnecting && existing.kind === provisionKind
+        ? Math.max(
+            previousLocalMemoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
+            requestedLocalMemoryGb,
+          )
+        : requestedLocalMemoryGb;
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: computerId,
@@ -405,6 +453,7 @@ export async function provisionComputer(
       state: "booting",
       updatedAt: claimStamp,
       ...(browser ? { hasOptionalBrowser: true } : {}),
+      ...memorySnapshot(claimLocalMemoryGb),
     },
   });
   if (claimed.count !== 1) throw busy("claim_lost");
@@ -431,6 +480,7 @@ export async function provisionComputer(
   let browserSetupPending = false;
   let restoring = false;
   try {
+    if (!reconnecting) await assertLocalMemory();
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
     // produce; any other computer downloads the revision only if a replacement restores it below.
@@ -441,25 +491,9 @@ export async function provisionComputer(
     // Once this start holds the claim and before anything recreates the folder, so a deleted
     // cache comes back downloaded, never as an empty folder taken for the stored revision.
     await objectCache?.forgetMissingCache(existing.homeKey);
-    // Providers that choose their kind at provision time may differ from the stored kind.
-    const provisionKind =
-      (await deps.sandbox.provisionKind?.(existing.homeKey)) ??
-      deps.sandbox.describe?.().id ??
-      existing.kind;
-    // Only providers that offer per-computer local resources read their settings.
-    const localResources = sandboxKindCapabilities(provisionKind).localResources
-      ? await readLocalComputerResources(deps.prisma, {
-          id: existing.id,
-          scope: existing.scope,
-        })
-      : undefined;
-    const localSizing = localResources?.configured
-      ? { memoryGb: localResources.effective.memoryGb, cpus: localResources.effective.cpus }
-      : undefined;
-    const autoRecovery = localResources?.effective.autoRecovery !== false;
     const hydrated =
       (cache !== undefined || remoteDisk !== undefined) &&
-      sandboxKindCapabilities(provisionKind).serverHomeMount === "always";
+      provisionCapabilities.serverHomeMount === "always";
     if (hydrated) {
       const mount =
         reconnecting && sandboxKindCapabilities(existing.kind).serverHomeMount === "always"
@@ -506,6 +540,9 @@ export async function provisionComputer(
               ...(useTrial ? { trial: true } : {}),
               ...owner,
               ...(localSizing ? { localResources: localSizing } : {}),
+              ...(reconnecting && requestedLocalMemoryGb !== undefined
+                ? { beforeLocalVmCreate: assertLocalMemory }
+                : {}),
             },
             context,
           ),
@@ -692,6 +729,11 @@ export async function provisionComputer(
       ref.size ?? (sandboxKindCapabilities(ref.kind).sizedUsage ? "standard" : null);
     const sizing =
       !continued && usageSize ? { runningSize: usageSize, runningSizeSince: runningSince } : {};
+    // A reconnect that reuses the live guest keeps its snapshot; a new or replaced one gets
+    // the sizing this boot requested (or none for providers without local resources).
+    const activeLocalMemoryGb = startedComputer
+      ? (requestedLocalMemoryGb ?? null)
+      : previousLocalMemoryGb;
     // One write stores the machine and leaves "booting", and the same transaction drops the
     // record that would delete the machine later: from here the computer answers for it.
     const activated = await deps.prisma.$transaction(async (tx) => {
@@ -712,6 +754,7 @@ export async function provisionComputer(
           lastForegroundAt: new Date(),
           ...(!continued ? { awakeUntil: null } : {}),
           ...sizing,
+          ...memorySnapshot(activeLocalMemoryGb),
           ...(!reconnecting || pendingRevoke
             ? {
                 controlHolder: activeControl ? "user" : controlHolder,
@@ -805,22 +848,23 @@ export async function provisionComputer(
       retainForRetry,
       reclaimed: reclaimStamp !== null,
     });
-    // A second failed restore after the first cooldown usually needs operator attention.
-    const restoreRetryAt =
-      restoring && !context.signal.aborted
-        ? new Date(Date.now() + (existing.restoreRetryAt ? 6 * 60 : 15) * 60_000)
-        : undefined;
-    if (restoreRetryAt)
-      log.warn("computer.restore_backoff", {
-        provider: provisioned?.kind,
-        retryAt: restoreRetryAt.toISOString(),
-      });
+    // A live guest keeps the snapshot it had before the claim tried to reserve new sizing.
+    const rollbackData = {
+      ...data,
+      ...memorySnapshot(data.state === "running" ? previousLocalMemoryGb : null),
+    };
     let released = false;
     try {
       await deps.prisma.$transaction(async (tx) => {
         const recorded = await tx.computer.updateMany({
-          where: bootClaim,
-          data: restoreRetryAt ? { ...data, restoreRetryAt } : data,
+          where: {
+            id: computerId,
+            state: "booting",
+            updatedAt: claimStamp,
+            ...previousRef,
+            maintenanceId: existing.maintenanceId ?? null,
+          },
+          data: rollbackData,
         });
         released = releaseControl && recorded.count === 1;
         // Stored, so its record goes too. One this write did not store keeps its record.
