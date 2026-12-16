@@ -1,4 +1,5 @@
 import type { ProductEvent } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
@@ -120,6 +121,35 @@ it("follows an unconsumed correction into its continuation and suppresses the st
     ["original", expect.any(String), false],
     ["revised", expect.not.stringContaining("final answer"), true],
   ]);
+});
+
+it("speaks the call conflict but keeps consent refusals on the signed-in client", async () => {
+  const f = fixture();
+  const conflict = new ClientError("CONFLICT", "No matching call task.", "LIVE_TASK_CONFLICT");
+  f.send.mockRejectedValueOnce(conflict);
+  await f.submit("first", "stop");
+  expect(f.toolResult).toHaveBeenCalledWith("first", conflict.message, true);
+  expect(f.refused).not.toHaveBeenCalled();
+  const consent = new ClientError("FORBIDDEN", "Review data sharing.");
+  f.authorize.mockRejectedValueOnce(consent);
+  await f.submit("second", "retry");
+  expect(f.refused).toHaveBeenCalledWith(consent);
+  expect(f.toolResult).toHaveBeenCalledTimes(1);
+  expect(f.send).toHaveBeenCalledTimes(1);
+});
+
+it("passes a refusal at final delivery to the caller alone", async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  await f.submit("first", "request");
+  await f.approval.promise;
+  const error = new ClientError("FORBIDDEN", "Check the chat.");
+  f.authorize.mockRejectedValueOnce(error);
+  f.resume.resolve();
+  await f.finished.promise;
+  await vi.advanceTimersByTimeAsync(0);
+  expect(f.refused).toHaveBeenCalledWith(error);
+  expect(f.toolResult).not.toHaveBeenCalled();
 });
 
 it.each(["revoked", "ended"])("withholds a late result when access is %s", async (reason) => {
