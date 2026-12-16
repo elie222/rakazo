@@ -70,6 +70,21 @@ it("keeps clip servers turn-based and rechecks private access before opening a l
   ).rejects.toThrow(PRIVATE_MODEL_ENDPOINT_MESSAGE);
 });
 
+it("confirms bot voice overrides against the model that will speak", async () => {
+  const live = new OpenAiCompatibleVoiceProvider({
+    allowPrivateEndpoint: true,
+    realtimeModel: "local/live",
+    fetch: async (input) => {
+      const model = new URL(String(input)).searchParams.get("model");
+      return Response.json({ voices: [model === "local/live" ? "live-only" : "clip-only"] });
+    },
+  });
+  const ids = async (realtime: boolean) =>
+    (await live.listVoices(keyed, ctx, { realtime, confirmedOnly: true })).map((voice) => voice.id);
+  expect(await ids(false)).toEqual(["clip-only"]);
+  expect(await ids(true)).toEqual(["live-only"]);
+});
+
 it("streams audio through the main server with its own key and custom voice", async () => {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   await once(server, "listening");

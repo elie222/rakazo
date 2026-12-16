@@ -435,6 +435,7 @@ function endpoint(secret: OpenAiCompatibleVoiceSecret, path: string, baseUrl = s
  */
 export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
   private readonly fetch: typeof globalThis.fetch;
+  private readonly realtimeModel?: string;
   readonly openRealtimeSession?: VoiceProvider["openRealtimeSession"];
 
   constructor(options: VoiceProviderOptions & { fetch?: typeof globalThis.fetch } = {}) {
@@ -442,6 +443,7 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     this.fetch = createOpenAiCompatibleFetch(options.fetch, undefined, policy);
     const model = options.realtimeModel;
     if (model) {
+      this.realtimeModel = model;
       this.openRealtimeSession = async (request, context) => {
         const secret = parseOpenAiCompatibleVoiceSecret(request.apiKey);
         const base = assertAllowedOpenAiCompatibleUrl(secret.baseUrl, policy);
@@ -519,10 +521,12 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
     options?: Parameters<VoiceProvider["listVoices"]>[2],
   ): Promise<VoiceInfo[]> {
     const secret = parseOpenAiCompatibleVoiceSecret(apiKey);
-    const fallback = () => (options?.confirmedOnly ? [] : fallbackVoices(secret.ttsModel));
+    const model = options?.realtime ? this.realtimeModel : secret.ttsModel;
+    if (!model) return [];
+    const fallback = () => (options?.confirmedOnly ? [] : fallbackVoices(model));
     try {
       const res = await this.fetch(
-        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(secret.ttsModel)}`,
+        `${endpoint(secret, "audio/voices")}?model=${encodeURIComponent(model)}`,
         {
           headers: headers(secret),
           signal: deadlineSignal(LIST_VOICES_DEADLINE_MS, context.signal),
