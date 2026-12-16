@@ -84,6 +84,7 @@ function localComputerHarness(
     prepare?: ReturnType<typeof vi.fn>;
     localSizing?: { memoryGb: number; cpus: number };
     activeComputers?: Array<{ localMemoryGb: number | null }>;
+    stateful?: boolean;
     row?: Partial<{
       state: string;
       localMemoryGb: number | null;
@@ -94,6 +95,8 @@ function localComputerHarness(
   const row = {
     id: "computer-1",
     homeKey: "bot-1",
+    spaceId: "workspace-1",
+    userId: "user-1",
     providerRef: "rakazo-new",
     kind: options.storedKind ?? kind,
     scope: "dedicated",
@@ -108,13 +111,28 @@ function localComputerHarness(
     controlLeaseId: null,
     ...options.row,
   };
-  const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+  const updateMany = options.stateful
+    ? vi.fn(async (args: { data?: Record<string, unknown> }) => {
+        Object.assign(row, args.data ?? {});
+        return { count: 1 };
+      })
+    : vi.fn().mockResolvedValue({ count: 1 });
   const prisma = transactional({
+    $queryRaw: vi.fn().mockResolvedValue([]),
+    $executeRaw: vi.fn().mockResolvedValue(0),
+    space: { findUnique: vi.fn().mockResolvedValue(null) },
+    user: { findUnique: vi.fn().mockResolvedValue(null) },
     computer: {
-      findUniqueOrThrow: vi.fn().mockResolvedValue(row),
+      findUniqueOrThrow: vi.fn(async () => ({ ...row })),
+      findFirst: vi.fn(async () => ({
+        state: row.state,
+        restorePending: row.restorePending,
+        screenGeneration: 0,
+      })),
       findMany: vi.fn().mockResolvedValue(options.activeComputers ?? []),
       updateMany,
     },
+    run: { findFirst: vi.fn().mockResolvedValue(null) },
     computerRun: {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -140,6 +158,8 @@ function localComputerHarness(
   const prepare = options.prepare ?? vi.fn().mockResolvedValue(undefined);
   const destroy = vi.fn().mockResolvedValue(undefined);
   const stop = vi.fn().mockResolvedValue(undefined);
+  const releaseScreen = vi.fn().mockResolvedValue(undefined);
+  const exportWorkspace = vi.fn(async function* () {});
   const sandbox = {
     describe: () => ({
       id: kind,
@@ -148,32 +168,42 @@ function localComputerHarness(
     provision,
     prepare,
     importWorkspace: vi.fn(),
+    exportWorkspace,
     destroy,
     stop,
-    releaseScreen: vi.fn().mockResolvedValue(undefined),
+    releaseScreen,
   } as unknown as SandboxProvider;
-  return { prisma, sandbox, provision, destroy, stop, updateMany };
+  return {
+    prisma,
+    sandbox,
+    row,
+    provision,
+    destroy,
+    stop,
+    releaseScreen,
+    exportWorkspace,
+    updateMany,
+  };
 }
 
 async function runLocalProvision(
   harness: ReturnType<typeof localComputerHarness>,
-  options: { hostMemoryBytes?: number } = {},
+  options: { hostMemoryBytes?: number; mode?: Parameters<typeof replaceComputer>[2] } = {},
 ) {
   const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-local-computer-"));
   try {
-    return await provisionComputer(
-      {
-        prisma: harness.prisma,
-        hostMemoryBytes: options.hostMemoryBytes ?? 12 * 1024 ** 3,
-        sandbox: harness.sandbox,
-        home: new LocalAgentHomeStore(dataDir),
-        jobs: jobQueue(),
-        events: {} as ThreadEvents,
-        dataDir,
-      },
-      "computer-1",
-      context,
-    );
+    const deps = {
+      prisma: harness.prisma,
+      hostMemoryBytes: options.hostMemoryBytes ?? 12 * 1024 ** 3,
+      sandbox: harness.sandbox,
+      home: new LocalAgentHomeStore(dataDir),
+      jobs: jobQueue(),
+      events: {} as ThreadEvents,
+      dataDir,
+    };
+    return options.mode
+      ? await replaceComputer(deps, harness.row.id, options.mode, context)
+      : await provisionComputer(deps, harness.row.id, context);
   } finally {
     await rm(dataDir, { recursive: true, force: true });
   }
@@ -5377,6 +5407,63 @@ describe("computer replacement", () => {
         await rm(dataDir, { recursive: true, force: true });
         await rm(homeRoot, { recursive: true, force: true });
       }
+    },
+  );
+
+  it.each(["reset", "recover", "update"] as const)(
+    "refuses %s of a live local VM whose raised sizing exceeds host memory without claiming or tearing it down",
+    async (mode) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "running", localMemoryGb: 4 },
+        activeComputers: [{ localMemoryGb: 8 }],
+        stateful: true,
+      });
+      await expect(
+        runLocalProvision(harness, { mode, hostMemoryBytes: 16 * 1024 ** 3 }),
+      ).rejects.toMatchObject({
+        kind: "CONFLICT",
+        message: expect.stringMatching(/memory/i),
+      });
+      expect(harness.row).toMatchObject({ state: "running", localMemoryGb: 4 });
+      expect(harness.updateMany).not.toHaveBeenCalled();
+      expect(harness.destroy).not.toHaveBeenCalled();
+      expect(harness.stop).not.toHaveBeenCalled();
+      expect(harness.releaseScreen).not.toHaveBeenCalled();
+      expect(harness.exportWorkspace).not.toHaveBeenCalled();
+      expect(harness.provision).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["reset", "recover", "update"] as const)(
+    "replaces a live local VM with raised sizing that fits the host (%s)",
+    async (mode) => {
+      const harness = localComputerHarness({
+        deployment: { memoryGb: 8, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state: "running", localMemoryGb: 4 },
+        provision: vi.fn().mockResolvedValue({
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef: "rakazo-replacement",
+          fresh: true,
+        }),
+        stateful: true,
+      });
+      const ref = await runLocalProvision(harness, { mode, hostMemoryBytes: 16 * 1024 ** 3 });
+      expect(ref).toMatchObject({ providerRef: "rakazo-replacement" });
+      expect(harness.destroy).toHaveBeenCalledOnce();
+      expect(harness.provision).toHaveBeenCalledOnce();
+      expect(harness.provision.mock.calls[0]?.[0].localResources).toEqual({
+        memoryGb: 8,
+        cpus: 2,
+      });
+      expect(harness.exportWorkspace).toHaveBeenCalledTimes(mode === "reset" ? 0 : 1);
+      expect(harness.row).toMatchObject({
+        state: "running",
+        localMemoryGb: 8,
+        providerRef: "rakazo-replacement",
+      });
     },
   );
 });

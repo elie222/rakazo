@@ -24,6 +24,7 @@ import {
 } from "./computer-execution-lease.js";
 import { failedReplacementState } from "./computer-recovery.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
+import { assertComputerStartCapacity } from "./local-computer-capacity.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import {
   clearInactiveUserComputerControl,
@@ -88,6 +89,8 @@ export async function retireComputer(
     existing.controlBotId === botId &&
     holdsUserControl(existing, context.userId);
   const retained = mode !== "update" && revokeOnResume(existing) && existing.state !== "booting";
+  // Check before changing control or retiring the guest. Provision checks again at launch.
+  await assertComputerStartCapacity(deps, existing);
   if (
     !retained &&
     !handBackIdleTakeover &&

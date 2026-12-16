@@ -123,15 +123,17 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
 
   override async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
     context.signal.throwIfAborted();
+    let setupFailure: { error: unknown } | undefined;
     try {
       await super.prepare(computer, context);
     } catch (error) {
       context.signal.throwIfAborted();
-      if (await this.workspaceIsUnwritable(computer, context)) {
-        throw new SandboxDamagedError({ cause: error });
-      }
-      throw error;
+      setupFailure = { error };
     }
+    if (await this.workspaceIsUnwritable(computer, context)) {
+      throw new SandboxDamagedError(setupFailure ? { cause: setupFailure.error } : undefined);
+    }
+    if (setupFailure) throw setupFailure.error;
   }
 
   /** Only the probe's own answer counts; a probe that could not run proves nothing about damage. */
