@@ -329,6 +329,7 @@ export class McpConnector implements ConnectorProvider {
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
                 peer,
+                serverName: server.name,
                 approval: {
                   connection: {
                     id: server.id,

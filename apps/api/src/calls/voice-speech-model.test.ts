@@ -227,6 +227,20 @@ describe("updateVoiceSpeechModel", () => {
       );
     });
 
+    it("keeps a voice missing from the list when every model has the same voices", async () => {
+      const { deps, account } = speechDeps(
+        { voiceId: "cloned", isDefault: true },
+        { provider: "elevenlabs" },
+      );
+      modelVoices("rachel");
+
+      await updateVoiceSpeechModel(deps, actor, { provider: "elevenlabs", speechModel: "flash" });
+
+      expect(account.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: { speechModel: "flash" } }),
+      );
+    });
+
     describe("for calls", () => {
       const openai = (voiceId: string) =>
         speechDeps({ voiceId, isDefault: true }, { provider: "openai" });

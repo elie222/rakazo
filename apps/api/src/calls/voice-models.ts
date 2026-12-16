@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { voiceCatalogEntry } from "@rakazo/adapters";
+import { voiceCatalogEntry, voiceProviderHasModelScopedVoices } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential } from "@rakazo/contracts";
 import {
   findVoicePreference,
@@ -20,6 +20,7 @@ import {
   voiceProviderFor,
   withVoiceConnection,
 } from "./voice.js";
+import type { createVoiceCatalogCache } from "./voice-catalog-cache.js";
 
 export async function updateVoiceSpeechModel(
   deps: VoiceDeps,
@@ -35,7 +36,7 @@ export async function updateVoiceSpeechModel(
     actor,
     input,
     { speechModel: speechModelValue(input.speechModel) },
-    Boolean(entry.speechModels),
+    voiceProviderHasModelScopedVoices(input.provider),
   );
 }
 
@@ -133,8 +134,29 @@ async function voicesOfModel(
   );
 }
 
+/** The voices to pick from in Settings. A named provider has some before any voice is the default. */
+export async function listSavedVoices(
+  deps: VoiceDeps,
+  actor: Actor,
+  cache: ReturnType<typeof createVoiceCatalogCache>,
+  input: { provider?: string; language?: string; scope?: SettingsScope; signal?: AbortSignal },
+) {
+  const row = await loadVoiceCredential(deps, actor, input.provider, input.scope, input.signal);
+  if (!row) return [];
+  const { provider, speechModel, realtimeModel } = row.cred;
+  const language = input.language?.trim().toLowerCase() || undefined;
+  return withVoiceConnection(provider, row.linked, () =>
+    cache.get(["voices", provider, row.apiKey, speechModel ?? "", realtimeModel, language], () =>
+      listConnectionVoices(deps, actor, row, {
+        language: input.language,
+        signal: AbortSignal.timeout(20_000),
+      }),
+    ),
+  );
+}
+
 /** The voices the connection's chosen models speak. */
-export async function listConnectionVoices(
+async function listConnectionVoices(
   deps: VoiceDeps,
   actor: Actor,
   connection: {

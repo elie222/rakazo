@@ -91,7 +91,7 @@ export function vaultKindsPresent(items: readonly BotSecretMetadata[]): VaultKin
   return VAULT_KINDS.filter((kind) => present.has(kind));
 }
 
-/** A search box helps only in a long list. */
+/** A search box helps only in a long list, and stays while a search is active so it can be cleared. */
 export const VAULT_SEARCH_MIN_ITEMS = 8;
 
 /** Puts a saved item in the list, replacing the one with its name. */

@@ -6,6 +6,18 @@ export interface VoiceInfo {
   description?: string;
 }
 
+/** Filters for a provider's voices, each used when the provider supports it. */
+export interface VoiceListOptions {
+  language?: string;
+  /** The speech model. */
+  model?: string;
+  /** The live call model. */
+  realtimeModel?: string;
+  /** Excludes suggested voices when the server cannot list its own. */
+  confirmedOnly?: boolean;
+  realtime?: boolean;
+}
+
 export interface VoiceModelInfo {
   id: string;
   label: string;

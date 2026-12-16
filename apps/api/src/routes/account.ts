@@ -77,7 +77,6 @@ import { selectVoice } from "../calls/select-voice.js";
 import {
   disconnectVoiceCredential,
   effectiveVoiceStatus,
-  loadDefaultVoiceCredential,
   loadVoiceCredential,
   persistVoiceCredential,
   prepareVoice,
@@ -89,7 +88,7 @@ import {
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
 import {
-  listConnectionVoices,
+  listSavedVoices,
   updateVoiceRealtimeModel,
   updateVoiceSpeechModel,
 } from "../calls/voice-models.js";
@@ -806,28 +805,34 @@ export function accountRoutes(ctx: RouterContext) {
         await preferencesChanged(context.actor.userId);
         return credential;
       }),
-      voices: authed.voice.voices.handler(async ({ context, input }) => {
-        // A named provider lists its voices even before the copy has a default voice.
-        const row = input.provider
-          ? await loadVoiceCredential(
-              deps,
-              context.actor,
-              input.provider,
-              input.scope,
-              context.signal,
-            )
-          : await loadDefaultVoiceCredential(deps, context.actor, input.scope, context.signal);
-        if (!row) return [];
-        const { provider, speechModel, realtimeModel } = row.cred;
-        const language = input.language?.trim().toLowerCase() || undefined;
-        return withVoiceConnection(provider, row.linked, () =>
-          voiceCatalogCache.get(
-            ["voices", provider, row.apiKey, speechModel ?? "", realtimeModel, language],
-            () =>
-              listConnectionVoices(deps, context.actor, row, {
-                language: input.language,
-                signal: AbortSignal.timeout(20_000),
-              }),
+      voices: authed.voice.voices.handler(async ({ context, input }) =>
+        listSavedVoices(deps, context.actor, voiceCatalogCache, {
+          ...input,
+          signal: context.signal,
+        }),
+      ),
+      lookupVoice: authed.voice.lookupVoice.handler(async ({ context, input }) => {
+        const row = await loadVoiceCredential(
+          deps,
+          context.actor,
+          input.provider,
+          input.scope,
+          context.signal,
+        );
+        if (!row) {
+          throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
+        }
+        const provider = await voiceProviderFor(deps, row.cred.provider);
+        if (!provider.lookupVoice) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "This voice provider cannot look up voices by ID.",
+          });
+        }
+        return withVoiceConnection(row.cred.provider, row.linked, () =>
+          provider.lookupVoice!(
+            row.apiKey,
+            input.voiceId,
+            voiceContext(context.actor, AbortSignal.timeout(15_000)),
           ),
         );
       }),

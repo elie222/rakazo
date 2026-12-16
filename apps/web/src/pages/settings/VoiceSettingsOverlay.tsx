@@ -57,6 +57,8 @@ import { useBoundSpaceId, useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { isComposingKey } from "../shell/shell-shortcuts";
+import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
+import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
 import { VoiceCallModelRow } from "./voice-call-model-row";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
 
@@ -106,7 +108,6 @@ export function VoiceSettingsOverlay({
   const autoLanguage = callAutoLanguage.use();
   const apiKeyId = useId();
   const voiceSelectId = useId();
-  const speechModelId = useId();
   const baseUrlId = useId();
   const ttsModelId = useId();
   const sttModelId = useId();
@@ -123,7 +124,8 @@ export function VoiceSettingsOverlay({
   // Fields the user changed since the form was last filled; a background refresh keeps them.
   const edited = useRef(new Set<VoiceDraftField>());
   // Each list remembers its provider, so one provider's voices never show under another.
-  const [voiceList, setVoiceList] = useState<{ provider: string; voices: VoiceInfo[] }>({
+  // It has none while the voices of a newly chosen model are on their way.
+  const [voiceList, setVoiceList] = useState<{ provider: string; voices: VoiceInfo[] | null }>({
     provider: cached?.provider ?? "",
     voices: cached?.voices ?? [],
   });
@@ -138,6 +140,7 @@ export function VoiceSettingsOverlay({
   const [voiceId, setVoiceId] = useState(
     cached?.credential?.voiceId || (cached?.credential ? (cached.voices[0]?.id ?? "") : ""),
   );
+  const [resolvedVoices, setResolvedVoices] = useState<Record<string, VoiceInfo>>({});
   const [speechModel, setSpeechModel] = useState(cached?.credential?.speechModel ?? "");
   const [baseUrl, setBaseUrl] = useState(cached?.credential?.endpoint ?? "");
   const [ttsModel, setTtsModel] = useState(cached?.credential?.ttsModel ?? "");
@@ -331,16 +334,19 @@ export function VoiceSettingsOverlay({
   const hiddenSelfHosted =
     !catalog.some((entry) => entry.id === OPENAI_COMPATIBLE_PROVIDER_ID) &&
     credentials.some((entry) => entry.provider === OPENAI_COMPATIBLE_PROVIDER_ID);
-  const voiceOptions = useMemo(
-    () => (voices.length ? voices : voiceId ? [{ id: voiceId, label: voiceId }] : []),
-    [voices, voiceId],
-  );
+  const voiceOptions = useMemo(() => {
+    if (!voices) return [];
+    if (!voiceId) return voices;
+    if (voices.some((voice) => voice.id === voiceId)) return voices;
+    const resolved = resolvedVoices[`${provider}:${voiceId}`];
+    return [resolved ?? { id: voiceId, label: voiceId }, ...voices];
+  }, [voices, voiceId, resolvedVoices, provider]);
 
   const selfHosted = voiceUsesServerEndpoint(selected);
   // A provider that lists its models lists each model's voices, so typing is the way out only
   // when a model names none.
   const typedVoice =
-    Boolean(selected?.freeformVoice) && (!selected?.speechModels || voices.length === 0);
+    Boolean(selected?.freeformVoice) && (!selected?.speechModels || voices?.length === 0);
   const listsSpeechModels = Boolean(selected?.speechModels) && Boolean(credential);
   const selectedId = selected?.id;
   useEffect(() => {
@@ -455,10 +461,10 @@ export function VoiceSettingsOverlay({
     }
   }
 
-  async function chooseVoice(nextVoiceId: string) {
+  async function chooseVoice(nextVoiceId: string): Promise<boolean> {
     edited.current.add("voiceId");
     setVoiceId(nextVoiceId);
-    if (!credential) return;
+    if (!credential) return false;
     markPending("voice");
     setError(null);
     try {
@@ -466,7 +472,7 @@ export function VoiceSettingsOverlay({
         await rpc.voice.setVoice({ scope, voiceId: nextVoiceId, provider: selected?.id });
       } catch (err) {
         setError(errorText(err, t`Could not save that voice`));
-        return;
+        return false;
       }
       // Saved, so a later model change may show the voice the server moves it to.
       edited.current.delete("voiceId");
@@ -474,14 +480,22 @@ export function VoiceSettingsOverlay({
       await refresh(selected?.id, { keepForm: true }).catch((err: unknown) =>
         setError(errorText(err, t`Could not load voice settings`)),
       );
+      return true;
     } finally {
       markPending(null);
     }
   }
 
+  async function confirmLookedUpVoice(voice: VoiceInfo): Promise<boolean> {
+    if (!selected) return false;
+    setResolvedVoices((current) => ({ ...current, [`${selected.id}:${voice.id}`]: voice }));
+    return chooseVoice(voice.id);
+  }
+
   /** The server moved the voice to one the new model has; show it with the new model's voices. */
   async function showSavedModelVoices(providerId: string) {
     const request = ++voicesRequest.current;
+    setVoiceList({ provider: providerId, voices: null });
     try {
       const listed = await queryClient.fetchQuery(
         queries.voice.voices.queryOptions({
@@ -533,6 +547,7 @@ export function VoiceSettingsOverlay({
     try {
       const saved = await request;
       // The server moved the voice to one the new model has, unless one was typed meanwhile.
+      if (!typedVoice) edited.current.delete("voiceId");
       if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId);
       const update = (current: VoiceCredential[]) =>
         current.map((entry) => (entry.id === saved.id ? saved : entry));
@@ -848,6 +863,33 @@ export function VoiceSettingsOverlay({
               </div>
             </SettingsRow>
           ) : null}
+          {selected && credential && selected.speechModel ? (
+            <VoiceSpeechModelRow
+              value={speechModel}
+              choices={speechModelChoices}
+              listsModels={listsSpeechModels}
+              defaultModel={selected.defaultSpeechModel}
+              disabled={busy}
+              onChange={(next) => {
+                edited.current.add("speechModel");
+                setSpeechModel(next);
+              }}
+              onSelect={(next) => {
+                edited.current.add("speechModel");
+                setSpeechModel(next);
+                void saveSpeechModel(next);
+              }}
+              onBlur={() => void saveSpeechModel()}
+            />
+          ) : null}
+          {selected?.realtimeModels && credential ? (
+            <VoiceCallModelRow
+              models={selected.realtimeModels}
+              value={credential.realtimeModel}
+              disabled={busy}
+              onChange={(next) => void saveCallModel(next)}
+            />
+          ) : null}
           {selected && credential ? (
             <SettingsRow
               label={t`Voice`}
@@ -885,7 +927,7 @@ export function VoiceSettingsOverlay({
                     ) : (
                       <OptionSelect
                         id={voiceSelectId}
-                        value={voiceId}
+                        value={voices ? voiceId : null}
                         disabled={busy}
                         options={voiceOptions.map((voice) => ({
                           value: voice.id,
@@ -900,64 +942,18 @@ export function VoiceSettingsOverlay({
                   {sampleButton}
                 </>
               }
-            />
-          ) : null}
-          {selected && credential && selected.speechModel ? (
-            <SettingsRow
-              label={t`Speech model`}
-              labelFor={speechModelId}
-              control={
-                <div className="w-56">
-                  {listsSpeechModels && speechModelChoices.length ? (
-                    <OptionSelect
-                      id={speechModelId}
-                      value={speechModel}
-                      disabled={busy}
-                      options={[
-                        { value: "", label: t`Default` },
-                        ...(speechModel &&
-                        !speechModelChoices.some((model) => model.id === speechModel)
-                          ? [{ value: speechModel, label: speechModel }]
-                          : []),
-                        ...speechModelChoices.map((model) => ({
-                          value: model.id,
-                          label: model.label,
-                        })),
-                      ]}
-                      onValueChange={(next) => {
-                        edited.current.add("speechModel");
-                        setSpeechModel(next);
-                        void saveSpeechModel(next);
-                      }}
-                    />
-                  ) : (
-                    <Input
-                      id={speechModelId}
-                      value={speechModel}
-                      maxLength={64}
-                      autoComplete="off"
-                      spellCheck={false}
-                      disabled={busy}
-                      placeholder={t`Optional`}
-                      onChange={(event) => {
-                        edited.current.add("speechModel");
-                        setSpeechModel(event.target.value);
-                      }}
-                      onBlur={() => void saveSpeechModel()}
-                      onKeyDown={blurOnEnter}
-                    />
-                  )}
-                </div>
-              }
-            />
-          ) : null}
-          {selected?.realtimeModels && credential ? (
-            <VoiceCallModelRow
-              models={selected.realtimeModels}
-              value={credential.realtimeModel}
-              disabled={busy}
-              onChange={(next) => void saveCallModel(next)}
-            />
+            >
+              {selected.voiceLookup ? (
+                <VoiceIdLookupRow
+                  key={selected.id}
+                  provider={selected.id}
+                  scope={scope}
+                  disabled={busy}
+                  onConfirm={confirmLookedUpVoice}
+                  onError={setError}
+                />
+              ) : null}
+            </SettingsRow>
           ) : null}
           {scope === "account" ? (
             <SettingsSwitchRow
