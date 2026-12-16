@@ -74,7 +74,6 @@ export type ThreadComposerHandle = {
 };
 
 const DRAFT_SAVE_DELAY_MS = 500;
-const MENTION_PICKER_MAX_ROWS = 5;
 
 function samePickerQuery(first: ComposerMentionQuery | null, second: ComposerMentionQuery | null) {
   return (
@@ -296,10 +295,7 @@ export function ThreadComposer({
   }));
   const mentionOptions = useMemo(() => {
     if (mentionQuery === null || composerMentionTargets.length === 0) return [];
-    return filterComposerMentionTargets(composerMentionTargets, mentionQuery.query).slice(
-      0,
-      MENTION_PICKER_MAX_ROWS,
-    );
+    return filterComposerMentionTargets(composerMentionTargets, mentionQuery.query);
   }, [composerMentionTargets, mentionQuery]);
   function slashActionLabel(id: SlashActionId) {
     switch (id) {
