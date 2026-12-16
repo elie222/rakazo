@@ -214,16 +214,16 @@ describePostgres("account deletion billing ordering (PostgreSQL)", () => {
         currentSpaceId: first.actor.spaceId,
         name: "Late",
       }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    ).rejects.toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
     provider.releaseCheckout();
     await expect(pending).resolves.toMatchObject({ url: expect.any(String) });
     await deleting;
     await expect(
       createOrganizationForUser(asSystem(prisma), { userId, name: "Late" }),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
+    ).rejects.toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
     // Auth still has the user row after teardown releases its lease.
     await expect(bootstrapSessionSpace(asSystem(prisma), { id: userId })).rejects.toMatchObject({
-      code: "CONFLICT",
+      code: "ACCOUNT_BEING_DELETED",
     });
     for (const { organizationId } of [first, second])
       await expect(prisma.space.findFirst({ where: { organizationId } })).resolves.toBeNull();

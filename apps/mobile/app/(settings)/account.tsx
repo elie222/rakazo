@@ -14,9 +14,11 @@ import {
   modelCreditsUsd,
   parseLabs,
   planWindowRemainingPercent,
+  SELF_HOST_URL,
   SUPPORT_EMAIL,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
+import { formatUsageCost } from "@rakazo/core/usage-model-labels";
 import { formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -208,14 +210,17 @@ export default function Account() {
     style: "currency",
     currency: "USD",
   });
-  const tokenCount = (value: number | null | undefined) =>
-    value == null ? "—" : formatCompactCount(value, dateLocaleForUi(locale));
-  const cost = (value: number | null | undefined) =>
-    value == null
-      ? undefined
-      : value > 0 && value < 0.01
-        ? `<${usd.format(0.01)}`
-        : usd.format(value);
+  type UsageRow = Pick<UsageSummary, "totalTokens" | "costUsd" | "partial">;
+  // A `+` marks a figure some of the calls did not report.
+  const tokenCount = ({ totalTokens, partial }: UsageRow) =>
+    totalTokens == null
+      ? "—"
+      : `${formatCompactCount(totalTokens, dateLocaleForUi(locale))}${partial?.includes("totalTokens") ? "+" : ""}`;
+  const cost = ({ costUsd, partial }: UsageRow) =>
+    costUsd == null ? undefined : formatUsageCost(usd, costUsd, partial?.includes("costUsd"));
+  const usageFooter = usage?.partial?.some((key) => key === "totalTokens" || key === "costUsd")
+    ? t`+ means some calls did not report this figure.`
+    : undefined;
   const usageBlock = (
     <SettingsRow
       key="usage"
@@ -223,10 +228,10 @@ export default function Account() {
       title={t`Usage`}
       detail={
         usage
-          ? t`${ph({ runs: count.format(usage.runs) })} runs, ${ph({ tokens: tokenCount(usage.totalTokens) })} tokens`
+          ? t`${ph({ runs: count.format(usage.runs) })} runs, ${ph({ tokens: tokenCount(usage) })} tokens`
           : undefined
       }
-      value={cost(usage?.costUsd)}
+      value={usage ? cost(usage) : undefined}
     />
   );
   const planReset = planUsage ? formatResetWait(planUsage.resetsAt) : "";
@@ -317,8 +322,8 @@ export default function Account() {
           key={`${row.provider}:${row.model}`}
           accessible
           title={row.model}
-          detail={`${row.provider}, ${t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row.totalTokens) })} tokens`}`}
-          value={cost(row.costUsd)}
+          detail={`${row.provider}, ${t`${ph({ calls: count.format(row.modelCalls) })} calls, ${ph({ tokens: tokenCount(row) })} tokens`}`}
+          value={cost(row)}
         />
       ))}
     </SettingsGroup>
@@ -391,7 +396,7 @@ export default function Account() {
       >
         {focus === "usage" ? (
           <>
-            <SettingsGroup>
+            <SettingsGroup footer={usageFooter}>
               {usageBlock}
               {creditsRow}
               {mediaRow}
@@ -579,7 +584,7 @@ export default function Account() {
 
         {focus !== "usage" ? (
           <>
-            <SettingsGroup>
+            <SettingsGroup footer={usageFooter}>
               {usageBlock}
               {creditsRow}
             </SettingsGroup>
@@ -643,12 +648,19 @@ export default function Account() {
             />
           ) : null}
           {selfHosted() ? (
-            <SettingsRow
-              accessibilityRole="button"
-              leading={icon({ ios: "heart", android: "heart-outline" })}
-              title={t`Support Rakazo`}
-              onPress={showSelfHostedSupport}
-            />
+            <>
+              <SettingsRow
+                accessibilityRole="link"
+                title={t`Self-hosting guide`}
+                onPress={() => void openExternalUrl(`${SELF_HOST_URL}/#configure-and-operate`)}
+              />
+              <SettingsRow
+                accessibilityRole="button"
+                leading={icon({ ios: "heart", android: "heart-outline" })}
+                title={t`Support Rakazo`}
+                onPress={showSelfHostedSupport}
+              />
+            </>
           ) : null}
           {writeReviewUrl() ? (
             <SettingsRow

@@ -408,11 +408,11 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
       for (let i = 0; i < utterances.length; i += 1) {
         if (session.isStopped || !isCurrentSpeech(epoch)) break;
         const current = next;
-        next = i + 1 < utterances.length ? render(utterances[i + 1] ?? "") : null;
         if (!current) break;
         const rendered = await current;
         if ("error" in rendered) throw rendered.error;
         if (session.isStopped || !isCurrentSpeech(epoch)) break;
+        next = i + 1 < utterances.length ? render(utterances[i + 1] ?? "") : null;
         await playSpeechClip(rendered.audio, session);
       }
       finished = !session.isStopped && isCurrentSpeech(epoch);

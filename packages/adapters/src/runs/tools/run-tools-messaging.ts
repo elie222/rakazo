@@ -342,7 +342,7 @@ export const messagingTools: ToolHandlers = {
       reply.workingNotes.length = 0;
       reply.lastDiscardedMidTurnNarration = text;
       await showNarrationStatus(ctx, text);
-      return call.finish(result);
+      return call.finish({ ...result, posted: false, reason: "working_status_only" });
     }
     if (!repeat) await publishInterimMessage(ctx, text, true);
     // The person already has this message; notes written before it are no longer a missing answer.
@@ -350,7 +350,9 @@ export const messagingTools: ToolHandlers = {
       reply.workingNotes.length = 0;
       reply.lastDiscardedMidTurnNarration = "";
     }
-    return call.finish(result);
+    return call.finish(
+      repeat ? { ...result, posted: false, reason: "already_posted" } : { ...result, posted: true },
+    );
   },
   async message_bot(ctx, call) {
     const { deps, run, bot } = ctx;

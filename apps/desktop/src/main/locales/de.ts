@@ -272,6 +272,8 @@ export const DE_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} wurde entfernt.",
   "Move to Trash": "In den Papierkorb legen",
   "Can't read this part of the screen.": "Dieser Teil des Bildschirms kann nicht gelesen werden.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "„Zeigen und fragen“ funktioniert in anderen Apps. Schiebe das Rakazo-Fenster zur Seite.",
   "Can't tell which window is on top here.":
     "Hier ist nicht erkennbar, welches Fenster vorne liegt.",
   "Password fields can't be picked.": "Passwortfelder können nicht ausgewählt werden.",

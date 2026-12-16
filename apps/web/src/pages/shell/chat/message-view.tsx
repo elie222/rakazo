@@ -1,11 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import {
-  ChatMarkdown,
-  DeferredMarkdownContext,
-  LinkifiedText,
-  withBlockMentions,
-} from "@rakazo/chat-ui/web";
+import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -27,17 +22,9 @@ import {
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
-import {
-  BotAvatar,
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-  cn,
-  resolvePersonaColorDef,
-} from "@rakazo/ui-web";
-import { ArrowLeftRight, ChevronDown, UserRound } from "lucide-react";
-import type { ReactNode } from "react";
-import { memo, Suspense, use, useCallback, useMemo, useState } from "react";
+import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
+import { UserRound } from "lucide-react";
+import { memo, Suspense, use, useCallback, useMemo } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -57,7 +44,6 @@ import {
   ToolOnlyNarration,
   ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
-import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
@@ -74,13 +60,14 @@ import type { PageBlock } from "../../../lib/pages/page-cards";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
-import { SearchClosedHandoffs } from "./handoff-search";
+import { Handoff } from "./handoff";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -95,8 +82,13 @@ import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
 
 const McpAppCard = lazyComponent(() =>
-  import("../../../components/messages/McpAppCard").then((mod) => mod.McpAppCard),
+  import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
 );
+
+const ToolQuestionCard = lazyComponent(() =>
+  import("../../../components/messages/ToolQuestionCard").then((module) => module.ToolQuestionCard),
+);
+
 const PhoneCallCard = lazyComponent(() =>
   import("../../../components/phone-calls/PhoneCallCard").then((module) => module.PhoneCallCard),
 );
@@ -301,12 +293,14 @@ export const MessageView = memo(function MessageView({
           dir="auto"
           style={{ color: speakerColorDef.hex }}
         >
-          <BotAvatar
-            color={speakerBot?.color ?? FALLBACK_BOT_COLOR}
-            avatarSet={speakerBot?.avatarSet}
-            identity={message.botId}
-            size={22}
-          />
+          <AvatarDownloadMenu name={speakerName}>
+            <BotAvatar
+              color={speakerBot?.color ?? FALLBACK_BOT_COLOR}
+              avatarSet={speakerBot?.avatarSet}
+              identity={message.botId}
+              size={22}
+            />
+          </AvatarDownloadMenu>
           {speakerName}
         </div>
       ) : author ? (
@@ -650,12 +644,14 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "tool_question") {
             return (
               <div key={i} className="flex justify-start">
-                <ToolQuestionCard
-                  block={block}
-                  messageId={message.id}
-                  target={artifactTarget}
-                  canAnswer={canAnswer}
-                />
+                <Suspense fallback={null}>
+                  <ToolQuestionCard
+                    block={block}
+                    messageId={message.id}
+                    target={artifactTarget}
+                    canAnswer={canAnswer}
+                  />
+                </Suspense>
               </div>
             );
           }
@@ -908,49 +904,6 @@ export const MessageView = memo(function MessageView({
     </>
   );
 });
-
-/** Find needs rendered text, but a closed handoff must not fetch link icons or images. */
-function Handoff({
-  label,
-  children,
-  actions,
-}: {
-  label: string;
-  children: ReactNode;
-  actions: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const searchable = use(SearchClosedHandoffs);
-  return (
-    <Collapsible onOpenChange={setOpen} className="w-full min-w-0">
-      <CollapsibleTrigger className="group mx-auto flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-body-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        <ArrowLeftRight aria-hidden size={14} className="shrink-0" />
-        <span data-handoff-label="" className="wrap-anywhere">
-          {label}
-        </span>
-        <ChevronDown
-          aria-hidden
-          size={14}
-          className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-180 motion-reduce:transition-none"
-        />
-      </CollapsibleTrigger>
-      {/* Measure the disclosure immediately, before any deferred media loads. */}
-      <CollapsibleContent data-handoff-body="" hiddenUntilFound className="transition-none">
-        {children && (open || searchable) ? (
-          <div
-            dir="auto"
-            className="mx-auto mt-1 w-fit max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
-          >
-            <DeferredMarkdownContext value={!open && searchable}>
-              {children}
-            </DeferredMarkdownContext>
-          </div>
-        ) : null}
-        {open ? actions : null}
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
 
 /** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
 function BotMention({

@@ -672,6 +672,7 @@ export class PiAgentRuntime implements AgentRuntime {
           return buildTurnCheckpoint({
             sentContext,
             stateMessages: agent.state.messages,
+            routineReplay: host.routineReplay,
             restoringCalls: prepared.restoringCalls,
             tools,
             pendingToolCallId,

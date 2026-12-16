@@ -23,7 +23,9 @@ import { fallbackSystemPrompt, withInitialSteering } from "../runtime.prompt.js"
 import { isAnsweredOnResumeCall, isAnsweredOnResumeResult } from "./pi-runtime-checkpoint.js";
 import { sanitizeError } from "./pi-runtime-errors.js";
 import {
+  HISTORY_ASSISTANT,
   isHistoryReply,
+  NO_USAGE,
   speakerText,
   toHistory,
   toPiImages,
@@ -32,6 +34,7 @@ import {
 import { thinkingLevelFor } from "./pi-runtime-models.js";
 import type { TurnOutput } from "./pi-runtime-output.js";
 import type { PiSessionHandle, PiSessionRecorder } from "./pi-session.js";
+import { savedScriptFailure } from "./tools/code-mode/code-mode.tool-definition.js";
 import type { ToolHost } from "./tools/pi-runtime-tools.js";
 import { agentToolDefinitions } from "./tools/pi-runtime-tools.js";
 
@@ -184,18 +187,71 @@ export async function preparePiTurn(
     ]);
     if (!restored) {
       // Only the person's messages go under their label; anyone else's is framed by origin.
-      await agent.prompt(
-        promptWithSteering(
-          (item) =>
-            item.origin === "user"
-              ? steeringText(item)
-              : midTaskMessageFromPrompt(steeringText(item), item.origin),
-          request.promptSpeaker
-            ? speakerText(request.promptSpeaker, request.prompt)
-            : request.prompt,
-        ),
-        images?.length ? images : undefined,
+      const prompt = promptWithSteering(
+        (item) =>
+          item.origin === "user"
+            ? steeringText(item)
+            : midTaskMessageFromPrompt(steeringText(item), item.origin),
+        request.promptSpeaker ? speakerText(request.promptSpeaker, request.prompt) : request.prompt,
       );
+      if (initialSteering.length || images?.length) request.routineScript = undefined;
+      const script = request.routineScript;
+      const tool = script?.code && getTools().find((t) => t.name === "code_mode");
+      if (!tool || !script?.code) {
+        await agent.prompt(prompt, images?.length ? images : undefined);
+        return;
+      }
+      const args = { code: script.code, save: true };
+      // Consume before dispatch. A model retry must never repeat a partially executed script.
+      script.code = undefined;
+      const id = `routine_${request.runId}`;
+      toolCallIds.used.add(id);
+      // Keep connector data in a tool result, separate from the owner's instructions.
+      const timestamp = Date.now();
+      const messages: Message[] = [
+        { role: "user", content: prompt, timestamp },
+        {
+          role: "assistant",
+          content: [{ type: "toolCall", id, name: tool.name, arguments: args }],
+          ...HISTORY_ASSISTANT,
+          usage: NO_USAGE,
+          stopReason: "toolUse",
+          timestamp,
+        },
+      ];
+      host.routineReplay = { id, start: messages, offered: offeredToolNames, completed: [] };
+      let result: AgentToolResult<unknown>;
+      let failed = false;
+      try {
+        result = await tool.execute(id, args, signal);
+      } catch {
+        signal.throwIfAborted();
+        failed = true;
+        result = { content: [{ type: "text", text: savedScriptFailure }], details: undefined };
+      } finally {
+        host.routineReplay = undefined;
+      }
+      if (host.pausePending) return;
+      signal.throwIfAborted();
+      if (result.terminate) {
+        output.endAtToolResult(terminatingReplyText(result));
+        return;
+      }
+      messages.push({
+        role: "toolResult",
+        toolCallId: id,
+        toolName: tool.name,
+        content: result.content,
+        isError: failed,
+        timestamp: Date.now(),
+      });
+      for (const message of messages) {
+        agent.state.messages.push(message);
+        await piSession?.appendMessage(withoutSavedToolEvidence(message));
+      }
+      output.recordReplayedCall();
+      output.expectFinalReply();
+      await agent.continue();
       return;
     }
     // Complete unresolved calls before another model choice. The executor

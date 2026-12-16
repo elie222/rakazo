@@ -114,7 +114,7 @@ describePostgres("provisionMessagingIdentity (PostgreSQL)", () => {
       await system.messagingIdentity.deleteMany({ where: { userId } });
       await system.organization.delete({ where: { id: spaceId } });
 
-      await expect(provision(from)).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(provision(from)).rejects.toMatchObject({ code: "ACCOUNT_BEING_DELETED" });
       expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
     } finally {
       await system.user.delete({ where: { id: userId } });

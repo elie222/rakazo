@@ -1198,6 +1198,48 @@ describe("redactSecrets", () => {
   });
 });
 
+describe("createStreamingRedactor breaks between turns", () => {
+  it("hides a secret split across a break and shows the break elsewhere", () => {
+    const redactor = createStreamingRedactor(["hunterabcxyz"]);
+    const first = redactor.push("Token hunter");
+    expect(first).not.toContain("hunter");
+    const rest = redactor.push("abcxyz saved.", "\n\n") + redactor.finish();
+    expect(first + rest).toBe("Token [redacted] saved.");
+    const plain = createStreamingRedactor(["hunterabcxyz"]);
+    expect(plain.push("Done.", "") + plain.push("Next.", "\n\n") + plain.finish()).toBe(
+      "Done.\n\nNext.",
+    );
+  });
+
+  it("matches the displayed multiline value as well as the uninterrupted model text", () => {
+    const stream = createStreamingRedactor(["abc\n\ndef", "xyz123"]);
+    const output =
+      stream.push("abc") +
+      stream.push("def xyz", "\n\n") +
+      stream.push("1", "\n\n") +
+      stream.push("23", "\n\n") +
+      stream.finish();
+    expect(output).toBe("[redacted] [redacted]");
+  });
+
+  it("keeps enough model text when a chunk would cut inside a break", () => {
+    const stream = createStreamingRedactor(["abcd"]);
+    expect(stream.push("ab") + stream.push("cd", "\n\n") + stream.finish()).toBe("[redacted]");
+  });
+
+  it("shows the break when there is nothing to hide", () => {
+    const redactor = createStreamingRedactor([]);
+    expect(redactor.push("Done.") + redactor.push("Next.", "\n\n")).toBe("Done.\n\nNext.");
+  });
+
+  it("still matches whitespace the model wrote", () => {
+    const redactor = createStreamingRedactor(["hunter\n\nabcxyz"]);
+    expect(
+      redactor.push("Token hunter") + redactor.push("\n\nabcxyz saved.") + redactor.finish(),
+    ).toBe("Token [redacted] saved.");
+  });
+});
+
 describe("createStreamingRedactor", () => {
   it("hides a value split between skipped text and the next chunk", () => {
     const redactor = createStreamingRedactor(["hunter123xyz"]);

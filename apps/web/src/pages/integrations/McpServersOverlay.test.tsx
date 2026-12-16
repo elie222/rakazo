@@ -73,6 +73,7 @@ vi.mock("@rakazo/ui-web", async () => {
   const container = ({ children }: { children: ReactNode }) => createElement("div", null, children);
   return Object.fromEntries([
     ["BotAvatar", () => null],
+    ["cn", (...classes: unknown[]) => classes.filter(Boolean).join(" ")],
     ...[
       "AlertDialog",
       "AlertDialogContent",
