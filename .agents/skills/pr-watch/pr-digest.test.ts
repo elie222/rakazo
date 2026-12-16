@@ -606,32 +606,6 @@ describe("pr-digest", () => {
       html_url: "https://github.com/example/project/actions/runs/7",
     };
 
-    it("counts only this PR's metadata check and workflow on a shared commit", () => {
-      const name = "ci / Tests / Checks";
-      const own = { ...passed, name: "PR metadata #1" };
-      const sibling = { ...passed, name: "PR metadata #12", conclusion: "failure" };
-      const checks = [[{ ...passed, name }, sibling, own]];
-      const workflows = [
-        [
-          {
-            ...workflow,
-            path: ".github/workflows/pr-metadata.yml",
-            name: sibling.name,
-            display_title: sibling.name,
-            status: "completed",
-            conclusion: "failure",
-          },
-        ],
-      ];
-      expect(runDigest({ required: [name], checks, workflows }).stdout).toContain("VERDICT green");
-      expect(
-        runDigest({ required: [name], checks: [[{ ...passed, name }, sibling]] }).stdout,
-      ).toContain("VERDICT pending (1)");
-      expect(runDigest({ check: { ...own, conclusion: "failure" } }).stdout).toContain(
-        "VERDICT failures",
-      );
-    });
-
     it("counts a queued workflow with no jobs as pending and names it", () => {
       const result = runDigest({ check: passed, workflows: [[workflow]] });
       expect(result.status).toBe(12);
@@ -772,6 +746,28 @@ describe("pr-digest", () => {
       const sibling = { context: "PR metadata #12", state: "success" };
       const result = runDigest({ required: [name], check, statuses: [[sibling]] });
       expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("requires the trusted metadata status even when a PR job uses its name", () => {
+      const name = "ci / Tests / Checks";
+      const passed = { ...running, name, status: "completed", conclusion: "success" };
+      const checks = [[passed, { ...passed, name: "PR metadata #1" }]];
+      const result = runDigest({ required: [name], checks });
+      expect(result.stdout).toContain("VERDICT pending (1)");
+    });
+
+    it("reports a blocked metadata trigger instead of waiting for a status it cannot post", () => {
+      const name = "ci / Tests / Checks";
+      const check = { ...running, name, status: "completed", conclusion: "success" };
+      const blocked = {
+        name: "PR metadata",
+        event: "pull_request_target",
+        status: "completed",
+        conclusion: "startup_failure",
+        html_url: "https://github.com/example/project/actions/runs/7",
+      };
+      const result = runDigest({ required: [name], check, workflows: [[blocked]] }, "--watch", "1");
+      expect(result.stdout).toContain("VERDICT failures");
     });
 
     it("waits for pending metadata alongside static required checks", () => {
