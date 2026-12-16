@@ -60,7 +60,7 @@ function recordWarnings() {
   return sink;
 }
 
-function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS) {
+function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS, callResult?: Record<string, unknown>) {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     if (request.method !== "POST") return new Response(null, { status: 405 });
@@ -91,7 +91,7 @@ function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS) {
       return Response.json({
         jsonrpc: "2.0",
         id: message.id,
-        result: {
+        result: callResult ?? {
           content: [{ type: "text", text: "ok" }],
           structuredContent: message.params?.arguments ?? {},
         },
@@ -508,5 +508,34 @@ describe("MCP tool discovery with a non-object output schema", () => {
     } finally {
       await client.close();
     }
+  });
+});
+
+describe("MCP tool results with array structured content", () => {
+  async function callWith(result: Record<string, unknown>) {
+    const session = new McpSession();
+    try {
+      await session.connectRemote({
+        url: "https://mcp.example.test/mcp",
+        network: { ...TEST_NETWORK, fetch: fixtureFetch([], result) },
+      });
+      return await session.callTool("list_pull_requests");
+    } finally {
+      await session.close();
+    }
+  }
+
+  it("returns the array as the server sent it", async () => {
+    const result = {
+      content: [{ type: "text", text: "2 pull requests" }],
+      structuredContent: [{ number: 1 }, { number: 2 }],
+    };
+    await expect(callWith(result)).resolves.toEqual(result);
+  });
+
+  it("still rejects malformed content", async () => {
+    await expect(callWith({ content: "text", structuredContent: [] })).rejects.toThrow(
+      /expected array/,
+    );
   });
 });

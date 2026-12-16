@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { ClientRequest } from "@modelcontextprotocol/sdk/types.js";
-import { ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
 import type {
   JsonSchemaType,
@@ -53,7 +53,7 @@ export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
   };
 }
 
-/** An MCP client whose tool-output checks survive one uncompilable or non-object schema. */
+/** An MCP client that tolerates uncompilable or non-object output schemas and non-object results. */
 export function createMcpClient(
   info: { name: string; version: string },
   options?: NonNullable<ConstructorParameters<typeof Client>[1]>,
@@ -80,6 +80,14 @@ const ToleratedListToolsResultSchema = z.preprocess(
   ListToolsResultSchema,
 );
 
+/**
+ * The SDK requires `structuredContent` to be an object, but some servers (GitHub's, for
+ * example) return an array from list tools, which would reject the whole result.
+ */
+export const ToleratedCallToolResultSchema = CallToolResultSchema.extend({
+  structuredContent: z.unknown().optional(),
+});
+
 class ToleratingMcpClient extends Client {
   override request<T extends AnySchema>(
     request: ClientRequest,
@@ -88,6 +96,11 @@ class ToleratingMcpClient extends Client {
   ): Promise<SchemaOutput<T>> {
     if (request.method === "tools/list" && (resultSchema as AnySchema) === ListToolsResultSchema) {
       return super.request(request, ToleratedListToolsResultSchema, options) as Promise<
+        SchemaOutput<T>
+      >;
+    }
+    if (request.method === "tools/call" && (resultSchema as AnySchema) === CallToolResultSchema) {
+      return super.request(request, ToleratedCallToolResultSchema, options) as Promise<
         SchemaOutput<T>
       >;
     }
