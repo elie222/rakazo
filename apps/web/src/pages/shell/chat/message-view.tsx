@@ -272,7 +272,8 @@ export const MessageView = memo(function MessageView({
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
-  const handoffOwnsActions = !quotesOnly && isStandaloneHandoff(message);
+  const standaloneHandoff = isStandaloneHandoff(message);
+  const handoffOwnsActions = !quotesOnly && standaloneHandoff;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const hoverActions =
     peerReceipt || pointPanel ? null : (
@@ -724,6 +725,7 @@ export const MessageView = memo(function MessageView({
                 className={cn(
                   "flex flex-col gap-1",
                   message.role === "user" ? "items-end" : "items-start",
+                  standaloneHandoff && "items-center",
                 )}
               >
                 {pictures.length === 1 ? (
@@ -760,7 +762,11 @@ export const MessageView = memo(function MessageView({
             return (
               <div
                 key={i}
-                className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+                className={cn(
+                  "flex",
+                  message.role === "user" && "justify-end",
+                  standaloneHandoff && "justify-center",
+                )}
               >
                 <ArtifactFileCard
                   target={artifactTarget}

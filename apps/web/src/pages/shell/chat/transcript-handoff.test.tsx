@@ -39,6 +39,31 @@ it("expands and collapses a handoff with the saved sender and recipient labels",
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
 });
 
+it("keeps attachments visible under a collapsed handoff without repeating the sender", () => {
+  renderTranscript(
+    [
+      message("hand", G1, [
+        { kind: "handoff", fromBotId: G1, toBotId: G2, text: "Please review" },
+        { kind: "file", artifactId: "file", name: "notes.md", mimeType: "text/markdown", size: 32 },
+      ]),
+    ],
+    {
+      members: [
+        { botId: G1, name: "Sender" },
+        { botId: G2, name: "Team" },
+      ],
+      bots: [],
+      archivedBots: [],
+    },
+  );
+  const row = container.querySelector('[data-message-id="hand"]')!;
+  expect(header("hand")).toBeNull();
+  expect(row.querySelector("[data-handoff-label]")?.textContent).toBe("Sender messaged Team");
+  const file = row.querySelector("[data-message-attachment]")!;
+  expect(file.textContent).toContain("notes.md");
+  expect(file.closest("[data-handoff-body]")).toBeNull();
+});
+
 it("shows standalone handoff actions only while open and keeps mixed message actions", () => {
   const handoff = { kind: "handoff", fromBotId: G1, toBotId: G2, text: "Please review" } as const;
   renderTranscript(
