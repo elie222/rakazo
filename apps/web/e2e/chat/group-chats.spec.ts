@@ -164,6 +164,12 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await expect(composer).toHaveValue(`${draft}にほんご`);
   await expect(composer).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
   await expect(mention).toBeVisible();
+  // Hiding the native glyphs must not change any pixels under the chip.
+  const nativeHidden = await mention.screenshot({
+    animations: "disabled",
+    style: "textarea { -webkit-text-fill-color: transparent !important; }",
+  });
+  expect((await mention.screenshot({ animations: "disabled" })).equals(nativeHidden)).toBe(true);
   await captureScreenshot(page, testInfo, "group-composer-ime");
   await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
   await cdp.detach();

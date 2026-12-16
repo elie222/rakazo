@@ -654,7 +654,7 @@ const ComposerBody = memo(function Composer({
     setReplyAnnouncement(t`Reply cancelled`);
     textareaRef.current?.focus();
   };
-
+  const surface = docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card";
   return (
     <fieldset
       ref={setFieldset}
@@ -763,7 +763,7 @@ const ComposerBody = memo(function Composer({
         className={`grid content-end items-center rounded-[26px] border pe-2.5 ps-3 transition-colors data-[expanded=true]:rounded-[18px] [&_button:disabled]:pointer-events-auto ${
           point === "pill"
             ? "point-pill border-transparent bg-transparent"
-            : `border-border focus-within:border-input ${docked ? "bg-card" : point ? "bg-popover" : "bg-background dark:bg-card"}`
+            : `border-border focus-within:border-input ${surface}`
         } ${grid.bar}`}
       >
         <input
@@ -942,6 +942,7 @@ const ComposerBody = memo(function Composer({
               text={draft}
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
+              mask={imeComposing ? surface : undefined}
               className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "text-transparent *:text-foreground" : "text-foreground"}`}
             />
           </div>

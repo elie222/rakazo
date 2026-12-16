@@ -118,12 +118,14 @@ export function ComposerMentionHighlights({
   text,
   bindings,
   targets,
+  mask,
   className,
 }: {
   ref: Ref<HTMLDivElement>;
   text: string;
   bindings: readonly ComposerMentionBinding[];
   targets: readonly ComposerMention[];
+  mask?: string;
   className: string;
 }) {
   const current = new Map(targets.map((target) => [mentionChipKey(target), target]));
@@ -134,24 +136,26 @@ export function ComposerMentionHighlights({
         if (!binding) return <Fragment key={index}>{segment.text}</Fragment>;
         const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
         return (
-          <span
-            key={index}
-            data-testid="mention-chip"
-            data-mention-kind={mention.kind}
-            className="rounded-full bg-accent ring-1 ring-accent box-decoration-clone"
-            style={
-              mention.kind === "bot" && mention.color
-                ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
-                : undefined
-            }
-          >
-            <span className="relative text-transparent">
-              @
-              <span className="absolute inset-0 grid place-items-center">
-                <MentionCardIcon mention={mention} />
+          // Native IME text stays visible. Cover the raw token beneath the translucent chip.
+          <span key={index} className={mask}>
+            <span
+              data-testid="mention-chip"
+              data-mention-kind={mention.kind}
+              className="rounded-full bg-accent ring-1 ring-accent box-decoration-clone"
+              style={
+                mention.kind === "bot" && mention.color
+                  ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
+                  : undefined
+              }
+            >
+              <span className="relative text-transparent">
+                @
+                <span className="absolute inset-0 grid place-items-center">
+                  <MentionCardIcon mention={mention} />
+                </span>
               </span>
+              {segment.text.slice(1)}
             </span>
-            {segment.text.slice(1)}
           </span>
         );
       })}
