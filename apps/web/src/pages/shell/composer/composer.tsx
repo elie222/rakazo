@@ -6,6 +6,7 @@ import {
   composerMentionQuery,
   composerMentionsForPrompt,
   composerSelectedMentions,
+  continueComposerListOnNewline,
   mentionChipKey,
   newClientId,
   replyAttachment,
@@ -897,6 +898,26 @@ const ComposerBody = memo(function Composer({
                   event.preventDefault();
                   void send();
                   return;
+                }
+                if (
+                  event.key === "Enter" &&
+                  !event.ctrlKey &&
+                  !event.metaKey &&
+                  !event.altKey &&
+                  !(event.nativeEvent.isComposing || event.keyCode === 229)
+                ) {
+                  const field = event.currentTarget;
+                  const continued = continueComposerListOnNewline(
+                    field.value,
+                    field.selectionStart,
+                    field.selectionEnd,
+                  );
+                  if (continued) {
+                    event.preventDefault();
+                    pendingCaret.current = { start: continued.caret, end: continued.caret };
+                    updateDraft(continued.text, continued.caret, continued.caret);
+                    return;
+                  }
                 }
                 if (
                   event.key !== "Escape" ||

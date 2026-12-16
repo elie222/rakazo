@@ -21,6 +21,7 @@ import {
   composerSelectedMentions,
   composerSlashOptions,
   composerSlashQuery,
+  continueComposerListAfterInsertedNewline,
   filterComposerMentionTargets,
   removeComposerSlashQuery,
   resolveComposerMentionBackspace,
@@ -28,6 +29,7 @@ import {
   resolveMentionPickerKey,
   serializeComposerPrompt,
   truncateSlashDescription,
+  updateComposerMentionBindings,
 } from "@rakazo/core";
 import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
 import type { Ref } from "react";
@@ -349,6 +351,34 @@ export function ThreadComposer({
     // The native input can report the text it already shows again, for instance after the
     // composer moved its caret. That is no edit, and the caret it implies would be the end.
     if (nativeValue === previous) return;
+    const continued = continueComposerListAfterInsertedNewline(
+      previous,
+      nativeValue,
+      nativeSelection.current,
+    );
+    if (continued) {
+      const bindings = updateComposerMentionBindings(
+        previous,
+        continued.text,
+        bindingsRef.current,
+        {
+          before: [nativeSelection.current, ...selectionHistory.current.toReversed()],
+          after: { start: continued.caret, end: continued.caret },
+        },
+      );
+      pendingNativeEdit.current = null;
+      selectMention(null);
+      updateBindings(bindings);
+      draftRef.current = continued.text;
+      setDraft(continued.text);
+      if (!continued.text) setWrapped(false);
+      completedSelection.current = null;
+      nativeSelection.current = { start: continued.caret, end: continued.caret };
+      selectionHistory.current = [nativeSelection.current];
+      setSelection(nativeSelection.current);
+      updatePickerQueries(continued.text, continued.caret);
+      return;
+    }
     let prefix = 0;
     while (
       prefix < previous.length &&

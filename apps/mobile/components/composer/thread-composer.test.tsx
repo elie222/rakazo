@@ -1638,4 +1638,21 @@ describe("thread composer isolation", () => {
     const callButton = container.querySelector('button[aria-label="Call"]')!;
     expect(style(callButton).marginBottom).toBe(6);
   });
+
+  it("continues bulleted and numbered lists on newline and exits on an empty item", () => {
+    const field = () => container.querySelector("input")!;
+    type("- first");
+    type("- first\n");
+    expect(field().getAttribute("value")).toBe("- first\n- ");
+    expect(field().dataset.selection).toBe(JSON.stringify({ start: 10, end: 10 }));
+
+    type("- first\n- \n");
+    expect(field().getAttribute("value")).toBe("- first\n");
+    expect(field().dataset.selection).toBe(JSON.stringify({ start: 8, end: 8 }));
+
+    type("1. first");
+    type("1. first\n");
+    expect(field().getAttribute("value")).toBe("1. first\n2. ");
+    expect(field().dataset.selection).toBe(JSON.stringify({ start: 12, end: 12 }));
+  });
 });
