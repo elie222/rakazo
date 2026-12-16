@@ -140,21 +140,19 @@ it("cuts a long answer at a sentence and points to the chat", async () => {
   );
 });
 
-it("writes words once when the model nods before it delegates them", async () => {
+it("writes words once even when the model delegates long after acknowledging them", async () => {
   call.heard("Znajdź mi ekspres do kawy.");
   call.said("Mm-hmm.", false);
-  vi.advanceTimersByTime(2_500);
+  vi.advanceTimersByTime(10_000);
   await delegate("d1");
   expect(bot.chat).toEqual(["user -> bot: Znajdź mi ekspres do kawy.", "bot: Mm-hmm."]);
 });
 
-it("writes small talk in order soon after the model answered it", () => {
+it("records small talk in order at the next turn and at hangup", () => {
   call.heard("Dzień dobry.");
   call.said("Dzień dobry!", false);
-  vi.advanceTimersByTime(5_000);
-  expect(bot.chat).toEqual(["user: Dzień dobry.", "bot: Dzień dobry!"]);
-
   call.heard("Co słychać?");
+  expect(bot.chat).toEqual(["user: Dzień dobry.", "bot: Dzień dobry!"]);
   call.said("Wszystko dobrze.", false);
   call.heard("To świetnie.");
   call.end();

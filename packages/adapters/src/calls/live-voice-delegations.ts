@@ -6,8 +6,6 @@ import type { LiveVoiceRunOutcome } from "./live-voice-run.js";
 const MAX_SPOKEN_CHARS = 1_000;
 /** After a goodbye the caller has this long to go on before the call ends. */
 const GOODBYE_TIMEOUT_MS = 5_000;
-/** The model may still delegate the caller's words this long after it began to answer them. */
-const DELEGATION_WAIT_MS = 5_000;
 
 interface SentWords {
   runId: string;
@@ -53,9 +51,6 @@ export class LiveVoiceDelegations {
   private unrecorded: string[] = [];
   /** What the model answered to those words, held back with them until it is clear who answers. */
   private reply: string[] = [];
-  private held: ReturnType<typeof setTimeout> | undefined;
-  /** The caller's last turn, while it is in the chat and the bot was not asked about it. */
-  private unasked = "";
   private working = 0;
   private readonly followed = new Map<string, AbortController>();
   private goodbye: ReturnType<typeof setTimeout> | undefined;
@@ -81,17 +76,15 @@ export class LiveVoiceDelegations {
   /** `relayed` lines read out an answer the bot has already written in the chat. */
   said(text: string, relayed: boolean): void {
     if (!relayed || this.goodbye) this.reply.push(text);
-    if (relayed || this.goodbye || !this.unrecorded.length) this.flush();
-    else this.held ??= setTimeout(() => this.flush(), DELEGATION_WAIT_MS);
+    // An acknowledgement can precede a handoff by any amount. Until the next turn,
+    // only the live transcript should show words that send() might still write.
+    if (this.goodbye || !this.unrecorded.length) this.flush();
     if (this.working && !this.goodbye) this.host.working();
   }
 
   /** Records what is still held back. */
-  flush(): void {
-    clearTimeout(this.held);
-    this.held = undefined;
+  private flush(): void {
     for (const line of this.unrecorded) this.host.record("user", line);
-    if (this.unrecorded.length) this.unasked = this.unrecorded.join(" ");
     this.unrecorded = [];
     for (const line of this.reply) this.host.record("bot", line);
     this.reply = [];
@@ -107,9 +100,8 @@ export class LiveVoiceDelegations {
       this.host.answer(callId, LIVE_VOICE_DELEGATION_REPLIES.sayGoodbye, true);
       return;
     }
-    const words = this.unrecorded.join(" ") || this.unasked;
+    const words = this.unrecorded.join(" ");
     this.unrecorded = [];
-    this.unasked = "";
     if (!words) {
       const { alreadyWorking, nothingToHandOver } = LIVE_VOICE_DELEGATION_REPLIES;
       this.host.answer(callId, this.working ? alreadyWorking : nothingToHandOver, false);

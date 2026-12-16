@@ -329,6 +329,7 @@ export function startCall(
       },
       onConsentBlocked: (error) => {
         if (!isActive()) return;
+        if (call.realtimeOnly) return end(errorText(error, t`Could not start the call`));
         liveMode = false;
         liveClient = null;
         blockForConsent(error);

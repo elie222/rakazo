@@ -293,11 +293,12 @@ describe("mobile call session", () => {
   });
 
   it.each([
-    { realtimeOnly: true, goesOn: false },
-    { realtimeOnly: undefined, goesOn: true },
+    { realtimeOnly: true, goesOn: false, consentDenied: false },
+    { realtimeOnly: undefined, goesOn: true, consentDenied: false },
+    { realtimeOnly: true, goesOn: false, consentDenied: true },
   ])(
-    "goes on turn by turn after a refused live call only when its provider may be billed ($goesOn)",
-    async ({ realtimeOnly, goesOn }) => {
+    "allows turn-by-turn billing only for eligible calls ($realtimeOnly, $consentDenied)",
+    async ({ realtimeOnly, goesOn, consentDenied }) => {
       const fake = fakes();
       let live: MobileLiveVoiceHost | undefined;
       startCall(
@@ -317,14 +318,16 @@ describe("mobile call session", () => {
         },
       );
 
-      live?.onFallback("No voice time left.");
+      const reason = consentDenied ? "Consent denied." : "No voice time left.";
+      if (consentDenied) {
+        live?.onConsentBlocked(new AiConsentBlocked(reason));
+        toggleMute();
+      } else live?.onFallback(reason);
       await flush();
 
       expect(Boolean(getSnapshot())).toBe(goesOn);
       expect(fake.recordings).toHaveLength(goesOn ? 1 : 0);
-      expect(vi.mocked(fake.deps.showError).mock.calls).toEqual(
-        goesOn ? [] : [["No voice time left."]],
-      );
+      expect(vi.mocked(fake.deps.showError).mock.calls).toEqual(goesOn ? [] : [[reason]]);
     },
   );
 
