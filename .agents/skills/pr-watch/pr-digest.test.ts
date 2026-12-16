@@ -513,12 +513,18 @@ describe("pr-digest", () => {
           body: `<!-- greptile_summary -->\n\n<sub>Reviews (1) · Last reviewed commit: ["Change"](https://github.com/example/project/commit/${sha})</sub>`,
         });
       const stale = summary("def");
-      const result = runDigest(
-        { labels: ["review:greptile"], conversations: [[stale], [stale], [summary("abc")]] },
-        "--watch",
-        "1",
-      );
-      expect(result.stdout).toContain("VERDICT green");
+      for (const labels of [[], ["review:greptile"]]) {
+        const result = runDigest(
+          { labels, conversations: [[stale], [stale], [summary("abc")]] },
+          "--watch",
+          "1",
+        );
+        expect(result.stdout).toContain("VERDICT green");
+      }
+      const staleQodo = sticky([]);
+      staleQodo.body = staleQodo.body.replace("abc0000", "def0000");
+      const takeover = runDigest({ conversation: [staleQodo, summary("abc")] });
+      expect(takeover.stdout).toContain("VERDICT green");
     });
 
     it("wakes the watch when an edit adds a finding", () => {

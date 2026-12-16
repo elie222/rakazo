@@ -24,6 +24,8 @@ export interface WebSearchHit {
   title: string;
   url: string;
   snippet: string;
+  /** Publication day (`YYYY-MM-DD`), when the provider gives one. */
+  published?: string;
 }
 
 export interface WebFetchRequest {
