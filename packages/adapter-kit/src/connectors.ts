@@ -30,7 +30,9 @@ export interface ConnectorTool {
 
 export type OutgoingDraftDescriptor = {
   source: string;
-  defaults?: Record<string, string | boolean>;
+  defaults?: Record<string, string | boolean | readonly []>;
+  /** Non-editable context arguments (such as a reply thread id) kept untouched when approved. */
+  preservedKeys?: readonly string[];
 } & (
   | {
       kind: "email" | "message";

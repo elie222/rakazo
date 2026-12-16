@@ -558,11 +558,11 @@ export function useThreadFeedback(
   newNonce: () => string,
   echoed?: ReadonlySet<number>,
 ) {
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ text: string; fetch: boolean } | null>(null);
   const allSends = useSyncExternalStore(subscribe, getUnsentSends, getUnsentSends);
   const activeThread = useRef(threadKey);
   activeThread.current = threadKey;
-  useEffect(() => setError(null), [threadKey]);
+  useEffect(() => setErrorState(null), [threadKey]);
   useEffect(() => {
     if (!threadKey) return;
     screens.set(threadKey, (screens.get(threadKey) ?? 0) + 1);
@@ -584,12 +584,15 @@ export function useThreadFeedback(
     if (threadKey && echoed) confirmEchoes(threadKey, echoed);
   }, [threadKey, echoed]);
   return {
-    error,
-    setError(value: string | null) {
-      if (threadKey === activeThread.current) setError(value);
+    error: errorState?.text ?? null,
+    errorFromFetch: errorState?.fetch ?? false,
+    setError(value: string | null, options?: { fetch?: boolean }) {
+      if (threadKey === activeThread.current) {
+        setErrorState(value ? { text: value, fetch: Boolean(options?.fetch) } : null);
+      }
     },
     refreshed(key = threadKey) {
-      if (key === activeThread.current) setError(null);
+      if (key === activeThread.current) setErrorState(null);
     },
     unsentSends: allSends.filter(
       (a) =>

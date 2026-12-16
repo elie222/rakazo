@@ -1,6 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
-import { voiceCatalogEntry, voiceConnectionName } from "@rakazo/adapters";
+import {
+  voiceCatalogEntry,
+  voiceConnectionName,
+  voiceProviderHasModelScopedVoices,
+} from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential } from "@rakazo/contracts";
 import {
   findModelCredential,
@@ -37,7 +41,7 @@ export async function updateVoiceSpeechModel(
     actor,
     input,
     { speechModel: speechModelValue(input.speechModel) },
-    Boolean(entry.speechModels),
+    voiceProviderHasModelScopedVoices(input.provider),
   );
 }
 
@@ -159,4 +163,28 @@ export async function listConnectionVoices(
     model: speechModel || undefined,
     realtimeModel: realtimeModel || undefined,
   });
+}
+
+export async function lookupConnectionVoice(
+  deps: VoiceDeps,
+  actor: Actor,
+  input: VoiceModelInput & { voiceId: string },
+) {
+  const row = await loadVoiceCredential(deps, actor, input.provider, input.scope, input.signal);
+  if (!row) {
+    throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
+  }
+  const provider = await voiceProviderFor(deps, row.cred.provider);
+  if (!provider.lookupVoice) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "This voice provider cannot look up voices by ID.",
+    });
+  }
+  return withVoiceConnection(row.cred.provider, row.linked, () =>
+    provider.lookupVoice!(
+      row.apiKey,
+      input.voiceId,
+      voiceContext(actor, AbortSignal.timeout(15_000)),
+    ),
+  );
 }
