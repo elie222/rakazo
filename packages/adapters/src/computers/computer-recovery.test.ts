@@ -71,6 +71,7 @@ async function fixture(provider: "fake" | "desktop" = "fake") {
   // Model the atomic scalar predicates used by claims, including stale references
   // and the updatedAt claim stamp used for booting reclaim / end-of-boot writes.
   const computer = {
+    findUnique: vi.fn(async () => ({ ...row })),
     findUniqueOrThrow: vi.fn(async () => ({ ...row })),
     findFirst: vi.fn(async () => ({
       state: "running",
@@ -102,7 +103,9 @@ async function fixture(provider: "fake" | "desktop" = "fake") {
     sandbox,
     home,
     jobs: new InMemoryJobQueue(),
-    events: {} as ThreadEvents,
+    events: {
+      draftRecordingsOfLease: vi.fn(async () => []),
+    } as unknown as ThreadEvents,
     dataDir: root,
   };
   return { deps, row, computer, first, root };
@@ -725,6 +728,32 @@ describe("computer recovery preserves live work", () => {
     ).toBe("checkpoint");
   });
 
+  it("resets a computer a restart left suspending with a stale parked control", async () => {
+    const { deps, row } = await fixture();
+    Object.assign(row, {
+      state: "suspending",
+      controlHolder: "none",
+      controlLeaseId: "parked-lease",
+      controlLeaseExpiresAt: new Date(0),
+      controlBotId: "bot",
+      controlUserId: "user",
+    });
+    const updated = await replaceComputer(deps, row.id, "reset", context);
+    expect(updated.fresh).toBe(true);
+    expect(row).toMatchObject({
+      state: "running",
+      providerRef: updated.providerRef,
+      controlHolder: "none",
+      controlLeaseId: null,
+      controlLeaseExpiresAt: null,
+      controlBotId: null,
+      controlUserId: null,
+    });
+    expect(
+      new TextDecoder().decode(await deps.sandbox.readFile(updated, "notes.txt", context)),
+    ).toBe("checkpoint");
+  });
+
   it("refuses Reset while a suspend claim is still live", async () => {
     const { deps, row, computer } = await fixture();
     row.state = "suspending";
@@ -736,6 +765,30 @@ describe("computer recovery preserves live work", () => {
     expect(destroy).not.toHaveBeenCalled();
     expect(computer.updateMany).not.toHaveBeenCalled();
     expect(row.state).toBe("suspending");
+  });
+
+  it("refuses Reset while a parked suspend claim is still live", async () => {
+    const { deps, row, computer } = await fixture();
+    Object.assign(row, {
+      state: "suspending",
+      updatedAt: new Date(),
+      controlHolder: "none",
+      controlLeaseId: "parked-lease",
+      controlLeaseExpiresAt: new Date(0),
+      controlBotId: "bot",
+      controlUserId: "user",
+    });
+    const destroy = vi.spyOn(deps.sandbox, "destroy");
+    await expect(replaceComputer(deps, row.id, "reset", context)).rejects.toBeInstanceOf(
+      ComputerBusyError,
+    );
+    expect(destroy).not.toHaveBeenCalled();
+    expect(computer.updateMany).not.toHaveBeenCalled();
+    expect(row).toMatchObject({
+      state: "suspending",
+      controlLeaseId: "parked-lease",
+      controlLeaseExpiresAt: new Date(0),
+    });
   });
 
   it("resets a missing computer after idempotent provider teardown", async () => {

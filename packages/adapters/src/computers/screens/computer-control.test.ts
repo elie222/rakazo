@@ -10,6 +10,7 @@ import {
   clearInactiveUserComputerControl,
   expireComputerControl,
   hasActiveComputerControl,
+  revokeOnResume,
   revokeScreenControl,
 } from "./computer-control.js";
 
@@ -25,6 +26,23 @@ describe("computer control leases", () => {
     expect(hasActiveComputerControl({ ...active, controlHolder: "none" }, now)).toBe(false);
     expect(hasActiveComputerControl({ ...active, controlLeaseId: null }, now)).toBe(false);
     expect(hasActiveComputerControl({ ...active, controlLeaseExpiresAt: now }, now)).toBe(false);
+  });
+
+  it("only claims an abandoned suspending row whose control was parked", () => {
+    const parked = {
+      state: "suspending",
+      controlHolder: "none",
+      controlLeaseExpiresAt: new Date(0),
+      updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+    };
+    expect(revokeOnResume(parked)).toBe(true);
+    expect(revokeOnResume({ ...parked, updatedAt: new Date() })).toBe(false);
+    expect(revokeOnResume({ ...parked, updatedAt: null })).toBe(false);
+    expect(revokeOnResume({ ...parked, updatedAt: undefined })).toBe(false);
+    expect(revokeOnResume({ ...parked, controlHolder: "user" })).toBe(false);
+    expect(
+      revokeOnResume({ ...parked, controlLeaseExpiresAt: new Date(Date.now() + 60_000) }),
+    ).toBe(false);
   });
 
   it("leaves the spent lease to the Start that owns the boot stamp", async () => {
@@ -45,6 +63,18 @@ describe("computer control leases", () => {
     harness.computer.controlHolder = "user";
     await expireComputerControl(harness.deps, "computer-id", "lease-1");
     expect(harness.setScreenControl).toHaveBeenCalledOnce();
+  });
+
+  it("leaves an abandoned parked suspending lease for reclaim without moving its stamp", async () => {
+    const harness = controlHarness({ controlLeaseExpiresAt: new Date(0) });
+    Object.assign(harness.computer, {
+      state: "suspending",
+      controlHolder: "none",
+      updatedAt: new Date("2024-01-01T00:00:00.000Z"),
+    });
+    expect(await expireComputerControl(harness.deps, "computer-id", "lease-1")).toBe(false);
+    expect(harness.prisma.computer.updateMany).not.toHaveBeenCalled();
+    expect(harness.setScreenControl).not.toHaveBeenCalled();
   });
 
   it("reschedules an early delivery without revoking control", async () => {
