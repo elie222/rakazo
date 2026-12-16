@@ -92,7 +92,7 @@ export class LiveVoiceRuns {
 
   /** Whether the caller waits for a first word about something they said. */
   get unanswered(): boolean {
-    return this.words.size > 0;
+    return [...this.words.values()].some((words) => words.longTimer !== undefined);
   }
 
   async follow(sent: LiveVoiceWords): Promise<void> {
@@ -102,7 +102,11 @@ export class LiveVoiceRuns {
     }
     const words: FollowedWords = { ...sent };
     words.longTimer = setTimeout(() => {
-      this.tell(sent.callId, { kind: "long" }, () => this.words.get(sent.callId) === words);
+      this.tell(
+        sent.callId,
+        { kind: "long" },
+        () => words.longTimer !== undefined && this.words.get(sent.callId) === words,
+      );
     }, LONG_WORK_MS);
     this.words.set(sent.callId, words);
     const run = this.runs.get(sent.runId);
@@ -292,17 +296,18 @@ export class LiveVoiceRuns {
 
   private news(runId: string, run: FollowedRun, news: LiveVoiceNews): void {
     if (this.callEnded.aborted) return;
-    this.settleWords(runId);
+    this.settleWords(runId, news.kind === "needs_user");
     const askedNow = () => run.askedUser && this.runs.get(runId) === run;
     this.tell(run.callId, news, news.kind === "needs_user" ? askedNow : () => true);
   }
 
-  /** The caller now knows how their words in this run stand. */
-  private settleWords(runId: string): void {
+  /** An approval pause stops reminders, but unread words can still move to a continuation. */
+  private settleWords(runId: string, paused = false): void {
     for (const words of this.words.values()) {
       if (words.runId !== runId) continue;
       clearTimeout(words.longTimer);
-      this.words.delete(words.callId);
+      if (paused) delete words.longTimer;
+      else this.words.delete(words.callId);
     }
   }
 }

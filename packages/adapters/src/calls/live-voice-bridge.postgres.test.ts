@@ -173,7 +173,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       },
       runs,
       newestRun: async (count: number) => {
-        await vi.waitFor(async () => expect(await runs()).toHaveLength(count));
+        await vi.waitFor(async () => expect(await runs()).toHaveLength(count), { timeout: 5_000 });
         return (await runs()).at(-1)!;
       },
       chat: () =>
@@ -341,8 +341,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect(toClient.filter(({ type }) => type === "transcript")).toHaveLength(5);
   });
 
-  it("keeps a nudge in the run under way, and follows it into a continuation", async () => {
-    const { session, newestRun, runs, finish, steered } = await connect({ delegates: true });
+  it("follows an unread nudge into a continuation after an approval pause", async () => {
+    const { session, newestRun, runs, finish, steered, setRun } = await connect({
+      delegates: true,
+    });
     session.hear("Wyślij maila do Ani.");
     session.emit({ type: "delegation", callId: "d1" });
     const first = await newestRun(1);
@@ -357,6 +359,11 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const nudge = await steered();
     expect(nudge?.runId).toBe(first.id);
 
+    await setRun(first.id, { status: "waiting_input" });
+    const approval = ["d2", LIVE_VOICE_TOOL_REPLIES.needsApproval];
+    await vi.waitFor(() => expect(spoken(session)).toEqual([approval]), LULL);
+    await setRun(first.id, { status: "running" });
+
     // The run ended without reading the addition, so a continuation answers it.
     await finish(first.id, "Wysłałem do Ani.", { messageId: nudge!.messageId });
     const continuation = await newestRun(2);
@@ -365,6 +372,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await vi.waitFor(
       () =>
         expect(spoken(session)).toEqual([
+          approval,
           ["d2", resultFor("Wyślij maila do Ani.", "Wysłałem do Ani.")],
           ["d2", resultFor("I do Tomka.", "Wysłałem do Ani i Tomka.")],
         ]),

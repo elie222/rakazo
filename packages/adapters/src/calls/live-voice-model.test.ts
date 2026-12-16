@@ -123,19 +123,21 @@ it("keeps to itself what a new session remarks, unless the caller waits for a re
   expect(events).toEqual([]);
   opened[1]!.emit({ type: "audio", payload: "another remark" });
   opened[1]!.emit({ type: "party_speaking" });
-  opened[1]!.emit({ type: "audio", payload: "its end" });
-  vi.advanceTimersByTime(1_000);
+  vi.advanceTimersByTime(100);
   opened[1]!.emit({ type: "audio", payload: "reply" });
   opened[1]!.emit(said("party", "How much is it?"));
+  opened[1]!.emit(said("agent", "Ten."));
   expect(events).toEqual([
     { type: "party_speaking" },
     { type: "audio", payload: "reply" },
     said("party", "How much is it?"),
+    said("agent", "Ten."),
   ]);
 
+  opened[1]!.emit(said("party", "And tomorrow?"));
   await renew(opened[1]!);
-  opened[2]!.emit(said("agent", "Ten."));
-  expect(events).toEqual([said("agent", "Ten.")]);
+  opened[2]!.emit(said("agent", "Twelve."));
+  expect(events).toEqual([said("agent", "Twelve.")]);
 });
 
 it("ends the call when a new session would not help or cannot be had", async () => {

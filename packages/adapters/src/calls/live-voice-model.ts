@@ -8,8 +8,6 @@ import { LIVE_VOICE_HANDED_OVER, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.pr
 
 /** A session that lasted less than this is not renewed, so a failing service ends the call. */
 const MIN_SESSION_MS = 10_000;
-/** A pause in the model's speech after which it says something new. */
-const NEW_WORDS_MS = 700;
 /** The end of the conversation that a renewed session is told. */
 const MAX_SAID_CHARS = 4_000;
 
@@ -49,8 +47,6 @@ export class LiveVoiceModel {
   private lastSpeaker: "agent" | "party" | undefined;
   /** A renewed session remarks on what it was told, which is not for the caller to hear. */
   private muted = false;
-  private mutedSpeechAt = 0;
-  private callerSpoke = false;
   /** What the model was given to say and has not said; `marked` when it marks that line. */
   private unsaid: { text: string; marked: boolean }[] = [];
 
@@ -134,8 +130,18 @@ export class LiveVoiceModel {
   }
 
   private take(event: RealtimeVoiceEvent): void {
-    if (event.type === "party_speaking") this.callerSpoke = true;
-    if (this.muted && this.remarks(event)) return;
+    // A reply can start before the caller's transcript, with no pause after an interruption.
+    if (
+      event.type === "party_speaking" ||
+      event.type === "speech_started" ||
+      (event.type === "transcript" && event.speaker === "party")
+    )
+      this.muted = false;
+    if (
+      this.muted &&
+      (event.type === "audio" || (event.type === "transcript" && event.speaker === "agent"))
+    )
+      return;
     if (event.type === "transcript") {
       this.note(`${event.speaker === "party" ? "User" : "You"}: ${event.text}`);
       this.lastSpeaker = event.speaker;
@@ -167,24 +173,10 @@ export class LiveVoiceModel {
     }
   }
 
-  /** Whether this belongs to a remark; what the model says after the caller spoke is a reply. */
-  private remarks(event: RealtimeVoiceEvent): boolean {
-    if (event.type === "audio") {
-      const paused = Date.now() - this.mutedSpeechAt > NEW_WORDS_MS;
-      this.mutedSpeechAt = Date.now();
-      if (this.callerSpoke && paused) this.muted = false;
-      return this.muted;
-    }
-    if (event.type !== "transcript" || event.speaker !== "agent") return false;
-    if (this.callerSpoke) this.muted = false;
-    return true;
-  }
-
   private async renew(broken: RealtimeVoiceSession): Promise<void> {
     this.session = undefined;
     this.answerable.clear();
     this.muted = this.lastSpeaker === "agent";
-    this.callerSpoke = false;
     for (const { text } of this.unsaid.splice(0)) this.instruct(text);
     getLogger().warn("live voice session broke off; opening another");
     // It settles what the broken session cost.

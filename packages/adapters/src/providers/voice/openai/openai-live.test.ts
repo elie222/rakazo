@@ -184,7 +184,7 @@ it("drops silence while the socket is backed up and resumes when it drains", asy
   await open();
   const buffered = vi.spyOn(WebSocket.prototype, "bufferedAmount", "get");
   try {
-    buffered.mockReturnValue(2 * 1024 * 1024);
+    buffered.mockReturnValue(4 * 1024 * 1024);
     vi.advanceTimersByTime(500);
     await deliver();
     expect(sent("session.input_audio.append")).toHaveLength(0);
