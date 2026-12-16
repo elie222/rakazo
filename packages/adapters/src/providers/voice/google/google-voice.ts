@@ -43,6 +43,10 @@ const GOOGLE_VOICES: VoiceInfo[] = [
 ];
 
 interface GenerateContentResponse {
+  responseId?: string;
+  usageMetadata?: {
+    promptTokensDetails?: { modality?: string; tokenCount?: number }[];
+  };
   candidates?: {
     content?: {
       parts?: {
@@ -51,6 +55,33 @@ interface GenerateContentResponse {
       }[];
     };
   }[];
+}
+
+// https://ai.google.dev/gemini-api/docs/audio#technical-specifications
+const AUDIO_TOKENS_PER_SECOND = 32;
+
+function transcriptionUsage(
+  body: GenerateContentResponse | null,
+  model: string,
+): VoiceUsage | undefined {
+  const details = body?.usageMetadata?.promptTokensDetails;
+  if (!Array.isArray(details)) return undefined;
+  // The prompt also includes instructions. Only the audio count measures the clip.
+  const audio = details.filter((entry) => entry?.modality === "AUDIO");
+  const tokens = audio[0]?.tokenCount;
+  if (
+    audio.length !== 1 ||
+    typeof tokens !== "number" ||
+    !Number.isSafeInteger(tokens) ||
+    tokens <= 0
+  )
+    return undefined;
+  return {
+    model,
+    unit: "seconds",
+    units: tokens / AUDIO_TOKENS_PER_SECOND,
+    inputAudioTokens: tokens,
+  };
 }
 
 async function readGeneration(res: Response, operation: string) {
@@ -167,7 +198,14 @@ export class GoogleVoiceProvider implements VoiceProvider {
         ?.map((part) => part.text ?? "")
         .join("")
         .trim() ?? "";
-    return { text };
+    const usage = transcriptionUsage(body, model);
+    return {
+      text,
+      ...(usage ? { usage } : {}),
+      ...(typeof body?.responseId === "string" && body.responseId
+        ? { providerRequestId: body.responseId }
+        : {}),
+    };
   }
 
   openRealtimeSession(
