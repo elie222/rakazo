@@ -19,7 +19,7 @@
     "@rakazo/core": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "dockerode": "5.0.1",
-    "hono": "4.13.24",
+    "hono": "4.13.27",
     "tsx": "4.23.16",
     "zod": "4.6.7"
   },
