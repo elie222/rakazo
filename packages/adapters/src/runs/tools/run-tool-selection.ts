@@ -1,4 +1,5 @@
 import type { ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
+import type { BotMessageIntent } from "@rakazo/contracts";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -273,6 +274,8 @@ export function selectBuiltinToolsForRun(options: {
   createBotsAllowed?: boolean;
   /** False when the Space has no other bot to message. */
   hasTeammates?: boolean;
+  onlyRequester?: boolean;
+  peerIntent?: BotMessageIntent;
   /** The bot belongs to a group other than the one this run is in. */
   hasGroups?: boolean;
   /** A member's private chat, which shares nothing with a group or another group member. */
@@ -313,6 +316,12 @@ export function selectBuiltinToolsForRun(options: {
     options.trigger !== BACKGROUND_HELPER_TRIGGER &&
     !isBackgroundRunTrigger(options.trigger);
   const builtins = builtinAgentTools.map((tool) => {
+    if (
+      (tool.name === "message_bot" || tool.name === "message_user") &&
+      options.onlyRequester &&
+      (options.peerIntent === "request" || options.peerIntent === "question")
+    )
+      return { ...tool, deferred: true };
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
     if (tool.name === "attach_file" && screenshotAllowed) return attachFileWithScreenshot;
     if (tool.name === CONNECT_CREDENTIAL_PROXY && options.credentialProxy) {

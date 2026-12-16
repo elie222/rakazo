@@ -6,13 +6,18 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { UserDeviceGateway } from "@rakazo/adapters";
-import { LiveVoiceBridge } from "@rakazo/adapters";
+import {
+  LiveVoiceBridge,
+  VoiceProviderRefusedError,
+  VoiceProviderUnavailableError,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
@@ -30,7 +35,7 @@ import {
 type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
 const MAX_DEPLOYMENT_LIVE_SECONDS = 600;
 
-async function openInAppRealtime(
+export async function openInAppRealtime(
   deps: VoiceDeps,
   actor: Actor,
   request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
@@ -75,96 +80,159 @@ async function openInAppRealtime(
         );
       }
     }
-    const provider = await voiceProviderFor(deps, providerId);
-    if (!provider.openRealtimeSession) {
-      throw new ClientError(
-        "BAD_REQUEST",
-        "Your configured voice provider does not support live speech-to-speech.",
-      );
-    }
-    const pricing = deploymentPolicy?.pricing.transcribe;
-    const maxDurationSeconds =
-      deploymentPolicy && pricing
-        ? pricing.microsPerUnit > 0
+    const fallbacks = request.tools.some((tool) => tool.name === "screen")
+      ? []
+      : (deploymentPolicy?.liveFallbacks ?? []);
+    let lastError: unknown;
+    for (const backup of [undefined, ...fallbacks]) {
+      request.signal?.throwIfAborted();
+      if (
+        backup &&
+        !(await hasDeploymentVoiceConsent(deps.prisma, actor, backup, {
+          synthesize: true,
+          transcribe: true,
+        }))
+      )
+        continue;
+      const id = backup?.provider ?? providerId;
+      const provider = await voiceProviderFor(deps, id);
+      if (!provider.openRealtimeSession) {
+        throw new ClientError(
+          "BAD_REQUEST",
+          "Your configured voice provider does not support live speech-to-speech.",
+        );
+      }
+      const pricing = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
+      const maxDurationSeconds =
+        pricing &&
+        (pricing.microsPerUnit > 0
           ? Math.min(
               MAX_DEPLOYMENT_LIVE_SECONDS,
               Math.floor(pricing.maxRequestMicros / pricing.microsPerUnit),
             )
-          : MAX_DEPLOYMENT_LIVE_SECONDS
+          : MAX_DEPLOYMENT_LIVE_SECONDS);
+      if (pricing && !maxDurationSeconds) {
+        throw new ClientError(
+          "BAD_REQUEST",
+          "Deployment voice reservation is too small for a live call.",
+        );
+      }
+      const voiceId =
+        backup?.voiceId ??
+        (deploymentPolicy
+          ? await includedBotVoice(
+              request.voiceId,
+              deploymentPolicy,
+              provider,
+              loaded.apiKey,
+              voiceContext(actor, request.signal),
+              "realtime",
+            )
+          : (request.voiceId ?? loaded.cred.voiceId));
+      request.signal?.throwIfAborted();
+      const speechCostId = pricing
+        ? await admitSpeech(deps.prisma, actor, id, "transcribe", pricing)
         : undefined;
-    if (deploymentPolicy && (!maxDurationSeconds || maxDurationSeconds < 1)) {
-      throw new ClientError(
-        "BAD_REQUEST",
-        "Deployment voice reservation is too small for a live call.",
+      const cancelledBeforeDispatch = request.signal?.aborted;
+      let session: RealtimeVoiceSession;
+      try {
+        request.signal?.throwIfAborted();
+        session = await withVoiceConnection(id, loaded.linked, () =>
+          provider.openRealtimeSession!(
+            {
+              ...request,
+              apiKey: backup?.connection.plaintext ?? loaded.apiKey,
+              voiceId,
+              ...(backup ? { model: backup.pricing.model } : {}),
+            },
+            voiceContext(actor, request.signal),
+          ),
+        );
+      } catch (error) {
+        const limited = error instanceof ClientError && error.code === "VOICE_RATE_LIMITED";
+        // A timeout or cancellation after dispatch can still leave a billable session.
+        const refused =
+          limited ||
+          error instanceof VoiceAccountError ||
+          error instanceof VoiceProviderRefusedError;
+        if (speechCostId && pricing && (cancelledBeforeDispatch || refused)) {
+          await bestEffort(
+            "live-voice.release-unused-reservation",
+            settleSpeech(deps.prisma, speechCostId, {
+              model: pricing.model,
+              unit: "seconds",
+              units: 0,
+            }),
+          );
+        }
+        request.signal?.throwIfAborted();
+        if (!limited && !(error instanceof VoiceProviderUnavailableError)) throw error;
+        lastError = error;
+        continue;
+      }
+      if (backup)
+        getLogger().info("live voice fallback connected", { primary: providerId, provider: id });
+      if (!speechCostId || !pricing || !maxDurationSeconds) return { provider: id, session };
+      return meteredSession(
+        deps,
+        actor,
+        id,
+        session,
+        speechCostId,
+        pricing.model,
+        maxDurationSeconds,
       );
     }
-    const voiceId = deploymentPolicy
-      ? await includedBotVoice(
-          request.voiceId,
-          deploymentPolicy,
-          provider,
-          loaded.apiKey,
-          voiceContext(actor, request.signal),
-          "realtime",
-        )
-      : (request.voiceId ?? loaded.cred.voiceId);
-    request.signal?.throwIfAborted();
-    const speechCostId = deploymentPolicy
-      ? await admitSpeech(
-          deps.prisma,
-          actor,
-          providerId,
-          "transcribe",
-          deploymentPolicy.pricing.transcribe,
-        )
-      : undefined;
-    const session = await withVoiceConnection(providerId, loaded.linked, () =>
-      provider.openRealtimeSession!(
-        { ...request, apiKey: loaded.apiKey, voiceId },
-        voiceContext(actor, request.signal),
+    throw lastError;
+  });
+}
+
+function meteredSession(
+  deps: VoiceDeps,
+  actor: Actor,
+  providerId: string,
+  session: RealtimeVoiceSession,
+  speechCostId: string,
+  model: string,
+  maxDurationSeconds: number,
+): { provider: string; session: RealtimeVoiceSession; maxDurationSeconds: number } {
+  const startedAt = Date.now();
+  let settled = false;
+  const settleDeploymentSession = async () => {
+    if (settled) return;
+    settled = true;
+    const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    const seconds = Math.min(maxDurationSeconds, elapsed);
+    await bestEffort(
+      "live-voice.settle-deployment-speech",
+      runAsTenant(actor, () =>
+        settleSpeech(deps.prisma, speechCostId, {
+          model,
+          unit: "seconds",
+          units: seconds,
+        }),
       ),
     );
-    if (!speechCostId || !deploymentPolicy || !pricing || !maxDurationSeconds) {
-      return { provider: providerId, session };
-    }
-    const startedAt = Date.now();
-    let settled = false;
-    const settleDeploymentSession = async () => {
-      if (settled) return;
-      settled = true;
-      const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-      const seconds = Math.min(maxDurationSeconds, elapsed);
-      await bestEffort(
-        "live-voice.settle-deployment-speech",
-        runAsTenant(actor, () =>
-          settleSpeech(deps.prisma, speechCostId, {
-            model: pricing.model,
-            unit: "seconds",
-            units: seconds,
-          }),
-        ),
-      );
-    };
-    return {
-      provider: providerId,
-      maxDurationSeconds,
-      session: {
-        interrupt: session.interrupt?.bind(session),
-        appendImage: session.appendImage?.bind(session),
-        appendText: session.appendText?.bind(session),
-        appendAudio: (payload) => session.appendAudio(payload),
-        instruct: (text) => session.instruct(text),
-        toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
-        close: async () => {
-          try {
-            await session.close();
-          } finally {
-            await settleDeploymentSession();
-          }
-        },
+  };
+  return {
+    provider: providerId,
+    maxDurationSeconds,
+    session: {
+      interrupt: session.interrupt?.bind(session),
+      appendImage: session.appendImage?.bind(session),
+      appendText: session.appendText?.bind(session),
+      appendAudio: (payload) => session.appendAudio(payload),
+      instruct: (text) => session.instruct(text),
+      toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
+      close: async () => {
+        try {
+          await session.close();
+        } finally {
+          await settleDeploymentSession();
+        }
       },
-    };
-  });
+    },
+  };
 }
 
 /** Composes `/api/voice/live` upgrades ahead of desktop device upgrades when calls are enabled. */

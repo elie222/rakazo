@@ -278,12 +278,23 @@ export async function aiConsentStatus(
   }
   if (uses.includes("voice") && !voices.some((voice) => voice.isDefault)) {
     const included = await includedVoice(deps, actor, query.settingsScope);
-    if (included)
+    if (included) {
       for (const recipient of deploymentVoiceRecipients(included.deployment, {
         synthesize: included.synthesize && !transcribeOnly,
         transcribe: included.transcribe && !synthesizeOnly,
       }))
         add(recipient);
+      if (
+        included.synthesize &&
+        included.transcribe &&
+        (!query.uses || query.liveVoice) &&
+        !query.voiceOperation
+      ) {
+        for (const backup of included.deployment.liveFallbacks ?? []) {
+          add(aiRecipient({ provider: backup.provider, use: "voice" }), true);
+        }
+      }
+    }
   }
   for (const voice of voices) {
     // A self-hosted server is disclosed by its own origin, like a custom model endpoint.

@@ -176,7 +176,7 @@ export function productionDeps({
     startLive: (host) =>
       startMobileLiveVoiceSession(host, {
         loadNative: loadNativeLiveAudio,
-        ensureConsent: ensureVoiceConsent,
+        ensureConsent: (context) => ensureVoiceConsent(context, undefined, undefined, "live"),
         requestMicPermission: microphonePermission,
       }),
   };

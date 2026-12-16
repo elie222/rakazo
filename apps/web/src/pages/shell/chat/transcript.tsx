@@ -318,10 +318,16 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     committedSeparateAnswers.current = separateAnswers;
   }, [separateAnswers]);
-  // A reply made only of quotes has no blocks of its own to show.
-  const shown = (message: ThreadMessage) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
-  const visibleReceipts = reactionView.visibleMessages.filter(shown);
+  const { visibleReceipts, items } = useMemo(() => {
+    // A reply made only of quotes has no blocks of its own to show.
+    const shown = (message: ThreadMessage) =>
+      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+    const visibleReceipts = reactionView.visibleMessages.filter(shown);
+    const items = groupVoiceChats(reactionView.visibleMessages).filter(
+      (item) => item.kind === "voiceChat" || shown(item.message),
+    );
+    return { visibleReceipts, items };
+  }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
@@ -337,9 +343,6 @@ export const Transcript = memo(function Transcript({
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) => item.kind === "voiceChat" || shown(item.message),
-  );
   const exchangeItems = pointPanel
     ? items.filter((item) =>
         (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
