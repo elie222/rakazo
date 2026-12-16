@@ -218,7 +218,7 @@ export function scheduledImageEnvironment(
   };
 }
 
-/** A scheduled run that stopped before any step, kept so `/state` can show why. */
+/** A background run that stopped before any step, kept so `/state` can show why. */
 export function refusedRecord(
   request: { repoUrl: string; branch: string },
   startedAt: string,

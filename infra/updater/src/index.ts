@@ -201,27 +201,12 @@ export function createUpdaterApp(
       if (c.req.query("async") === "1") {
         if (running) throw new UpdateRefused("An update is already running.");
         running = true;
+        const startedAt = new Date().toISOString();
         const job = apply(request)
           .catch((error) => {
-            const message = error instanceof Error ? error.message : String(error);
-            options.logger?.error("background update failed", { error: message });
-            const now = new Date().toISOString();
-            rememberRun({
-              startedAt: now,
-              finishedAt: now,
-              ok: false,
-              fromCommit: null,
-              toCommit: null,
-              fromTag: null,
-              toTag: null,
-              strategy: null,
-              repoUrl: request.repoUrl,
-              branch: request.branch,
-              restart: "not-required",
-              restartAdvice: message,
-              error: message,
-              steps: [],
-            });
+            const record = refusedRecord(request, startedAt, error);
+            options.logger?.error("background update failed", { error: record.error });
+            rememberRun(record);
           })
           .finally(() => {
             running = false;
