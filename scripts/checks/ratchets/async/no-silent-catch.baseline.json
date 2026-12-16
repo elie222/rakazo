@@ -206,7 +206,7 @@
   "packages/adapters/src/providers/computer/docker/docker-sandbox.ts": 3,
   "packages/adapters/src/providers/computer/incus/incus-sandbox.ts": 2,
   "packages/adapters/src/providers/computer/local-vm/apple-container-sandbox.ts": 3,
-  "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 6,
+  "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 4,
   "packages/adapters/src/providers/integration/composio/composio-catalog-cache.ts": 1,
   "packages/adapters/src/providers/integration/composio/composio-connector.ts": 2,
   "packages/adapters/src/providers/memory/serenity/serenity-client.ts": 3,

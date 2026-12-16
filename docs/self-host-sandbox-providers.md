@@ -510,18 +510,17 @@ bot's uid 1000 cannot change it.
 Bot computers run on one existing Wuying (无影) cloud computer. An admin can also set this up in
 **Settings → Computers** instead of these variables; see [Wuying cloud computers](./wuying-computers.md)
 for the full setup. Each computer's home is a folder
-under the desktop user's profile (`%USERPROFILE%\rakazo\<home>`), and the desktop's own disk
-keeps it between stops, so nothing is copied in or out. Commands run in PowerShell; files,
-screenshots and input go through the desktop's MCP gateway. Stopping the last computer on it
+under the desktop user's profile on Windows or Linux. The desktop keeps that folder between
+stops. Commands, files, screenshots and input go through the desktop's MCP gateway. Stopping the last computer on it
 powers the desktop off; deleting one removes only its home folder, never the desktop.
 
-| Variable                                            | Notes                                                                                                                                    |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `WUYING_ACCESS_KEY_ID` / `WUYING_ACCESS_KEY_SECRET` | RAM user allowed `ecd:DescribeDesktops`, `ecd:StartDesktops`, `ecd:StopDesktops` and `appstream-center:GetAuthCode`. API and worker only |
-| `WUYING_REGION_ID`                                  | Defaults to `cn-hangzhou`                                                                                                                |
-| `WUYING_DESKTOP_ID`                                 | The cloud computer, assigned to the end user below                                                                                       |
-| `WUYING_END_USER_ID`                                | Screen logins are issued for this user                                                                                                   |
-| `WUYING_MCP_URL` / `WUYING_MCP_TOKEN`               | The desktop's MCP gateway and its bearer token                                                                                           |
+| Variable                                            | Notes                                                                                                     |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `WUYING_ACCESS_KEY_ID` / `WUYING_ACCESS_KEY_SECRET` | RAM AccessKey for the API and worker. See [required permissions](./wuying-computers.md#before-you-start). |
+| `WUYING_REGION_ID`                                  | Defaults to `cn-hangzhou`                                                                                 |
+| `WUYING_DESKTOP_ID`                                 | The cloud computer, assigned to the end user below                                                        |
+| `WUYING_END_USER_ID`                                | Screen logins are issued for this user                                                                    |
+| `WUYING_MCP_URL` / `WUYING_MCP_TOKEN`               | Optional pair. Omit both to use Wuying's gateway and automatic tokens.                                    |
 
 The web and Electron screen is drawn by the Wuying Web SDK in `/computer-screen/screen.html`, served by
 the web app. Mobile rejects the custom screen URL and does not embed this SDK. The
@@ -562,7 +561,7 @@ Set `SANDBOX_PROVIDER` to exactly one of:
 | `createos`     | `CREATEOS_SANDBOX_API_KEY`                       | Optional `CREATEOS_SANDBOX_BASE_URL`, `CREATEOS_SANDBOX_SHAPE`, `CREATEOS_SANDBOX_ROOTFS`                                                                                                                                                                 |
 | `digitalocean` | `DIGITALOCEAN_TOKEN`                             | DigitalOcean Harness Runtime sandboxes; see [DigitalOcean computers](#digitalocean-computers)                                                                                                                                                             |
 | `railway`      | `RAILWAY_API_TOKEN` and `RAILWAY_ENVIRONMENT_ID` | Optional `RAILWAY_SANDBOX_REGION`; `RAILWAY_MAX_WORKSPACE_FILE_BYTES` (default 64 MiB) caps each workspace file Rakazo reads or saves. Railway supplies the environment ID when Rakazo runs there; see the [Railway template](../infra/railway/README.md) |
-| `wuying`       | `WUYING_*` (below)                               | One existing Wuying cloud computer (Windows)                                                                                                                                                                                                              |
+| `wuying`       | `WUYING_*` (below)                               | One existing Wuying cloud computer (Windows or Linux)                                                                                                                                                                                                     |
 
 Remote paths still need a working API/worker; they do not replace Postgres or
 the web UI. They require egress to the provider. For air-gapped hosts prefer

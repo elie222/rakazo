@@ -29,6 +29,10 @@ describe("resolveSandboxProvider", () => {
       WUYING_MCP_TOKEN: "test-token",
     };
     expect(resolveSandboxProvider(wuying)).toBe("wuying");
+    expect(resolveSandboxProvider({ ...wuying, WUYING_MCP_URL: "", WUYING_MCP_TOKEN: "" })).toBe(
+      "wuying",
+    );
+    expect(resolveSandboxProvider({ ...wuying, WUYING_MCP_URL: " " })).toBe("none");
     expect(resolveSandboxProvider({ ...wuying, WUYING_MCP_TOKEN: " " })).toBe("none");
   });
 

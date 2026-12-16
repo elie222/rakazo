@@ -26,10 +26,6 @@ describe("Wuying official SDK control plane", () => {
       body: { Desktops: [{ DesktopId: "ecd-fake", DesktopStatus: "Running" }] },
     });
     const client = api();
-    await expect(client.desktopStatus("ecd-fake", signal())).rejects.toEqual(
-      new SandboxUnresponsiveError("Wuying DescribeDesktops failed"),
-    );
-    expect(call).not.toHaveBeenCalled();
     expect(await client.desktopStatus("ecd-fake", signal())).toBe("Running");
     expect(await client.desktopStatus("ecd-fake", signal())).toBe("Running");
     expect(construct).toHaveBeenCalledTimes(2);
@@ -111,5 +107,91 @@ describe("Wuying official SDK control plane", () => {
     await vi.waitFor(() => expect(call).toHaveBeenCalledOnce());
     pending.abort(new Error("cancelled"));
     await expect(request).rejects.toThrow("cancelled");
+  });
+  it("reads the end user's gateway token, and issues a two-week one when it needs another", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    const day = 24 * 60 * 60 * 1_000;
+    const login = vi.spyOn(AppstreamClient.prototype, "callApi").mockResolvedValue({
+      body: { AccessToken: "fake-current", ExpiresAt: Date.now() + 10 * day },
+    });
+    expect(await api().gatewayToken("ecd-fake", "fake-user", signal())).toEqual({
+      token: "fake-current",
+      renewAt: Date.now() + 3 * day,
+    });
+    expect(login.mock.calls.map(([params]) => params.action)).toEqual([
+      "GetLatestThirdAppAccessToken",
+    ]);
+    // The end user is named by the convenience account, never a WyId.
+    const asked = {
+      EndUserId: "fake-user",
+      Resource: JSON.stringify({ ResourceId: "ecd-fake", ResourceType: "DESKTOP" }),
+    };
+    expect(login.mock.calls[0]?.[1].body).toEqual(asked);
+
+    // Its own token is kept even when Wuying's clock runs a little ahead.
+    login.mockClear().mockResolvedValue({
+      body: { AccessToken: "fake-own", ExpiresAt: Date.now() + 14 * day + 5 * 60_000 },
+    });
+    expect(await api().gatewayToken("ecd-fake", "fake-user", signal())).toMatchObject({
+      token: "fake-own",
+    });
+    expect(login).toHaveBeenCalledTimes(1);
+
+    const issued = { body: { AccessToken: "fake-issued", ExpiresAt: Date.now() + 14 * day } };
+    // None yet, one in its last week, and one issued elsewhere for months all get a new one.
+    for (const current of [
+      Promise.reject({ code: "AccessToken.NotFound", statusCode: 404 }),
+      Promise.resolve({ body: { AccessToken: "fake-old", ExpiresAt: Date.now() + 6 * day } }),
+      Promise.resolve({ body: { AccessToken: "fake-long", ExpiresAt: Date.now() + 180 * day } }),
+    ]) {
+      login.mockClear().mockReturnValueOnce(current).mockResolvedValueOnce(issued);
+      const expires = Date.now() + 14 * day;
+      issued.body.ExpiresAt = expires;
+      let handed = false;
+      const token = api()
+        .gatewayToken("ecd-fake", "fake-user", signal())
+        .finally(() => {
+          handed = true;
+        });
+      // Part of the gateway refuses a token for a moment after it is issued, so it is held back.
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(handed).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(await token).toEqual({ token: "fake-issued", renewAt: expires - 7 * day });
+      expect(login.mock.calls.map(([params]) => params.action)).toEqual([
+        "GetLatestThirdAppAccessToken",
+        "CreateThirdAppAccessToken",
+      ]);
+      expect(login.mock.calls[1]?.[1].body).toEqual({ ...asked, Expiration: 14 * 24 * 60 * 60 });
+    }
+  });
+
+  it("never issues a second gateway token when issuing one fails", async () => {
+    const login = vi
+      .spyOn(AppstreamClient.prototype, "callApi")
+      .mockRejectedValueOnce({ code: "AccessToken.NotFound" })
+      .mockRejectedValue({ code: "ServiceUnavailable" });
+    await expect(api().gatewayToken("ecd-fake", "fake-user", signal())).rejects.toThrow(
+      "CreateThirdAppAccessToken failed",
+    );
+    expect(login).toHaveBeenCalledTimes(2);
+    login.mockReset().mockRejectedValue({ code: "Forbidden", statusCode: 403 });
+    await expect(api().gatewayToken("ecd-fake", "fake-user", signal())).rejects.toThrow(
+      "Wuying GetLatestThirdAppAccessToken: the AccessKey is not allowed this action",
+    );
+  });
+
+  it("asks a read once more after an unexplained failure, but never repeats a start", async () => {
+    const login = vi
+      .spyOn(AppstreamClient.prototype, "callApi")
+      .mockRejectedValueOnce({ code: "ServiceUnavailable" })
+      .mockResolvedValue({ body: { AuthModel: { AuthCode: "fake-once" } } });
+    expect(await api().authCode("fake-user", signal())).toBe("fake-once");
+    expect(login).toHaveBeenCalledTimes(2);
+    const start = vi
+      .spyOn(EcdClient.prototype, "callApi")
+      .mockRejectedValue({ code: "ServiceUnavailable" });
+    await expect(api().startDesktop("ecd-fake", signal())).rejects.toThrow("StartDesktops failed");
+    expect(start).toHaveBeenCalledOnce();
   });
 });
