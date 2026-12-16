@@ -132,6 +132,7 @@ function fixture({
   },
   shutdownSignal,
   builtin = false,
+  computerKind,
   disabledBuiltinTools = [],
   parallelCalls = false,
   sourceRole,
@@ -203,6 +204,7 @@ function fixture({
   parallelCalls?: boolean;
   sourceRole?: string;
   builtin?: boolean;
+  computerKind?: string;
   disabledBuiltinTools?: string[];
   existingSharedMemory?: string;
   name?: string;
@@ -459,7 +461,7 @@ function fixture({
         disabledBuiltinTools,
         fleetManagement,
         computerId: "computer-1",
-        computer: { id: "computer-1", scope: "dedicated" },
+        computer: { id: "computer-1", scope: "dedicated", kind: computerKind },
       })),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
         id: run.botId,
@@ -4193,6 +4195,20 @@ describe("outbound destinations", () => {
     await f.run();
     expect(f.fetchedUrls).toEqual(["https://found.test/article"]);
     expect(isApprovalPausedResult(f.results[2])).toBe(true);
+  });
+
+  it("reports the current run's sandbox availability only for the built-in Rakazo skill", async () => {
+    const f = fixture({ builtin: true, computerKind: "docker" });
+    f.setCalls([
+      { name: "skill_read", args: { name: "Rakazo" }, executionId: "call-1" },
+      { name: "skill_read", args: { name: "Grill Me" }, executionId: "call-2" },
+    ]);
+    await f.run();
+    expect(f.results[0]).toMatchObject({
+      currentRun: { computerProvider: "docker", sandboxToolAvailable: false },
+    });
+    expect(f.results[1]).toMatchObject({ name: "Grill Me" });
+    expect(f.results[1]).not.toHaveProperty("currentRun");
   });
 
   it("fetches the product docs pages without asking, but not other URLs on that site", async () => {

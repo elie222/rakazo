@@ -29,3 +29,7 @@ export function routineRunToolUnavailableReason(name: string): string {
 export function computerUnavailableToolReason(name: string): string {
   return `${name} is not available because no computer is configured for this bot.`;
 }
+
+export function devSandboxUnavailableReason(provider: string): string {
+  return `This bot's computer provider is ${provider}. No compatible connection for disposable dev sandboxes is configured for this account on this server. On self-hosted servers, the operator controls provider setup.`;
+}
