@@ -21,6 +21,7 @@ import {
   callDictation as dictation,
   usesServerDictation,
 } from "./dictation.js";
+import { startLiveVoiceSession } from "./live-voice-client.js";
 import { speaker } from "./tts.js";
 
 // The macro compiles away in the app build; tests run the source, so tag the template as-is.
@@ -67,6 +68,7 @@ vi.mock("./tts.js", () => ({
 
 vi.mock("../query/rpc.js", () => ({
   recheckSessionOnUnauthorized: vi.fn(),
+  selectedSpaceId: () => null,
   rpc: {
     threads: {
       answer: vi.fn(),
@@ -78,6 +80,13 @@ vi.mock("../query/rpc.js", () => ({
       subscribe: vi.fn(),
     },
   },
+}));
+
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("@rakazo/ui-web", () => ({ toast: { error: toastError } }));
+
+vi.mock("./live-voice-client.js", () => ({
+  startLiveVoiceSession: vi.fn(() => ({ setMuted: vi.fn(), close: vi.fn() })),
 }));
 
 const listen = vi.mocked(dictation.listen);
@@ -109,6 +118,50 @@ describe("call session", () => {
   afterEach(() => {
     endCall();
     vi.useRealTimers();
+  });
+
+  /** A live call that has asked the server for its session, and the hooks that session calls. */
+  async function liveCall(options: { realtimeOnly?: boolean } = {}) {
+    startCall({ botId: "call-bot", botName: "Ada", realtime: true, ...options });
+    await vi.waitFor(() => expect(startLiveVoiceSession).toHaveBeenCalled());
+    return vi.mocked(startLiveVoiceSession).mock.calls[0]![0];
+  }
+
+  it("goes on turn by turn, saying why, when a live call is refused", async () => {
+    const live = await liveCall();
+    live.onFallback("No access to this model.");
+    expect(getSnapshot()).toMatchObject({
+      phase: "listening",
+      caption: "No access to this model.",
+    });
+    expect(listen).toHaveBeenCalledOnce();
+  });
+
+  it("ends a refused live call that must not be billed to the voice provider", async () => {
+    const live = await liveCall({ realtimeOnly: true });
+    live.onFallback("No voice time left.");
+    expect(getSnapshot()).toBeNull();
+    expect(listen).not.toHaveBeenCalled();
+    expect(toastError.mock.calls).toEqual([["No voice time left."]]);
+  });
+
+  it("lets only the live voice say goodbye when the bot hangs up such a call", async () => {
+    const live = await liveCall({ realtimeOnly: true });
+    live.onUpdate({ phase: "speaking" });
+    const feed = vi.mocked(runThreadSubscription).mock.calls.at(-1)![0];
+    feed.onEvent?.(callEndedEvent(live.callId), { threadId: "thread-1", cursor: 3 });
+    expect(getSnapshot()).not.toBeNull();
+    live.onUpdate({ phase: "listening" });
+    expect(getSnapshot()).toBeNull();
+    expect(speak).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
+  });
+
+  it("says why a live call broke off", async () => {
+    const live = await liveCall();
+    live.onEnd("The voice service ended the call.");
+    expect(getSnapshot()).toBeNull();
+    expect(toastError.mock.calls).toEqual([["The voice service ended the call."]]);
   });
 
   it("ends the call once the bot has moved this person to another chat", async () => {

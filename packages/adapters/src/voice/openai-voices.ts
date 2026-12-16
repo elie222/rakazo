@@ -59,12 +59,31 @@ const LIVE_ONLY_VOICES: VoiceInfo[] = [
 
 export const OPENAI_LIVE_VOICES = [...OPENAI_REALTIME_VOICES, ...LIVE_ONLY_VOICES];
 
-/** The wanted voice when `voices` has it, else the default one, which every model speaks. */
-export function openAIVoice(wanted: string | undefined, voices: VoiceInfo[]): string {
-  return voices.some(({ id }) => id === wanted) ? wanted! : DEFAULT_VOICE;
+/** Voices of GPT Live on a ChatGPT sign-in, the default one first. */
+export const CHATGPT_LIVE_VOICES: VoiceInfo[] = [
+  { id: "cove", label: "Cove", description: "Direct" },
+  { id: "arbor", label: "Arbor", description: "Easygoing" },
+  { id: "breeze", label: "Breeze", description: "Animated" },
+  { id: "ember", label: "Ember", description: "Confident" },
+  { id: "juniper", label: "Juniper", description: "Upbeat" },
+  { id: "maple", label: "Maple", description: "Cheerful" },
+  { id: "sol", label: "Sol", description: "Relaxed" },
+  { id: "spruce", label: "Spruce", description: "Calm" },
+  { id: "vale", label: "Vale", description: "Bright" },
+];
+
+/** The wanted voice when `voices` has it, else the model's default one. */
+export function openAIVoice(
+  wanted: string | undefined,
+  voices: VoiceInfo[],
+  fallback = DEFAULT_VOICE,
+): string {
+  return voices.some(({ id }) => id === wanted) ? wanted! : fallback;
 }
 
 /** Stands in for a voice only GPT Live has; any other id is the speech endpoint's to judge. */
 export function openAISpeechVoice(wanted: string): string {
-  return LIVE_ONLY_VOICES.some(({ id }) => id === wanted) ? DEFAULT_VOICE : wanted;
+  return [...LIVE_ONLY_VOICES, ...CHATGPT_LIVE_VOICES].some(({ id }) => id === wanted)
+    ? DEFAULT_VOICE
+    : wanted;
 }

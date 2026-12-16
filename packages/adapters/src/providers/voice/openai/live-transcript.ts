@@ -4,7 +4,7 @@ interface Line {
   speaker: Speaker;
   words: { text: string; at: number }[];
   relayed: boolean;
-  /** The other side has spoken since, so a short pause is enough to finish this line. */
+  /** The other side has spoken since, or the turn is over: a short pause finishes this line. */
   yielded: boolean;
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -25,14 +25,18 @@ const CUES = /\s*\[[\p{Ll} ]+\]/gu;
 
 /**
  * Cuts GPT Live's two continuous transcripts into finished lines. The API sends only text
- * fragments, with no event that ends a turn.
+ * fragments, with no event that ends a turn; where one does end the caller's turns,
+ * `partyTurnsEnd` is set and an answer alone does not cut their line short.
  */
 export class LiveTranscript {
   /** In the order they were said; at most one per speaker. */
   private lines: Line[] = [];
   private relaying = false;
 
-  constructor(private readonly emit: (speaker: Speaker, text: string, relayed: boolean) => void) {}
+  constructor(
+    private readonly emit: (speaker: Speaker, text: string, relayed: boolean) => void,
+    private readonly partyTurnsEnd = false,
+  ) {}
 
   /** `at` is the fragment's place on the session's clock. */
   add(speaker: Speaker, text: string, at: number): void {
@@ -72,6 +76,12 @@ export class LiveTranscript {
     if (index >= 0) this.emitFirst(index + 1);
   }
 
+  /** One sentence can be cut into several turns, so the line still waits for a pause. */
+  partyTurnEnded(): void {
+    const line = this.open("party");
+    if (line) this.yield(line);
+  }
+
   finishAll(): void {
     this.emitFirst(this.lines.length);
   }
@@ -92,8 +102,7 @@ export class LiveTranscript {
 
   private begin(speaker: Speaker, at: number): Line {
     for (const other of this.lines) {
-      other.yielded = true;
-      this.arm(other);
+      if (other.speaker === "agent" || !this.partyTurnsEnd) this.yield(other);
     }
     if (speaker === "party") this.relaying = false;
     const relayed = speaker === "agent" && this.relaying;
@@ -103,6 +112,11 @@ export class LiveTranscript {
     if (answered) this.lines.unshift(line);
     else this.lines.push(line);
     return line;
+  }
+
+  private yield(line: Line): void {
+    line.yielded = true;
+    this.arm(line);
   }
 
   private arm(line: Line): void {
@@ -120,6 +134,7 @@ export class LiveTranscript {
         .map((word) => word.text)
         .join("")
         .replace(CUES, "")
+        .replace(/\s+/gu, " ")
         .trim();
       if (hasWords(text)) this.emit(line.speaker, text, line.relayed);
     }

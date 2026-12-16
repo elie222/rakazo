@@ -36,6 +36,7 @@ export function useBotCall({
       transcribe: Boolean(voiceStatus?.transcribe),
       liveFallbacks: voiceStatus?.liveFallbacks,
       realtime: Boolean(voiceStatus?.realtime && !voice.deviceVoice),
+      realtimeOnly: voiceStatus?.realtimeOnly,
       threadId: bot.threadId,
     });
   }, [
@@ -46,6 +47,7 @@ export function useBotCall({
     voiceStatus?.transcribe,
     voiceStatus?.liveFallbacks,
     voiceStatus?.realtime,
+    voiceStatus?.realtimeOnly,
   ]);
   const active = call?.botId === bot?.id;
   const onCallBack = phoneCallsEnabled && bot ? callBot : undefined;
