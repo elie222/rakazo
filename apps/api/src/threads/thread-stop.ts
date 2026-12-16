@@ -61,7 +61,11 @@ export function liveTaskScope(
       ? run.userId !== actor.userId || !run.sourceMessage?.clientNonce?.startsWith(prefix)
       : isStopMessage(input))
   ) {
-    throw new ClientError("CONFLICT", "There is no matching call task to update.");
+    throw new ClientError(
+      "CONFLICT",
+      "There is no matching call task to update.",
+      "LIVE_TASK_CONFLICT",
+    );
   }
   return run ? { runId: run.id, userId: actor.userId } : undefined;
 }

@@ -470,7 +470,7 @@ export class LiveVoiceBridge {
         const authorize = async () => {
           const current = await this.deps.authenticate(params.request);
           if (current?.userId !== actor.userId || current.spaceId !== actor.spaceId)
-            throw new Error("Call session expired.");
+            throw new ClientError("UNAUTHORIZED", "Call session expired.");
           await opened.checkVoice();
           await this.deps.authorizeTask(actor, setup.bot.id, setup.threadId);
         };
@@ -483,7 +483,8 @@ export class LiveVoiceBridge {
           session: opened.session,
           authorize,
           send: (input) => this.deps.send(actor, input),
-          refused: () => void cleanup("Check the chat before continuing this call."),
+          refused: (error) =>
+            void cleanup(error?.message ?? "Check the chat before continuing this call."),
         });
       }
 

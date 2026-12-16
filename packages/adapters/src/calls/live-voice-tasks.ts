@@ -1,8 +1,7 @@
 import type { RealtimeVoiceSession } from "@rakazo/adapter-kit";
-import { newClientId, realtimeHandoffClientNonce } from "@rakazo/core";
+import { ClientError, newClientId, realtimeHandoffClientNonce } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import { LIVE_VOICE_TOOL_REPLIES as replies } from "./live-voice.prompt.js";
 
 export type LiveTaskInput = {
@@ -23,13 +22,18 @@ export function liveVoiceTasks(options: {
   session: RealtimeVoiceSession;
   authorize: () => Promise<void>;
   send: (input: LiveTaskInput) => Promise<{ runId: string }>;
-  refused: () => void;
+  refused: (error?: ClientError) => void;
 }) {
   const { botId, threadId, session, signal, prisma } = options;
   const liveCallId = newClientId();
   const seen = new Set<string>();
   const followers = new Map<string, { id: string; nonce: string }>();
   let chain = Promise.resolve();
+
+  // Only the signed-in client receives access and consent errors.
+  function refuse(error: unknown) {
+    if (!signal.aborted) options.refused(error instanceof ClientError ? error : undefined);
+  }
 
   async function authorize() {
     signal.throwIfAborted();
@@ -133,21 +137,26 @@ export function liveVoiceTasks(options: {
         await authorize();
         if (withdrawn?.aborted) return;
         const nonce = realtimeHandoffClientNonce(liveCallId);
-        const sent = await bestEffort(
-          "live-voice.send",
-          options.send({
+        let sent: { runId: string };
+        try {
+          sent = await options.send({
             botId,
             expectedThreadId: threadId,
             liveCallId,
             text,
             clientNonce: nonce,
-          }),
-        );
-        if (signal.aborted) return;
-        if (!sent) {
-          session.toolResult(id, replies.handoffFailed, true);
+          });
+        } catch (error) {
+          if (signal.aborted) return;
+          // This fixed conflict message is safe for the voice provider. A rejected
+          // correction need not end the call or interrupt the original task.
+          if (error instanceof ClientError) {
+            if (error.code !== "LIVE_TASK_CONFLICT") throw error;
+            session.toolResult(id, error.message, true);
+          } else session.toolResult(id, replies.handoffFailed, true);
           return;
         }
+        if (signal.aborted) return;
         const { runId } = sent;
         const previous = followers.get(runId);
         followers.set(runId, { id, nonce });
@@ -156,14 +165,10 @@ export function liveVoiceTasks(options: {
           return;
         }
         void follow(runId, cursor?.seq ?? 0)
-          .catch(() => {
-            if (!signal.aborted) options.refused();
-          })
+          .catch(refuse)
           .finally(() => followers.delete(runId));
       })
-      .catch(() => {
-        if (!signal.aborted) options.refused();
-      });
+      .catch(refuse);
     return chain;
   };
 }

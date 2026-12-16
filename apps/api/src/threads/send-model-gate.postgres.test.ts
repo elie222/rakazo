@@ -123,8 +123,10 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
           },
         ],
       });
-      await expect(submit("second", "stop")).rejects.toMatchObject({ code: "CONFLICT" });
-      await expect(submit("second", "try tomorrow")).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(submit("second", "stop")).rejects.toMatchObject({ code: "LIVE_TASK_CONFLICT" });
+      await expect(submit("second", "try tomorrow")).rejects.toMatchObject({
+        code: "LIVE_TASK_CONFLICT",
+      });
       expect((await submit("first", "yes")).runId).toBe(runId);
       expect(await prisma.steeringMessage.count({ where: { runId } })).toBe(1);
       expect(await prisma.message.findUnique({ where: { id: card.id } })).toMatchObject({
@@ -135,7 +137,7 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
         status: "cancelled",
       });
       expect(await prisma.steeringMessage.count({ where: { runId } })).toBe(0);
-      await expect(submit("first", "stop")).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(submit("first", "stop")).rejects.toMatchObject({ code: "LIVE_TASK_CONFLICT" });
     });
   });
 
