@@ -148,7 +148,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "ask_user",
     description:
-      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put the content the user is deciding about, such as a draft email, in `detail`.",
+      "Ask the user one short multiple-choice question with tappable options, then wait for their selection. Use this instead of listing two to four choices in text; they can still type their own. Put context the user is deciding about in `detail`. Do not use this to preview or confirm an email, message, or other tool call — call that tool directly so its own review card handles approval.",
     inputSchema: {
       type: "object",
       properties: {

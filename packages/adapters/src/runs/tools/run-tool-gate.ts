@@ -89,6 +89,7 @@ import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
+import { SEND_EMAIL_OUTGOING_DRAFT } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
@@ -720,15 +721,17 @@ export async function gateToolCall(
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
   });
+  const outgoingDraft =
+    connectorTool?.outgoingDraft ?? (name === "send_email" ? SEND_EMAIL_OUTGOING_DRAFT : undefined);
   const card = {
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
     onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
-    outgoingDraft: connectorTool?.outgoingDraft,
+    outgoingDraft,
     allowOutgoingDraft:
-      Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
+      Boolean(outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
       ctx.source.ownerStartedRun &&
       !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
