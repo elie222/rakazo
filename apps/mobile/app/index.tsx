@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { SpaceBot, SpaceGroup } from "@rakazo/contracts";
 import { enabledWorkspaceApps } from "@rakazo/contracts";
 import { accountDisplay, chatSnoozed } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { Href } from "expo-router";
 import { Redirect, useGlobalSearchParams, useIsFocused, usePathname, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -399,10 +400,11 @@ function Home({
     () => buildInboxListData(inbox, collapsed, me?.spaceId, snoozeNow, Boolean(onShareSelect)),
     [inbox, collapsed, me?.spaceId, locale, onShareSelect, snoozeNow],
   );
-  // The first chats the inbox lists open from a saved copy on their first tap.
+  // Inbox changes refresh saved messages even for chats that have never been opened.
   useEffect(() => {
-    if (inboxLoaded.current && !onShareSelect) void preloadChats(inboxChats(listData));
-  }, [listData, onShareSelect]);
+    if (paneVisible && inboxLoaded.current && !onShareSelect)
+      void bestEffort("refresh inbox chats", preloadChats(inboxChats(listData)));
+  }, [listData, onShareSelect, paneVisible, badgeLoad]);
   // Snoozed chats stay off the icon until they wake.
   const badgeCount = me
     ? unreadChatCount(
