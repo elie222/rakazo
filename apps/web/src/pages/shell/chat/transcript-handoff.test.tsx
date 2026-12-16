@@ -492,9 +492,11 @@ it("finds and reveals a handoff table cell beyond the first ten rows", () => {
       ]),
     ],
     { members: [], bots: [], archivedBots: [] },
+    0,
+    "browser",
   );
   const [hit] = findTextRanges(container, "entry-11");
-  expect(hit).toBeDefined();
+  expect(hit?.startContainer.parentElement?.tagName).toBe("TD");
   act(() => revealHandoff(hit!));
   expect(hit?.toString()).toBe("entry-11");
   const table = container.querySelector<HTMLTableElement>("[data-handoff-body] table")!;

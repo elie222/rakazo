@@ -190,7 +190,7 @@ export const TableCard = memo(function TableCard({
       renderedRows={renderedRowsBySource}
       rowKeys={rowKeys}
       direction={direction}
-      expanded={searchable || mode === "dialog"}
+      mode={searchable && mode === "card" ? "handoff" : mode}
       sort={sort}
       onToggleSort={toggleSort}
     />
@@ -381,7 +381,7 @@ function TableView({
   renderedRows,
   rowKeys,
   direction,
-  expanded,
+  mode,
   sort,
   onToggleSort,
 }: {
@@ -395,7 +395,7 @@ function TableView({
   renderedRows: Map<string[], ReactNode[] | undefined>;
   rowKeys: Map<string[], string>;
   direction: "rtl" | "ltr";
-  expanded: boolean;
+  mode: "card" | "dialog" | "handoff";
   sort: SortState;
   onToggleSort: (column: number) => void;
 }) {
@@ -443,17 +443,26 @@ function TableView({
               <td className="rk-table-gutter">{rowOffset + rowIndex + 1}</td>
               {columns.map((_, columnIndex) => {
                 const value = row[columnIndex] ?? "";
+                const content = renderedRows.get(row)?.[columnIndex] ?? value;
+                // Every handoff row stays mounted for Find, so skip the per-cell truncation wrapper.
+                if (mode === "handoff") {
+                  return (
+                    <td key={columnIndex} className={alignClass(columnIndex)}>
+                      {content}
+                    </td>
+                  );
+                }
                 return (
                   <td
                     key={columnIndex}
-                    style={{ minWidth: expanded ? undefined : minWidths[columnIndex] }}
+                    style={{ minWidth: mode === "card" ? minWidths[columnIndex] : undefined }}
                     className={alignClass(columnIndex)}
                   >
                     <span
                       className="rk-table-cell-text"
-                      title={!expanded && value ? value : undefined}
+                      title={mode === "card" && value ? value : undefined}
                     >
-                      {renderedRows.get(row)?.[columnIndex] ?? value}
+                      {content}
                     </span>
                   </td>
                 );

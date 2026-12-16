@@ -76,7 +76,7 @@ export function renderTranscript(
   messages: ThreadMessage[],
   roster: Roster,
   followRequest = 0,
-  searchable = true,
+  searchable: boolean | "browser" = true,
 ) {
   const memberName = (botId: string | undefined, savedName?: string) =>
     resolveTranscriptMemberName({ botId, savedName, ...roster });
