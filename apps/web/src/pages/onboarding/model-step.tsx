@@ -338,6 +338,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
     modelId,
     discoverModels,
     probeError,
+    probeLabels,
     probeModels,
     probing,
     resetOpenAiCompatibleProbe,
@@ -355,6 +356,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
         {probeModels.length && !manualModelId ? (
           <FoundModelPicker
             models={probeModels}
+            labels={probeLabels}
             value={modelId}
             onChange={(next) => {
               setManualModelId(next === CUSTOM_MODEL_OPTION);

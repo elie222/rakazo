@@ -517,8 +517,12 @@ describe("BotSettings thinking options", () => {
     ]);
     await render("Billing", { modelProvider: "openai-compatible", modelId: "beta" });
     await act(() => flush());
-    const checked = (await openModelPicker()).find((option) => option.dataset.checked === "true");
-    expect(checked?.dataset.value).toBe("openai-compatible::beta");
+    const options = await openModelPicker();
+    expect(options.map((option) => option.dataset.value)).toContain(
+      "openai-compatible@newer::beta",
+    );
+    const checked = options.find((option) => option.dataset.checked === "true");
+    expect(checked?.dataset.value).toBe("openai-compatible@cred-compatible::beta");
     expect((await openOptions(thinkingField())).map((option) => option.textContent)).toEqual([
       "Minimal",
       "Low",

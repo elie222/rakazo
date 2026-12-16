@@ -169,7 +169,7 @@ export function ChatModelPicker({
             <Trans>Model</Trans>
           </span>
           <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-            <span className="min-w-0 truncate">{model}</span>
+            <span className="min-w-0 wrap-anywhere">{model}</span>
             {textOnly ? <TextOnlyMark /> : null}
             <ChevronRightIcon className="size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
           </span>
@@ -233,7 +233,7 @@ export function ChatModelPicker({
                         if (!staysOpen?.(choice.key)) openChange(false);
                       }}
                     >
-                      <span className="min-w-0 flex-1 truncate">
+                      <span className="min-w-0 flex-1 wrap-anywhere">
                         {choice.title ?? choice.label}
                       </span>
                       {choice.images === false ? (
