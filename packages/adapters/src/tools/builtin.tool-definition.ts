@@ -4,9 +4,14 @@ import { readUsageTool } from "../billing/read-usage.tool-definition.js";
 import { devSandboxToolDefinition } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import { connectCredentialProxyTool } from "../credential-proxy/credential-proxy.tool-definition.js";
 import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
+import { macMessagesTools } from "../mac-messages/mac-messages.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
 import { teamChatTools } from "../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
+import { personalContactsTools } from "../personal-contacts/personal-contacts.tool-definition.js";
+import { personalLocationTools } from "../personal-location/personal-location.tool-definition.js";
+import { personalMailTools } from "../personal-mail/personal-mail.tool-definition.js";
+import { personalNotesTools } from "../personal-notes/personal-notes.tool-definition.js";
 import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
@@ -26,6 +31,14 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
   ...FLEET_TOOL_NAMES,
 ]);
 
+export const macAppTools = [
+  ...personalNotesTools,
+  ...macMessagesTools,
+  ...personalContactsTools,
+  ...personalMailTools,
+  ...personalLocationTools,
+];
+
 export const builtinAgentTools: ConnectorTool[] = [
   ...computerTools,
   devSandboxToolDefinition,
@@ -41,6 +54,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...personalCalendarTools,
   phoneAppUsageTool,
   readUsageTool,
+  ...macAppTools,
   ...fleetTools,
 ];
 

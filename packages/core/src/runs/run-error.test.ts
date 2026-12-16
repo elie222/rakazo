@@ -280,6 +280,7 @@ describe("normalizeRunError", () => {
         "Your Anthropic is overloaded right now. Try again in a moment.",
       ],
       ['503: {"message":"Service Unavailable"}', overloaded],
+      ["Model instance is draining, retry against the next instance", overloaded],
       ["502 Bad Gateway", overloaded],
       ["503 provider unavailable", overloaded],
       ["HTTP 503 unavailable", overloaded],

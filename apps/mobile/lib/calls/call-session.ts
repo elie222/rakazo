@@ -18,7 +18,6 @@ import {
   withBotSpeech,
 } from "@rakazo/core";
 import { useSyncExternalStore } from "react";
-import type { ApiRequestContext } from "../api/api";
 import { configureSessionEndHangUp } from "../api/api-server";
 import type { MobileMessage, MobileSnapshot } from "../api/mobile-types";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../api/session";
@@ -251,12 +250,13 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
   spokenMemory.clear();
   replySpeech.clear();
   streamRunId = null;
+  const startLive = call.realtime && call.requestContext ? deps.startLive : undefined;
   state = {
     botId: call.botId,
     botName: call.botName,
     botColor: call.botColor ?? "",
     botAvatarSet: call.botAvatarSet,
-    phase: "listening",
+    phase: startLive ? "thinking" : "listening",
     muted: false,
     transcriptOpen: false,
     caption: "",
@@ -269,11 +269,8 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
     if (callId === watchedCallId) onThread(next, nextReply);
   });
   emit();
-  const startLive = deps.startLive;
-  if (call.realtime && call.requestContext && startLive) {
+  if (call.requestContext && startLive) {
     liveMode = true;
-    // Already picked up, so it connects before anyone can talk.
-    if (call.answered) set({ phase: "thinking" });
     const isActive = () => Boolean(state && callId === watchedCallId);
     const end = (error?: string) => {
       if (!isActive()) return;
@@ -291,7 +288,7 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
       }
       liveMode = false;
       liveClient = null;
-      void openCall(watchedCallId, call.greeting);
+      void openCall(watchedCallId, reason ? undefined : call.greeting, reason);
     };
     liveClient = startLive({
       botId: call.botId,
@@ -313,6 +310,7 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
       },
       onConsentBlocked: (error) => {
         if (!isActive()) return;
+        if (call.realtimeOnly) return end(errorText(error, t`Could not start the call`));
         liveMode = false;
         liveClient = null;
         blockForConsent(error);
@@ -327,7 +325,7 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
 }
 
 /** The opening cue, then the greeting, then the caller's first turn. */
-async function openCall(openedCallId: string, greeting?: string): Promise<void> {
+async function openCall(openedCallId: string, greeting?: string, caption?: string): Promise<void> {
   settleAnswered(true);
   deps.waitSound("preload");
   mic = { kind: "opening_call" };
@@ -340,7 +338,7 @@ async function openCall(openedCallId: string, greeting?: string): Promise<void> 
   hapticSuccess();
   endOpeningHold();
   if (greeting) speakAndListen(greeting);
-  else void listen();
+  else void listen(caption);
 }
 
 /** The start cue ended: the microphone may open, unless a refusal still holds it shut. */
@@ -813,7 +811,7 @@ function onThread(next: MobileSnapshot, nextReply?: MobileMessage): void {
     const waitingSecret = pendingCallSecretAsk(next);
     liveClient?.setMuted(Boolean(state.muted || waitingSecret));
     const secretPrompt = t`Hang up, then enter the code on screen.`;
-    if (waitingSecret) set({ caption: secretPrompt });
+    if (waitingSecret) set({ phase: "listening", caption: secretPrompt });
     else if (state.caption === secretPrompt) set({ caption: "" });
     return;
   }

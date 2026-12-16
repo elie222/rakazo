@@ -354,7 +354,6 @@
   "packages/adapters/src/payments/paid-service-tools.ts:PAID_SERVICE_MARKUP",
   "packages/adapters/src/payments/payment-wallet-emulator.ts:EMULATOR_DENY_ABOVE",
   "packages/adapters/src/payments/payment-wallet-factory.ts:PaymentWalletProviderKind",
-  "packages/adapters/src/personal-calendar/native-calendar.ts:isCalendarWrite",
   "packages/adapters/src/phone-calls/call-agent.prompt.ts:CallBriefing",
   "packages/adapters/src/phone-calls/phone-call-bridge.ts:PhoneCallBridgeDeps",
   "packages/adapters/src/phone-calls/phone-call-service.ts:PhoneCallActor",

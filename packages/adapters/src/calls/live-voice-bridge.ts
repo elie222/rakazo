@@ -585,7 +585,7 @@ export class LiveVoiceBridge {
             device.send({ type: "phase", phase: "thinking" });
           }
         },
-        hangUp: () => void cleanup(),
+        hangUp: (error) => void cleanup(error),
         hangUpAfterWords,
       });
 

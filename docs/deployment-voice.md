@@ -69,6 +69,12 @@ only with an operator process for importing cost evidence: every unmetered reque
 full reservation until reconciled and can exhaust the allowance after a few replies. Token-billed
 models also require that opt-in because this policy cannot price mixed token classes automatically.
 
+For Gemini transcription priced in seconds, the server estimates duration from the
+[audio token count](https://ai.google.dev/gemini-api/docs/audio) at 32 tokens per second.
+It excludes prompt text and saves the response ID when available. This estimates allowance
+use, not the provider invoice. Keep `allowUnmeteredUsage` enabled because a response can
+omit the audio breakdown. Missing or ambiguous counts retain the reservation.
+
 Endpoint/private-network restrictions remain in force. Keep server keys
 out of account settings, client configuration, repository files and logs. Use a dedicated speech
 service key, separate from reasoning credentials. No provider purchase or key retrieval is automated.

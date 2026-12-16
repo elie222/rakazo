@@ -34,6 +34,11 @@ vi.mock("react-native", () => ({
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
+vi.mock("../integrations/plugin-icon", () => ({
+  PluginIcon: ({ name, logo }: { name: string; logo?: string | null }) => (
+    <span data-logo={logo ?? ""}>{name[0]}</span>
+  ),
+}));
 vi.mock("../native/native-action-button", () => ({
   NativeActionButton: ({
     label,

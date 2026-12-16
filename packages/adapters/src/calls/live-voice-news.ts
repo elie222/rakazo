@@ -31,12 +31,9 @@ function spokenAnswer(text: string, cut = false): string {
   return cut ? `${spoken} ${LIVE_VOICE_DELEGATION_REPLIES.restInChat}` : spoken;
 }
 
-/**
- * Whether the caller knows this already: the live model told them that it is on it, and the bot
- * says the same in its one sentence about the work it started.
- */
+/** Skip only the generic progress notice. Even a short reply may contain an answer. */
 export function repeatsLiveModel(news: LiveVoiceNews, acknowledged: boolean): boolean {
-  return news.kind === "started" && acknowledged && splitSentences(news.text).length <= 1;
+  return news.kind === "started" && acknowledged && !news.text.trim();
 }
 
 /** Whether the news replies to what the caller said last, and so does not wait for a lull. */

@@ -90,6 +90,7 @@ import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
 import {
   listConnectionVoices,
+  lookupConnectionVoice,
   updateVoiceRealtimeModel,
   updateVoiceSpeechModel,
 } from "../calls/voice-models.js";
@@ -111,6 +112,17 @@ import {
 } from "./shared.js";
 
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
+
+// Saving a voice key creates a new secret ID. A linked model can rotate independently.
+function catalogKey(
+  row: NonNullable<Awaited<ReturnType<typeof loadVoiceCredential>>>,
+  kind: "voices" | "models",
+  ...options: (string | undefined)[]
+) {
+  if (row.linked) return null;
+  const { cred } = row;
+  return [kind, cred.provider, "secretId" in cred ? cred.secretId : undefined, ...options];
+}
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
@@ -606,7 +618,9 @@ export function accountRoutes(ctx: RouterContext) {
                 spaceChanges(signal, "meetingCalendar"),
                 spaceChanges(signal, "nativeCalendar"),
                 // Only a paired phone acts on it; it reads its work with its own credential.
-                ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
+                ...(context.nativeSessionId && !context.desktopDevice
+                  ? [spaceChanges(signal, "deviceWork")]
+                  : []),
                 spaceChanges(signal, "pages"),
                 spaceChanges(signal, "deploymentModel"),
                 spaceChanges(signal, "preferences"),
@@ -822,7 +836,7 @@ export function accountRoutes(ctx: RouterContext) {
         const language = input.language?.trim().toLowerCase() || undefined;
         return withVoiceConnection(provider, row.linked, () =>
           voiceCatalogCache.get(
-            ["voices", provider, row.apiKey, speechModel ?? "", realtimeModel, language],
+            catalogKey(row, "voices", speechModel, realtimeModel, language),
             () =>
               listConnectionVoices(deps, context.actor, row, {
                 language: input.language,
@@ -831,6 +845,9 @@ export function accountRoutes(ctx: RouterContext) {
           ),
         );
       }),
+      lookupVoice: authed.voice.lookupVoice.handler(({ context, input }) =>
+        lookupConnectionVoice(deps, context.actor, { ...input, signal: context.signal }),
+      ),
       models: authed.voice.models.handler(async ({ context, input }) => {
         const row = await loadVoiceCredential(
           deps,
@@ -843,7 +860,7 @@ export function accountRoutes(ctx: RouterContext) {
         const provider = await voiceProviderFor(deps, row.cred.provider);
         if (!provider.listModels) return [];
         return withVoiceConnection(row.cred.provider, row.linked, () =>
-          voiceCatalogCache.get(["models", row.cred.provider, row.apiKey], () =>
+          voiceCatalogCache.get(catalogKey(row, "models"), () =>
             provider.listModels!(
               row.apiKey,
               voiceContext(context.actor, AbortSignal.timeout(20_000)),

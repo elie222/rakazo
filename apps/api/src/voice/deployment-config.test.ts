@@ -566,6 +566,62 @@ describe("automatic included voice-note consent", () => {
   );
 });
 
+describe("included Google transcription accounting", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function transcribe(details: unknown) {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({ ...config, provider: "google" }),
+    );
+    const recipient = adapters.aiRecipient({ provider: "google", use: "voice" })!;
+    Object.assign(d.prisma, {
+      aiDataConsent: { findMany: async () => [{ recipientKey: recipient.key }] },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        responseId: "test-response",
+        candidates: [{ content: { parts: [{ text: " hello " }] } }],
+        usageMetadata: { promptTokenCount: 120, promptTokensDetails: details },
+      }),
+    );
+    vi.mocked(settleSpeech).mockClear();
+    const result = await transcribeVoice(d, actor, {
+      audio: new Uint8Array([1]),
+      mimeType: "audio/webm",
+    });
+    expect(result.text).toBe("hello");
+    expect(settleSpeech).toHaveBeenCalledOnce();
+    return vi.mocked(settleSpeech).mock.calls[0]?.slice(2);
+  }
+
+  it("settles fractional seconds for the priced model from audio alone", async () => {
+    expect(
+      await transcribe([
+        { modality: "TEXT", tokenCount: 40 },
+        { modality: "AUDIO", tokenCount: 80 },
+      ]),
+    ).toEqual([
+      { model: price.model, unit: "seconds", units: 2.5, inputAudioTokens: 80 },
+      "test-response",
+    ]);
+  });
+
+  it("retains the reservation and response ID when duration is unknown", async () => {
+    const audio = { modality: "AUDIO", tokenCount: 32 };
+    for (const details of [
+      undefined,
+      {},
+      [{ modality: "TEXT", tokenCount: 120 }],
+      [audio, audio],
+      [{ ...audio, tokenCount: 0 }],
+      [{ ...audio, tokenCount: "32" }],
+    ]) {
+      expect(await transcribe(details)).toEqual([undefined, "test-response"]);
+    }
+  });
+});
+
 describe("interactive included speech consent", () => {
   afterEach(() => vi.restoreAllMocks());
   it.each(["synthesize", "transcribe"] as const)(

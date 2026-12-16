@@ -71,6 +71,7 @@ import type { ToolRefusal } from "../turn/tool-refusal.js";
 import {
   restoreTurnCheckpoint,
   resumingTurnCheckpointCalls,
+  serializeTurnCheckpoint,
   unresolvedTurnCheckpointCalls,
 } from "../turn/turn-checkpoint.js";
 import type { ReplySnapshot } from "./reply-snapshot.js";
@@ -273,6 +274,7 @@ export interface RunState {
    * changed: Auto Review treats what a page action types as going to a site the run was not given.
    */
   pageUrlUncertain?: boolean;
+  locationSecrets?: string[];
   vaultUses: Set<string>;
   /** The run shared its answer to a team chat channel, so it may end without another reply. */
   teamChatBroadcastSent?: boolean;
@@ -627,7 +629,10 @@ export async function saveTurnCheckpoint(
   if (reply) saved.reply = reply;
   if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
   if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
-  await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, JSON.stringify(saved));
+  const blob = ctx.state.locationSecrets
+    ? serializeTurnCheckpoint(saved, ctx.state.locationSecrets)
+    : JSON.stringify(saved);
+  await saveRunTurnCheckpoint(deps.prisma, run, workerId, fence, blob);
   effects.storedTurnCheckpoint = true;
 }
 
@@ -677,12 +682,15 @@ export function restoreTurnCheckpointEffects(
     const saved = restoreTurnCheckpoint(turnCheckpoint, model);
     // An opted-out run starts fresh so a saved turn cannot bring its item context back.
     if (saved.routineItemsEnabled && !ctx.tools.routineItems) return undefined;
-    // The saved turn's tool results are outside content this run already read.
-    for (const message of saved.messages)
-      if (message.role === "toolResult" && toolResultTaintsRun(message.toolName))
+    for (const message of saved.messages) {
+      if (message.role !== "toolResult") continue;
+      // The saved turn's tool results are outside content this run already read.
+      if (toolResultTaintsRun(message.toolName))
         ctx.state.outsideText = appendOutsideText(ctx.state.outsideText, message.content);
+    }
     const unresolved = new Set(unresolvedTurnCheckpointCalls(saved.messages));
-    const namedTools = namedAgentTools(partitionTools(ctx.tools.offered).listed);
+    const { listed, deferred } = partitionTools(ctx.tools.offered);
+    const namedTools = namedAgentTools(listed, deferred);
     const available = new Set(namedTools.map((tool) => tool.name));
     if (computerMode) {
       // Only the authenticated saved role authorizes a runtime transition. Do not
