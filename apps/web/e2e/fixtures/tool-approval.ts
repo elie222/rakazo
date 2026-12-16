@@ -4,6 +4,7 @@ export const toolApproval: MessageBlock = {
   kind: "tool_question",
   question: {
     source: "Gmail",
+    requestedBy: "Google",
     message:
       'Allow access to **2 external messages**: **"Project timeline"**, **"Team lunch"**. Continue?',
     fields: [

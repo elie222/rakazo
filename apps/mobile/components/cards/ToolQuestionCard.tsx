@@ -8,7 +8,7 @@ import {
   toolQuestionSentValues,
   toolQuestionShownStatus,
 } from "@rakazo/contracts";
-import { toolApprovalLabel } from "@rakazo/i18n/approval-action";
+import { toolApprovalLabel, toolApprovalSource } from "@rakazo/i18n/approval-action";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
@@ -175,7 +175,9 @@ export function ToolQuestionCard({
   const open = status === "pending" && canAnswer && !readOnly;
   return (
     <ThreadCard testID="tool-question-card" gap={10}>
-      <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>{question.source}</Text>
+      <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>
+        {approval ? toolApprovalSource(question.source, question.requestedBy) : question.source}
+      </Text>
       <Text style={[typeScale.body, { color: tokens.foreground }]}>
         {approval
           ? toolApprovalText(question.message).map((part, i) =>
