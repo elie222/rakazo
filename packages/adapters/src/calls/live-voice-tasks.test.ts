@@ -6,7 +6,7 @@ import { liveVoiceTasks } from "./live-voice-tasks.js";
 
 afterEach(() => vi.useRealTimers());
 
-function fixture() {
+function fixture(continuation = false) {
   const controller = new AbortController();
   const approval = deferred<void>(),
     resume = deferred<void>(),
@@ -31,6 +31,10 @@ function fixture() {
   const refused = vi.fn();
   const submit = liveVoiceTasks({
     prisma: {
+      run: {
+        findFirst: async ({ where }: { where: { id: { not: string } } }) =>
+          continuation && where.id.not === "run" ? { id: "next" } : null,
+      },
       event: { findFirst: async () => ({ seq: 2 }) },
       message: {
         findFirst: async () => ({ id: "reply", blocks: [{ kind: "text", text: "final answer" }] }),
@@ -39,6 +43,10 @@ function fixture() {
     events: {
       async *follow(_thread, cursor) {
         try {
+          if (cursor === 3) {
+            yield event("run.failed", "next");
+            return;
+          }
           expect(cursor).toBe(2);
           yield event("run.completed", "other");
           vi.advanceTimersByTime(60_000);
@@ -48,7 +56,7 @@ function fixture() {
           await resume.promise;
           yield event("run.completed");
         } finally {
-          finished.resolve();
+          if (cursor === 2) finished.resolve();
         }
       },
     },
@@ -98,6 +106,20 @@ it("tracks a long task through approval and redirects its one answer to the corr
     ["second", "final answer", true],
   ]);
   expect(f.refused).not.toHaveBeenCalled();
+});
+
+it("follows an unconsumed correction into its continuation and suppresses the stale answer", async () => {
+  vi.useFakeTimers();
+  const f = fixture(true);
+  await f.submit("original", "request");
+  await f.approval.promise;
+  await f.submit("revised", "correction");
+  f.resume.resolve();
+  await f.finished.promise;
+  expect(f.toolResult.mock.calls).toEqual([
+    ["original", expect.any(String), false],
+    ["revised", expect.not.stringContaining("final answer"), true],
+  ]);
 });
 
 it.each(["revoked", "ended"])("withholds a late result when access is %s", async (reason) => {

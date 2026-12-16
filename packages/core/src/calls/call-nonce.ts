@@ -20,8 +20,13 @@ export function realtimeHandoffClientNonce(callId: string, delegationKey = newCl
   return `${REALTIME_HANDOFF_MARK}${callId}:${delegationKey}`;
 }
 
+export function realtimeHandoffCallId(nonce?: string | null) {
+  if (!nonce?.startsWith(REALTIME_HANDOFF_MARK)) return undefined;
+  return nonce.slice(REALTIME_HANDOFF_MARK.length, nonce.lastIndexOf(":")) || undefined;
+}
+
 export function isRealtimeHandoffClientNonce(clientNonce: string | null | undefined): boolean {
-  return Boolean(clientNonce?.startsWith(REALTIME_HANDOFF_MARK));
+  return Boolean(realtimeHandoffCallId(clientNonce));
 }
 
 export function isCallClientNonce(clientNonce: string | null | undefined): boolean {
