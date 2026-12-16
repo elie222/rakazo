@@ -138,7 +138,7 @@ check_runs() {
 workflow_runs() {
   get_list "repos/$1/actions/runs?head_sha=$2" .workflow_runs |
     jq --arg pr "$3" '[.[] | select(.event | test("^(pull_request|pull_request_target|push)$"))
-      | select(.name != "PR metadata" or ((.display_title // "") | test("^PR metadata #[0-9]+$") | not)
+      | select(.path != ".github/workflows/pr-metadata.yml" or ((.display_title // "") | test("^PR metadata #[0-9]+$") | not)
                or .display_title == ("PR metadata #" + $pr))
       | {id, workflow_id, event, name, status, conclusion, html_url}]
       | group_by([.workflow_id, .event]) | map(max_by(.id))'

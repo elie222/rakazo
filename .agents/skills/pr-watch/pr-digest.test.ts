@@ -615,7 +615,8 @@ describe("pr-digest", () => {
         [
           {
             ...workflow,
-            name: "PR metadata",
+            path: ".github/workflows/pr-metadata.yml",
+            name: sibling.name,
             display_title: sibling.name,
             status: "completed",
             conclusion: "failure",
