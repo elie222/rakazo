@@ -557,6 +557,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     onCleared: history.clear,
   });
 
+  const retryRefresh = useSave({
+    save: () => refresh(),
+    onFailed: (err) => setError(errorText(err)),
+  });
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
     save: (input, send) =>
       send("threads/skipImage", { ...(groupId ? { groupId } : { botId }), ...input }),
@@ -747,7 +751,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           hidden={readOnly}
           keyboardProgress={keyboard.progress}
           columnPadding={columnPadding}
-          notice={<ThreadFetchErrorNotice error={error} showingSaved={showingSaved} />}
+          notice={
+            <ThreadFetchErrorNotice
+              error={error}
+              showingSaved={showingSaved}
+              retry={
+                showingSaved || !snap
+                  ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
+                  : undefined
+              }
+            />
+          }
           onHeight={setDockHeight}
           replyTarget={replyTarget}
           authorOf={(message) =>
