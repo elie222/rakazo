@@ -236,6 +236,39 @@ describe("Point and Ask controller", () => {
     expect(frames.at(-1)).toMatchObject({ picks: [], cursor: { x: 320, y: 110 }, held: true });
   });
 
+  it("dismisses the no-bot notice on blur without taking focus back", async () => {
+    const { point, pick, opened, backend } = setup();
+    await point.activate();
+    point.setBots([], null, "me");
+    await pick(320);
+    expect(point.phase).toBe("composing");
+    point.panelBlurred(opened[0]!);
+    expect(point.phase).toBeNull();
+    expect(backend.restore).not.toHaveBeenCalled();
+  });
+
+  it("refuses a Rakazo window over a previous target", async () => {
+    const { point, pick, frames, backend } = setup({ mac: true });
+    await point.activate();
+    await flush();
+    expect(frames.at(-1)?.hover?.kind).toBe("target");
+    backend.hit.mockResolvedValue({ status: "own" });
+    await pick(150);
+    expect(frames.at(-1)?.hover?.kind).toBe("refused");
+    expect(point.phase).toBe("picking");
+    expect(point.state()?.sources).toEqual([]);
+  });
+
+  it("clears stale screen markings on app switch without losing the selection", async () => {
+    const { point, ask, frames, opened } = setup();
+    await ask(320);
+    const before = point.state();
+    expect(frames.at(-1)?.picks).toHaveLength(1);
+    point.panelBlurred(opened[0]!);
+    expect(frames.at(-1)).toMatchObject({ picks: [], cursor: null, hover: null });
+    expect(point.state()).toEqual(before);
+  });
+
   it("on Wayland, keeps the pick marked while composing and clears the screen once sent", async () => {
     const { point, ask, frames, overlays } = setup({ wayland: true });
     const { session } = await ask(320);

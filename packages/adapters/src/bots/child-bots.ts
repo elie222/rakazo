@@ -19,6 +19,7 @@ import {
   retry,
   stoppedComputer,
 } from "@rakazo/core";
+import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { Computer, Prisma, PrismaClient } from "@rakazo/db";
 import {
   assertCanChangeBot,
@@ -86,7 +87,6 @@ export async function spawnBot(
       userId: string;
     };
     runId: string;
-    spawnKey: string;
     name: string;
     description?: string;
     instructions?: string;
@@ -111,7 +111,10 @@ export async function spawnBot(
         })
       : null;
   const parentRestricted = parentRow?.access === "selected";
-  let duplicate = false;
+  // A retry can omit optional setup fields or use another tool call id.
+  // Keep approval tied to the full arguments, but create one child per name and run.
+  const spawnKey = toolEffectIdempotencyKey(input.runId, "spawn_bot", { name: name.toLowerCase() });
+  let insertedId: string | undefined;
   let created: Pick<Bot, "id" | "name" | "threadId">;
   try {
     created = await createRepos(deps.prisma).createBot(actor, {
@@ -121,8 +124,11 @@ export async function spawnBot(
       notifyOnFinish: true,
       // Creation provenance only; bots remain peers in the roster.
       parentBotId: input.spawnedBy.id,
-      spawnKey: input.spawnKey,
+      spawnKey,
       computerMode: input.computerMode,
+      seed: async (_tx, id) => {
+        insertedId = id;
+      },
       ...(parentRestricted
         ? {}
         : {
@@ -135,12 +141,7 @@ export async function spawnBot(
     });
   } catch (error) {
     const existing = await deps.prisma.bot.findUnique({
-      where: {
-        spaceId_spawnKey: {
-          spaceId: input.spawnedBy.spaceId,
-          spawnKey: input.spawnKey,
-        },
-      },
+      where: { spaceId_spawnKey: { spaceId: actor.spaceId, spawnKey } },
       include: { thread: true },
     });
     if (!existing) {
@@ -148,12 +149,7 @@ export async function spawnBot(
       throw error;
     }
     if (!existing.thread) throw new Error(`Spawned bot ${existing.id} is missing its thread`);
-    duplicate = true;
-    created = {
-      id: existing.id,
-      name: existing.name,
-      threadId: existing.thread.id,
-    };
+    created = { id: existing.id, name: existing.name, threadId: existing.thread.id };
   }
 
   const prompt = (input.prompt ?? "").trim();
@@ -164,7 +160,7 @@ export async function spawnBot(
       botId: created.id,
       threadId: created.threadId,
       sourceRunId: input.runId,
-      spawnKey: input.spawnKey,
+      spawnKey,
       prompt,
     });
     await wakeRun(deps.jobs, run.id);
@@ -172,7 +168,7 @@ export async function spawnBot(
 
   return {
     ok: true as const,
-    ...(duplicate ? { duplicate: true as const } : {}),
+    ...(insertedId !== created.id ? { duplicate: true as const } : {}),
     botId: created.id,
     name: created.name,
     threadId: created.threadId,

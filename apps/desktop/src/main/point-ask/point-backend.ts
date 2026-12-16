@@ -57,7 +57,16 @@ export type ScreenScale = {
   fromDeviceRect(rect: Rect, at?: Point): Rect;
 };
 
-const STATUSES = new Set(["ok", "none", "denied", "ambiguous", "locked", "unsupported", "error"]);
+const STATUSES = new Set([
+  "ok",
+  "none",
+  "own",
+  "denied",
+  "ambiguous",
+  "locked",
+  "unsupported",
+  "error",
+]);
 
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);

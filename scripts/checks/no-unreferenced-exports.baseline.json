@@ -183,7 +183,6 @@
   "apps/web/src/pages/plugins/source-form.tsx:SourceForm",
   "apps/web/src/pages/settings/AccountSettingsOverlay.tsx:SettingsGeneralProps",
   "apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx:PAYMENT_WALLET_POLL_MS",
-  "apps/web/src/pages/settings/settings-nav.ts:SettingsNavItem",
   "apps/web/src/pages/shell/bots/avatar-studio-popover.tsx:AvatarStudioPopoverProps",
   "apps/web/src/pages/shell/bots/bot-panel.tsx:BotPanelView",
   "apps/web/src/pages/shell/chat/chat-context-menu.tsx:ChatContextMenu",

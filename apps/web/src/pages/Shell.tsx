@@ -758,7 +758,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             active={active}
             activeGroup={activeGroup}
             activeSnapshot={activeSnapshot}
-            meetingsEnabled={Boolean(bootstrapMe?.meetingsEnabled)}
             panelOpen={chatPanelOpen}
             onOpenNavigation={() => setMobileSidebarOpen(true)}
             onTogglePanel={toggleChatPanel}

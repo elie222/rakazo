@@ -2,7 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { meetingDestination, showCalendarStatusRetry } from "@rakazo/core";
-import { meetingPlatformLabel, meetingStatusLabel, meetingTime } from "@rakazo/i18n/meeting";
+import {
+  meetingLinkNotice,
+  meetingPlatformLabel,
+  meetingSetup,
+  meetingStatusLabel,
+  meetingTime,
+} from "@rakazo/i18n/meeting";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -23,6 +29,7 @@ import { useSideInsets } from "../lib/layout/side-insets";
 import { useRecordingAccount } from "../lib/meetings/recording-device";
 import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
+import { openExternalUrl } from "../lib/platform/open-url";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
@@ -125,18 +132,11 @@ function AccountMeetings() {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
-      {bot ? (
-        <NativeActionButton
-          prominence="secondary"
-          label={t`Record meeting`}
-          onPress={() => setInPerson(true)}
-        />
-      ) : null}
       {list.data?.enabled ? (
         <>
           <SettingsGroup
             label={t`Meeting link`}
-            footer={t`Get permission to record and share the transcript with this Space.`}
+            footer={url.trim() ? meetingLinkNotice() : undefined}
           >
             <SettingsInputRow
               accessibilityLabel={t`Meeting link`}
@@ -160,7 +160,9 @@ function AccountMeetings() {
         </>
       ) : list.isFetching ? (
         <ActivityIndicator accessibilityLabel={t`Loading meetings…`} />
-      ) : !bot && (list.data || !botId) ? (
+      ) : list.data && !list.error && botId ? (
+        <MeetingSetup reason={list.data.setupRequired} />
+      ) : !botId ? (
         <Text style={styles.note}>{t`Meeting joins are unavailable.`}</Text>
       ) : null}
       {list.error && !list.data ? (
@@ -172,6 +174,36 @@ function AccountMeetings() {
         <Text accessibilityRole="alert" style={styles.error}>
           {errorMessage}
         </Text>
+      ) : null}
+      {list.data?.enabled && calendar.data?.available ? (
+        <SettingsGroup>
+          <SettingsRow
+            title={t`Auto-join calendar meetings`}
+            chevron="right"
+            onPress={() => router.push({ pathname: "/meeting-calendar", params: { botId } })}
+          />
+        </SettingsGroup>
+      ) : calendarStatusRetry ? (
+        <SettingsGroup label={t`Auto-join calendar meetings`}>
+          <SettingsRow
+            title={t`Could not load calendar`}
+            value={t`Try again`}
+            disabled={calendar.isFetching}
+            onPress={() => void calendar.refetch()}
+          />
+        </SettingsGroup>
+      ) : list.data &&
+        !list.error &&
+        botId &&
+        (!list.data.enabled || (calendar.data && !calendar.error)) ? (
+        <MeetingSetup reason="calendar" />
+      ) : null}
+      {bot ? (
+        <NativeActionButton
+          prominence="secondary"
+          label={t`Record in-person meeting`}
+          onPress={() => setInPerson(true)}
+        />
       ) : null}
       {!list.error && list.data?.meetings.length ? (
         <SettingsGroup accessibilityLabel={t`Recent meetings`}>
@@ -214,25 +246,21 @@ function AccountMeetings() {
           })}
         </SettingsGroup>
       ) : null}
-      {list.data?.enabled && calendar.data?.available ? (
-        <SettingsGroup>
-          <SettingsRow
-            title={t`Auto-join`}
-            chevron="right"
-            onPress={() => router.push({ pathname: "/meeting-calendar", params: { botId } })}
-          />
-        </SettingsGroup>
-      ) : calendarStatusRetry ? (
-        <SettingsGroup label={t`Auto-join`}>
-          <SettingsRow
-            title={t`Could not load calendar`}
-            value={t`Try again`}
-            disabled={calendar.isFetching}
-            onPress={() => void calendar.refetch()}
-          />
-        </SettingsGroup>
-      ) : null}
     </ScrollView>
+  );
+}
+
+function MeetingSetup({ reason }: { reason: Parameters<typeof meetingSetup>[0] }) {
+  const { t } = useLingui();
+  const { title, description, url } = meetingSetup(reason);
+  return (
+    <SettingsGroup label={title} footer={description}>
+      <SettingsRow
+        title={t`Setup guide`}
+        accessibilityRole="link"
+        onPress={() => void openExternalUrl(url)}
+      />
+    </SettingsGroup>
   );
 }
 

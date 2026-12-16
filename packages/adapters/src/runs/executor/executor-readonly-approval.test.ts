@@ -19,6 +19,7 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   CATALOG_APPROVAL_TOOL,
   connectionToolRuleValue,
+  meetingSummaryInstruction,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
@@ -4475,6 +4476,7 @@ describe("Auto Review of new sites", () => {
     });
     f.setCalls([fetchCall(url)]);
     await f.run();
+    expect(f.modelInput()).toContain(meetingSummaryInstruction);
     expect(f.fetchedUrls).toEqual([]);
     expect(reviewMock).not.toHaveBeenCalled();
     expect(isApprovalPausedResult(f.results[0])).toBe(true);

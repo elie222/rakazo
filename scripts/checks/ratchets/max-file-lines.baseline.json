@@ -4,7 +4,7 @@
   "apps/www/src/components/ProductDemo.tsx": 422,
   "apps/www/src/styles/global.css": 5052,
   "infra/sandboxes/supervisor/src/routes.ts": 254,
-  "packages/adapters/src/bots/child-bots.ts": 59,
+  "packages/adapters/src/bots/child-bots.ts": 55,
   "packages/adapters/src/computers/computer-idle.ts": 232,
   "packages/adapters/src/integrations/installed-connectors.ts": 220,
   "packages/adapters/src/models/model-selection.ts": 337,

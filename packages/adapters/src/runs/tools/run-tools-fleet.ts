@@ -206,7 +206,7 @@ export const fleetTools: ToolHandlers = {
   },
   async spawn_bot(ctx, call) {
     const { deps, run, runId, bot, thread } = ctx;
-    const { name, args, effectKey } = call;
+    const { name, args } = call;
     const computerModeArg = args.computer_mode;
     let computerMode: "team" | "dedicated" | undefined;
     if (computerModeArg != null && computerModeArg !== "") {
@@ -226,7 +226,6 @@ export const fleetTools: ToolHandlers = {
         userId: run.userId,
       },
       runId,
-      spawnKey: effectKey,
       name: String(args.name ?? ""),
       description: args.description ? String(args.description) : undefined,
       instructions: args.instructions ? String(args.instructions) : undefined,
@@ -235,6 +234,7 @@ export const fleetTools: ToolHandlers = {
     });
     if ("error" in spawned) return call.finish(spawned);
     if (!(await call.persistEffectResult(spawned))) return uncertainEffectResult(name);
+    if (spawned.duplicate) return spawned;
     try {
       await publishMessage(deps, run, "bot", [
         {
