@@ -11,6 +11,15 @@ function hasImportedHeaderValue(config: McpServerConfigInput): boolean {
   return Object.values(config.headers ?? {}).some((value) => value.trim().length > 0);
 }
 
+/** True when an imported server's endpoint matches a built-in preset and carries no custom headers. */
+export function isManagedPresetCandidate(config: McpServerConfigInput): boolean {
+  return (
+    config.transport !== "stdio" &&
+    !hasImportedHeaderValue(config) &&
+    Boolean(mcpPresetForEndpoint(config.endpoint))
+  );
+}
+
 /**
  * Splits imported MCP servers whose endpoint matches a built-in preset covered by a managed
  * connector catalog, deduplicating by managed app so multi-account exports produce one card.

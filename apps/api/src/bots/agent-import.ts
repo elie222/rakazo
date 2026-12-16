@@ -69,7 +69,11 @@ import {
   organizationPolicyForSpace,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { importedServerNeedsOAuth, partitionManagedImportApps } from "./agent-import-apps.js";
+import {
+  importedServerNeedsOAuth,
+  isManagedPresetCandidate,
+  partitionManagedImportApps,
+} from "./agent-import-apps.js";
 import { requestDigest } from "./agent-import-digest.js";
 import type { ImportRecord } from "./agent-import-setup.js";
 import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
@@ -205,6 +209,8 @@ export type Built = {
   connectedKeyIds: Set<string>;
   /** Skills left out of the plan because the user has the same one, by the name theirs has. */
   reusedSkills?: ReadonlyMap<string, string>;
+  /** Whether the organization policy permits personal MCP servers in this space. */
+  allowPersonalMcp?: boolean;
 };
 
 /** Key values stay in `settings.keyValues` and never enter the plan. */
@@ -273,7 +279,7 @@ async function buildPlan(
     (await organizationPolicyForSpace(services.prisma, actor.spaceId)).allowPersonalMcp;
   const mcpServers: AgentImportPlan["mcpServers"] = [];
   for (const server of settings.mcpServers) {
-    if (!allowServers) {
+    if (!allowServers && !(services.managedAppCatalog && isManagedPresetCandidate(server.config))) {
       skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
       continue;
     }
@@ -364,6 +370,7 @@ async function buildPlan(
     routineInputs,
     mcpConfigs,
     connectedKeyIds,
+    allowPersonalMcp: allowServers,
   };
 }
 
@@ -554,10 +561,12 @@ export async function writeImportedBot<PreparedKey>(
   const selectedServers = selected(plan.mcpServers, input.selection.mcpServers).map(
     (item) => mcpConfigs.get(item.id)!,
   );
-  const { managedApps, remainingServers: servers } = await partitionManagedImportApps(
+  const { managedApps, remainingServers } = await partitionManagedImportApps(
     selectedServers,
     services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
   );
+  // Enforce the personal-MCP policy only on the raw-server route; managed connectors stay allowed.
+  const servers = built.allowPersonalMcp === false ? [] : remainingServers;
   const routines = selected(plan.routines, input.selection.routines).map(
     (item) => routineInputs.get(item.id)!,
   );

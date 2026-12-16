@@ -489,6 +489,79 @@ describe("importing several Grok Bots at once", () => {
       }),
     ]);
   });
+
+  it("allows managed preset cards even when the organization disables personal MCP servers", async () => {
+    const files = exported([
+      {
+        name: "Bramble",
+        instructions: "Manage inbox.",
+        apps: [
+          { name: "Gmail", mcp_url: "https://gmailmcp.googleapis.com/mcp/v1" },
+          { name: "Internal Docs", mcp_url: "https://docs.example.test/mcp" },
+        ],
+      },
+    ]);
+    const postedBlocks: unknown[][] = [];
+    const baseDb = fakeDb(false) as Record<string, Record<string, (...args: unknown[]) => unknown>>;
+    const trackingDb = new Proxy(baseDb, {
+      get(target, prop: string) {
+        if (prop === "message") {
+          return new Proxy(target.message!, {
+            get(msgTarget, method: string) {
+              if (method === "create") {
+                return async (args: { data: { blocks: unknown[] } }) => {
+                  postedBlocks.push(args.data.blocks);
+                  return (msgTarget.create as (a: unknown) => unknown)(args);
+                };
+              }
+              return msgTarget[method];
+            },
+          });
+        }
+        return target[prop];
+      },
+    }) as never;
+    const deps = services({
+      prisma: trackingDb,
+      createBot: async (_actor, request) => {
+        await request.seed(trackingDb, bot.id);
+        return bot;
+      },
+      managedAppCatalog: async () => [
+        {
+          connectorId: "composio",
+          slug: "gmail",
+          name: "Gmail",
+          description: "Email",
+          logo: "https://logos.example.test/gmail.svg",
+          connected: false,
+          noAuth: false,
+        },
+      ],
+    });
+    const plan = await previewAgentImport(deps, actor, {
+      files,
+      skillFiles: {},
+      includeSecrets: false,
+    });
+    expect(plan.mcpServers.map((server) => server.title)).toEqual(["Gmail"]);
+    expect(plan.skipped).toContainEqual({
+      path: "Internal Docs",
+      reason: "unsupported",
+      blockedByOrganization: true,
+    });
+    await createImportedBots(deps, actor, {
+      agents: [{ importKey: "import-key-org-managed", files }],
+    });
+    expect(postedBlocks).toContainEqual([
+      expect.objectContaining({
+        kind: "app_connect",
+        connectorId: "composio",
+        provider: "gmail",
+        status: "pending",
+      }),
+    ]);
+  });
 });
 
 describe("a Rakazo bot's export", () => {
