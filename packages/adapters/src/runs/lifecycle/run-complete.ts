@@ -196,6 +196,9 @@ export async function completeRun(ctx: RunContext) {
     leaseFence: ctx.fence,
     outcome: "completed",
     blocks: visibleBlocks,
+    ...(ctx.state.routineScript && !containsSecret(ctx.state.routineScript, ctx.secrets)
+      ? { routineScript: ctx.state.routineScript }
+      : {}),
     routineItemNotes: ctx.state.routineItemNotes?.filter(
       ({ key }) => !containsSecret(key, ctx.secrets),
     ),

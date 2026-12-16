@@ -1,0 +1,30 @@
+import type { ConnectorTool } from "@rakazo/adapter-kit";
+
+export const codeModeTool: ConnectorTool = {
+  name: "code_mode",
+  description:
+    'For pagination or joins, write a JS function body. Use await tools.call({name:"tool_name",arguments:{}}) sequentially (max 32). Return only needed fields and aggregates, omit raw rows. No imports, network or files. Call interactive tools directly. Check completed actions before retrying.',
+  inputSchema: {
+    type: "object",
+    properties: { code: { type: "string", minLength: 1, maxLength: 16000 } },
+    required: ["code"],
+    additionalProperties: false,
+  },
+};
+
+export const routineCodeModeTool: ConnectorTool = {
+  ...codeModeTool,
+  description:
+    codeModeTool.description +
+    " On your first tool call set save=true to repeat a self-contained script automatically before future scheduled turns. Fetch fresh data. Never save one-time actions, secrets or hardcoded dates. A saved script result means its actions already ran.",
+  inputSchema: {
+    ...codeModeTool.inputSchema,
+    properties: {
+      code: { type: "string", minLength: 1, maxLength: 16000 },
+      save: { type: "boolean" },
+    },
+  },
+};
+
+export const savedScriptFailure =
+  "Saved script stopped. Some actions may have completed. Check their status before retrying.";
