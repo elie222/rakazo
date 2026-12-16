@@ -789,8 +789,7 @@ export async function selectRunTools(
           (sourceMessage && mayBeChannelMessage(sourceMessage)),
       ),
   );
-  // In a group the members are the room's; a bot elsewhere messages the Space's other bots. A
-  // routine with its owner's computer messages none, nor reads their names and descriptions.
+  // Groups use their own roster. Owner-computer routines cannot read or message other bots.
   const teammates =
     conversationThread.groupId || ownerComputerRoutine
       ? []
@@ -864,6 +863,9 @@ export async function selectRunTools(
       fleetManagement: bot.fleetManagement,
       createBotsAllowed: await mayCreateBots(deps.prisma, run),
       hasTeammates: teammates.length > 0,
+      onlyRequester:
+        teammates.length === 1 && teammates[0]?.id === parts.records.peerMessage?.fromBotId,
+      peerIntent: parts.records.peerMessage?.intent,
       hasGroups: otherGroups.length > 0,
       privateChat: Boolean(privateMemberUserId),
       followUpFromUser: sourceMessage?.role === "user",
