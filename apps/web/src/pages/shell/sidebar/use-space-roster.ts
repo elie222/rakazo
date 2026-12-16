@@ -21,7 +21,6 @@ import { matchPath, useLocation } from "react-router-dom";
 import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
 import {
   applyAccountCapabilities,
-  getLabs,
   peekBootstrapSeed,
   takeInitialBootstrap,
 } from "../../../lib/bootstrap";
@@ -42,6 +41,7 @@ import {
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { readLabSnapshot } from "../../../lib/use-lab";
 import type { ThreadState } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 import { firstThreadRoute } from "../use-shell-navigation";
@@ -153,7 +153,7 @@ export function useSpaceRoster({
     const { pathname } = window.location;
     // Bootstrap can enable a workspace route before the router replaces the chat shell.
     const app = WORKSPACE_APPS.find((app) => matchPath(app.webPath, pathname));
-    if (app && getLabs().includes(app.id)) return null;
+    if (app && readLabSnapshot(app.id)) return null;
     const route = initialBootstrapTarget(pathname, false);
     if (!route || route.botId || route.groupId) return route;
     // Only the router knows which chatless paths under /app are the shell's: those it rendered.
