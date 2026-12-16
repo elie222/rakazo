@@ -103,7 +103,7 @@ describe("connect_credential_proxy", () => {
     expect(wait).toHaveBeenCalledTimes(1);
   });
 
-  it("starts no sign-up for a call queued behind another once the run is cancelled", async () => {
+  it("cancels an in-flight sign-up start and queued calls at once without saving a late answer", async () => {
     const { ctx, signUp, call, cancel } = setup();
     const request = deferred<CredentialProxySignUp>();
     signUp.mockImplementation(() => request.promise);
@@ -111,9 +111,11 @@ describe("connect_credential_proxy", () => {
     const second = tool?.(ctx, call("connect-2"));
     await vi.waitFor(() => expect(signUp).toHaveBeenCalled());
     cancel();
-    request.reject(new Error("fake OneCLI outage"));
-    await expect(first).rejects.toThrow("fake OneCLI outage");
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
     await expect(second).rejects.toMatchObject({ name: "AbortError" });
+    request.resolve({} as CredentialProxySignUp);
+    await Promise.resolve();
+    expect(ctx.state.credentialProxy?.signUp).toBeUndefined();
     expect(signUp).toHaveBeenCalledTimes(1);
   });
 });

@@ -6,6 +6,7 @@ import {
   CredentialProxyWrongKind,
 } from "@rakazo/adapter-kit";
 import { commandVariableName } from "@rakazo/contracts";
+import { withAbort } from "@rakazo/core";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { addRunSecrets, isRunTainted, recordVaultUse } from "../runs/assembly/run-context.js";
 import { runPromotesMidTurnNarration } from "../runs/assembly/run-replies.prompt.js";
@@ -203,9 +204,13 @@ async function connect(
     if (savedState === "paused") {
       return { error: credentialProxyPaused(proxy.displayName, name) };
     }
-    // The vault reads can outlast a cancel: a sign-up is never started after one.
+    // The vault reads can outlast a cancel: a sign-up is never started after one, and an in-flight
+    // start gives up at once on cancel so queued calls unblock and a late answer is ignored.
     ctx.context.signal.throwIfAborted();
-    const request = await proxy.signUp({ name: ctx.bot.name }, ctx.context);
+    const request = await withAbort(
+      proxy.signUp({ name: ctx.bot.name }, ctx.context),
+      ctx.context.signal,
+    );
     state.signUp = {
       request,
       name,
