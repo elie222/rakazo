@@ -13,13 +13,23 @@ function subscribe(channel) {
 }
 
 // A tray click can reach the preload before the Shell mounts its Settings listener.
-const settingsListeners = new Set();
-let pendingSettings = false;
-ipcRenderer.on("desktop.settings.open", () => {
-  pendingSettings = settingsListeners.size === 0;
-  for (const listener of settingsListeners) listener();
-});
-
+function queuedSignal(channel) {
+  const listeners = new Set();
+  let pending = false;
+  ipcRenderer.on(channel, () => {
+    pending = listeners.size === 0;
+    for (const listener of listeners) listener();
+  });
+  return (listener) => {
+    listeners.add(listener);
+    if (pending) {
+      pending = false;
+      listener();
+    }
+    return () => listeners.delete(listener);
+  };
+}
+const onSetup = queuedSignal("desktop.pointAskSettings.open");
 contextBridge.exposeInMainWorld("rakazoDesktop", {
   platform: process.platform,
   nativeWindowFrame: process.platform === "win32",
@@ -31,6 +41,9 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     set: (icon) => ipcRenderer.invoke("desktop.appIcon.set", icon),
   },
   pointAskSettings: {
+    onSetup,
+    setup: (action, accelerator) =>
+      ipcRenderer.invoke("desktop.pointAskSettings.setup", action, accelerator),
     get: () => ipcRenderer.invoke("desktop.pointAskSettings.get"),
     set: (prefs) => ipcRenderer.invoke("desktop.pointAskSettings.set", prefs),
   },
@@ -67,16 +80,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     switch: (serverUrl) => ipcRenderer.invoke("desktop.server.switch", serverUrl),
   },
   settings: {
-    onOpen: (listener) => {
-      settingsListeners.add(listener);
-      if (pendingSettings) {
-        pendingSettings = false;
-        listener();
-      }
-      return () => {
-        settingsListeners.delete(listener);
-      };
-    },
+    onOpen: queuedSignal("desktop.settings.open"),
   },
   device: {
     state: () => ipcRenderer.invoke("desktop.device.state"),
