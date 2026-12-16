@@ -380,6 +380,7 @@ export async function requeueInterruptedRun(
     spaceId: string;
     threadId: string;
     botId: string;
+    retryAt?: number;
   },
 ): Promise<boolean> {
   const release = (db: Prisma.TransactionClient) =>
@@ -406,13 +407,15 @@ export async function requeueInterruptedRun(
       if (released.count !== 1) return null;
 
       return appendEventInTransaction(tx, {
-        ...quotaWait,
+        spaceId: quotaWait.spaceId,
+        threadId: quotaWait.threadId,
+        botId: quotaWait.botId,
         runId,
         type: "thread.progress",
         payload: {
           text: "Waiting for model usage limit",
           activity: true,
-          quotaRetryAt: wakeAt.getTime(),
+          quotaRetryAt: quotaWait.retryAt ?? wakeAt.getTime(),
         },
       });
     }, THREAD_LOCK_TRANSACTION_OPTIONS);

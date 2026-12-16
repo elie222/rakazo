@@ -29,6 +29,7 @@ import {
   showNarrationStatus,
   tryFlushPendingTools,
 } from "../lifecycle/run-progress.js";
+import { initialQuotaWakeAt } from "../lifecycle/run-quota-wait.js";
 import {
   assistantTurnSeparator,
   extractNarrationText,
@@ -499,6 +500,13 @@ async function handBackBetweenSteps(
       if (retryAt === undefined) await publishMidTurnNarration(ctx);
       // Saved before the flush, so a shutdown that cuts the flush short still resumes after
       // this step.
+      let wakeAt: Date | undefined;
+      if (retryAt !== undefined) {
+        const saved = JSON.parse(checkpoint);
+        saved.quotaSchedule = { retryAt, startedAt: Date.now() };
+        wakeAt = new Date(initialQuotaWakeAt(saved));
+        checkpoint = JSON.stringify(saved);
+      }
       await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply));
       await ctx.computer.checkpoint.flush();
       ctx.state.lease.handedBack = await requeueInterruptedRun(
@@ -506,13 +514,14 @@ async function handBackBetweenSteps(
         runId,
         workerId,
         fence,
-        retryAt === undefined ? undefined : new Date(retryAt),
+        wakeAt,
         retryAt === undefined
           ? undefined
           : {
               spaceId: ctx.run.spaceId,
               threadId: ctx.thread.id,
               botId: ctx.bot.id,
+              retryAt,
             },
       );
       return ctx.state.lease.handedBack;

@@ -23,6 +23,7 @@ import {
   releaseRunHold,
 } from "../lifecycle/run-attempt.js";
 import { retryRunSetup, runEndedForThisWorker } from "../lifecycle/run-lifecycle.js";
+import { deferQuotaCheck } from "../lifecycle/run-quota-wait.js";
 import { resolveConnectedRunModel, resolveRunModel } from "../turn/run-model.js";
 import { runModelTurn } from "../turn/run-model-turn.js";
 import type { ExecutorDeps } from "./executor-deps.js";
@@ -89,6 +90,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
     async continueRun(runId: string, workerId: string, onRunStarted?: () => void) {
       const run = await findContinuableRun(baseDeps, endRunConnectorState, runId);
       if (!run) return;
+      if (await deferQuotaCheck(baseDeps, run)) return;
       const claim = await claimRunAttempt(baseDeps, run, workerId);
       if (!claim) {
         await holdRunForChat(baseDeps, run);

@@ -218,7 +218,6 @@
   "packages/adapters/src/approvals/auto-review.ts:AutoReviewProviderKind",
   "packages/adapters/src/approvals/changed-text-review-args.ts:ReviewedChanges",
   "packages/adapters/src/billing/billing-emulator.ts:BillingEmulatorOptions",
-  "packages/adapters/src/billing/plan-limits.ts:PLAN_LIMIT_PROVIDERS",
   "packages/adapters/src/bots/agent-import-settings.ts:ImportedApiKey",
   "packages/adapters/src/bots/agent-import-settings.ts:ImportedModel",
   "packages/adapters/src/bots/agent-import-settings.ts:ImportedRoutine",

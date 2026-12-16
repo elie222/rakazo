@@ -38,7 +38,11 @@ import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
+import type { QuotaCheckDependencies } from "../lifecycle/run-quota-wait.js";
+
 export interface ExecutorDeps {
+  /** Subscription allowance reader and quota wakeup dependencies. */
+  quotaCheck?: Partial<QuotaCheckDependencies>;
   meetingCalendar?: Pick<MeetingCalendarService, "sync" | "prepareCalendarCleanup">;
   /** The present moment the agent is told; evals move it to a follow-up's due time. */
   now?: () => Date;

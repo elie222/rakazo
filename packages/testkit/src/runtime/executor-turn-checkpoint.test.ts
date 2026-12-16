@@ -29,6 +29,7 @@ function fixture(
   /** A confirmed image reply linked to this run, with its real steering row binding. */
   reply?: { steeringRunId: string | null; messageRunId?: string },
   supportsImages = false,
+  quotaCheck?: NonNullable<Parameters<typeof createRunExecutor>[0]["quotaCheck"]>,
 ) {
   const run = {
     id: "fixture-run",
@@ -318,6 +319,7 @@ function fixture(
     new TextEncoder().encode("unique-executor-evidence"),
   );
   const executor = createRunExecutor({
+    quotaCheck,
     prisma,
     artifacts: { get: async () => new Uint8Array([137, 80, 78, 71]) },
     runtime: new PiAgentRuntime(),
@@ -1198,6 +1200,150 @@ describe("executor paused transcript", () => {
 });
 
 describe("executor quota recovery", () => {
+  it("resumes a suspended run when subscription allowance replenishes early", async () => {
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect() {},
+          response: {
+            type: "tool",
+            id: "early-reset-evidence",
+            name: "read_file",
+            arguments: { path: "fixture.txt" },
+          },
+        },
+        {
+          expect(request) {
+            expect(JSON.stringify(request.messages)).toContain("unique-executor-evidence");
+          },
+          response: {
+            type: "error",
+            status: 429,
+            message: "You have reached your ChatGPT usage limit.",
+          },
+        },
+        {
+          expect(request) {
+            expect(
+              request.messages.filter((message) => message.tool_call_id === "early-reset-evidence"),
+            ).toHaveLength(1);
+            expect(JSON.stringify(request.messages)).toContain("unique-executor-evidence");
+          },
+          response: { type: "text", text: "Early quota recovery completed." },
+        },
+      ],
+    });
+
+    const resolve = vi.fn();
+    const read = vi.fn();
+
+    try {
+      const state = fixture(
+        { ...model.model, resumeOnQuotaExhaustion: true },
+        false,
+        "fixture_write",
+        false,
+        undefined,
+        false,
+        { resolveModel: resolve, readSnapshot: read },
+      );
+      state.run.trigger = "user";
+
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+
+      expect(state.run.status).toBe("queued");
+      expect(model.requests).toHaveLength(2);
+      expect(state.reads).toHaveBeenCalledOnce();
+
+      const checkpoint = state.effects.find((effect) => effect.kind === "runtime_checkpoint");
+      expect(checkpoint).toBeDefined();
+
+      const originalCheckpoint = String(checkpoint!.result);
+      const saved = JSON.parse(originalCheckpoint);
+      const minute = 60_000;
+      const now = Date.now();
+
+      // The inference transport remains the local emulator. Substitute only
+      // the subscription identity used by the pre-claim quota checker.
+      saved.quotaSchedule = {
+        startedAt: now - 15 * minute,
+        retryAt: now + 3 * 24 * 60 * minute,
+      };
+      saved.backupModel = {
+        provider: "openai-codex",
+        id: "fixture-subscription-model",
+        connectionId: "fixture-credential",
+        auth: "oauth",
+      };
+      checkpoint!.result = JSON.stringify(saved);
+
+      Object.assign(state.run, {
+        startedAt: new Date(now - 15 * minute),
+        wakeAt: new Date(now - 1),
+      });
+
+      resolve.mockResolvedValue({
+        ...model.model,
+        connectionId: "fixture-credential",
+        oauth: {
+          credential: {
+            type: "oauth",
+            access: "fixture-access",
+            refresh: "fixture-refresh",
+            expires: now + 60 * minute,
+          },
+        },
+      });
+
+      read.mockResolvedValueOnce({
+        status: "ok",
+        fetchedAt: new Date(now).toISOString(),
+        windows: [
+          { period: "session", usedPercent: 0, resetsAt: null },
+          { period: "week", usedPercent: 100, resetsAt: null },
+        ],
+      });
+
+      await state.executor.continueRun(state.run.id, "quota-check-worker");
+
+      expect(read).toHaveBeenCalledOnce();
+      expect(state.run.status).toBe("queued");
+      expect(state.run.leaseOwner).toBeNull();
+      expect(state.run.wakeAt!.getTime()).toBeGreaterThan(now);
+      expect(state.run.wakeAt!.getTime()).toBeLessThan(saved.quotaSchedule.retryAt);
+      expect(model.requests).toHaveLength(2);
+      expect(state.finalizeRun).not.toHaveBeenCalled();
+
+      state.run.wakeAt = new Date(now - 1);
+
+      // Once the quota gate permits continuation, restore the emulator's
+      // actual model selection for the ordinary checkpoint recovery path.
+      read.mockImplementationOnce(async () => {
+        checkpoint!.result = originalCheckpoint;
+        return {
+          status: "ok",
+          fetchedAt: new Date().toISOString(),
+          windows: [
+            { period: "session", usedPercent: 0, resetsAt: null },
+            { period: "week", usedPercent: 0, resetsAt: null },
+          ],
+        };
+      });
+
+      await state.executor.continueRun(state.run.id, "replacement-worker");
+
+      model.assertComplete();
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(state.reads).toHaveBeenCalledOnce();
+      expect(state.finalizeRun).toHaveBeenCalledOnce();
+      expect(state.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+    } finally {
+      await model.close();
+    }
+  });
+
   it("requeues a quota-limited run and resumes without repeating completed tools", async () => {
     const model = await startModelEmulator({
       steps: [
@@ -1260,6 +1406,14 @@ describe("executor quota recovery", () => {
       });
 
       // The persisted retry is now due. Resume under another worker.
+      // Simulate elapsed quota waiting time as well as a due scheduler wakeup.
+      const dueCheckpoint = JSON.parse(String(checkpoint!.result));
+      expect(dueCheckpoint.quotaSchedule).toBeDefined();
+      dueCheckpoint.quotaSchedule = {
+        startedAt: Date.now() - 2 * 60 * 60_000,
+        retryAt: Date.now() - 60 * 60_000,
+      };
+      checkpoint!.result = JSON.stringify(dueCheckpoint);
       state.run.wakeAt = new Date(0);
 
       await state.executor.continueRun(state.run.id, "replacement-worker");
@@ -1329,6 +1483,14 @@ describe("executor quota recovery", () => {
         discardedMidTurnNarration: false,
       });
 
+      // Simulate elapsed quota waiting time as well as a due scheduler wakeup.
+      const dueCheckpoint = JSON.parse(String(checkpoint!.result));
+      expect(dueCheckpoint.quotaSchedule).toBeDefined();
+      dueCheckpoint.quotaSchedule = {
+        startedAt: Date.now() - 2 * 60 * 60_000,
+        retryAt: Date.now() - 60 * 60_000,
+      };
+      checkpoint!.result = JSON.stringify(dueCheckpoint);
       state.run.wakeAt = new Date(0);
       await state.executor.continueRun(state.run.id, "replacement-worker");
 

@@ -36,6 +36,8 @@ export interface TurnCheckpoint {
   backupModel?: TurnModelSelection;
   /** The active model was suspended until its provider quota replenishes. */
   quotaWait?: true;
+  /** Deadline and start of the current quota suspension, independent of scheduler wakeups. */
+  quotaSchedule?: { retryAt: number; startedAt: number };
   provider: string;
   model: string;
   systemPrompt: string;
