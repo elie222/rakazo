@@ -112,8 +112,14 @@ export class MeetingService {
       orderBy: { createdAt: "desc" },
       take: 50,
     });
+    const enabled = this.enabled(actor.spaceId);
     return {
-      enabled: this.enabled(actor.spaceId),
+      enabled,
+      setupRequired: enabled
+        ? undefined
+        : this.deps.provider
+          ? ("space" as const)
+          : ("provider" as const),
       meetings: rows.map((row) => ({
         id: row.id,
         platform: MeetingPlatformSchema.parse(row.platform),
