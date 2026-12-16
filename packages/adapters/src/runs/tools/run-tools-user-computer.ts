@@ -34,7 +34,8 @@ import {
 } from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
+import { isRunTaintedBeyondOwnComputer, pauseForApproval } from "../assembly/run-context.js";
+import { renewRunLease } from "../lifecycle/run-lifecycle.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export {
@@ -117,6 +118,42 @@ function computerApprovalWhere(run: { userId: string; spaceId: string }, pairedS
     createdAt: { gt: pairedSince },
     run: { userId: run.userId },
   };
+}
+
+function recordedAfterGrantCutoff(
+  createdAt: Date | null | undefined,
+  pairedSince: Date | null | undefined,
+): boolean {
+  return Boolean(pairedSince && createdAt && createdAt.getTime() > pairedSince.getTime());
+}
+const reopenedComputerApprovalAt = (pairedSince: Date | null | undefined): Date =>
+  pairedSince ? new Date(Math.max(Date.now(), pairedSince.getTime() + 1)) : new Date();
+
+export async function reopenComputerApprovalBeforeGrant(
+  ctx: RunContext,
+  input: {
+    name: string;
+    plan: "ask" | "allow" | "judge" | "deny";
+    effect: { id: string; createdAt: Date | null };
+    ask: () => Promise<unknown>;
+  },
+): Promise<{ result: unknown } | undefined> {
+  // Date past the cutoff while this worker holds the lease. Match id and approved.
+  if (!(USER_COMPUTER_TOOLS.has(input.name) && input.plan === "ask")) return undefined;
+  const pairedSince = await ctx.deps.userDevices?.pairedSince(ctx.run.userId);
+  if (recordedAfterGrantCutoff(input.effect.createdAt, pairedSince)) return undefined;
+  const ownsRun = await renewRunLease(ctx.deps, ctx.runId, ctx.workerId, ctx.fence);
+  if (!ownsRun) return { result: pauseForApproval(ctx) };
+  const reopened = await ctx.deps.prisma.externalEffect.updateMany({
+    where: { id: input.effect.id, status: "approved" },
+    data: { status: "intended", createdAt: reopenedComputerApprovalAt(pairedSince) },
+  });
+  if (reopened.count === 1) return { result: await input.ask() };
+  const current = await ctx.deps.prisma.externalEffect.findUnique({
+    where: { id: input.effect.id },
+  });
+  if (current?.status === "intended") return { result: await input.ask() };
+  return undefined;
 }
 
 export async function screenApprovalId(

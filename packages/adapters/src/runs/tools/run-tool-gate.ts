@@ -92,6 +92,7 @@ import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
+  reopenComputerApprovalBeforeGrant,
   USER_COMPUTER_TOOLS,
   userComputerCallRefusal,
   userComputerGate,
@@ -139,15 +140,6 @@ export type ToolHandler = (ctx: RunContext, call: ToolCall) => Promise<unknown>;
 export type ToolHandlers = Record<string, ToolHandler>;
 
 type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
-
-function recordedAfterGrantCutoff(
-  createdAt: Date | null | undefined,
-  pairedSince: Date | null | undefined,
-): boolean {
-  return Boolean(pairedSince && createdAt && createdAt.getTime() > pairedSince.getTime());
-}
-const reopenedComputerApprovalAt = (pairedSince: Date | null | undefined): Date =>
-  pairedSince ? new Date(Math.max(Date.now(), pairedSince.getTime() + 1)) : new Date();
 
 /**
  * Decide whether a resolved call runs, asks the owner, is reviewed, or is refused, and record
@@ -805,24 +797,13 @@ export async function gateToolCall(
         replayed: true,
       };
     } else if (gate.action === "execute") {
-      // Date past the cutoff while this worker holds the lease. Match id and approved.
-      if (USER_COMPUTER_TOOLS.has(name) && plan === "ask") {
-        const pairedSince = await ctx.deps.userDevices?.pairedSince(ctx.run.userId);
-        if (!recordedAfterGrantCutoff(applied.effect.createdAt, pairedSince)) {
-          const ownsRun = await renewRunLease(deps, runId, ctx.workerId, ctx.fence);
-          if (!ownsRun) return { result: pauseForApproval(ctx) };
-          const reopened = await deps.prisma.externalEffect.updateMany({
-            where: { id: applied.effect.id, status: "approved" },
-            data: { status: "intended", createdAt: reopenedComputerApprovalAt(pairedSince) },
-          });
-          if (reopened.count === 1) return { result: await requestApproval(ctx, call, card) };
-          const current = await deps.prisma.externalEffect.findUnique({
-            where: { id: applied.effect.id },
-          });
-          if (current?.status === "intended")
-            return { result: await requestApproval(ctx, call, card) };
-        }
-      }
+      const reasked = await reopenComputerApprovalBeforeGrant(ctx, {
+        name,
+        plan,
+        effect: applied.effect,
+        ask: () => requestApproval(ctx, call, card),
+      });
+      if (reasked !== undefined) return reasked;
       const early = await call.claimOrReturn("approved");
       if (early !== undefined) return { result: early, replayed: true };
     }
