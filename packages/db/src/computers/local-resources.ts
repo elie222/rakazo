@@ -1,9 +1,55 @@
 import type { LocalComputerResources } from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES, LocalComputerResourcesSchema } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
+import { runAsSystem } from "../database/row-security.js";
 
 type LocalResourcesDb = Pick<PrismaClient, "deploymentSettings" | "bot">;
+type LocalMemoryDb = Pick<PrismaClient, "computer">;
+
+const ACTIVE_COMPUTER_STATES = ["running", "booting", "suspending"] as const;
+
+/**
+ * Refuses a local VM whose memory would meet or exceed the host's physical RAM together with
+ * the other active local VMs. Reads only allocations across Spaces, never their owners.
+ */
+export async function assertLocalComputerMemoryAvailable(
+  prisma: LocalMemoryDb,
+  input: {
+    computerId: string;
+    memoryGb: number;
+    localKinds: readonly string[];
+    hostMemoryBytes: number;
+  },
+): Promise<void> {
+  const { computerId, memoryGb, localKinds, hostMemoryBytes } = input;
+  const active = await runAsSystem("check active local computer memory across spaces", () =>
+    prisma.computer.findMany({
+      where: {
+        id: { not: computerId },
+        state: { in: [...ACTIVE_COMPUTER_STATES] },
+        OR: [
+          { kind: { in: [...localKinds] } },
+          // A booting row may still carry its old kind while its claim reserves local memory.
+          { state: "booting", localMemoryGb: { not: null } },
+        ],
+      },
+      select: { localMemoryGb: true },
+    }),
+  );
+  const allocatedGb = active.reduce(
+    (total, computer) =>
+      total + (computer.localMemoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb),
+    0,
+  );
+  const hostMemoryGb = hostMemoryBytes / 1024 ** 3;
+  if (allocatedGb + memoryGb >= hostMemoryGb)
+    throw new ClientError(
+      "CONFLICT",
+      "Local computers cannot use all of the host's memory. Stop another local computer or choose less memory.",
+    );
+}
 
 const StoredLocalResources = LocalComputerResourcesSchema.nullable();
 

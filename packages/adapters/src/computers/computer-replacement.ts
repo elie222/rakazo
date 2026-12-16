@@ -43,6 +43,8 @@ export interface ComputerLifecycleDeps {
   jobs: JobPublisher;
   events: ThreadEvents;
   dataDir?: string;
+  /** Physical memory available to the local runtime. Defaults to the current host's RAM. */
+  hostMemoryBytes?: number;
 }
 
 export type ComputerUpdateProgress = (
