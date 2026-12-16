@@ -17,6 +17,8 @@ interface ComposeService {
   command?: unknown;
   user?: string;
   build?: unknown;
+  restart?: string;
+  logging?: { options?: Record<string, string> };
 }
 
 const composeDir = path.resolve(import.meta.dirname, "../../compose");
@@ -56,6 +58,28 @@ describe("worker error reporting configuration", () => {
     for (const key of ["SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_RELEASE"]) {
       expect(services.worker?.environment?.[key]).toBe(interpolated(key));
     }
+  });
+});
+
+describe("every self-hosted stack", () => {
+  const stacks = [
+    "docker-compose.yml",
+    "docker-compose.prod.yml",
+    "docker-compose.images.yml",
+    "docker-compose.standalone.yml",
+  ].map((file) => {
+    const { services } = parse(readFileSync(path.join(composeDir, file), "utf8"), {
+      merge: true,
+    }) as { services: Record<string, ComposeService> };
+    return { file, services };
+  });
+
+  it.each(stacks)("caps the logs of each long-running service in $file", ({ services }) => {
+    const uncapped = Object.entries(services)
+      .filter(([, service]) => service.restart === "unless-stopped")
+      .filter(([, service]) => !service.logging?.options?.["max-size"])
+      .map(([name]) => name);
+    expect(uncapped).toEqual([]);
   });
 });
 
