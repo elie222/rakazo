@@ -1220,6 +1220,27 @@ it("shows the spending limit only once its read says so, and leaves it out when 
   vi.mocked(rpc).mockImplementation(fallback);
 });
 
+it("shows the server version, and leaves it out when an older server has none", async () => {
+  const fallback = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation(async (...args) =>
+    args[0] === "serverVersion" ? ({ version: "0.30.0" } as never) : fallback(...args),
+  );
+  const shown = await renderAccount();
+  await act(flush);
+  expect(shown.screen.textContent).toContain("Server v0.30.0");
+  act(() => root?.unmount());
+
+  queryClient.clear();
+  vi.mocked(rpc).mockImplementation(async (...args) => {
+    if (args[0] === "serverVersion") throw new Error("not found");
+    return fallback(...args);
+  });
+  const failed = await renderAccount();
+  await act(flush);
+  expect(failed.screen.textContent).not.toContain("Server v");
+  vi.mocked(rpc).mockImplementation(fallback);
+});
+
 it("shows the Board shortcut only to accounts that turned it on in Labs", async () => {
   const titles = (view: Awaited<ReturnType<typeof renderAccount>>) =>
     Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);

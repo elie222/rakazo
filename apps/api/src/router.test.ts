@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -902,6 +903,10 @@ describe("billing", () => {
   });
 });
 
+const desktopManifest = JSON.parse(
+  readFileSync(new URL("../../desktop/package.json", import.meta.url), "utf8"),
+);
+
 describe("updater owner gate", () => {
   function updaterDeps() {
     const prisma = {
@@ -951,6 +956,29 @@ describe("updater owner gate", () => {
     );
 
     expect(response.status).toBe(403);
+  });
+
+  it("tells any signed-in member the server version", async () => {
+    const { handler } = updaterDeps();
+    const actor = {
+      spaceId: "workspace-1",
+      userId: "user-2",
+      email: "member@rakazo.test",
+      isDeploymentOwner: false,
+    } satisfies Actor;
+
+    const response = await handle(
+      handler,
+      new Request("http://127.0.0.1/rpc/serverVersion", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: null }),
+      }),
+      { prefix: "/rpc", context: { actor } },
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ json: { version: desktopManifest.version } });
   });
 
   it("denies a legacy owner server update status", async () => {

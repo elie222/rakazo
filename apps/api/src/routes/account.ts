@@ -89,6 +89,7 @@ import {
 } from "../calls/voice.js";
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
+import { serverVersion } from "../http/server-version.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
@@ -120,6 +121,7 @@ export function accountRoutes(ctx: RouterContext) {
       await requireAdmin(deps, context.actor.userId);
       return releaseFreshness();
     }),
+    serverVersion: authed.serverVersion.handler(() => ({ version: serverVersion })),
     aiConsent: {
       status: authed.aiConsent.status.handler(({ context, input }) =>
         aiConsentStatus(deps, context.actor, input),

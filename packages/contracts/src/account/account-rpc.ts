@@ -30,6 +30,8 @@ export const accountRpc = {
   releaseFreshness: oc.output(
     z.object({ latestRelease: z.string(), daysBehind: z.number().int().positive() }).nullable(),
   ),
+  /** The release this server was built from, such as `0.30.0`. */
+  serverVersion: oc.output(z.object({ version: z.string() })),
   mcpConsent: oc
     .input(z.object({ accept: z.boolean(), query: z.string().min(1).max(32_768) }))
     .output(z.object({ url: z.string() })),
