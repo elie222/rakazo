@@ -272,12 +272,12 @@ export function startCall(call: StartCallOptions): void {
     if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
       liveMode = true;
       const active = () => Boolean(state && callId === startedCallId);
-      const fallback = () => {
+      const fallback = (reason = "") => {
         if (!active() || !state) return;
         liveMode = false;
         liveClient = null;
         subscribeLegacyAudio();
-        set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
+        set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: reason });
         void listen();
       };
       const spaceId = selectedSpaceId();
@@ -307,7 +307,7 @@ export function startCall(call: StartCallOptions): void {
               },
             });
           })
-          .catch(fallback);
+          .catch(() => fallback());
       if (call.liveFallbacks) {
         void ensureVoiceConsent(spaceId, undefined, signal, identity ?? undefined, true).then(
           connect,

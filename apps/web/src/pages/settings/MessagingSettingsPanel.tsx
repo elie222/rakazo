@@ -847,7 +847,7 @@ export function MessagingSettingsPanel() {
         </SettingsGroup>
       ) : null}
 
-      {status?.canManageDeployment ? <DeploymentMessagingSection onChanged={refresh} /> : null}
+      {status ? <DeploymentMessagingSection status={status} onChanged={refresh} /> : null}
 
       <PersonalLinqDialog
         provider={linqDialog?.provider ?? null}

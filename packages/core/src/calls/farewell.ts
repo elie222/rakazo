@@ -1,6 +1,6 @@
 /**
  * Lead-ins and tails that may wrap a closing phrase without changing what it means.
- * Spanish is written without accents, which `isFarewell` strips before matching.
+ * Spanish and Polish are written without accents, which `isFarewell` strips before matching.
  */
 const FILLER = [
   "thank you",
@@ -23,6 +23,17 @@ const FILLER = [
   "listo",
   "bueno",
   "dale",
+  "dzieki",
+  "dziekuje",
+  "dobra",
+  "dobrze",
+  "super",
+  "swietnie",
+  "na dzis",
+  "na dzisiaj",
+  "na razie",
+  "no to",
+  "to",
 ];
 
 const CLOSING = [
@@ -64,6 +75,21 @@ const CLOSING = [
   "cuelga",
   "ya termine",
   "ya terminamos",
+  "to wszystko",
+  "to bedzie wszystko",
+  "do widzenia",
+  "do uslyszenia",
+  "do zobaczenia",
+  "do jutra",
+  "na razie",
+  "pa pa",
+  "papa",
+  "pa",
+  "czesc pa",
+  "rozlacz sie",
+  "zakoncz rozmowe",
+  "koncze",
+  "konczymy",
 ];
 
 const filler = FILLER.join("|");
@@ -79,6 +105,7 @@ export function isFarewell(text: string): boolean {
     .toLowerCase()
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
+    .replaceAll("ł", "l")
     .replace(/[‘’]/g, "'")
     .replace(/[^a-z0-9'\s]+/g, " ")
     .trim()

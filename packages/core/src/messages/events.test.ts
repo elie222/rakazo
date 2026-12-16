@@ -16,6 +16,7 @@ import {
   humanizeToolName,
   isRunTerminalEvent,
   liveActivityLine,
+  locationSecrets,
   MODEL_RETRY_ACTIVITY,
   normalizeResponseStreamingPreference,
   noteLastToolStep,
@@ -39,6 +40,33 @@ import {
 } from "./events.js";
 
 describe("containsSecret", () => {
+  it("matches a numeric password literally without treating it as a shared location", () => {
+    const secrets = ["12.000"];
+    expect(containsSecret("width: 12", secrets)).toBe(false);
+    expect(containsSecret("password: 12.000", secrets)).toBe(true);
+    expect(createStreamingRedactor(secrets).push("An unrelated sentence")).not.toBe("");
+  });
+
+  it("redacts equivalent angles at the precision of a shared fix", () => {
+    const secrets = locationSecrets("45.123", "-73.456");
+    expect(redactSecrets(`45° 7' 22.8"N 73°27.36′W`, secrets)).toBe("[redacted]N [redacted]W");
+    expect(containsSecret({ query: "45° 7′ 30″N" }, secrets)).toBe(false);
+  });
+
+  it("protects localized digits without shifting the surrounding text", () => {
+    const secrets = locationSecrets("45.123", "-73.456");
+    expect(redactSecrets("📍 ٤٥٫١٢٣ 𝟟𝟛,𝟜𝟝𝟞W!", secrets)).toBe("📍 [redacted] [redacted]!");
+    expect(containsSecret({ query: "४५° ७′ २२.८″N" }, secrets)).toBe(true);
+  });
+
+  it("redacts decimal commas without losing the second coordinate of a pair", () => {
+    const secrets = locationSecrets("45.500", "-73.456");
+    expect(redactSecrets("45,5N 73,456W", secrets)).toBe("[redacted] [redacted]");
+    expect(redactSecrets("45.5,-73.456", secrets)).toBe("[redacted],[redacted]");
+    expect(containsSecret("45%2C500", secrets)).toBe(true);
+    expect(containsSecret("73°27,36′W", secrets)).toBe(true);
+  });
+
   it("detects secrets that JSON escaping changes", () => {
     expect(containsSecret({ 'api"key': { nested: 'api"key' } }, ['api"key'])).toBe(true);
     expect(containsSecret({ nested: ["line\nbreak"] }, ["line\nbreak"])).toBe(true);
@@ -1241,6 +1269,17 @@ describe("createStreamingRedactor breaks between turns", () => {
 });
 
 describe("createStreamingRedactor", () => {
+  it.each(["45,123", "45° 7′ 22.8″N", "45%C2%B007%2722.8%22N", "4.5123e1"])(
+    "keeps transformed coordinates private across chunks: %s",
+    (angle) => {
+      const redactor = createStreamingRedactor(locationSecrets("45.123"));
+      const text = `Near ${angle} today`;
+      const live = Array.from(text, (chunk) => redactor.push(chunk)).join("");
+      expect(live + redactor.finish()).toBe(redactSecrets(text, locationSecrets("45.123")));
+      expect(live).not.toContain("45");
+    },
+  );
+
   it("hides a value split between skipped text and the next chunk", () => {
     const redactor = createStreamingRedactor(["hunter123xyz"]);
     const before = redactor.push("Checking hunter1");
