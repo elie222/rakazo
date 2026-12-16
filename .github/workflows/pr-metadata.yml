@@ -104,18 +104,15 @@ jobs:
           test "$(jq -r .head.sha "$RUNNER_TEMP/pr.json")" = "$PR_HEAD"
       - id: validate
         run: |
-          git fetch --no-tags --depth=2 origin "refs/pull/$PR_NUMBER/merge"
-          test "$(git rev-parse FETCH_HEAD^2)" = "$PR_HEAD"
-          BASE_SHA="$(git rev-parse FETCH_HEAD^1)"
-          # Apply the trusted default-branch policy to the actual target's diff and allowances.
-          echo "base=$BASE_SHA" >> "$GITHUB_OUTPUT"
-          test "$BASE_SHA" = "$(jq -r .base.sha "$RUNNER_TEMP/pr.json")"
-          export BASE_SHA
+          target=$(jq -er .base.ref "$RUNNER_TEMP/pr.json")
+          bash .github/scripts/pr-metadata-tree.sh "$target"
+      - name: Check the merged tree with the trusted policy
+        run: |
           PR_TITLE="$(jq -r .title "$RUNNER_TEMP/pr.json")"
           PR_BODY="$(jq -r '.body // ""' "$RUNNER_TEMP/pr.json")"
           PR_AUTHOR_TYPE="$(jq -er .user.type "$RUNNER_TEMP/pr.json")"
           export PR_TITLE PR_BODY PR_AUTHOR_TYPE
-          node scripts/checks/pr-metadata.mjs FETCH_HEAD
+          node scripts/checks/pr-metadata.mjs "$PR_TREE"
 
   report:
     needs: [identify, pending, check]
@@ -128,6 +125,7 @@ jobs:
     timeout-minutes: 2
     permissions:
       statuses: write
+      contents: read
       pull-requests: read
     env:
       PR_NUMBER: ${{ needs.identify.outputs.number }}
@@ -150,10 +148,13 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/current.json"
           current=$(jq -ce "$METADATA" "$RUNNER_TEMP/current.json" | sha256sum)
-          base=$(jq -er '.base.sha | select(type == "string" and length > 0)' "$RUNNER_TEMP/current.json")
           if [[ "$current" != "$CHECKED" ]]; then
             echo "STALE=true" >> "$GITHUB_ENV"
-          elif [[ -n "$BASE_SHA" && "$BASE_SHA" != "$base" ]]; then
+            exit 0
+          fi
+          target=$(jq -er '.base.ref | @uri' "$RUNNER_TEMP/current.json")
+          base=$(gh api "repos/$GITHUB_REPOSITORY/branches/$target" --jq .commit.sha)
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != "$base" ]]; then
             echo "::error::The base advanced during validation. Rerun the workflow."
             exit 1
           else
