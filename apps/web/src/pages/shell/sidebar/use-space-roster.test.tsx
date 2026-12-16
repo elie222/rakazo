@@ -59,6 +59,7 @@ let server: Record<string, { bots: string[]; groups: string[] }>;
 let root: Root;
 let shell: {
   me: Me | null | undefined;
+  setBootstrapMe: (update: (prev: Me | null | undefined) => Me | null | undefined) => void;
   signals: RosterSignals;
   refreshBots: () => Promise<void>;
   navigate: NavigateFunction;
@@ -163,6 +164,7 @@ function SpaceShell() {
   }, [openSpaceChat]);
   shell = {
     me: roster.bootstrapMe,
+    setBootstrapMe: roster.setBootstrapMe,
     signals,
     refreshBots: roster.refreshBots,
     navigate,
@@ -665,6 +667,37 @@ describe("a failed first load on an enabled workspace app", () => {
     expect(state.applyAccount).toHaveBeenCalledTimes(1);
     expect(window.location.pathname).toBe("/app/home");
   });
+
+  it.each([
+    { enabled: true, path: "/app/calendar" },
+    { enabled: false, path: "/app/home" },
+  ])(
+    "uses the settings save before the late account read (Calendar enabled: $enabled)",
+    async ({ enabled, path }) => {
+      const answerMe = await failCalendarFirstLoad();
+      const nextMe: Me = {
+        ...bootstrapOf("personal").me,
+        timezone: "Europe/Paris",
+        labs: enabled ? ["calendar"] : [],
+      };
+      state.applyAccount.mockImplementationOnce((me: Me) => {
+        state.labs = me.labs;
+      });
+      await act(async () => {
+        shell.setBootstrapMe((prev) => (prev ? { ...prev, timezone: nextMe.timezone } : nextMe));
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(window.location.pathname).toBe(path);
+      // The late read must neither override the settings save nor decide the route again.
+      await act(async () => {
+        answerMe();
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(state.applyAccount).toHaveBeenCalledExactlyOnceWith(nextMe);
+      expect(window.location.pathname).toBe(path);
+      expect(shell.me).toEqual(nextMe);
+    },
+  );
 });
 
 describe("a re-read that answers as the user opens another chat", () => {

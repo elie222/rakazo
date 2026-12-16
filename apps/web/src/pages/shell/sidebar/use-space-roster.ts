@@ -130,11 +130,21 @@ export function useSpaceRoster({
     meMissingRef.current = true;
     setBootstrapMe(null);
   }, []);
+  // A missing account recovers from whichever arrives first: the re-read or a settings save.
+  const recoverAccount = useCallback((me: Me) => {
+    if (!meMissingRef.current) return false;
+    meMissingRef.current = false;
+    applyAccountCapabilities(me);
+    const decide = pendingRouteDecisionRef.current;
+    pendingRouteDecisionRef.current = null;
+    decide?.();
+    return true;
+  }, []);
   // An account arriving another way (a settings save) is newer than a pending re-read, and a
   // shell that is gone must not apply its account over the next one's.
   useEffect(() => {
-    if (bootstrapMe) meMissingRef.current = false;
-  }, [bootstrapMe]);
+    if (bootstrapMe) recoverAccount(bootstrapMe);
+  }, [bootstrapMe, recoverAccount]);
   useEffect(
     () => () => {
       meMissingRef.current = false;
@@ -179,13 +189,7 @@ export function useSpaceRoster({
         // re-read tries again.
         void rpc.me().then(
           (me) => {
-            if (!meMissingRef.current) return;
-            meMissingRef.current = false;
-            applyAccountCapabilities(me);
-            const decide = pendingRouteDecisionRef.current;
-            pendingRouteDecisionRef.current = null;
-            decide?.();
-            setBootstrapMe((previous) => previous ?? me);
+            if (recoverAccount(me)) setBootstrapMe((previous) => previous ?? me);
           },
           () => {},
         );
@@ -262,7 +266,7 @@ export function useSpaceRoster({
       if (!route) return;
       decideRoute(route);
     },
-    [navigate, liveRoute],
+    [navigate, liveRoute, recoverAccount],
   );
 
   /**
