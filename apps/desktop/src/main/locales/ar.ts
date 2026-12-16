@@ -269,6 +269,10 @@ export const AR_MESSAGES: Record<string, string> = {
   "{name} was removed.": "تمت إزالة {name}.",
   "Move to Trash": "نقل إلى سلة المهملات",
   "Can't read this part of the screen.": "تتعذر قراءة هذا الجزء من الشاشة.",
+  "Click something to ask about it, or drag to select an area.":
+    "انقر على عنصر للسؤال عنه، أو اسحب لتحديد منطقة.",
+  "Drag the app into the list and turn it on.": "اسحب التطبيق إلى القائمة ثم فعّله.",
+  "Return to Rakazo": "العودة إلى Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "تعمل ميزة «أشِر واسأل» في التطبيقات الأخرى. حرّك نافذة Rakazo جانبًا.",
   "Can't tell which window is on top here.": "يتعذر معرفة النافذة التي في المقدمة هنا.",

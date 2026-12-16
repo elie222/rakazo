@@ -277,6 +277,10 @@ export const ID_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} telah dihapus.",
   "Move to Trash": "Pindahkan ke Sampah",
   "Can't read this part of the screen.": "Tidak dapat membaca bagian layar ini.",
+  "Click something to ask about it, or drag to select an area.":
+    "Klik sesuatu untuk menanyakannya, atau seret untuk memilih area.",
+  "Drag the app into the list and turn it on.": "Seret app ke daftar lalu aktifkan.",
+  "Return to Rakazo": "Kembali ke Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "Tunjuk dan Tanya berfungsi di aplikasi lain. Geser jendela Rakazo ke samping.",
   "Can't tell which window is on top here.":

@@ -58,6 +58,8 @@ import { SidebarHeader } from "./sidebar-header";
 import { SidebarPins } from "./sidebar-pins";
 import type { SidebarSearch } from "./use-sidebar-search";
 
+const PointAskOffer = lazyComponent(() => import("./PointAskOffer").then((m) => m.PointAskOffer));
+
 const OnboardingChecklist = lazyComponent(() =>
   import("../../../components/account/OnboardingChecklist").then((m) => m.OnboardingChecklist),
 );
@@ -411,6 +413,11 @@ export function ShellSidebar({
               </Suspense>
             </ErrorBoundary>
             <PasskeyOffer />
+            {desktopBridge()?.pointAskSettings?.setup && (
+              <Suspense fallback={null}>
+                <PointAskOffer visible={!mini && !onboardingVisible} />
+              </Suspense>
+            )}
             {changelog && !mini && !onboardingVisible ? (
               <Suspense fallback={null}>
                 <ProductChangelogCard

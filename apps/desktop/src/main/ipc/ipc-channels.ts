@@ -19,6 +19,7 @@ export type IpcWindow =
   | "pointAsk"
   | "appOrPoint"
   | "backgroundOrPoint"
+  | "pointPermission"
   | "pointOverlay"
   | "offline";
 
@@ -171,6 +172,8 @@ export const ipcChannels = {
     fullScreen: false,
   }),
   "desktop.window.toggleMaximize": ownWindow<Desktop["window"]["toggleMaximize"]>(undefined),
+  "desktop.pointAskSettings.setup":
+    appPage<NonNullable<Desktop["pointAskSettings"]["setup"]>>(null),
   "desktop.pointAskSettings.get": appPageLive<Desktop["pointAskSettings"]["get"]>(),
   "desktop.pointAskSettings.set": appPage<Desktop["pointAskSettings"]["set"]>(null),
   "desktop.pointAsk.close": pointPage<PointAsk["close"]>(undefined),
@@ -181,6 +184,9 @@ export const ipcChannels = {
   "desktop.pointAsk.sent": pointPage<PointAsk["sent"]>(undefined),
   "desktop.pointAsk.setBots": pointPage<PointAsk["setBots"]>(undefined),
   "desktop.pointAsk.state": pointPage<PointAsk["state"]>(null),
+  "desktop.pointPermission.drag": { from: "pointPermission", refused: undefined } as IpcChannel<
+    () => Promise<void>
+  >,
   "desktop.pointOverlay.key": overlayPage<PointOverlayBridge["key"]>(),
   "desktop.pointOverlay.pointer": overlayPage<PointOverlayBridge["pointer"]>(),
   "desktop.pointOverlay.region": overlayPage<PointOverlayBridge["region"]>(),
