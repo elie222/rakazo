@@ -41,10 +41,12 @@ export const MarkdownTableSourceContext = createContext("");
  */
 export const MarkdownTable = memo(function MarkdownTable({
   node,
+  searchable,
   tableProps,
   children,
 }: {
   node?: HastNode;
+  searchable?: boolean;
   tableProps?: ComponentPropsWithoutRef<"table">;
   children?: ReactNode;
 }) {
@@ -57,21 +59,29 @@ export const MarkdownTable = memo(function MarkdownTable({
       : null;
   // sourceKey pins the extraction to the source text; node identity is only
   // the fallback when the parser supplies no position.
-  const extracted = useMemo(() => extractTable(node), [sourceKey ?? node]);
+  // Searchable handoffs show literal tags that ordinary messages omit.
+  const extracted = useMemo(() => extractTable(node), [sourceKey ?? node, searchable]);
   const rendered = useMemo(() => extractRenderedCells(children), [children]);
   if (!extracted) return <table {...tableProps}>{children}</table>;
   return (
-    <TableCard table={extracted} renderedHeaders={rendered.headers} renderedRows={rendered.rows} />
+    <TableCard
+      searchable={searchable}
+      table={extracted}
+      renderedHeaders={rendered.headers}
+      renderedRows={rendered.rows}
+    />
   );
 });
 
 type SortState = { column: number; direction: TableSortDirection } | null;
 
 export const TableCard = memo(function TableCard({
+  searchable,
   table,
   renderedHeaders,
   renderedRows,
 }: {
+  searchable?: boolean;
   table: ExtractedTable;
   renderedHeaders?: ReactNode[];
   renderedRows?: ReactNode[][];
@@ -172,15 +182,15 @@ export const TableCard = memo(function TableCard({
     <TableView
       columns={columns}
       aligns={aligns}
-      rows={pageRows}
-      rowOffset={safePage * TABLE_PAGE_SIZE}
+      rows={searchable && mode === "card" ? sortedRows : pageRows}
+      rowOffset={searchable && mode === "card" ? 0 : safePage * TABLE_PAGE_SIZE}
       numericColumns={numericColumns}
       minWidths={minWidths}
       renderedHeaders={renderedHeaders}
       renderedRows={renderedRowsBySource}
       rowKeys={rowKeys}
       direction={direction}
-      expanded={mode === "dialog"}
+      expanded={searchable || mode === "dialog"}
       sort={sort}
       onToggleSort={toggleSort}
     />
@@ -272,7 +282,8 @@ export const TableCard = memo(function TableCard({
         <section className="rk-table-scroll" aria-label={copy.table} tabIndex={0}>
           {tableView("card")}
         </section>
-        {pager}
+        {/* Keep every handoff row searchable inline. The dialog still pages. */}
+        {searchable ? null : pager}
       </div>
       <DialogContent
         showCloseButton={false}

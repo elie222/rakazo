@@ -4,7 +4,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ChatMarkdown } from "./markdown.web";
+import { ChatMarkdown, DeferredMarkdownContext } from "./markdown.web";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -51,6 +51,37 @@ it.each(examples)("%s offers manual copying when copying fails", async (label, m
   await vi.waitFor(() => expect(field?.selectionEnd).toBe(text.length));
   expect(field?.selectionStart).toBe(0);
 });
+
+it.each([
+  { handoff: true, expected: "<b>apple</b>\t<br>" },
+  { handoff: false, expected: "apple\t" },
+])(
+  "copies the displayed table text when switching to handoff=$handoff",
+  async ({ handoff, expected }) => {
+    const markdown = "| Item | Tag |\n| --- | --- |\n| <b>apple</b> | <br> |";
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const render = (value: false | undefined) =>
+      act(async () =>
+        root.render(
+          <DeferredMarkdownContext value={value}>
+            <ChatMarkdown>{markdown}</ChatMarkdown>
+          </DeferredMarkdownContext>,
+        ),
+      );
+    await render(handoff ? undefined : false);
+    await render(handoff ? false : undefined);
+    expect(
+      Array.from(container.querySelectorAll("tbody td:not(:first-child)"), (cell) =>
+        cell.textContent?.trim(),
+      ).join("\t"),
+    ).toBe(expected);
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Copy rows"]')?.click(),
+    );
+    expect(writeText).toHaveBeenCalledWith(`Item\tTag\n${expected}`);
+  },
+);
 
 it("Copy rows offers the text from the click when the table changes before the failure", async () => {
   const copy = deferred();

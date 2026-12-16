@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatMarkdown } from "./markdown.web";
+import { ChatMarkdown, DeferredMarkdownContext } from "./markdown.web";
 
 // jsdom cannot lay out SVG, so Mermaid itself is replaced. The browser spec draws real diagrams.
 const mermaid = vi.hoisted(() => ({
@@ -33,7 +33,7 @@ async function render(markdown: string, streaming = false) {
   });
   // Mermaid loads and draws asynchronously.
   await act(async () => {
-    await flush();
+    await vi.dynamicImportSettled();
   });
 }
 
@@ -54,6 +54,27 @@ afterEach(async () => {
 });
 
 describe("web markdown diagrams", () => {
+  it("defers math and diagrams in closed handoffs until opened", async () => {
+    const source = freshDiagram();
+    await act(async () => {
+      root.render(
+        <DeferredMarkdownContext value="browser">
+          <ChatMarkdown>{`$x^2$\n\n~~~mermaid\n${source}\n~~~`}</ChatMarkdown>
+        </DeferredMarkdownContext>,
+      );
+    });
+    await act(async () => {
+      await flush();
+    });
+    expect(container.textContent).not.toContain(source);
+    expect(container.querySelector("math")).toBeNull();
+    expect(container.textContent).not.toContain("x^2");
+    expect(mermaid.parse).not.toHaveBeenCalled();
+    expect(mermaid.render).not.toHaveBeenCalled();
+    await render("$x^2$");
+    await vi.waitFor(() => expect(container.querySelector("math msup")).not.toBeNull());
+  });
+
   it("draws a mermaid fence as an image where the code block was", async () => {
     const source = freshDiagram();
     await render(`Before\n\n\`\`\`mermaid\n${source}\n\`\`\`\n\nAfter`);
@@ -158,4 +179,50 @@ describe("web markdown diagrams", () => {
     );
     expect(container.querySelector('[data-testid="chat-diagram"] img')).not.toBeNull();
   });
+});
+
+it.each([true, false])(
+  "keeps Find pending until a closed diagram parses (valid=%s)",
+  async (valid) => {
+    const source = freshDiagram();
+    const parse = deferred<boolean>();
+    mermaid.parse.mockReturnValueOnce(parse.promise);
+    await act(async () => {
+      root.render(
+        <DeferredMarkdownContext value={true}>
+          <ChatMarkdown>{`~~~mermaid\n${source}\n~~~`}</ChatMarkdown>
+        </DeferredMarkdownContext>,
+      );
+    });
+    const pending = container.querySelector("[data-search-pending]");
+    await act(async () => {
+      await vi.dynamicImportSettled();
+      parse.resolve(valid);
+      await flush();
+    });
+    expect(pending).not.toBeNull();
+    expect(container.querySelector("[data-search-pending]")).toBeNull();
+    expect(container.textContent?.includes(source)).toBe(!valid);
+    expect(mermaid.render).not.toHaveBeenCalled();
+  },
+);
+
+it("skips queued handoff parses when Find closes", async () => {
+  const first = freshDiagram();
+  const second = freshDiagram();
+  const firstParse = deferred<boolean>();
+  mermaid.parse.mockReturnValueOnce(firstParse.promise);
+  await act(async () => {
+    root.render(
+      <DeferredMarkdownContext value={true}>
+        <ChatMarkdown>{`~~~mermaid\n${first}\n~~~\n\n~~~mermaid\n${second}\n~~~`}</ChatMarkdown>
+      </DeferredMarkdownContext>,
+    );
+  });
+  await vi.waitFor(() => expect(mermaid.parse).toHaveBeenCalledOnce());
+  act(() => root.render(null));
+  firstParse.resolve(true);
+  await render(`~~~mermaid\n${freshDiagram()}\n~~~`);
+  expect(mermaid.render).toHaveBeenCalledOnce();
+  expect(mermaid.parse).not.toHaveBeenCalledWith(second, expect.anything());
 });
