@@ -27,6 +27,16 @@ describe("egress refusals", () => {
     ]);
   });
 
+  it("explains a Fake-IP proxy's synthetic answer while still refusing it", async () => {
+    const resolve = async () => [{ address: "198.18.0.7", family: 4 }];
+    await expect(assertSafeWebUrl("https://public.example.test/", resolve)).rejects.toThrow(
+      /^URL resolves to a private address\..*Fake-IP DNS/,
+    );
+    await expect(assertSafeRemoteUrl("https://mcp.example.test/", resolve)).rejects.toThrow(
+      /^Connector URL resolves to a private address\..*Fake-IP DNS/,
+    );
+  });
+
   it("records a connector URL aimed at the cloud metadata endpoint", async () => {
     const refusal = assertSafeRemoteUrl("https://169.254.169.254/latest/meta-data");
     // Metadata hosts stay blocked even with the private-endpoint setting, so the refusal must not offer it.

@@ -44,7 +44,13 @@ export function useSettingsNavItems(available: {
     // The essentials, then what bots can use, then how work is organized, then optional
     // features, then the account's usage and billing, then experiments.
     { id: "general", label: t`General`, icon: Settings },
-    { id: "models", label: t`Models`, icon: Cpu, description: t`Which LLMs your bots use.` },
+    {
+      id: "models",
+      label: t`Models`,
+      icon: Cpu,
+      keywords: [t`Providers`, t`Connections`, t`API key`],
+      description: t`Which LLMs your bots use.`,
+    },
     {
       id: "confirmations",
       label: t`Approvals`,

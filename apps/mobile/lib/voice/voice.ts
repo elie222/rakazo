@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { SettingsScope } from "@rakazo/contracts";
 import type { SpeechFeed } from "@rakazo/core";
 import {
+  bytesToBase64,
   createSpeechFeed,
   ensureAiDataConsent,
   readVoiceAudio,
@@ -43,6 +44,7 @@ export function createSpeechOwner(): SpeechOwner {
 }
 
 type SpeechOptions = {
+  deviceOnly?: boolean;
   callId?: string;
   requestContext?: ApiRequestContext;
   /** Which copy of the voice settings to use; omitted means whichever applies in the space. */
@@ -343,7 +345,7 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
   try {
     let useDeviceVoice = false;
     try {
-      useDeviceVoice = await loadDeviceVoiceEnabled();
+      useDeviceVoice = opts.deviceOnly || (await loadDeviceVoiceEnabled());
     } catch {
       // A read failure must not be treated as "off": that would send reply text
       // through hosted voice after the user opted for on-device only.
@@ -406,11 +408,11 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
       for (let i = 0; i < utterances.length; i += 1) {
         if (session.isStopped || !isCurrentSpeech(epoch)) break;
         const current = next;
-        next = i + 1 < utterances.length ? render(utterances[i + 1] ?? "") : null;
         if (!current) break;
         const rendered = await current;
         if ("error" in rendered) throw rendered.error;
         if (session.isStopped || !isCurrentSpeech(epoch)) break;
+        next = i + 1 < utterances.length ? render(utterances[i + 1] ?? "") : null;
         await playSpeechClip(rendered.audio, session);
       }
       finished = !session.isStopped && isCurrentSpeech(epoch);
@@ -490,7 +492,9 @@ export async function queueSpeech(text: string, opts: SpeechOptions = {}): Promi
 function openQueuedSpeech(opts: SpeechOptions): QueuedSpeech {
   const epoch = beginSpeech(opts.owner);
   // A read failure must not send reply text through hosted voice: see speakPrepared.
-  const onDevice = loadDeviceVoiceEnabled().catch(() => true);
+  const onDevice = opts.deviceOnly
+    ? Promise.resolve(true)
+    : loadDeviceVoiceEnabled().catch(() => true);
   const context = opts.requestContext
     ? Promise.resolve(opts.requestContext)
     : captureApiRequestContext();
@@ -652,23 +656,41 @@ export async function speakUtterance(
   return renderUtterance(text, opts, requestContext);
 }
 
+let consentRequest = 0;
+
 /** Asks before audio or text reaches a voice recipient the user has not allowed yet; throws AiConsentBlocked on a refusal. */
 export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
   scope?: SettingsScope,
+  signal?: AbortSignal,
+  prompt = true,
 ): Promise<void> {
+  signal?.throwIfAborted();
   await ensureAiDataConsent({
     uses: ["voice"],
     status: () =>
       rpc(
         "aiConsent/status",
         { uses: ["voice"], ...(scope ? { settingsScope: scope } : {}) },
-        { requestContext },
+        { requestContext, signal },
       ),
-    prompt: promptAiConsent,
-    allow: (input) =>
-      allowPromptedAiConsent(scope ? { ...input, settingsScope: scope } : input, requestContext),
-    coalesceKey: aiConsentCoalesceKey(requestContext),
+    prompt: (recipient) => {
+      signal?.throwIfAborted();
+      // Automatic meeting batches can expire in the background. Native alerts cannot be withdrawn.
+      if (!prompt) return Promise.resolve(false);
+      return withAbort(promptAiConsent(recipient), signal);
+    },
+    allow: (input) => {
+      signal?.throwIfAborted();
+      return allowPromptedAiConsent(
+        scope ? { ...input, settingsScope: scope } : input,
+        requestContext,
+        signal,
+      );
+    },
+    coalesceKey: signal
+      ? JSON.stringify([aiConsentCoalesceKey(requestContext), ++consentRequest])
+      : aiConsentCoalesceKey(requestContext),
   });
 }
 
@@ -964,14 +986,4 @@ async function playWithNativeAudio(bytes: Uint8Array, session?: HostedSession): 
       // already gone
     }
   }
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  if (typeof Buffer !== "undefined") return Buffer.from(bytes).toString("base64");
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
 }

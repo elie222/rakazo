@@ -1,6 +1,15 @@
+export {
+  containsMeetingTranscript,
+  escapePromptData,
+  meetingTranscriptMessage,
+  recordedSpeech,
+  unescapePromptData,
+  visibleTranscriptBlock,
+} from "@rakazo/contracts";
 export * from "./account/ai-consent.js";
 export * from "./account/auth-flow.js";
 export * from "./account/email-typo.js";
+export * from "./account/inbox.js";
 export * from "./account/organization-domains.js";
 export * from "./account/organizations.js";
 export * from "./account/passkey-offer.js";
@@ -39,6 +48,7 @@ export * from "./bots/bot-sections.js";
 export * from "./bots/bot-sender-name.js";
 export * from "./bots/bot-templates.js";
 export * from "./bots/display-name.js";
+export * from "./bots/home-bots.js";
 export * from "./bots/identity-display.js";
 export { identitySource } from "./bots/identity-source.js";
 export * from "./bots/instruction-diff.js";
@@ -54,6 +64,7 @@ export * from "./calls/call-session.js";
 export * from "./calls/call-thread-guard.js";
 export * from "./calls/echo.js";
 export * from "./calls/farewell.js";
+export * from "./calls/pcm-wav.js";
 export * from "./calls/speech-feed.js";
 export * from "./calls/speech-locale.js";
 export * from "./calls/speech-rate.js";
@@ -61,6 +72,7 @@ export * from "./calls/speech-text.js";
 export * from "./calls/transcript-merge.js";
 export * from "./calls/voice-chat-groups.js";
 export * from "./calls/voice-response.js";
+export * from "./changelog/product-changelog.js";
 export * from "./composer/composer-draft-key.js";
 export * from "./composer/composer-mention-bindings.js";
 export * from "./composer/composer-mention-picker.js";
@@ -68,10 +80,12 @@ export * from "./composer/composer-mentions.js";
 export * from "./composer/composer-slash.js";
 export * from "./composer/group-mentions.js";
 export * from "./computers/artifact-sandbox.js";
+export * from "./computers/computer-browsers.js";
 export * from "./computers/computer-state.js";
 export * from "./computers/computer-updates.js";
 export * from "./computers/home-versions.js";
 export * from "./computers/page-source-feed.js";
+export * from "./computers/private-surface.js";
 export * from "./computers/screen-reconnect.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
@@ -98,6 +112,7 @@ export * from "./locale/text-direction.js";
 export * from "./locale/translate.js";
 export * from "./locale/ui-locale.js";
 export * from "./meetings/calendar-availability.js";
+export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
 export * from "./messages/attachments.js";
 export * from "./messages/events.js";
@@ -144,7 +159,6 @@ export * from "./primitives/format-time-until.js";
 export * from "./primitives/http-response.js";
 export * from "./primitives/keyed-listeners.js";
 export * from "./primitives/list-search.js";
-export * from "./primitives/prompt-data.js";
 export * from "./primitives/query-refresh.js";
 export * from "./primitives/records.js";
 export * from "./primitives/refresh-coalescer.js";
@@ -156,6 +170,9 @@ export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
   isEndOfZonedDay,
+  localDateOfDay,
+  localDayOfIso,
+  parseLocalDate,
   validTimezoneOrUtc,
   wallClock,
   zonedDateTime,

@@ -68,6 +68,11 @@ export const HE_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "לא ניתן היה להשלים את העדכון. כדאי לנסות שוב מאוחר יותר.",
   "Could not reach the update server.": "לא ניתן היה להתחבר לשרת העדכונים.",
+  "Let your voice provider read and control {app} while you talk?":
+    "לאפשר לספק השירות הקולי לקרוא את התוכן של {app} ולשלוט ביישום במהלך השיחה?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "הספק יקבל את השמע שלך ואת הטקסט שבחלון, וייתכן שיוכל לראות תמונות של חלון היישום כולו.",
+  "Start live control": "התחלת שליטה בזמן אמת",
   "Allow local computer access?": "לאפשר גישה למחשב המקומי?",
   "Allow bots to use this computer?": "לאפשר לבוטים להשתמש במחשב הזה?",
   "Let a bot browse through this computer?": "לאפשר לבוט לגלוש באינטרנט דרך המחשב הזה?",
@@ -140,8 +145,6 @@ export const HE_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "לא ניתן היה להגיע לכתובת הזו.",
   "A connection attempt is already running.": "כבר מתבצע ניסיון חיבור.",
   "Could not open that server. {detail}": "לא ניתן היה לפתוח את השרת הזה. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "לא ניתן היה להתחבר מחדש לשרת השמור. {detail}",
   "The server page did not become ready.": "דף השרת לא הגיע למצב מוכן.",
   "Page failed to load.": "טעינת הדף נכשלה.",
   "Renderer stopped ({reason}).": "תהליך העיבוד נעצר ({reason}).",
@@ -288,6 +291,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "Share your location?": "לשתף את המיקום שלך?",
   Share: "שיתוף",
   "Can't read this part of the screen.": "לא ניתן לקרוא את החלק הזה של המסך.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "התכונה ״הצבעה ושאלה״ פועלת באפליקציות אחרות. יש להזיז את חלון Rakazo הצידה.",
   "Can't tell which window is on top here.": "לא ניתן לדעת איזה חלון נמצא למעלה כאן.",
   "Password fields can't be picked.": "לא ניתן לבחור שדות סיסמה.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":
@@ -304,4 +309,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "כדי לבחור, יש לאשר את Rakazo בהגדרות מערכת > פרטיות ואבטחה > נגישות.",
   "Turn on accessibility support to pick.": "יש להפעיל תמיכה בנגישות כדי לבחור.",
+  "Can’t reach Rakazo Cloud": "לא ניתן להתחבר אל Rakazo Cloud",
+  "Can’t reach {host}": "לא ניתן להתחבר אל {host}",
+  "Reconnecting…": "מתחבר מחדש…",
+  "Switch server": "החלפת שרת",
 };

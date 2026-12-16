@@ -107,12 +107,13 @@ export function registerDeepLinkHandlers(
     applyPending();
   }
 
+  function activatePointAsk() {
+    if (pointAsk) pointAsk();
+    else ask = true;
+  }
+
   app.on("second-instance", (_event, argv) => {
-    if (argv.includes(POINT_ASK_ARGUMENT)) {
-      if (pointAsk) pointAsk();
-      else ask = true;
-      return;
-    }
+    if (argv.includes(POINT_ASK_ARGUMENT)) return activatePointAsk();
     const sso = extractSsoLinkFromArgv(argv);
     if (sso !== null) returnSso(sso);
     else {
@@ -140,6 +141,7 @@ export function registerDeepLinkHandlers(
     receive(link);
   });
   return {
+    activatePointAsk,
     applyPending,
     registerActivate() {
       app.on("activate", () => {

@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
-import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
+import { createAdapterContext, MessagingInstallRefusedError } from "@rakazo/adapter-kit";
+import { deploymentMessagingDescriptor } from "@rakazo/adapters";
 import { ClientError, displayName } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -16,6 +17,8 @@ import {
   sharedBotMessagingIdentity,
   spaceIsShared,
 } from "@rakazo/db";
+import { ZodError } from "zod";
+import { isAdmin, requireAdmin } from "../auth/admins.js";
 import type { RouterContext } from "./context.js";
 
 export function messagingRoutes(ctx: RouterContext) {
@@ -138,9 +141,14 @@ export function messagingRoutes(ctx: RouterContext) {
           if (!providers.includes(provider)) continue;
           channelBots.set(`${botId}\0${provider}`, { botId, provider });
         }
-        const enabled = deps.messaging?.resolveProviders
+        const personalLinqAvailable = Boolean(deps.personalLinq);
+        const canManageDeployment = deps.deploymentMessagingSettings
+          ? await isAdmin(deps, userId)
+          : false;
+        const baseEnabled = deps.messaging?.resolveProviders
           ? providers.length > 0 || Boolean(deps.messagingInstallations)
           : (deps.messaging?.enabled ?? false);
+        const enabled = baseEnabled || personalLinqAvailable || canManageDeployment;
         return {
           enabled,
           providers,
@@ -149,6 +157,8 @@ export function messagingRoutes(ctx: RouterContext) {
             deps.messaging?.addresses ??
             {},
           openSignup: deps.messaging?.openSignup ?? false,
+          ...(personalLinqAvailable && { personalLinqAvailable }),
+          ...(canManageDeployment && { canManageDeployment }),
           identities: await Promise.all(
             identities.map((identity) => messagingIdentityDto(deps.prisma, userId, identity)),
           ),
@@ -486,8 +496,173 @@ export function messagingRoutes(ctx: RouterContext) {
           return { ok: true as const };
         }),
       },
+      personal: {
+        list: authed.messaging.personal.list.handler(async ({ context }) => {
+          if (!deps.personalLinq) return { available: false, connections: [] };
+          return {
+            available: true,
+            connections: await deps.personalLinq.list(context.actor),
+          };
+        }),
+        prepare: authed.messaging.personal.prepare.handler(async ({ input }) => {
+          if (!deps.personalLinq) throw new ORPCError("BAD_REQUEST");
+          return deps.personalLinq.prepare(input.provider);
+        }),
+        save: authed.messaging.personal.save.handler(async ({ context, input }) => {
+          if (!deps.personalLinq) throw new ORPCError("BAD_REQUEST");
+          return deps.personalLinq.save(context.actor, input);
+        }),
+        remove: authed.messaging.personal.remove.handler(async ({ context, input }) => {
+          if (!deps.personalLinq) throw new ORPCError("BAD_REQUEST");
+          await deps.personalLinq.remove(context.actor, input.id);
+          return { ok: true as const };
+        }),
+      },
+      deployment: {
+        list: authed.messaging.deployment.list.handler(async ({ context }) => {
+          await requireAdmin(deps, context.actor.userId);
+          if (!deps.deploymentMessagingSettings) return { available: false, providers: [] };
+          const workspaceProvider = deps.messagingInstallations?.provider.provider;
+          const [loaded, activeProviders] = await Promise.all([
+            deps.deploymentMessagingSettings.loadAll(),
+            deps.messaging?.resolveProviders?.() ??
+              Promise.resolve(deps.messaging?.providers ?? []),
+          ]);
+          const active = new Set(activeProviders);
+          const providers = deps.deploymentMessagingSettings
+            .providers()
+            .filter((provider) => provider !== workspaceProvider)
+            .map((provider) => {
+              const entry = loaded.get(provider);
+              const webhookUrl = deploymentWebhookUrl(deps.messagingWebhookOrigin, provider);
+              const descriptor = deploymentMessagingDescriptor(provider);
+              if (entry && entry.state !== "absent") {
+                return {
+                  provider,
+                  ...descriptor,
+                  configured: true,
+                  enabled: entry.state === "enabled",
+                  source: "database" as const,
+                  ...(entry.summary.address ? { address: entry.summary.address } : {}),
+                  webhookUrl,
+                };
+              }
+              if (active.has(provider)) {
+                return {
+                  provider,
+                  ...descriptor,
+                  configured: true,
+                  enabled: true,
+                  source: "environment" as const,
+                  webhookUrl,
+                };
+              }
+              return {
+                provider,
+                ...descriptor,
+                configured: false,
+                enabled: false,
+                source: "none" as const,
+                webhookUrl,
+              };
+            });
+          return { available: true, providers };
+        }),
+        save: authed.messaging.deployment.save.handler(async ({ context, input }) => {
+          await requireAdmin(deps, context.actor.userId);
+          if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
+          if (
+            !deps.deploymentMessagingSettings.has(input.provider) ||
+            input.provider === deps.messagingInstallations?.provider.provider
+          ) {
+            throw new ClientError("BAD_REQUEST", "Unknown messaging provider");
+          }
+          const adapterCtx = createAdapterContext(
+            context.actor,
+            `deployment-messaging:save:${input.provider}`,
+            context.actor.userId,
+          );
+          const existing = await deps.deploymentMessagingSettings.load(input.provider);
+          const mergedConfig = {
+            ...(existing.state !== "absent" ? existing.config : {}),
+            ...input.config,
+            provider: input.provider,
+          };
+          let summary: Awaited<ReturnType<typeof deps.deploymentMessagingSettings.save>>;
+          try {
+            summary = await deps.deploymentMessagingSettings.save(
+              input.provider,
+              mergedConfig,
+              adapterCtx,
+              deps.jobs,
+            );
+          } catch (error) {
+            if (error instanceof ZodError) {
+              throw new ClientError(
+                "BAD_REQUEST",
+                error.issues[0]?.message ?? "Invalid messaging configuration",
+              );
+            }
+            throw error;
+          }
+          await deps.messaging?.resolveProviders?.();
+          return {
+            provider: summary.provider,
+            ...deploymentMessagingDescriptor(summary.provider),
+            configured: true,
+            enabled: summary.enabled,
+            source: "database" as const,
+            ...(summary.address ? { address: summary.address } : {}),
+            webhookUrl: deploymentWebhookUrl(deps.messagingWebhookOrigin, summary.provider),
+          };
+        }),
+        setEnabled: authed.messaging.deployment.setEnabled.handler(async ({ context, input }) => {
+          await requireAdmin(deps, context.actor.userId);
+          if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
+          if (input.provider === deps.messagingInstallations?.provider.provider) {
+            throw new ClientError("BAD_REQUEST", "Unknown messaging provider");
+          }
+          const adapterCtx = createAdapterContext(
+            context.actor,
+            `deployment-messaging:toggle:${input.provider}`,
+            context.actor.userId,
+          );
+          const { summary } = await deps.deploymentMessagingSettings.setEnabled(
+            input.provider,
+            input.enabled,
+            adapterCtx,
+            deps.jobs,
+          );
+          await deps.messaging?.resolveProviders?.();
+          return {
+            provider: summary.provider,
+            ...deploymentMessagingDescriptor(summary.provider),
+            configured: true,
+            enabled: summary.enabled,
+            source: "database" as const,
+            ...(summary.address ? { address: summary.address } : {}),
+            webhookUrl: deploymentWebhookUrl(deps.messagingWebhookOrigin, summary.provider),
+          };
+        }),
+        remove: authed.messaging.deployment.remove.handler(async ({ context, input }) => {
+          await requireAdmin(deps, context.actor.userId);
+          if (!deps.deploymentMessagingSettings) throw new ORPCError("BAD_REQUEST");
+          if (input.provider === deps.messagingInstallations?.provider.provider) {
+            throw new ClientError("BAD_REQUEST", "Unknown messaging provider");
+          }
+          await deps.deploymentMessagingSettings.remove(input.provider, deps.jobs);
+          await deps.messaging?.resolveProviders?.();
+          return { ok: true as const };
+        }),
+      },
     },
   };
+}
+
+function deploymentWebhookUrl(origin: string | undefined, provider: string): string {
+  const path = `/api/v1/messaging/webhook/${provider}`;
+  if (!origin) return path;
+  return new URL(path, origin).toString();
 }
 
 const ACTIVE_CHANNEL_MEMBERS = {

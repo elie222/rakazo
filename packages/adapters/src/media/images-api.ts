@@ -180,6 +180,22 @@ async function download(
   }
 }
 
+/** Decodes a base64 image string, checks its bytes and format, and validates attachment limits. */
+export function decodeGeneratedImage(raw: string, costMicros?: number): GeneratedMedia {
+  const bytes = decodeImage(raw);
+  // The format is read from the bytes: servers differ in what they return and how they label it.
+  const mimeType = detectImageMimeType(bytes);
+  if (!mimeType || !GENERATED_IMAGE_MIME_TYPES.has(mimeType))
+    throw new MediaGenerationError("provider_failure");
+  const output = {
+    bytes,
+    mimeType,
+    ...(costMicros === undefined ? {} : { costMicros }),
+  } as GeneratedMedia;
+  validateGeneratedMedia(output, "image");
+  return output;
+}
+
 function decodeImage(raw: string): Uint8Array {
   // Some servers wrap base64 lines.
   const encoded = raw.replace(/\s/g, "");

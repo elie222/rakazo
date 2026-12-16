@@ -22,6 +22,7 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
+  availableSkillsIn,
   IsolationError,
   isUniqueViolation,
   JsonObject,
@@ -30,7 +31,6 @@ import {
   Prisma,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
-  personalOrOrganizationItemListIn,
   readJsonColumn,
   requireManagedOrganizationId,
   runAsSystemInTransaction,
@@ -175,7 +175,7 @@ export function createAgentSkillsService(
 
   async function visible(actor: Actor, skillId: string, db: Prisma.TransactionClient = prisma) {
     const row = await db.agentSkill.findFirst({
-      where: { id: skillId, ...personalOrOrganizationItemIn(actor) },
+      where: { id: skillId, ...(await availableSkillsIn(db, actor)) },
       omit: { files: true },
       include: { availableIn: AVAILABILITY_SELECT },
     });
@@ -185,7 +185,7 @@ export function createAgentSkillsService(
 
   async function listAvailableRows(actor: Actor) {
     return prisma.agentSkill.findMany({
-      where: await personalOrOrganizationItemListIn(prisma, actor),
+      where: await availableSkillsIn(prisma, actor),
       omit: { files: true },
       include: { availableIn: AVAILABILITY_SELECT },
       orderBy: LIST_ORDER,
@@ -194,7 +194,7 @@ export function createAgentSkillsService(
 
   async function listAvailableRowsWithoutContent(actor: Actor) {
     const rows = await prisma.agentSkill.findMany({
-      where: await personalOrOrganizationItemListIn(prisma, actor),
+      where: await availableSkillsIn(prisma, actor),
       omit: { files: true, content: true },
       include: { availableIn: AVAILABILITY_SELECT },
       orderBy: LIST_ORDER,

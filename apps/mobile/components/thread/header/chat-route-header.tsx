@@ -46,7 +46,7 @@ export function chatRouteHeader(
       onInvite: canInvite && botId ? () => openInvite(router) : undefined,
       menu:
         botId && !groupId && !readOnly
-          ? chatMenuLead(router, { botId, name: params.name ?? "" })
+          ? chatMenuLead(router, { botId, threadId: params.threadId, name: params.name ?? "" })
           : undefined,
       restore: readOnly ? { onPress: () => undefined } : undefined,
     }),

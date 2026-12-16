@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { SpaceMember } from "@rakazo/contracts";
 import { accountDisplay, spaceInvitee } from "@rakazo/core";
+import { spaceSharingConfirmation } from "@rakazo/i18n/space-sharing";
 import {
   Badge,
   Button,
@@ -24,7 +25,7 @@ import { errorText } from "../../lib/query/user-error";
 import { useCopyInviteLink } from "../../lib/spaces/use-copy-invite-link";
 import { useSpaceInviteRequests } from "../../lib/spaces/use-space-invite-requests";
 import { ConfirmDialog } from "../ConfirmDialog";
-import { SettingsGroup } from "../settings/SettingsRows";
+import { SettingsGroup, SettingsSwitchRow } from "../settings/SettingsRows";
 import { PersonRow } from "./PersonRow";
 
 /** A removal or a leave, with the Space it was asked for. */
@@ -49,11 +50,17 @@ export function SpaceMembersSettings({
   const { manualLink: inviteUrl, copyLink, dismissManualLink } = useCopyInviteLink();
   /** The address being invited; null while the form is closed. */
   const [email, setEmail] = useState<string | null>(null);
+  const [enrollment, setEnrollment] = useState<{
+    spaceId: string;
+    spaceName: string;
+    enabled: boolean;
+  } | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   /** The Space the form and link below belong to; another one's never show. */
   const [formSpace, setFormSpace] = useState(space.id);
   if (formSpace !== space.id) {
     setFormSpace(space.id);
+    setEnrollment(null);
     setEmail(null);
     setConfirm(null);
     dismissManualLink();
@@ -86,6 +93,17 @@ export function SpaceMembersSettings({
     onSaved: (left) => {
       setConfirm(null);
       if (left) onLeft(left.activeSpaceId);
+    },
+  });
+  const sharing = useSave({
+    save: (ask: NonNullable<typeof enrollment>, client) => client.spaces.members.setEnrollment(ask),
+    stale,
+    onSaved: () => setEnrollment(null),
+    failed: t`Could not update sharing`,
+    onFailed: (_, ask) => {
+      if (ask.spaceId !== shownSpace.current) return;
+      setEnrollment(null);
+      void query.refetch();
     },
   });
   const adding = useSave({
@@ -244,6 +262,17 @@ export function SpaceMembersSettings({
   return (
     <div data-testid="space-members-settings" className="space-y-2">
       <SettingsGroup title={t`Members`} action={action}>
+        {members?.enrollOrganizationMembers !== undefined ? (
+          <SettingsSwitchRow
+            label={t`Automatically add organization members`}
+            checked={members.enrollOrganizationMembers}
+            disabled={sharing.pending || query.isFetching || query.isError}
+            onCheckedChange={(enabled) => {
+              sharing.reset();
+              setEnrollment({ spaceId: space.id, spaceName: members.spaceName, enabled });
+            }}
+          />
+        ) : null}
         {members ? (
           <ul className="divide-y divide-border" aria-label={t`Members`}>
             {members.members.map((member) => (
@@ -322,6 +351,15 @@ export function SpaceMembersSettings({
             </InputGroupButton>
           </InputGroupAddon>
         </InputGroup>
+      ) : null}
+      {enrollment ? (
+        <ConfirmDialog
+          {...spaceSharingConfirmation(enrollment.enabled, enrollment.spaceName, organizationName)}
+          variant="default"
+          onCancel={() => setEnrollment(null)}
+          onConfirm={() => sharing.run(enrollment)}
+          busy={sharing.pending}
+        />
       ) : null}
       {confirm ? (
         <ConfirmDialog

@@ -104,3 +104,12 @@ the total the page shows; only a wallet's single-use card holds the shop to the 
 
 Approval settings are account defaults that every [space](./spaces.md) follows. To give one space
 different rules, open its settings and choose **Customize** next to **Approvals**.
+
+## Organization policies
+
+Owners and admins can turn off **Allow Never ask mode** or **Allow permanent approvals** in
+**Settings → Organization → Policies**. In that organization's spaces, a saved Never ask mode
+then acts as Ask, or saved Always allow rules stop applying, respectively. Turn off both to
+prevent either shortcut. Auto review, Ask and Block rules still apply. Personal settings stay
+intact for other organizations. Changes apply to subsequent tool checks, including in routines,
+and do not interrupt actions already underway.

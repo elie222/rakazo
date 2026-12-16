@@ -16,7 +16,7 @@ import { deadlineSignal } from "@rakazo/core";
 import { parsePcmContentType, pcmToWav } from "../../../voice/pcm-wav.js";
 import {
   readVoiceJson,
-  requireOk,
+  VoiceProviderRefusedError,
   verifyVoiceHttpGet,
   voiceLanguageHint,
   voiceRequestError,
@@ -27,8 +27,8 @@ import { googleTranscribePrompt } from "./google-voice.prompt.js";
 
 const GOOGLE_VOICE_PROVIDER_ID = "google";
 const API = "https://generativelanguage.googleapis.com/v1beta";
-const TTS_MODEL = "gemini-2.5-flash-preview-tts";
-const STT_MODEL = "gemini-2.5-flash";
+const TTS_MODEL = "gemini-3.1-flash-tts-preview";
+const STT_MODEL = "gemini-3.5-flash-lite";
 const PROVIDER = "Google Gemini";
 
 const GOOGLE_VOICES: VoiceInfo[] = [
@@ -51,6 +51,21 @@ interface GenerateContentResponse {
       }[];
     };
   }[];
+}
+
+async function readGeneration(res: Response, operation: string) {
+  const body = await readVoiceJson(res, { requireValid: res.ok });
+  if (res.ok) return body as GenerateContentResponse;
+  // A quota rejection may link to billing even when the limit is temporary.
+  if (res.status === 429) {
+    const status = (body as { error?: { status?: unknown } } | null)?.error?.status;
+    throw new VoiceProviderRefusedError(
+      "Voice rate limit reached.",
+      res.status,
+      status === "RESOURCE_EXHAUSTED" ? status : undefined,
+    );
+  }
+  throw voiceRequestError(res.status, PROVIDER, operation, body);
 }
 
 export class GoogleVoiceProvider implements VoiceProvider {
@@ -98,8 +113,7 @@ export class GoogleVoiceProvider implements VoiceProvider {
       }),
       signal,
     });
-    const body = (await readVoiceJson(res, { requireValid: res.ok })) as GenerateContentResponse;
-    await requireOk(res, PROVIDER, "speaking");
+    const body = await readGeneration(res, "speaking");
     const inline = body?.candidates?.[0]?.content?.parts?.find(
       (part) => part.inlineData?.data,
     )?.inlineData;
@@ -147,8 +161,7 @@ export class GoogleVoiceProvider implements VoiceProvider {
       }),
       signal: deadlineSignal(60_000, request.signal ?? context.signal),
     });
-    const body = (await readVoiceJson(res, { requireValid: res.ok })) as GenerateContentResponse;
-    if (!res.ok) throw voiceRequestError(res.status, PROVIDER, "transcribing", body);
+    const body = await readGeneration(res, "transcribing");
     const text =
       body?.candidates?.[0]?.content?.parts
         ?.map((part) => part.text ?? "")

@@ -10,6 +10,7 @@ import { Button, Kbd, KbdGroup, toast } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { CopyButton } from "../../components/CopyButton";
+import { useThisComputer } from "../../components/computers/ComputerDeviceSettings";
 import {
   SettingsGroup,
   SettingsRow,
@@ -17,7 +18,7 @@ import {
 } from "../../components/settings/SettingsRows";
 import type { RakazoDesktop } from "../../lib/platform/desktop";
 import { desktopBridge } from "../../lib/platform/desktop";
-import { useSave } from "../../lib/query/query";
+import { useSave, useSpaceQueries } from "../../lib/query/query";
 
 const POINT_SETTINGS_KEY = ["desktop", "pointAskSettings"] as const;
 
@@ -74,18 +75,67 @@ function keyLabels(accelerator: string, apple: boolean) {
   return accelerator.split("+").map((part) => (apple ? mac : other)[part] ?? part);
 }
 
-export function PointAskSettings() {
+type SetupProps = {
+  onSectionChange?: (section: "voice" | "computer") => void;
+  callsEnabled?: boolean;
+};
+
+export function PointAskSettings(props: SetupProps) {
   const desktop = desktopBridge();
   const bridge = desktop?.pointAskSettings;
   return desktop && bridge ? (
-    <DesktopPointAskSettings bridge={bridge} apple={desktop.platform === "darwin"} />
+    <DesktopPointAskSettings bridge={bridge} apple={desktop.platform === "darwin"}>
+      {props.callsEnabled &&
+      props.onSectionChange &&
+      (desktop.platform === "darwin" || desktop.platform === "win32") ? (
+        <LiveSetup open={props.onSectionChange} />
+      ) : null}
+    </DesktopPointAskSettings>
   ) : null;
 }
 
+function LiveSetup({ open }: { open: NonNullable<SetupProps["onSectionChange"]> }) {
+  const { thisComputer } = useThisComputer();
+  const voice = useQuery(useSpaceQueries().voice.status.queryOptions()).data;
+  if (!thisComputer || (thisComputer.allowed && !voice)) return null;
+  const needsComputer = !thisComputer.allowed;
+  const needsVoice = !voice?.ready || !voice.realtime;
+  return (
+    <SettingsRow
+      label={<Trans>Live control</Trans>}
+      description={
+        needsComputer ? (
+          <Trans>To control an app by voice, let bots use this computer.</Trans>
+        ) : needsVoice ? (
+          <Trans>Choose a voice provider that supports live calls.</Trans>
+        ) : (
+          <Trans>
+            First ask your bot to read the app in a private chat. Then pick one control and choose
+            Live.
+          </Trans>
+        )
+      }
+      control={
+        needsComputer || needsVoice ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => open(needsComputer ? "computer" : "voice")}
+          >
+            {needsComputer ? <Trans>Computer settings</Trans> : <Trans>Voice settings</Trans>}
+          </Button>
+        ) : null
+      }
+    />
+  );
+}
+
 function DesktopPointAskSettings({
+  children,
   bridge,
   apple,
 }: {
+  children: React.ReactNode;
   bridge: NonNullable<RakazoDesktop["pointAskSettings"]>;
   apple: boolean;
 }) {
@@ -113,9 +163,27 @@ function DesktopPointAskSettings({
   return (
     <SettingsGroup title={<Trans>Point and Ask</Trans>} data-testid="point-ask-settings">
       <SettingsSwitchRow
+        label={apple ? <Trans>Show in the menu bar</Trans> : <Trans>Show in the tray menu</Trans>}
+        description={
+          shown.tray ? (
+            apple ? (
+              <Trans>Click the Rakazo icon near the clock and choose Point and Ask.</Trans>
+            ) : (
+              <Trans>Choose Point and Ask from the Rakazo tray icon.</Trans>
+            )
+          ) : undefined
+        }
+        checked={shown.tray}
+        disabled={change.pending}
+        onCheckedChange={(tray) => save({ tray })}
+        data-testid="point-ask-tray-toggle"
+      />
+      <SettingsSwitchRow
         label={<Trans>Keyboard shortcut</Trans>}
         description={
-          saved.shortcut && !saved.registered ? (
+          !shown.shortcut ? (
+            keys.join(" + ")
+          ) : saved.shortcut && !saved.registered ? (
             <Trans>This desktop didn't take the shortcut. Add it in your system settings.</Trans>
           ) : undefined
         }
@@ -124,48 +192,44 @@ function DesktopPointAskSettings({
         onCheckedChange={(shortcut) => save({ shortcut })}
         data-testid="point-ask-shortcut-toggle"
       />
-      <SettingsRow
-        label={<Trans>Shortcut keys</Trans>}
-        control={
-          <>
-            <KbdGroup aria-hidden={recording}>
-              {recording ? (
-                <Kbd>{t`Press keys…`}</Kbd>
-              ) : (
-                keys.map((key) => <Kbd key={key}>{key}</Kbd>)
-              )}
-            </KbdGroup>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={change.pending || !shown.shortcut}
-              aria-label={recording ? t`Press the new shortcut, or Esc to cancel` : undefined}
-              onBlur={() => setRecording(false)}
-              onClick={() => setRecording((on) => !on)}
-              onKeyDown={(event) => {
-                if (!recording || event.key === "Tab") return;
-                event.preventDefault();
-                event.stopPropagation();
-                if (event.key === "Escape") return setRecording(false);
-                const accelerator = acceleratorFromKey(event.nativeEvent, apple);
-                if (!accelerator) return;
-                setRecording(false);
-                save({ accelerator });
-              }}
-              data-testid="point-ask-shortcut-change"
-            >
-              {recording ? <Trans>Cancel</Trans> : <Trans>Change</Trans>}
-            </Button>
-          </>
-        }
-      />
-      <SettingsSwitchRow
-        label={apple ? <Trans>Show in the menu bar</Trans> : <Trans>Show in the tray menu</Trans>}
-        checked={shown.tray}
-        disabled={change.pending}
-        onCheckedChange={(tray) => save({ tray })}
-        data-testid="point-ask-tray-toggle"
-      />
+      {shown.shortcut && (
+        <SettingsRow
+          label={<Trans>Shortcut keys</Trans>}
+          control={
+            <>
+              <KbdGroup aria-hidden={recording}>
+                {recording ? (
+                  <Kbd>{t`Press keys…`}</Kbd>
+                ) : (
+                  keys.map((key) => <Kbd key={key}>{key}</Kbd>)
+                )}
+              </KbdGroup>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={change.pending}
+                aria-label={recording ? t`Press the new shortcut, or Esc to cancel` : undefined}
+                onBlur={() => setRecording(false)}
+                onClick={() => setRecording((on) => !on)}
+                onKeyDown={(event) => {
+                  if (!recording || event.key === "Tab") return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  if (event.key === "Escape") return setRecording(false);
+                  const accelerator = acceleratorFromKey(event.nativeEvent, apple);
+                  if (!accelerator) return;
+                  setRecording(false);
+                  save({ accelerator });
+                }}
+                data-testid="point-ask-shortcut-change"
+              >
+                {recording ? <Trans>Cancel</Trans> : <Trans>Change</Trans>}
+              </Button>
+            </>
+          }
+        />
+      )}
+      {children}
       {saved.command ? (
         <SettingsRow
           label={<Trans>Bind it in your desktop</Trans>}

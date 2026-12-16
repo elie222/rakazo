@@ -1,3 +1,4 @@
+import { queryObjects } from "node:v8";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
@@ -60,7 +61,7 @@ function recordWarnings() {
   return sink;
 }
 
-function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS) {
+function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS, callResult?: Record<string, unknown>) {
   return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     if (request.method !== "POST") return new Response(null, { status: 405 });
@@ -91,7 +92,7 @@ function fixtureFetch(tools: unknown[] = FIXTURE_TOOLS) {
       return Response.json({
         jsonrpc: "2.0",
         id: message.id,
-        result: {
+        result: callResult ?? {
           content: [{ type: "text", text: "ok" }],
           structuredContent: message.params?.arguments ?? {},
         },
@@ -380,6 +381,51 @@ describe("MCP output schema patterns", () => {
   });
 });
 
+it("releases anonymous output schemas when the SDK drops their validators", () => {
+  class OutputSchema {
+    readonly type = "object";
+  }
+  const compiler = createMcpJsonSchemaValidator();
+  for (let i = 0; i < 20; i++) compiler.getValidator(new OutputSchema());
+  expect(queryObjects(OutputSchema)).toBeLessThanOrEqual(1);
+  expect(compiler.getValidator({ type: "object" })(1).valid).toBe(false);
+});
+
+it("validates against the refreshed tool output even when its schema ID is unchanged", async () => {
+  const outputSchema = {
+    $id: "https://example.test/schemas/issue",
+    type: "object",
+    properties: { id: { type: "string" } },
+    required: ["id"],
+  };
+  const tools = [
+    { name: "create", inputSchema: { type: "object" }, outputSchema },
+    {
+      name: "issue",
+      inputSchema: { type: "object" },
+      outputSchema: { type: "object", $ref: outputSchema.$id },
+    },
+  ];
+  const session = new McpSession();
+  try {
+    await session.connectRemote({
+      url: "https://mcp.example.test/mcp",
+      network: { ...TEST_NETWORK, fetch: fixtureFetch(tools) },
+    });
+    await session.listTools();
+    await expect(session.callTool("issue", { id: 1 })).rejects.toThrow(/output schema/);
+
+    outputSchema.properties.id.type = "number";
+    await session.listTools({ refresh: true });
+    await expect(session.callTool("issue", { id: 1 })).resolves.toMatchObject({
+      structuredContent: { id: 1 },
+    });
+    await expect(session.callTool("issue", { id: "1" })).rejects.toThrow(/output schema/);
+  } finally {
+    await session.close();
+  }
+});
+
 describe("MCP tool discovery with an invalid output pattern", () => {
   it("lists every tool and validates only the schemas that compile", async () => {
     const sink = recordWarnings();
@@ -508,5 +554,34 @@ describe("MCP tool discovery with a non-object output schema", () => {
     } finally {
       await client.close();
     }
+  });
+});
+
+describe("MCP tool results with array structured content", () => {
+  async function callWith(result: Record<string, unknown>) {
+    const session = new McpSession();
+    try {
+      await session.connectRemote({
+        url: "https://mcp.example.test/mcp",
+        network: { ...TEST_NETWORK, fetch: fixtureFetch([], result) },
+      });
+      return await session.callTool("list_pull_requests");
+    } finally {
+      await session.close();
+    }
+  }
+
+  it("returns the array as the server sent it", async () => {
+    const result = {
+      content: [{ type: "text", text: "2 pull requests" }],
+      structuredContent: [{ number: 1 }, { number: 2 }],
+    };
+    await expect(callWith(result)).resolves.toEqual(result);
+  });
+
+  it("still rejects malformed content", async () => {
+    await expect(callWith({ content: "text", structuredContent: [] })).rejects.toThrow(
+      /expected array/,
+    );
   });
 });

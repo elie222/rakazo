@@ -82,26 +82,32 @@ const BUILDS_INDEX_CONCURRENTLY = /\bCONCURRENTLY\b/i;
 const SQL_COMMENTS = /--[^\n]*|\/\*[\s\S]*?\*\//g;
 const LOCK_TIMEOUT_MS = 5_000;
 
-/**
- * Whether a migration this run applies builds an index concurrently. Such a build waits for every
- * open transaction to finish, which a lock timeout would cancel.
- */
-async function buildsIndexConcurrently(migrationUrl: string, migrationsPath: string) {
+// Prisma uses one connection setting per invocation. On upgrades keep migration order,
+// changing the timeout only at the boundary between ordinary DDL and concurrent builds.
+async function migrationBatches(migrationUrl: string, migrationsDir: string, held: string[]) {
   const client = new Client({ connectionString: migrationUrl });
   await client.connect();
   try {
-    const done = (await appliedMigrations(client)) ?? new Set<string>();
-    return readdirSync(migrationsPath, { withFileTypes: true }).some(
-      (entry) =>
-        entry.isDirectory() &&
-        !done.has(entry.name) &&
-        BUILDS_INDEX_CONCURRENTLY.test(
-          readFileSync(path.join(migrationsPath, entry.name, "migration.sql"), "utf8").replace(
-            SQL_COMMENTS,
-            "",
-          ),
-        ),
-    );
+    const done = await appliedMigrations(client);
+    const batches: { names: string[]; concurrent: boolean }[] = [];
+    const pending = readdirSync(migrationsDir, { withFileTypes: true })
+      .filter(
+        (entry) => entry.isDirectory() && !done?.has(entry.name) && !held.includes(entry.name),
+      )
+      .map((entry) => entry.name)
+      .sort();
+    for (const name of pending) {
+      const sql = readFileSync(path.join(migrationsDir, name, "migration.sql"), "utf8");
+      const concurrent = BUILDS_INDEX_CONCURRENTLY.test(sql.replace(SQL_COMMENTS, ""));
+      const previous = batches.at(-1);
+      // A fresh install has no live traffic to protect. Avoid repeatedly starting Prisma.
+      if (previous && (!done?.size || previous.concurrent === concurrent)) {
+        previous.names.push(name);
+        previous.concurrent ||= concurrent;
+      } else batches.push({ names: [name], concurrent });
+    }
+    // Even with nothing pending, let Prisma check the migration history.
+    return batches.length ? batches : [{ names: [], concurrent: false }];
   } finally {
     await client.end();
   }
@@ -178,52 +184,69 @@ export async function deployMigrations(input: {
     migrationsDir,
     input.previousMigrations,
   );
-  let migrationsPath = migrationsDir;
-  if (held.length) {
-    migrationsPath = mkdtempSync(path.join(tmpdir(), "rakazo-migrations-"));
-    cpSync(migrationsDir, migrationsPath, {
-      recursive: true,
-      filter: (source) => !held.includes(path.relative(migrationsDir, source).split(path.sep)[0]!),
-    });
-    process.stdout.write(`Holding back until the next migration run: ${held.join(", ")}\n`);
-  }
+  let staged: string | undefined;
   try {
-    const deployUrl = (await buildsIndexConcurrently(input.migrationUrl, migrationsPath))
-      ? input.migrationUrl
-      : withLockTimeout(input.migrationUrl, input.lockTimeoutMs ?? LOCK_TIMEOUT_MS);
-    for (let attempt = 0; ; attempt++) {
-      try {
-        execFileSync(process.execPath, [prismaCli(input.dbPackageDir), "migrate", "deploy"], {
-          cwd: input.dbPackageDir,
-          stdio: "inherit",
-          env: {
-            ...process.env,
-            DATABASE_MIGRATION_URL: deployUrl,
-            RAKAZO_MIGRATIONS_PATH: migrationsPath,
-          },
-        });
-        break;
-      } catch (error) {
-        const delay = (input.lockRetryDelaysMs ?? LOCK_RETRY_DELAYS_MS)[attempt];
-        const retried =
-          delay === undefined
-            ? undefined
-            : await rollBackLockConflict(input.migrationUrl, migrationsPath).catch((checkError) => {
-                throw new AggregateError(
-                  [error, checkError],
-                  "Migration failed, and checking whether it lost a lock failed too",
-                );
-              });
-        if (!retried) throw error;
-        process.stdout.write(`${retried} lost a lock to running queries; retrying\n`);
-        await new Promise((resolve) => setTimeout(resolve, delay));
+    const batches = await migrationBatches(input.migrationUrl, migrationsDir, held);
+    if (held.length)
+      process.stdout.write(`Holding back until the next migration run: ${held.join(", ")}\n`);
+    if (held.length || batches.length > 1) {
+      staged = mkdtempSync(path.join(tmpdir(), "rakazo-migrations-"));
+      const omitted = new Set([...held, ...batches.flatMap((batch) => batch.names)]);
+      cpSync(migrationsDir, staged, {
+        recursive: true,
+        filter: (source) => !omitted.has(path.relative(migrationsDir, source).split(path.sep)[0]!),
+      });
+    }
+    for (const batch of batches) {
+      if (staged) {
+        for (const name of batch.names)
+          cpSync(path.join(migrationsDir, name), path.join(staged, name), { recursive: true });
       }
+      const deployUrl = batch.concurrent
+        ? input.migrationUrl
+        : withLockTimeout(input.migrationUrl, input.lockTimeoutMs ?? LOCK_TIMEOUT_MS);
+      await deployBatch(input, staged ?? migrationsDir, deployUrl);
     }
   } catch (error) {
     // A failed run may leave the previous release running, so the hold lasts until a run succeeds.
     if (held.length) await forgetHeldBack(input.migrationUrl, held);
     throw error;
   } finally {
-    if (migrationsPath !== migrationsDir) rmSync(migrationsPath, { recursive: true, force: true });
+    if (staged) rmSync(staged, { recursive: true, force: true });
+  }
+}
+
+async function deployBatch(
+  input: Parameters<typeof deployMigrations>[0],
+  migrationsPath: string,
+  deployUrl: string,
+) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      execFileSync(process.execPath, [prismaCli(input.dbPackageDir), "migrate", "deploy"], {
+        cwd: input.dbPackageDir,
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          DATABASE_MIGRATION_URL: deployUrl,
+          RAKAZO_MIGRATIONS_PATH: migrationsPath,
+        },
+      });
+      break;
+    } catch (error) {
+      const delay = (input.lockRetryDelaysMs ?? LOCK_RETRY_DELAYS_MS)[attempt];
+      const retried =
+        delay === undefined
+          ? undefined
+          : await rollBackLockConflict(input.migrationUrl, migrationsPath).catch((checkError) => {
+              throw new AggregateError(
+                [error, checkError],
+                "Migration failed, and checking whether it lost a lock failed too",
+              );
+            });
+      if (!retried) throw error;
+      process.stdout.write(`${retried} lost a lock to running queries; retrying\n`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
   }
 }

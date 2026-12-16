@@ -554,6 +554,32 @@ describe("sign-in retry requests", () => {
   });
 });
 
+describe("HTTP/2 session teardown errors", () => {
+  it.each([
+    [
+      "ERR_HTTP2_INVALID_SESSION",
+      Object.assign(new Error("The session has been destroyed"), {
+        code: "ERR_HTTP2_INVALID_SESSION",
+      }),
+    ],
+    [
+      "ERR_HTTP2_STREAM_CANCEL",
+      Object.assign(new Error("The pending stream has been canceled"), {
+        code: "ERR_HTTP2_STREAM_CANCEL",
+      }),
+    ],
+    [
+      "ERR_HTTP2_GOAWAY_SESSION",
+      Object.assign(new Error("Session closed with GOAWAY"), { code: "ERR_HTTP2_GOAWAY_SESSION" }),
+    ],
+    ["session has been destroyed message", new Error("The session has been destroyed")],
+    ["pending stream has been canceled message", new Error("The pending stream has been canceled")],
+  ])("classifies %s as a retryable transient error", (_label, error) => {
+    expect(isRetryableProviderUnavailable(error)).toBe(true);
+    expect(isTransientModelError(error)).toBe(true);
+  });
+});
+
 describe("status codes in long messages", () => {
   it("reads a status after spacing and a separator", () => {
     expect(isModelCredentialRejected("status code =  401 invalid api key")).toBe(true);

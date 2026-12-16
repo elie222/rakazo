@@ -275,6 +275,7 @@ export async function getPage(
   if (!stored) throw new IsolationError();
   return {
     ...pageSummary(row),
+    viewerSpaceId: actor.spaceId,
     version,
     code: stored.code,
     images: pageVersionImages(stored),

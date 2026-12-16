@@ -73,6 +73,11 @@ export const AR_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "تعذّر الوصول إلى خادم التحديثات.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "هل تسمح لمزوّد الخدمة الصوتية بقراءة محتوى {app} والتحكم فيه أثناء حديثك؟",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "سيتلقى المزوّد صوتك ونص النافذة، وقد يرى صورًا لنافذة التطبيق بأكملها.",
+  "Start live control": "بدء التحكم المباشر",
   "Allow local computer access?": "هل تسمح بالوصول إلى الحاسوب المحلي؟",
   "Allow bots to use this computer?": "هل تسمح للبوتات باستخدام هذا الحاسوب؟",
   "Let a bot browse through this computer?": "هل تسمح لبوت بتصفح الويب عبر هذا الكمبيوتر؟",
@@ -150,8 +155,6 @@ export const AR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "تعذّر الوصول إلى هذا العنوان.",
   "A connection attempt is already running.": "توجد محاولة اتصال قيد التشغيل بالفعل.",
   "Could not open that server. {detail}": "تعذّر فتح هذا الخادم. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "تعذّرت إعادة الاتصال بالخادم المحفوظ. {detail}",
   "The server page did not become ready.": "لم تصبح صفحة الخادم جاهزة.",
   "Page failed to load.": "فشل تحميل الصفحة.",
   "Renderer stopped ({reason}).": "توقف العارض ({reason}).",
@@ -297,6 +300,8 @@ export const AR_MESSAGES: Record<string, string> = {
   "Share your location?": "مشاركة موقعك؟",
   "{count} occurrences": "عدد المرات: {count}",
   "Can't read this part of the screen.": "تتعذر قراءة هذا الجزء من الشاشة.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "تعمل ميزة «أشِر واسأل» في التطبيقات الأخرى. حرّك نافذة Rakazo جانبًا.",
   "Can't tell which window is on top here.": "يتعذر معرفة النافذة التي في المقدمة هنا.",
   "Password fields can't be picked.": "لا يمكن اختيار حقول كلمات السر.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":
@@ -313,4 +318,8 @@ export const AR_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "للاختيار، اسمح لـ Rakazo في إعدادات النظام > الخصوصية والأمن > تسهيلات الاستخدام.",
   "Turn on accessibility support to pick.": "شغّل دعم تسهيلات الاستخدام للاختيار.",
+  "Can’t reach Rakazo Cloud": "تعذّر الوصول إلى Rakazo Cloud",
+  "Can’t reach {host}": "تعذّر الوصول إلى {host}",
+  "Reconnecting…": "جارٍ إعادة الاتصال…",
+  "Switch server": "تبديل الخادم",
 };

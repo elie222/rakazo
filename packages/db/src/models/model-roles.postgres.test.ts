@@ -84,6 +84,25 @@ describePostgres("model roles (PostgreSQL)", () => {
     await close();
   });
 
+  it("does not reuse or erase a hidden connection when saving managed choices", async () => {
+    const personal = { provider: "azure", modelId: "gpt-5", credentialId: anthropic };
+    await updateModelRole(prisma, scope, "main", { backups: [personal] });
+    const where = { id: organizationId };
+    await prisma.organization.update({ where, data: { allowPersonalModels: false } });
+    try {
+      const primary = { provider: "azure", modelId: "gpt-5" };
+      const saved = await updateModelRole(prisma, scope, "main", { primary, backups: [] });
+      expect(saved.primary).not.toHaveProperty("credentialId");
+      expect(saved.backups).toEqual([]);
+      expect(await getModelRole(prisma, scope, "main")).toMatchObject({
+        primary,
+        backups: [personal],
+      });
+    } finally {
+      await prisma.organization.update({ where, data: { allowPersonalModels: true } });
+    }
+  });
+
   it.each(["account", "space"] as const)(
     "persists distinct credit and personal routes in %s settings",
     async (targetScope) => {

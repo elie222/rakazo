@@ -181,6 +181,8 @@ describe("sentFrom", () => {
     );
     desktop.mainWindow = fakeWindow("https://next.example.com").win;
     try {
+      expect(sentFrom(ipcChannels["desktop.push.token"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.push.takeOpened"].from, app.event)).toBe(false);
       expect(sentFrom(ipcChannels["desktop.speech.start"].from, app.event)).toBe(false);
       expect(sentFrom(ipcChannels["desktop.speech.stop"].from, app.event)).toBe(true);
       expect(sentFrom(ipcChannels["desktop.speech.abort"].from, app.event)).toBe(true);
@@ -188,6 +190,7 @@ describe("sentFrom", () => {
       expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(true);
       expect(sentFrom(ipcChannels["desktop.sso.cancel"].from, app.event)).toBe(true);
       app.frame.url = "https://other.example.com";
+      expect(sentFrom(ipcChannels["desktop.push.token"].from, app.event)).toBe(false);
       expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(false);
     } finally {
       events.emit("closed");

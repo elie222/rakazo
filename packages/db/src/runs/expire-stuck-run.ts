@@ -1,7 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import type { ExpirableWaitStatus } from "@rakazo/core";
-import { ACTIVE_RUN_STATUSES, stuckWorkExpiredNonce, stuckWorkStatusMessage } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, stuckWorkStatusMessage } from "@rakazo/core";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { TransactionConflictError, withTransactionRetry } from "../database/transaction-retry.js";
@@ -41,7 +41,9 @@ export async function expireStuckRun(
   tx: Prisma.TransactionClient,
   input: ExpireStuckRunInput,
 ): Promise<ExpireStuckRunResult | null> {
-  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+  // Serialize thread writers without blocking a page action referencing this thread
+  // while it waits for the routine claimed by the expiring tick.
+  await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR NO KEY UPDATE`;
   const current = await tx.run.findUnique({
     where: { id: input.runId },
     select: { status: true, updatedAt: true, spaceId: true, botId: true },
@@ -116,12 +118,12 @@ export async function expireStuckRun(
 
   const text = stuckWorkStatusMessage(input.status);
   const blocks: MessageBlock[] = [{ kind: "meta", text }];
+  // This notice belongs to the transcript even when the cancelled run is hidden.
   const message = await createThreadMessageInTransaction(tx, {
     threadId: run.threadId,
     role: "system",
     blocks,
     botId: run.botId,
-    clientNonce: stuckWorkExpiredNonce(input.runId),
     markUnread: true,
   });
   await appendEventInTransaction(tx, {
