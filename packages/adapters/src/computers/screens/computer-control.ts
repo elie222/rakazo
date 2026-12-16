@@ -153,7 +153,8 @@ export function controlExpiryContext(computer: {
 /**
  * Start owns the spent lease until the guest can revoke it, including during boot reclaim.
  * A restart that aborts after parking control leaves it on a suspending row; only an abandoned
- * claim may be taken over, while a live suspending claim keeps its parked lease.
+ * claim may be taken over, while a live suspending claim keeps its parked lease. A failed
+ * teardown during Reset leaves a parked lease on an error row for the retry to resume or replace.
  */
 export function revokeOnResume(computer: {
   state: string;
@@ -164,7 +165,8 @@ export function revokeOnResume(computer: {
   if (computer.controlLeaseExpiresAt?.getTime() !== 0) return false;
   if (computer.state === "booting") return true;
   if (computer.controlHolder !== "none") return false;
-  if (computer.state === "stopped" || computer.state === "suspended") return true;
+  if (computer.state === "stopped" || computer.state === "suspended" || computer.state === "error")
+    return true;
   return computer.state === "suspending" && isAbandonedLifecycleClaim(computer.updatedAt);
 }
 

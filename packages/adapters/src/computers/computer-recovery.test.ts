@@ -111,6 +111,56 @@ async function fixture(provider: "fake" | "desktop" = "fake") {
   return { deps, row, computer, first, root };
 }
 
+/** Control fields parked on a suspending row that an interrupted teardown never ended. */
+function parkedControl() {
+  return {
+    controlHolder: "none",
+    controlLeaseId: "parked-lease",
+    controlLeaseExpiresAt: new Date(0),
+    controlBotId: "bot",
+    controlUserId: "user",
+  };
+}
+
+const releasedControl = {
+  controlHolder: "none",
+  controlLeaseId: null,
+  controlLeaseExpiresAt: null,
+  controlBotId: null,
+  controlUserId: null,
+};
+
+/** A fresh computer row whose stale suspend claim left control parked. */
+async function parkedSuspending() {
+  const harness = await fixture();
+  Object.assign(harness.row, { state: "suspending", ...parkedControl() });
+  return harness;
+}
+
+async function failedParkedReset() {
+  const harness = await parkedSuspending();
+  const { deps, row, first } = harness;
+  const failure = new Error("sandbox destroy failed: 500");
+  const destroy = vi.spyOn(deps.sandbox, "destroy").mockRejectedValueOnce(failure);
+
+  await expect(replaceComputer(deps, row.id, "reset", context)).rejects.toBe(failure);
+  expect(row).toMatchObject({ state: "error", ...parkedControl() });
+
+  // A guest that could not be destroyed is unreachable until provision reconnects it.
+  const sandbox = deps.sandbox as FakeSandboxProvider;
+  sandbox.boxes.get(first.id)!.running = false;
+  const control = sandbox.setScreenControl.bind(sandbox);
+  const revoke = vi
+    .spyOn(sandbox, "setScreenControl")
+    .mockImplementation(async (computer, interactive, ctx, leaseId) => {
+      if (!sandbox.boxes.get(computer.id)?.running) throw new Error("guest unreachable");
+      expect(row.state).toBe("booting");
+      await control(computer, interactive, ctx, leaseId);
+    });
+
+  return { ...harness, destroy, revoke };
+}
+
 /**
  * An object-backed home store over an in-memory bucket; `revision` is the home's stored one.
  * `otherHost` is another API or worker host with the same bucket and database.
@@ -729,29 +779,54 @@ describe("computer recovery preserves live work", () => {
   });
 
   it("resets a computer a restart left suspending with a stale parked control", async () => {
-    const { deps, row } = await fixture();
-    Object.assign(row, {
-      state: "suspending",
-      controlHolder: "none",
-      controlLeaseId: "parked-lease",
-      controlLeaseExpiresAt: new Date(0),
-      controlBotId: "bot",
-      controlUserId: "user",
-    });
+    const { deps, row } = await parkedSuspending();
     const updated = await replaceComputer(deps, row.id, "reset", context);
     expect(updated.fresh).toBe(true);
     expect(row).toMatchObject({
       state: "running",
       providerRef: updated.providerRef,
-      controlHolder: "none",
-      controlLeaseId: null,
-      controlLeaseExpiresAt: null,
-      controlBotId: null,
-      controlUserId: null,
+      ...releasedControl,
     });
     expect(
       new TextDecoder().decode(await deps.sandbox.readFile(updated, "notes.txt", context)),
     ).toBe("checkpoint");
+  });
+
+  it("keeps the parked lease after a failed Reset destroy and retries Reset", async () => {
+    const { deps, row, destroy, revoke } = await failedParkedReset();
+    const updated = await replaceComputer(deps, row.id, "reset", context);
+    expect(destroy).toHaveBeenCalledTimes(2);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(updated.fresh).toBe(true);
+    expect(row).toMatchObject({
+      state: "running",
+      providerRef: updated.providerRef,
+      ...releasedControl,
+    });
+    expect(
+      new TextDecoder().decode(await deps.sandbox.readFile(updated, "notes.txt", context)),
+    ).toBe("checkpoint");
+  });
+
+  it("revokes the parked lease on a normal Start after a failed Reset destroy", async () => {
+    const { deps, row, first, destroy, revoke } = await failedParkedReset();
+    const started = await provisionComputer(deps, row.id, context);
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ providerRef: first.providerRef }),
+      false,
+      expect.objectContaining({ operationId: "computer.control-expire" }),
+      "parked-lease",
+    );
+    expect(started.fresh).toBe(false);
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(row).toMatchObject({
+      state: "running",
+      providerRef: started.providerRef,
+      ...releasedControl,
+    });
+    expect(
+      new TextDecoder().decode(await deps.sandbox.readFile(started, "notes.txt", context)),
+    ).toBe("live work");
   });
 
   it("refuses Reset while a suspend claim is still live", async () => {
@@ -768,16 +843,8 @@ describe("computer recovery preserves live work", () => {
   });
 
   it("refuses Reset while a parked suspend claim is still live", async () => {
-    const { deps, row, computer } = await fixture();
-    Object.assign(row, {
-      state: "suspending",
-      updatedAt: new Date(),
-      controlHolder: "none",
-      controlLeaseId: "parked-lease",
-      controlLeaseExpiresAt: new Date(0),
-      controlBotId: "bot",
-      controlUserId: "user",
-    });
+    const { deps, row, computer } = await parkedSuspending();
+    row.updatedAt = new Date();
     const destroy = vi.spyOn(deps.sandbox, "destroy");
     await expect(replaceComputer(deps, row.id, "reset", context)).rejects.toBeInstanceOf(
       ComputerBusyError,
@@ -786,8 +853,7 @@ describe("computer recovery preserves live work", () => {
     expect(computer.updateMany).not.toHaveBeenCalled();
     expect(row).toMatchObject({
       state: "suspending",
-      controlLeaseId: "parked-lease",
-      controlLeaseExpiresAt: new Date(0),
+      ...parkedControl(),
     });
   });
 

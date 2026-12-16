@@ -45,6 +45,24 @@ describe("computer control leases", () => {
     ).toBe(false);
   });
 
+  it("takes over a parked error lease left by a failed destroy, but not live or unparked control", () => {
+    const failedDestroy = {
+      state: "error",
+      controlHolder: "none",
+      controlLeaseExpiresAt: new Date(0),
+      updatedAt: new Date(),
+    };
+    expect(revokeOnResume(failedDestroy)).toBe(true);
+    expect(
+      revokeOnResume({ ...failedDestroy, updatedAt: new Date("2024-01-01T00:00:00.000Z") }),
+    ).toBe(true);
+    expect(
+      revokeOnResume({ ...failedDestroy, controlLeaseExpiresAt: new Date(Date.now() + 60_000) }),
+    ).toBe(false);
+    expect(revokeOnResume({ ...failedDestroy, controlLeaseExpiresAt: null })).toBe(false);
+    expect(revokeOnResume({ ...failedDestroy, controlHolder: "user" })).toBe(false);
+  });
+
   it("leaves the spent lease to the Start that owns the boot stamp", async () => {
     const harness = controlHarness({ controlLeaseExpiresAt: new Date(0) });
     harness.computer.state = "booting";
