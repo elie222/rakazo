@@ -93,8 +93,17 @@ export function SidebarRoster({
   spaces: Space[];
   rosterDropKey: string | null;
   setRosterDropKey: (key: string | null) => void;
-  rosterDropAction: (target: RosterDropTarget, sameList: boolean) => RosterDropAction | null;
-  applyRosterDrop: (target: RosterDropTarget, sameList: boolean, botIds: string[]) => void;
+  rosterDropAction: (
+    target: RosterDropTarget,
+    sameList: boolean,
+    targetSpaceId?: string,
+  ) => RosterDropAction | null;
+  applyRosterDrop: (
+    target: RosterDropTarget,
+    sameList: boolean,
+    botIds: string[],
+    targetSpaceId?: string,
+  ) => void;
   openSpaceChat: (spaceId: string, path: string) => void;
   openSpaceSettings: (spaceId: string) => void;
   setRenameSectionTarget: (target: { section: BotSection; spaceId: string }) => void;
@@ -109,7 +118,12 @@ export function SidebarRoster({
   draggedBotId: string | null;
   setDraggedBotId: (id: string | null) => void;
   chatMenu: ChatMenuState;
-  reorderRosterBot: (sourceId: string, targetId: string, groupBotIds: string[]) => void;
+  reorderRosterBot: (
+    sourceId: string,
+    targetId: string,
+    groupBotIds: string[],
+    spaceId?: string,
+  ) => void;
   moveSpace: (sourceId: string, targetId: string, visibleSpaceIds: readonly string[]) => void;
   activeSnapshot: ThreadSnapshot | null;
   mini?: boolean;
@@ -174,16 +188,20 @@ export function SidebarRoster({
         const spaceIndex = orderedSpaceIds.indexOf(group.spaceId);
         const previousSpaceId = orderedSpaceIds[spaceIndex - 1];
         const nextSpaceId = orderedSpaceIds[spaceIndex + 1];
-        const groupBotIds = inbox.labels.size
-          ? []
-          : group.bots.flatMap((item) => (item.kind === "bot" ? [item.chat.id] : []));
+        const canReorderGroup = !inbox.labels.size || group.key !== "recent";
+        const spaceGroupBotIds = (spaceId: string) =>
+          canReorderGroup
+            ? group.bots.flatMap((entry) =>
+                entry.kind === "bot" && entry.chat.spaceId === spaceId ? [entry.chat.id] : [],
+              )
+            : [];
         const settingsLabel = group.canOpenSpaceSettings
           ? t`Settings for ${group.spaceName}`
           : null;
         const chatCount = collapsed ? group.bots.length : 0;
         const tiles = group.tiles && !mini;
         const headerDropTarget: RosterDropTarget | null =
-          group.spaceId === bootstrapMe?.spaceId &&
+          canReorderGroup &&
           !group.emptySpaceId &&
           (group.sectionId || group.key.endsWith("unassigned"))
             ? { kind: "section", sectionId: group.sectionId }
@@ -235,7 +253,11 @@ export function SidebarRoster({
                     : ""
                 }`}
                 onDragOver={(event) => {
-                  if (!headerDropTarget || !rosterDropAction(headerDropTarget, false)) return;
+                  if (
+                    !headerDropTarget ||
+                    !rosterDropAction(headerDropTarget, false, group.spaceId)
+                  )
+                    return;
                   event.preventDefault();
                   event.dataTransfer.dropEffect = "move";
                   if (rosterDropKey !== headerDropKey) setRosterDropKey(headerDropKey);
@@ -246,7 +268,12 @@ export function SidebarRoster({
                 onDrop={(event) => {
                   if (!headerDropTarget) return;
                   event.preventDefault();
-                  applyRosterDrop(headerDropTarget, false, groupBotIds);
+                  applyRosterDrop(
+                    headerDropTarget,
+                    false,
+                    spaceGroupBotIds(group.spaceId),
+                    group.spaceId,
+                  );
                 }}
               >
                 <ContextMenu disabled={!section && !canMoveSpace}>
@@ -443,19 +470,19 @@ export function SidebarRoster({
                       item.chat.members.map((member) => member.name).join(", "));
                 const rosterLine = compact ? compactStatusLabel : previewLine;
                 const rowDropTarget: RosterDropTarget | null =
-                  inbox.labels.size || item.chat.spaceId !== bootstrapMe?.spaceId
-                    ? null
-                    : item.kind === "bot"
+                  item.kind === "bot"
+                    ? canReorderGroup
                       ? { kind: "bot", chat: item.chat }
-                      : {
-                          kind: "group",
-                          chat: {
-                            id: item.chat.id,
-                            memberIds: item.chat.members.map((member) => member.botId),
-                          },
-                        };
-                const rowSameList =
-                  Boolean(draggedBotId) && groupBotIds.includes(draggedBotId ?? "");
+                      : null
+                    : {
+                        kind: "group",
+                        chat: {
+                          id: item.chat.id,
+                          memberIds: item.chat.members.map((member) => member.botId),
+                        },
+                      };
+                const rowBotIds = spaceGroupBotIds(item.chat.spaceId);
+                const rowSameList = Boolean(draggedBotId) && rowBotIds.includes(draggedBotId ?? "");
                 const rowDropKey = `row:${item.kind}:${item.chat.id}`;
                 const groupMembers =
                   item.kind === "group" && item.chat.id === activeSnapshot?.groupId
@@ -479,7 +506,7 @@ export function SidebarRoster({
                 const chatTrigger = (
                   <ContextMenuTrigger
                     render={<button type="button" />}
-                    draggable={!inbox.labels.size && item.kind === "bot"}
+                    draggable={item.kind === "bot" && canReorderGroup}
                     data-roster-bot-id={item.kind === "bot" ? item.chat.id : undefined}
                     data-roster-unread={item.chat.unread ? "true" : undefined}
                     data-roster-error={rowError && (compact || mini || tiles) ? "true" : undefined}
@@ -509,7 +536,11 @@ export function SidebarRoster({
                       event.dataTransfer.setData("text/plain", item.chat.id);
                     }}
                     onDragOver={(event) => {
-                      if (!rowDropTarget || !rosterDropAction(rowDropTarget, rowSameList)) return;
+                      if (
+                        !rowDropTarget ||
+                        !rosterDropAction(rowDropTarget, rowSameList, item.chat.spaceId)
+                      )
+                        return;
                       event.preventDefault();
                       event.dataTransfer.dropEffect = "move";
                       if (rosterDropKey !== rowDropKey) setRosterDropKey(rowDropKey);
@@ -520,7 +551,7 @@ export function SidebarRoster({
                     onDrop={(event) => {
                       if (!rowDropTarget) return;
                       event.preventDefault();
-                      applyRosterDrop(rowDropTarget, rowSameList, groupBotIds);
+                      applyRosterDrop(rowDropTarget, rowSameList, rowBotIds, item.chat.spaceId);
                     }}
                     onDragEnd={() => {
                       setDraggedBotId(null);
@@ -534,12 +565,12 @@ export function SidebarRoster({
                         (event.key !== "ArrowUp" && event.key !== "ArrowDown")
                       )
                         return;
-                      const siblings = groupBotIds;
+                      const siblings = rowBotIds;
                       const index = siblings.indexOf(item.chat.id);
                       const target = siblings[index + (event.key === "ArrowUp" ? -1 : 1)];
                       if (!target) return;
                       event.preventDefault();
-                      reorderRosterBot(item.chat.id, target, groupBotIds);
+                      reorderRosterBot(item.chat.id, target, siblings, item.chat.spaceId);
                     }}
                     onPointerEnter={
                       selected
@@ -750,11 +781,7 @@ export function SidebarRoster({
                       opacity: item.kind === "bot" && draggedBotId === item.chat.id ? 0.55 : 1,
                     }}
                   >
-                    <ChatMenu
-                      target={{ kind: item.kind, id: item.chat.id }}
-                      state={chatMenu}
-                      disabled={item.chat.spaceId !== bootstrapMe?.spaceId}
-                    >
+                    <ChatMenu target={{ kind: item.kind, id: item.chat.id }} state={chatMenu}>
                       {mini ? (
                         <Tooltip>
                           <TooltipTrigger render={chatTrigger} />

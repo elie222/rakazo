@@ -822,6 +822,31 @@ export function accountRoutes(ctx: RouterContext) {
           ),
         );
       }),
+      lookupVoice: authed.voice.lookupVoice.handler(async ({ context, input }) => {
+        const row = await loadVoiceCredential(
+          deps,
+          context.actor,
+          input.provider,
+          input.scope,
+          context.signal,
+        );
+        if (!row) {
+          throw new ORPCError("BAD_REQUEST", { message: "Connect a voice provider first." });
+        }
+        const provider = await voiceProviderFor(deps, row.cred.provider);
+        if (!provider.lookupVoice) {
+          throw new ORPCError("BAD_REQUEST", {
+            message: "This voice provider cannot look up voices by ID.",
+          });
+        }
+        return withVoiceConnection(row.cred.provider, row.linked, () =>
+          provider.lookupVoice!(
+            row.apiKey,
+            input.voiceId,
+            voiceContext(context.actor, AbortSignal.timeout(15_000)),
+          ),
+        );
+      }),
       models: authed.voice.models.handler(async ({ context, input }) => {
         const row = await loadVoiceCredential(
           deps,
