@@ -127,7 +127,7 @@ it("starts a session that hands work over instead of calling tools", async () =>
       delegation: { type: "client", acknowledgement_delay_ms: 800 },
     },
   });
-  expect(session.delegates).toBe(true);
+  expect(session).toMatchObject({ delegates: true, paced: true });
   await session.close();
   expect(events).toEqual([{ type: "closed" }]);
 });

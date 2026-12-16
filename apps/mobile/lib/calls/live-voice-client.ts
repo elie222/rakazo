@@ -57,6 +57,7 @@ export interface MobileLiveVoiceHost {
     caption?: string;
     heard?: string;
     muted?: boolean;
+    paced?: boolean;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   onConsentBlocked: (error: AiConsentBlocked) => void;
@@ -257,7 +258,7 @@ export function startMobileLiveVoiceSession(
           void startNativeAudio().then((ok) => {
             if (!ok || closed || !host.isActive()) return;
             ready = true;
-            host.onUpdate({ phase: "listening", caption: "" });
+            host.onUpdate({ phase: "listening", caption: "", paced: msg.paced });
           });
           return;
         case "audio":

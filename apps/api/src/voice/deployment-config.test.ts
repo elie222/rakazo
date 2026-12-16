@@ -811,10 +811,11 @@ describe("included live calls", () => {
     });
     expect(admitSpeech).not.toHaveBeenCalled();
   });
-  it("lets a metered session hand work over", async () => {
+  it("keeps what a metered session says about itself", async () => {
     const { d, open } = setup();
-    open.mockResolvedValueOnce({ delegates: true, close: vi.fn() });
-    expect((await openInAppRealtime(d, actor, request)).session.delegates).toBe(true);
+    open.mockResolvedValueOnce({ delegates: true, paced: true, close: vi.fn() });
+    const { session } = await openInAppRealtime(d, actor, request);
+    expect(session).toMatchObject({ delegates: true, paced: true });
   });
   it("skips unapproved providers before connecting or reserving", async () => {
     const { d, open, create } = setup(["google", "xai"]);

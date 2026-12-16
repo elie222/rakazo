@@ -254,6 +254,7 @@ export function openOpenAILiveSession(
     context,
     (handle) => ({
       delegates: true,
+      paced: true,
       appendAudio: (audio) => {
         lastInputAt = Date.now();
         return handle.send({ type: "session.input_audio.append", audio }, { dropIfBackedUp: true });

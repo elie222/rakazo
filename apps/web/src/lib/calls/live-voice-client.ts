@@ -14,8 +14,6 @@ const MAX_UPLOAD_BUFFERED_BYTES = 256 * 1024;
 const AUDIO_RESUME_TIMEOUT_MS = 500;
 /** Head start of speech after silence, so a chunk that arrives late leaves no gap. */
 const PLAYBACK_LEAD_S = 0.08;
-/** Audio waiting to play beyond this came faster than real time, so its speed can change. */
-const SPEED_BACKLOG_S = 0.25;
 
 export interface LiveVoiceClient {
   decide?(id: string, allow: boolean): void;
@@ -38,6 +36,7 @@ interface LiveVoiceSessionHost {
   onUpdate: (patch: {
     phase?: "listening" | "thinking" | "speaking";
     connectedAt?: number;
+    paced?: boolean;
     caption?: string;
     heard?: string;
     muted?: boolean;
@@ -61,9 +60,9 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     spaceId: host.spaceId,
     language: host.language,
     isMuted: host.isMuted,
-    onReady: () => {
+    onReady: (paced) => {
       if (host.isActive()) {
-        host.onUpdate({ phase: "listening", connectedAt: Date.now(), caption: "" });
+        host.onUpdate({ phase: "listening", connectedAt: Date.now(), caption: "", paced });
       }
     },
     onPhase: (phase) => {
@@ -102,7 +101,7 @@ interface LiveVoiceClientOptions {
   spaceId?: string | null;
   language?: string;
   isMuted: () => boolean;
-  onReady: () => void;
+  onReady: (paced?: boolean) => void;
   onPhase: (phase: "listening" | "thinking" | "speaking") => void;
   onTranscript: (speaker: "user" | "bot", text: string) => void;
   onClosed: (reason?: {
@@ -172,6 +171,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
   let closed = false;
   let ready = false;
   let userMuted = false;
+  let paced: boolean | undefined;
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
   let ws: WebSocket | null = null;
@@ -259,7 +259,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     node.buffer = buffer;
     const now = audioCtx.currentTime;
     const startAt = nextPlayAt > now ? nextPlayAt : now + PLAYBACK_LEAD_S;
-    const rate = startAt - now > SPEED_BACKLOG_S ? speechRate.get() : 1;
+    const rate = paced ? 1 : speechRate.get();
     node.playbackRate.value = rate;
     node.connect(audioCtx.destination);
     nextPlayAt = startAt + buffer.duration / rate;
@@ -367,6 +367,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
       case "ready":
         if (options.screen && !msg.screen)
           return teardown({ error: "Live control is unavailable on this server." });
+        paced = msg.paced;
         if (options.screen) {
           // Playback and typing are independent of the microphone permission prompt.
           try {
@@ -382,7 +383,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         void startCapture().then((ok) => {
           if (!ok || closed) return;
           ready = true;
-          options.onReady();
+          options.onReady(paced);
         });
         return;
       case "audio":

@@ -13,6 +13,8 @@ export interface CallState {
   connectedAt: number | null;
   phase: CallPhase;
   muted: boolean;
+  /** The bot's voice comes at the pace it is spoken, so the call offers no playback speed. */
+  paced?: boolean;
   microphoneError?: string;
   /** The call window is tucked away; the call keeps running. */
   minimized: boolean;

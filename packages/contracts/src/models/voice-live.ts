@@ -51,8 +51,8 @@ export type LiveVoiceServerMessage =
   | { type: "text_accepted"; text: string }
   | { type: "approval"; action?: ScreenApproval }
   | { type: "highlight"; label: string; window?: string }
-  /** Live session is ready to receive and play audio. */
-  | { type: "ready"; callId: string; provider: string; screen?: boolean }
+  /** Live session is ready to receive and play audio; `paced` audio cannot be played faster. */
+  | { type: "ready"; callId: string; provider: string; screen?: boolean; paced?: boolean }
   /** Base64 PCM16 little-endian mono at `VOICE_LIVE_SAMPLE_RATE`. */
   | { type: "audio"; payload: string }
   /** Caller began speaking; flush queued playback audio immediately. */

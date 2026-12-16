@@ -76,7 +76,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
           <ChevronDown />
         </Button>
         <span className="flex-1" />
-        {!ringing && <SpeechRateButton />}
+        {!ringing && !call.paced && <SpeechRateButton />}
         <Button
           variant="ghost"
           size="icon"

@@ -1,6 +1,5 @@
 import { ph, t } from "@lingui/core/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import type { CallExchange } from "@rakazo/core";
 import {
   AiConsentBlocked,
   CALL_ECHO_GUARD_MS,
@@ -38,22 +37,8 @@ import {
   subscribeCallAutoLanguage,
 } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
+import type { CallState } from "./call-state";
 import type { LiveVoiceClient, MobileLiveVoiceHost } from "./live-voice-client";
-
-export type CallPhase = "listening" | "thinking" | "speaking";
-
-export type CallState = {
-  botId: string;
-  botName: string;
-  botColor: string;
-  botAvatarSet?: BotAvatarSet;
-  phase: CallPhase;
-  muted: boolean;
-  transcriptOpen: boolean;
-  caption: string;
-  heard: string;
-  exchanges: CallExchange[];
-};
 
 /** What one microphone session reports back: a running guess, then the finished turn. */
 export type DictationHandlers = {

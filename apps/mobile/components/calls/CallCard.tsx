@@ -13,8 +13,8 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
-import type { CallPhase } from "../../lib/calls/call-session";
 import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import type { CallPhase } from "../../lib/calls/call-state";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -148,7 +148,9 @@ export function CallCard() {
         </View>
       </View>
       <View style={styles.actions}>
-        <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
+        {call.paced ? null : (
+          <SpeechRateButton color={tokens.foreground} borderColor={tokens.border} />
+        )}
         <RoundButton
           label={t`Settings`}
           ios="gearshape"

@@ -1,6 +1,7 @@
 import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import { startLiveVoiceSession } from "./live-voice-client.js";
+import { speechRate } from "./speech-rate-preference.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -68,4 +69,67 @@ it("accepts typed control while microphone permission is pending and releases a 
   grant.resolve({ getTracks: () => [{ stop }] } as unknown as MediaStream);
   await flush();
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { paced: undefined, rate: 2 },
+  { paced: true, rate: 1 },
+])("plays all speech at $rate× when its pace is fixed: $paced", async ({ paced, rate }) => {
+  vi.stubGlobal("window", { location: new URL("https://example.test") });
+  const microphone = { getTracks: () => [] };
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => microphone } });
+  const node = () => ({ gain: {}, connect() {}, start() {}, stop() {}, disconnect() {} });
+  const rates: { value: number }[] = [];
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      currentTime = 0;
+      createMediaStreamSource = node;
+      createScriptProcessor = node;
+      createGain = node;
+      createBuffer = (_channels: number, length: number, sampleRate: number) => ({
+        duration: length / sampleRate,
+        getChannelData: () => new Float32Array(length),
+      });
+      createBufferSource() {
+        const playbackRate = { value: 1 };
+        rates.push(playbackRate);
+        return { ...node(), playbackRate };
+      }
+      async close() {}
+    },
+  );
+  let receive!: (data: unknown) => void;
+  vi.stubGlobal(
+    "WebSocket",
+    class {
+      static OPEN = 1;
+      onmessage?: (event: { data: string }) => void;
+      constructor() {
+        receive = (data) => this.onmessage?.({ data: JSON.stringify(data) });
+      }
+      close() {}
+    },
+  );
+  speechRate.set(2);
+  const client = startLiveVoiceSession({
+    callId: "call",
+    botId: "bot",
+    isActive: () => true,
+    isMuted: () => false,
+    onUpdate: vi.fn(),
+    onFallback: vi.fn(),
+    onEnd: vi.fn(),
+  });
+  try {
+    receive({ type: "ready", callId: "call", provider: "any", paced });
+    await flush();
+    const halfSecond = btoa("\0".repeat(24_000));
+    receive({ type: "audio", payload: halfSecond });
+    receive({ type: "audio", payload: halfSecond });
+    expect(rates.map(({ value }) => value)).toEqual([rate, rate]);
+  } finally {
+    client.close();
+    speechRate.set(1);
+  }
 });

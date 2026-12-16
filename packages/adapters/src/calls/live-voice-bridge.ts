@@ -709,7 +709,12 @@ export class LiveVoiceBridge {
       sendClient(
         params.screen
           ? { type: "select_screen" }
-          : { type: "ready", callId: params.callId, provider: opened.provider },
+          : {
+              type: "ready",
+              callId: params.callId,
+              provider: opened.provider,
+              paced: opened.session.paced,
+            },
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not start live voice.";

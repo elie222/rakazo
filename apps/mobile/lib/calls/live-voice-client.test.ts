@@ -106,11 +106,11 @@ describe("mobile live voice client", () => {
     });
 
     fakeWs.socket.onmessage?.({
-      data: JSON.stringify({ type: "ready", callId: "call-1", provider: "google" }),
+      data: JSON.stringify({ type: "ready", callId: "call-1", provider: "google", paced: true }),
     });
     await vi.waitFor(() => {
       expect(fakeAudio.native.start).toHaveBeenCalledWith(24_000);
-      expect(updates).toContainEqual({ phase: "listening", caption: "" });
+      expect(updates).toContainEqual({ phase: "listening", caption: "", paced: true });
     });
 
     fakeAudio.emitAudio("AAAA");

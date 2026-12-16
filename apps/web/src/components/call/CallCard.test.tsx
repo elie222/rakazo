@@ -91,6 +91,13 @@ it("changes the playback preference from the speaking call and reflects later ch
   }
 });
 
+it("offers no playback speed for a voice that cannot be played faster", () => {
+  viewport(1024);
+  render({ phase: "speaking", paced: true });
+  expect(document.querySelector('[aria-label="Settings"]')).not.toBeNull();
+  expect(document.querySelector('[aria-label^="Playback speed:"]')).toBeNull();
+});
+
 it("takes focus on a phone screen, shuts out the app behind it, and gives focus back", async () => {
   viewport(375);
   render({});

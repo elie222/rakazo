@@ -31,6 +31,7 @@ class FakeSession implements RealtimeVoiceSession {
   /** Lines the provider still holds when the call ends. */
   unfinished: RealtimeVoiceEvent[] = [];
   abortedWhileClosing?: boolean;
+  readonly paced = true;
 
   constructor(
     readonly request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
@@ -182,6 +183,11 @@ postgres("live voice bridge (PostgreSQL)", () => {
         ),
     };
   }
+
+  it("tells the app when the voice cannot be played faster", async () => {
+    const { toClient } = await connect({ delegates: true });
+    expect(toClient).toContainEqual(expect.objectContaining({ type: "ready", paced: true }));
+  });
 
   it("tells a delegating model the user's date, time and zone outside its instructions", async () => {
     const { session } = await connect({ delegates: true });

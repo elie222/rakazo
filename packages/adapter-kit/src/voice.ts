@@ -130,6 +130,8 @@ export interface RealtimeVoiceSessionRequest {
 export interface RealtimeVoiceSession {
   /** The model sends `delegation` events, and takes any number of results for each. */
   readonly delegates?: boolean;
+  /** Its audio comes at the pace it is spoken, so there is none ahead to play faster. */
+  readonly paced?: boolean;
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
   appendAudio(payload: string, boundedReplay?: boolean): boolean;
   /** Signal the end of caller audio and allow final transcription events before closing. */
