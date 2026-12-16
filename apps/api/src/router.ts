@@ -90,6 +90,7 @@ import { pagesRoutes } from "./routes/pages.js";
 import { paymentWalletRoutes } from "./routes/payment-wallet.js";
 import { pinsRoutes } from "./routes/pins.js";
 import { routinesRoutes } from "./routes/routines.js";
+import { serverBuildRoutes } from "./routes/server-build.js";
 import { spacesRoutes } from "./routes/spaces.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
 import { threadsRoutes } from "./routes/threads.js";
@@ -255,6 +256,7 @@ export function createRouter(deps: RouterDeps) {
 
   return os.router({
     ...accountRoutes(ctx),
+    ...serverBuildRoutes(ctx),
     ...apiKeysRoutes(ctx),
     ...meetingRoutes(ctx),
     ...phoneCallRoutes(ctx),

@@ -2,7 +2,6 @@ import { ORPCError } from "@orpc/server";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import {
   changeUserTimezone,
-  createReleaseFreshness,
   credentialProviderOriginsFor,
   deviceWorkScope,
   effectiveModelRole,
@@ -89,7 +88,6 @@ import {
 } from "../calls/voice.js";
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
-import { serverVersion } from "../http/server-version.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
@@ -111,17 +109,11 @@ const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
-  const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
   const voiceCatalogCache = createVoiceCatalogCache();
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
   return {
-    releaseFreshness: authed.releaseFreshness.handler(async ({ context }) => {
-      await requireAdmin(deps, context.actor.userId);
-      return releaseFreshness();
-    }),
-    serverVersion: authed.serverVersion.handler(() => ({ version: serverVersion })),
     aiConsent: {
       status: authed.aiConsent.status.handler(({ context, input }) =>
         aiConsentStatus(deps, context.actor, input),
