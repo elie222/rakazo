@@ -135,11 +135,16 @@ let supported: Promise<string[]> | null = null;
  */
 function supportedLocales(recognizer: SpeechRecognizer): Promise<string[]> {
   if (Platform.OS !== "ios") return Promise.resolve([]);
-  supported ??= recognizer.getSupportedLocales({}).then(
+  if (supported) return supported;
+  const pending = recognizer.getSupportedLocales({}).then(
     (result) => result.locales,
-    () => [],
+    () => {
+      if (supported === pending) supported = null;
+      return [];
+    },
   );
-  return supported;
+  supported = pending;
+  return pending;
 }
 
 /** A session older than this one can never deliver a final. */

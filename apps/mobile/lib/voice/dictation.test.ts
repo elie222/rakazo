@@ -101,6 +101,19 @@ describe("mobile dictation", () => {
     expect(fake.start).toHaveBeenCalledWith(expect.objectContaining({ lang: "es-CL" }));
   });
 
+  it("retries fetching supported locales after a failure", async () => {
+    const locales = vi
+      .fn<SpeechRecognizer["getSupportedLocales"]>()
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValueOnce({ locales: ["es-ES", "es-MX"] });
+    fake.recognizer.getSupportedLocales = locales;
+    await listen({ lang: "es-AR", onFinal: vi.fn() });
+    expect(fake.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "es-AR" }));
+    await listen({ lang: "es-AR", onFinal: vi.fn() });
+    expect(locales).toHaveBeenCalledTimes(2);
+    expect(fake.start).toHaveBeenLastCalledWith(expect.objectContaining({ lang: "es-MX" }));
+  });
+
   it("closes a mic that hears nothing within its own endpoint", async () => {
     const onGiveUp = vi.fn();
     await listen({ onFinal: vi.fn(), onGiveUp, endpointMs: 30_000 });
