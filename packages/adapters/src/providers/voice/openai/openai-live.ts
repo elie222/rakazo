@@ -80,7 +80,10 @@ export function openOpenAILiveSession(
         // The model expects a microphone that never pauses; a muted or stalled client sends nothing.
         silenceTimer = setInterval(() => {
           if (Date.now() - lastInputAt < SILENCE_AFTER_MS) return;
-          handle.send({ type: "session.input_audio.append", audio: SILENCE });
+          handle.send(
+            { type: "session.input_audio.append", audio: SILENCE },
+            { dropIfBackedUp: true },
+          );
         }, 100);
         handle.markOpened();
         return;
