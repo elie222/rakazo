@@ -768,6 +768,13 @@ export async function restartOwnedRuntime(input: {
 }): Promise<void> {
   const failedToStart = (state: { phase: string; message?: string | null }) =>
     state.phase === "ready" ? null : (state.message ?? "Rakazo services did not start.");
+  const startAndReport = async () => {
+    try {
+      return failedToStart(await input.startStack());
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
   const cancelled = () => input.deps.signal.aborted;
   if (cancelled()) return;
   try {
@@ -792,12 +799,7 @@ export async function restartOwnedRuntime(input: {
   } catch (error) {
     if (cancelled()) return;
     const reason = error instanceof Error ? error.message : String(error);
-    let restoreFailure: string | null;
-    try {
-      restoreFailure = failedToStart(await input.startStack());
-    } catch (restoreError) {
-      restoreFailure = restoreError instanceof Error ? restoreError.message : String(restoreError);
-    }
+    const restoreFailure = await startAndReport();
     if (cancelled()) return;
     throw new Error(
       restoreFailure === null
@@ -806,12 +808,7 @@ export async function restartOwnedRuntime(input: {
     );
   }
   if (cancelled()) return;
-  let failure: string | null;
-  try {
-    failure = failedToStart(await input.startStack());
-  } catch (error) {
-    failure = error instanceof Error ? error.message : String(error);
-  }
+  const failure = await startAndReport();
   if (cancelled()) return;
   if (failure !== null) throw new Error(failure);
 }

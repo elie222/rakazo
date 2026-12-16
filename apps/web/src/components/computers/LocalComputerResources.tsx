@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { LocalComputerResources } from "@rakazo/contracts";
+import type { LocalComputerResources, LocalComputerResourcesState } from "@rakazo/contracts";
 import { LOCAL_CPU_COUNTS, LOCAL_MEMORY_GB, LOCAL_SCREEN_TIMEOUT_SECONDS } from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
 import { Button, FormActions, Label, OptionSelect, Switch, toast } from "@rakazo/ui-web";
@@ -12,13 +12,6 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { Notice } from "../Notice";
 import { SettingsGroup } from "../settings/SettingsRows";
 
-type GlobalLocalResourcesState = {
-  defaults: LocalComputerResources;
-  inheritedCount: number;
-  overriddenMemoryGb: number;
-  hostMemoryGb: number;
-};
-
 type BotLocalResourcesState = {
   defaults: LocalComputerResources;
   override: LocalComputerResources | null;
@@ -27,7 +20,7 @@ type BotLocalResourcesState = {
 const LOCAL_RESOURCES_KEY = "localResources";
 const GLOBAL_KEY = [LOCAL_RESOURCES_KEY, "global"] as const;
 
-/** Warn once running computers on inherited defaults would use this much of host memory. */
+/** Warn once local computers reserve, or would reserve after a restart, this much host memory. */
 const CAPACITY_WARNING_RATIO = 0.8;
 
 /** Preset values, plus the active value when a provider supplies one the presets do not offer. */
@@ -36,11 +29,70 @@ function resourceValues(presets: readonly number[], selected: number): readonly 
   return [...presets, selected].sort((left, right) => left - right);
 }
 
+function MemorySummary({
+  state,
+  memoryGb,
+}: {
+  state: LocalComputerResourcesState;
+  memoryGb: number;
+}) {
+  const { reservedMemoryGb, hostMemoryGb, inheritedCount, overriddenMemoryGb } = state;
+  const projectedMemoryGb = Math.ceil(memoryGb) * inheritedCount + overriddenMemoryGb;
+  const nearCapacity =
+    hostMemoryGb > 0 &&
+    Math.max(reservedMemoryGb, projectedMemoryGb) >= hostMemoryGb * CAPACITY_WARNING_RATIO;
+
+  return (
+    <>
+      <div
+        data-testid="local-resources-reserved"
+        className="mt-0.5 break-words text-body-sm text-muted-foreground"
+      >
+        <Trans>
+          Reserved: {reservedMemoryGb} GB of {hostMemoryGb} GB memory
+        </Trans>
+      </div>
+      {projectedMemoryGb !== reservedMemoryGb ? (
+        <div
+          data-testid="local-resources-projected"
+          className="mt-0.5 break-words text-body-sm text-muted-foreground"
+        >
+          <Trans>
+            After restart: {projectedMemoryGb} GB of {hostMemoryGb} GB memory
+          </Trans>
+        </div>
+      ) : null}
+      {nearCapacity ? (
+        <Notice tone="warning" className="mt-2">
+          <Trans>Some computers may not start. Stop a computer or choose less memory.</Trans>
+        </Notice>
+      ) : null}
+    </>
+  );
+}
+
+function LocalResourcesLoadError({
+  fetching,
+  onRetry,
+}: {
+  fetching: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <Notice tone="error">
+      <Trans>Could not load</Trans>
+      <Button variant="secondary" size="xs" className="ms-2" disabled={fetching} onClick={onRetry}>
+        <Trans>Retry</Trans>
+      </Button>
+    </Notice>
+  );
+}
+
 export function globalLocalResourcesQuery() {
   const computer = desktopBridge()?.computer;
   return queryOptions({
     queryKey: GLOBAL_KEY,
-    queryFn: async (): Promise<GlobalLocalResourcesState | null> =>
+    queryFn: async (): Promise<LocalComputerResourcesState | null> =>
       (await computer?.localResources?.({})) ?? null,
     enabled: typeof computer?.localResources === "function",
   });
@@ -68,18 +120,10 @@ export function LocalComputerResourcesSettings() {
     return (
       <SettingsGroup title={<Trans>Local resources</Trans>} data-testid="local-computer-resources">
         <div className="px-4 py-3">
-          <Notice tone="error">
-            <Trans>Could not load</Trans>
-            <Button
-              variant="secondary"
-              size="xs"
-              className="ms-2"
-              disabled={listing.isFetching}
-              onClick={() => void listing.refetch()}
-            >
-              <Trans>Retry</Trans>
-            </Button>
-          </Notice>
+          <LocalResourcesLoadError
+            fetching={listing.isFetching}
+            onRetry={() => void listing.refetch()}
+          />
         </div>
       </SettingsGroup>
     );
@@ -104,18 +148,10 @@ export function BotLocalComputerResources({ botId }: { botId: string }) {
     if (!listing.isError) return null;
     return (
       <div data-testid="bot-local-resources" className="py-2">
-        <Notice tone="error">
-          <Trans>Could not load</Trans>
-          <Button
-            variant="secondary"
-            size="xs"
-            className="ms-2"
-            disabled={listing.isFetching}
-            onClick={() => void listing.refetch()}
-          >
-            <Trans>Retry</Trans>
-          </Button>
-        </Notice>
+        <LocalResourcesLoadError
+          fetching={listing.isFetching}
+          onRetry={() => void listing.refetch()}
+        />
       </div>
     );
   }
@@ -131,7 +167,7 @@ export function BotLocalComputerResources({ botId }: { botId: string }) {
 }
 
 type EditorProps =
-  | { scope: "global"; state: GlobalLocalResourcesState }
+  | { scope: "global"; state: LocalComputerResourcesState }
   | { scope: "bot"; state: BotLocalResourcesState; botId: string; queryKey: QueryKey };
 
 function ResourcePickerRow({
@@ -169,12 +205,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
   const { t } = useLingui();
   const ids = useId();
   const queryClient = useQueryClient();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState<LocalComputerResources>(() =>
-    props.scope === "global"
-      ? props.state.defaults
-      : (props.state.override ?? props.state.defaults),
-  );
+  const [draft, setDraft] = useState<LocalComputerResources | null>(null);
   const [restartNeeded, setRestartNeeded] = useState(false);
   const global = props.scope === "global" ? props.state : null;
   const saved =
@@ -183,6 +214,11 @@ function LocalComputerResourcesEditor(props: EditorProps) {
       : (props.state.override ?? props.state.defaults);
   const inheriting = props.scope === "bot" && props.state.override === null;
   const canReset = props.scope === "global" || !inheriting;
+  const editing = draft !== null;
+
+  function updateDraft(patch: Partial<LocalComputerResources>) {
+    setDraft((current) => (current ? { ...current, ...patch } : current));
+  }
 
   const save = useSave({
     save: async (resources: LocalComputerResources | null, client) => {
@@ -208,7 +244,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
         outcome.effective.cpus !== outcome.previous.cpus
       )
         setRestartNeeded(true);
-      setEditing(false);
+      setDraft(null);
       toast.success(t`Saved`);
       if (props.scope === "global") {
         // Defaults are part of every bot's read.
@@ -247,16 +283,6 @@ function LocalComputerResourcesEditor(props: EditorProps) {
       ? t`Using defaults: ${summary}`
       : t`Custom: ${summary}`;
 
-  const projectedMemoryGb = global
-    ? (editing ? draft.memoryGb : saved.memoryGb) * global.inheritedCount +
-      global.overriddenMemoryGb
-    : null;
-  const hostMemoryGb = global?.hostMemoryGb ?? 0;
-  const nearCapacity =
-    projectedMemoryGb !== null &&
-    hostMemoryGb > 0 &&
-    projectedMemoryGb >= hostMemoryGb * CAPACITY_WARNING_RATIO;
-
   const pending = save.pending;
   const memoryId = `${ids}-memory`;
   const cpusId = `${ids}-cpus`;
@@ -267,18 +293,16 @@ function LocalComputerResourcesEditor(props: EditorProps) {
   function startEditing() {
     save.reset();
     setDraft(saved);
-    setEditing(true);
   }
 
   function cancelEditing() {
     save.reset();
-    setDraft(saved);
-    setEditing(false);
+    setDraft(null);
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || !draft) return;
     save.run(draft);
   }
 
@@ -300,30 +324,8 @@ function LocalComputerResourcesEditor(props: EditorProps) {
           >
             {summaryLine}
           </div>
-          {global && projectedMemoryGb !== null ? (
-            <div
-              data-testid="local-resources-projected"
-              className="mt-0.5 break-words text-body-sm text-muted-foreground"
-            >
-              <Trans>
-                Running computers: {projectedMemoryGb} GB of {hostMemoryGb} GB memory
-              </Trans>
-            </div>
-          ) : null}
-          {nearCapacity && projectedMemoryGb !== null ? (
-            <Notice tone="warning" className="mt-2">
-              {projectedMemoryGb >= hostMemoryGb ? (
-                <Trans>
-                  Running computers would use {projectedMemoryGb} GB of this computer's{" "}
-                  {hostMemoryGb} GB of memory. Some may not start.
-                </Trans>
-              ) : (
-                <Trans>
-                  Running computers would use {projectedMemoryGb} GB of this computer's{" "}
-                  {hostMemoryGb} GB of memory, nearing its capacity.
-                </Trans>
-              )}
-            </Notice>
+          {global ? (
+            <MemorySummary state={global} memoryGb={draft?.memoryGb ?? saved.memoryGb} />
           ) : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -367,7 +369,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
         </Notice>
       ) : null}
 
-      {editing ? (
+      {draft ? (
         <form
           className="mt-3 rounded-lg border border-border p-3"
           onSubmit={submit}
@@ -379,12 +381,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                 id={memoryId}
                 label={t`Memory`}
                 value={String(draft.memoryGb)}
-                onChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    memoryGb: Number(value),
-                  })
-                }
+                onChange={(value) => updateDraft({ memoryGb: Number(value) })}
                 options={resourceValues(LOCAL_MEMORY_GB, saved.memoryGb).map((gb) => ({
                   value: String(gb),
                   label: t`${gb} GB`,
@@ -394,12 +391,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                 id={cpusId}
                 label={t`CPUs`}
                 value={String(draft.cpus)}
-                onChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    cpus: Number(value),
-                  })
-                }
+                onChange={(value) => updateDraft({ cpus: Number(value) })}
                 options={resourceValues(LOCAL_CPU_COUNTS, saved.cpus).map((cpus) => ({
                   value: String(cpus),
                   label: cpus === 1 ? t`1 CPU` : t`${cpus} CPUs`,
@@ -410,8 +402,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                 label={t`Screen timeout`}
                 value={String(draft.screenTimeoutSeconds)}
                 onChange={(value) =>
-                  setDraft({
-                    ...draft,
+                  updateDraft({
                     screenTimeoutSeconds: Number(
                       value,
                     ) as LocalComputerResources["screenTimeoutSeconds"],
@@ -436,7 +427,7 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                   size="sm"
                   aria-describedby={recoveryHintId}
                   checked={draft.autoRecovery}
-                  onCheckedChange={(checked) => setDraft({ ...draft, autoRecovery: checked })}
+                  onCheckedChange={(checked) => updateDraft({ autoRecovery: checked })}
                 />
               </div>
             </div>

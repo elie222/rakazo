@@ -186,6 +186,19 @@ function localComputerHarness(
   };
 }
 
+function expectMemoryUpdate(
+  harness: ReturnType<typeof localComputerHarness>,
+  at: "first" | "last",
+  state: string,
+  localMemoryGb: number | null,
+) {
+  const expected = expect.objectContaining({
+    data: expect.objectContaining({ state, localMemoryGb }),
+  });
+  if (at === "first") expect(harness.updateMany).toHaveBeenNthCalledWith(1, expected);
+  else expect(harness.updateMany).toHaveBeenLastCalledWith(expected);
+}
+
 async function runLocalProvision(
   harness: ReturnType<typeof localComputerHarness>,
   options: { hostMemoryBytes?: number; mode?: Parameters<typeof replaceComputer>[2] } = {},
@@ -330,17 +343,8 @@ describe("computer provisioning", () => {
     });
     await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
     expect(harness.provision).not.toHaveBeenCalled();
-    expect(harness.updateMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "booting", localMemoryGb: 8 }),
-      }),
-    );
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "error", localMemoryGb: null }),
-      }),
-    );
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "error", null);
     expect(harness.destroy).not.toHaveBeenCalled();
   });
 
@@ -351,11 +355,7 @@ describe("computer provisioning", () => {
     });
     await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
     expect(harness.provision).not.toHaveBeenCalled();
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "error", localMemoryGb: null }),
-      }),
-    );
+    expectMemoryUpdate(harness, "last", "error", null);
   });
 
   it("reconnects to a live guest above the new memory setting and keeps its snapshot", async () => {
@@ -367,17 +367,8 @@ describe("computer provisioning", () => {
     await expect(runLocalProvision(harness)).resolves.toMatchObject({ providerRef: "rakazo-new" });
     expect(harness.provision).toHaveBeenCalledOnce();
     expect(harness.prisma.computer.findMany).not.toHaveBeenCalled();
-    expect(harness.updateMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "booting", localMemoryGb: 8 }),
-      }),
-    );
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 4 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 4);
   });
 
   it("refuses a reconnect replacement when the new allocation does not fit", async () => {
@@ -398,11 +389,7 @@ describe("computer provisioning", () => {
     });
     await expect(runLocalProvision(harness)).rejects.toMatchObject({ kind: "CONFLICT" });
     expect(harness.provision).toHaveBeenCalledOnce();
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 4 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "last", "running", 4);
   });
 
   it("keeps a live local guest's snapshot when switching to a non-local provider fails", async () => {
@@ -413,17 +400,8 @@ describe("computer provisioning", () => {
       provision: vi.fn().mockRejectedValue(new Error("provider unavailable")),
     });
     await expect(runLocalProvision(harness)).rejects.toThrow("provider unavailable");
-    expect(harness.updateMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "booting", localMemoryGb: 4 }),
-      }),
-    );
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 4 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "first", "booting", 4);
+    expectMemoryUpdate(harness, "last", "running", 4);
   });
 
   it("leaves providers without local resources untouched", async () => {
@@ -475,17 +453,8 @@ describe("computer provisioning", () => {
         runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 }),
       ).rejects.toMatchObject({ kind: "CONFLICT" });
       expect(harness.provision).not.toHaveBeenCalled();
-      expect(harness.updateMany).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({
-          data: expect.objectContaining({ state: "booting", localMemoryGb: 8 }),
-        }),
-      );
-      expect(harness.updateMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ state: "error", localMemoryGb: null }),
-        }),
-      );
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "error", null);
     }
   });
 
@@ -496,33 +465,15 @@ describe("computer provisioning", () => {
     ).resolves.toMatchObject({ providerRef: "rakazo-new" });
     expect(harness.provision).toHaveBeenCalledOnce();
     expect(harness.provision.mock.calls[0]?.[0]).not.toHaveProperty("localResources");
-    expect(harness.updateMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "booting", localMemoryGb: 8 }),
-      }),
-    );
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 8 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 8);
   });
 
   it("rounds fractional local memory reservations up to whole GiB", async () => {
     const harness = localComputerHarness({ localSizing: { memoryGb: 4.2, cpus: 2 } });
     await runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 });
-    expect(harness.updateMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "booting", localMemoryGb: 5 }),
-      }),
-    );
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 5 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "first", "booting", 5);
+    expectMemoryUpdate(harness, "last", "running", 5);
   });
 
   it("records the provider memory snapshot when a live legacy local computer reconnects", async () => {
@@ -533,17 +484,8 @@ describe("computer provisioning", () => {
     await expect(
       runLocalProvision(harness, { hostMemoryBytes: 16 * 1024 ** 3 }),
     ).resolves.toMatchObject({ providerRef: "rakazo-new" });
-    expect(harness.updateMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "booting", localMemoryGb: 8 }),
-      }),
-    );
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 8 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 8);
   });
 
   it("keeps an existing running local guest connected when other active VMs leave no replacement capacity", async () => {
@@ -559,17 +501,8 @@ describe("computer provisioning", () => {
     expect(harness.prisma.computer.findMany).not.toHaveBeenCalled();
     expect(harness.stop).not.toHaveBeenCalled();
     expect(harness.destroy).not.toHaveBeenCalled();
-    expect(harness.updateMany).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "booting", localMemoryGb: 8 }),
-      }),
-    );
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 4 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "first", "booting", 8);
+    expectMemoryUpdate(harness, "last", "running", 4);
   });
 
   it("keeps a live local reconnect when auto recovery is off", async () => {
@@ -582,11 +515,7 @@ describe("computer provisioning", () => {
     expect(harness.provision).toHaveBeenCalledOnce();
     expect(harness.stop).not.toHaveBeenCalled();
     expect(harness.destroy).not.toHaveBeenCalled();
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 4 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "last", "running", 4);
     expect(
       harness.updateMany.mock.calls.some(
         ([args]) => (args as { data?: { autoRecoveredAt?: unknown } }).data?.autoRecoveredAt,
@@ -605,11 +534,7 @@ describe("computer provisioning", () => {
     expect(harness.provision).toHaveBeenCalledOnce();
     expect(harness.stop).not.toHaveBeenCalled();
     expect(harness.destroy).not.toHaveBeenCalled();
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 4 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "last", "running", 4);
     expect(
       harness.updateMany.mock.calls.some(
         ([args]) => (args as { data?: { autoRecoveredAt?: unknown } }).data?.autoRecoveredAt,
@@ -648,11 +573,7 @@ describe("computer provisioning", () => {
     expect(harness.provision).toHaveBeenCalledTimes(2);
     expect(harness.stop).toHaveBeenCalledOnce();
     expect(harness.destroy).not.toHaveBeenCalled();
-    expect(harness.updateMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ state: "running", localMemoryGb: 8 }),
-      }),
-    );
+    expectMemoryUpdate(harness, "last", "running", 8);
   });
 
   it.each([false, true])(

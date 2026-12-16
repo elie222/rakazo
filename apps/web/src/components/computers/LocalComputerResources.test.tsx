@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
-import type { LocalComputerResources, RakazoDesktop } from "@rakazo/contracts";
+import type {
+  LocalComputerResourcesState as GlobalState,
+  LocalComputerResources,
+  RakazoDesktop,
+} from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
@@ -66,6 +70,10 @@ const summary = (scope: "global" | "bot" = "global") =>
   host.querySelector(
     `[data-testid="local-resources-${scope}"] [data-testid="local-resources-summary"]`,
   )?.textContent;
+const memoryLine = (id: "reserved" | "projected") =>
+  host.querySelector(`[data-testid="local-resources-${id}"]`)?.textContent;
+const noticeTexts = () =>
+  [...host.querySelectorAll('[role="status"]')].map((notice) => notice.textContent);
 
 async function choose(label: string, option: string) {
   await click(select(label));
@@ -75,7 +83,16 @@ async function choose(label: string, option: string) {
   await click(item);
 }
 
-function installDesktop(options: { localResources?: boolean; restart?: boolean } = {}) {
+function installDesktop(
+  options: { localResources?: boolean; restart?: boolean; global?: Partial<GlobalState> } = {},
+) {
+  const state: GlobalState = {
+    defaults: { ...(options.global?.defaults ?? base) },
+    inheritedCount: options.global?.inheritedCount ?? 2,
+    overriddenMemoryGb: options.global?.overriddenMemoryGb ?? 4,
+    hostMemoryGb: options.global?.hostMemoryGb ?? 16,
+    reservedMemoryGb: options.global?.reservedMemoryGb ?? 8,
+  };
   window.rakazoDesktop = {
     platform: "darwin",
     computer: {
@@ -85,12 +102,14 @@ function installDesktop(options: { localResources?: boolean; restart?: boolean }
       ...(options.localResources === false
         ? {}
         : {
-            localResources: async () => ({
-              defaults: { ...base },
-              inheritedCount: 2,
-              overriddenMemoryGb: 4,
-              hostMemoryGb: 16,
-            }),
+            localResources: async (input: { resources?: LocalComputerResources | null } = {}) => {
+              if (input.resources !== undefined) {
+                state.defaults = input.resources
+                  ? { ...input.resources }
+                  : { ...DEFAULT_LOCAL_COMPUTER_RESOURCES };
+              }
+              return { ...state, defaults: { ...state.defaults } };
+            },
           }),
       ...(options.restart === false ? {} : { restartLocalRuntime: async () => {} }),
     },
@@ -137,7 +156,121 @@ describe("LocalComputerResourcesSettings", () => {
     installDesktop({ restart: false });
     await render(<LocalComputerResourcesSettings key="supported" />);
     expect(summary()).toContain("2 GB memory");
+    expect(memoryLine("reserved")).toBe("Reserved: 8 GB of 16 GB memory");
+    expect(memoryLine("projected")).toBeUndefined();
     expect(buttonByText("Restart local runtime")).toBeUndefined();
+  });
+
+  it("shows reserved memory and labels the after-restart projection only when it differs", async () => {
+    installDesktop({
+      global: {
+        inheritedCount: 2,
+        overriddenMemoryGb: 4,
+        hostMemoryGb: 32,
+        reservedMemoryGb: 8,
+      },
+    });
+    await render(<LocalComputerResourcesSettings />);
+    expect(memoryLine("reserved")).toBe("Reserved: 8 GB of 32 GB memory");
+    expect(memoryLine("projected")).toBeUndefined();
+
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    expect(memoryLine("projected")).toBeUndefined();
+    await choose("Memory", "8 GB");
+    expect(memoryLine("reserved")).toBe("Reserved: 8 GB of 32 GB memory");
+    expect(memoryLine("projected")).toBe("After restart: 20 GB of 32 GB memory");
+    expect(noticeTexts()).toEqual([]);
+
+    await click(buttonByText("Save"));
+    expect(host.querySelector('[data-testid="local-resources-form"]')).toBeNull();
+    expect(summary()).toContain("8 GB memory");
+    expect(memoryLine("reserved")).toBe("Reserved: 8 GB of 32 GB memory");
+    expect(memoryLine("projected")).toBe("After restart: 20 GB of 32 GB memory");
+
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    expect(select("Memory")?.textContent).toContain("8 GB");
+    await choose("Memory", "4 GB");
+    expect(memoryLine("projected")).toBe("After restart: 12 GB of 32 GB memory");
+    await click(buttonByText("Cancel"));
+    expect(host.querySelector('[data-testid="local-resources-form"]')).toBeNull();
+    expect(memoryLine("projected")).toBe("After restart: 20 GB of 32 GB memory");
+  });
+
+  it("rounds the default up per inherited computer when projecting after restart", async () => {
+    installDesktop({
+      global: {
+        defaults: {
+          memoryGb: 3.5,
+          cpus: 3,
+          screenTimeoutSeconds: 30,
+          autoRecovery: true,
+        },
+        inheritedCount: 2,
+        overriddenMemoryGb: 4,
+        hostMemoryGb: 32,
+        reservedMemoryGb: 12,
+      },
+    });
+    await render(<LocalComputerResourcesSettings />);
+    expect(memoryLine("reserved")).toBe("Reserved: 12 GB of 32 GB memory");
+    expect(memoryLine("projected")).toBeUndefined();
+
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    expect(select("Memory")?.textContent).toContain("3.5 GB");
+    expect(memoryLine("projected")).toBeUndefined();
+    await choose("Memory", "4 GB");
+    expect(memoryLine("projected")).toBeUndefined();
+    await choose("Memory", "6 GB");
+    expect(memoryLine("projected")).toBe("After restart: 16 GB of 32 GB memory");
+  });
+
+  it.each([
+    [14, 2, 16],
+    [32, 32, 32],
+    [14, 16, 16],
+    [14, 15, 16],
+  ])(
+    "warns once for %i GB reserved and %i GB projected on a %i GB host",
+    async (reservedMemoryGb, projected, hostMemoryGb) => {
+      installDesktop({
+        global: {
+          inheritedCount: 1,
+          overriddenMemoryGb: projected - base.memoryGb,
+          hostMemoryGb,
+          reservedMemoryGb,
+        },
+      });
+      await render(<LocalComputerResourcesSettings />);
+      expect(memoryLine("reserved")).toBe(
+        `Reserved: ${reservedMemoryGb} GB of ${hostMemoryGb} GB memory`,
+      );
+      expect(memoryLine("projected")).toBe(
+        projected === reservedMemoryGb
+          ? undefined
+          : `After restart: ${projected} GB of ${hostMemoryGb} GB memory`,
+      );
+      expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
+    },
+  );
+
+  it("warns about an after-restart projection near capacity while current reservations are low", async () => {
+    installDesktop({
+      global: {
+        defaults: { ...base },
+        inheritedCount: 2,
+        overriddenMemoryGb: 0,
+        hostMemoryGb: 20,
+        reservedMemoryGb: 4,
+      },
+    });
+    await render(<LocalComputerResourcesSettings />);
+    expect(memoryLine("reserved")).toBe("Reserved: 4 GB of 20 GB memory");
+    expect(memoryLine("projected")).toBeUndefined();
+    expect(noticeTexts()).toEqual([]);
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    await choose("Memory", "8 GB");
+    expect(memoryLine("projected")).toBe("After restart: 16 GB of 20 GB memory");
+    expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
   });
 });
 

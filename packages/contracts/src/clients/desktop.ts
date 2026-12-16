@@ -1,5 +1,8 @@
 import type { PageAbility } from "../artifacts/page-abilities.js";
-import type { LocalComputerResources } from "../computers/local-resources.js";
+import type {
+  LocalComputerResourcesRequest,
+  LocalComputerResourcesState,
+} from "../computers/local-resources.js";
 import type { AppIcon } from "./app-icons.js";
 import type {
   RakazoDesktopPointAsk,
@@ -177,12 +180,9 @@ export interface RakazoDesktop {
      * the app-managed native local instance does not support local resources, from a remote
      * server's window, or on older desktop releases. Never carries the local settings token.
      */
-    localResources?: (input: { resources?: LocalComputerResources | null }) => Promise<{
-      defaults: LocalComputerResources;
-      inheritedCount: number;
-      overriddenMemoryGb: number;
-      hostMemoryGb: number;
-    } | null>;
+    localResources?: (
+      input: LocalComputerResourcesRequest,
+    ) => Promise<LocalComputerResourcesState | null>;
     /**
      * Confirms natively in the managed local window, then restarts the app-managed native local
      * stack: its server, bots, database and app-owned computer runtime. Refused while local

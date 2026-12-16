@@ -10,10 +10,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import {
-  COMPUTER_RECOVERY_REQUIRED_ERROR,
-  DEFAULT_LOCAL_COMPUTER_RESOURCES,
-} from "@rakazo/contracts";
+import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
 import { abortableDelay, isAbortError, isRetryableError, pollUntil } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
@@ -361,20 +358,12 @@ export async function provisionComputer(
     (existing.state === "running" || existing.state === "suspending");
   // Providers that choose their kind at provision time may differ from the stored kind.
   // Offered kind is already read for the allowance check above.
-  const {
-    provisionKind,
-    localKind,
-    localResources,
-    configuredSizing: localSizing,
-    requestedMemoryGb: requestedLocalMemoryGb,
-    legacyMemoryGb: legacyLocalMemoryGb,
-    assertMemory: assertLocalMemory,
-  } = await resolveComputerStartCapacity(deps, existing, { offeredKind });
+  const { provisionKind, local } = await resolveComputerStartCapacity(deps, existing, offeredKind);
   const provisionCapabilities = sandboxKindCapabilities(provisionKind);
-  const autoRecovery = localResources?.effective.autoRecovery !== false;
+  const autoRecovery = local?.autoRecovery !== false;
   const previousLocalMemoryGb = existing.localMemoryGb ?? null;
   const memorySnapshot = (localMemoryGb: number | null) =>
-    localKind || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
+    local || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
   // Reconnect can allocate a replacement too. Claim it before any provider call,
   // and compare the observed reference so a delayed caller cannot replace a winner.
   // An abandoned "booting" row is claimed only when no other live execution lease remains,
@@ -403,19 +392,13 @@ export async function provisionComputer(
   const observedStamp = reclaimStamp ?? suspendStamp ?? existing.updatedAt;
   const claimStamp = new Date(Math.max(Date.now(), observedStamp.getTime() + 1));
   // Keep an active guest's larger allocation reserved until the provider resolves reuse.
-  const claimLocalMemoryGb =
-    requestedLocalMemoryGb === undefined
-      ? reconnecting
-        ? previousLocalMemoryGb
-        : null
-      : reconnecting && existing.kind === provisionKind
-        ? Math.max(
-            previousLocalMemoryGb ??
-              legacyLocalMemoryGb ??
-              DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
-            requestedLocalMemoryGb,
-          )
-        : requestedLocalMemoryGb;
+  const claimLocalMemoryGb = local
+    ? reconnecting && existing.kind === provisionKind
+      ? Math.max(previousLocalMemoryGb ?? local.legacyMemoryGb, local.requestedMemoryGb)
+      : local.requestedMemoryGb
+    : reconnecting
+      ? previousLocalMemoryGb
+      : null;
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: computerId,
@@ -439,7 +422,7 @@ export async function provisionComputer(
   let incomplete = false;
   let browserSetupPending = false;
   try {
-    if (!reconnecting) await assertLocalMemory();
+    if (!reconnecting) await local?.assertMemory();
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
     // produce; any other computer downloads the revision only if a replacement restores it below.
@@ -482,10 +465,8 @@ export async function provisionComputer(
               size: startSize,
               ...(useTrial ? { trial: true } : {}),
               ...owner,
-              ...(localSizing ? { localResources: localSizing } : {}),
-              ...(reconnecting && requestedLocalMemoryGb !== undefined
-                ? { beforeLocalVmCreate: assertLocalMemory }
-                : {}),
+              ...(local?.configuredSizing ? { localResources: local.configuredSizing } : {}),
+              ...(reconnecting && local ? { beforeLocalVmCreate: local.assertMemory } : {}),
             },
             context,
           ),
@@ -591,7 +572,7 @@ export async function provisionComputer(
         throw error;
       }
       // A replacement local VM needs its memory reserved before the damaged machine is removed.
-      if (localKind) await assertLocalMemory();
+      if (local) await local.assertMemory();
       if (!(await claimAutoRecovery(deps.prisma, existing, claimStamp))) {
         recoverySpent = true;
         throw error;
@@ -655,10 +636,9 @@ export async function provisionComputer(
       !continued && usageSize ? { runningSize: usageSize, runningSizeSince: runningSince } : {};
     // A reconnect that reuses the live guest keeps its snapshot; a new or replaced one gets
     // the sizing this boot requested (or none for providers without local resources).
-    const liveLocalMemoryGb =
-      previousLocalMemoryGb ?? (localKind ? (legacyLocalMemoryGb ?? null) : null);
+    const liveLocalMemoryGb = previousLocalMemoryGb ?? local?.legacyMemoryGb ?? null;
     const activeLocalMemoryGb = startedComputer
-      ? (requestedLocalMemoryGb ?? null)
+      ? (local?.requestedMemoryGb ?? null)
       : liveLocalMemoryGb;
     // One write stores the machine and leaves "booting", and the same transaction drops the
     // record that would delete the machine later: from here the computer answers for it.
