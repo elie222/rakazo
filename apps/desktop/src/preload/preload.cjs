@@ -12,6 +12,15 @@ function subscribe(channel) {
   };
 }
 
+/** Forward only the first payload, never the IPC event or extra arguments. */
+function subscribePayload(channel) {
+  return (listener) => {
+    const handler = (_event, payload) => listener(payload);
+    ipcRenderer.on(channel, handler);
+    return () => ipcRenderer.off(channel, handler);
+  };
+}
+
 // A tray click can reach the preload before the Shell mounts its Settings listener.
 function queuedSignal(channel) {
   const listeners = new Set();
@@ -56,11 +65,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   ...(process.platform === "darwin" && {
     tray: {
       setRecentBots: (bots) => ipcRenderer.invoke("desktop.tray.setRecentBots", bots),
-      onOpenBot: (listener) => {
-        const handler = (_event, botId) => listener(botId);
-        ipcRenderer.on("desktop.tray.openBot", handler);
-        return () => ipcRenderer.off("desktop.tray.openBot", handler);
-      },
+      onOpenBot: subscribePayload("desktop.tray.openBot"),
     },
   }),
   bots: {
@@ -92,12 +97,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     set: (locale) => ipcRenderer.invoke("desktop.locale.set", locale),
   },
   menu: {
-    onCommand: (listener) => {
-      // The IpcRendererEvent stays in the preload: the renderer only sees the command.
-      const handler = (_event, command) => listener(command);
-      ipcRenderer.on("desktop.menu.command", handler);
-      return () => ipcRenderer.off("desktop.menu.command", handler);
-    },
+    onCommand: subscribePayload("desktop.menu.command"),
   },
   monitoring: {
     enabled: () => ipcRenderer.invoke("desktop.monitoring.enabled"),
@@ -126,12 +126,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
             ipcRenderer.invoke("desktop.speech.start", language, session),
           stop: (session) => ipcRenderer.invoke("desktop.speech.stop", session),
           abort: (session) => ipcRenderer.invoke("desktop.speech.abort", session),
-          onEvent: (listener) => {
-            // The IpcRendererEvent stays in the preload: the renderer only sees the payload.
-            const handler = (_event, payload) => listener(payload);
-            ipcRenderer.on("desktop.speech.event", handler);
-            return () => ipcRenderer.off("desktop.speech.event", handler);
-          },
+          onEvent: subscribePayload("desktop.speech.event"),
         },
       }
     : {}),
@@ -150,11 +145,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
     ? {
         pointAsk: {
           state: () => ipcRenderer.invoke("desktop.pointAsk.state"),
-          onState: (listener) => {
-            const handler = (_event, state) => listener(state);
-            ipcRenderer.on("desktop.pointAsk.state", handler);
-            return () => ipcRenderer.off("desktop.pointAsk.state", handler);
-          },
+          onState: subscribePayload("desktop.pointAsk.state"),
           setBots: (bots, current, owner) =>
             ipcRenderer.invoke("desktop.pointAsk.setBots", bots, current, owner),
           shareWindow: (id, enabled) =>
@@ -183,12 +174,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
   oauth: {
     open: (url) => ipcRenderer.invoke("desktop.oauth.open", url),
     cancel: (url) => ipcRenderer.invoke("desktop.oauth.cancel", url),
-    onCallback: (listener) => {
-      // The IpcRendererEvent stays in the preload: the renderer only sees the code.
-      const handler = (_event, callback) => listener(callback);
-      ipcRenderer.on("desktop.oauth.callback", handler);
-      return () => ipcRenderer.off("desktop.oauth.callback", handler);
-    },
+    onCallback: subscribePayload("desktop.oauth.callback"),
   },
   // Main starts the window with this argument where the OS hands rakazo:// links back to this app.
   ...(process.argv.includes("--rakazo-sso-browser")
@@ -198,17 +184,8 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
           open: (authorizationUrl, nonce) =>
             ipcRenderer.invoke("desktop.sso.open", authorizationUrl, nonce),
           cancel: (nonce) => ipcRenderer.invoke("desktop.sso.cancel", nonce),
-          onCallback: (listener) => {
-            const handler = (_event, nonce) => listener(nonce);
-            ipcRenderer.on("desktop.sso.callback", handler);
-            return () => ipcRenderer.off("desktop.sso.callback", handler);
-          },
-          onComplete: (listener) => {
-            // The IpcRendererEvent stays in the preload: the renderer only sees the result.
-            const handler = (_event, result) => listener(result);
-            ipcRenderer.on("desktop.sso.complete", handler);
-            return () => ipcRenderer.off("desktop.sso.complete", handler);
-          },
+          onCallback: subscribePayload("desktop.sso.callback"),
+          onComplete: subscribePayload("desktop.sso.complete"),
         },
       }
     : {}),
@@ -221,12 +198,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
           cancel: (sessionId) => ipcRenderer.invoke("desktop.mcpBrowser.cancel", sessionId),
         }
       : {}),
-    onOAuthCallback: (listener) => {
-      // The IpcRendererEvent stays in the preload: the renderer only sees the code.
-      const handler = (_event, callback) => listener(callback);
-      ipcRenderer.on("desktop.mcpBrowser.callback", handler);
-      return () => ipcRenderer.off("desktop.mcpBrowser.callback", handler);
-    },
+    onOAuthCallback: subscribePayload("desktop.mcpBrowser.callback"),
   },
 });
 
@@ -237,11 +209,7 @@ if (typeof window !== "undefined" && window.location?.protocol === "file:") {
     state: () => ipcRenderer.invoke("desktop.offline.state"),
     retry: () => ipcRenderer.invoke("desktop.offline.retry"),
     changeServer: () => ipcRenderer.invoke("desktop.offline.changeServer"),
-    onState: (listener) => {
-      const handler = (_event, state) => listener(state);
-      ipcRenderer.on("desktop.offline.stateChanged", handler);
-      return () => ipcRenderer.off("desktop.offline.stateChanged", handler);
-    },
+    onState: subscribePayload("desktop.offline.stateChanged"),
   });
 }
 

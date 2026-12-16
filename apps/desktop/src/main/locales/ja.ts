@@ -270,6 +270,10 @@ export const JA_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name}は削除されました。",
   "Move to Trash": "ゴミ箱に入れる",
   "Can't read this part of the screen.": "画面のこの部分は読み取れません。",
+  "Click something to ask about it, or drag to select an area.":
+    "質問したい項目をクリックするか、ドラッグして範囲を選択してください。",
+  "Drag the app into the list and turn it on.": "アプリをリストにドラッグしてオンにしてください。",
+  "Return to Rakazo": "Rakazo に戻る",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "「指して質問」は他のアプリで使えます。Rakazo のウインドウを横に移動してください。",
   "Can't tell which window is on top here.": "ここでどのウインドウが最前面か判断できません。",

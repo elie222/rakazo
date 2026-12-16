@@ -263,6 +263,10 @@ export const KO_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name}이(가) 제거되었습니다.",
   "Move to Trash": "휴지통으로 이동",
   "Can't read this part of the screen.": "화면의 이 부분을 읽을 수 없습니다.",
+  "Click something to ask about it, or drag to select an area.":
+    "궁금한 항목을 클릭하거나 드래그하여 영역을 선택하세요.",
+  "Drag the app into the list and turn it on.": "앱을 목록으로 드래그한 다음 켜세요.",
+  "Return to Rakazo": "Rakazo로 돌아가기",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "‘가리키고 질문’은 다른 앱에서 사용할 수 있습니다. Rakazo 창을 옆으로 옮기세요.",
   "Can't tell which window is on top here.": "여기서 어떤 윈도우가 맨 위에 있는지 알 수 없습니다.",
