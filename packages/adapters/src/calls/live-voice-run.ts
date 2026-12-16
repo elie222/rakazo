@@ -12,6 +12,7 @@ const LONG_WORK_MS = 30_000;
 
 interface LiveVoiceWords {
   callId: string;
+  text: string;
   messageId: string;
   runId: string;
   /** They were sent to a run already under way, which can answer them before it ends. */
@@ -25,13 +26,15 @@ interface FollowedWords extends LiveVoiceWords {
 interface FollowedRun {
   /** The delegation its news goes to. */
   callId: string;
+  /** What the caller said that this run answers. */
+  request: string[];
   late: boolean;
   askedUser: boolean;
   startedHelpers: boolean;
 }
 
-function followedRun(callId: string, late = false): FollowedRun {
-  return { callId, late, askedUser: false, startedHelpers: false };
+function followedRun(callId: string, request: string[], late = false): FollowedRun {
+  return { callId, request, late, askedUser: false, startedHelpers: false };
 }
 
 const RUN_SELECT = {
@@ -96,8 +99,10 @@ export class LiveVoiceRuns {
     }, LONG_WORK_MS);
     this.words.set(sent.callId, words);
     const run = this.runs.get(sent.runId);
-    if (run) run.callId = sent.callId;
-    else this.runs.set(sent.runId, followedRun(sent.callId));
+    if (run) {
+      run.callId = sent.callId;
+      run.request.push(sent.text);
+    } else this.runs.set(sent.runId, followedRun(sent.callId, [sent.text]));
     try {
       this.subscription ??= this.deps.realtime.subscribe(`thread:${this.chat.threadId}`, () =>
         this.checkSoon(),
@@ -176,9 +181,11 @@ export class LiveVoiceRuns {
     for (const words of waiting) {
       const runId = joined.find((row) => row.messageId === words.messageId)?.runId;
       if (!runId || runId === words.runId) continue;
+      const left = this.runs.get(words.runId);
+      if (left) left.request = left.request.filter((text) => text !== words.text);
       words.runId = runId;
       words.joined = false;
-      this.runs.set(runId, followedRun(words.callId));
+      this.runs.set(runId, followedRun(words.callId, [words.text]));
       this.changed = true;
     }
   }
@@ -192,7 +199,7 @@ export class LiveVoiceRuns {
     const helper = row.trigger === BACKGROUND_HELPER_TRIGGER;
     for (const child of started) {
       if (child.delegatedFromRunId !== row.id) continue;
-      this.runs.set(child.id, followedRun(run.callId, true));
+      this.runs.set(child.id, followedRun(run.callId, run.request, true));
       run.startedHelpers = true;
       this.changed = true;
     }
@@ -220,7 +227,10 @@ export class LiveVoiceRuns {
     const text = reply ? messageText(reply) : "";
     if (run.startedHelpers) this.news(row.id, run, { kind: "started", text });
     // A result turn may leave its result for a later one; it has nothing to say then.
-    else if (text || !run.late) this.news(row.id, run, { kind: "answer", text, late: run.late });
+    else if (text || !run.late) {
+      const request = run.request.join(" ");
+      this.news(row.id, run, { kind: "answer", text, late: run.late, request });
+    }
   }
 
   /** What the bot wrote to the caller's newest words while it went on with its work. */

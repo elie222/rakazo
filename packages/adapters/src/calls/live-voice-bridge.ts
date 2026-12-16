@@ -24,6 +24,7 @@ import type { UserDeviceGateway } from "../computers/host/user-device-protocol.j
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { LiveScreenDenied, liveScreenApprovalId, liveScreenSession } from "./live-screen.js";
 import {
+  LIVE_VOICE_DELEGATION_REPLIES,
   LIVE_VOICE_TOOL_REPLIES,
   liveVoiceCallContext,
   liveVoiceDelegationInstructions,
@@ -422,7 +423,11 @@ export class LiveVoiceBridge {
         actor,
         { threadId: setup.threadId, botId: setup.bot.id },
         (callId, news, stillTrue) => {
-          const text = liveVoiceNewsText(news);
+          const said = liveVoiceNewsText(news);
+          const text =
+            delegations && news.kind === "answer"
+              ? LIVE_VOICE_DELEGATION_REPLIES.resultFor(news.request, said)
+              : said;
           // Not even silently: the model can decide to say what it only had to know.
           if (delegations && repeatsLiveModel(news, delegations.acknowledged)) return;
           if (news.kind === "joined") {
@@ -455,7 +460,7 @@ export class LiveVoiceBridge {
             await cleanup(sent.refused);
           } else if (sent.runId) {
             const { messageId, runId, taskId } = sent;
-            await runs.follow({ callId, messageId, runId, joined: !taskId });
+            await runs.follow({ callId, text: words, messageId, runId, joined: !taskId });
           } else {
             answer(callId, liveVoiceNewsText({ kind: "queued" }), true);
           }

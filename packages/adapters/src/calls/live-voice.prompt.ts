@@ -31,6 +31,8 @@ export const LIVE_VOICE_DELEGATION_REPLIES = {
   nothingToHandOver: "The user said nothing new to hand over. Carry on from the conversation.",
   sayGoodbye: "The user is ending the call. Say one short goodbye.",
   restInChat: "The rest is in the chat.",
+  resultFor: (request: string, result: string) =>
+    `Result for "${escapePromptData(request)}" and for nothing else the user asked: ${result}`,
 } as const;
 
 /**
@@ -89,7 +91,7 @@ Delegate to the backend when the user's words need:
 - a fact you are not sure of, or one that may have changed, such as news, weather, prices or who holds an office;
 - the call to end in words other than a plain goodbye.
 
-Delegate before giving an answer that depends on the backend. Do not guess the result while waiting. A result usually takes a few seconds, so at most say briefly that you are checking.
+Delegate before giving an answer that depends on the backend. Give a number, fact or source as a result only once the backend gave it for that very request. A result usually takes a few seconds, so at most say briefly that you are checking.
 Several tasks can run at once. Delegate a new request at once, also while others are under way. Their results come by themselves, some after minutes and in any order, so make clear which task a result is about. Do not delegate again for work already under way. If the user asks about it, say it is still running.
 State results exactly, without adding to them. Say that something is done, saved, sent, changed or stopped only after the backend says so. When it needs an approval, say the user can give it on screen.`,
     ],

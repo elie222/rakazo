@@ -32,7 +32,7 @@ it("announces long work once, and nothing after the call ends", async () => {
     (_callId, news) => told.push(news),
     callEnded.signal,
   );
-  await runs.follow({ callId: "d1", messageId: "m1", runId: "run", joined: false });
+  await runs.follow({ callId: "d1", text: "", messageId: "m1", runId: "run", joined: false });
   for (let minute = 0; minute < 3; minute += 1) {
     await vi.advanceTimersByTimeAsync(60_000);
     signal();
@@ -40,7 +40,7 @@ it("announces long work once, and nothing after the call ends", async () => {
   expect(told).toEqual([{ kind: "long" }]);
   expect(runs.working).toBe(true);
 
-  await runs.follow({ callId: "d2", messageId: "m2", runId: "run", joined: true });
+  await runs.follow({ callId: "d2", text: "", messageId: "m2", runId: "run", joined: true });
   callEnded.abort();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(told).toEqual([{ kind: "long" }, { kind: "joined" }]);

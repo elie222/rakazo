@@ -68,6 +68,7 @@ class FakeSession implements RealtimeVoiceSession {
 
 /** Late news waits for a lull in the conversation. */
 const LULL = { timeout: 10_000 };
+const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
 const spoken = (session: FakeSession) =>
   session.toolResults.flatMap(({ callId, output, respond }) => (respond ? [[callId, output]] : []));
 
@@ -268,7 +269,11 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await finish(run.id, "To był piątek.");
     await vi.waitFor(() =>
       expect(session.toolResults).toEqual([
-        { callId: "d1", output: "To był piątek.", respond: true },
+        {
+          callId: "d1",
+          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek."),
+          respond: true,
+        },
       ]),
     );
     session.say("To był piątek.", true);
@@ -312,8 +317,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
     // Both answers are told, since the second can be about something else.
     await vi.waitFor(() =>
       expect(spoken(session)).toEqual([
-        ["d2", "Wysłałem do Ani."],
-        ["d2", "Wysłałem do Ani i Tomka."],
+        ["d2", resultFor("Wyślij maila do Ani.", "Wysłałem do Ani.")],
+        ["d2", resultFor("I do Tomka.", "Wysłałem do Ani i Tomka.")],
       ]),
     );
   });
@@ -340,8 +345,14 @@ postgres("live voice bridge (PostgreSQL)", () => {
       () =>
         expect(spoken(session).slice(1)).toEqual([
           ["d2", "Szukam przepisu."],
-          ["d2", `Mam przepis na chleb. ${LIVE_VOICE_DELEGATION_REPLIES.restInChat}`],
-          ["d1", "Loty do Rzymu są od 300 zł."],
+          [
+            "d2",
+            resultFor(
+              "Znajdź też przepis na chleb.",
+              `Mam przepis na chleb. ${LIVE_VOICE_DELEGATION_REPLIES.restInChat}`,
+            ),
+          ],
+          ["d1", resultFor("Sprawdź loty do Rzymu.", "Loty do Rzymu są od 300 zł.")],
         ]),
       LULL,
     );
@@ -384,7 +395,10 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await vi.waitFor(() => expect(spoken(session)).toEqual([["d2", "Jestem na trzeciej."]]));
     await finish(run.id, "Raport jest o sprzedaży.");
     await vi.waitFor(() =>
-      expect(spoken(session).at(-1)).toEqual(["d2", "Raport jest o sprzedaży."]),
+      expect(spoken(session).at(-1)).toEqual([
+        "d2",
+        resultFor("Podsumuj raport. A która jest strona?", "Raport jest o sprzedaży."),
+      ]),
     );
     expect(spoken(session)).toHaveLength(2);
   });
@@ -407,7 +421,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
         expect(spoken(session).map(([, text]) => text)).toEqual([
           "Piszę maila.",
           needsApproval,
-          "Mail do Ani wysłany.",
+          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany."),
         ]),
       LULL,
     );

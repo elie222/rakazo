@@ -5,7 +5,8 @@ import { liveVoiceNewsText, repeatsLiveModel } from "./live-voice-news.js";
 const { restInChat } = LIVE_VOICE_DELEGATION_REPLIES;
 
 it("speaks an answer as plain sentences, cut at one when it is long", () => {
-  const answer = (text: string) => liveVoiceNewsText({ kind: "answer", text, late: false });
+  const answer = (text: string) =>
+    liveVoiceNewsText({ kind: "answer", text, late: false, request: "" });
   expect(answer("To był **piątek**, 4 grudnia.")).toBe("To był piątek, 4 grudnia.");
   const sentence = `${"Kraków ".repeat(40).trim()}.`;
   expect(answer(Array(6).fill(sentence).join(" "))).toBe(
@@ -14,7 +15,8 @@ it("speaks an answer as plain sentences, cut at one when it is long", () => {
 });
 
 it("speaks only the opening of a late result and points to the rest", () => {
-  const late = (text: string) => liveVoiceNewsText({ kind: "answer", text, late: true });
+  const late = (text: string) =>
+    liveVoiceNewsText({ kind: "answer", text, late: true, request: "" });
   expect(late("Loty do Rzymu są od 300 zł.")).toBe("Loty do Rzymu są od 300 zł.");
   expect(late("Loty do Rzymu są od 300 zł.\n\n- piątek 6:10\n- sobota 9:40")).toBe(
     `Loty do Rzymu są od 300 zł. ${restInChat}`,

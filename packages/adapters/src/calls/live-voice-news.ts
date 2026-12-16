@@ -6,8 +6,8 @@ const MAX_SPOKEN_CHARS = 1_000;
 
 /** Something to tell the caller about the work behind one delegation. */
 export type LiveVoiceNews =
-  /** `late` is the result of work the caller was already told is under way. */
-  | { kind: "answer"; text: string; late: boolean }
+  /** `late` is the result of work the caller was already told is under way; `request` their words. */
+  | { kind: "answer"; text: string; late: boolean; request: string }
   /** The bot handed work to subagents, whose results come later; `text` is what it said to that. */
   | { kind: "started"; text: string }
   /** What the bot wrote to the caller while it goes on with the work. */
