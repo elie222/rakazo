@@ -11,7 +11,7 @@ name: Review bot
 # never checks out or runs PR code.
 on:
   pull_request_target:
-    types: [opened, reopened]
+    types: [opened, reopened, synchronize]
   pull_request_review:
     types: [submitted]
 
