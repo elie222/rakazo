@@ -1879,6 +1879,15 @@ describe("watchFolder", () => {
 });
 
 describe("toolResultText", () => {
+  it("keeps array structured data beside supplemental text", () => {
+    expect(
+      toolResultText({
+        content: [{ type: "text", text: "1 item" }],
+        structuredContent: [{ id: "item-1" }],
+      }),
+    ).toBe('1 item\n[{"id":"item-1"}]');
+  });
+
   // The shape the VEC brain's brain_changed returned live through an installed MCP server.
   const envelope = {
     content: [{ type: "text", text: '{\n  "changes": [{"what": "add test note"}]\n}' }],
@@ -1997,6 +2006,15 @@ describe("readItems", () => {
       ["id", "version"],
     );
     expect(reading).toEqual(readItems([{ id: "item-1", version: 2 }], ["id", "version"]));
+  });
+
+  it("reads array structured results beside display text", () => {
+    const items = [{ id: "item-1" }, { id: "item-2" }];
+    const reading = readItems(
+      { structuredContent: items, content: [{ type: "text", text: "2 items" }] },
+      ["id"],
+    );
+    expect(reading).toEqual(readItems(items, ["id"]));
   });
 
   it("reads every JSON text block of an unstructured MCP result", () => {

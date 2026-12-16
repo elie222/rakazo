@@ -2,15 +2,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type {
   CallToolResult,
+  CallToolResultSchema,
   ClientCapabilities,
   ElicitResult,
 } from "@modelcontextprotocol/sdk/types.js";
-import {
-  CallToolResultSchema,
-  ElicitRequestSchema,
-  ErrorCode,
-  McpError,
-} from "@modelcontextprotocol/sdk/types.js";
+import { ElicitRequestSchema, ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { ToolAsk } from "@rakazo/adapter-kit";
 import type { ToolQuestion, ToolQuestionField } from "@rakazo/contracts";
 import {
@@ -23,6 +19,7 @@ import {
 } from "@rakazo/contracts";
 import { isRecord } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { ToleratedCallToolResultSchema } from "./mcp-output-schema.js";
 import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 
 /** Form mode only: a server never sends this client to a URL. */
@@ -425,7 +422,7 @@ export const MCP_CALL_ROUNDS_MAX = 4;
  * A result that still needs input carries no output yet. Marked an error, it skips the SDK's
  * output-schema check, which runs on every result that is not one.
  */
-const CallRoundResultSchema = CallToolResultSchema.transform((result) =>
+const CallRoundResultSchema = ToleratedCallToolResultSchema.transform((result) =>
   result.resultType === "input_required" ? { ...result, isError: true } : result,
 ) as unknown as typeof CallToolResultSchema;
 
