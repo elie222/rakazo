@@ -34,6 +34,10 @@ export function homeBots({ current, spaces }: SpaceNavigation) {
         spaceName: space.name,
         name: bot.name,
         color: color ? `#${expandHex(color)}` : undefined,
+        avatar:
+          avatar.kind === "image" && avatar.imageUrl.startsWith("data:image/")
+            ? avatar.imageUrl
+            : undefined,
         unread: bot.unread,
         working: isRunWorking(status),
         waiting: isRunWaitingOnUser(status),
