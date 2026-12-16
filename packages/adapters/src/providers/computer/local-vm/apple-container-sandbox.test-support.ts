@@ -21,51 +21,63 @@ if (command === "exec") {
   const [name, program, ...rest] = argv.slice(index);
   const stdin = argv.includes("--interactive") ? readStdin() : "";
   log(stdin);
-  if (state.vms[name]?.status.state !== "running") { process.stderr.write("not running"); process.exit(1); }
-  const uid = argv.includes("--uid") ? option("--uid") : "";
-  const workdir = argv.includes("--workdir") ? option("--workdir") : "/home/rakazo";
-  // uid 0 has no DAC override, so a 0700 image home is not a cwd. Only "/" is.
-  if (uid === "0" && state.homeMode === "0700" && workdir !== "/") {
-    process.stderr.write(
-      "Error: failed to change directory to '/home/rakazo' " +
-        '... Code=13 "Permission denied"',
-    );
-    process.exit(13);
+  const joined = argv.join(" ");
+  const scripted = state.execReplies?.find((rule) => joined.includes(rule.match))?.reply;
+  if (scripted) {
+    if (scripted.hang) {
+      setInterval(() => {}, 1000);
+    } else {
+      if (scripted.stdout) process.stdout.write(scripted.stdout);
+      if (scripted.stderr) process.stderr.write(scripted.stderr);
+      process.exit(scripted.code);
+    }
+  } else {
+    if (state.vms[name]?.status.state !== "running") { process.stderr.write("not running"); process.exit(1); }
+    const uid = argv.includes("--uid") ? option("--uid") : "";
+    const workdir = argv.includes("--workdir") ? option("--workdir") : "/home/rakazo";
+    // uid 0 has no DAC override, so a 0700 image home is not a cwd. Only "/" is.
+    if (uid === "0" && state.homeMode === "0700" && workdir !== "/") {
+      process.stderr.write(
+        "Error: failed to change directory to '/home/rakazo' " +
+          '... Code=13 "Permission denied"',
+      );
+      process.exit(13);
+    }
+    if (uid === "0" && state.rootStartError) {
+      process.stderr.write(state.rootStartError);
+      process.exit(13);
+    }
+    if (program === "nft") {
+      if (state.nftMissing) { process.stderr.write("exec failed: nft: not found"); process.exit(127); }
+      if (rest[0] === "list") process.stdout.write("table inet rakazo {}\\n");
+      process.exit(0);
+    }
+    // The tool follows setpriv's "--" and the four words of the timeout wrapper.
+    const tool = rest.slice(rest.indexOf("--") + 1);
+    if (tool[0] === "timeout") tool.splice(0, 4);
+    const file = state.files[tool.at(-1)];
+    if (file !== undefined && tool[0] === "stat") { process.stdout.write(String(Buffer.from(file, "base64").length)); process.exit(0); }
+    if (file !== undefined && tool[0] === "cat") { process.stdout.write(Buffer.from(file, "base64")); process.exit(0); }
+    const execAt = rest.indexOf("rakazo-exec");
+    const requested = execAt >= 0 ? rest.slice(rest.indexOf("timeout", execAt) + 4) : [];
+    if (requested[0] === "echo") { process.stdout.write(requested.slice(1).join(" ") + "\\n"); process.exit(0); }
+    const script = rest.join(" ");
+    if (script.includes('printf "RAKAZO_DESKTOP=')) {
+      process.stdout.write("RAKAZO_DESKTOP=0:view-token\\n");
+      process.exit(0);
+    }
+    if (script.includes("/usr/local/bin/rakazo-page-browser")) {
+      const request = JSON.parse(stdin);
+      process.stdout.write(JSON.stringify({
+        ok: true, completed: request.actions.length, url: "https://example.test/login", title: "Sign in"
+      }));
+      process.exit(0);
+    }
+    if (script.includes("mkdir -p -- '/home/rakazo'")) process.exit(0);
+    if (script.includes("/dev/tcp/127.0.0.1/6080") || script.includes("rakazo-write")) process.exit(0);
+    if (script.includes("sleep")) setInterval(() => {}, 1000);
+    else { process.stdout.write("out:" + script.slice(-5)); process.stderr.write("err"); process.exit(7); }
   }
-  if (uid === "0" && state.rootStartError) {
-    process.stderr.write(state.rootStartError);
-    process.exit(13);
-  }
-  if (program === "nft") {
-    if (state.nftMissing) { process.stderr.write("exec failed: nft: not found"); process.exit(127); }
-    if (rest[0] === "list") process.stdout.write("table inet rakazo {}\\n");
-    process.exit(0);
-  }
-  // The tool follows setpriv's "--" and the four words of the timeout wrapper.
-  const tool = rest.slice(rest.indexOf("--") + 1);
-  if (tool[0] === "timeout") tool.splice(0, 4);
-  const file = state.files[tool.at(-1)];
-  if (file !== undefined && tool[0] === "stat") { process.stdout.write(String(Buffer.from(file, "base64").length)); process.exit(0); }
-  if (file !== undefined && tool[0] === "cat") { process.stdout.write(Buffer.from(file, "base64")); process.exit(0); }
-  const execAt = rest.indexOf("rakazo-exec");
-  const requested = execAt >= 0 ? rest.slice(rest.indexOf("timeout", execAt) + 4) : [];
-  if (requested[0] === "echo") { process.stdout.write(requested.slice(1).join(" ") + "\\n"); process.exit(0); }
-  const script = rest.join(" ");
-  if (script.includes('printf "RAKAZO_DESKTOP=')) {
-    process.stdout.write("RAKAZO_DESKTOP=0:view-token\\n");
-    process.exit(0);
-  }
-  if (script.includes("/usr/local/bin/rakazo-page-browser")) {
-    const request = JSON.parse(stdin);
-    process.stdout.write(JSON.stringify({
-      ok: true, completed: request.actions.length, url: "https://example.test/login", title: "Sign in"
-    }));
-    process.exit(0);
-  }
-  if (script.includes("mkdir -p -- '/home/rakazo'")) process.exit(0);
-  if (script.includes("/dev/tcp/127.0.0.1/6080") || script.includes("rakazo-write")) process.exit(0);
-  if (script.includes("sleep")) setInterval(() => {}, 1000);
-  else { process.stdout.write("out:" + script.slice(-5)); process.stderr.write("err"); process.exit(7); }
 } else {
   log();
   if (command === "network") process.exit(0);
@@ -91,11 +103,21 @@ if (command === "exec") {
 
 const fakes: string[] = [];
 
+export interface FakeExecReply {
+  code: number;
+  stdout?: string;
+  stderr?: string;
+  /** Keep the exec running until it is killed. */
+  hang?: boolean;
+}
+
 interface FakeContainerOptions {
   /** Image home mode. `0700` denies uid 0 every cwd except `/`. */
   homeMode?: "0700" | "0755";
   /** Stderr a uid 0 exec writes before its program starts, then exits 13. */
   rootStartError?: string;
+  /** Exec replies scripted by a substring of the joined argv, checked in order. */
+  execReplies?: { match: string; reply: FakeExecReply }[];
 }
 
 export function removeFakeClis() {
@@ -132,6 +154,7 @@ export function fakeCli(
       nftMissing,
       homeMode: options.homeMode,
       rootStartError: options.rootStartError,
+      execReplies: options.execReplies ?? [],
       files: Object.fromEntries(
         Object.entries(files).map(([name, content]) => [
           name,

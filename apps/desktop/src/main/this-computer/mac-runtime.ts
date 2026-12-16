@@ -768,17 +768,29 @@ export async function restartOwnedRuntime(input: {
 }): Promise<void> {
   const failedToStart = (state: { phase: string; message?: string | null }) =>
     state.phase === "ready" ? null : (state.message ?? "Rakazo services did not start.");
-  // Preflight before any downtime, so an external runtime or live guest is refused while up.
-  await assertRuntimeRestartable(input.deps, input.databaseContainer, false);
-  if (!(await input.ownsDatabase())) {
-    throw new Error("Restart local runtime requires Rakazo's own computer runtime.");
+  const cancelled = () => input.deps.signal.aborted;
+  if (cancelled()) return;
+  try {
+    // Preflight before any downtime, so an external runtime or live guest is refused while up.
+    await assertRuntimeRestartable(input.deps, input.databaseContainer, false);
+    if (cancelled()) return;
+    if (!(await input.ownsDatabase())) {
+      throw new Error("Restart local runtime requires Rakazo's own computer runtime.");
+    }
+  } catch (error) {
+    if (cancelled()) return;
+    throw error;
   }
+  if (cancelled()) return;
   try {
     await input.stopStack();
+    if (cancelled()) return;
     // Revalidate immediately before stopping the runtime, now that our services are down.
     const target = await assertRuntimeRestartable(input.deps, input.databaseContainer, true);
+    if (cancelled()) return;
     await stopOwnedRuntime(input.deps, target);
   } catch (error) {
+    if (cancelled()) return;
     const reason = error instanceof Error ? error.message : String(error);
     let restoreFailure: string | null;
     try {
@@ -786,18 +798,21 @@ export async function restartOwnedRuntime(input: {
     } catch (restoreError) {
       restoreFailure = restoreError instanceof Error ? restoreError.message : String(restoreError);
     }
+    if (cancelled()) return;
     throw new Error(
       restoreFailure === null
         ? `${reason} Rakazo restarted its local services.`
         : `${reason} Rakazo could not restart its local services: ${restoreFailure}`,
     );
   }
+  if (cancelled()) return;
   let failure: string | null;
   try {
     failure = failedToStart(await input.startStack());
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   }
+  if (cancelled()) return;
   if (failure !== null) throw new Error(failure);
 }
 

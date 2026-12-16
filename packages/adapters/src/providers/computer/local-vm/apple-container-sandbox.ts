@@ -9,7 +9,7 @@ import type {
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { SandboxDamagedError, SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { getLogger } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -23,12 +23,16 @@ import {
   READY_PORT,
 } from "../../../computers/sandbox/image-computer-sandbox.js";
 import { sandboxNotFoundError } from "../../../computers/sandbox/sandbox-errors.js";
+import { localVmMemoryArgument, localVmSizing } from "./local-vm-sizing.js";
 
 const DEFAULT_COMPUTER_IMAGE = "ghcr.io/elie222/rakazo/computer:edge";
 const DEFAULT_CPUS = "2";
 const DEFAULT_MEMORY = "2g";
 const DEFAULT_READY_TIMEOUT_MS = 120_000;
 const CLI_TIMEOUT_MS = 60_000;
+const WORKSPACE_UNWRITABLE = "unwritable";
+const WORKSPACE_PROBE = ["/bin/sh", "-c", `test -w . || echo ${WORKSPACE_UNWRITABLE}`];
+const WORKSPACE_PROBE_TIMEOUT_MS = 10_000;
 // The first computer downloads the image (about 600 MB compressed).
 const CREATE_TIMEOUT_MS = 15 * 60_000;
 const IMAGE_USER = "1000";
@@ -106,6 +110,50 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
     this.readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
   }
 
+  override describe() {
+    const descriptor = super.describe();
+    return {
+      ...descriptor,
+      capabilities: {
+        ...descriptor.capabilities,
+        localSizing: localVmSizing(this.memory, this.cpus),
+      },
+    };
+  }
+
+  override async prepare(computer: ComputerRef, context: AdapterContext): Promise<void> {
+    context.signal.throwIfAborted();
+    try {
+      await super.prepare(computer, context);
+    } catch (error) {
+      context.signal.throwIfAborted();
+      if (await this.workspaceIsUnwritable(computer, context)) {
+        throw new SandboxDamagedError({ cause: error });
+      }
+      throw error;
+    }
+  }
+
+  /** Only the probe's own answer counts; a probe that could not run proves nothing about damage. */
+  private async workspaceIsUnwritable(
+    computer: ComputerRef,
+    context: AdapterContext,
+  ): Promise<boolean> {
+    try {
+      const probe = await this.shell.run(
+        computer,
+        WORKSPACE_PROBE,
+        context,
+        WORKSPACE_PROBE_TIMEOUT_MS,
+      );
+      context.signal.throwIfAborted();
+      return probe.code === 0 && probe.stdout.trim() === WORKSPACE_UNWRITABLE;
+    } catch {
+      context.signal.throwIfAborted();
+      return false;
+    }
+  }
+
   async provision(
     request: {
       botId: string;
@@ -169,7 +217,7 @@ export class AppleContainerSandboxProvider extends ImageComputerSandbox {
       "--cpus",
       localResources ? String(localResources.cpus) : this.cpus,
       "--memory",
-      localResources ? `${localResources.memoryGb}g` : this.memory,
+      localResources ? localVmMemoryArgument(localResources.memoryGb) : this.memory,
       "--shm-size",
       "1g",
       "--uid",

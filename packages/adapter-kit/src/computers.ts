@@ -364,4 +364,6 @@ export interface SandboxCapabilities {
   persistentHome: boolean;
   /** Distinct graphical screens for concurrent Team bots on one computer. */
   multiScreen?: boolean;
+  /** The provider's configured memory and CPU defaults for local computers, when valid. */
+  localSizing?: LocalComputerSizing;
 }
