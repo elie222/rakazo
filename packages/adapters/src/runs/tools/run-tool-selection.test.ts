@@ -161,7 +161,10 @@ describe("unavailableBuiltinToolReasons", () => {
 
   it("explains a missing sandbox connection only when confirmed and preserves bot settings", () => {
     const options = { groupId: null, trigger: "user", sandboxProviderWithoutConnection: "docker" };
-    expect(unavailableBuiltinToolReasons(options, none).sandbox).toContain("docker");
+    const reason = unavailableBuiltinToolReasons(options, none).sandbox;
+    expect(reason).toContain("docker");
+    expect(reason).toContain("Boat");
+    expect(reason).not.toContain("fake");
     expect(unavailableBuiltinToolReasons(options, [{ name: "sandbox" }])).not.toHaveProperty(
       "sandbox",
     );
