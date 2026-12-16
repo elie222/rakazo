@@ -325,6 +325,13 @@ ref="$(download_ref shell-edge edge)"
 ref="$(download_ref shell-custom v0.8.0-custom)"
 [[ "$ref" == "rakazo/main/infra/compose" ]] || fail "a tag that is not a release should use main, got: $ref"
 
+# The updater pins commits, whose Compose files are at that commit. A fork's commits are not here.
+commit=0123456789abcdef0123456789abcdef01234567
+ref="$(download_ref shell-commit "sha-$commit")"
+[[ "$ref" == "rakazo/$commit/infra/compose" ]] || fail "a commit pin should use its commit, got: $ref"
+ref="$(export RAKAZO_IMAGE=ghcr.io/example/rakazo/app; download_ref fork-commit "sha-$commit")"
+[[ "$ref" == "rakazo/main/infra/compose" ]] || fail "a fork's commit pin should use main, got: $ref"
+
 setup_work "$tmp/env-pin"
 printf 'RAKAZO_IMAGE_TAG=edge\nexport RAKAZO_IMAGE_TAG="v0.7.0" # pinned\r\n' >> "$tmp/env-pin/cwd/.env"
 run_install "$tmp/env-pin" >/dev/null 2>&1 || fail "env-pin install failed"

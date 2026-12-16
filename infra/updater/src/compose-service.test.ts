@@ -18,6 +18,7 @@ interface ComposeService {
   user?: string;
   build?: unknown;
   stop_grace_period?: string;
+  healthcheck?: { test?: string[] };
 }
 
 const composeDir = path.resolve(import.meta.dirname, "../../compose");
@@ -75,6 +76,10 @@ describe("every self-hosted stack", () => {
 
   it.each(stacks)("gives the API time to drain before it is killed in $file", ({ services }) => {
     expect(services.api?.stop_grace_period).toBe("30s");
+  });
+
+  it.each(stacks)("waits for Postgres over TCP in $file", ({ services }) => {
+    expect(services.postgres?.healthcheck?.test?.join(" ")).toContain("pg_isready -h 127.0.0.1");
   });
 });
 
