@@ -270,6 +270,7 @@ export class LiveVoiceBridge {
 
     const cleanup = async (error?: string, farewell?: string) => {
       if (closed) return;
+      if (!error) providerSession?.flushTranscript?.();
       closed = true;
       if (durationTimer) {
         clearTimeout(durationTimer);
@@ -455,6 +456,7 @@ export class LiveVoiceBridge {
       const opened = await this.deps.openRealtime(actor, {
         voiceId: setup.voiceId,
         instructions: setup.instructions,
+        persona: { name: setup.bot.name, instructions: setup.bot.instructions },
         tools: params.screen
           ? [LIVE_SCREEN_TOOL, ...LIVE_VOICE_TOOLS.filter((tool) => tool.name === "end_call")]
           : LIVE_VOICE_TOOLS,

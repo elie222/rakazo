@@ -84,6 +84,8 @@ export interface RealtimeVoiceSessionRequest {
   model?: string;
   voiceId?: string;
   instructions: string;
+  /** Persona for providers whose client delegation protocol needs a different tool prompt. */
+  persona?: { name: string; instructions?: string | null };
   tools: RealtimeVoiceTool[];
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;
@@ -100,6 +102,8 @@ export interface RealtimeVoiceSession {
   appendAudio(payload: string, boundedReplay?: boolean): boolean;
   /** Signal the end of caller audio and allow final transcription events before closing. */
   finishInput?(): Promise<void>;
+  /** Emit any already received transcript fragments synchronously before hanging up. */
+  flushTranscript?(): void;
   /** Stop the current reply before preparing a typed request. */
   interrupt?(): void;
   /** Add user input or untrusted context without elevating it to system instructions. */

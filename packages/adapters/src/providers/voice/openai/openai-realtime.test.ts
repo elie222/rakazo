@@ -430,7 +430,8 @@ describe("OpenAI realtime session", () => {
       {
         apiKey: "fixture",
         model: "gpt-live-1.1",
-        instructions: "unused",
+        instructions: "Call ask_bot.",
+        persona: { name: "Rae", instructions: "Use short sentences." },
         voiceId: "nova",
         audioFormat: "pcm16_24k",
         tools: [],
@@ -445,6 +446,7 @@ describe("OpenAI realtime session", () => {
       session: {
         model: "gpt-live-1.1",
         store: false,
+        instructions: expect.stringMatching(/You are Rae.*Use short sentences\./s),
         delegation: { type: "client" },
         audio: { format: { rate: 24000, type: "audio/pcm" }, output: { voice: "marin" } },
       },
@@ -476,6 +478,8 @@ describe("OpenAI realtime session", () => {
     handoff("two", 17);
     send({ type: "session.output_audio.delta", delta: "AQI=" });
     handoff("empty", 18);
+    delta("e", "Goodbye", 19);
+    send({ type: "session.output_audio.delta", delta: "AwQ=" });
     await nextMessage("session.commentary.append");
     expect(
       events
@@ -487,11 +491,15 @@ describe("OpenAI realtime session", () => {
     ]);
     expect(events).toContainEqual({ type: "audio", payload: "AQI=" });
     expect(received.at(-1)).toMatchObject({ delegation_id: "empty" });
+    await vi.waitFor(() => expect(events).toContainEqual({ type: "audio", payload: "AwQ=" }));
+    session.flushTranscript?.();
+    expect(events.at(-1)).toEqual({ type: "transcript", speaker: "party", text: "Goodbye" });
     session.progress?.("two", "working", true);
     session.progress?.("two", "approval", false);
     const result = "🚂".repeat(190);
     session.toolResult("two", result, true);
     await session.close();
+    expect(events.filter((e) => e.type === "transcript" && e.text === "Goodbye")).toHaveLength(1);
     const updates = received.filter((e) => e.delegation_id === "two");
     expect(updates.slice(0, 2)).toMatchObject([
       { type: "session.thinking.append", content: "working" },

@@ -69,7 +69,7 @@ export function openOpenAILiveSession(
           session: {
             model: OPENAI_LIVE_MODEL,
             store: false,
-            instructions: liveInstructions,
+            instructions: liveInstructions(request.persona),
             delegation: { type: "client" },
             audio: { format: realtimeAudioFormatSpec("pcm16_24k"), output: { voice } },
           },
@@ -207,6 +207,7 @@ export function openOpenAILiveSession(
         appendAudio: (audio) =>
           !closed &&
           handle.send({ type: "session.input_audio.append", audio }, { dropIfBackedUp: true }),
+        flushTranscript: flush,
         progress: append,
         instruct: (text, silent) => append(null, text, silent),
         toolResult: (id, text, respond) => append(id, text, !respond),

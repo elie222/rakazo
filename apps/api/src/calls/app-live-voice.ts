@@ -167,6 +167,7 @@ async function openInAppRealtime(
       checkVoice,
       maxDurationSeconds,
       session: {
+        flushTranscript: session.flushTranscript?.bind(session),
         progress: session.progress?.bind(session),
         interrupt: session.interrupt?.bind(session),
         appendImage: session.appendImage?.bind(session),
