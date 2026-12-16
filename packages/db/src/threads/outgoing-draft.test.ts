@@ -89,31 +89,26 @@ describe("editOutgoingDraft", () => {
     });
   });
 
-  it("preserves single-element array recipients, reply metadata, and omitted subject", () => {
+  it("preserves single-element array recipients and reply metadata", () => {
     const arrayDraft = {
       source: "Gmail",
       keys: { to: "to", subject: "subject", body: "body" },
-      values: { kind: "email", to: "first@example.test", subject: "", body: "First draft" },
+      values: {
+        kind: "email",
+        to: "first@example.test",
+        subject: "Re: Intro",
+        body: "First draft",
+      },
     } satisfies OutgoingDraft;
     const effect = {
       id: "effect",
       request: {
         to: ["first@example.test"],
+        subject: "Re: Intro",
         body: "First draft",
         replyThreadId: "thread-1",
       },
     };
-    expect(
-      editOutgoingDraft(
-        effect,
-        arrayDraft,
-        outgoingDraftAnswer({ ...arrayDraft.values, to: "second@example.test", body: "Edited" }),
-      )?.request,
-    ).toEqual({
-      to: ["second@example.test"],
-      body: "Edited",
-      replyThreadId: "thread-1",
-    });
     expect(editOutgoingDraft(effect, arrayDraft, outgoingDraftAnswer(values))?.request).toEqual({
       to: [values.to],
       subject: values.subject,

@@ -716,11 +716,7 @@ function previewOutgoingDraft(
     kind,
     ...(keys.to ? { to } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
-    ...(keys.subject
-      ? {
-          subject: kind === "email" && !Object.hasOwn(args, keys.subject) ? "" : args[keys.subject],
-        }
-      : {}),
+    ...(keys.subject ? { subject: args[keys.subject] } : {}),
     ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
   // A redacted preview must never stand in for the exact message the person reviews.

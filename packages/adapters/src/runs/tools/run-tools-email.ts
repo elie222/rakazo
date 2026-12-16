@@ -1,5 +1,4 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { OutgoingDraftDescriptor } from "@rakazo/adapter-kit";
 import {
   BOT_EMAIL_NAME_TAKEN,
   BotEmailNameSchema,
@@ -334,14 +333,6 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
     ...(outcome.result.cc.length ? { cc: outcome.result.cc } : {}),
   });
 }
-
-export const SEND_EMAIL_OUTGOING_DRAFT: OutgoingDraftDescriptor = {
-  kind: "email",
-  source: "Email",
-  keys: { to: "to", subject: "subject", body: "text" },
-  defaults: { cc: [] },
-  preservedKeys: ["inReplyTo"],
-};
 
 /** The bot's own address and inbox: mail anyone sent to it, and mail it sends. */
 export const emailTools: ToolHandlers = {

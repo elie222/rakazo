@@ -197,22 +197,9 @@ describe("buildApprovalAskBlock", () => {
         },
       },
     });
-    // Omitted subject on a reply still renders the draft card with an empty subject.
-    expect(
-      buildApprovalAskBlock(
-        "effect",
-        "mcp__gmail__send_message",
-        { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
-        [],
-        options,
-      ),
-    ).toMatchObject({
-      outgoingDraft: {
-        values: { kind: "email", to: "sam@example.test", subject: "", body: "Book here" },
-      },
-    });
-    // Multiple recipients, non-empty cc, draftId, or htmlBody stay on the full approval card.
+    // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
     for (const extra of [
+      { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },
       { to: ["a@example.test", "b@example.test"], subject: "Hi", body: "Hello" },
       { to: ["a@example.test"], cc: ["b@example.test"], subject: "Hi", body: "Hello" },
       { to: ["a@example.test"], subject: "Hi", body: "Hello", draftId: "draft-1" },
