@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { ComposerMention, ComposerMentionBinding, SlashActionId } from "@rakazo/core";
 import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { Box, Clock, Puzzle, X } from "lucide-react";
+import { Box, Clock, Plug, X } from "lucide-react";
 import type { Ref } from "react";
 import { Fragment, useState } from "react";
 import { FALLBACK_BOT_COLOR } from "../chat/chat-shared";
@@ -38,7 +38,7 @@ function ConnectorMentionIcon({
       />
     );
   }
-  return <Puzzle size={size} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
+  return <Plug size={size} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
 }
 
 export function MentionOptionIcon({
