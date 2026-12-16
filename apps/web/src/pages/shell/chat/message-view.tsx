@@ -30,7 +30,6 @@ import { ComputerCard } from "../../../components/computers/ComputerCard";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
-import { McpAppCard } from "../../../components/messages/McpAppCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
@@ -42,7 +41,6 @@ import {
   ToolOnlyNarration,
   ToolSteps,
 } from "../../../components/messages/ToolActivityDisclosure";
-import { ToolQuestionCard } from "../../../components/messages/ToolQuestionCard";
 import { PageBlockCard } from "../../../components/pages/PageBlockCard";
 import { SkillDraftCard } from "../../../components/teach/SkillDraftCard";
 import {
@@ -77,6 +75,14 @@ import {
 import { MessageHoverActions } from "./message-hover-actions";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
+
+const McpAppCard = lazyComponent(() =>
+  import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
+);
+
+const ToolQuestionCard = lazyComponent(() =>
+  import("../../../components/messages/ToolQuestionCard").then((module) => module.ToolQuestionCard),
+);
 
 const PhoneCallCard = lazyComponent(() =>
   import("../../../components/phone-calls/PhoneCallCard").then((module) => module.PhoneCallCard),
@@ -608,19 +614,23 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "app") {
             return (
               <div key={i} className="flex justify-start">
-                <McpAppCard block={block} target={artifactTarget} />
+                <Suspense fallback={null}>
+                  <McpAppCard block={block} target={artifactTarget} />
+                </Suspense>
               </div>
             );
           }
           if (block.kind === "tool_question") {
             return (
               <div key={i} className="flex justify-start">
-                <ToolQuestionCard
-                  block={block}
-                  messageId={message.id}
-                  target={artifactTarget}
-                  canAnswer={canAnswer}
-                />
+                <Suspense fallback={null}>
+                  <ToolQuestionCard
+                    block={block}
+                    messageId={message.id}
+                    target={artifactTarget}
+                    canAnswer={canAnswer}
+                  />
+                </Suspense>
               </div>
             );
           }

@@ -18,7 +18,9 @@ test("gallery keeps a paginated call closed and its follow-up visible", async ({
 
 test("gallery shows a tool's question as plain text with its form", async ({ page }, testInfo) => {
   await page.goto("/e2e/fixtures/gallery.html?scenario=approvals&theme=light");
-  const [open, declined, permission] = await page.getByTestId("tool-question-card").all();
+  const questions = page.getByTestId("tool-question-card");
+  await expect(questions).toHaveCount(3);
+  const [open, declined, permission] = await questions.all();
   await expect(open!.getByText("Run **send_email** to sam@example.test?")).toBeVisible();
   await expect(open!.getByRole("checkbox", { name: "Approve this call" })).toBeVisible();
   await expect(open!.getByRole("textbox", { name: "Reason" })).toBeVisible();
