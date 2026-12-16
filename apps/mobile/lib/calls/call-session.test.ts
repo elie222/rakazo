@@ -297,6 +297,35 @@ describe("mobile call session", () => {
     expect(fake.send).toHaveBeenCalledTimes(1);
   });
 
+  it.each([false, true])(
+    "only speaks the incoming opening on fallback if live audio never started (started: %s)",
+    async (started) => {
+      const fake = fakes();
+      const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+        close: vi.fn(),
+        setMuted: vi.fn(),
+      }));
+      const settle = vi.fn();
+      startCall(
+        {
+          botId: "bot-1",
+          botName: "Ada",
+          realtime: true,
+          requestContext: { apiBase: "https://app.example.com", headers: {} },
+          greeting: "Your report is ready.",
+          answered: { callId: "call-1", settle },
+        },
+        { ...fake.deps, startLive },
+      );
+      const host = startLive.mock.calls[0]![0];
+      if (started) host.onStarted();
+      host.onFallback("Live audio unavailable");
+      await flush();
+      expect(fake.spoken).toEqual(started ? [] : ["Your report is ready."]);
+      expect(settle.mock.calls).toEqual([[true]]);
+    },
+  );
+
   it("confirms connection and explicit hang-up once, without buzzing for an absent or aborted call", async () => {
     vi.mocked(hapticImpact).mockClear();
     vi.mocked(hapticSuccess).mockClear();

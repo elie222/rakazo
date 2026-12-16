@@ -280,6 +280,7 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
       endCall();
       if (error) deps.showError(error);
     };
+    let liveStarted = false;
     const fallback = (reason?: string) => {
       if (!isActive()) return;
       if (call.realtimeOnly) {
@@ -288,7 +289,8 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
       }
       liveMode = false;
       liveClient = null;
-      void openCall(watchedCallId, reason ? undefined : call.greeting, reason);
+      const needsGreeting = call.answered ? !liveStarted : !reason;
+      void openCall(watchedCallId, needsGreeting ? call.greeting : undefined, reason);
     };
     liveClient = startLive({
       botId: call.botId,
@@ -306,6 +308,7 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
       },
       audioReady: call.answered?.audioReady,
       onStarted: () => {
+        liveStarted = true;
         if (isActive()) settleAnswered(true);
       },
       onConsentBlocked: (error) => {
