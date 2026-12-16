@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -44,7 +45,7 @@ else if (args[0] === "pr" && args[1] === "view") {
     else if (endpoint.includes("/reviews?")) body = fixture.reviews ?? [];
     else if (endpoint.includes("/comments?")) body = fixture.inline ?? [];
     else if (/\/pulls\/\d+$/.test(endpoint))
-      body = { head: { sha: "abc" }, base: { ref: "main" }, labels: fixture.labels?.map((name) => ({ name })) };
+      body = { title: "Title", body: fixture.body ?? "Original", head: { sha: "abc" }, base: { ref: "main" }, labels: fixture.labels?.map((name) => ({ name })) };
     else if (endpoint.endsWith("/branches/main"))
       body = fixture.required ? { protection: { required_status_checks: { contexts: fixture.required } } } : {};
     else process.exit(2);
@@ -91,6 +92,7 @@ function runDigest(
     conversations?: object[][];
     inline?: object[];
     reviews?: object[];
+    body?: string;
     check?: object;
     checks?: object[];
     statuses?: object[][];
@@ -693,7 +695,13 @@ describe("pr-digest", () => {
       const sibling = { context: "PR metadata #12", state: "failure" };
       const run = "https://github.com/example/project/actions/runs/123";
       const own = { context: "PR metadata #1", state: "failure", target_url: run };
-      const passed = runDigest({ statuses: [[sibling, { ...own, state: "success" }]] });
+      const digest = createHash("sha256")
+        .update(JSON.stringify(["abc", "main", "Title", "Original"]) + "\n")
+        .digest("hex");
+      const success = { ...own, state: "success", description: `PR metadata ${digest}` };
+      const passed = runDigest({ statuses: [[sibling, success]] });
+      const edited = runDigest({ body: "Edited", statuses: [[success]] });
+      expect(edited.stdout).toContain("VERDICT failures");
       expect(passed.stdout).toContain("VERDICT green");
       const failed = runDigest(
         { statuses: [[], [sibling], [sibling, own]], check: running },
