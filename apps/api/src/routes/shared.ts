@@ -23,7 +23,7 @@ import {
   resolveBotAvatarSet,
   resolveLabs,
 } from "@rakazo/contracts";
-import { abortableDelay } from "@rakazo/core";
+import { abortableDelay, HIDDEN_PRODUCT_CHANGELOG_IDS } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
 import { chatPreferencesSelect } from "@rakazo/db";
 import { isAdmin } from "../auth/admins.js";
@@ -131,7 +131,9 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
       ? { id: deps.paymentWallet.describe().id, name: deps.paymentWallet.displayName }
       : null,
     accountCreatedAt: user.createdAt ? user.createdAt.toISOString() : undefined,
-    dismissedChangelogIds: user.dismissedChangelogIds ?? [],
+    dismissedChangelogIds: [
+      ...new Set([...(user.dismissedChangelogIds ?? []), ...HIDDEN_PRODUCT_CHANGELOG_IDS]),
+    ],
   };
 }
 
