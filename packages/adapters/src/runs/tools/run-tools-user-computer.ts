@@ -34,8 +34,7 @@ import {
 } from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTaintedBeyondOwnComputer, pauseForApproval } from "../assembly/run-context.js";
-import { renewRunLease } from "../lifecycle/run-lifecycle.js";
+import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export {
@@ -136,14 +135,16 @@ export async function reopenComputerApprovalBeforeGrant(
     plan: "ask" | "allow" | "judge" | "deny";
     effect: { id: string; createdAt: Date | null };
     ask: () => Promise<unknown>;
+    pause: () => unknown;
+    renewLease: () => Promise<boolean>;
   },
 ): Promise<{ result: unknown } | undefined> {
   // Date past the cutoff while this worker holds the lease. Match id and approved.
   if (!(USER_COMPUTER_TOOLS.has(input.name) && input.plan === "ask")) return undefined;
   const pairedSince = await ctx.deps.userDevices?.pairedSince(ctx.run.userId);
   if (recordedAfterGrantCutoff(input.effect.createdAt, pairedSince)) return undefined;
-  const ownsRun = await renewRunLease(ctx.deps, ctx.runId, ctx.workerId, ctx.fence);
-  if (!ownsRun) return { result: pauseForApproval(ctx) };
+  const ownsRun = await input.renewLease();
+  if (!ownsRun) return { result: input.pause() };
   const reopened = await ctx.deps.prisma.externalEffect.updateMany({
     where: { id: input.effect.id, status: "approved" },
     data: { status: "intended", createdAt: reopenedComputerApprovalAt(pairedSince) },

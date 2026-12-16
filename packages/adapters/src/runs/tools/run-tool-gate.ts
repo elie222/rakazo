@@ -802,6 +802,8 @@ export async function gateToolCall(
         plan,
         effect: applied.effect,
         ask: () => requestApproval(ctx, call, card),
+        pause: () => pauseForApproval(ctx),
+        renewLease: () => renewRunLease(deps, runId, ctx.workerId, ctx.fence),
       });
       if (reasked !== undefined) return reasked;
       const early = await call.claimOrReturn("approved");
