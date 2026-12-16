@@ -31,10 +31,7 @@ import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
-import {
-  helperResultText,
-  MAX_PARALLEL_SUBAGENTS,
-} from "../runtime/pi/tools/pi-runtime-subagent.js";
+import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
@@ -162,7 +159,7 @@ export async function startBackgroundHelper(
         status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
       },
     });
-    if (running >= MAX_PARALLEL_SUBAGENTS) return "full" as const;
+    if (running >= maxParallelSubagents()) return "full" as const;
     // Only this turn's live worker may start one, but the card is not part of the turn: a turn
     // ending settles its own helper cards as stopped, while this helper keeps working.
     await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
@@ -253,7 +250,7 @@ export async function startBackgroundHelper(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "full") {
     return {
-      error: backgroundHelperLimitNote(MAX_PARALLEL_SUBAGENTS),
+      error: backgroundHelperLimitNote(maxParallelSubagents()),
     };
   }
   if (!committed) return started;
