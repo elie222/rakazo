@@ -7,6 +7,7 @@ import { billingAnalyticsBackfillCommand } from "./billing-analytics-backfill.js
 import { billingCancelCommand, billingRefundCommand } from "./billing-commands.js";
 import { botWebhookKeyCommand } from "./bot-webhook-key.js";
 import { computerDeleteCommand } from "./computer-delete.js";
+import { localPluginCommand } from "./local-plugin.js";
 import {
   messagingEnableCommand,
   messagingPauseCommand,
@@ -39,6 +40,7 @@ export const ADMIN_COMMANDS: readonly AdminCommand[] = [
   messagingSetCommand,
   messagingStatusCommand,
   modelCreditRequeueCommand,
+  localPluginCommand,
   pluginRefreshActionsCommand,
   pluginResendApprovalCommand,
   pluginReviewCommand,

@@ -22,6 +22,7 @@ import {
   referencedSkillResources,
   skillFolder,
 } from "./plugin-skill-resources.js";
+import type { PluginTreeEntry } from "./plugin-source.js";
 import { parsePluginSource, pluginSourceErrorMessage, safePath } from "./plugin-source.js";
 
 export { parsePluginSource, pluginSourceErrorMessage };
@@ -87,7 +88,7 @@ const MAX_FILES = 350;
 /** A larger bounded fetch budget for catalogs containing many independent skills. */
 const MAX_CATALOG_FILES = 4000;
 const MAX_CATALOG_SKILLS = 500;
-const MAX_TREE_ENTRIES = 5000;
+export const MAX_TREE_ENTRIES = 5000;
 const FETCH_CONCURRENCY = 20;
 const MAX_CATALOG_FETCH_CONCURRENCY = 16;
 const CATALOG_FETCH_TIMEOUT_MS = 60_000;
@@ -217,14 +218,32 @@ export async function fetchGitHubRepo(
       MAX_BYTES,
       deadline,
     ),
-  ) as {
-    truncated?: boolean;
-    tree?: Array<{ path: string; type: string; mode: string; size?: number; sha?: string }>;
-  };
+  ) as { truncated?: boolean; tree?: PluginTreeEntry[] };
   if (tree.truncated || !Array.isArray(tree.tree))
     throw new Error("Plugin repository tree is incomplete");
   const prefix = ref.subdir ? `${ref.subdir}/` : "";
   const selected = tree.tree.filter((entry) => entry.path.startsWith(prefix));
+  const catalogDeadline = deadlineSignal(CATALOG_FETCH_TIMEOUT_MS, signal);
+  const files = await readPluginTree(
+    selected,
+    prefix,
+    async (path, limit, catalog) =>
+      read(
+        `https://raw.githubusercontent.com${repo}/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`,
+        limit,
+        catalog ? catalogDeadline : deadline,
+      ),
+    options,
+  );
+  return { files, resolvedSha: sha };
+}
+
+export async function readPluginTree(
+  selected: PluginTreeEntry[],
+  prefix: string,
+  readFile: (path: string, limit: number, catalog: boolean) => Promise<string>,
+  options?: PluginRepoFetchOptions,
+) {
   const entries = selected
     .filter((entry) => {
       safePath(entry.path.slice(prefix.length));
@@ -259,7 +278,6 @@ export async function fetchGitHubRepo(
     nestedSkillFolders.some((folder) => path.startsWith(folder));
   if (catalogMode && skillDocuments.length > MAX_CATALOG_SKILLS)
     throw new Error("Skill catalog has too many skills");
-  const contentDeadline = catalogMode ? deadlineSignal(CATALOG_FETCH_TIMEOUT_MS, signal) : deadline;
 
   const contents = new Map<string, string>();
   const companionBlobShas = new Map<string, string>();
@@ -325,11 +343,7 @@ export async function fetchGitHubRepo(
       Array.from({ length: concurrency }, async () => {
         for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
           const relativePath = path.slice(prefix.length);
-          const body = await read(
-            `https://raw.githubusercontent.com${repo}/${sha}/${path.split("/").map(encodeURIComponent).join("/")}`,
-            fileByteLimit(relativePath),
-            contentDeadline,
-          );
+          const body = await readFile(path, fileByteLimit(relativePath), catalogMode);
           const expected = companionBlobShas.get(path);
           if (expected && FULL_SHA.test(expected)) {
             const actual = createHash("sha1")
@@ -412,13 +426,12 @@ export async function fetchGitHubRepo(
   }
 
   // Parallel downloads finish in any order; parsing must not depend on it.
-  const files = [...contents]
+  return [...contents]
     .map(([path, content]) => {
       const blobSha = companionBlobShas.get(path);
       return blobSha ? { path, content, blobSha } : { path, content };
     })
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { files, resolvedSha: sha };
 }
 
 function companionRefusal(companions: Array<[string, string]>): string | null {

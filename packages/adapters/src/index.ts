@@ -120,6 +120,7 @@ export * from "./integrations/connector-registry.js";
 export * from "./integrations/graphql-connectors.js";
 export * from "./integrations/installed-connectors.js";
 export * from "./integrations/integration-provider-settings.js";
+export { readLocalPlugin } from "./integrations/local-plugin.js";
 export * from "./integrations/plugin-connectors.js";
 export * from "./integrations/plugin-marketplace.js";
 export * from "./integrations/remote-mcp-details.js";

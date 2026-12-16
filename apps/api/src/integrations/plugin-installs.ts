@@ -428,6 +428,17 @@ export async function installPlugin(
     ? await requireManagedOrganizationId(deps.prisma, actor)
     : null;
   const plugin = await loadPlugin(deps, input.source, input.pluginDigest, signal);
+  return persistPlugin(deps, actor, plugin, input, organizationId, signal);
+}
+
+export async function persistPlugin(
+  deps: PluginInstallDeps,
+  actor: Actor,
+  plugin: LoadedPlugin,
+  input: { name: string; pluginParts?: PluginPart[] },
+  organizationId: string | null,
+  signal?: AbortSignal,
+): Promise<CapabilityInstall> {
   const parts = availableParts(plugin, input.pluginParts ?? ["connector", "skills"]);
   if (!parts.length) {
     throw new ORPCError("BAD_REQUEST", {
