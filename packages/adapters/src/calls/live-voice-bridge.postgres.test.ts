@@ -591,6 +591,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
 
   it("withholds a finished reply when access was revoked during work", async () => {
     const { session, newestRun, finish, revoke, client } = await connect({ delegates: false });
+    session.hear("What is on my calendar?");
     session.emit({
       type: "tool_call",
       callId: "t1",
