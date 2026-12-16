@@ -1,4 +1,5 @@
 name: PR metadata
+run-name: "PR metadata #${{ github.event.pull_request.number }}"
 
 # Use a read-only PR check. Load the checker from the default branch and inspect the merge as Git data.
 on:
@@ -19,7 +20,7 @@ env:
 
 jobs:
   check:
-    name: Validate PR metadata
+    name: "PR metadata #${{ github.event.pull_request.number }}"
     permissions:
       contents: read
       pull-requests: read

@@ -127,7 +127,8 @@ get_list() {
 
 check_runs() {
   get_list "repos/$1/commits/$2/check-runs" .check_runs |
-    jq '[.[] | {name, status, conclusion, html_url, app: .app.slug}]'
+    jq --arg pr "$3" '[.[] | select((.name | test("^PR metadata #[0-9]+$") | not) or .name == ("PR metadata #" + $pr))
+      | {name, status, conclusion, html_url, app: .app.slug}]'
 }
 
 # A workflow queued behind a runner backlog has no jobs yet, so it shows up
@@ -136,7 +137,9 @@ check_runs() {
 # A newer run of the same workflow replaces an older one.
 workflow_runs() {
   get_list "repos/$1/actions/runs?head_sha=$2" .workflow_runs |
-    jq '[.[] | select(.event | test("^(pull_request|pull_request_target|push)$"))
+    jq --arg pr "$3" '[.[] | select(.event | test("^(pull_request|pull_request_target|push)$"))
+      | select(.name != "PR metadata" or ((.display_title // "") | test("^PR metadata #[0-9]+$") | not)
+               or .display_title == ("PR metadata #" + $pr))
       | {id, workflow_id, event, name, status, conclusion, html_url}]
       | group_by([.workflow_id, .event]) | map(max_by(.id))'
 }
@@ -180,7 +183,7 @@ pending_count() {
     --argjson workflows "$3" --argjson all "$ALL_CHECKS" --argjson web "$WEB_E2E" \
     --arg web_check "$WEB_E2E_CHECK" --arg metadata_check "PR metadata #$4" '
     ($all == 1 or ($req | length == 0)) as $all_pending
-    | (if ($req | index("ci / Tests / Checks")) or any($statuses[]; .context == $metadata_check)
+    | (if ($req | index("ci / Tests / Checks")) or any($runs[]; .name == $metadata_check) or any($statuses[]; .context == $metadata_check)
        then [$metadata_check] else [] end) as $metadata
     | ($req + $metadata + (if $web == 1 then [$web_check] else [] end) | unique) as $watched
     | ([$watched[] as $c
@@ -492,9 +495,9 @@ digest() {
   fi
 
   local runs statuses workflows wf_failed pending failed
-  runs=$(check_runs "$repo" "$head") || die "could not read check runs"
+  runs=$(check_runs "$repo" "$head" "$pr") || die "could not read check runs"
   statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
-  workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
+  workflows=$(workflow_runs "$repo" "$head" "$pr") || die "could not read workflow runs"
   wf_failed=$(failed_workflows "$runs" "$workflows")
 
   # Legacy commit statuses gate a PR exactly like check runs do, so they have to
@@ -639,9 +642,9 @@ main() {
       head=$(jq -r .head.sha <<<"$pull")
       # Re-read each poll (free while unchanged) in case the PR was retargeted.
       required_checks "$repo" "$(jq -r .base.ref <<<"$pull")"
-      runs=$(check_runs "$repo" "$head") || die "could not read check runs"
+      runs=$(check_runs "$repo" "$head" "$pr") || die "could not read check runs"
       statuses=$(commit_statuses "$repo" "$head" "$pr") || die "could not read commit statuses"
-      workflows=$(workflow_runs "$repo" "$head") || die "could not read workflow runs"
+      workflows=$(workflow_runs "$repo" "$head" "$pr") || die "could not read workflow runs"
       # Wake as soon as there is something to act on, rather than when the slowest
       # check settles: a check that newly failed, or a finding not yet shown.
       # Failures already present at the start were seen and do not wake it again.
