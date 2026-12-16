@@ -454,7 +454,7 @@ const SIGN_IN_PRESETS: PresetRow[] = [
     "Resell Pro",
     "https://resellpro.com/mcp",
     "https://resellpro.com",
-    "Compare prices on active Vinted listings and listings observed as sold",
+    "Track sales in your Vinted shop and compare prices with similar items observed as sold",
   ],
 ];
 
