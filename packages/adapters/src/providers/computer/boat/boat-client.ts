@@ -72,12 +72,7 @@ const sharedPublicOnlyFetch = () => {
 };
 
 export function createBoatClient(
-  config: {
-    apiKey: BoatKey;
-    apiUrl?: string;
-    publicUrlsOnly?: boolean;
-    loadSdk?: typeof boatSdk;
-  },
+  config: { apiKey: BoatKey; apiUrl?: string; publicUrlsOnly?: boolean },
   api?: BoatSandboxSdk,
 ): BoatSandboxSdk {
   const gate = new BoatRequestGate();
@@ -94,10 +89,7 @@ export function createBoatClient(
     const fetchApi: typeof fetch = config.publicUrlsOnly
       ? sharedPublicOnlyFetch()
       : (input, init) => fetch(input, init);
-    return createBoatSdk(
-      { apiUrl: config.apiUrl, fetchApi, token, secret: () => sent, loadSdk: config.loadSdk },
-      gate,
-    );
+    return createBoatSdk({ apiUrl: config.apiUrl, fetchApi, token, secret: () => sent }, gate);
   };
   return boatClient(api ?? sdk(), () => sent, gate);
 }
@@ -218,35 +210,24 @@ function createBoatSdk(
     secret: () => string[];
     apiUrl?: string;
     fetchApi: typeof fetch;
-    loadSdk?: typeof boatSdk;
   },
   gate: BoatRequestGate,
 ): BoatSandboxSdk {
   const { fetchApi } = config;
-  const loadSdk = config.loadSdk ?? boatSdk;
   const apiUrl = (config.apiUrl ?? BOAT_API_BASE).replace(/\/$/, "");
   // The SDK loads on the first call, so a process without Boat configured never loads it.
-  let api: Promise<BoatApi> | undefined;
-  const loadApi = () => {
-    if (!api) {
-      const pending = loadSdk()
-        .then(
-          ({ BoatApi, Configuration }) =>
-            new BoatApi(
-              new Configuration({
-                basePath: apiUrl,
-                accessToken: config.token,
-                // The SDK defaults to its own HTTP/2 client; keep requests on the runtime fetch.
-                fetchApi: (input, init) => fetchApi(input, init),
-              }),
-            ),
-        )
-        .catch((error: unknown) => {
-          if (api === pending) api = undefined;
-          throw error;
-        });
-      api = pending;
-    }
+  let api: BoatApi | undefined;
+  const loadApi = async () => {
+    if (api) return api;
+    const { BoatApi, Configuration } = await boatSdk();
+    api ??= new BoatApi(
+      new Configuration({
+        basePath: apiUrl,
+        accessToken: config.token,
+        // The SDK defaults to its own HTTP/2 client; keep requests on the runtime fetch.
+        fetchApi: (input, init) => fetchApi(input, init),
+      }),
+    );
     return api;
   };
   const methods = Object.fromEntries(

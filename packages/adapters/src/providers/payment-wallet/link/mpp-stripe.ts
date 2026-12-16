@@ -14,9 +14,8 @@ export type StripeChargeChallenge = HttpPaymentChallenge & { networkId: string }
  */
 export async function readStripeChargeChallenge(
   wwwAuthenticate: string,
-  load = mppx,
 ): Promise<StripeChargeChallenge | null> {
-  const { Challenge } = await load();
+  const { Challenge } = await mppx();
   const challenge = findStripeCharge(Challenge, wwwAuthenticate);
   if (!challenge) return null;
   const terms = chargeTerms(challenge.request);

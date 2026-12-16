@@ -111,19 +111,13 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
 
   private readonly machines: UnreferencedMachineRecords | undefined;
 
-  private readonly loadSdk: () => Promise<typeof Railway>;
-
-  constructor(
-    { maxWorkspaceFileBytes, region, unreferencedMachines, ...options }: RailwaySandboxOptions,
-    loadSdk: () => Promise<typeof Railway> = () => import("railway"),
-  ) {
+  constructor({
+    maxWorkspaceFileBytes,
+    region,
+    unreferencedMachines,
+    ...options
+  }: RailwaySandboxOptions) {
     super();
-    let pending: Promise<typeof Railway> | undefined;
-    this.loadSdk = () =>
-      (pending ??= loadSdk().catch((error: unknown) => {
-        pending = undefined;
-        throw error;
-      }));
     this.machines = unreferencedMachines;
     this.maxWorkspaceFileBytes = z.coerce
       .number()
@@ -169,7 +163,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
     },
     context: AdapterContext,
   ): Promise<ComputerRef> {
-    const railway = await this.loadSdk();
+    const railway = await loadRailway();
     context.signal.throwIfAborted();
     if (request.providerRef && request.providerKind === "railway") {
       try {
@@ -254,7 +248,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   async isRunning(computer: ComputerRef, context: AdapterContext): Promise<boolean> {
-    const { SandboxNotFoundError } = await this.loadSdk();
+    const { SandboxNotFoundError } = await loadRailway();
     try {
       const sandbox = await this.lookup(computer, context);
       // Provisioning replaces a sandbox without PRIVATE networking.
@@ -365,7 +359,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
       throw new Error("could not list Railway workspace");
     const entries = result.stdout.split("\0");
     const sandbox = await this.connect(computer, context);
-    const { SandboxFileNotFoundError } = await this.loadSdk();
+    const { SandboxFileNotFoundError } = await loadRailway();
     type ExportFile = { path: string; executable: boolean; size: number };
     const listed: ExportFile[] = [];
     let listedBytes = 0;
@@ -474,7 +468,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   async keepAlive(computer: ComputerRef) {
-    const railway = await this.loadSdk();
+    const railway = await loadRailway();
     const sandbox = usable(
       railway,
       await connectSandbox(railway, computer.providerRef, this.options),
@@ -496,7 +490,7 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
   }
 
   private async delete(id: string, signal?: AbortSignal) {
-    const railway = await this.loadSdk();
+    const railway = await loadRailway();
     const options = signal ? { ...this.options, fetch: fetchUntil(signal) } : this.options;
     try {
       // Cleanup must still run when provisioning or preparation was canceled.
@@ -520,12 +514,12 @@ export class RailwaySandboxProvider extends LinuxDesktopSandbox implements Sandb
 
   private async connect(computer: ComputerRef, context: AdapterContext) {
     const sandbox = await this.lookup(computer, context);
-    return usable(await this.loadSdk(), sandbox);
+    return usable(await loadRailway(), sandbox);
   }
 
   private async lookup(computer: ComputerRef, context: AdapterContext) {
     context.signal.throwIfAborted();
-    return connectSandbox(await this.loadSdk(), computer.providerRef, {
+    return connectSandbox(await loadRailway(), computer.providerRef, {
       ...this.options,
       fetch: (input, init) =>
         railwayFetch(input, {
@@ -578,6 +572,8 @@ function railwayIdleTimeoutMinutes() {
   const minutes = Math.ceil((sandboxIdleMs() * 1.5) / 60_000);
   return minutes <= MAX_IDLE_TIMEOUT_MINUTES ? minutes : 0;
 }
+
+const loadRailway = () => import("railway");
 
 async function connectSandbox(railway: typeof Railway, id: string, options: ConnectOptions) {
   try {

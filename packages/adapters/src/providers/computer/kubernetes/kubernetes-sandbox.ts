@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 import { PassThrough } from "node:stream";
-import type * as KubernetesClient from "@kubernetes/client-node";
 import type {
   ConfigurationOptions,
   CoreV1Api,
@@ -245,11 +244,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private readonly homeColocateLabels: Record<string, string>;
   private clientsValue: KubernetesSandboxSdk | undefined;
 
-  constructor(
-    options: KubernetesSandboxOptions = {},
-    clients?: KubernetesSandboxSdk,
-    loadSdk: () => Promise<typeof KubernetesClient> = () => import("@kubernetes/client-node"),
-  ) {
+  constructor(options: KubernetesSandboxOptions = {}, clients?: KubernetesSandboxSdk) {
     super("kubernetes", "Kubernetes");
     this.namespace = options.namespace?.trim() || DEFAULT_NAMESPACE;
     this.runtimeClassName = options.runtimeClassName?.trim() || undefined;
@@ -269,15 +264,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
       throw new Error("a mounted Kubernetes home requires a pod-affinity namespace and labels");
     }
     this.clientsValue = clients;
-    let pending: Promise<typeof KubernetesClient> | undefined;
-    this.loadSdk = () =>
-      (pending ??= loadSdk().catch((error: unknown) => {
-        pending = undefined;
-        throw error;
-      }));
   }
-
-  private readonly loadSdk: () => Promise<typeof KubernetesClient>;
 
   protected override persistentHome(): boolean {
     return this.homeClaim !== undefined;
@@ -435,7 +422,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
 
   private async clients(): Promise<KubernetesSandboxSdk> {
     if (this.clientsValue) return this.clientsValue;
-    const kubernetes = await this.loadSdk();
+    const kubernetes = await loadKubernetes();
     if (this.clientsValue) return this.clientsValue;
     const config = new kubernetes.KubeConfig();
     config.loadFromDefault();
@@ -548,7 +535,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   ): Promise<T> {
     signal.throwIfAborted();
     const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
-    const request = Promise.all([this.loadSdk(), this.clients()]).then(
+    const request = Promise.all([loadKubernetes(), this.clients()]).then(
       ([{ Observable }, clients]) =>
         call(clients.core, {
           middlewareMergeStrategy: "append",
@@ -757,6 +744,8 @@ function execSocketError(event: unknown): unknown {
   const { error, message } = event as { error?: unknown; message?: string };
   return event instanceof Error ? event : (error ?? new Error(message || "Kubernetes exec failed"));
 }
+
+const loadKubernetes = () => import("@kubernetes/client-node");
 
 function podNameForBot(botId: string): string {
   const normalized = botId
