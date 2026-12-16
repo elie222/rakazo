@@ -17,6 +17,11 @@ describe("isFarewell", () => {
     "¡Hasta mañana!",
     "listo, eso sería todo, muchas gracias",
     "termina la llamada",
+    "Do widzenia!",
+    "Dobra, dzięki, to wszystko na dziś.",
+    "Ok, na razie",
+    "Rozłącz się",
+    "Zakończ rozmowę.",
   ])("hears %j as the end of the call", (text) => {
     expect(isFarewell(text)).toBe(true);
   });
@@ -34,6 +39,12 @@ describe("isFarewell", () => {
     "¿Eso es todo?",
     "¿Nada más?",
     "That's all?",
+    "to wszystko źle, popraw to",
+    "powiedz Ani do widzenia",
+    "zakończ rozmowę z klientem mailem",
+    "To wszystko?",
+    "dobra, na dziś wystarczy maili, a co jutro",
+    "dzięki",
   ])("keeps the call going for %j", (text) => {
     expect(isFarewell(text)).toBe(false);
   });

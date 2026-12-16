@@ -82,13 +82,17 @@ import {
   persistVoiceCredential,
   prepareVoice,
   toVoiceCredential,
-  updateVoiceSpeechModel,
   voiceContext,
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
+import {
+  listConnectionVoices,
+  updateVoiceRealtimeModel,
+  updateVoiceSpeechModel,
+} from "../calls/voice-models.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
@@ -749,6 +753,7 @@ export function accountRoutes(ctx: RouterContext) {
             isDefault: preference?.isDefault ?? false,
             voiceId: preference?.voiceId ?? "",
             speechModel: preference?.speechModel ?? "",
+            realtimeModel: preference?.realtimeModel,
             ...details[index],
           });
         });
@@ -793,6 +798,14 @@ export function accountRoutes(ctx: RouterContext) {
         await preferencesChanged(context.actor.userId);
         return credential;
       }),
+      setRealtimeModel: authed.voice.setRealtimeModel.handler(async ({ context, input }) => {
+        const credential = await updateVoiceRealtimeModel(deps, context.actor, {
+          ...input,
+          signal: context.signal,
+        });
+        await preferencesChanged(context.actor.userId);
+        return credential;
+      }),
       voices: authed.voice.voices.handler(async ({ context, input }) => {
         // A named provider lists its voices even before the copy has a default voice.
         const row = input.provider
@@ -805,20 +818,16 @@ export function accountRoutes(ctx: RouterContext) {
             )
           : await loadDefaultVoiceCredential(deps, context.actor, input.scope, context.signal);
         if (!row) return [];
-        const provider = await voiceProviderFor(deps, row.cred.provider);
+        const { provider, speechModel, realtimeModel } = row.cred;
         const language = input.language?.trim().toLowerCase() || undefined;
-        return withVoiceConnection(row.cred.provider, row.linked, () =>
+        return withVoiceConnection(provider, row.linked, () =>
           voiceCatalogCache.get(
-            ["voices", row.cred.provider, row.apiKey, row.cred.speechModel ?? "", language],
+            ["voices", provider, row.apiKey, speechModel ?? "", realtimeModel, language],
             () =>
-              provider.listVoices(
-                row.apiKey,
-                voiceContext(context.actor, AbortSignal.timeout(20_000)),
-                {
-                  language: input.language,
-                  model: row.cred.speechModel || undefined,
-                },
-              ),
+              listConnectionVoices(deps, context.actor, row, {
+                language: input.language,
+                signal: AbortSignal.timeout(20_000),
+              }),
           ),
         );
       }),

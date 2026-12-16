@@ -58,11 +58,20 @@ export type RealtimeVoiceEvent =
   /** The far end started talking: stop playing what is queued. */
   | { type: "speech_started"; audioStartMs?: number; itemId?: string }
   | { type: "speech_partial"; delta: string }
-  /** A finished line of speech: the model's own (`agent`) or the far end's (`party`). */
+  /**
+   * Sent by a session that `delegates` whenever new words of the far end arrive, ahead of the
+   * `transcript` they end up in. Unlike `speech_started` it leaves playback alone.
+   */
+  | { type: "party_speaking" }
+  /**
+   * A finished line of speech: the model's own (`agent`) or the far end's (`party`). `relayed`
+   * marks the model reading out a result it was handed with `toolResult`.
+   */
   | {
       type: "transcript";
       speaker: "agent" | "party";
       text: string;
+      relayed?: boolean;
       itemId?: string;
       currentFinal?: boolean;
     }
@@ -75,6 +84,11 @@ export type RealtimeVoiceEvent =
       name: string;
       arguments: string;
     }
+  /**
+   * The model handed the caller's latest words to the application, which answers with
+   * `toolResult`. It follows the `transcript` of those words, when there were any.
+   */
+  | { type: "delegation"; callId: string }
   /** The session ended; `error` says why when it was not closed on purpose. */
   | { type: "closed"; error?: string };
 
@@ -89,6 +103,12 @@ export interface RealtimeVoiceSessionRequest {
   language?: string;
   /** Audio format both ways; defaults to `pcmu_8k` for phone lines. */
   audioFormat?: RealtimeAudioFormat;
+  /**
+   * For a model that hands work over with `delegation` events and takes no `tools`; refused by
+   * such a model when missing. `instructions` replaces the request's own, and `context` carries
+   * per-call facts, such as the current time, outside that stable text.
+   */
+  delegation?: { instructions: string; context?: string };
   /** Called for each event, in order. */
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
@@ -96,6 +116,8 @@ export interface RealtimeVoiceSessionRequest {
 
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
+  /** The model sends `delegation` events, and takes any number of results for each. */
+  readonly delegates?: boolean;
   /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
   appendAudio(payload: string, boundedReplay?: boolean): boolean;
   /** Signal the end of caller audio and allow final transcription events before closing. */
@@ -108,8 +130,9 @@ export interface RealtimeVoiceSession {
   appendText?(text: string, respond: boolean): boolean;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
   instruct(text: string): void;
-  /** Answers a `tool_call`; `respond` lets the model speak after reading it. */
+  /** Answers a `tool_call` or `delegation`; `respond` lets the model speak after reading it. */
   toolResult(callId: string, output: string, respond: boolean): void;
+  /** Reports any unfinished `transcript` before it returns, then ends the session. */
   close(): Promise<void>;
 }
 
