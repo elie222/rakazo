@@ -17,6 +17,7 @@ interface ComposeService {
   command?: unknown;
   user?: string;
   build?: unknown;
+  stop_grace_period?: string;
   healthcheck?: { test?: string[] };
 }
 
@@ -71,6 +72,10 @@ describe("every self-hosted stack", () => {
       merge: true,
     }) as { services: Record<string, ComposeService> };
     return { file, services };
+  });
+
+  it.each(stacks)("gives the API time to drain before it is killed in $file", ({ services }) => {
+    expect(services.api?.stop_grace_period).toBe("30s");
   });
 
   it.each(stacks)("waits for Postgres over TCP in $file", ({ services }) => {

@@ -175,6 +175,7 @@ services:
       - node
       - --enable-source-maps
       - dist/index.js
+    stop_grace_period: 30s
     init: true
     security_opt:
       - no-new-privileges:true
