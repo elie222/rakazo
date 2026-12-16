@@ -1130,6 +1130,8 @@ model SpacePolicy {
   restrictTools     Boolean  @default(false)
   /// `app:<slug>`, `mcp:<server id>` or `capability:<install id>`.
   allowedTools      String[] @default([])
+  /// What bots may do when addressed by voice in a meeting (`MEETING_ACTIONS`); none by default.
+  meetingActions    String[] @default([])
   updatedAt         DateTime @updatedAt
 
   @@map("space_policies")
@@ -1823,6 +1825,9 @@ model Run {
   browserEgressDeviceId String?
   // Original run for delegated work; authorization is recovered from its user message.
   delegatedFromRunId   String?
+  // Set for work someone asked of the bot by voice in this meeting; its tools are the Space's meeting actions.
+  meetingSessionId     String?
+  meetingSession       MeetingSession?   @relation(fields: [meetingSessionId], references: [id], onDelete: SetNull)
   checkpoint           String?
   clientNonce          String?
   sourceMessageId      String?
@@ -1867,6 +1872,7 @@ model Run {
   // Partial index runs_bot_outcome_pending_idx (unreturned bot-message outcomes) is created in SQL.
   // Partial index runs_helper_outcome_pending_idx (unreturned background-helper outcomes) is created in SQL.
   @@index([routineId, createdAt])
+  @@index([meetingSessionId])
   @@map("runs")
 }
 
@@ -4152,6 +4158,7 @@ model MeetingSession {
   attendees    String?   @db.Text
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
+  runs           Run[]
   error        String?
   requestedAt  DateTime?
   receivedAt   DateTime?

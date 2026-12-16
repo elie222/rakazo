@@ -116,7 +116,10 @@ vi.mock("../../components/native/native-action-button", () => ({
     createElement("button", { type: "button", onClick: onPress }, label),
 }));
 vi.mock("../../components/native/native-switch", () => ({ NativeSwitch: toggle }));
-vi.mock("../../components/settings/space-policy-group", () => ({ SpacePolicyGroup: () => null }));
+vi.mock("../../components/settings/space-policy-group", () => ({
+  MeetingActionsGroup: () => null,
+  SpacePolicyGroup: () => null,
+}));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: element("section"),
   SettingsRow: ({

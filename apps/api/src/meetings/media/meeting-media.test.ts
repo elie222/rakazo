@@ -2,6 +2,8 @@ import type { AgentRunRequest, AgentRuntime, VoiceProvider } from "@rakazo/adapt
 import { ModelAccountError, VoiceAccountError } from "@rakazo/adapter-kit";
 import { NoVoiceConfigured, UnavailableModelForAuthError } from "@rakazo/adapters";
 import { MEETING_MEDIA_PATH } from "@rakazo/adapters/meeting-media";
+import type { MeetingAction } from "@rakazo/contracts";
+import { containsMeetingTranscript } from "@rakazo/contracts";
 import { MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -31,6 +33,10 @@ vi.mock("../../calls/voice.js", () => ({
 }));
 vi.mock("../../voice/deployment-consent.js", () => ({ hasDeploymentVoiceConsent: vi.fn() }));
 vi.mock("@rakazo/adapters", () => ({
+  MEETING_ACTION_DESCRIPTIONS: {
+    read_calendar: "read the user's calendar",
+    web_search: "search the web",
+  },
   NoVoiceConfigured: class extends Error {},
   UnavailableModelForAuthError: class extends Error {},
   isRetiredModelCredentialError: () => false,
@@ -59,7 +65,12 @@ const voiceDeps = {
   secrets: {} as VoiceDeps["secrets"],
 };
 
-function fixture(modelText: string) {
+type HandOverDeps = Pick<Parameters<typeof createMeetingMedia>[0], "handOver" | "handedOverAnswer">;
+
+function fixture(
+  modelText: string,
+  meeting: HandOverDeps & { meetingActions?: MeetingAction[] } = {},
+) {
   const run = vi.fn<AgentRuntime["run"]>(async function* () {
     yield { type: "done", text: modelText };
   });
@@ -90,7 +101,10 @@ function fixture(modelText: string) {
       botName: "Atlas",
       voice: true,
       admitted: true,
+      meetingActions: meeting.meetingActions ?? [],
     }),
+    handOver: meeting.handOver,
+    handedOverAnswer: meeting.handedOverAnswer,
   });
   const app = new Hono();
   media.mount(app);
@@ -101,6 +115,11 @@ function fixture(modelText: string) {
     run,
     resolveModel,
     token,
+    result: (pending: string) =>
+      app.request(`${MEETING_MEDIA_PATH}/result`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "x-meeting-pending": pending },
+      }),
     say: (options?: { context?: string; grant?: string }) =>
       app.request(`${MEETING_MEDIA_PATH}/turn`, {
         method: "POST",
@@ -335,3 +354,87 @@ describe("meeting microphone readiness", () => {
 function actorForRun() {
   return { userId: actor.userId, spaceId: actor.spaceId, botId: "emulator-bot" };
 }
+
+describe("meeting requests handed to the bot", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(transcribeVoice).mockResolvedValue({ text: "Atlas, am I free on Friday?" });
+    vi.mocked(synthesizeVoice).mockResolvedValue({
+      bytes: meetingAudioWav(meetingTone(MEETING_SAMPLE_RATE)),
+      mimeType: "audio/wav",
+    });
+  });
+
+  const handedOver = '{"reply":"Let me check.","request":"Is the user free on Friday?"}';
+
+  it("offers nothing to hand over while the Space allows no meeting action", async () => {
+    const handOver = vi.fn(async () => "run-1");
+    const { run, say } = fixture(handedOver, { handOver });
+    const response = await say();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-meeting-pending")).toBeNull();
+    expect(handOver).not.toHaveBeenCalled();
+    const [request] = run.mock.calls[0]!;
+    expect(request.instructions).not.toContain("hand a request");
+    expect(JSON.parse(request.prompt)).not.toHaveProperty("abilities");
+  });
+
+  it("hands an allowed request to the bot as untrusted meeting speech and voices its answer", async () => {
+    const handOver = vi.fn(async () => "run-1");
+    let answer: { pending: true } | { pending: false; text: string | null } = { pending: true };
+    const handedOverAnswer = vi.fn(async () => answer);
+    const { run, say, result } = fixture(handedOver, {
+      meetingActions: ["read_calendar"],
+      handOver,
+      handedOverAnswer,
+    });
+    const response = await say();
+    expect(response.status).toBe(200);
+    const [request] = run.mock.calls[0]!;
+    expect(request.instructions).toContain("read the user's calendar");
+    expect(request.tools).toEqual([]);
+    expect(synthesizeVoice).toHaveBeenCalledWith(
+      expect.anything(),
+      actor,
+      expect.objectContaining({ text: "Let me check." }),
+    );
+    const [session, task] = handOver.mock.calls[0]! as unknown as [
+      { sessionId: string },
+      { prompt: string; speech: string },
+    ];
+    expect(session.sessionId).toBe("joined-session");
+    expect(task.speech).toBe("Atlas, am I free on Friday?");
+    expect(task.prompt).toContain("Request: Is the user free on Friday?");
+    expect(task.prompt).toContain("read the user's calendar");
+    expect(containsMeetingTranscript(task.prompt)).toBe(true);
+
+    const pending = response.headers.get("x-meeting-pending")!;
+    expect(pending).toBeTruthy();
+    expect((await result(pending)).status).toBe(202);
+    answer = { pending: false, text: "**Yes**, you are free on [Friday](https://example.test)." };
+    const spoken = await result(pending);
+    expect(spoken.status).toBe(200);
+    expect(spoken.headers.get("content-type")).toBe("audio/wav");
+    expect(handedOverAnswer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: "joined-session" }),
+      "run-1",
+      expect.any(AbortSignal),
+    );
+    expect(synthesizeVoice).toHaveBeenLastCalledWith(
+      expect.anything(),
+      actor,
+      expect.objectContaining({ text: "Yes, you are free on Friday." }),
+    );
+    answer = { pending: false, text: null };
+    expect((await result(pending)).status).toBe(204);
+  });
+
+  it("refuses a result token it did not seal for this grant", async () => {
+    const { result } = fixture(handedOver, {
+      meetingActions: ["read_calendar"],
+      handOver: async () => "run-1",
+      handedOverAnswer: async () => ({ pending: false, text: "Yes." }),
+    });
+    expect((await result("run:run-1")).status).toBe(400);
+  });
+});

@@ -665,6 +665,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       billingEnabled: modelCreditsEnabled,
       providerId: meetingProvider.describe().id,
       enabled: (spaceId) => meetings.enabled(spaceId),
+      events,
+      jobs,
+      realtime,
     });
   const pluginMarketplace = createPluginMarketplace(
     pluginMarketplaceRead,

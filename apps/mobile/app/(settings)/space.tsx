@@ -15,7 +15,10 @@ import {
 } from "../../components/settings/approval-settings-rows";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
-import { SpacePolicyGroup } from "../../components/settings/space-policy-group";
+import {
+  MeetingActionsGroup,
+  SpacePolicyGroup,
+} from "../../components/settings/space-policy-group";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { MenuPicker } from "../../components/ui/menu-picker";
 import { errorText } from "../../lib/api/user-error";
@@ -220,6 +223,7 @@ export default function SpaceSettings() {
         </SettingsGroup>
       ) : null}
       {space ? <SpacePolicyGroup spaceId={space} target={target} /> : null}
+      {space ? <MeetingActionsGroup spaceId={space} target={target} /> : null}
     </SettingsScreen>
   );
 }

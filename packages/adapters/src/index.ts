@@ -155,6 +155,7 @@ export * from "./media/media-video-poll.js";
 export * from "./meetings/calendar/calendar-accounts.js";
 export * from "./meetings/calendar/calendar-notifications.js";
 export * from "./meetings/calendar/calendar-service.js";
+export * from "./meetings/meeting-actions.js";
 export * from "./meetings/meeting-provider.js";
 export * from "./meetings/meeting-service.js";
 export { MEETING_TRANSCRIPT_STORAGE_PREFIX } from "./meetings/meeting-transcript.js";
