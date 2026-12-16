@@ -146,7 +146,7 @@ describe("mobile live voice client", () => {
     expect(onEnd).not.toHaveBeenCalled();
   });
 
-  it.each(["no frames", "first frame", "hang up", "hang up during stop"])(
+  it.each(["no frames", "greeting", "first frame", "hang up", "hang up during stop"])(
     "only hands off an unmuted, empty stream after releasing the microphone: %s",
     async (scenario) => {
       vi.useFakeTimers();
@@ -189,6 +189,12 @@ describe("mobile live voice client", () => {
         await vi.advanceTimersByTimeAsync(5000);
         expect(fake.native.stop).not.toHaveBeenCalled();
         client.setMuted(false);
+        if (scenario === "greeting") {
+          socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAAA" }) });
+          await vi.advanceTimersByTimeAsync(4000);
+          expect(fake.native.stop).not.toHaveBeenCalled();
+          fake.emitDrained();
+        }
         if (scenario === "first frame") fake.emitAudio("AAAA");
         if (scenario === "hang up") client.close();
         await vi.advanceTimersByTimeAsync(3500);
@@ -196,7 +202,8 @@ describe("mobile live voice client", () => {
         if (scenario === "hang up during stop") active = false;
         stopped.resolve();
         await vi.advanceTimersByTimeAsync(0);
-        if (scenario === "no frames") expect(onFallback).toHaveBeenCalledWith(expect.any(String));
+        if (scenario === "no frames" || scenario === "greeting")
+          expect(onFallback).toHaveBeenCalledWith(expect.any(String));
         else expect(onFallback).not.toHaveBeenCalled();
         client.close();
         expect(fake.native.stop).toHaveBeenCalledTimes(1);

@@ -126,7 +126,7 @@ export function startMobileLiveVoiceSession(
     if (sentAudio) return;
     sentAudio = true;
     clearCaptureTimer();
-    host.onUpdate({ phase: "listening", caption: "" });
+    if (!playing) host.onUpdate({ phase: "listening", caption: "" });
   };
 
   const teardown = (reason?: { error?: string; farewell?: string; allowFallback?: boolean }) => {
@@ -179,7 +179,7 @@ export function startMobileLiveVoiceSession(
 
   // PCM frames arrive even in silence. A successful engine start alone does not prove capture.
   const syncCapture = () => {
-    if (closed || !audioStarted || !audio) return;
+    if (closed || drainingReason || !audioStarted || !audio) return;
     const muted = userMuted || host.isMuted();
     audio.setMuted(muted);
     if (muted) clearCaptureTimer();
@@ -199,6 +199,21 @@ export function startMobileLiveVoiceSession(
     }
   };
 
+  const finishPlayback = () => {
+    playing = false;
+    if (closed || !host.isActive()) return;
+    if (drainingReason) {
+      teardown(drainingReason);
+      return;
+    }
+    // The first-frame timeout may have expired during a greeting.
+    if (sentAudio) host.onUpdate({ phase: "listening" });
+    else {
+      host.onUpdate({ phase: "thinking" });
+      syncCapture();
+    }
+  };
+
   const startNativeAudio = async (): Promise<void> => {
     if (closed || !audio) {
       teardown({ error: t`Live voice audio is unavailable on this device.` });
@@ -210,15 +225,7 @@ export function startMobileLiveVoiceSession(
           return;
         sendAudio(base64);
       });
-      drainedSub = audio.addListener("onPlaybackDrained", () => {
-        playing = false;
-        if (closed || !host.isActive()) return;
-        if (drainingReason) {
-          teardown(drainingReason);
-        } else {
-          host.onUpdate({ phase: "listening" });
-        }
-      });
+      drainedSub = audio.addListener("onPlaybackDrained", finishPlayback);
       await audio.start(VOICE_LIVE_SAMPLE_RATE);
       if (closed) {
         void bestEffort("live-voice.stop-late-audio", audio.stop());
@@ -303,9 +310,8 @@ export function startMobileLiveVoiceSession(
           if (host.isActive()) host.onUpdate({ phase: "speaking" });
           return;
         case "speech_started":
-          playing = false;
           audio?.flush();
-          if (host.isActive()) host.onUpdate({ phase: "listening" });
+          finishPlayback();
           return;
         case "transcript": {
           const trimmed = msg.text.trim();
