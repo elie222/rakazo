@@ -2,6 +2,7 @@ import type { JobPublisher, RealtimeFanout } from "@rakazo/adapter-kit";
 import { wakeRun } from "@rakazo/adapters";
 import type { configuredMeetingMedia } from "@rakazo/adapters/meeting-media";
 import { meetingTranscriptMessage } from "@rakazo/contracts";
+import { notificationAvatarSource } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
 import {
   ChangeLatch,
@@ -159,7 +160,7 @@ export function appMeetingMedia(
             userId: true,
             spaceId: true,
             botId: true,
-            bot: { select: { name: true } },
+            bot: { select: { name: true, color: true, avatarSet: true } },
             status: true,
           },
         });
@@ -183,6 +184,7 @@ export function appMeetingMedia(
         actor,
         botId: session.botId,
         botName: session.bot.name,
+        avatar: notificationAvatarSource({ id: session.botId, ...session.bot }),
         admitted: session.status === "joined",
         voice: config.voice,
         meetingActions: session.meetingActions,
