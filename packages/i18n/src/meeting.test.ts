@@ -1,6 +1,11 @@
 import { i18n } from "@lingui/core";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
-import { meetingAttendeesLabel, recordingStatus, transcriptTime } from "./meeting";
+import {
+  meetingAttendeesLabel,
+  recordingStatus,
+  transcriptionPaused,
+  transcriptTime,
+} from "./meeting";
 
 beforeAll(() => {
   i18n.activate("en");
@@ -65,3 +70,14 @@ it.each([{ multipart: true }, { audienceUnknown: true }, { destinationChanged: t
     expect(combined).not.toContain(recordingStatus(saved));
   },
 );
+
+it("shows the voice service reason and hides transport details when captions pause", () => {
+  const paused = (message: string) =>
+    transcriptionPaused({
+      consentRequired: false,
+      captionStorageFailed: false,
+      transcriptionError: new Error(message),
+    });
+  expect(paused("Voice quota exhausted.")).toContain("Voice quota exhausted.");
+  expect(paused("Failed to fetch")).toContain("Could not reach the server");
+});
