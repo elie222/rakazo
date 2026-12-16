@@ -266,16 +266,17 @@ function registerPointAsk(deps: {
     }
     if (action === "try") {
       if (!isPointAccelerator(accelerator) || !desktop.mainWindow?.isFocused()) return null;
-      return updatePrefs({
+      return updatePrefs("setup", {
         ...prefs,
         shortcut: true,
         accelerator,
         setup: prefs.setup === "permissions" ? "permissions" : "intro",
       });
     }
-    if (action === "dismiss" && !prefs.setup) return updatePrefs({ ...prefs, setup: "dismissed" });
+    if (action === "dismiss" && !prefs.setup)
+      return updatePrefs("settings", { ...prefs, setup: "dismissed" });
     if (action === "continue" && prefs.setup === "intro" && platform === "darwin") {
-      return updatePrefs({ ...prefs, setup: "permissions" });
+      return updatePrefs("setup", { ...prefs, setup: "permissions" });
     }
     if (
       (action === "finish" && settings().permissions?.accessibility) ||
@@ -283,7 +284,7 @@ function registerPointAsk(deps: {
     ) {
       if (!desktop.mainWindow?.isFocused()) return null;
       closePointPermission();
-      const saved = await updatePrefs({ ...prefs, setup: "done" });
+      const saved = await updatePrefs("setup", { ...prefs, setup: "done" });
       if (saved && sentFrom("app", event) && desktop.mainWindow?.isFocused()) {
         desktop.mainWindow.hide();
         await point.activate(true);
@@ -297,7 +298,7 @@ function registerPointAsk(deps: {
     const { shortcut, accelerator, tray } = value as Record<string, unknown>;
     if (typeof shortcut !== "boolean" || typeof tray !== "boolean") return null;
     if (!isPointAccelerator(accelerator)) return null;
-    return updatePrefs({
+    return updatePrefs("settings", {
       ...prefs,
       shortcut,
       accelerator,
@@ -308,11 +309,8 @@ function registerPointAsk(deps: {
     });
   });
 
-  async function updatePrefs(next: PointAskPrefs) {
-    const rebind =
-      next.shortcut !== prefs.shortcut ||
-      next.accelerator !== prefs.accelerator ||
-      (next.shortcut && !hotkey.active);
+  async function updatePrefs(source: "setup" | "settings", next: PointAskPrefs) {
+    const rebind = hotkey.needsRebind(source, prefs, next);
     if (rebind && !hotkey.bind(next)) {
       hotkey.bind(prefs);
       return null;

@@ -70,6 +70,13 @@ export function pointShortcut(
     get active() {
       return active;
     },
+    needsRebind(source: "setup" | "settings", current: PointAskPrefs, next: PointAskPrefs) {
+      return (
+        next.shortcut !== current.shortcut ||
+        next.accelerator !== current.accelerator ||
+        (source === "setup" && next.shortcut && !active)
+      );
+    },
     bind({ shortcut, accelerator }: PointAskPrefs): boolean {
       if (held) keys.unregister(held);
       const taken =

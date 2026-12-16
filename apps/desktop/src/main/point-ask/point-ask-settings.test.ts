@@ -49,6 +49,18 @@ describe("pointShortcut", () => {
     };
   }
 
+  it("allows tray changes while a shortcut is taken but retries it during setup", () => {
+    const shortcut = pointShortcut(
+      keys([prefs.accelerator]),
+      () => {},
+      () => false,
+    );
+    expect(shortcut.bind(prefs)).toBe(false);
+    expect(shortcut.needsRebind("settings", prefs, { ...prefs, tray: false })).toBe(false);
+    expect(shortcut.needsRebind("setup", prefs, { ...prefs, setup: "done" })).toBe(true);
+    expect(shortcut.needsRebind("settings", prefs, { ...prefs, accelerator: "Alt+P" })).toBe(true);
+  });
+
   it("accepts a chord the system refuses when the compositor delivers it", () => {
     let compositor = true;
     const shortcut = pointShortcut(
