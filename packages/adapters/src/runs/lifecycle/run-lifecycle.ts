@@ -54,7 +54,7 @@ import { wakeRun } from "../wakeups/wake-run.js";
 import {
   claimWaitsForChat,
   isWaitingForFirstChatTurn,
-  startRunsWaitingOnChat,
+  startNextRunWaitingOnChat,
 } from "./chat-wait.js";
 import { notifyRun } from "./run-notifications.js";
 import { RunOriginUnauthorizedError } from "./run-origin.js";
@@ -686,7 +686,7 @@ export async function finishRunAttempt(
     }
   }
   if (!deps.shutdownSignal?.aborted && !lease.handedBack) {
-    await bestEffort("start runs waiting on the chat", startRunsWaitingOnChat(deps, run));
+    await bestEffort("start next run waiting on the chat", startNextRunWaitingOnChat(deps, run));
   }
   if (deps.shutdownSignal?.aborted) {
     // A renewal still in flight must not treat this release as a lost lease.
