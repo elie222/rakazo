@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ComposerMention, ComposerMentionBinding, SlashActionId } from "@rakazo/core";
 import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
-import { BotAvatar, resolvePersonaColorDef } from "@rakazo/ui-web";
+import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { Box, Clock, Puzzle, X } from "lucide-react";
 import type { Ref } from "react";
 import { Fragment, useState } from "react";
@@ -41,76 +41,52 @@ function ConnectorMentionIcon({
   return <Puzzle size={size} strokeWidth={1.7} className="shrink-0 text-muted-foreground" />;
 }
 
-export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
-  if (mention.kind === "routine") {
+export function MentionOptionIcon({
+  mention,
+  compact = false,
+}: {
+  mention: ComposerMention;
+  compact?: boolean;
+}) {
+  if (mention.kind === "bot") {
     return (
-      <span className="grid size-5 shrink-0 place-items-center text-muted-foreground">
-        <Clock size={16} strokeWidth={1.7} />
-      </span>
+      <BotAvatar
+        avatarSet={mention.avatarSet}
+        color={mention.color ?? FALLBACK_BOT_COLOR}
+        identity={mention.id}
+        size={compact ? 12 : 20}
+      />
     );
-  }
-  if (mention.kind === "connector") {
-    return (
-      <span className="grid size-5 shrink-0 place-items-center">
-        <ConnectorMentionIcon logo={mention.logo} size={16} className="size-5" />
-      </span>
-    );
-  }
-  if (mention.kind === "group") {
-    return (
-      <span
-        // off-scale: glyph must fit the small icon dot
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[10px] font-medium text-foreground/75"
-      >
-        G
-      </span>
-    );
-  }
-  if (mention.kind === "everyone") {
-    return (
-      <span
-        // off-scale: glyph must fit the small icon dot
-        className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[10px] font-medium text-foreground/75"
-      >
-        @
-      </span>
-    );
-  }
-  return (
-    <BotAvatar
-      avatarSet={mention.avatarSet}
-      color={mention.color ?? FALLBACK_BOT_COLOR}
-      identity={mention.id}
-      size={20}
-    />
-  );
-}
-
-function MentionCardIcon({ mention }: { mention: ComposerMention }) {
-  if (mention.kind === "routine") {
-    return <Clock size={12} strokeWidth={1.7} className="text-muted-foreground/70" />;
-  }
-  if (mention.kind === "connector") {
-    return <ConnectorMentionIcon logo={mention.logo} size={12} className="size-3" />;
   }
   if (mention.kind === "group" || mention.kind === "everyone") {
     return (
       <span
         // off-scale: glyph must fit the small icon dot
-        className="grid size-3 place-items-center rounded-full bg-accent text-[9px] leading-none text-foreground/75"
+        className={cn(
+          "grid place-items-center rounded-full bg-accent text-foreground/75",
+          compact ? "size-3 text-[9px] leading-none" : "size-5 shrink-0 text-[10px] font-medium",
+        )}
       >
         {mention.kind === "group" ? "G" : "@"}
       </span>
     );
   }
-  return (
-    <BotAvatar
-      avatarSet={mention.avatarSet}
-      color={mention.color ?? FALLBACK_BOT_COLOR}
-      identity={mention.id}
-      size={12}
-    />
-  );
+  const size = compact ? 12 : 16;
+  const icon =
+    mention.kind === "connector" ? (
+      <ConnectorMentionIcon
+        logo={mention.logo}
+        size={size}
+        className={compact ? "size-3" : "size-5"}
+      />
+    ) : (
+      <Clock
+        size={size}
+        strokeWidth={1.7}
+        className={compact ? "text-muted-foreground/70" : "text-muted-foreground"}
+      />
+    );
+  return compact ? icon : <span className="grid size-5 shrink-0 place-items-center">{icon}</span>;
 }
 
 export function ComposerMentionHighlights({
@@ -153,7 +129,10 @@ export function MentionChip({
     <span
       data-testid={sent ? "sent-mention" : "mention-chip"}
       data-mention-kind={mention.kind}
-      className="rounded-full bg-accent ring-1 ring-accent box-decoration-clone"
+      className={cn(
+        "rounded-full bg-accent ring-1 ring-accent box-decoration-clone",
+        sent && "mx-1 inline-flex items-start gap-1 px-1.5",
+      )}
       style={
         mention.kind === "bot" && mention.color
           ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
@@ -163,7 +142,7 @@ export function MentionChip({
       <span className="relative text-transparent">
         @
         <span className="absolute inset-0 grid place-items-center">
-          <MentionCardIcon mention={mention} />
+          <MentionOptionIcon mention={mention} compact />
         </span>
       </span>
       {text.slice(1)}
