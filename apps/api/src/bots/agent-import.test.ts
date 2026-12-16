@@ -561,6 +561,48 @@ describe("importing several Grok Bots at once", () => {
         status: "pending",
       }),
     ]);
+
+    // When the managed catalog is unavailable while personal MCP is disabled, hand over a
+    // reconnect note instead of silently dropping the selected app.
+    const unavailablePosted: unknown[][] = [];
+    const unavailableDb = new Proxy(
+      fakeDb(false) as Record<string, Record<string, (...args: unknown[]) => unknown>>,
+      {
+        get(target, prop: string) {
+          if (prop === "message") {
+            return new Proxy(target.message!, {
+              get(msgTarget, method: string) {
+                if (method === "create") {
+                  return async (args: { data: { blocks: unknown[] } }) => {
+                    unavailablePosted.push(args.data.blocks);
+                    return (msgTarget.create as (a: unknown) => unknown)(args);
+                  };
+                }
+                return msgTarget[method];
+              },
+            });
+          }
+          return target[prop];
+        },
+      },
+    ) as never;
+    const unavailableDeps = services({
+      prisma: unavailableDb,
+      createBot: async (_actor, request) => {
+        await request.seed(unavailableDb, bot.id);
+        return bot;
+      },
+      managedAppCatalog: async () => [],
+    });
+    await createImportedBots(unavailableDeps, actor, {
+      agents: [{ importKey: "import-key-org-outage", files }],
+    });
+    expect(unavailablePosted).toContainEqual([
+      expect.objectContaining({
+        kind: "text",
+        text: expect.stringContaining("Gmail"),
+      }),
+    ]);
   });
 });
 

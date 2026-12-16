@@ -566,6 +566,16 @@ export async function writeImportedBot<PreparedKey>(
     services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
   );
   // Enforce the personal-MCP policy only on the raw-server route; managed connectors stay allowed.
+  // Any selected preset that couldn't match a managed connector (e.g. during an outage) is handed
+  // to the bot's chat as a reconnect note instead of being silently dropped.
+  const blockedPresetLeftovers =
+    built.allowPersonalMcp === false
+      ? remainingServers.map((server, index) => ({
+          id: `leftover:managed-app:${index}`,
+          title: server.title.replace(/\s+/g, " ").slice(0, 80),
+          content: "A connected app. Connect it again.",
+        }))
+      : [];
   const servers = built.allowPersonalMcp === false ? [] : remainingServers;
   const routines = selected(plan.routines, input.selection.routines).map(
     (item) => routineInputs.get(item.id)!,
@@ -852,10 +862,13 @@ export async function writeImportedBot<PreparedKey>(
       await announceAdded(tx, botId, message, thread.id, checklist);
     }
     // A leftover names a renamed skill as its created routines do.
-    const handedOver = leftovers.map((item) => ({
-      ...item,
-      content: renameRoutineSkillMentions(item.content, renamed),
-    }));
+    const handedOver = [
+      ...leftovers.map((item) => ({
+        ...item,
+        content: renameRoutineSkillMentions(item.content, renamed),
+      })),
+      ...blockedPresetLeftovers,
+    ];
     for (const text of handedOver.length ? agentImportLeftoverMessages(handedOver) : []) {
       const blocks: MessageBlock[] = [{ kind: "text", text }];
       const message = await createThreadMessageInTransaction(tx, {
