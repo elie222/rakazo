@@ -28,3 +28,14 @@ export const routineCodeModeTool: ConnectorTool = {
 
 export const savedScriptFailure =
   "Saved script stopped. Some actions may have completed. Check their status before retrying.";
+
+export const codeModeErrors = {
+  invalidRequest: "Invalid code mode request.",
+  outputTooLarge: "Code mode output too large.",
+  toolLimit: "Code mode tool limit reached.",
+  interactiveTool: "Call interactive tools directly.",
+  resultTooLarge: "Tool result too large for code mode.",
+  stopped: "Code mode stopped. Check completed actions before retrying.",
+  scriptFailed: (detail: string) =>
+    `Script failed. Check completed actions before retrying. ${detail}`,
+};

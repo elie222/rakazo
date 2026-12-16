@@ -9,7 +9,7 @@ import { z } from "zod";
 import { toolResultError } from "../../../../runs/turn/tool-result-error.js";
 import { clipToolResultText } from "../../pi-runtime-limits.js";
 import type { ToolHost } from "../pi-runtime-tools.js";
-import { routineCodeModeTool } from "./code-mode.tool-definition.js";
+import { codeModeErrors, routineCodeModeTool } from "./code-mode.tool-definition.js";
 
 const message = z.union([
   z.strictObject({
@@ -50,7 +50,7 @@ export function codeModeAgentTool(
       const { code, save } = params as { code: string; save?: boolean };
       let reusable = save === true && host.toolCallBudget.count === 1;
       if (!deno || typeof code !== "string" || !code || code.length > 16000)
-        throw new Error("Invalid code mode request.");
+        throw new Error(codeModeErrors.invalidRequest);
       const deadline = deadlineSignal(
         60000,
         signal ? anySignal([host.signal, signal]) : host.signal,
@@ -96,14 +96,13 @@ export function codeModeAgentTool(
         for await (const chunk of child.stdout) {
           deadline.throwIfAborted();
           pending += chunk;
-          if (pending.length > 256 * 1024) throw new Error("Code mode output too large.");
+          if (pending.length > 256 * 1024) throw new Error(codeModeErrors.outputTooLarge);
           if (!pending.includes("\n")) continue;
           const data = message.parse(JSON.parse(pending));
           pending = "";
           if ("error" in data)
             return result(
-              "Script failed. Check completed actions before retrying. " +
-                redactSecrets(data.error, host.request.secrets ?? []),
+              codeModeErrors.scriptFailed(redactSecrets(data.error, host.request.secrets ?? [])),
             );
           if ("value" in data) {
             const text = redactSecrets(JSON.stringify(data.value), host.request.secrets ?? []);
@@ -116,9 +115,9 @@ export function codeModeAgentTool(
               host.request.routineScript?.save(code);
             return result(text);
           }
-          if (++count > 32) throw new Error("Code mode tool limit reached.");
+          if (++count > 32) throw new Error(codeModeErrors.toolLimit);
           if (["ask_user", "request_takeover", "request_secret"].includes(data.call.name))
-            throw new Error("Call interactive tools directly.");
+            throw new Error(codeModeErrors.interactiveTool);
           // Only the parent exists in the model transcript. Each child gets a distinct effect key.
           const id = JSON.stringify(["code", parentId, count]);
           host.codeCallId = id;
@@ -136,7 +135,7 @@ export function codeModeAgentTool(
             .filter((part) => part.type === "text")
             .map((part) => part.text)
             .join("\n");
-          if (text.length > 256 * 1024) throw new Error("Tool result too large for code mode.");
+          if (text.length > 256 * 1024) throw new Error(codeModeErrors.resultTooLarge);
           const safe = redactSecrets(text, host.request.secrets ?? []);
           let value: unknown = safe;
           try {
@@ -147,7 +146,7 @@ export function codeModeAgentTool(
           child.stdin.write(`${JSON.stringify(value)}\n`);
         }
         deadline.throwIfAborted();
-        throw new Error("Code mode stopped. Check completed actions before retrying.");
+        throw new Error(codeModeErrors.stopped);
       } finally {
         host.codeCallId = undefined;
         deadline.removeEventListener("abort", stop);
