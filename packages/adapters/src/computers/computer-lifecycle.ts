@@ -1,5 +1,4 @@
 import { mkdir } from "node:fs/promises";
-import { totalmem } from "node:os";
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
 import {
   computerControlExpireJobKey,
@@ -19,11 +18,9 @@ import { abortableDelay, isAbortError, isRetryableError, pollUntil } from "@raka
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
-  assertLocalComputerMemoryAvailable,
   computerServesBot,
   parseComputerMode,
   planComputerStart,
-  readLocalComputerResources,
   recordComputerRunStart,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -58,13 +55,14 @@ import {
   removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
+import { resolveComputerStartCapacity } from "./local-computer-capacity.js";
 import { sandboxAllowanceUsedUp } from "./sandbox/sandbox-allowance.js";
 import {
   isSandboxDamagedError,
   isSandboxPausedError,
   isSandboxUnsafeStopError,
 } from "./sandbox/sandbox-errors.js";
-import { sandboxKindCapabilities, sandboxKindsWhere } from "./sandbox/sandbox-kind-capabilities.js";
+import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 import {
   controlExpiryContext,
   endTeachingWithLease,
@@ -362,32 +360,21 @@ export async function provisionComputer(
     Boolean(existing.providerRef) &&
     (existing.state === "running" || existing.state === "suspending");
   // Providers that choose their kind at provision time may differ from the stored kind.
-  const provisionKind = offeredKind ?? deps.sandbox.describe?.().id ?? existing.kind;
+  // Offered kind is already read for the allowance check above.
+  const {
+    provisionKind,
+    localKind,
+    localResources,
+    configuredSizing: localSizing,
+    requestedMemoryGb: requestedLocalMemoryGb,
+    legacyMemoryGb: legacyLocalMemoryGb,
+    assertMemory: assertLocalMemory,
+  } = await resolveComputerStartCapacity(deps, existing, { offeredKind });
   const provisionCapabilities = sandboxKindCapabilities(provisionKind);
-  const localKind = provisionCapabilities.localResources === true;
-  // Only providers that offer per-computer local resources read their settings.
-  const localResources = localKind
-    ? await readLocalComputerResources(deps.prisma, { id: existing.id, scope: existing.scope })
-    : undefined;
-  const localSizing = localResources?.configured
-    ? { memoryGb: localResources.effective.memoryGb, cpus: localResources.effective.cpus }
-    : undefined;
   const autoRecovery = localResources?.effective.autoRecovery !== false;
-  const requestedLocalMemoryGb = localKind
-    ? (localSizing?.memoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb)
-    : undefined;
   const previousLocalMemoryGb = existing.localMemoryGb ?? null;
   const memorySnapshot = (localMemoryGb: number | null) =>
     localKind || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
-  const assertLocalMemory = async () => {
-    if (requestedLocalMemoryGb === undefined) return;
-    await assertLocalComputerMemoryAvailable(deps.prisma, {
-      computerId,
-      memoryGb: requestedLocalMemoryGb,
-      localKinds: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
-      hostMemoryBytes: deps.hostMemoryBytes ?? totalmem(),
-    });
-  };
   // Reconnect can allocate a replacement too. Claim it before any provider call,
   // and compare the observed reference so a delayed caller cannot replace a winner.
   // An abandoned "booting" row is claimed only when no other live execution lease remains,
@@ -423,7 +410,9 @@ export async function provisionComputer(
         : null
       : reconnecting && existing.kind === provisionKind
         ? Math.max(
-            previousLocalMemoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
+            previousLocalMemoryGb ??
+              legacyLocalMemoryGb ??
+              DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
             requestedLocalMemoryGb,
           )
         : requestedLocalMemoryGb;
@@ -595,11 +584,15 @@ export async function provisionComputer(
     } catch (error) {
       if (!isSandboxDamagedError(error)) throw error;
       const recovery = damageRecovery(existing, ref);
-      if (
-        !autoRecovery ||
-        recovery === "quarantine" ||
-        !(await claimAutoRecovery(deps.prisma, existing, claimStamp))
-      ) {
+      // Don't stop a live guest on rollback when its owner disabled automatic recovery.
+      if (!autoRecovery && reconnecting && !ref.fresh) throw error;
+      if (!autoRecovery || recovery === "quarantine") {
+        recoverySpent = true;
+        throw error;
+      }
+      // A replacement local VM needs its memory reserved before the damaged machine is removed.
+      if (localKind) await assertLocalMemory();
+      if (!(await claimAutoRecovery(deps.prisma, existing, claimStamp))) {
         recoverySpent = true;
         throw error;
       }
@@ -662,9 +655,11 @@ export async function provisionComputer(
       !continued && usageSize ? { runningSize: usageSize, runningSizeSince: runningSince } : {};
     // A reconnect that reuses the live guest keeps its snapshot; a new or replaced one gets
     // the sizing this boot requested (or none for providers without local resources).
+    const liveLocalMemoryGb =
+      previousLocalMemoryGb ?? (localKind ? (legacyLocalMemoryGb ?? null) : null);
     const activeLocalMemoryGb = startedComputer
       ? (requestedLocalMemoryGb ?? null)
-      : previousLocalMemoryGb;
+      : liveLocalMemoryGb;
     // One write stores the machine and leaves "booting", and the same transaction drops the
     // record that would delete the machine later: from here the computer answers for it.
     const activated = await deps.prisma.$transaction(async (tx) => {

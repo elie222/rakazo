@@ -12,6 +12,7 @@ import {
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
+  assertComputerStartCapacity as checkComputerStartCapacity,
   codexLiveCatalogsForSpace,
   connectablePersonalCli,
   connectedModelSeesImages,
@@ -814,6 +815,12 @@ export function createRouterContext(deps: RouterDeps) {
     collectionsEnabled,
     mailEnabled,
     ticketDeps,
+    assertComputerStartCapacity: (computer: {
+      id: string;
+      scope: string;
+      kind: string;
+      homeKey: string;
+    }) => checkComputerStartCapacity(deps, computer),
   };
 }
 

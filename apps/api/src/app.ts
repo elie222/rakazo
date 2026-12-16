@@ -842,6 +842,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     token: env.desktopStackToken,
     sandboxProvider: env.sandboxProvider,
     prisma,
+    sizing: sandbox.describe?.().capabilities?.localSizing,
   });
   if (userDeviceHub && userDevices) {
     mountUserDeviceRoutes(app, {

@@ -1,4 +1,5 @@
 import { sandboxKindCapabilities } from "@rakazo/adapters";
+import { localSizingAllowed } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { assertCanChangeBot, Prisma, readLocalComputerResources } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
@@ -6,6 +7,7 @@ import type { RouterContext } from "./context.js";
 /** Local computer resource settings for a bot's own computer. */
 export function computerLocalResourceRoutes({ deps, authed, repos }: RouterContext) {
   const localComputerStackEnabled = () => Boolean(deps.env.desktopHostChoiceEnabled);
+  const localSizing = () => deps.sandbox.describe?.().capabilities?.localSizing;
   return {
     localResources: authed.computer.localResources.handler(async ({ context, input }) => {
       if (!localComputerStackEnabled()) return null;
@@ -20,10 +22,14 @@ export function computerLocalResourceRoutes({ deps, authed, repos }: RouterConte
         sandboxKindCapabilities(computer.kind).localResources !== true
       )
         return null;
-      const { defaults, override } = await readLocalComputerResources(deps.prisma, {
-        id: computer.id,
-        scope: computer.scope,
-      });
+      const { defaults, override } = await readLocalComputerResources(
+        deps.prisma,
+        {
+          id: computer.id,
+          scope: computer.scope,
+        },
+        localSizing(),
+      );
       return { defaults, override };
     }),
     setLocalResources: authed.computer.setLocalResources.handler(async ({ context, input }) => {
@@ -44,6 +50,11 @@ export function computerLocalResourceRoutes({ deps, authed, repos }: RouterConte
         );
       if (sandboxKindCapabilities(computer.kind).localResources !== true)
         throw new ClientError("BAD_REQUEST", "This computer does not support local resources.");
+      if (input.resources !== null && !localSizingAllowed(input.resources, localSizing()))
+        throw new ClientError(
+          "BAD_REQUEST",
+          "Those local computer resources are not supported on this computer.",
+        );
       const updated = await deps.prisma.bot.updateMany({
         where: {
           id: bot.id,

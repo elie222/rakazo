@@ -1,3 +1,4 @@
+import type { LocalComputerSizing } from "@rakazo/adapter-kit";
 import type { Actor, LocalComputerResources } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -42,6 +43,7 @@ interface FixtureOptions {
     request: unknown,
     context: { signal: AbortSignal },
   ) => Promise<unknown>;
+  localSizing?: LocalComputerSizing;
 }
 
 function fixture(options: FixtureOptions = {}) {
@@ -112,7 +114,13 @@ function fixture(options: FixtureOptions = {}) {
   const enqueue = vi.fn(async () => undefined);
   const deps = {
     prisma,
-    sandbox: { connectScreen: options.connectScreen },
+    sandbox: {
+      describe: () => ({
+        id: computer?.kind ?? "local-vm",
+        capabilities: { localSizing: options.localSizing },
+      }),
+      connectScreen: options.connectScreen,
+    },
     events: {
       publishSpaceChange,
       append: vi.fn(async () => undefined),
@@ -164,6 +172,14 @@ function fixture(options: FixtureOptions = {}) {
   };
 }
 
+const hostSizing = { memoryGb: 8, cpus: 3 } satisfies LocalComputerSizing;
+const hostResources: LocalComputerResources = {
+  memoryGb: 8,
+  cpus: 3,
+  screenTimeoutSeconds: 60,
+  autoRecovery: false,
+};
+
 describe("computer local resources RPC", () => {
   it("reads deployment defaults and a dedicated bot's override", async () => {
     const f = fixture({
@@ -174,6 +190,50 @@ describe("computer local resources RPC", () => {
       status: 200,
       body: { json: { defaults: defaultResources, override: customResources } },
     });
+  });
+
+  it("reads deployment defaults with the host provider's custom sizing", async () => {
+    const f = fixture({
+      deployment: hostResources,
+      localSizing: hostSizing,
+    });
+    await expect(f.call("localResources")).resolves.toEqual({
+      status: 200,
+      body: { json: { defaults: hostResources, override: null } },
+    });
+  });
+
+  it("saves another bot resource setting while keeping the host provider sizing", async () => {
+    const resources: LocalComputerResources = {
+      ...hostResources,
+      screenTimeoutSeconds: 120,
+      autoRecovery: true,
+    };
+    const f = fixture({ deployment: hostResources, localSizing: hostSizing });
+    await expect(f.call("setLocalResources", { resources })).resolves.toEqual({
+      status: 200,
+      body: { json: { ok: true } },
+    });
+    expect(f.botUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { localResources: resources } }),
+    );
+    expect(f.publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "preferences");
+  });
+
+  it("refuses bot resources that are neither presets nor the host provider defaults", async () => {
+    const f = fixture({ localSizing: hostSizing });
+    for (const resources of [
+      { memoryGb: 3, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      { memoryGb: 8, cpus: 5, screenTimeoutSeconds: 30, autoRecovery: true },
+    ]) {
+      const result = await f.call("setLocalResources", { resources });
+      expect(result.status).toBe(400);
+      expect(result.body).toMatchObject({
+        json: { code: "BAD_REQUEST", message: expect.stringMatching(/not supported/i) },
+      });
+    }
+    expect(f.botUpdateMany).not.toHaveBeenCalled();
+    expect(f.publishSpaceChange).not.toHaveBeenCalled();
   });
 
   it.each<{ name: string; options: FixtureOptions }>([
@@ -338,23 +398,24 @@ describe("local computer screen timeout", () => {
     expect(f.enqueue).not.toHaveBeenCalled();
   });
 
-  it("uses the deployment default timeout when the bot inherits", async () => {
+  it("inherits the deployment timeout with a non-preset provider CPU count", async () => {
     vi.useFakeTimers();
     const screen = deferred<{ url: string }>();
     const connectScreen = vi.fn(() => screen.promise);
     const f = fixture({
-      deployment: { ...defaultResources, screenTimeoutSeconds: 30 },
+      deployment: hostResources,
+      localSizing: hostSizing,
       localResources: null,
       connectScreen,
     });
     const pending = f.callScreenUrl();
-    await vi.advanceTimersByTimeAsync(29_999);
+    await vi.advanceTimersByTimeAsync(59_999);
     expect(connectScreen).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(1);
     const result = await pending;
     expect(result.status).toBe(409);
     expect(result.body).toMatchObject({
-      json: { message: expect.stringContaining("30 seconds") },
+      json: { message: expect.stringContaining("60 seconds") },
     });
   });
 

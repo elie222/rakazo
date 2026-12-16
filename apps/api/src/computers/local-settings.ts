@@ -1,10 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { totalmem } from "node:os";
+import type { LocalComputerSizing } from "@rakazo/adapter-kit";
 import { sandboxKindCapabilities, sandboxKindsWhere } from "@rakazo/adapters";
 import {
   DEFAULT_LOCAL_COMPUTER_RESOURCES,
   LOCAL_SETTINGS_TOKEN_HEADER,
   LocalComputerResourcesSchema,
+  localSizingAllowed,
 } from "@rakazo/contracts";
 import {
   LOCAL_COMPUTER_HOST_PATH,
@@ -12,7 +14,7 @@ import {
 } from "@rakazo/contracts/local-settings";
 import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-signup";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, readJsonColumn, runAsSystem } from "@rakazo/db";
+import { Prisma, readStoredLocalResources, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { parse } from "hono/utils/cookie";
@@ -20,7 +22,6 @@ import * as z from "zod";
 import { parseJson, readBoundedBody } from "../http/http-body.js";
 
 const LOCAL_RESOURCES_ACTIVE_STATES = ["running", "booting"];
-const StoredLocalResources = LocalComputerResourcesSchema.nullable();
 const LocalResourcesRequestSchema = z.strictObject({
   resources: LocalComputerResourcesSchema.nullable().optional(),
 });
@@ -49,7 +50,7 @@ export function localSignupAdmitter(stackToken: string) {
 }
 
 /** Aggregates only: no computer or bot identity leaves the server. */
-async function localResourceState(prisma: PrismaClient) {
+async function localResourceState(prisma: PrismaClient, sizing?: LocalComputerSizing) {
   return runAsSystem("read local computer resources", async () => {
     const [settings, computers] = await Promise.all([
       prisma.deploymentSettings.findUnique({
@@ -73,22 +74,28 @@ async function localResourceState(prisma: PrismaClient) {
         },
       }),
     ]);
-    const defaults = readJsonColumn(
-      StoredLocalResources,
+    const defaults = readStoredLocalResources(
       settings?.localResources ?? null,
-      { table: "deployment_settings", column: "localResources", id: "default" },
-      { fallback: null },
-    ) ?? { ...DEFAULT_LOCAL_COMPUTER_RESOURCES };
+      {
+        table: "deployment_settings",
+        column: "localResources",
+        id: "default",
+      },
+      sizing,
+    ) ?? { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing };
     let inheritedCount = 0;
     let overriddenMemoryGb = 0;
     for (const computer of computers) {
       const bot = computer.scope === "dedicated" ? computer.bots[0] : undefined;
       const override = bot
-        ? readJsonColumn(
-            StoredLocalResources,
+        ? readStoredLocalResources(
             bot.localResources ?? null,
-            { table: "bots", column: "localResources", id: bot.id },
-            { fallback: null },
+            {
+              table: "bots",
+              column: "localResources",
+              id: bot.id,
+            },
+            sizing,
           )
         : null;
       if (override) overriddenMemoryGb += override.memoryGb;
@@ -110,6 +117,7 @@ export function mountLocalComputerHost(
     token?: string;
     sandboxProvider?: string;
     prisma: PrismaClient;
+    sizing?: LocalComputerSizing;
   },
 ) {
   const offersHostComputer = sandboxKindCapabilities(deps.sandboxProvider).offersHostComputer;
@@ -166,7 +174,10 @@ export function mountLocalComputerHost(
     const request = LocalResourcesRequestSchema.safeParse(parseJson(body));
     if (!request.success) return c.json({ error: "Invalid local resources" }, 400);
     if (request.data.resources !== undefined) {
-      const localResources = request.data.resources ?? Prisma.DbNull;
+      const resources = request.data.resources;
+      if (resources !== null && !localSizingAllowed(resources, deps.sizing))
+        return c.json({ error: "Invalid local resources" }, 400);
+      const localResources = resources ?? Prisma.DbNull;
       await runAsSystem("locally authorized local computer resources", () =>
         deps.prisma.deploymentSettings.upsert({
           where: { id: "default" },
@@ -175,7 +186,7 @@ export function mountLocalComputerHost(
         }),
       );
     }
-    return c.json(await localResourceState(deps.prisma));
+    return c.json(await localResourceState(deps.prisma, deps.sizing));
   });
   // Old native clients must fail closed rather than select a profile implicitly.
   app.all("/api/desktop-settings/rpc/*", (c) => c.json({ error: "Unavailable" }, 403));

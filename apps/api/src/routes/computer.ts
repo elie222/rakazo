@@ -843,6 +843,7 @@ export function computerRoutes(ctx: RouterContext) {
         );
         const { session, screenTimeoutSeconds } = await connectScreenWithLocalDeadline({
           prisma: deps.prisma,
+          sizing: deps.sandbox.describe?.().capabilities?.localSizing,
           computer,
           signal: context.signal,
           connect: async (signal) =>

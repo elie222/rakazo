@@ -73,6 +73,7 @@ export * from "./computers/host/host-computer-device.js";
 export * from "./computers/host/user-device-emulator.js";
 export * from "./computers/host/user-device-gateway.js";
 export * from "./computers/host/user-device-protocol.js";
+export { assertComputerStartCapacity } from "./computers/local-computer-capacity.js";
 export * from "./computers/machine-cleanup.js";
 export * from "./computers/member-computers.js";
 export * from "./computers/sandbox/agent-environment.js";
