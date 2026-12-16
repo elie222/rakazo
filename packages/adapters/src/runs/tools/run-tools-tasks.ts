@@ -2,8 +2,11 @@ import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
-import { isKnownSandboxKind } from "../../computers/computer-providers.js";
 import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+import {
+  isKnownSandboxKind,
+  supportedDevSandboxProviders,
+} from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { mcpEventToolError } from "../../mcp/events/event-client.js";
 import {
   desktopGuardApplies,
@@ -327,6 +330,7 @@ export const taskTools: ToolHandlers = {
       ...skill,
       currentRun: {
         computerProvider: ctx.computer.available && isKnownSandboxKind(kind) ? kind : undefined,
+        supportedDevSandboxProviders,
         sandboxToolAvailable: ctx.tools.builtins.some((tool) => tool.name === DEV_SANDBOX_TOOL),
       },
     };

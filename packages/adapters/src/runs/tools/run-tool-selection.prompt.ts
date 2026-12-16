@@ -1,3 +1,5 @@
+import { supportedDevSandboxProviders } from "../../computers/sandbox/sandbox-kind-capabilities.js";
+
 /** Model-facing reasons for a built-in tool this run was not offered, by why it was dropped. */
 export function groupMessageBotUnavailableReason(handoffOffered: boolean): string {
   return handoffOffered
@@ -31,5 +33,5 @@ export function computerUnavailableToolReason(name: string): string {
 }
 
 export function devSandboxUnavailableReason(provider: string): string {
-  return `This bot's computer provider is ${provider}. No compatible connection for disposable dev sandboxes is configured for this account on this server. On self-hosted servers, the operator controls provider setup.`;
+  return `This ${provider} computer works without a dev sandbox connection. The operator can configure a supported sandbox provider (${supportedDevSandboxProviders.join(", ")}).`;
 }

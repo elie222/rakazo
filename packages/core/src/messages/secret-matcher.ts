@@ -296,3 +296,33 @@ function scanningMatcher(values: readonly string[]): SecretMatcher {
     },
   };
 }
+
+/** Also match uninterrupted model text, mapping matches back to the displayed reply. */
+export function rangesAcrossBreaks(matcher: SecretMatcher, text: string, breaks: number[]) {
+  const ranges = matcher.ranges(text);
+  if (!breaks.length) return ranges;
+  let plain = "";
+  let offset = 0;
+  for (const at of breaks) {
+    plain += text.slice(offset, at);
+    offset = at + 2;
+  }
+  plain += text.slice(offset);
+
+  // Matches are ordered. Walk the removed breaks once to restore displayed coordinates.
+  let next = 0;
+  const displayed = (index: number) => {
+    while (next < breaks.length && breaks[next]! <= index + 2 * next) next++;
+    return index + 2 * next;
+  };
+  for (const [start, end] of matcher.ranges(plain)) {
+    ranges.push([displayed(start), displayed(end - 1) + 1]);
+  }
+  const merged: Array<[number, number]> = [];
+  for (const range of ranges.sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1);
+    if (last && range[0] < last[1]) last[1] = Math.max(last[1], range[1]);
+    else merged.push(range);
+  }
+  return merged;
+}

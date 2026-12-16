@@ -4200,7 +4200,11 @@ describe("outbound destinations", () => {
     ]);
     await f.run();
     expect(f.results[0]).toMatchObject({
-      currentRun: { computerProvider: "docker", sandboxToolAvailable: false },
+      currentRun: {
+        computerProvider: "docker",
+        sandboxToolAvailable: false,
+        supportedDevSandboxProviders: ["Boat"],
+      },
     });
     expect(f.results[1]).toMatchObject({ name: "Grill Me" });
     expect(f.results[1]).not.toHaveProperty("currentRun");
