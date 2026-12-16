@@ -368,158 +368,117 @@ describe("voiceChatDuration", () => {
   });
 });
 
-describe("groupVoiceChats with input cards", () => {
-  const call = () => {
-    const asked = message({ role: "user", callId: "call-1", runId: "run-1" });
-    const reply = message({
+describe("call input cards", () => {
+  const turn = () => message({ role: "user", callId: "call-1", runId: "run-1" });
+  const approval = (runId = "run-1") =>
+    message({
       role: "bot",
-      runId: "run-1",
-      blocks: [{ kind: "text", text: "Alright, here's something longer." }],
+      runId,
+      blocks: [
+        {
+          kind: "ask",
+          text: "Allow this action?",
+          status: "pending",
+          approvalEffectId: "effect-1",
+          actions: [
+            { id: "allow", label: "Allow once" },
+            { id: "deny", label: "Deny" },
+          ],
+        },
+      ],
     });
-    const marker = message({
+  const marker = () =>
+    message({
       role: "bot",
       callId: "call-1",
       blocks: [{ kind: "voice_call", callId: "call-1", title: "Testing", farewell: "" }],
     });
-    return { asked, reply, marker };
-  };
-  const shape = (items: ReturnType<typeof groupVoiceChats>) =>
-    items.map((item) =>
-      item.kind === "voiceChat"
-        ? ["voiceChat", item.messages.map((m) => m.id)]
-        : ["message", item.message.id],
-    );
 
-  it("shows a pending approval on the call's run as its own message", () => {
-    const { asked, reply, marker } = call();
-    const approval = message({
-      role: "bot",
-      runId: "run-1",
-      blocks: [
-        {
-          kind: "ask",
-          text: "Allow Remember?",
-          status: "pending",
-          actions: [
-            { id: "allow", label: "Allow once" },
-            { id: "always", label: "Always allow this tool" },
-            { id: "deny", label: "Deny" },
-          ],
-          approvalEffectId: "effect-1",
-        },
-      ],
-    });
-    expect(shape(groupVoiceChats([asked, reply, approval, marker]))).toEqual([
-      ["voiceChat", [asked.id, reply.id, marker.id]],
-      ["message", approval.id],
+  it("keeps a spoken approval actionable and its follow-up after it", () => {
+    const asked = turn();
+    const card = approval();
+    const reply = message({ role: "bot", runId: "run-1" });
+    const end = marker();
+    expect(latestSpokenCallReply([asked, card], "call-1")).toBe(card);
+    expect(latestSpokenCallReply([asked, card, reply], "call-1")).toBe(reply);
+    expect(groupVoiceChats([asked, card, reply, end])).toMatchObject([
+      { key: "call:call-1", messages: [asked] },
+      { kind: "message", message: card },
+      { key: "call:call-1:2", messages: [reply, end], marker: end },
     ]);
   });
 
-  it("does not leave the hang-up marker alone in a second call card", () => {
-    const { asked, reply, marker } = call();
-    const mcp = message({
-      role: "bot",
-      runId: "run-1",
-      blocks: [
-        { kind: "mcp_approval", serverName: "s", toolName: "t", status: "pending" } as never,
-      ],
-    });
-    const items = groupVoiceChats([asked, reply, mcp, marker]);
-    const cards = items.filter((item) => item.kind === "voiceChat");
-    expect(cards).toHaveLength(1);
-    expect(cards[0]?.marker?.id).toBe(marker.id);
+  it("recognizes the run when a page starts with an approval carrying the call id", () => {
+    const card = { ...approval(), callId: "call-1" };
+    const reply = message({ role: "bot", runId: "run-1" });
+    expect(groupVoiceChats([card, reply])).toMatchObject([
+      { kind: "message", message: card },
+      { key: "call:call-1", messages: [reply] },
+    ]);
   });
 
-  it("speaks the reply that follows a pending approval on the call's run", () => {
-    const { asked, reply } = call();
-    const mcp = message({
-      role: "bot",
-      runId: "run-1",
-      blocks: [
-        { kind: "mcp_approval", serverName: "s", toolName: "t", status: "pending" } as never,
-      ],
-    });
-    const followUp = message({
-      role: "bot",
-      runId: "run-1",
-      blocks: [{ kind: "text", text: "Go ahead and approve it." }],
-    });
-    expect(latestSpokenCallReply([asked, reply, mcp, followUp], "call-1")?.id).toBe(followUp.id);
+  it("starts a new segment when the call resumes after another run's approval", () => {
+    const first = turn();
+    const card = approval("other-run");
+    const next = turn();
+    expect(groupVoiceChats([first, card, next])).toMatchObject([
+      { key: "call:call-1", messages: [first] },
+      { kind: "message", message: card },
+      { key: "call:call-1:2", messages: [next] },
+    ]);
   });
 
-  it("speaks a pending approval's question when it is the newest bot turn", () => {
-    const { asked, reply } = call();
-    const approval = message({
+  it("shows both pending cards without creating a separate card just for hang-up", () => {
+    const asked = turn();
+    const mcp = message({
       role: "bot",
       runId: "run-1",
       blocks: [
         {
-          kind: "ask",
-          text: "Allow Remember?",
+          kind: "mcp_approval",
+          name: "Calendar",
+          serverId: "server-1",
+          transport: "stdio",
+          endpoint: null,
+          needsOAuth: false,
           status: "pending",
-          actions: [
-            { id: "allow", label: "Allow once" },
-            { id: "deny", label: "Deny" },
-          ],
-          approvalEffectId: "effect-1",
         },
-      ],
-    });
-    expect(latestSpokenCallReply([asked, reply, approval], "call-1")?.id).toBe(approval.id);
-  });
-
-  it("shows a pending MCP approval and a pending tool question as their own messages", () => {
-    const { asked, reply, marker } = call();
-    const mcp = message({
-      role: "bot",
-      runId: "run-1",
-      blocks: [
-        { kind: "mcp_approval", serverName: "s", toolName: "t", status: "pending" } as never,
       ],
     });
     const question = message({
       role: "bot",
       runId: "run-1",
-      blocks: [{ kind: "tool_question", status: "pending" } as never],
+      blocks: [
+        {
+          kind: "tool_question",
+          status: "pending",
+          publicKey: "key",
+          expiresAt: "2026-12-10T12:00:00Z",
+          question: { source: "Calendar", message: "Continue?", fields: [] },
+        },
+      ],
     });
-    const items = shape(groupVoiceChats([asked, reply, mcp, question, marker]));
-    expect(items.slice(1, 3)).toEqual([
-      ["message", mcp.id],
-      ["message", question.id],
+    const end = marker();
+    expect(groupVoiceChats([asked, mcp, question, end])).toMatchObject([
+      { messages: [asked, end], marker: end },
+      { kind: "message", message: mcp },
+      { kind: "message", message: question },
     ]);
   });
 
-  it("keeps an answered ask inside the call", () => {
-    const { asked, reply, marker } = call();
-    const answered = message({
-      role: "bot",
-      runId: "run-1",
-      blocks: [{ kind: "ask", text: "Allow Remember?", status: "answered", answer: "allow" }],
-    });
-    expect(shape(groupVoiceChats([asked, reply, answered, marker]))).toEqual([
-      ["voiceChat", [asked.id, reply.id, answered.id, marker.id]],
-    ]);
-  });
-
-  it("leaves ordinary call messages grouped as before", () => {
-    const { asked, reply, marker } = call();
-    expect(shape(groupVoiceChats([asked, reply, marker]))).toEqual([
-      ["voiceChat", [asked.id, reply.id, marker.id]],
-    ]);
-  });
-
-  it("keeps a plain question ask inside the call, where it is spoken and answered by voice", () => {
-    const { asked, reply, marker } = call();
+  it("keeps answered approvals and ordinary spoken questions inside the call", () => {
+    const asked = turn();
+    const answered = approval();
+    const block = answered.blocks[0];
+    if (block?.kind !== "ask") throw new Error("Expected an approval");
+    block.status = "answered";
+    block.answer = "allow";
     const question = message({
       role: "bot",
       runId: "run-1",
-      blocks: [
-        { kind: "text", text: "The build is green." },
-        { kind: "ask", text: "Should I deploy it?", status: "pending" },
-      ],
+      blocks: [{ kind: "ask", status: "pending", text: "What time?" }],
     });
-    expect(shape(groupVoiceChats([asked, reply, question, marker]))).toEqual([
-      ["voiceChat", [asked.id, reply.id, question.id, marker.id]],
-    ]);
+    const messages = [asked, answered, question];
+    expect(groupVoiceChats(messages)).toMatchObject([{ kind: "voiceChat", messages }]);
   });
 });

@@ -17,7 +17,7 @@ export type VoiceChatGroup<T extends VoiceChatMessage = VoiceChatMessage> = {
   kind: "voiceChat";
   /**
    * List key: `call:<callId>` for a call's first group, `call:<callId>:<n>` for the
-   * later segments a typed message split it into. Keying off the first message would
+   * later segments after typed messages or input cards. Keying off the first message would
    * change when an older page extends a segment, remounting the card.
    */
   key: string;
@@ -50,57 +50,44 @@ function groupMessages<T extends VoiceChatMessage>(
 ): ThreadItem<T>[] {
   const items: ThreadItem<T>[] = [];
   let open: VoiceChatGroup<T> | undefined;
-  let openRunIds = new Set<string>();
+  let activeCallId: string | undefined;
+  const openRunIds = new Set<string>();
   const segments = new Map<string, number>();
   for (const message of messages) {
-    // A card the person must answer is rendered only as its own message, never as a line
-    // of a call card. The group stays open, so the reply and the hang-up marker still join it.
-    if (liftCards && holdsPendingInputCard(message)) {
+    const joinsByRun = message.role === "bot" && message.runId && openRunIds.has(message.runId);
+    const callId = message.callId ?? (joinsByRun ? activeCallId : undefined);
+    if (activeCallId !== callId) {
+      activeCallId = callId;
+      open = undefined;
+      openRunIds.clear();
+    }
+    if (callId && message.runId && message.blocks[0]?.kind !== "call_request") {
+      openRunIds.add(message.runId);
+    }
+    if (!callId || (liftCards && holdsPendingInputCard(message))) {
       items.push({ kind: "message", message });
       continue;
     }
-    if (open) {
-      const joinsByRun = Boolean(
-        message.role === "bot" && message.runId && openRunIds.has(message.runId),
-      );
-      if (message.callId === open.callId || joinsByRun) {
-        open.messages.push(message);
-        if (isCallMarker(message)) {
-          open.marker = message;
-          open = undefined;
-          continue;
-        }
-        if (
-          message.callId === open.callId &&
-          message.runId &&
-          message.blocks[0]?.kind !== "call_request"
-        )
-          openRunIds.add(message.runId);
-        continue;
-      }
-      open = undefined;
-    }
-    if (message.callId) {
-      const segment = (segments.get(message.callId) ?? 0) + 1;
-      segments.set(message.callId, segment);
+    // Resume after an input card in transcript order. A hang-up alone belongs to
+    // the preceding segment so it doesn't create an empty call card.
+    if (!open || (items.at(-1) !== open && !isCallMarker(message))) {
+      const segment = (segments.get(callId) ?? 0) + 1;
+      segments.set(callId, segment);
       open = {
         kind: "voiceChat",
-        key: segment === 1 ? `call:${message.callId}` : `call:${message.callId}:${segment}`,
-        callId: message.callId,
-        messages: [message],
+        key: segment === 1 ? `call:${callId}` : `call:${callId}:${segment}`,
+        callId,
+        messages: [],
       };
-      // A request belongs to the calling run, not to a spoken turn.
-      openRunIds = new Set(
-        message.runId && message.blocks[0]?.kind !== "call_request" ? [message.runId] : [],
-      );
       items.push(open);
-      if (isCallMarker(message)) {
-        open.marker = message;
-        open = undefined;
-      }
-      continue;
     }
-    items.push({ kind: "message", message });
+    open.messages.push(message);
+    if (isCallMarker(message)) {
+      open.marker = message;
+      activeCallId = undefined;
+      open = undefined;
+      openRunIds.clear();
+    }
   }
   return items;
 }
