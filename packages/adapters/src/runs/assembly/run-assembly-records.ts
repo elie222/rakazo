@@ -620,3 +620,21 @@ export async function connectRun(
 }
 
 export type ConnectedRun = Awaited<ReturnType<typeof connectRun>>;
+
+export async function loadRunSourceMessage({ deps, run }: RunHold) {
+  const sourceMessage =
+    (run.trigger === "user" || run.trigger === "follow_up") && run.sourceMessageId
+      ? await deps.prisma.message.findUnique({
+          where: { id: run.sourceMessageId },
+          select: {
+            id: true,
+            nativeCalendarDeviceDigest: true,
+            clientNonce: true,
+            role: true,
+            blocks: true,
+            threadId: true,
+          },
+        })
+      : null;
+  return sourceMessage;
+}
