@@ -43,8 +43,9 @@ the installer secret list, non-reuse rules, and recovery, see
 [Self-host secrets checklist](./self-host-secrets.md). To customize the public URL, image tag, or
 optional providers before startup, run `bash install-images.sh --prepare-only`, edit `.env`, then
 run `bash install-images.sh`. Flags may be combined in either order: `--prepare-only`, `--local`.
-When `RAKAZO_IMAGE_TAG` is a release such as `v0.8.0`, the installer downloads the Compose files
-from that release instead of `main`.
+The installer downloads the Compose files from the release the images run: the pinned release
+when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, or the newest stable release for `latest`. Other
+tags, such as `edge`, use `main`.
 
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
@@ -158,7 +159,8 @@ The script is safe to rerun, and the login message repeats the next step.
 1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `POSTGRES_APP_PASSWORD` (`openssl rand -hex 16` each), plus `BETTER_AUTH_SECRET`, `ENCRYPTION_KEY`, and `SCREEN_PROXY_SECRET` to independent long random strings (32+ characters; 64 hex for `ENCRYPTION_KEY`). Docker sandboxes also need a dedicated `SANDBOX_SUPERVISOR_TOKEN`. Keep existing `ENCRYPTION_KEY` values so stored credentials stay decryptable.
 2. Optional: set `OPENROUTER_API_KEY` for a deployment-wide model connection, or add a model connection in the app after signup. Set `COMPOSIO_API_KEY` only if you want Plugins.
 3. Build the computer image: `pnpm sandbox:build` (Compose also builds it via the `computer` service).
-4. `docker compose --env-file .env -f infra/compose/docker-compose.yml up --build`
+4. `docker compose --env-file .env -f infra/compose/docker-compose.yml up --build -d`. The services
+   then come back after a crash or reboot; follow them with `logs -f` in place of `up --build -d`.
 5. Open the web origin (`http://127.0.0.1:5173` by default). Signup never grants server-administration permissions.
 
 On Windows, if an older clone with `core.autocrlf=true` leaves the computer pane hung on boot (`bash\r` in sandbox logs): from a clean worktree, set `git config core.autocrlf false`, run `git add --renormalize . && git checkout -- .`, then rebuild with `pnpm sandbox:build`.
@@ -200,7 +202,11 @@ Compose bot homes mount only their own subdirectory of the application volume us
 - [Sign-in and accounts](./self-host-accounts.md): who can sign up, [setting up a team](./self-host-accounts.md#set-up-a-team),
   email, SSO, passkeys and passwords.
 - [Models](./self-host-models.md): model providers, local models, approvals, media generation and
-  voice.
+  [voice / live calls](./self-host-models.md#voice).
+- [Deployment speech](./deployment-voice.md): supply a shared server-wide default voice provider
+  (`DEPLOYMENT_VOICE`) for users without their own voice key.
+- [Phone calls](./self-host-phone-calls.md): outbound PSTN business phone calls via Twilio
+  (`TELEPHONY_*`).
 - [Tools and integrations](./self-host-integrations.md): web search, memory, MCP servers,
   messaging apps, cloud coding agents and payments.
 - [Bot email addresses](./self-host-inbound-email.md): an address for each bot, so mail you

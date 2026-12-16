@@ -2,7 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
-import { publishOrReplaceRunBlock } from "./run-messages.js";
+import { publishOrReplaceRunBlock, redactBlocks } from "./run-messages.js";
 
 function setupThreadStore(options: { runStatus?: string; leaseFence?: number } = {}) {
   let nextMessageSeq = 1;
@@ -229,5 +229,58 @@ describe("publishOrReplaceRunBlock", () => {
     );
     expect(result).toBeNull();
     expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
+});
+
+describe("redactBlocks", () => {
+  it("hides a secret split across two text blocks", () => {
+    const blocks: MessageBlock[] = [
+      { kind: "text", text: "The token is hunter" },
+      { kind: "steps", steps: [{ label: "Read a file", count: 1 }] },
+      { kind: "text", text: " abcxyz saved." },
+    ];
+    expect(redactBlocks(blocks, ["hunter abcxyz"])).toEqual([
+      { kind: "text", text: "The token is [redacted]" },
+      blocks[1],
+      { kind: "text", text: " saved." },
+    ]);
+  });
+
+  it("hides a secret split by the blank line a new turn starts with", () => {
+    const blocks: MessageBlock[] = [
+      { kind: "text", text: "The token is hunter" },
+      { kind: "steps", steps: [{ label: "Read a file", count: 1 }] },
+      { kind: "text", text: "\n\nabcxyz saved." },
+    ];
+    expect(redactBlocks(blocks, ["hunterabcxyz"])).toEqual([
+      { kind: "text", text: "The token is [redacted]" },
+      blocks[1],
+      { kind: "text", text: " saved." },
+    ]);
+  });
+
+  it("still matches a blank line the model wrote inside a secret", () => {
+    const blocks: MessageBlock[] = [
+      { kind: "text", text: "The token is hunter" },
+      { kind: "steps", steps: [{ label: "Read a file", count: 1 }] },
+      { kind: "text", text: "\n\nabcxyz saved." },
+    ];
+    expect(redactBlocks(blocks, ["hunter\n\nabcxyz"])).toEqual([
+      { kind: "text", text: "The token is [redacted]" },
+      blocks[1],
+      { kind: "text", text: " saved." },
+    ]);
+  });
+
+  it("hides a split value when multiple turns were assembled into one text block", () => {
+    expect(
+      redactBlocks([{ kind: "text", text: "Use hunt\n\ner\n\nabc now." }], ["hunterabc"]),
+    ).toEqual([{ kind: "text", text: "Use [redacted] now." }]);
+  });
+
+  it("redacts a secret inside one text block as before", () => {
+    expect(redactBlocks([{ kind: "text", text: "Use hunter now." }], ["hunter"])).toEqual([
+      { kind: "text", text: "Use [redacted] now." },
+    ]);
   });
 });

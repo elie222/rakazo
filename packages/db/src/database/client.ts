@@ -56,6 +56,17 @@ export const DATABASE_KEEPALIVE = { keepAlive: true, keepAliveInitialDelayMillis
 const QUERY_TIMEOUT_MS = WRAPPED_OPERATION_OPTIONS.timeout + 30_000;
 
 export function createPool(connectionString: string, options: DbClientOptions = {}): Pool {
+  const pool = connectionPool(connectionString, options);
+  installDbContext(pool);
+  return pool;
+}
+
+/** LISTEN uses a separate session whose credentials must never register as runtime RLS keys. */
+export function createListenerPool(connectionString: string, applicationName: string): Pool {
+  return connectionPool(connectionString, { poolMax: 1, applicationName });
+}
+
+function connectionPool(connectionString: string, options: DbClientOptions): Pool {
   const pool = new Pool({
     connectionString,
     max: options.poolMax ?? DEFAULT_POOL_MAX,
@@ -77,7 +88,6 @@ export function createPool(connectionString: string, options: DbClientOptions = 
     client.on("error", () => undefined);
   });
   installConnectRetry(pool);
-  installDbContext(pool);
   installSaturationReport(pool, options.applicationName);
   return pool;
 }

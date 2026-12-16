@@ -11,8 +11,6 @@ import {
   startOfDayLocal,
 } from "./record-format";
 
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
 export function CollectionCalendarView({
   fields,
   records,
@@ -22,7 +20,7 @@ export function CollectionCalendarView({
   records: readonly CollectionRecord[];
   onSelectRecord: (record: CollectionRecord) => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const [anchor, setAnchor] = useState(() => startOfDayLocal(new Date()));
   const todayKey = localDateKey(new Date());
   const days = monthGridDays(anchor);
@@ -72,9 +70,12 @@ export function CollectionCalendarView({
 
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="grid grid-cols-7 border-b border-border bg-muted/40">
-          {WEEKDAY_LABELS.map((day) => (
-            <div key={day} className="px-2.5 py-2 text-label font-medium text-muted-foreground">
-              {day}
+          {days.slice(0, 7).map((day) => (
+            <div
+              key={day.getDay()}
+              className="px-2.5 py-2 text-label font-medium text-muted-foreground"
+            >
+              {i18n.date(day, { weekday: "short" })}
             </div>
           ))}
         </div>

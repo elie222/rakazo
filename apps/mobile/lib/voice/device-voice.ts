@@ -11,8 +11,12 @@ let lastWrite: Promise<unknown> = Promise.resolve();
 let choiceSaving: Promise<unknown> | undefined;
 const choiceListeners = new Set<() => void>();
 
-function write(on: boolean): Promise<void> {
-  const next = lastWrite.then(() => SecureStore.setItemAsync(DEVICE_VOICE_KEY, on ? "1" : "0"));
+function write(value: "1" | "0" | "cloud", confirmDevice = false): Promise<void> {
+  const next = lastWrite.then(async () => {
+    // Previous bundles only recognize "1". Keep the local choice safe even if cleanup fails.
+    await SecureStore.setItemAsync(DEVICE_VOICE_KEY, value);
+    if (confirmDevice) await SecureStore.deleteItemAsync(LEGACY_DEVICE_VOICE_KEY);
+  });
   lastWrite = next.catch(() => undefined);
   return next;
 }
@@ -28,8 +32,7 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
   const seen = choices;
   const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
   if (stored) return stored === "1";
-  const legacy = await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY);
-  if (legacy !== "1") return false;
+  if ((await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) !== "1") return false;
   let ready: boolean;
   try {
     ready = (await rpc("voice/status", { scope: "account" })).ready;
@@ -37,13 +40,21 @@ export async function loadDeviceVoiceEnabled(): Promise<boolean> {
     return true;
   }
   if (choices !== seen) return loadDeviceVoiceEnabled();
-  await bestEffort("migrate legacy device voice preference", write(ready));
+  await bestEffort("migrate legacy device voice preference", write(ready ? "1" : "0"));
   return ready;
+}
+
+// Older builds copied both automatic and deliberate device choices into the opt-in key.
+export async function needsDeviceVoiceConfirmation(): Promise<boolean> {
+  if (choiceSaving) await choiceSaving;
+  const stored = await SecureStore.getItemAsync(DEVICE_VOICE_KEY);
+  if (stored === "cloud") return false;
+  return (await SecureStore.getItemAsync(LEGACY_DEVICE_VOICE_KEY)) === "1";
 }
 
 export function saveDeviceVoiceEnabled(on: boolean): Promise<void> {
   choices += 1;
-  const saved = write(on);
+  const saved = on ? write("1", true) : write("cloud");
   const settled = lastWrite;
   choiceSaving = settled;
   void settled.then(() => {

@@ -13,7 +13,7 @@ const state = vi.hoisted(() => ({ db: {} as Record<string, Record<string, unknow
 vi.mock("better-auth/adapters/prisma", () => ({ prismaAdapter: () => memoryAdapter(state.db) }));
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
-  bootstrapUserSpace: vi.fn(),
+  bootstrapSessionSpace: vi.fn(),
   recordSecurityEvent: vi.fn(),
 }));
 
@@ -24,6 +24,7 @@ const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 20
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-key", alg: "RS256", use: "sig" };
 let auth: Auth;
 let discoveryDown: boolean;
+let discoveryCalls: string[];
 let activeIssuer = issuer;
 let sequence: number;
 let cookies: string;
@@ -255,6 +256,7 @@ beforeEach(() => {
     invitation: [],
   };
   discoveryDown = false;
+  discoveryCalls = [];
   activeIssuer = issuer;
   sequence = 0;
   cookies = "";
@@ -272,17 +274,20 @@ beforeEach(() => {
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       if (url.origin !== activeIssuer) throw new Error("Unexpected offline request");
-      if (url.pathname.endsWith("openid-configuration"))
-        return discoveryDown
-          ? json({}, 503)
-          : json({
-              issuer: activeIssuer,
-              authorization_endpoint: `${activeIssuer}/authorize`,
-              token_endpoint: `${activeIssuer}/token`,
-              userinfo_endpoint: `${activeIssuer}/userinfo`,
-              jwks_uri: `${activeIssuer}/jwks`,
-              id_token_signing_alg_values_supported: ["RS256"],
-            });
+      if (url.pathname.endsWith("openid-configuration")) {
+        discoveryCalls.push(url.pathname);
+        if (discoveryDown) return json({}, 503);
+        const scoped = url.pathname.startsWith("/client/");
+        return json({
+          issuer: activeIssuer,
+          authorization_endpoint: `${activeIssuer}/authorize`,
+          token_endpoint: `${activeIssuer}/token`,
+          userinfo_endpoint: `${activeIssuer}/userinfo`,
+          jwks_uri: scoped ? `${activeIssuer}/client/jwks` : `${activeIssuer}/jwks`,
+          id_token_signing_alg_values_supported: ["RS256"],
+        });
+      }
+      if (url.pathname === "/client/jwks") return json({ keys: [jwk] });
       if (url.pathname === "/userinfo") return json(userInfoClaims);
       if (url.pathname === "/jwks") return json({ keys: [jwk] });
       if (url.pathname === "/token") {
@@ -381,6 +386,23 @@ describe("oidcEmailVerified", () => {
 });
 
 describe("OIDC callbacks", () => {
+  it("loads discovery from the configured URL when the provider scopes its keys", async () => {
+    const scoped = "/client/.well-known/openid-configuration";
+    setup({
+      oidc: {
+        issuer,
+        clientId: "test-client",
+        clientSecret: "test-client-secret",
+        name: "SSO",
+        scopes: ["openid", "email", "profile"],
+        allowSignupBypass: false,
+        discoveryUrl: `${issuer}${scoped}`,
+      },
+    });
+    expect((await request(await start())).headers.get("location")).toBe(`${origin}/app`);
+    expect(discoveryCalls.length).toBeGreaterThan(0);
+    expect(discoveryCalls.every((path) => path === scoped)).toBe(true);
+  });
   it.each(["ios", "android"])(
     "keeps the originating %s platform through the browser callback",
     async (surface) => {
@@ -439,7 +461,8 @@ describe("OIDC callbacks", () => {
   it.each([true, false, undefined])(
     "preserves email_verified=%s through the real callback",
     async (verified) => {
-      setup();
+      const enrollMember = vi.fn();
+      setup({ enrollMember }, false);
       const response = await signIn({
         sub: "subject-1",
         email: "sso@example.test",
@@ -448,6 +471,13 @@ describe("OIDC callbacks", () => {
       expect(response.headers.get("location")).toBe(`${origin}/app`);
       expect(rows("user")).toHaveLength(1);
       expect(rows("user")[0]?.emailVerified).toBe(verified === true);
+      expect(enrollMember).toHaveBeenCalledTimes(verified === true ? 1 : 0);
+      if (verified)
+        expect(enrollMember).toHaveBeenCalledWith({
+          userId: rows("user")[0]?.id,
+          email: "sso@example.test",
+          source: "oidc",
+        });
       expect(rows("account")).toHaveLength(1);
     },
   );

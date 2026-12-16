@@ -8,11 +8,7 @@ import {
 import { Id, ThinkingLevelSchema } from "../ids.js";
 import { SettingsScopeSchema, settingsScopeInput } from "../settings-scope.js";
 import { DeploymentModelSettingsSchema, DeploymentModelUpdateSchema } from "./deployment-model.js";
-import {
-  MediaModelChoiceSchema,
-  MediaModelRoleSchema,
-  MediaModelsViewSchema,
-} from "./media-models.js";
+import { MediaModelRoleSchema, MediaModelsViewSchema } from "./media-models.js";
 import {
   ModelApiProtocolSchema,
   ModelCatalogEntrySchema,
@@ -109,12 +105,18 @@ export const modelsRpc = {
       .output(MediaModelsViewSchema),
     setMedia: oc
       .input(
-        MediaModelChoiceSchema.extend({
-          role: MediaModelRoleSchema,
-          expectedUserId: Id.optional(),
-          scope: SettingsScopeSchema.optional(),
-          requireActiveOverride: z.literal(true).optional(),
-        }),
+        z
+          .object({
+            role: MediaModelRoleSchema,
+            credentialId: Id.nullable(),
+            modelId: z.string().min(1).max(200).nullable(),
+            expectedUserId: Id.optional(),
+            scope: SettingsScopeSchema.optional(),
+            requireActiveOverride: z.literal(true).optional(),
+          })
+          .refine((input) => (input.credentialId === null) === (input.modelId === null), {
+            message: "Provide both credentialId and modelId, or null for both.",
+          }),
       )
       .output(MediaModelsViewSchema),
     list: oc.output(z.array(ModelCatalogEntrySchema)),
@@ -154,7 +156,13 @@ export const modelsRpc = {
       .output(z.object({ models: z.array(z.string()) })),
     probeCli: oc.input(z.object({ provider: z.string().trim().min(1) })).output(
       z.object({
-        models: z.array(z.object({ id: z.string(), label: z.string() })),
+        models: z.array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            thinkingLevels: z.array(ThinkingLevelSchema).optional(),
+          }),
+        ),
         defaultModelId: z.string().optional(),
       }),
     ),
@@ -267,10 +275,12 @@ export const modelsRpc = {
       .output(z.object({ ok: z.literal(true) })),
     setVoice: oc
       .input(
-        settingsScopeInput.extend({
-          voiceId: z.string().min(1).max(120),
-          provider: z.string().optional(),
-        }),
+        settingsScopeInput
+          .extend({
+            voiceId: z.string().min(1).max(120),
+            provider: z.string().optional(),
+          })
+          .or(z.object({ scope: z.literal("account"), useIncluded: z.literal(true) })),
       )
       .output(VoiceStatusSchema),
     setSpeechModel: oc

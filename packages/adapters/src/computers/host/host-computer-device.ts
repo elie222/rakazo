@@ -88,7 +88,9 @@ export function withHostComputerScreen(
           ]
         : paired;
     },
-    async pairedSince(userId) {
+    async pairedSince(userId, deviceId) {
+      if (deviceId === HOST_COMPUTER_DEVICE_ID) return enabledSince();
+      if (deviceId !== undefined) return devices?.pairedSince(userId, deviceId) ?? null;
       // Approvals are not keyed by device, so a fresh grant on this computer also
       // re-asks for ones recorded while a paired computer was the cutoff.
       const paired = (await devices?.pairedSince(userId)) ?? null;
@@ -107,7 +109,12 @@ export function withHostComputerScreen(
         yield* devices.request<T>(userId, request, signal, deviceId);
         return;
       }
-      if (request.method !== "screenObserve" && request.method !== "screenAct")
+      if (
+        request.method !== "screenCheck" &&
+        request.method !== "screenObserve" &&
+        request.method !== "screenAct" &&
+        request.method !== "screenWatch"
+      )
         throw new Error("Only screen control reaches this computer this way");
       if (!(await enabledSince())) throw new UserDeviceOfflineError();
       yield* host.stream<T>(request, signal);

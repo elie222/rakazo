@@ -26,6 +26,19 @@ import {
 } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
 
+function messageFields(externalConversationId: string, message: TeamChatInboundMessage) {
+  return {
+    externalConversationId,
+    providerEventId: message.eventId,
+    kind: message.kind,
+    senderId: message.senderId,
+    senderName: message.senderName,
+    senderIsBot: message.senderIsBot ?? false,
+    content: message.content,
+    replyThreadId: message.replyThreadId,
+  };
+}
+
 export interface TeamChatBridgeDeps {
   prisma: PrismaClient;
   teamChat: Pick<
@@ -299,14 +312,7 @@ export class TeamChatBridge {
             })
           : await tx.externalMessage.create({
               data: {
-                externalConversationId: conversation.id,
-                providerEventId: message.eventId,
-                kind: message.kind,
-                senderId: message.senderId,
-                senderName: message.senderName,
-                senderIsBot: message.senderIsBot ?? false,
-                content: message.content,
-                replyThreadId: message.replyThreadId,
+                ...messageFields(conversation.id, message),
                 status,
               },
             });
@@ -455,30 +461,28 @@ export class TeamChatBridge {
     if (!first) return;
     const conversation = await this.upsertConversation(first);
     const fileLimits = newestFirstFileLimits(messages, ATTACHMENT_MAX_COUNT);
+    // A concurrent live delivery wins its row. Read the whole batch back in one query, then
+    // mirror it in provider order, including any earlier attempt that stopped before mirroring.
+    await this.deps.prisma.externalMessage.createMany({
+      skipDuplicates: true,
+      data: messages.map((message) => ({
+        ...messageFields(conversation.id, message),
+        status: "ignored",
+        engagementReason: "thread_history",
+        judgedAt: new Date(),
+      })),
+    });
+    const rows = await this.deps.prisma.externalMessage.findMany({
+      where: {
+        externalConversationId: conversation.id,
+        providerEventId: { in: messages.map((message) => message.eventId) },
+      },
+    });
+    const byEvent = new Map(rows.map((row) => [row.providerEventId, row]));
     for (const [index, message] of messages.entries()) {
-      const recorded = await this.deps.prisma.externalMessage.upsert({
-        where: {
-          externalConversationId_providerEventId: {
-            externalConversationId: conversation.id,
-            providerEventId: message.eventId,
-          },
-        },
-        create: {
-          externalConversationId: conversation.id,
-          providerEventId: message.eventId,
-          kind: message.kind,
-          senderId: message.senderId,
-          senderName: message.senderName,
-          senderIsBot: message.senderIsBot ?? false,
-          content: message.content,
-          replyThreadId: message.replyThreadId,
-          status: "ignored",
-          engagementReason: "thread_history",
-          judgedAt: new Date(),
-        },
-        update: {},
-      });
-      if (recorded.threadMessageId) continue;
+      const recorded = byEvent.get(message.eventId);
+      if (!recorded || recorded.threadMessageId) continue;
+      byEvent.delete(message.eventId);
       const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? [], {
         limit: fileLimits[index],
         downloadDeadline,

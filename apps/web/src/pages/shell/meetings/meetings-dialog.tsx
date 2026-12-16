@@ -1,28 +1,34 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { meetingPlatformLabel, meetingStatusLabel, meetingTime } from "@rakazo/i18n/meeting";
 import { Button, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, Mic } from "lucide-react";
 import { useState } from "react";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { OverlayDialog } from "../../../components/OverlayDialog";
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { InPersonMeeting } from "./in-person-meeting";
 import { MeetingCalendar } from "./meeting-calendar";
 import { MeetingTranscript } from "./meeting-transcript";
+import { canRecordMeeting } from "./recording-support";
 
 export default function MeetingsDialog({
-  botId,
+  bot,
   showCalendar,
   onClose,
 }: {
-  botId: string;
+  bot: MeetingBot;
   showCalendar: boolean;
   onClose: () => void;
 }) {
+  const canRecord = canRecordMeeting();
+  const botId = bot.id;
   const { t } = useLingui();
+  const [destination, setDestination] = useState<MeetingBot>();
   const [selected, select] = useState<string>();
   const [url, setUrl] = useState("");
   const queries = useSpaceQueries();
@@ -43,13 +49,18 @@ export default function MeetingsDialog({
     ? undefined
     : list.data?.meetings.find((meeting) => meeting.id === selected && meeting.transcriptAvailable);
   const error = join.error ?? leave.error ?? list.error;
+  if (destination)
+    return (
+      <InPersonMeeting
+        bot={destination}
+        onClose={onClose}
+        onBack={() => setDestination(undefined)}
+      />
+    );
   return (
     <OverlayDialog
       onClose={onClose}
       size="md"
-      contentClassName="bg-dialog"
-      headerClassName="items-center px-6 pt-6 pb-4 sm:px-6 sm:pt-6"
-      bodyClassName="px-6 pt-0 pb-6 sm:px-6"
       headerLeading={
         activeTranscript ? (
           <Button
@@ -75,6 +86,12 @@ export default function MeetingsDialog({
         />
       ) : (
         <div className="flex flex-col gap-5">
+          {canRecord ? (
+            <Button variant="outline" size="lg" onClick={() => setDestination(bot)}>
+              <Mic />
+              <Trans>Record meeting</Trans>
+            </Button>
+          ) : null}
           {list.data?.enabled ? (
             <form
               className="flex flex-col gap-2"
@@ -113,7 +130,7 @@ export default function MeetingsDialog({
             <p role="status" className="text-muted-foreground">
               <Trans>Loading meetings…</Trans>
             </p>
-          ) : list.data ? (
+          ) : list.data && !canRecord ? (
             <p className="text-muted-foreground">
               <Trans>Meeting joins are unavailable.</Trans>
             </p>

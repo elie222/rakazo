@@ -84,6 +84,7 @@ export async function resetAccountPassword(
       });
     }
     const revoked = await tx.session.deleteMany({ where: { userId: user.id } });
+    await tx.desktopPushDevice.deleteMany({ where: { userId: user.id } });
     await tx.pageApp.deleteMany({ where: { userId: user.id } });
     // Invalidate outstanding password-reset links and other user-bound single-use tokens.
     await tx.verification.deleteMany({ where: { value: user.id } });

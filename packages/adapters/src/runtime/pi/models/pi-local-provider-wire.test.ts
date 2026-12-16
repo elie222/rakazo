@@ -83,6 +83,14 @@ const localServer = {
 };
 const outputLimit = (request: WireRequest) => request.max_completion_tokens ?? request.max_tokens;
 
+it("sends the configured model id even when the catalog has a display name", async () => {
+  const request = await wireRequest({
+    ...localServer,
+    RAKAZO_LOCAL_MODELS: '[{"id":"example-model","name":"Example Chat"}]',
+  });
+  expect(request.model).toBe("example-model");
+});
+
 describe("local model output limit on the wire", () => {
   it("sends the operator's RAKAZO_LOCAL_MAX_TOKENS when the connection sets none", async () => {
     const request = await wireRequest({ ...localServer, RAKAZO_LOCAL_MAX_TOKENS: "20000" });

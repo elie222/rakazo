@@ -3,7 +3,9 @@ import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   appConnectedInput,
   appConnectRequest,
+  appOAuthRequest,
   isPendingTakeoverComputer,
+  MCP_PRESET_CONNECTOR_ID,
   OutgoingDraftValues,
   outgoingDraftAnswer,
   takeoverComputerSettledState,
@@ -152,6 +154,35 @@ export async function beginCardSignIn(
 ): Promise<{ url: string; connectionId: string }> {
   const { store, message, block } = card;
   if (block.kind === "app_connect") {
+    if (block.connectorId === MCP_PRESET_CONNECTOR_ID) {
+      const intent = appOAuthRequest(
+        block,
+        message.botId ?? (card.kind === "bot" ? card.id : ""),
+        card.threadId,
+        message.id,
+      );
+      if (!intent) throw new Refusal("Open this card on web or mobile to finish setup.");
+      const space = card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "";
+      const request = mcpSignInRequest(store, space);
+      const { server, signIn, setupRequired } = await rpc(
+        store,
+        "mcp/servers/connect",
+        {
+          ...intent,
+          offerSetup: true,
+          ...(native ? { client: "exact" } : {}),
+        },
+        request,
+      );
+      if (setupRequired || signIn.status === "authorization_not_requested")
+        throw new Refusal("Open this card on web or mobile to finish setup.");
+      const url = await mcpSignInUrl(store, request, server.id, signIn, native, {
+        kind: card.kind,
+        id: card.id,
+      });
+      if (!url) card.thread.stale = true;
+      return { url, connectionId: native ? "" : server.id };
+    }
     const request = appConnectRequest(block);
     const started =
       request.procedure === "connections/reconnectOrganization"
@@ -196,8 +227,14 @@ export async function beginCardSignIn(
  */
 export async function checkCardSignIn(card: Card, connectionId: string): Promise<string> {
   const { store, block } = card;
+  if (block.kind === "app_connect" && block.connectorId === MCP_PRESET_CONNECTOR_ID) {
+    // The thread stream updates this card only after the callback has granted bot access.
+    return block.status;
+  }
   if (block.kind === "mcp_approval") {
-    const servers = await rpc(store, "mcp/servers/list", undefined);
+    const servers = await rpc(store, "mcp/servers/list", undefined, {
+      space: card.thread.snapshot?.spaceId ?? store.get(KEPT.space) ?? "",
+    });
     const server = servers.find((entry) => entry.id === block.serverId);
     if (!server) return "stopped";
     if (server.oauthStatus !== "connected") return "pending";

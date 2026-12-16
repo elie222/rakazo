@@ -293,6 +293,15 @@ describe("KubernetesSandboxProvider", () => {
     expect(commands).not.toContain("run-id:7");
   });
 
+  it("checks the provisioned pod name after reconciliation clears the reference", async () => {
+    const read = vi.fn().mockResolvedValue(readyPod);
+    const provider = providerFor({ readNamespacedPod: read });
+    const pod = await provider.provision({ botId: computer.botId, homePath: "/unused" }, context);
+    read.mockClear();
+    await provider.hasMountedHome({ ...computer, providerRef: "" }, context);
+    expect(read.mock.calls[0]?.[0].name).toBe(pod.providerRef);
+  });
+
   it("reconnects to an existing ready pod without creating it", async () => {
     const create = vi.fn();
     const provider = providerFor({

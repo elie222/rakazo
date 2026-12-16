@@ -104,11 +104,11 @@
     "@react-native/metro-config": "0.88.2",
     "@sentry/cli": "2.58.6",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "cross-env": "10.1.0",
     "eas-cli": "27.5.0",
     "typescript": "6.0.3",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

@@ -1,13 +1,16 @@
 import type { ThreadScrollState } from "@rakazo/core";
 import {
   foldPeerReplies,
+  isRetryableError,
   jumpTargetId,
   leaveThreadWindow,
   openThreadWindow,
   peerExchangeLines,
+  spaceAvailabilityGeneration,
+  waitForSpaceChange,
 } from "@rakazo/core";
 import type { Dispatch, RefObject, SetStateAction } from "react";
-import { rpc } from "../api/api";
+import { captureApiRequestContext, rpc } from "../api/api";
 import type { MobileSnapshot } from "../api/mobile-types";
 import { isVerifiedScopeCurrent } from "../api/verified-scope";
 import type { SavedChatsScope } from "../inbox/saved-chats";
@@ -75,17 +78,19 @@ export function showLatestThread(thread: ThreadWindow) {
 export async function applyThreadMessageJump(
   jump: ThreadJump,
   target: { botId?: string; groupId?: string; messageId: string },
+  signal: AbortSignal,
 ) {
   const threadTarget = target.groupId ? { groupId: target.groupId } : { botId: target.botId! };
   jump.jumpGeneration.current += 1;
   const jumpId = jump.jumpGeneration.current;
   const isCurrent = () =>
+    !signal.aborted &&
     jumpId === jump.jumpGeneration.current &&
     (!target.groupId || jump.activeGroupId.current === target.groupId) &&
     (!target.botId || jump.activeBotId.current === target.botId);
   let scope: SavedChatsScope | null;
   try {
-    scope = await liveSavedChatsScope();
+    scope = await liveSavedChatsScope(signal);
   } catch (err) {
     if (!isCurrent()) return;
     jump.jumpAnchor.current.release();
@@ -96,13 +101,44 @@ export async function applyThreadMessageJump(
     jump.jumpAnchor.current.release();
     return;
   }
-  const [snapResult, pageResult] = await Promise.allSettled([
-    rpc("threads/get", threadTarget),
-    rpc("threads/messages", {
-      ...threadTarget,
-      around: { messageId: target.messageId },
-    }),
-  ]);
+  // Reload the head and the requested window together after a pause so
+  // a notification or search hit can still open at the original message.
+  const load = () => {
+    const options = captureApiRequestContext(scope.spaceId).then((requestContext) => ({
+      signal,
+      requestContext,
+    }));
+    return Promise.allSettled([
+      options.then((context) => rpc("threads/get", threadTarget, context)),
+      options.then((context) =>
+        rpc(
+          "threads/messages",
+          {
+            ...threadTarget,
+            around: { messageId: target.messageId },
+          },
+          context,
+        ),
+      ),
+    ]);
+  };
+  let seen = spaceAvailabilityGeneration();
+  let [snapResult, pageResult] = await load();
+  while (isCurrent() && isVerifiedScopeCurrent(scope)) {
+    const resume =
+      (pageResult.status === "rejected"
+        ? waitForSpaceChange(pageResult.reason, seen, signal)
+        : undefined) ??
+      (snapResult.status === "rejected" &&
+      (pageResult.status === "fulfilled" || isRetryableError(pageResult.reason))
+        ? waitForSpaceChange(snapResult.reason, seen, signal)
+        : undefined);
+    if (!resume) break;
+    await resume;
+    if (!isCurrent() || !isVerifiedScopeCurrent(scope)) return;
+    seen = spaceAvailabilityGeneration();
+    [snapResult, pageResult] = await load();
+  }
   // The generation check drops a jump superseded by a newer tap, a thread-only open, a clear,
   // or a chat switch — including failures, so stale errors never overwrite a newer jump.
   if (!isCurrent() || !isVerifiedScopeCurrent(scope)) return;

@@ -1,4 +1,4 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -11,8 +11,11 @@ import {
   isOwnerStartedRun,
   PERSON_RUN_TRIGGERS,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import { isKnownSandboxKind } from "../../computers/computer-providers.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
   connectCredentialProxyTool,
@@ -46,6 +49,7 @@ import {
   backgroundRunToolUnavailableReason,
   computerUnavailableToolReason,
   createdRunToolUnavailableReason,
+  devSandboxUnavailableReason,
   disabledBuiltinToolUnavailableReason,
   groupMessageBotUnavailableReason,
   routineRunToolUnavailableReason,
@@ -220,6 +224,8 @@ export function selectBuiltinToolsForRun(options: {
   routineItemsEnabled?: boolean;
   /** False when the bot's computer provider is unavailable (e.g. SANDBOX_PROVIDER=none). */
   computerAvailable?: boolean;
+  /** True when the active computer provider supports ephemeral dev sandboxes. */
+  devSandboxesAvailable?: boolean;
   graphicalToolsAllowed: boolean;
   computerScreenshotAllowed?: boolean;
   /** Page browser tools need a graphical computer (Chrome), not model vision. */
@@ -231,7 +237,7 @@ export function selectBuiltinToolsForRun(options: {
   semanticMemoryForgets?: boolean;
   /** The configured provider can answer a question from many memories. */
   semanticMemoryReflects?: boolean;
-  cloudAgentEnabled?: boolean;
+  cloudAgentEnabled?: boolean | "reply" | "launch";
   cloudAgentCleanupEnabled?: boolean;
   /** The run's user connected a payment wallet. */
   paymentWalletEnabled?: boolean;
@@ -314,12 +320,14 @@ export function selectBuiltinToolsForRun(options: {
       Boolean(options.semanticMemoryForgets),
       Boolean(options.semanticMemoryReflects),
     ),
-    Boolean(options.cloudAgentEnabled),
+    options.cloudAgentEnabled ?? false,
     Boolean(options.cloudAgentCleanupEnabled),
   ).filter(
     (tool) =>
       !disabled.has(tool.name) &&
       (options.computerAvailable !== false || !COMPUTER_TOOL_NAMES.has(tool.name)) &&
+      ((ownerStartedRun && options.devSandboxesAvailable === true) ||
+        tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
@@ -391,6 +399,7 @@ export function selectBuiltinToolsForRun(options: {
             "task_catalog",
             "board_tickets",
             "workspace_calendar",
+            DEV_SANDBOX_TOOL,
           ].includes(tool.name) &&
           !tool.name.startsWith("scratchpad_") &&
           !tool.name.startsWith("ticket_"))),
@@ -421,6 +430,25 @@ function withShellScreenTool<T extends { name: string; description?: string }>(t
   return tools.map((tool) => (tool.name === "shell" ? { ...tool, description } : tool));
 }
 
+export async function devSandboxAvailability(
+  sandbox: DevSandboxProviderMethods,
+  userId: string,
+  computerKind: string,
+) {
+  const connection = sandbox.resolveDevSandboxConnection
+    ? await bestEffort(
+        "dev-sandbox.resolve_connection",
+        sandbox.resolveDevSandboxConnection(userId),
+      )
+    : null;
+  // A failed lookup returns undefined. Only a confirmed absence warrants setup advice.
+  return {
+    available: Boolean(connection),
+    missingProvider:
+      connection === null && isKnownSandboxKind(computerKind) ? computerKind : undefined,
+  };
+}
+
 /**
  * Why each built-in this run was not offered is unavailable, for the model's find_tool and
  * use_tool responses. The first matching reason wins; a built-in dropped for another reason gets
@@ -432,6 +460,7 @@ export function unavailableBuiltinToolReasons(
     trigger: string;
     disabledBuiltinTools?: readonly string[];
     computerAvailable?: boolean;
+    sandboxProviderWithoutConnection?: string;
   },
   offered: readonly { name: string }[],
 ): Record<string, string> {
@@ -446,6 +475,8 @@ export function unavailableBuiltinToolReasons(
       reasons[name] = disabledBuiltinToolUnavailableReason(name);
     } else if (options.computerAvailable === false && COMPUTER_TOOL_NAMES.has(name)) {
       reasons[name] = computerUnavailableToolReason(name);
+    } else if (name === DEV_SANDBOX_TOOL && options.sandboxProviderWithoutConnection) {
+      reasons[name] = devSandboxUnavailableReason(options.sandboxProviderWithoutConnection);
     } else if (options.groupId && name === "message_bot") {
       reasons[name] = groupMessageBotUnavailableReason(offeredNames.has("handoff_to_bot"));
     } else if (isBackgroundRunTrigger(options.trigger) && BACKGROUND_DROPPED_TOOL_NAMES.has(name)) {
@@ -474,6 +505,7 @@ export const COMPUTER_TOOL_NAMES: ReadonlySet<string> = new Set([
   "read_file",
   "write_file",
   "shell",
+  DEV_SANDBOX_TOOL,
   "attach_file",
   "render_plot",
   "request_takeover",

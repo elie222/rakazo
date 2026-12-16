@@ -9,6 +9,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingsDialog from "./meetings-dialog";
 
+const bot = {
+  id: "offline-bot",
+  name: "Notes",
+  spaceId: "space",
+  threadId: "current",
+  conversationMode: "shared",
+} as const;
 const { list } = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
@@ -45,6 +52,7 @@ vi.mock("@rakazo/ui-web", () => {
     DialogHeader: Container,
     DialogTitle: Container,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   };
 });
 vi.mock("./meeting-calendar", () => ({
@@ -108,7 +116,7 @@ it.each(["en", "fr"])("names transcripts using their platform and %s row date", 
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
-        <MeetingsDialog botId="offline-bot" showCalendar={false} onClose={vi.fn()} />
+        <MeetingsDialog bot={bot} showCalendar={false} onClose={vi.fn()} />
       </QueryClientProvider>,
     ),
   );

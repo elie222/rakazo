@@ -5,9 +5,13 @@ optional, self-hosted operation. Members' explicit account connections, Space co
 an empty copy), and bot voice choices retain precedence. A broken member connection is not
 silently replaced with an operator-paid one. Device speech continues to run on the device.
 
-The existing call session still sends a recognized utterance through the normal thread/run path,
-then speaks its reply. Reasoning keeps its selected connection and funding source, tools and
-approvals. Speech costs are operator costs; this path never touches model-credit balances.
+Turn-based call sessions send a recognized utterance through the normal thread/run path, then speak
+its reply. When `DEPLOYMENT_VOICE` uses a realtime-capable provider (`google`, `openai`, or `xai`),
+sets `"allowUnmeteredUsage": true`, and prices `pricing.transcribe` in `"seconds"`, web and desktop
+calls can also open live speech-to-speech sessions over `/api/voice/live` (capped to
+`maxRequestMicros / microsPerUnit`, at most 10 minutes, and settled by elapsed seconds). Reasoning
+keeps its selected connection and funding source, tools and approvals. Speech costs are operator
+costs; this path never touches model-credit balances.
 
 ## Configure
 

@@ -20,6 +20,26 @@ export function LabsSettingsPanel({
       onLabToggle(next.feature, next.enabled, client),
     failed: t`Couldn't update Labs`,
   });
+  const copy = useLabCopy();
+  return (
+    <SettingsGroup data-testid="settings-labs">
+      {available.map((feature) => (
+        <SettingsSwitchRow
+          key={feature}
+          label={copy[feature].title}
+          description={copy[feature].description}
+          data-testid={`lab-${feature}-toggle`}
+          checked={labs.includes(feature)}
+          disabled={save.pending}
+          onCheckedChange={(checked) => save.run({ feature, enabled: checked })}
+        />
+      ))}
+    </SettingsGroup>
+  );
+}
+
+export function useLabCopy() {
+  const { t } = useLingui();
   const copy: Record<LabFeature, { title: string; description: string }> = {
     mail: {
       title: t`Mail`,
@@ -43,19 +63,5 @@ export function LabsSettingsPanel({
     },
   };
 
-  return (
-    <SettingsGroup data-testid="settings-labs">
-      {available.map((feature) => (
-        <SettingsSwitchRow
-          key={feature}
-          label={copy[feature].title}
-          description={copy[feature].description}
-          data-testid={`lab-${feature}-toggle`}
-          checked={labs.includes(feature)}
-          disabled={save.pending}
-          onCheckedChange={(checked) => save.run({ feature, enabled: checked })}
-        />
-      ))}
-    </SettingsGroup>
-  );
+  return copy;
 }
