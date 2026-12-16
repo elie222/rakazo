@@ -49,6 +49,10 @@ export type CallState = {
   botAvatarSet?: BotAvatarSet;
   phase: CallPhase;
   muted: boolean;
+  /** Call audio plays through the earpiece instead of the loudspeaker. */
+  earpiece: boolean;
+  /** The call's audio is set up, so its route can change. */
+  routeReady: boolean;
   transcriptOpen: boolean;
   caption: string;
   heard: string;
@@ -91,6 +95,8 @@ export type CallDeps = {
   /** The opening cue as the call starts, the closing one once the caller's turn is heard. */
   cue: (cue: CallCue) => Promise<void>;
   audio: (active: boolean) => Promise<void>;
+  /** Routes the call's audio to the earpiece, or back to the loudspeaker. */
+  earpiece: (earpiece: boolean) => Promise<void>;
   /** The soft sound while the bot works on a turn: loaded at call start, freed at hang-up. */
   waitSound: (action: "preload" | "start" | "stop" | "release") => void;
   watch: (
@@ -271,6 +277,8 @@ export function startCall(
   endCall();
   callSessionGeneration = currentSessionGeneration();
   callId = call.answered?.callId ?? newClientId();
+  // A call answered from the phone's call screen also waits for the system to hand over audio.
+  routeStepsLeft = call.answered ? 2 : 1;
   autoLanguage = call.autoLanguage === true;
   // Every saved choice reaches chosenAutoLanguage, even with no call under way, so one saved
   // after the caller read `autoLanguage` stands.
@@ -292,6 +300,8 @@ export function startCall(
     botAvatarSet: call.botAvatarSet,
     phase: "listening",
     muted: false,
+    earpiece: false,
+    routeReady: false,
     transcriptOpen: false,
     caption: "",
     heard: "",
@@ -351,10 +361,15 @@ export function startCall(
 async function openCall(openedCallId: string, greeting?: string): Promise<void> {
   deps.waitSound("preload");
   mic = { kind: "opening_call" };
-  await deps.audio(true).catch((error: unknown) => {
-    reportMobileError(error, "voice.microphone", { source: "call-audio" });
-  });
+  const audioOn = await deps.audio(true).then(
+    () => true,
+    (error: unknown) => {
+      reportMobileError(error, "voice.microphone", { source: "call-audio" });
+      return false;
+    },
+  );
   if (!state || callId !== openedCallId) return;
+  if (audioOn) routeStepDone(openedCallId);
   await deps.cue("start").catch(() => undefined);
   if (!state || callId !== openedCallId || ending.current.kind === "bot_ended") return;
   hapticSuccess();
@@ -469,6 +484,41 @@ export function toggleMute(): void {
   }
   if (mic.kind === "consent_blocked") mic = mic.opening ? { kind: "opening_call" } : CLOSED;
   if (state.phase === "listening" && mic.kind !== "opening_call") void listen();
+}
+
+/** Steps left before the call's audio route can change: its own audio, then any system answer. */
+let routeStepsLeft = 0;
+
+function routeStepDone(readyCallId: string): void {
+  if (!state || callId !== readyCallId || routeStepsLeft === 0) return;
+  routeStepsLeft -= 1;
+  if (routeStepsLeft === 0) set({ routeReady: true });
+}
+
+/** The system finished answering this call and configuring its audio. */
+export function answeredCallAudioReady(readyCallId: string): void {
+  routeStepDone(readyCallId);
+}
+
+/** The call whose audio route is changing; taps wait until that change settles. */
+let routingCallId: string | null = null;
+
+export function toggleEarpiece(): void {
+  if (!state?.routeReady || routingCallId === callId) return;
+  const earpiece = !state.earpiece;
+  const routedCallId = callId;
+  routingCallId = routedCallId;
+  deps
+    .earpiece(earpiece)
+    .then(
+      () => {
+        if (state && callId === routedCallId) set({ earpiece });
+      },
+      (error: unknown) => reportMobileError(error, "voice.microphone", { source: "call-earpiece" }),
+    )
+    .finally(() => {
+      if (routingCallId === routedCallId) routingCallId = null;
+    });
 }
 
 export function toggleTranscript(): void {

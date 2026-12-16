@@ -26,6 +26,7 @@ vi.mock("./call-sounds", () => ({
 vi.mock("../voice/voice", () => ({
   createSpeechOwner: () => Symbol("SpeechOwner"),
   setCallAudio: vi.fn(async () => undefined),
+  setCallEarpiece: vi.fn(async () => undefined),
   setDictationAudio: vi.fn(async () => undefined),
   speakText: vi.fn(),
   stopSpeaking: vi.fn(),

@@ -22,6 +22,7 @@ import {
   queueSpeech,
   resumeVoicePlayback,
   setCallAudio,
+  setCallEarpiece,
   setDictationAudio,
   speakQueue,
   speakText,
@@ -1153,6 +1154,7 @@ describe("call audio", () => {
       interruptionMode: "mixWithOthers",
       allowsRecording: true,
       shouldPlayInBackground: true,
+      shouldRouteThroughEarpiece: false,
     });
     vi.mocked(setAudioModeAsync).mockClear();
 
@@ -1426,6 +1428,68 @@ describe("call audio", () => {
 
     stopVoicePlayback();
     void reading;
+  });
+
+  it("routes a call to the earpiece on request, and starts the next call on the loudspeaker", async () => {
+    const routes = () =>
+      vi.mocked(setAudioModeAsync).mock.calls.map(([mode]) => mode.shouldRouteThroughEarpiece);
+    vi.mocked(setAudioModeAsync).mockClear();
+    await setCallEarpiece(true);
+    expect(setAudioModeAsync).not.toHaveBeenCalled();
+
+    await setCallAudio(true);
+    await setCallEarpiece(true);
+    await setCallEarpiece(false);
+    await setCallEarpiece(true);
+    expect(routes()).toEqual([false, true, false, true]);
+
+    await setCallAudio(false);
+    vi.mocked(setAudioModeAsync).mockClear();
+    await setCallAudio(true);
+    expect(routes()).toEqual([false]);
+
+    vi.mocked(setAudioModeAsync).mockRejectedValueOnce(new Error("route unavailable"));
+    await expect(setCallEarpiece(true)).rejects.toThrow("route unavailable");
+    await setCallAudio(true);
+    expect(routes()).toEqual([false, true, false]);
+    await setCallAudio(false);
+  });
+
+  it("keeps a call's route change away from the next call and from that call's setup", async () => {
+    const routes = () =>
+      vi.mocked(setAudioModeAsync).mock.calls.map(([mode]) => mode.shouldRouteThroughEarpiece);
+    const hold = () => {
+      const gate = deferred<void>();
+      vi.mocked(setAudioModeAsync).mockImplementationOnce(() => gate.promise);
+      return gate;
+    };
+    await setCallAudio(true);
+
+    // A change queued behind a setup applies after it, and the setup keeps the route that applied.
+    vi.mocked(setAudioModeAsync).mockClear();
+    const first = hold();
+    const busy = setCallAudio(true);
+    const setup = setCallAudio(true);
+    vi.mocked(setAudioModeAsync).mockImplementationOnce(async () => undefined);
+    vi.mocked(setAudioModeAsync).mockRejectedValueOnce(new Error("route unavailable"));
+    const failed = setCallEarpiece(true);
+    first.resolve();
+    await busy;
+    await setup;
+    await expect(failed).rejects.toThrow("route unavailable");
+    expect(routes()).toEqual([false, false, true]);
+
+    // A change still queued when its call ends never reaches the next call.
+    vi.mocked(setAudioModeAsync).mockClear();
+    const second = hold();
+    const ending = setCallAudio(true);
+    const stale = setCallEarpiece(true);
+    const end = setCallAudio(false);
+    const next = setCallAudio(true);
+    second.resolve();
+    await Promise.all([ending, stale, end, next]);
+    expect(routes().filter((route) => route !== undefined)).toEqual([false, false]);
+    await setCallAudio(false);
   });
 
   it("keeps Android audio enabled after a call", async () => {

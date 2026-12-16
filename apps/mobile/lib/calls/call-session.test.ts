@@ -49,6 +49,7 @@ import {
 } from "./call-language-preference";
 import type { CallDeps, CallEnded, DictationHandlers } from "./call-session";
 import {
+  answeredCallAudioReady,
   endCall,
   endCallBeforeSessionEnd,
   getSnapshot,
@@ -56,6 +57,7 @@ import {
   setCallProviderTranscribe,
   startCall,
   subscribe,
+  toggleEarpiece,
   toggleMute,
 } from "./call-session";
 
@@ -84,6 +86,7 @@ vi.mock("../voice/voice", () => ({
   createSpeechOwner: () => Symbol("SpeechOwner"),
   ensureVoiceConsent: vi.fn(async () => undefined),
   setCallAudio: vi.fn(async () => undefined),
+  setCallEarpiece: vi.fn(async () => undefined),
   setDictationAudio: vi.fn(async () => undefined),
   speakText: vi.fn(),
   stopSpeaking: vi.fn(),
@@ -197,6 +200,7 @@ function fakes(opts: { onDevice?: boolean; loadThread?: boolean } = {}) {
     audio: async (active) => {
       audioSession.push(active);
     },
+    earpiece: async () => undefined,
     cue: async (cue) => {
       cues.push(cue);
     },
@@ -1580,6 +1584,53 @@ describe("mobile call session", () => {
     cue.resolve();
     await flush();
     expect(fake.spoken).toEqual(["Hello, Ada here."]);
+  });
+
+  it("shows the audio route only once it applies, one change at a time", async () => {
+    const fake = fakes();
+    const toEarpiece = deferred<void>();
+    const toSpeaker = deferred<void>();
+    const earpiece = vi
+      .fn<CallDeps["earpiece"]>()
+      .mockImplementationOnce(() => toEarpiece.promise)
+      .mockImplementationOnce(() => toSpeaker.promise);
+    startCall({ botId: "bot-1", botName: "Ada" }, { ...fake.deps, earpiece });
+    await flush();
+    expect(getSnapshot()?.routeReady).toBe(true);
+    expect(getSnapshot()?.earpiece).toBe(false);
+
+    toggleEarpiece();
+    toggleEarpiece();
+    expect(getSnapshot()?.earpiece).toBe(false);
+    toEarpiece.resolve();
+    await flush();
+    expect(getSnapshot()?.earpiece).toBe(true);
+
+    toggleEarpiece();
+    toSpeaker.reject(new Error("route unavailable"));
+    await flush();
+    expect(getSnapshot()?.earpiece).toBe(true);
+    expect(earpiece.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("offers the audio route of a call answered on the call screen only once the system hands over audio", async () => {
+    const fake = fakes();
+    const earpiece = vi.fn<CallDeps["earpiece"]>(async () => undefined);
+    startCall(
+      { botId: "bot-1", botName: "Ada", answered: { callId: "call-answered" } },
+      { ...fake.deps, earpiece },
+    );
+    await flush();
+    expect(getSnapshot()?.routeReady).toBe(false);
+    toggleEarpiece();
+    expect(earpiece).not.toHaveBeenCalled();
+
+    answeredCallAudioReady("other-call");
+    expect(getSnapshot()?.routeReady).toBe(false);
+    answeredCallAudioReady("call-answered");
+    expect(getSnapshot()?.routeReady).toBe(true);
+    toggleEarpiece();
+    expect(earpiece).toHaveBeenCalledWith(true);
   });
 
   it("keeps the microphone closed through the opening cue when unmuting after a refused reply", async () => {

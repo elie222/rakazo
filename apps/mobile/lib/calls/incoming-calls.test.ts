@@ -70,6 +70,7 @@ vi.mock("../api/api-live", () => ({
   },
 }));
 vi.mock("./call-session", () => ({
+  answeredCallAudioReady: vi.fn(),
   endCall: vi.fn(),
   hangUp: vi.fn(),
   getSnapshot: () => fake.call,
@@ -86,7 +87,7 @@ vi.mock("../api/session", () => ({
 }));
 
 import { registerCallPushToken } from "../notifications/push";
-import { endCall, hangUp } from "./call-session";
+import { answeredCallAudioReady, endCall, hangUp } from "./call-session";
 import {
   endedStreamCallCount,
   getIncomingCall,
@@ -238,6 +239,11 @@ describe("mobile incoming calls", () => {
     await vi.waitFor(() => expect(fake.startCall).toHaveBeenCalled());
     expect(endCall).toHaveBeenCalled();
     expect(fake.native.finishAnswer).toHaveBeenCalledWith("call-1", true);
+    // The route control waits until the system has handed the call its audio.
+    expect(answeredCallAudioReady).toHaveBeenCalledWith("call-1");
+    expect(vi.mocked(answeredCallAudioReady).mock.invocationCallOrder[0]).toBeGreaterThan(
+      fake.native.finishAnswer.mock.invocationCallOrder[0]!,
+    );
   });
   it("keeps ambiguous native end events on the silent teardown path", async () => {
     await respondToMobileCall(await ring(), "answer");

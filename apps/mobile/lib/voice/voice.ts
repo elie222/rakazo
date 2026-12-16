@@ -172,6 +172,12 @@ const DICTATION_AUDIO = { playsInSilentMode: true, allowsRecording: true } as co
 
 let audioDisabled = false;
 let onCall = false;
+/** The earpiece route last applied to the call in progress; each call starts on the loudspeaker. */
+let callEarpiece = false;
+/** Counts calls, so a route change from a call that ended never touches the next one. */
+let callGeneration = 0;
+/** Counts route changes, so only the newest one applies. */
+let routeRequest = 0;
 let dictating = false;
 let audioModeChange: Promise<void> = Promise.resolve();
 
@@ -211,11 +217,15 @@ export function callAudioActive(): boolean {
 
 export function setCallAudio(active: boolean): Promise<void> {
   onCall = active;
+  if (!active) {
+    callEarpiece = false;
+    callGeneration += 1;
+  }
   return changeAudioMode(async () => {
     if (onCall !== active) return;
     if (active) {
       await activateAudio();
-      await setAudioModeAsync(CALL_AUDIO);
+      await setAudioModeAsync({ ...CALL_AUDIO, shouldRouteThroughEarpiece: callEarpiece });
       return;
     }
     if (dictating) {
@@ -227,6 +237,18 @@ export function setCallAudio(active: boolean): Promise<void> {
     if (Platform.OS === "ios" && !onCall && playback.status === "idle") {
       await releaseAudio();
     }
+  });
+}
+
+/** Routes the call in progress to the earpiece or the loudspeaker; it counts once it applies. */
+export function setCallEarpiece(earpiece: boolean): Promise<void> {
+  if (!onCall) return Promise.resolve();
+  const generation = callGeneration;
+  const request = ++routeRequest;
+  return changeAudioMode(async () => {
+    if (!onCall || generation !== callGeneration || request !== routeRequest) return;
+    await setAudioModeAsync({ ...CALL_AUDIO, shouldRouteThroughEarpiece: earpiece });
+    if (generation === callGeneration) callEarpiece = earpiece;
   });
 }
 

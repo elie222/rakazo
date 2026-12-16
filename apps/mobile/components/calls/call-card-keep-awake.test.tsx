@@ -136,6 +136,7 @@ vi.mock("../../lib/voice/voice", () => ({
   speakText: vi.fn(),
   stopSpeaking: vi.fn(),
   setCallAudio: vi.fn(async () => undefined),
+  setCallEarpiece: vi.fn(async () => undefined),
   setDictationAudio: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/voice/dictation", () => ({ available: vi.fn(), listen: vi.fn() }));
@@ -159,6 +160,7 @@ const deps: CallDeps = {
   watch: () => vi.fn(),
   stopSpeaking: vi.fn(),
   audio: async () => undefined,
+  earpiece: async () => undefined,
   cue: async () => undefined,
   waitSound: vi.fn(),
 };
