@@ -318,7 +318,8 @@ export async function askPageBot(
         status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
         // A page that closes takes its unanswered prompt with it.
         prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
-        allow: (input) => rpc.aiConsent.allow(input, { signal }),
+        // An accepted grant can also be serving another open page.
+        allow: (input) => rpc.aiConsent.allow(input),
       });
       if (signal?.aborted) return null;
       const events = await rpc.pages.ask(

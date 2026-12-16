@@ -1,4 +1,6 @@
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
+import { pendingVoiceConsent } from "../calls/voice-consent";
 import { askPageBot, createPageSession, readPageSource } from "./pages";
 
 const card = {
@@ -78,6 +80,35 @@ describe("reading a live page source", () => {
       error: "rate_limited",
     });
     expect(await readPageSource(failing("SOMETHING_ELSE"), page, "a")).toEqual({ error: "failed" });
+  });
+});
+
+describe("page questions", () => {
+  it("keeps a shared grant alive when the first page closes after approval", async () => {
+    const grant = deferred<void>();
+    const status = async () => ({
+      scope: "space",
+      version: "v1",
+      recipients: [{ key: "model", use: "model", allowed: false }],
+    });
+    const allow = vi.fn((_input, options) => {
+      options?.signal?.addEventListener("abort", () => grant.reject(new Error("cancelled")));
+      return grant.promise;
+    });
+    const ask = vi.fn(async () => [{ kind: "answer", text: "ok" }]);
+    const rpc = { aiConsent: { status, allow }, pages: { ask } } as never;
+    const first = new AbortController();
+    const page = { id: "p1", botId: "b1", groupId: null };
+    const closed = askPageBot(rpc, page, "one", first.signal);
+    const open = askPageBot(rpc, { ...page, id: "p2" }, "two");
+    await flush();
+    pendingVoiceConsent()!.finish(true);
+    await flush();
+    first.abort();
+    grant.resolve();
+    expect(await Promise.all([closed, open])).toEqual([null, "ok"]);
+    expect(allow).toHaveBeenCalledOnce();
+    expect(ask).toHaveBeenCalledOnce();
   });
 
   it("skips consent and ask RPCs when askPageBot receives an already-aborted signal", async () => {
