@@ -594,7 +594,8 @@ the worker, and set the sender
 ([email settings](./self-host-accounts.md)):
 
 ```bash
-put_secret smtp-url "smtps://smtp-user:replace-with-password@smtp.example.com:465"
+read -rsp "SMTP URL (smtps://user:password@host:465): " SMTP_URL; echo
+put_secret smtp-url "$SMTP_URL"
 for app in ca-api ca-worker; do
   az containerapp secret set -g "$RG" -n "$app" \
     --secrets "smtp-url=keyvaultref:$KV_URI/secrets/smtp-url,identityref:$IDENTITY_ID"
