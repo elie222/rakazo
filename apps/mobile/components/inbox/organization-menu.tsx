@@ -1,17 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OrganizationList } from "@rakazo/contracts";
+import type { inboxView } from "@rakazo/core";
+import { inboxFilterPicker } from "@rakazo/core";
 import type { ReactNode } from "react";
-import { Alert } from "react-native";
+import { Alert, Text, View } from "react-native";
+import { useThemedStyles } from "../../lib/native/native";
 import {
   activeOrganization,
   organizationActions,
   organizationForAction,
-  organizationSwitchActions,
-  otherOrganizationHasUnread,
   switchOrganization,
 } from "../../lib/spaces/organizations";
+import { Chevron } from "../ui/row-accessories";
 import { RowMenu } from "../ui/row-menu";
-import { InboxTitleMenu } from "./inbox-title-menu";
+import { createInboxStyles } from "./inbox-styles";
 
 /** Switches to the organization row picked from a menu. */
 export function useOrganizationMenuAction(list: OrganizationList | undefined) {
@@ -23,27 +25,6 @@ export function useOrganizationMenuAction(list: OrganizationList | undefined) {
       if (!switched) Alert.alert(t`Could not switch spaces`, t`Try again.`);
     });
   };
-}
-
-/** The inbox title once there is a second organization: the active one's name, opening a switcher. */
-export function OrganizationTitleMenu({ list }: { list: OrganizationList | undefined }) {
-  const { t } = useLingui();
-  const onAction = useOrganizationMenuAction(list);
-  const actions = organizationSwitchActions(list);
-  const active = activeOrganization(list);
-  if (actions.length === 0 || !active) return null;
-  const unread = otherOrganizationHasUnread(list);
-  const name = active.name;
-  return (
-    <InboxTitleMenu
-      title={name}
-      label={unread ? t`${name}, unread chats in another organization` : name}
-      unread={unread}
-      actions={actions}
-      onAction={onAction}
-      testID="organization-menu"
-    />
-  );
 }
 
 const NEW_ORGANIZATION = "new-organization";
@@ -86,6 +67,43 @@ export function OrganizationRowMenu({
       }}
     >
       {children}
+    </RowMenu>
+  );
+}
+
+export function InboxOrganizationFilter({
+  inbox,
+  setFilter,
+}: {
+  inbox: ReturnType<typeof inboxView>;
+  setFilter: (id: string | null) => void;
+}) {
+  const { t } = useLingui();
+  const styles = useThemedStyles(createInboxStyles);
+  const picker = inboxFilterPicker(inbox, t`All organizations`);
+  return (
+    <RowMenu
+      actions={picker.options.map(({ value, label }) => ({
+        id: value,
+        title: label,
+        state: picker.current.value === value ? "on" : "off",
+      }))}
+      onAction={(id) => setFilter(picker.organizationId(id))}
+    >
+      <View
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={t`Filter by organization`}
+        accessibilityValue={{ text: picker.current.label }}
+        style={styles.recoveryAction}
+      >
+        <View style={styles.spaceTitleRow}>
+          <Text numberOfLines={1} style={styles.spaceTitle}>
+            {picker.current.label}
+          </Text>
+          <Chevron expanded />
+        </View>
+      </View>
     </RowMenu>
   );
 }

@@ -122,12 +122,27 @@ export async function hostedMediaWithinAllowance(
   }) as MediaGenerationProvider;
 }
 
-/** Whether this member's bots can make images, as a run would resolve them. */
-export async function imageGenerationAvailable(
+async function imageSource(
   deps: MediaSourceDeps & { prisma: Pick<PrismaClient, "deploymentSettings"> },
   scope: { userId: string; spaceId: string },
-): Promise<boolean> {
+) {
   const mediaGeneration = await hostedMediaWithinAllowance(deps.prisma, deps.mediaGeneration);
   const image = (await resolveRunMediaSources({ ...deps, mediaGeneration }, scope)).image;
-  return Boolean(await image?.());
+  return image?.();
+}
+
+/** The picker reflects configured tools. The balance can reset without a settings change. */
+export async function imageGenerationAvailable(...args: Parameters<typeof imageSource>) {
+  return Boolean(await imageSource(...args));
+}
+
+export async function avatarDesignerRefusal(
+  deps: MediaSourceDeps & { prisma: MediaPrisma & Pick<PrismaClient, "space"> },
+  scope: { userId: string; spaceId: string },
+) {
+  const source = await imageSource(deps, scope);
+  if (!source) return "Image generation is unavailable in this Space";
+  if (source.record.kind !== "hosted") return;
+  const price = await priceMediaGeneration(deps.prisma, source.provider, scope.spaceId, "image");
+  if ("error" in price) return price.error;
 }

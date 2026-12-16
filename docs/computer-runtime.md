@@ -186,3 +186,24 @@ replaces it. Any other computer left mid-save, mid-teardown or mid-boot becomes 
 error. Recover is then available. Progress reports
 actual lifecycle stages rather than estimated percentages; workspace files and
 browser profiles are portable, while system packages outside the workspace are not.
+
+### Recovery statechart
+
+User-visible states and recovery transitions enforced by `packages/adapters/src/computers/computer-recovery.ts`:
+
+```mermaid
+stateDiagram-v2
+  [*] --> booting: Start or wake
+  booting --> running: Provision + restore succeed
+  booting --> error: Provision fails (safe rollback)
+  booting --> quarantined: Damaged or unsafe stop
+  running --> suspended: Idle suspend / provider pause
+  running --> stopped: Explicit stop
+  running --> running: Reconnect fails (workspace intact)
+  running --> quarantined: Damaged reconnect or unsafe stop
+  suspended --> booting: Wake
+  stopped --> booting: Start
+  error --> booting: Recover / Update / Reset
+  quarantined --> booting: Recover / Update / Reset
+  quarantined --> quarantined: Replacement fails before stop
+```

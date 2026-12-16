@@ -10,6 +10,8 @@ import {
   Button,
   Checkbox,
   Disclosure,
+  Field,
+  FieldLabel,
   Input,
   Label,
   ListSearchInput,
@@ -99,8 +101,10 @@ export function CompatibleModelFields({
   return (
     <div className="block text-body text-muted-foreground">
       {endpointPreset ? null : (
-        <label className="block" htmlFor="model-base-url">
-          <Trans>Server URL</Trans>
+        <Field>
+          <FieldLabel htmlFor="model-base-url" className="font-normal text-muted-foreground">
+            <Trans>Server URL</Trans>
+          </FieldLabel>
           <Input
             id="model-base-url"
             value={baseUrl}
@@ -109,9 +113,9 @@ export function CompatibleModelFields({
             placeholder="http://127.0.0.1:8000/v1"
             autoComplete="off"
             size="lg"
-            className="mt-2 text-foreground"
+            className="text-foreground"
           />
-        </label>
+        </Field>
       )}
       {keyField}
       <div className="mt-4 block">
@@ -229,29 +233,29 @@ export function CompatibleModelFields({
       ) : null}
       {!endpointPreset || credential ? (
         <Disclosure className="mt-4 text-body text-muted-foreground" summary={t`Advanced`}>
-          <div className="mt-4 block">
-            <label className="block" htmlFor="model-protocol">
+          <Field className="mt-4">
+            <FieldLabel htmlFor="model-protocol" className="font-normal text-muted-foreground">
               <Trans>Protocol</Trans>
-              <OptionSelect<ModelSettingsState["apiProtocol"]>
-                id="model-protocol"
-                size="lg"
-                className="mt-2 text-foreground"
-                value={apiProtocol}
-                disabled={busy}
-                onValueChange={(value) => {
-                  selectionRevisionRef.current += 1;
-                  updateApiProtocol(value);
-                  setError(null);
-                }}
-                aria-label={t`Protocol`}
-                options={[
-                  { value: "chat-completions", label: t`Chat Completions` },
-                  { value: "responses", label: t`Responses` },
-                  { value: "anthropic-messages", label: t`Anthropic Messages` },
-                ]}
-              />
-            </label>
-          </div>
+            </FieldLabel>
+            <OptionSelect<ModelSettingsState["apiProtocol"]>
+              id="model-protocol"
+              size="lg"
+              className="text-foreground"
+              value={apiProtocol}
+              disabled={busy}
+              onValueChange={(value) => {
+                selectionRevisionRef.current += 1;
+                updateApiProtocol(value);
+                setError(null);
+              }}
+              aria-label={t`Protocol`}
+              options={[
+                { value: "chat-completions", label: t`Chat Completions` },
+                { value: "responses", label: t`Responses` },
+                { value: "anthropic-messages", label: t`Anthropic Messages` },
+              ]}
+            />
+          </Field>
 
           <ModelHeadersEditor
             rows={headerRows}

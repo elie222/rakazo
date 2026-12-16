@@ -11,7 +11,7 @@ import {
   SendClaimLostError,
   spacePaused,
 } from "@rakazo/db";
-import { droppedWhileDeleting } from "./intake/direct-intake.js";
+import { allowsDirectSignup, droppedWhileDeleting } from "./intake/direct-intake.js";
 import type { IdentityRow, MessagingInboundDeps } from "./messaging-inbound.js";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
 
@@ -197,7 +197,9 @@ export async function handleChannelEvent(
           idempotencyKey: `intro:${channel.id}`,
           kind: "intro",
           threadId: channel.threadId,
-          body: "Hi. This line hosts Rakazo personal agents. Some people in this group haven't messaged it yet; send any message to this line first if you want your own agent here.",
+          body: allowsDirectSignup(deps, event)
+            ? "Hi. This line hosts Rakazo personal agents. Some people in this group haven't messaged it yet; send any message to this line first if you want your own agent here."
+            : "To bring your agent into this group, open Settings → Messaging in Rakazo and follow the steps to link your account.",
         },
       ]);
       await tx.messagingChannel.update({

@@ -10,13 +10,11 @@ import {
   attachmentSizeLabel,
   isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
-  isAttachmentImageMimeType,
   isStepScreenshotMimeType,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
-  attachmentExtensionForMimeType,
   attachmentStoredName,
   ClientError,
   decodeAttachmentBase64,
@@ -30,6 +28,8 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  artifactVisibilityFilters,
+  artifactVisibilitySql,
   assertUserStorageAvailable,
   ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
@@ -39,8 +39,11 @@ import {
   Prisma,
   withResolvedArtifactVersion,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { matchesIfNoneMatch } from "../http/conditional-request.js";
 import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachments.js";
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
+import { lockPointUpload } from "../threads/point-chat.js";
 
 function resolveOwnedAttachmentMimeType(name: string, mimeType: string): string {
   const inferredType = inferAttachmentMimeType(name, mimeType);
@@ -84,7 +87,12 @@ export async function createOwnedArtifact(
 
 /** Streams an upload to storage, hashing and enforcing the size limit as bytes arrive. */
 export async function createOwnedArtifactStream(
-  deps: { prisma: PrismaClient; artifacts: ArtifactStore; maxUploadSizeBytes: number },
+  deps: {
+    prisma: PrismaClient;
+    artifacts: ArtifactStore;
+    maxUploadSizeBytes: number;
+    userStorageLimitBytes?: number;
+  },
   actor: Actor,
   input: {
     botId: string;
@@ -94,15 +102,15 @@ export async function createOwnedArtifactStream(
     bytes: AsyncIterable<Uint8Array>;
     clientNonce?: string;
     expectedThreadId?: string;
+    pointSource?: boolean;
     signal: AbortSignal;
   },
 ) {
-  // A file sent to a private bot belongs to the sender's own chat with it.
   const memberUserId = input.groupId
     ? null
     : await privateMemberFor(deps.prisma, actor, input.botId);
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, memberUserId);
-  if (replayed) return createdArtifact(replayed);
+  if (replayed) return { ...createdArtifact(replayed), replayed: true };
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
   const storedName = attachmentStoredName(input.name, mimeType);
   const context = {
@@ -128,6 +136,15 @@ export async function createOwnedArtifactStream(
     { name: storedName, mimeType, bytes: bounded() },
     context,
   );
+  try {
+    await assertUserStorageAvailable(deps.prisma, actor.userId, deps.userStorageLimitBytes, size);
+  } catch (error) {
+    await bestEffort(
+      "remove an upload that does not fit",
+      deps.artifacts.remove(stored.id, context),
+    );
+    throw error;
+  }
   return persistOwnedArtifactRow(
     deps,
     actor,
@@ -317,6 +334,7 @@ async function persistOwnedArtifactRow(
     mimeType: string;
     clientNonce?: string;
     expectedThreadId?: string;
+    pointSource?: boolean;
     standalone?: boolean;
   },
   stored: { storageKey: string; size: number; hash: string },
@@ -333,12 +351,10 @@ async function persistOwnedArtifactRow(
       name: input.name,
     },
     async (tx, { rootArtifactId, version }) => {
-      // The bot may have switched between shared and private chats while the bytes were stored:
-      // the file is refused rather than shown to a different audience than the one it was sent to.
+      if (input.pointSource) await lockPointUpload(tx, actor, input, memberUserId);
       if (!input.groupId && (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId)
         throw new ChatMovedError();
-      // The chat the sender saw must still be the one whose audience the file gets.
-      if (input.expectedThreadId) {
+      if (!input.pointSource && input.expectedThreadId) {
         const shown = await tx.thread.findUnique({
           where: { id: input.expectedThreadId },
           select: { memberUserId: true },
@@ -361,7 +377,7 @@ async function persistOwnedArtifactRow(
           size: stored.size,
           hash: stored.hash,
           storageKey: stored.storageKey,
-          ...(input.standalone
+          ...(input.standalone || input.pointSource
             ? { rootArtifactId: null, version: 1, standalone: true }
             : { rootArtifactId, version }),
           clientNonce: input.clientNonce,
@@ -374,7 +390,7 @@ async function persistOwnedArtifactRow(
     throw error;
   });
   if (replay) await deps.artifacts.remove(stored.storageKey, context).catch(() => undefined);
-  return createdArtifact(row);
+  return replay ? { ...createdArtifact(row), replayed: true } : createdArtifact(row);
 }
 
 export async function privateMemberFor(
@@ -464,7 +480,7 @@ export async function findClientArtifact(
         : input.botId
           ? { botId: input.botId, groupId: null }
           : {}),
-      AND: [memberVisibleWhere(actor.userId)],
+      AND: await artifactVisibilityFilters(prisma, actor),
     },
   });
   if (!row || isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
@@ -495,7 +511,7 @@ export async function getSpaceArtifact(
   return readArtifact(deps.artifacts, actor, row, input.contextBotId);
 }
 
-/** Opens a file for a person's client, scoped to a bot or a group as `artifacts.get` is. */
+/** Opens a file for a person's client, scoped to the bot or group named, else to the space. */
 export async function openArtifactStream(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
   actor: Actor,
@@ -503,19 +519,25 @@ export async function openArtifactStream(
     artifactId: string;
     botId?: string;
     groupId?: string;
-    contextBotId: string;
+    contextBotId?: string;
     signal: AbortSignal;
+    ifNoneMatch?: string;
   },
 ) {
   const row = await findClientArtifact(deps.prisma, actor, input);
+  const etag = `"${row.hash || row.id}"`;
+  if (input.ifNoneMatch && matchesIfNoneMatch(input.ifNoneMatch, etag))
+    return { artifact: createdArtifact(row), etag, stream: null };
   const context = {
-    ...createAdapterContext(actor, input.contextBotId, `artifact-get:${row.id}`),
+    ...createAdapterContext(
+      actor,
+      input.contextBotId ?? row.botId ?? row.groupId ?? row.id,
+      `artifact-get:${row.id}`,
+    ),
     signal: input.signal,
   };
-  return {
-    artifact: createdArtifact(row),
-    stream: deps.artifacts.getStream(row.storageKey, context),
-  };
+  const stream = deps.artifacts.getStream(row.storageKey, context);
+  return { artifact: createdArtifact(row), etag, stream };
 }
 
 // Trace with the row's own bot; space and user authorize the read.
@@ -651,7 +673,10 @@ function cursorBotId(value: unknown): string | null {
 }
 
 export async function listSpaceArtifacts(
-  deps: { prisma: Pick<PrismaClient, "artifact" | "$queryRaw"> },
+  deps: {
+    prisma: Pick<PrismaClient, "artifact" | "$queryRaw"> &
+      Partial<Pick<PrismaClient, "spaceMember">>;
+  },
   actor: Actor,
   input: { botId?: string; madeByBots?: boolean; cursor?: string; limit?: number },
 ) {
@@ -674,11 +699,14 @@ export async function listSpaceArtifacts(
     cursorFilter = Prisma.sql`AND (latest."createdAt", latest.id) < (${new Date(cursor.createdAt)}, ${cursor.id})`;
   }
 
+  const botVisibilityFilter = await artifactVisibilitySql(deps.prisma, actor, scopeBotId);
+
   const rows = await deps.prisma.$queryRaw<ListSpaceRow[]>(Prisma.sql`
     WITH scoped AS (
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${actor.spaceId} ${botFilter}
         AND ("memberUserId" IS NULL OR "memberUserId" = ${actor.userId})
+        ${botVisibilityFilter}
         AND "createdAt" <= ${asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
     ),
     latest AS (
@@ -743,18 +771,14 @@ export {
 } from "./artifact-removal.js";
 
 export async function listArtifactVersions(
-  deps: { prisma: Pick<PrismaClient, "artifact"> },
+  deps: { prisma: Pick<PrismaClient, "artifact"> & Partial<Pick<PrismaClient, "spaceMember">> },
   actor: Actor,
   input: { familyId: string },
 ) {
+  const visibility = await artifactVisibilityFilters(deps.prisma, actor);
   const anchor = await deps.prisma.artifact.findFirst({
     // A reply's kept screenshot is the bot's own, not a file a person manages.
-    where: {
-      id: input.familyId,
-      spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
-      ...NOT_STEP_SCREENSHOT,
-    },
+    where: { id: input.familyId, spaceId: actor.spaceId, AND: visibility, ...NOT_STEP_SCREENSHOT },
     select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
@@ -762,17 +786,12 @@ export async function listArtifactVersions(
   const rows = await deps.prisma.artifact.findMany({
     where: {
       spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
+      AND: visibility,
       OR: [{ id: rootId }, { rootArtifactId: rootId }],
     },
     orderBy: { version: "desc" },
   });
-  return rows.map((row) => ({
-    id: row.id,
-    version: row.version,
-    name: row.name,
-    createdAt: row.createdAt.toISOString(),
-  }));
+  return rows.map(createdArtifact);
 }
 
 type SendAttachmentRow = {

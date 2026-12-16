@@ -33,6 +33,14 @@ describe("deployment model credit offerings", () => {
       modelCreditOfferings({ MODEL_CREDIT_OFFERINGS: '{"defaultOfferingId":null,"offerings":[]}' }),
     ).toEqual({ defaultOfferingId: null, offerings: [] });
   });
+  it("keeps an offering's display name", () => {
+    const pinned = { ...entry, modelId: "host-a/model-a", label: "Model A" };
+    const raw = (offering: object) =>
+      JSON.stringify({ defaultOfferingId: entry.id, offerings: [offering] });
+    expect(modelCreditOfferings({ MODEL_CREDIT_OFFERINGS: raw(pinned) })?.offerings).toEqual([
+      pinned,
+    ]);
+  });
   it("requires an exact approved provider/model pair", () => {
     vi.stubEnv("MODEL_CREDIT_OFFERINGS", JSON.stringify(configuration));
     expect(approvedModelCreditOffering("provider-a", "model-a")).toEqual(entry);

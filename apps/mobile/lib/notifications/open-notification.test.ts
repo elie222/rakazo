@@ -223,6 +223,31 @@ describe("opening a notification tap", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
+  it("keeps each notification's message target when opening or revisiting a chat", async () => {
+    vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
+    const inbox = { name: "index", key: "inbox" };
+    navigation.getRootState.mockReturnValue(rootWithChatStack([inbox]));
+    const first = { botId: "bot-1", threadId: "thread-1", messageId: "message-1" };
+    await expect(openNotificationResponse(tap("message-tap-1", first))).resolves.toBe(true);
+    expect(navigation.dispatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({ routes: [inbox, { name: "thread", params: first }] }),
+      }),
+    );
+    navigation.getRootState.mockReturnValue(
+      rootWithChatStack([inbox, { name: "thread", key: "chat", params: first }]),
+    );
+    const second = { ...first, messageId: "message-2" };
+    await expect(openNotificationResponse(tap("message-tap-2", second))).resolves.toBe(true);
+    expect(navigation.dispatch).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        payload: expect.objectContaining({
+          routes: [inbox, { name: "thread", key: "chat", params: second }],
+        }),
+      }),
+    );
+  });
+
   it("keeps a group opened by a deep link and adds a chat-list back route", async () => {
     vi.mocked(snapshotSessionToken).mockResolvedValue(signedIn);
     const params = { groupId: "group-1", threadId: "thread-2" };

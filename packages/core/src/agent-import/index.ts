@@ -61,7 +61,7 @@ export {
   readAgentImportConfig,
   stripAgentImportSecrets,
 } from "./config.js";
-export { looksLikeCredential } from "./credentials.js";
+export { containsRandomToken, looksLikeCredential } from "./credentials.js";
 export { AGENT_IMPORT_PROMPT } from "./document.js";
 export type {
   GrokBot,
@@ -87,11 +87,11 @@ export {
 export { GROK_BOT_EXPORT_PROMPT } from "./grok-bot.prompt.js";
 export type { ResolvedGrokBotGroup } from "./grok-bot-archive.js";
 export {
+  importBotBatch,
   isCredentialWorkspacePath,
   isSafeWorkspaceImportPath,
   readGrokBotArchive,
   resolveGrokBotGroups,
-  restoreGrokBotGroups,
 } from "./grok-bot-archive.js";
 export { bundledSkillNames } from "./hermes.js";
 export type { RakazoBotArchiveEntry } from "./rakazo-bot.js";
@@ -453,7 +453,7 @@ export function importedInstructions(
   source: AgentImportSource,
   items: readonly Pick<AgentImportInstruction, "title" | "content" | "role">[],
 ): string {
-  return source === "rakazo"
+  return source === "rakazo" || source === "template"
     ? items.map((item) => item.content).join("")
     : combineImportedInstructions(items);
 }

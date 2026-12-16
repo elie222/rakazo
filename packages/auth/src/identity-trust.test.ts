@@ -1,7 +1,11 @@
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import type { TransactionalEmail } from "@rakazo/adapter-kit";
 import type * as Db from "@rakazo/db";
-import { bootstrapUserSpace, recordSecurityEvent, SpaceDeletionInProgressError } from "@rakazo/db";
+import {
+  bootstrapSessionSpace,
+  recordSecurityEvent,
+  SpaceDeletionInProgressError,
+} from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthEnv } from "./index.js";
 import { CLIENT_IP_HEADER, createAuth } from "./index.js";
@@ -31,7 +35,7 @@ vi.mock("better-auth/adapters/prisma", async () => {
 });
 vi.mock("@rakazo/db", async (original) => ({
   ...(await original<typeof Db>()),
-  bootstrapUserSpace: vi.fn(async () => ({ spaceId: "space-1" })),
+  bootstrapSessionSpace: vi.fn(async () => ({ spaceId: "space-1" })),
   leaveInvitedSpaces: vi.fn(async () => ({ ownedOrganizationIds: [] })),
   recordSecurityEvent: vi.fn(async () => undefined),
 }));
@@ -163,7 +167,7 @@ function fixture({
       }),
     },
   };
-  vi.mocked(bootstrapUserSpace).mockImplementation(async (_prisma, user) => {
+  vi.mocked(bootstrapSessionSpace).mockImplementation(async (_prisma, user) => {
     members.add(user.id);
     return { spaceId: "space-1" };
   });
@@ -505,9 +509,9 @@ describe("identity trust through auth endpoints", () => {
     expect(body.token).toEqual(expect.any(String));
     expect(body.user.emailVerified).toBe(false);
     expect(body.user.id).not.toBe("msg-attacker-chosen-id");
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect((await f.signin()).status).toBe(200);
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
   });
 
   it("never lets a first allowlisted account skip mailbox proof without delivery", async () => {
@@ -519,7 +523,7 @@ describe("identity trust through auth endpoints", () => {
     }
     expect(f.data.user).toHaveLength(0);
     expect(f.policy.ownerUserId).toBeNull();
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("keeps allowlisted signup closed without delivery once a human account exists", async () => {
@@ -536,7 +540,7 @@ describe("identity trust through auth endpoints", () => {
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("Registration requires email delivery");
     expect(f.data.user).toHaveLength(1);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("requires mailbox proof before creating a session, space or first-owner claim", async () => {
@@ -547,7 +551,7 @@ describe("identity trust through auth endpoints", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(await response.json()).toMatchObject({ token: null, user: { emailVerified: false } });
     expect(f.data.session).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     expect((await f.signin()).status).toBe(403);
     expect(f.messages).toHaveLength(2);
     expect((await f.request("/verify-email?token=forged-token")).status).not.toBe(200);
@@ -557,12 +561,12 @@ describe("identity trust through auth endpoints", () => {
     expect(verified.headers.get("location")).toBe("http://web.example.test/sign-in");
     expect(verified.headers.get("set-cookie")).toBeNull();
     expect(f.data.user![0]!.emailVerified).toBe(true);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     const signedIn = await f.signin();
     expect(signedIn.status).toBe(200);
     const { token } = (await signedIn.json()) as { token: string };
     expect(token).toEqual(expect.any(String));
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect(
       await f.auth.api.getSession({ headers: new Headers({ authorization: `Bearer ${token}` }) }),
     ).toMatchObject({ user: { emailVerified: true } });
@@ -579,11 +583,11 @@ describe("identity trust through auth endpoints", () => {
       code: "REGISTRATION_CLOSED",
       message: "Registration is closed",
     });
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
     f.policy.signupsEnabled = true;
     f.policy.signupAllowlist = "someone-else@example.test";
     expect((await f.signin()).status).toBe(403);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("gates existing unverified sessions and auth mutations when the live allowlist is enabled", async () => {
@@ -906,7 +910,7 @@ describe("verification email without blocking", () => {
     expect(response.status).toBe(200);
     const { token } = (await response.json()) as { token: string };
     expect(await f.sessionFor(token)).toMatchObject({ user: { emailVerified: false } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect(f.messages).toHaveLength(1);
     expect(f.messages[0]).toMatchObject({ subject: "Verify your Rakazo email" });
     expect((await f.signin()).status).toBe(200);
@@ -944,7 +948,7 @@ describe("email code sign-in", () => {
     const body = (await response.json()) as { token: string; user: { emailVerified: boolean } };
     expect(body.user.emailVerified).toBe(true);
     expect(await f.sessionFor(body.token)).toMatchObject({ user: { emailVerified: true } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
     expect((await f.codeSignIn(code)).status).toBe(400);
   });
 
@@ -984,7 +988,7 @@ describe("email code sign-in", () => {
     f.policy.signupsEnabled = false;
     expect((await f.codeSignIn(code)).status).toBe(400);
     expect(f.data.user).toHaveLength(0);
-    expect(bootstrapUserSpace).not.toHaveBeenCalled();
+    expect(bootstrapSessionSpace).not.toHaveBeenCalled();
   });
 
   it("still signs existing accounts in when registration is closed", async () => {
@@ -1144,7 +1148,7 @@ describe("passkeys", () => {
         headers: new Headers({ authorization: `Bearer ${body.session.token}` }),
       }),
     ).toMatchObject({ user: { id: body.user.id } });
-    expect(bootstrapUserSpace).toHaveBeenCalledTimes(1);
+    expect(bootstrapSessionSpace).toHaveBeenCalledTimes(1);
   });
 
   it("registers only from a fresh session of the account", async () => {

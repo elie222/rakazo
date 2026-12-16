@@ -6,10 +6,13 @@ import {
   MAX_MODEL_CONNECTION_LABEL,
   modelConnectionNames,
 } from "@rakazo/contracts";
+import { modelMark } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { Alert, Platform } from "react-native";
 import { useConfirmModelDisconnect } from "../../lib/models/model-disconnect";
+import { useMobileTokens } from "../../lib/native/native";
 import { SettingsGroup, SettingsRow } from "../settings/settings-group";
+import { ModelMarkIcon } from "./model-mark";
 import { RowMenu } from "./model-role-settings";
 
 /** Every connection the account has, with the actions that act on one of them. */
@@ -29,6 +32,7 @@ export function ModelProviders({
   onDisconnect: (credential: ModelCredential) => void;
 }) {
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   const confirmModelDisconnect = useConfirmModelDisconnect();
   const catalogEntry = (credential: ModelCredential) =>
     catalog.find(
@@ -41,6 +45,7 @@ export function ModelProviders({
       const { providerName: provider, connectionName: name } = modelConnectionNames(
         localizeModelEntry(entry ?? { provider: credential.provider }),
         credential,
+        credentials,
       );
       return {
         credential,
@@ -106,6 +111,13 @@ export function ModelProviders({
           >
             <SettingsRow
               accessibilityRole="button"
+              leading={
+                <ModelMarkIcon
+                  mark={modelMark({ provider: credential.provider })}
+                  size={18}
+                  color={tokens.foreground}
+                />
+              }
               title={name}
               detail={detail}
               chevron="right"

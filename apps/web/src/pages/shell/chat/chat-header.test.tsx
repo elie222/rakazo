@@ -13,10 +13,10 @@ const billing = vi.hoisted(() => ({ status: null as Partial<BillingStatus> | nul
 const writeText = vi.hoisted(() => vi.fn(async () => undefined));
 
 vi.mock("@rakazo/ui-web", async (importOriginal) => {
-  const { useCopyText } = await importOriginal<typeof UiWeb>();
+  const actual = await importOriginal<typeof UiWeb>();
   const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
   return {
-    useCopyText,
+    ...actual,
     BotAvatar: () => null,
     Input: (props: Record<string, unknown>) => <input {...props} />,
     GroupAvatar: () => null,
@@ -71,13 +71,9 @@ function renderHeader({ inGroup = false } = {}) {
         }
         activeGroup={undefined}
         activeSnapshot={null}
-        phoneCallsEnabled={false}
-        voiceReady={false}
-        inCall={false}
         panelOpen={false}
         onOpenNavigation={() => undefined}
         onTogglePanel={() => undefined}
-        onCall={() => undefined}
       />,
     ),
   );
@@ -88,11 +84,7 @@ const gift = () => container.querySelector<HTMLButtonElement>('[aria-label="Invi
 it("clears the macOS traffic lights beside Open navigation on a narrow desktop window", () => {
   window.rakazoDesktop = { platform: "darwin" } as never;
   renderHeader();
-  expect(container.querySelector('[aria-label="Open navigation"]')!.className).toContain(
-    "md:hidden",
-  );
   const spacer = container.querySelector<HTMLElement>('[aria-hidden="true"].app-drag');
-  expect(spacer?.className).toContain("md:hidden");
   expect(spacer?.style.width).toBe("72px");
 
   delete window.rakazoDesktop;
@@ -116,6 +108,7 @@ it("opens the invite with both rewards and copies the link", async () => {
   billing.status = { referral: { url: "https://example.test/sign-up?ref=abc", rewards: 2 } };
   renderHeader();
   act(() => gift()!.click());
+  await act(() => vi.dynamicImportSettled());
   const dialog = container.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("Give a friend 2 weeks free");
   expect(dialog.textContent).toContain("They get 2 weeks free.");

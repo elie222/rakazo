@@ -16,7 +16,7 @@ import {
 } from "../../runtime/pi/pi-runtime-transcript.js";
 import { storeStepScreenshot } from "../../storage/thread-artifacts.js";
 import type { ReplyState, RunContext } from "../assembly/run-context.js";
-import { toolCompletionOutcome } from "./tool-completion-audit.js";
+import { SECRET_TOOL, toolCompletionOutcome } from "./tool-completion-audit.js";
 
 /**
  * The most of one call's result, or of any one text in its arguments, kept for later turns. The
@@ -83,9 +83,6 @@ export function keptToolArguments(args: unknown, secrets: string[]): ToolStepCal
     keptArgument(redactToolArgsForReview(args as Record<string, unknown>, secrets), 0, secrets),
   );
 }
-
-/** Tools whose results carry secret values or their names are not kept. */
-const SECRET_TOOL = /secret/i;
 
 // Re-read meeting transcripts through their access policy, including after deletion.
 const resultNeverKept = (completion: AgentToolCompletion) =>

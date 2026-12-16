@@ -116,6 +116,7 @@ const PLAIN = new Set<PageKitComponentName>([
   "Paren",
   "Button",
   "ReplyButton",
+  "RunRoutineButton",
   "CopyButton",
   "LinkButton",
   "TextLink",

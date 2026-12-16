@@ -1,0 +1,47 @@
+# Code mode
+
+A bot can write a short JavaScript function body to page through a connector, join results and return a summary. Chats and routines keep working with direct calls when code mode is off. A script that calls a computer tool still wakes the computer.
+
+## Enable on a server
+
+Install a trusted Deno 2 binary on each server that executes runs. Set `CODE_MODE_DENO` to its absolute path and restart those processes. Leave it unset to disable the tool. The stock container images do not install Deno. A custom image needs the binary, the adapter's `code-mode/runner.mjs` and the installed production dependencies. Test from the repository root with Deno on the path.
+
+```sh
+CODE_MODE_DENO="$(command -v deno)" pnpm exec vitest run packages/adapters/src/runtime/pi/tools/code-mode/code-mode.test.ts
+```
+
+## Example
+
+With a connector exposing `list_inbox`, a bot could use this script to return counts and the messages requiring action.
+
+```js
+const counts = new Map();
+const actions = [];
+let cursor = "start";
+while (cursor) {
+  const page = await tools.call({ name: "list_inbox", arguments: { cursor } });
+  for (const message of page.messages) {
+    counts.set(message.category, (counts.get(message.category) ?? 0) + 1);
+    if (message.category === "action") actions.push(message);
+  }
+  cursor = page.nextCursor;
+}
+return { counts: Object.fromEntries(counts), actions };
+```
+
+The model chooses the script and sees its return value. It can return raw data. Code mode does not guarantee lower token use or keep data out of the model.
+
+## Reuse across scheduled runs
+
+On a recurring timer the bot can set `save: true` on its first tool call to `code_mode`. For the inbox example, each morning starts with a new inbox query. The model receives the script and today's result together and can write the briefing in its first response. A script can also perform writes. Only mark actions intended to happen every time. The runtime cannot detect hardcoded dates or one-time actions.
+
+The completed task stores the script source and a fingerprint under the same content encryption settings as its prompt. The reuse record contains no tool results. Only the latest earlier tick for that routine, user, space, bot and thread is eligible. A change to the expanded task prompt, bot instructions, model identity or tool definitions discards the match. Manual runs, events, retries, resumed runs and turns with initial steering do not replay scripts.
+
+Each replay starts with an empty sandbox and uses the current run's tool permissions and budget. A pause stops execution. A failure leaves any completed actions in place and the model can check progress. Failed scripts are not carried forward. The model still handles the final response.
+
+## Trust and limits
+
+- The server starts a fresh Deno process with a private cache directory and no inherited environment. The static module graph loads the pinned Pi runtime and QuickJS WebAssembly. Deno gets read permission for the WebAssembly file. Permission prompts and remote imports are disabled. The guest runs inside QuickJS and communicates through a JSON pipe.
+- The server resolves each request against the current run's tools. The script cannot supply a run identity or connection route. It can use the same reads and writes as the bot, including tools with network access. Normal approvals, shared Space permissions and data handling rules still apply. A compromised dependency could attempt any of those calls. Review version changes, lockfile hashes and npm provenance for both `@earendil-works/pi-codemode` and `quickjs-wasi`. Deno permissions do not protect against a compromised runtime or malicious static imports.
+- Each script has a 16 MiB QuickJS heap, a 60 second process deadline and at most 32 sequential calls. The script and its calls count toward the turn budget. Use direct calls for images, questions, takeover and secret entry. A paused approval stops the script and uses normal approval continuation. Completed actions remain in effect. Check progress before retrying a partial failure.
+- Use OS-level isolation and resource limits for the execution service on shared deployments. Heap limits do not bound total process memory. The process deadline does not undo an action already dispatched.

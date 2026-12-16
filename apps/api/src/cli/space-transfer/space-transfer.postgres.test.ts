@@ -13,6 +13,7 @@ import {
   encryptText,
   LocalKeyProvider,
   masterKeysFromEnv,
+  OUTBOUND_KEY_SCOPE,
   runAsSystem,
   withLocalMasterKeys,
 } from "@rakazo/db";
@@ -93,6 +94,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       ENCRYPTION_MASTER_KEYS: destinationKeys.masterKeys,
     }),
   );
+  const calendarId = randomUUID();
   const ids = {
     a: randomUUID(),
     b: randomUUID(),
@@ -269,6 +271,27 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       data: { spaceId: seeded.team, userId: ids.a, botId: bot.id },
     });
     seeded.threadId = thread.id;
+    await contentEncryptionOf(old)!.ring.current(OUTBOUND_KEY_SCOPE);
+    const conversation = await current.externalConversation.create({
+      data: {
+        provider: "example",
+        workspaceId: "workspace",
+        externalKey: "channel",
+        conversationId: "channel",
+        spaceId: seeded.team,
+        userId: ids.a,
+        botId: bot.id,
+      },
+    });
+    await current.externalMessage.create({
+      data: {
+        externalConversationId: conversation.id,
+        providerEventId: "event",
+        senderId: "sender",
+        senderName: "Sender",
+        content: "private team discussion",
+      },
+    });
     await current.message.create({
       data: {
         threadId: thread.id,
@@ -383,6 +406,42 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
         },
       })
     ).id;
+    const account = await sourceSecrets.put("calendar-fixture", context, {
+      recordId: `meeting-calendar:${calendarId}`,
+    });
+    await old.meetingCalendarConnection.create({
+      data: {
+        id: calendarId,
+        spaceId: seeded.team,
+        userId: ids.a,
+        provider: "example",
+        externalCalendarId: calendarId,
+        accountCiphertext: account.ref,
+      },
+    });
+    const scheduledFor = new Date(Date.now() + 86400000);
+    const session = await old.meetingSession.create({
+      data: {
+        spaceId: seeded.team,
+        botId: bot.id,
+        userId: ids.a,
+        provider: "example",
+        platform: "zoom",
+        status: "scheduled",
+        scheduledFor,
+        expiresAt: new Date(scheduledFor.getTime() + 3600000),
+      },
+    });
+    await old.meetingCalendarBooking.create({
+      data: {
+        connectionId: calendarId,
+        eventId: "upcoming",
+        sessionId: session.id,
+        startsAt: scheduledFor,
+        linked: true,
+        configDigest: "fixture",
+      },
+    });
     const wallet = await sourceSecrets.put(`${SECRET}-wallet`, context, {
       recordId: `payment-wallet:${ids.a}`,
     });
@@ -521,6 +580,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     expect(text).not.toContain(destinationKeys.encryptionKey);
     expect(text).not.toContain("sealed-by-auth-secret");
     expect(text).not.toContain("the quarterly plan");
+    expect(text).not.toContain("private team discussion");
   });
 
   it("refuses to export when the destination's storage is the source's", async () => {
@@ -684,6 +744,21 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       where: { id: seeded.modelConnection },
     });
     expect(await store.load(model.ciphertext, model.secretId)).toBe(`${SECRET}-model`);
+    const calendar = await prisma.meetingCalendarConnection.findUniqueOrThrow({
+      where: { id: calendarId },
+    });
+    expect(await store.load(calendar.accountCiphertext!, `meeting-calendar:${calendarId}`)).toBe(
+      "calendar-fixture",
+    );
+    const booking = await prisma.meetingCalendarBooking.findFirstOrThrow({
+      where: { connectionId: calendarId },
+    });
+    expect(booking.linked).toBe(false);
+    const expiry = await destinationPool.query(
+      "SELECT run_at FROM graphile_worker.jobs WHERE key = $1 AND task_identifier = 'meeting.work'",
+      [`meeting:${booking.sessionId}:expire`],
+    );
+    expect(expiry.rows).toEqual([{ run_at: new Date(booking.startsAt.getTime() + 3600000) }]);
     const wallet = await prisma.paymentWallet.findFirstOrThrow({ where: { userId: ids.a } });
     expect(await store.load(wallet.ciphertext, `payment-wallet:${ids.a}`)).toBe(`${SECRET}-wallet`);
     const install = await prisma.messagingInstallation.findUniqueOrThrow({
@@ -749,6 +824,7 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       }),
     );
     expect(report.failures).toEqual([]);
+    expect(report.opened["team chat"]).toBe(1);
     expect(report.rows).toEqual(end.rows);
   });
 

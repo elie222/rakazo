@@ -52,10 +52,21 @@ type CallEnding =
 export function createCallEnding(hangUp: () => void) {
   let ending: CallEnding = { kind: "live" };
   let fallback: ReturnType<typeof setTimeout> | undefined;
+  const disarmFallback = () => {
+    clearTimeout(fallback);
+    fallback = undefined;
+  };
   // A second goodbye replaces the fallback, and the old one must not end a later call.
   const armFallback = () => {
-    clearTimeout(fallback);
+    disarmFallback();
     fallback = setTimeout(hangUp, CALL_FAREWELL_TIMEOUT_MS);
+  };
+  // Explicit state transitions keep the fallback timer in sync with the ending state:
+  // `live` and `switching` never hold a farewell timer; `bot_ended` always arms one.
+  const transition = (next: CallEnding, options?: { armFallback?: boolean }) => {
+    ending = next;
+    if (next.kind === "live" || next.kind === "switching") disarmFallback();
+    else if (next.kind === "bot_ended" || options?.armFallback) armFallback();
   };
   return {
     get current(): CallEnding {
@@ -67,23 +78,22 @@ export function createCallEnding(hangUp: () => void) {
     },
     /** The caller said goodbye; `withFallback` also hangs up if no reply comes in time. */
     callerSaidGoodbye(withFallback: boolean): void {
-      if (ending.kind === "live") ending = { kind: "after_reply", farewellSent: false };
-      if (withFallback) armFallback();
+      if (ending.kind !== "live" && ending.kind !== "after_reply") return;
+      const next: CallEnding =
+        ending.kind === "live" ? { kind: "after_reply", farewellSent: false } : ending;
+      transition(next, { armFallback: withFallback });
     },
     farewellSent(): void {
-      if (ending.kind === "after_reply") ending = { kind: "after_reply", farewellSent: true };
+      if (ending.kind === "after_reply") transition({ kind: "after_reply", farewellSent: true });
     },
     botEnded(): void {
-      ending = { kind: "bot_ended" };
-      armFallback();
+      transition({ kind: "bot_ended" });
     },
     switching(): void {
-      ending = { kind: "switching" };
+      transition({ kind: "switching" });
     },
     reset(): void {
-      clearTimeout(fallback);
-      fallback = undefined;
-      ending = { kind: "live" };
+      transition({ kind: "live" });
     },
   };
 }

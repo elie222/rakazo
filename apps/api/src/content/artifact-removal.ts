@@ -5,11 +5,12 @@ import { STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   artifactVersionLockIdentity,
+  artifactVisibilityFilters,
+  assertEditableBotInSpace,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
   isRecordNotFound,
   lockArtifactVersion,
-  memberVisibleWhere,
   Prisma,
   runAsSystem,
   runAsTenant,
@@ -142,36 +143,33 @@ export async function deleteArtifactFamily(
   actor: Actor,
   input: { familyId: string },
 ) {
+  const visibility = await artifactVisibilityFilters(deps.prisma, actor);
   const anchor = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.familyId,
-      spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
-      ...NOT_STEP_SCREENSHOT,
-    },
-    select: { id: true, rootArtifactId: true, botId: true },
+    where: { id: input.familyId, spaceId: actor.spaceId, AND: visibility, ...NOT_STEP_SCREENSHOT },
+    select: { id: true, rootArtifactId: true, botId: true, memberUserId: true },
   });
   if (!anchor) throw new IsolationError();
+  if (anchor.botId && anchor.memberUserId === null)
+    await assertEditableBotInSpace(deps.prisma, actor, anchor.botId);
   const rootId = anchor.rootArtifactId ?? anchor.id;
-
   for (;;) {
     const members = await deps.prisma.artifact.findMany({
+      take: 2,
       where: {
         spaceId: actor.spaceId,
-        AND: [memberVisibleWhere(actor.userId)],
+        AND: visibility,
         OR: [{ id: rootId }, { rootArtifactId: rootId }],
       },
       select: { id: true, storageKey: true, botId: true },
     });
-    if (members.length === 0) return { ok: true as const };
     const child = members.find((row) => row.id !== rootId);
     if (child) {
       await removeArtifactBlob(deps.artifacts, actor, child);
       await deleteArtifactRowIfPresent(deps.prisma, child.id);
       continue;
     }
-    const root = members.find((row) => row.id === rootId);
-    if (!root) throw new IsolationError();
+    const [root] = members;
+    if (!root) return { ok: true as const };
     const outcome = await deleteArtifactRootIfChildless(deps, actor, root);
     if (outcome === "has-child") continue;
     return { ok: true as const };

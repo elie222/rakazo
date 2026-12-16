@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   aiRecipient,
-  cloudAgentForActor,
   cloudAgentsEnabled,
   cloudAgentsForActor,
   findEffectiveMemoryProvider,
@@ -31,6 +30,7 @@ import {
 import { includedVoice, voiceCredentialServer } from "../calls/voice.js";
 import { getPageRevisionRecipient } from "../content/page-revisions.js";
 import type { RouterDeps } from "../router.js";
+import { deploymentModelAccess } from "../routes/shared.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import { deploymentVoiceRecipients } from "../voice/deployment-consent.js";
 
@@ -166,9 +166,13 @@ export async function aiConsentStatus(
     });
   };
   if (modelsEnabled) {
-    const deployment = deps.env.deploymentModelConfigured
-      ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
-      : null;
+    // Only consider the deployment's default model when this account can actually run on it;
+    // a BYOK user with no model connected must not be asked to consent to an unavailable default.
+    const deploymentAccess = await deploymentModelAccess(deps, actor, settings);
+    const deployment =
+      deploymentAccess.hasDeployment && deps.env.deploymentModelConfigured
+        ? { provider: deps.env.defaultProvider, model: deps.env.defaultModel }
+        : null;
     const selected: Array<SelectedModel & { optional?: boolean }> = await Promise.all(
       (target ? [...bots, ...routines] : [null, ...bots, ...routines]).map(async (override) => {
         const pinnedId =
@@ -196,8 +200,13 @@ export async function aiConsentStatus(
           override,
           overrideCredential,
           main,
-          hostedProvider: deps.billing?.modelCreditsEnabled ? deps.env.defaultProvider : undefined,
-          defaults: { settings, deployment },
+          hostedProvider:
+            deploymentAccess.creditsAvailable && deps.billing?.modelCreditsEnabled
+              ? deps.env.defaultProvider
+              : undefined,
+          defaults: deploymentAccess.hasDeployment
+            ? { settings, deployment }
+            : { settings: null, deployment: null, env: {} },
         });
       }),
     );
@@ -305,17 +314,23 @@ export async function aiConsentStatus(
         baseUrl: memory.settings.baseUrl,
       }),
     );
-  // Each target agent's own connection and the deployment's, which takes over once that one
-  // stops answering; without a target, every one any agent may use, so allowing what a
-  // targeted check showed always finds it.
+  // Existing agents can send follow-ups to any authorized environment, even when
+  // another connection handles new launches. The deployment is also a fallback.
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const cloudAgents = !uses.includes("model")
     ? []
     : botIds
       ? [
-          ...(await Promise.all(
-            botIds.map((botId) => cloudAgentForActor(deps, { ...owner, botIds: [botId] })),
-          )),
+          ...(
+            await Promise.all(
+              botIds.map((botId) =>
+                cloudAgentsForActor(
+                  { userCloudAgents: deps.userCloudAgents },
+                  { ...owner, botIds: [botId] },
+                ),
+              ),
+            )
+          ).flat(),
           cloudAgentsEnabled(deps.cloudAgent, actor.spaceId) ? deps.cloudAgent : null,
         ]
       : await cloudAgentsForActor(deps, owner);
@@ -352,12 +367,14 @@ export async function allowAiConsent(
     keys: string[];
     settingsScope?: SettingsScope;
     pageId?: string;
+    routineId?: string;
   },
 ) {
   // Checked against the same settings copy the member reviewed.
   const current = await aiConsentStatus(deps, actor, {
     settingsScope: input.settingsScope,
     pageId: input.pageId,
+    routineId: input.routineId,
   });
   const known = new Set(current.recipients.map((recipient) => recipient.key));
   if (

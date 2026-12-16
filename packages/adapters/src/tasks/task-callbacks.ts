@@ -14,7 +14,7 @@ import { isEgressRefused } from "../network/network-address.js";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { assertSafeWebUrl, fetchSafeHttpRequest } from "../web/web-ssrf.js";
 import { apiKeyStillGrants } from "./api-key-access.js";
-import { readPublicTask } from "./public-task.js";
+import { readPublicTaskWithLatestRun } from "./public-task.js";
 
 /** While a task works, its callback checks back this often; settling sends it at once. */
 export const TASK_CALLBACK_RECHECK_MS = 5 * 60_000;
@@ -106,14 +106,9 @@ export async function deliverTaskCallback(
   const callback = await deps.prisma.taskCallback.findUnique({ where: { taskId } });
   if (!callback) return;
   const owner = { taskId, userId: callback.userId, spaceId: callback.spaceId };
-  const [task, latestRun] = await Promise.all([
-    readPublicTask(deps.prisma, owner),
-    deps.prisma.run.findFirst({
-      where: { taskId, userId: callback.userId },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true, createdAt: true },
-    }),
-  ]);
+  const snapshot = await readPublicTaskWithLatestRun(deps.prisma, owner);
+  const task = snapshot?.task ?? null;
+  const latestRun = snapshot?.latestRun ?? null;
   // Output goes only where the person could still read it themselves; otherwise it stops for good.
   const granted = await apiKeyStillGrants(deps.prisma, {
     keyId: callback.issuerKeyId,

@@ -35,6 +35,7 @@ shape VoiceSettings
   loaded: bool
   customized: bool
   ready: bool
+  included: string
   defaultProvider: string
   providers: VoiceProvider[]
 
@@ -204,6 +205,11 @@ component VoicePane
       send saved = saveVoice(spaceId, provider.id, id)
   action saveCustomVoice
     pickVoice(customVoice.trim())
+  action restoreCloudVoice
+    if not busy and spaceId == "" and settings.included == "available"
+      stopSample()
+      changing = true
+      send saved = useIncludedVoice()
   action activateSavedVoice
     pickVoice(provider.voiceId)
   action openSpaceSettings
@@ -369,9 +375,14 @@ component VoicePane
                 SettingsButton(label="Cancel", kind="secondary", enabled=(not busy), press=cancelConnection, testId="voice-cancel")
                 SettingsButton(label=(provider.connected ? "Save" : "Connect"), kind="primary", enabled=(not busy and canConnect),
                   press=connect, testId="voice-connect")
-      if settings.ready and not savedDefault and not busy
+      if spaceId == "" and settings.included == "available"
         SettingsSection(title="")
-          SettingsRow(label=(spaceId == "" ? "Account voice" : "Space voice"), first=true)
+          SettingsRow(label="Cloud default", first=true)
+            SettingsButton(label="Make default", kind="secondary", enabled=(not busy),
+              press=restoreCloudVoice, testId="voice-use-included")
+      else if settings.ready and not savedDefault and not busy
+        SettingsSection(title="")
+          SettingsRow(label=(settings.included == "active" ? "Cloud default" : (spaceId == "" ? "Account voice" : "Space voice")), first=true)
             SampleButton(sampling=sampling, play=hearSample)
       if sampling and readAloud.path != ""
         audio src=readAloud.path paused=false controls=false preload="auto" aria-label="Voice sample"

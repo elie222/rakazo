@@ -14,6 +14,11 @@ const state = vi.hoisted(() => ({
   close: vi.fn(),
 }));
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("../native/haptics", () => ({ hapticSelection: () => undefined }));
+vi.mock("../query/screen-query", () => ({ useScreenQuery: () => ({ data: undefined }) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../api/api", () => ({
   rpc: state.rpc,
@@ -30,13 +35,17 @@ vi.mock("../settings/settings-sheet", () => ({ closeSettingsSheet: state.close }
 vi.mock("../calls/call-keyboard-context", () => ({ CallKeyboardContext: createContext(false) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ radius: { md: 10 }, color: { accent: "#000" } }),
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    Image: () => null,
     KeyboardAvoidingView: View,
+    Pressable: View,
     ScrollView: View,
+    Text: View,
     View,
     Platform: { OS: "ios" },
     StyleSheet: { create: (styles: unknown) => styles },

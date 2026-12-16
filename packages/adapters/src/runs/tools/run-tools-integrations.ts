@@ -214,6 +214,7 @@ export const integrationTools: ToolHandlers = {
     const { args, executionId, applied } = call;
     await flushProgress(ctx);
     await showNarrationStatus(ctx, await publishMidTurnNarration(ctx, true));
+    const presets = (await deps.mcpSourcePresets?.()) ?? [];
     return call.finish(
       await connectApp(
         deps,
@@ -222,6 +223,7 @@ export const integrationTools: ToolHandlers = {
         run,
         args.app,
         applied?.effect.id ?? runScopedToolExecutionId(runId, executionId),
+        presets,
       ),
     );
   },

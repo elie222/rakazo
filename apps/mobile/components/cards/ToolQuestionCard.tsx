@@ -10,17 +10,17 @@ import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSwitch } from "../native/native-switch";
 import { MenuPicker } from "../ui/menu-picker";
+import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 type ToolQuestionBlock = Extract<MessageBlock, { kind: "tool_question" }>;
 
 const styles = StyleSheet.create({
-  card: { maxWidth: 576, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 14, gap: 10 },
   field: { gap: 4 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   input: {
@@ -30,7 +30,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  picker: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+  },
 });
 
 const KEYBOARDS = {
@@ -77,19 +81,23 @@ function QuestionField({
   if (field.type === "choice")
     return (
       <View style={styles.field}>
-        <MenuPicker
-          label={field.label}
-          plain
-          // The native menu shows its first entry when nothing is chosen, so an optional choice
-          // offers "None" first rather than looking picked.
-          choices={[
-            ...(field.required ? [] : [{ key: "", label: t`None` }]),
-            ...field.options.map((option) => ({ key: option.value, label: option.label })),
-          ]}
-          value={typeof value === "string" ? value : ""}
-          disabled={disabled}
-          onChange={onChange}
-        />
+        {label}
+        <View style={[styles.picker, { borderColor: tokens.border }]}>
+          <MenuPicker
+            label={field.label}
+            showLabel={false}
+            plain
+            // The native menu shows its first entry when nothing is chosen, so an optional choice
+            // offers "None" first rather than looking picked.
+            choices={[
+              ...(field.required ? [] : [{ key: "", label: t`None` }]),
+              ...field.options.map((option) => ({ key: option.value, label: option.label })),
+            ]}
+            value={typeof value === "string" ? value : ""}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        </View>
         {description}
       </View>
     );
@@ -157,7 +165,7 @@ export function ToolQuestionCard({
   const status = toolQuestionShownStatus(block.status, sent);
   const open = status === "pending" && canAnswer && !readOnly;
   return (
-    <View testID="tool-question-card" style={[styles.card, { backgroundColor: native.fill }]}>
+    <ThreadCard testID="tool-question-card" gap={10}>
       <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>{question.source}</Text>
       <Text style={[typeScale.body, { color: tokens.foreground }]}>{question.message}</Text>
       {open ? (
@@ -171,9 +179,10 @@ export function ToolQuestionCard({
               onChange={(value) => setValues((now) => ({ ...now, [field.name]: value }))}
             />
           ))}
-          <View style={styles.actions}>
+          <ThreadCardActions>
             <NativeActionButton
               label={t`Accept`}
+              fill={false}
               busy={answer.pending && answer.input?.action === "accept"}
               disabled={answer.pending}
               onPress={() => answer.run({ action: "accept", values })}
@@ -184,7 +193,7 @@ export function ToolQuestionCard({
               disabled={answer.pending}
               onPress={() => answer.run({ action: "decline" })}
             />
-          </View>
+          </ThreadCardActions>
           {answer.error ? (
             <Text
               accessibilityRole="alert"
@@ -207,6 +216,6 @@ export function ToolQuestionCard({
           {status === "accepted" ? t`Sent` : status === "declined" ? t`Declined` : t`Expired`}
         </Text>
       )}
-    </View>
+    </ThreadCard>
   );
 }

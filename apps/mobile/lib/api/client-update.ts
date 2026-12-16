@@ -6,6 +6,7 @@ import {
   CLIENT_BUILD_HEADER,
   formatClientBuild,
   IOS_APP_STORE_URL,
+  MOBILE_APP_HEADER,
 } from "@rakazo/contracts";
 import { requestDeadline, withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -40,9 +41,12 @@ export function mobileClientBuild(): string | null {
   }
 }
 
-export function clientBuildHeaders(): Record<string, string> {
+export function clientBuildHeaders(appVersion?: string): Record<string, string> {
   const build = mobileClientBuild();
-  return build ? { [CLIENT_BUILD_HEADER]: formatClientBuild("mobile", build) } : {};
+  return {
+    ...(build && { [CLIENT_BUILD_HEADER]: formatClientBuild("mobile", build) }),
+    [MOBILE_APP_HEADER]: appVersion ? `${Platform.OS}/${appVersion}` : Platform.OS,
+  };
 }
 
 /** Download a newer update or rollback; expo-updates runs it on the next launch unless reloaded. */
@@ -177,8 +181,9 @@ export function noteClientUpdateRequired(): void {
 }
 
 /** Name this build on every API request, and prompt for an update when the server refuses it. */
-export function installClientUpdates(): void {
-  configureClientBuild({ headers: clientBuildHeaders, onUpdateRequired: noteClientUpdateRequired });
+export function installClientUpdates(appVersion: string | undefined): void {
+  const headers = clientBuildHeaders(appVersion);
+  configureClientBuild({ headers: () => headers, onUpdateRequired: noteClientUpdateRequired });
 }
 
 /**

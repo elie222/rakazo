@@ -7,7 +7,6 @@ import {
   activityPreview,
   formatRelativeTime,
   routineRunLateLabel,
-  runStatusLabel,
 } from "./activity";
 import { activityPreviewText } from "./activity-preview.js";
 
@@ -151,10 +150,4 @@ describe("routineRunLateLabel", () => {
       "3 T. verspätet gestartet",
     );
   });
-});
-
-it("names each run status", () => {
-  expect(runStatusLabel("leased")).toBe("Starting");
-  expect(runStatusLabel("waiting_takeover")).toBe("Needs takeover");
-  expect(runStatusLabel("completed")).toBe("Done");
 });

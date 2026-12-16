@@ -118,4 +118,11 @@ describe("memory suggestions", () => {
     expect(state.failure?.message).toBe("Already reviewed");
     expect(state.suggestions).toHaveLength(1);
   });
+
+  it("stays quiet when reading suggestions cannot reach the server", async () => {
+    rpc.mockRejectedValue(new TypeError("Network request failed"));
+    await render();
+    expect(state.failure).toBeNull();
+    expect(state.suggestions).toEqual([]);
+  });
 });

@@ -40,6 +40,29 @@ export const MeetingTurnSchema = z.object({
 });
 export type MeetingTurn = z.infer<typeof MeetingTurnSchema>;
 
+/** Someone the meeting provider saw in the call, whether or not they spoke. */
+const MeetingAttendeeSchema = z.object({
+  name: z.string().max(256),
+  host: z.boolean().optional(),
+  /** Times in the call, from the start of the recording; an open interval had no leave. */
+  intervals: z
+    .array(
+      z.object({
+        joinedMs: z.number().int().nonnegative(),
+        leftMs: z.number().int().nonnegative().optional(),
+      }),
+    )
+    .max(100),
+});
+export type MeetingAttendee = z.infer<typeof MeetingAttendeeSchema>;
+
+/** What the provider reported about who attended; `complete` is false when it saw only part. */
+export const MeetingAttendanceSchema = z.object({
+  attendees: z.array(MeetingAttendeeSchema).max(1000),
+  complete: z.boolean(),
+});
+export type MeetingAttendance = z.infer<typeof MeetingAttendanceSchema>;
+
 const meeting = z.object({
   id: z.string(),
   platform: MeetingPlatformSchema,
@@ -54,6 +77,9 @@ const bot = z.object({ botId: z.string().min(1).max(128) });
 const transcript = z.object({
   turns: z.array(MeetingTurnSchema),
   artifactAvailable: z.boolean().optional(),
+  /** Absent when the provider reported nobody, as for meetings recorded before this existed. */
+  attendees: z.array(MeetingAttendeeSchema).optional(),
+  attendeesComplete: z.boolean().optional(),
 });
 
 export const meetingsRpc = {

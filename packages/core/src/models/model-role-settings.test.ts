@@ -1,14 +1,15 @@
-import type { ModelRoleSettings } from "@rakazo/contracts";
+import type { ModelRoleSettings, ModelRoleView } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { deferred } from "../primitives/async.test-support.js";
 import {
   createModelRoleSettings,
   modelRoleListPatch,
+  modelRoleThinkingPatch,
   sameModelRoleChoice,
 } from "./model-role-settings.js";
 
-const empty: ModelRoleSettings = { primary: null, backups: [] };
-const saved: ModelRoleSettings = {
+const empty: ModelRoleView = { primary: null, backups: [] };
+const saved: ModelRoleView = {
   primary: { provider: "openrouter", modelId: "typesafe/jev-1.14" },
   backups: [],
 };
@@ -142,6 +143,30 @@ describe("shared model role settings lifecycle", () => {
     await other.controller.load();
     expect(other.controller.snapshot().settings).toEqual(empty);
   });
+
+  it("publishes server-derived fields like seesImages once a save settles", async () => {
+    const { transport, controller } = setup();
+    transport.load.mockResolvedValue({
+      primary: { provider: "openai", modelId: "gpt-4o" },
+      backups: [],
+      seesImages: true,
+    });
+    await controller.load();
+    const textOnly = { provider: "deepseek", modelId: "deepseek-chat" };
+    transport.save.mockResolvedValue({
+      primary: textOnly,
+      backups: [],
+      seesImages: false,
+    });
+
+    await controller.save({ primary: textOnly });
+
+    expect(controller.snapshot().settings).toEqual({
+      primary: textOnly,
+      backups: [],
+      seesImages: false,
+    });
+  });
 });
 
 describe("modelRoleListPatch", () => {
@@ -172,6 +197,35 @@ describe("modelRoleListPatch", () => {
       primary: null,
       backups: [],
     });
+  });
+});
+
+describe("modelRoleThinkingPatch", () => {
+  const primary = { provider: "openrouter", modelId: "typesafe/jev-1.14", credentialId: "a" };
+  const backup = { provider: "anthropic", modelId: "opus" };
+
+  it("sets the primary's effort and leaves the fallbacks out of the save", () => {
+    expect(modelRoleThinkingPatch({ primary, backups: [backup] }, primary, "low")).toEqual({
+      primary: { ...primary, thinkingLevel: "low" },
+    });
+  });
+
+  it("sets a fallback's effort and leaves the primary out of the save", () => {
+    const other = { ...backup, credentialId: "b" };
+    expect(modelRoleThinkingPatch({ primary, backups: [backup, other] }, other, "high")).toEqual({
+      backups: [backup, { ...other, thinkingLevel: "high" }],
+    });
+  });
+
+  it("clears a row's effort without rewriting the same model on another connection", () => {
+    const other = { ...primary, credentialId: "b", thinkingLevel: "high" as const };
+    expect(
+      modelRoleThinkingPatch(
+        { primary: { ...primary, thinkingLevel: "low" }, backups: [other] },
+        primary,
+        null,
+      ),
+    ).toEqual({ primary: { ...primary, thinkingLevel: null } });
   });
 });
 

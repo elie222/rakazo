@@ -15,7 +15,7 @@ import { StorageFullError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, createOrganizationForUser } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AccountImportError, importAccount } from "./account-import.js";
+import { importAccount } from "./account-import.js";
 import {
   buildArchive,
   chunked,
@@ -23,6 +23,7 @@ import {
   incompressibleBytes,
   manifestFor,
 } from "./account-import.test-support.js";
+import { AccountImportError } from "./account-import-archive.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;

@@ -243,8 +243,10 @@ export function enrichSlackTeamRoom(
   else if (typeof event.bot_id === "string" || event.subtype === "bot_message") {
     enrichment.senderIsBot = true;
   }
-  if (threadTs) enrichment.replyThreadId = threadTs;
-  else enrichment.replyThreadId = null;
+  // A channel reply goes in the thread under the message it answers, which a top-level message
+  // starts; the room's stored thread id is only the latest message's.
+  enrichment.replyThreadId =
+    threadTs ?? (base.isDirect ? null : (stringField(event, "ts") ?? null));
   if (!base.isDirect) {
     // Slack sends both app_mention and message.* for one channel mention and
     // the SDK keeps whichever arrives first, so the plain event relies on the

@@ -597,7 +597,8 @@ it("closes the name editor before refresh finishes and ignores a refresh failure
 
 it("keeps bot style available without a saved value and saves an explicit Original choice", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const onChange = vi.fn(async () => {});
+  const saving = deferred<void>();
+  const onChange = vi.fn(() => saving.promise);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -607,12 +608,16 @@ it("keeps bot style available without a saved value and saves an explicit Origin
     });
     const picker = container.querySelector('[data-testid="bot-style-select"]');
     expect(picker).not.toBeNull();
-    const original = Array.from(picker!.querySelectorAll("button")).find(
-      (button) => button.textContent === "Original",
-    )!;
+    await act(async () => (picker as HTMLButtonElement).click());
+    const original = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-testid="avatar-packs"] button'),
+    ).find((button) => button.textContent === "Original")!;
     expect(original.getAttribute("aria-pressed")).toBe("false");
     await act(async () => original.click());
     expect(onChange).toHaveBeenCalledWith("organic");
+    expect((picker as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => saving.resolve());
+    expect((picker as HTMLButtonElement).disabled).toBe(false);
   } finally {
     await act(async () => root.unmount());
     container.remove();

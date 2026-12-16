@@ -463,6 +463,9 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     await as(dave).computer.boot({ botId });
     const daves = (await memberComputer(dave))!;
     expect(daves.providerRef).toBeTruthy();
+    const usage = await system.computerRun.findFirstOrThrow({
+      where: { computerId: daves.id, endedAt: null },
+    });
     const departure = await remove(dave);
     expect(await backupJob(daves.id)).toBeDefined();
     const destroy = vi.spyOn(sandbox, "destroy").mockRejectedValueOnce(new Error("provider down"));
@@ -477,6 +480,10 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
       memberBotId: null,
     });
     expect(jobs.cancel).not.toHaveBeenCalled();
+    expect(await system.computerRun.findUnique({ where: { id: usage.id } })).toMatchObject({
+      endedAt: null,
+      endReason: null,
+    });
     expect(jobs.enqueue).toHaveBeenCalledWith(
       memberComputerCleanupJob({ spaceId, userId: dave, computerId: daves.id }),
     );
@@ -502,10 +509,15 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
     await handlers["computer.member-cleanup"]({ spaceId, userId: dave, computerId: daves.id });
     expect(await system.computer.findUnique({ where: { id: daves.id } })).toBeNull();
+    expect(await system.computerRun.findUnique({ where: { id: usage.id } })).toMatchObject({
+      endedAt: expect.any(Date),
+      endReason: "deleted",
+    });
     expect(await system.computer.findUnique({ where: { id: rejoined.id } })).not.toBeNull();
     expect(destroy).toHaveBeenLastCalledWith(
       expect.objectContaining({ providerRef: daves.providerRef }),
       expect.anything(),
+      { requireRemoval: true },
     );
     destroy.mockRestore();
     await system.$executeRaw`SELECT graphile_worker.remove_job(${memberComputerCleanupJobKey(daves.id)})`;
@@ -573,6 +585,7 @@ describe.skipIf(!enabled)("each member's own computer with a private bot (Postgr
     expect(destroy).toHaveBeenCalledWith(
       expect.objectContaining({ providerRef: bobs.providerRef }),
       expect.anything(),
+      { requireRemoval: true },
     );
     // Shared again, every member's status is the bot's own computer.
     expect((await as(bob).computer.status({ botId })).computerId).toBe(botComputerId);

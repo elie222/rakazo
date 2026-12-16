@@ -605,7 +605,8 @@ const FIND_MISSING_DESKTOP_TOOLS = [
  * Same as infra/sandboxes/computer/browser-policy.json. Rakazo keeps credentials itself, so
  * the browser's save-password, address, and card prompts only cover the page. Pop-ups open: a
  * page that opens a report once it has made it is past the click's user activation, and the
- * pop-up blocker would drop it without a sign the page tools can see. Only the hosted sandboxes
+ * pop-up blocker would drop it without a sign the page tools can see. The --no-sandbox warning
+ * bar is off, so the browser needs no --test-type to hide it. Only the hosted sandboxes
  * that are the bot's own computer are prepared with it, never the person's own computer.
  */
 export const BROWSER_POLICY = JSON.stringify({
@@ -613,6 +614,7 @@ export const BROWSER_POLICY = JSON.stringify({
   AutofillAddressEnabled: false,
   AutofillCreditCardEnabled: false,
   DefaultPopupsSetting: 1,
+  CommandLineFlagSecurityWarningsEnabled: false,
 });
 
 /** Managed policy directories for Chromium, Ubuntu's Chromium, Google Chrome, and Brave. */
@@ -621,6 +623,20 @@ const BROWSER_POLICY_DIRS = [
   "/etc/chromium-browser/policies/managed",
   "/etc/opt/chrome/policies/managed",
   "/etc/brave/policies/managed",
+];
+
+/**
+ * Same as infra/sandboxes/computer/chromium-policy.json, for Chromium only. Chromium builds
+ * without Google API keys cannot finish their own browser sign-in, and after a failed attempt the
+ * next start signs the Google web session out, so a bot's Google login was lost on every restart.
+ * Google Chrome reads its own directory and keeps browser sign-in and sync.
+ */
+export const CHROMIUM_POLICY = JSON.stringify({ BrowserSignin: 0 });
+
+/** Managed policy directories that only Chromium reads. */
+const CHROMIUM_POLICY_DIRS = [
+  "/etc/chromium/policies/managed",
+  "/etc/chromium-browser/policies/managed",
 ];
 
 /**
@@ -688,6 +704,11 @@ export const PREPARE_LINUX_DESKTOP = [
   '  [ "$(cat "$dir/rakazo-browser.json" 2>/dev/null)" = "$policy" ] && continue',
   // A sandbox without root keeps working; its browser just shows the prompts.
   '  printf \'%s\\n\' "$policy" | $root sh -c \'mkdir -p "$1" && cat > "$1/rakazo-browser.json"\' sh "$dir" || echo "could not set browser policy in $dir" >&2',
+  "done",
+  `policy=${shellQuote(CHROMIUM_POLICY)}`,
+  `for dir in ${CHROMIUM_POLICY_DIRS.join(" ")}; do`,
+  '  [ "$(cat "$dir/rakazo-chromium.json" 2>/dev/null)" = "$policy" ] && continue',
+  '  printf \'%s\\n\' "$policy" | $root sh -c \'mkdir -p "$1" && cat > "$1/rakazo-chromium.json"\' sh "$dir" || echo "could not set Chromium policy in $dir" >&2',
   "done",
 ].join("\n");
 

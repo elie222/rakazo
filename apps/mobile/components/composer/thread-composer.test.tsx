@@ -257,6 +257,7 @@ vi.mock("../native/glass-surface", () => ({
     createElement("div", { "data-glass": shape, "data-style": JSON.stringify(style) }, children),
 }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../models/model-mark", () => ({ ModelMarkIcon: () => null }));
 vi.mock("../bots/bot-avatar", () => ({
   BotAvatar: ({ identity, size }: { identity?: string; size?: number }) =>
@@ -510,7 +511,7 @@ describe("thread composer isolation", () => {
     return (fiber.return.memoizedProps as { accessibilityRole?: string }).accessibilityRole;
   }
 
-  it("lists one row per bot with its avatar and name, at most five", () => {
+  it("lists one scrollable row per bot with its avatar and name", () => {
     const bots = ["Ada", "Ben", "Cleo", "Dan", "Eve", "Fay", "Gus"].map((name) => ({
       kind: "bot" as const,
       id: `bot-${name}`,
@@ -519,7 +520,15 @@ describe("thread composer isolation", () => {
     render({ composerMentionTargets: bots });
     type("@");
     const rows = pickerRows();
-    expect(rows.map((row) => row.textContent)).toEqual(["Ada", "Ben", "Cleo", "Dan", "Eve"]);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Ada",
+      "Ben",
+      "Cleo",
+      "Dan",
+      "Eve",
+      "Fay",
+      "Gus",
+    ]);
     expect(rows[0]!.querySelector("[data-avatar]")!.getAttribute("data-avatar")).toBe("bot-Ada");
     expect(rows[0]!.querySelector("[data-avatar]")!.getAttribute("data-size")).toBe("24");
   });
@@ -1229,16 +1238,19 @@ describe("thread composer isolation", () => {
     expect(field().value).toBe("");
   });
 
-  it("keeps the saved draft when a later save fails", () => {
+  it("keeps the saved copy on disk and restores the latest edits when a save fails", () => {
     type("Saved");
     render({ threadKey: "bot-2" });
     render();
+    const saved = new Map(files);
     disk.full = true;
     type("Saved and more");
     render({ threadKey: "bot-2" });
     disk.full = false;
     render();
-    expect(field().value).toBe("Saved");
+    expect(saved.size).toBeGreaterThan(0);
+    for (const [path, contents] of saved) expect(files.get(path)).toBe(contents);
+    expect(field().value).toBe("Saved and more");
   });
 
   it("keeps the new draft when replacing the saved one is interrupted", () => {

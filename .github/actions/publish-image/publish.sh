@@ -22,18 +22,20 @@ for arch in amd64 arm64; do
     <<< "$manifest" >/dev/null || { echo "Image is missing linux/$arch." >&2; exit 1; }
 done
 
-# A slow or delayed older main run may still publish its exact commit for deployment.
-# It must not move edge backward. The caller holds the same image lock through this check and push.
-current_main=""
-if [[ "${GITHUB_REF:-}" == refs/heads/main ]]; then
-  current_main="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
-  [[ "$current_main" =~ ^[a-f0-9]{40}$ ]] || { echo "Could not resolve main." >&2; exit 1; }
+# The nightly snapshot stays eligible as main moves. A manual run or rerun of an
+# older commit should still publish its exact tag without rolling edge back.
+edge_revision=""
+if [[ "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_EVENT_NAME:-}" == schedule && "${GITHUB_RUN_ATTEMPT:-}" == 1 ]]; then
+  edge_revision="${GITHUB_SHA:?}"
+elif [[ "${GITHUB_REF:-}" == refs/heads/main ]]; then
+  edge_revision="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+  [[ "$edge_revision" =~ ^[a-f0-9]{40}$ ]] || { echo "Could not resolve main." >&2; exit 1; }
 fi
 tag_args=()
 first_tag=""
 while IFS= read -r tag; do
   [[ -n "$tag" ]] || continue
-  if [[ "$tag" == "$IMAGE:edge" && "$current_main" != "${GITHUB_SHA:?}" ]]; then
+  if [[ "$tag" == "$IMAGE:edge" && "$edge_revision" != "${GITHUB_SHA:?}" ]]; then
     continue
   fi
   tag_args+=(-t "$tag")
