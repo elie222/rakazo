@@ -274,12 +274,14 @@ export function startCall(
   spokenMemory.clear();
   replySpeech.clear();
   streamRunId = null;
+  const startLive =
+    call.realtime && !call.answered && call.requestContext ? deps.startLive : undefined;
   state = {
     botId: call.botId,
     botName: call.botName,
     botColor: call.botColor ?? "",
     botAvatarSet: call.botAvatarSet,
-    phase: "listening",
+    phase: startLive ? "thinking" : "listening",
     muted: false,
     transcriptOpen: false,
     caption: "",
@@ -292,8 +294,7 @@ export function startCall(
     if (callId === watchedCallId) onThread(next, nextReply);
   });
   emit();
-  const startLive = deps.startLive;
-  if (call.realtime && !call.answered && call.requestContext && startLive) {
+  if (call.requestContext && startLive) {
     liveMode = true;
     const isActive = () => Boolean(state && callId === watchedCallId);
     const end = (error?: string) => {
@@ -311,7 +312,7 @@ export function startCall(
       }
       liveMode = false;
       liveClient = null;
-      void openCall(watchedCallId, call.greeting);
+      void openCall(watchedCallId, reason ? undefined : call.greeting, reason);
     };
     liveClient = startLive({
       botId: call.botId,
@@ -344,7 +345,7 @@ export function startCall(
 }
 
 /** The opening cue, then the greeting, then the caller's first turn. */
-async function openCall(openedCallId: string, greeting?: string): Promise<void> {
+async function openCall(openedCallId: string, greeting?: string, caption?: string): Promise<void> {
   deps.waitSound("preload");
   mic = { kind: "opening_call" };
   await deps.audio(true).catch((error: unknown) => {
@@ -356,7 +357,7 @@ async function openCall(openedCallId: string, greeting?: string): Promise<void> 
   hapticSuccess();
   endOpeningHold();
   if (greeting) speakAndListen(greeting);
-  else void listen();
+  else void listen(caption);
 }
 
 /** The start cue ended: the microphone may open, unless a refusal still holds it shut. */
@@ -824,7 +825,7 @@ function onThread(next: MobileSnapshot, nextReply?: MobileMessage): void {
     const waitingSecret = pendingCallSecretAsk(next);
     liveClient?.setMuted(Boolean(state.muted || waitingSecret));
     const secretPrompt = t`Hang up, then enter the code on screen.`;
-    if (waitingSecret) set({ caption: secretPrompt });
+    if (waitingSecret) set({ phase: "listening", caption: secretPrompt });
     else if (state.caption === secretPrompt) set({ caption: "" });
     return;
   }

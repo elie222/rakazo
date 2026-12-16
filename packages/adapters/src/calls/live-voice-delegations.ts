@@ -1,6 +1,9 @@
 import { announcesHangUp, isFarewell } from "@rakazo/core";
 import { LIVE_VOICE_DELEGATION_REPLIES } from "./live-voice.prompt.js";
 
+const MAX_PENDING_BYTES = 64 * 1024;
+const MAX_PENDING_LINES = 256;
+
 /** After a goodbye the model has this long to answer it before the call ends. */
 const GOODBYE_TIMEOUT_MS = 5_000;
 
@@ -15,7 +18,7 @@ interface LiveVoiceDelegationHost {
   answer(callId: string, text: string, speak: boolean): void;
   /** The caller waits for the bot while nobody speaks. */
   waiting(): void;
-  hangUp(): void;
+  hangUp(error?: string): void;
   /** Hangs up once the model has been heard out, if `stillTrue` then. */
   hangUpAfterWords(stillTrue: () => boolean): void;
 }
@@ -32,6 +35,7 @@ export class LiveVoiceDelegations {
   private reply: string[] = [];
   /** Whether the model said something of its own since the bot last got the caller's words. */
   acknowledged = false;
+  private pendingBytes = 0;
   private goodbye: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly host: LiveVoiceDelegationHost) {}
@@ -44,7 +48,7 @@ export class LiveVoiceDelegations {
 
   heard(text: string): void {
     if (this.reply.length) this.flush();
-    this.unrecorded.push(text);
+    if (!this.hold(this.unrecorded, text)) return;
     if (isFarewell(text)) this.sayingGoodbye();
   }
 
@@ -54,7 +58,7 @@ export class LiveVoiceDelegations {
     // The model often says this without handing it over. Work under way ends the call itself.
     if (!relayed && announcesHangUp(text) && !this.host.underWay()) this.sayingGoodbye();
     const { goodbye } = this;
-    if (!relayed || goodbye) this.reply.push(text);
+    if ((!relayed || goodbye) && !this.hold(this.reply, text)) return;
     // An acknowledgement can precede a handoff by any amount. Until the next turn,
     // only the live transcript should show words that send() might still write.
     if (goodbye || !this.unrecorded.length) this.flush();
@@ -66,12 +70,28 @@ export class LiveVoiceDelegations {
     this.goodbye ??= setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
   }
 
+  /** End an oversized turn intact. Sending only its tail could change the caller's request. */
+  private hold(lines: string[], text: string): boolean {
+    lines.push(text);
+    this.pendingBytes += Buffer.byteLength(text);
+    if (
+      this.pendingBytes <= MAX_PENDING_BYTES &&
+      this.unrecorded.length + this.reply.length <= MAX_PENDING_LINES
+    ) {
+      return true;
+    }
+    this.end();
+    this.host.hangUp("Call ended because the pending transcript was too long.");
+    return false;
+  }
+
   /** Records what is still held back. */
   private flush(): void {
     for (const line of this.unrecorded) this.host.record("user", line);
     this.unrecorded = [];
     for (const line of this.reply) this.host.record("bot", line);
     this.reply = [];
+    this.pendingBytes = 0;
   }
 
   end(): void {
