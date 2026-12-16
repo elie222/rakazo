@@ -663,7 +663,7 @@ export async function ensureVoiceConsent(
   requestContext: ApiRequestContext,
   scope?: SettingsScope,
   signal?: AbortSignal,
-  prompt = true,
+  prompt: boolean | "live" = true,
 ): Promise<void> {
   signal?.throwIfAborted();
   await ensureAiDataConsent({
@@ -671,7 +671,11 @@ export async function ensureVoiceConsent(
     status: () =>
       rpc(
         "aiConsent/status",
-        { uses: ["voice"], ...(scope ? { settingsScope: scope } : {}) },
+        {
+          uses: ["voice"],
+          ...(prompt === "live" ? { liveVoice: true } : {}),
+          ...(scope ? { settingsScope: scope } : {}),
+        },
         { requestContext, signal },
       ),
     prompt: (recipient) => {
@@ -687,6 +691,10 @@ export async function ensureVoiceConsent(
         requestContext,
         signal,
       );
+    },
+    decline: (input) => {
+      signal?.throwIfAborted();
+      return rpc("aiConsent/decline", input, { requestContext, signal });
     },
     coalesceKey: signal
       ? JSON.stringify([aiConsentCoalesceKey(requestContext), ++consentRequest])

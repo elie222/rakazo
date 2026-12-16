@@ -262,7 +262,7 @@ export async function finishNativeCalendar(
   const row = await deps.prisma.nativeCalendarRequest.findFirst({ where });
   if (!row) return false;
   const operation = requestDto(row, request.threadId).operation;
-  // compat-shim(after v0.29.0): The previous API stored no marker. Only the original
+  // compat-shim(after v0.31.0): The previous API stored no marker. Only the original
   // device can finish it. Never let an unmarked claim authorize a second start.
   if (
     !sameAttempt(row, request.attemptId) &&

@@ -97,6 +97,31 @@ describe("built-in tool bridge", () => {
     );
   });
 
+  it("keeps messaging discoverable when the only teammate gets the answer automatically", async () => {
+    const tools = (onlyRequester: boolean, peerIntent: "request" | "status") =>
+      partitionTools(
+        selectBuiltinToolsForRun({
+          graphicalToolsAllowed: false,
+          groupId: null,
+          trigger: "bot_message",
+          semanticMemoryEnabled: false,
+          messagingChannelRun: false,
+          onlyRequester,
+          peerIntent,
+        }),
+      );
+    const { listed, deferred } = tools(true, "request");
+    for (const name of ["message_bot", "message_user"]) {
+      expect(listed.some((tool) => tool.name === name)).toBe(false);
+      expect((await find(deferred, { names: [name] })).tools.map((tool) => tool.name)).toEqual([
+        name,
+      ]);
+      for (const other of [tools(false, "request"), tools(true, "status")]) {
+        expect(other.listed.some((tool) => tool.name === name)).toBe(true);
+      }
+    }
+  });
+
   it("lists the handoff in a group, where it is the only way to start a teammate's turn", () => {
     const { listed } = partitionTools(
       selectBuiltinToolsForRun({
@@ -247,7 +272,7 @@ describe("bridge tool definitions", () => {
       },
       {
         name: "use_tool",
-        description: "Run a tool returned by find_tool this turn.",
+        description: "Run a tool loaded by find_tool. Reload it each turn, even if used before.",
         inputSchema: {
           type: "object",
           properties: {
