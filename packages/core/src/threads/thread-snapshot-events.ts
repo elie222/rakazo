@@ -439,18 +439,46 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const without = remaining.filter(
       (message) => message.id === id || !replacedSubagent(message, replacedSubagentIds),
     );
-    // Helper execution stays in its own thread. Answering its visible card ends the
-    // chat's waiting state; no hidden run.started event will arrive here to do that.
+    // Helper execution stays in its own thread. A pending tool_question enters activeRuns so the
+    // card is answerable, and answering either card ends that waiting state here.
     const requestRunId = event.runId ?? known?.runId;
-    const answeredHelper =
-      blocks.some((block) => block.kind === "ask") &&
-      blocks.every((block) => block.kind !== "ask" || block.status === "answered") &&
+    const pendingHelperToolQuestion =
+      Boolean(requestRunId) &&
+      payload.trigger === BACKGROUND_HELPER_TRIGGER &&
+      blocks.some((block) => block.kind === "tool_question" && block.status === "pending") &&
+      !activeThreadRuns(prev).some((run) => run.id === requestRunId);
+    const settledHelper =
+      ((blocks.some((block) => block.kind === "ask") &&
+        blocks.every((block) => block.kind !== "ask" || block.status === "answered")) ||
+        (blocks.some((block) => block.kind === "tool_question") &&
+          blocks.every((block) => block.kind !== "tool_question" || block.status !== "pending"))) &&
       activeThreadRuns(prev).some(
         (run) => run.id === requestRunId && run.trigger === BACKGROUND_HELPER_TRIGGER,
       );
-    const activeRuns = answeredHelper
-      ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
-      : prev.activeRuns;
+    const activeRuns: LiveThreadRun[] | undefined =
+      pendingHelperToolQuestion && requestRunId
+        ? [
+            ...activeThreadRuns(prev),
+            {
+              id: requestRunId,
+              botId: event.botId,
+              threadId: event.threadId ?? prev.threadId,
+              taskId: requestRunId,
+              ...(typeof payload.userId === "string" ? { userId: payload.userId } : {}),
+              status: "running",
+              trigger: "helper",
+              routineId: null,
+              modelProvider: null,
+              modelId: null,
+              error: null,
+              startedAt: event.createdAt,
+              completedAt: null,
+              createdAt: event.createdAt,
+            },
+          ]
+        : settledHelper
+          ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
+          : prev.activeRuns;
     const messages = upsertMessageById(without, next);
     // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
     if (live && isMidTurnCardMessage(blocks)) messages.push(live);
@@ -459,7 +487,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       cursor,
       messages,
       activeRuns,
-      run: answeredHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
+      run: settledHelper && prev.run?.id === requestRunId ? (activeRuns?.[0] ?? null) : prev.run,
     };
   }
   return prev;

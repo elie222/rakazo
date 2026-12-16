@@ -138,7 +138,7 @@ func topWindow(at point: CGPoint) -> (pid: pid_t, number:CGWindowID, bounds: CGR
   else { return nil }
   var asked: [pid_t: (covers: Bool, code: Int)] = [:]
   for window in list {
-    guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != ownPid,
+    guard let pid = window[kCGWindowOwnerPID as String] as? pid_t,
       let layer = window[kCGWindowLayer as String] as? Int,
       let boundsInfo = window[kCGWindowBounds as String] as? NSDictionary,
       let bounds = CGRect(dictionaryRepresentation: boundsInfo),
@@ -146,8 +146,11 @@ func topWindow(at point: CGPoint) -> (pid: pid_t, number:CGWindowID, bounds: CGR
     else { continue }
     let alpha = window[kCGWindowAlpha as String] as? Double ?? 1
     if alpha <= 0.01 { continue }
+    // Only the transparent picker floats at pop-up menu level. Ordinary Rakazo
+    // windows still occlude whatever is behind them.
+    if pid == ownPid && layer == Int(CGWindowLevelForKey(.popUpMenuWindow)) { continue }
     var over: [String: Any]?
-    if layer > Int(CGWindowLevelForKey(.floatingWindow)) {
+    if pid != ownPid && layer > Int(CGWindowLevelForKey(.floatingWindow)) {
       let answer = asked[pid] ?? overlayCovers(pid, point)
       asked[pid] = answer
       if !answer.covers { continue }
@@ -171,6 +174,7 @@ func hit(_ id: Int, _ x: Double, _ y: Double) {
   guard AXIsProcessTrusted() else { return emit(["id": id, "status": "denied"]) }
   let point = CGPoint(x: x, y: y)
   guard let window = topWindow(at: point) else { return emit(["id": id, "status": "none"]) }
+  if window.pid == ownPid { return emit(["id": id, "status": "own"]) }
   if let over = window.over { return emit(["id": id, "status": "ambiguous", "over": over]) }
   let app = NSRunningApplication(processIdentifier: window.pid)
   var reply: [String: Any] = [

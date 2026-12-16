@@ -134,6 +134,7 @@ function sendToAppWindow(channel: "desktop.settings.open" | "desktop.computer.co
   win.webContents.send(channel);
 }
 type MenuActions = {
+  activatePointAsk: () => void;
   revokeLocalComputerAccess: ReturnType<typeof createLocalComputerChoice>["revoke"];
   updaterEnvironment: Parameters<typeof updaterSupport>[0];
 };
@@ -203,10 +204,16 @@ export function stopBotsActions(rebuildMenu: () => void) {
 
 /** The app menu's installer. It runs again whenever what the menu shows changes. */
 export function applicationMenuInstaller({
+  activatePointAsk,
   revokeLocalComputerAccess,
   updaterEnvironment,
 }: MenuActions) {
   return function installApplicationMenu() {
+    const pointAsk: Electron.MenuItemConstructorOptions = {
+      label: t("Point and Ask"),
+      enabled: Boolean(desktop.currentTargetUrl && !desktop.setupWindow),
+      click: activatePointAsk,
+    };
     const computerAccess: Electron.MenuItemConstructorOptions = {
       label: t("Computer Access…"),
       visible: desktop.currentSetup?.mode === "new",
@@ -340,6 +347,7 @@ export function applicationMenuInstaller({
                 openSettings,
                 checkForUpdates,
                 { type: "separator" },
+                pointAsk,
                 computerAccess,
                 revokeComputerAccess,
                 changeServer,
@@ -379,6 +387,7 @@ export function applicationMenuInstaller({
                 newItem,
                 newGroupItem,
                 { type: "separator" },
+                pointAsk,
                 connectAppsItem,
                 { type: "separator" },
                 // This menu bar stays hidden, so the page offers computer access (Settings) and

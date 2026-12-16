@@ -4,7 +4,7 @@
   "apps/www/src/components/ProductDemo.tsx": 422,
   "apps/www/src/styles/global.css": 5052,
   "infra/sandboxes/supervisor/src/routes.ts": 254,
-  "packages/adapters/src/bots/child-bots.ts": 82,
+  "packages/adapters/src/bots/child-bots.ts": 60,
   "packages/adapters/src/computers/computer-idle.ts": 232,
   "packages/adapters/src/integrations/installed-connectors.ts": 220,
   "packages/adapters/src/models/model-selection.ts": 373,
@@ -12,9 +12,9 @@
   "packages/adapters/src/providers/computer/desktop/desktop-sandbox.ts": 13,
   "packages/adapters/src/providers/computer/wuying/wuying-sandbox.ts": 294,
   "packages/adapters/src/runtime/pi/models/pi-oauth.ts": 261,
-  "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts": 107,
-  "packages/adapters/src/runtime/scripted-runtime.ts": 69,
-  "packages/auth/src/index.ts": 291,
+  "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts": 78,
+  "packages/adapters/src/runtime/scripted-runtime.ts": 68,
+  "packages/auth/src/index.ts": 271,
   "packages/core/src/node/desktop-runtime.ts": 253,
-  "packages/db/src/threads/events.ts": 151
+  "packages/db/src/threads/events.ts": 150
 }

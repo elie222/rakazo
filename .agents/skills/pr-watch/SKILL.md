@@ -176,6 +176,13 @@ URL as a Markdown link or on its own; sentence-ending punctuation is accepted.
 An edit to an inline or conversation root after your reply reopens the finding
 (`updated_at` moves past the reply).
 
+The digest shows low and medium severity Qodo summary findings and
+maintainability rule suggestions as advisory. Explicit high, critical and
+security tags take priority. Untagged bugs and unknown tags still require
+triage. Check advisory titles even on a green verdict and read the source
+comment if the impact is unclear. Apply the same judgment to T3 notifications.
+Only actionable findings need a reply or another push.
+
 Qodo edits one review comment across pushes. For findings that need a reply,
 post one combined response per round. Link the full review comment permalink
 and quote each exact finding title alongside its disposition. The digest uses
@@ -192,7 +199,7 @@ Review summaries block only while that reviewer has an active change request;
 a later approval or dismissal clears it. A general comment does not override
 a change request.
 
-The digest prints each finding in full once, then lists it as a one-liner while
+The digest prints each blocking finding in full once, then lists it as a one-liner while
 it stays open, so nothing is hidden and re-observing is cheap. `--all` reprints
 everything. Fetch a raw body only when the excerpt genuinely isn't enough.
 

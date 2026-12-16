@@ -488,7 +488,7 @@ export function createBackgroundJobHandlers(deps: {
           select: { spaceId: true },
         }),
       );
-      if (!deps.meetingCalendarSync) throw new RetryJobLaterError(60_000);
+      if (!deps.meetingCalendarSync) throw new RetryJobLaterError(60_000, { held: true });
       await deps.meetingCalendarSync(payload);
     },
     "meeting.work": async (payload) => {

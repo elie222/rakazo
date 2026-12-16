@@ -176,6 +176,7 @@ export async function authHeaders(
   };
 }
 export type ApiRequestContext = {
+  selectionGeneration?: number;
   sessionGeneration?: number;
   apiBase: string;
   headers: Record<string, string>;
@@ -206,6 +207,7 @@ export async function captureApiRequestContext(
   spaceId: string | null = selectedSpaceId(),
 ): Promise<ApiRequestContext> {
   const generation = currentSessionGeneration();
+  const selectionGeneration = spaceSelectionGeneration;
   const apiBase = currentApiBase();
   const headers = await authHeaders(spaceId);
   if (apiBase !== currentApiBase()) {
@@ -213,7 +215,7 @@ export async function captureApiRequestContext(
   }
   if (generation !== currentSessionGeneration())
     throw new Error(t`Something went wrong. Try again.`);
-  return { apiBase, headers, sessionGeneration: generation };
+  return { apiBase, headers, sessionGeneration: generation, selectionGeneration };
 }
 /** Revoking other sessions also refuses this one until the replacement is saved. */
 let passwordChangesInFlight = 0;
@@ -732,12 +734,12 @@ async function request(
             ),
           options.timeoutMs ?? RPC_TIMEOUT_MS,
         );
-  // Bind recovery to the Space + selection epoch this request was sent with:
-  // a 401 arriving after the user switched Spaces — including A → B → A —
-  // belongs to a stale request and must not touch the current selection.
-  const requestHeaders = consentContext?.headers ?? (await authHeaders());
-  const requestSpaceId = requestHeaders["x-rakazo-space-id"];
   try {
+    // Bind recovery to the Space + selection epoch this request was sent with:
+    // a 401 arriving after the user switched Spaces — including A → B → A —
+    // belongs to a stale request and must not touch the current selection.
+    const requestHeaders = consentContext?.headers ?? (await authHeaders());
+    const requestSpaceId = requestHeaders["x-rakazo-space-id"];
     if (
       consentContext?.sessionGeneration !== undefined &&
       consentContext.sessionGeneration !== currentSessionGeneration()
@@ -799,6 +801,14 @@ async function request(
         | undefined;
       const message = errorText(typeof error?.message === "string" ? error.message : "");
       const unauthorized = res.status === 401;
+      // A pinned chat can recover the current selection, never a later one or another Space.
+      const canRecover =
+        !options.requestContext ||
+        ((proc === "threads/get" || proc === "threads/head") &&
+          requestApiBase === currentApiBase() &&
+          options.requestContext.sessionGeneration === currentSessionGeneration() &&
+          options.requestContext.selectionGeneration === spaceSelectionGeneration &&
+          (requestSpaceId ?? null) === selectedSpaceId());
       // Without a Space header a 401 means the server no longer accepts the
       // session itself; Space recovery below probes the same way. Clearing it
       // bumps the session generation, so only the first rejection of a session
@@ -810,19 +820,16 @@ async function request(
         !controller.signal.aborted &&
         requestApiBase === currentApiBase() &&
         requestHeaders.authorization &&
-        !options.requestContext &&
+        canRecover &&
         !passwordChangesInFlight &&
         requestSessionGeneration === currentSessionGeneration()
       ) {
         await rejectSession();
       }
-      // After a delete where SecureStore could not clear the stale id, restart
-      // reloads it and the first RPCs 401. Probe once without a Space header:
-      // success means the selection was inaccessible (clear it); failure means
-      // the session itself is bad (restore the selection; it stays until
-      // sign-in resets it). Never replay a mutation against the default
-      // Space — only safe reads may retry as themselves; other procs probe
-      // with spaces/list, then fail the original call.
+      // A stale Space id in SecureStore can cause a 401 on restart. Probe without it
+      // to distinguish lost Space access from a bad session. Restore the selection
+      // if the session is bad. Only retry safe reads. For mutations, probe with
+      // spaces/list and fail the original call to avoid writing to the default Space.
       const previousSpaceId = selectedSpaceId();
       // Clear stale selection records, then re-persist a Space selected while
       // cleanup was in flight: check-then-clear cannot be atomic on
@@ -848,7 +855,7 @@ async function request(
         requestSpaceId &&
         selectedSpaceId() === requestSpaceId &&
         spaceSelectionGeneration === requestSpaceGeneration &&
-        !options.requestContext &&
+        canRecover &&
         !options.skipSpaceAuthRecovery
       ) {
         cachedSpaceId = "";
@@ -858,6 +865,7 @@ async function request(
         // of starting a second full timeout behind the first request.
         const recoveryOptions: RpcOptions = {
           ...options,
+          requestContext: undefined,
           timeoutMs: null,
           signal: controller.signal,
           skipSpaceAuthRecovery: true,

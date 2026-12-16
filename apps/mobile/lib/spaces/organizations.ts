@@ -6,9 +6,11 @@ import {
   errorStatus,
   organizationLandingSpaceId,
   organizationOfSpace,
+  refreshQueriesAfterSignal,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { tokens } from "@rakazo/ui-tokens";
+import type { QueryFilters } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { selectedSpaceId } from "../api/api";
@@ -82,8 +84,13 @@ export function refreshOrganizations(): Promise<void> {
  * After the server says organizations may have changed: their list, any members list shown, and
  * what their plan or computer sizes decide.
  */
-export function refreshOrganizationReads(): Promise<void> {
-  return queryClient.invalidateQueries({
+export async function refreshOrganizationReads(): Promise<void> {
+  // An inbox prefetch has no observer and could otherwise overwrite the invalidation.
+  await queryClient.cancelQueries({
+    type: "inactive",
+    predicate: ({ queryKey }) => queryKey.includes("organizations/list"),
+  });
+  return refreshQueriesAfterSignal<QueryFilters>(queryClient, {
     predicate: ({ queryKey }) =>
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||

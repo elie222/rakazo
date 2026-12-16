@@ -20,6 +20,7 @@ export * from "./billing/plan-limits.js";
 export * from "./bots/agent-connections.js";
 export * from "./bots/agent-import-settings.js";
 export * from "./bots/bot-avatar.js";
+export { releaseCalendarAutoJoin } from "./bots/bot-lifecycle.js";
 export * from "./bots/child-bots.js";
 export * from "./bots/group-handoff.js";
 export * from "./bots/teaching-session.js";
@@ -288,6 +289,11 @@ export * from "./routines/routine-owner-computer.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";
+export {
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+} from "./routines/routine-watch-binding.js";
 export * from "./routines/strategic-initiative.js";
 export {
   CUT_REPLY_CONTINUATION_PROMPT,

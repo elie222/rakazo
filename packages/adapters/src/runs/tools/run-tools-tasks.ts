@@ -2,6 +2,11 @@ import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
+import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+import {
+  isKnownSandboxKind,
+  supportedDevSandboxProviders,
+} from "../../computers/sandbox/sandbox-kind-capabilities.js";
 import { mcpEventToolError } from "../../mcp/events/event-client.js";
 import {
   desktopGuardApplies,
@@ -307,7 +312,7 @@ export const taskTools: ToolHandlers = {
   async skill_read(ctx, call) {
     const { deps, run } = ctx;
     const { args } = call;
-    return skillReadFromTool(
+    const skill = await skillReadFromTool(
       deps.prisma,
       {
         spaceId: run.spaceId,
@@ -319,6 +324,16 @@ export const taskTools: ToolHandlers = {
         file: args.file ? String(args.file) : undefined,
       },
     );
+    if (skill.source !== "builtin" || skill.name !== "Rakazo") return skill;
+    const kind = ctx.computer.kind;
+    return {
+      ...skill,
+      currentRun: {
+        computerProvider: ctx.computer.available && isKnownSandboxKind(kind) ? kind : undefined,
+        supportedDevSandboxProviders,
+        sandboxToolAvailable: ctx.tools.builtins.some((tool) => tool.name === DEV_SANDBOX_TOOL),
+      },
+    };
   },
   async skill_create(ctx, call) {
     const { deps, run } = ctx;

@@ -14,6 +14,7 @@ import {
   modelCreditsUsd,
   parseLabs,
   planWindowRemainingPercent,
+  SELF_HOST_URL,
   SUPPORT_EMAIL,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
@@ -652,12 +653,19 @@ export default function Account() {
             />
           ) : null}
           {selfHosted() ? (
-            <SettingsRow
-              accessibilityRole="button"
-              leading={icon({ ios: "heart", android: "heart-outline" })}
-              title={t`Support Rakazo`}
-              onPress={showSelfHostedSupport}
-            />
+            <>
+              <SettingsRow
+                accessibilityRole="link"
+                title={t`Self-hosting guide`}
+                onPress={() => void openExternalUrl(`${SELF_HOST_URL}/#configure-and-operate`)}
+              />
+              <SettingsRow
+                accessibilityRole="button"
+                leading={icon({ ios: "heart", android: "heart-outline" })}
+                title={t`Support Rakazo`}
+                onPress={showSelfHostedSupport}
+              />
+            </>
           ) : null}
           {writeReviewUrl() ? (
             <SettingsRow

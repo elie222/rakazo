@@ -55,9 +55,9 @@ import { canPrepareImage, prepareImage } from "../../../lib/composer/prepare-ima
 import { uploadArtifactFile } from "../../../lib/pages/artifact-open";
 import type { PageSession } from "../../../lib/pages/pages";
 import { requestBrowserNotificationPermission } from "../../../lib/platform/browser-notifications";
-import { useSave, useSpaceQueries } from "../../../lib/query/query";
+import type { SpaceQueries } from "../../../lib/query/query";
+import { useSave } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { selectedSpaceId } from "../../../lib/query/rpc";
 import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread-events";
 import { errorText } from "../../../lib/query/user-error";
 import { takeFocusPrompt } from "../bots/create-bot-in-space";
@@ -81,6 +81,8 @@ type RetryTarget = ({ botId: string; groupId?: never } | { groupId: string; botI
  */
 export function useComposerActions({
   rpc,
+  queries,
+  spaceId,
   pageSession,
   activeId,
   inGroup,
@@ -103,6 +105,8 @@ export function useComposerActions({
   flushPendingBrowserNotifications,
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
+  queries: SpaceQueries;
+  spaceId: string | null;
   /** The chat's open page, whose card a message sent from it replies to. */
   pageSession: PageSession;
   activeId: string | undefined;
@@ -126,8 +130,6 @@ export function useComposerActions({
   flushPendingBrowserNotifications: () => void;
 }) {
   const { t, i18n } = useLingui();
-  // The shell remounts per space and pins `rpc` to it on first render; uploads use the same space.
-  const [spaceId] = useState(selectedSpaceId);
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   usePendingAttachmentPreviewCleanup(pendingAttachments);
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
@@ -283,9 +285,8 @@ export function useComposerActions({
     target.groupId !== undefined
       ? activeGroupId.current === target.groupId
       : activeBotId.current === target.botId;
-  const queries = useSpaceQueries();
   const retrySave = useSave({
-    save: (target: RetryTarget, client) => client.threads.retry(target),
+    save: (target: RetryTarget) => rpc.threads.retry(target),
     stale: (target) => [
       queries.threads.get.queryKey({
         input: target.groupId !== undefined ? { groupId: target.groupId } : { botId: target.botId },

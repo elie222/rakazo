@@ -9,7 +9,6 @@ import {
   hasHostedModelCredits,
   incomingCallThreadWhere,
   isAutoReviewCheckerConfigured,
-  loadUserIncomingCalls,
   mainProviderReviewModel,
   meetingCalendarScope,
   nativeCalendarScope,
@@ -44,12 +43,14 @@ import {
   findAutoReviewPreference,
   findModelCredential,
   findModelCredentialById,
+  integrationInventoryScope,
   isRecordNotFound,
   listApprovalRules,
   listAuditEvents,
   listVoicePreferences,
   newestVoiceCredentialOrder,
   pageChangesScope,
+  personalModelIn,
   readEffectiveApprovalRules,
   removeApprovalRule,
   runAsSystem,
@@ -71,6 +72,7 @@ import {
 } from "../auth/access-grants.js";
 import { requireAdmin } from "../auth/admins.js";
 import type { BillingService } from "../billing/billing.js";
+import { incomingCallStream } from "../calls/incoming-call-stream.js";
 import { selectVoice } from "../calls/select-voice.js";
 import {
   disconnectVoiceCredential,
@@ -95,12 +97,15 @@ import {
 import type { RouterDeps } from "../router.js";
 import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
-import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
+import {
+  HEARTBEAT,
+  meDto,
+  mergeStreams,
+  SIGNAL_FAILURE_HOLD_MS,
+  userChanges,
+  withHeartbeats,
+} from "./shared.js";
 
-const ROSTER_CHANGED = Symbol("roster changed");
-const ORGANIZATIONS_CHANGED = Symbol("organizations changed");
-
-const SIGNAL_FAILURE_HOLD_MS = 30_000;
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
 export function accountRoutes(ctx: RouterContext) {
@@ -521,19 +526,6 @@ export function accountRoutes(ctx: RouterContext) {
         } = deps.events;
         if (!followChatAlerts) throw new ORPCError("NOT_FOUND");
         const { spaceId, userId } = context.actor;
-        const userChanges = async function* <T extends symbol>(
-          follow: typeof followRosterChanges,
-          change: T,
-          signal: AbortSignal,
-        ): AsyncGenerator<T> {
-          if (!follow) return;
-          try {
-            for await (const _ of follow(userId, signal)) yield change;
-          } catch (error) {
-            await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
-            throw error;
-          }
-        };
         const spaceChanges = async function* (
           signal: AbortSignal,
           special?:
@@ -543,6 +535,7 @@ export function accountRoutes(ctx: RouterContext) {
             | "pages"
             | "deploymentModel"
             | "preferences"
+            | "integrationInventory"
             | "vault",
         ): AsyncGenerator<{ spaceChange: SpaceChangeKind }> {
           if (!followSpaceChanges) return;
@@ -561,6 +554,8 @@ export function accountRoutes(ctx: RouterContext) {
             scope = deploymentModelChangesScope;
           } else if (special === "preferences") {
             scope = accountPreferencesChangesScope(userId);
+          } else if (special === "integrationInventory") {
+            scope = integrationInventoryScope(userId);
           } else if (special === "vault") {
             scope = vaultChangesScope(userId);
           }
@@ -581,6 +576,7 @@ export function accountRoutes(ctx: RouterContext) {
                     spaceChange !== "deploymentModel" &&
                     spaceChange !== "botTemplates" &&
                     spaceChange !== "preferences" &&
+                    spaceChange !== "integrationInventory" &&
                     spaceChange !== "vault"
               )
                 yield { spaceChange };
@@ -590,46 +586,43 @@ export function accountRoutes(ctx: RouterContext) {
             throw error;
           }
         };
-        const desktop = desktopPresence(deps, context, input?.desktopAlerts);
+        const alerts = !context.spacePaused && input?.desktopAlerts;
+        const desktop = desktopPresence(deps, context, alerts);
         const frames = withHeartbeats(context, (signal) =>
-          mergeStreams(
-            followChatAlerts(userId, spaceId, signal, desktop.onListening),
-            userChanges(followRosterChanges, ROSTER_CHANGED, signal),
-            spaceChanges(signal),
-            spaceChanges(signal, "meetingCalendar"),
-            spaceChanges(signal, "nativeCalendar"),
-            // Only a paired phone acts on it; it reads its work with its own credential.
-            ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
-            spaceChanges(signal, "pages"),
-            spaceChanges(signal, "deploymentModel"),
-            spaceChanges(signal, "preferences"),
-            // Only provider logins change the vault behind the person's back.
-            ...(credentialProviderOriginsFor(userId).length ? [spaceChanges(signal, "vault")] : []),
-            userChanges(followOrganizationChanges, ORGANIZATIONS_CHANGED, signal),
-          ),
+          context.spacePaused
+            ? mergeStreams(
+                userChanges(userId, followRosterChanges, "roster", signal),
+                spaceChanges(signal, "integrationInventory"),
+                userChanges(userId, followOrganizationChanges, "organizations", signal),
+              )
+            : mergeStreams(
+                followChatAlerts(userId, spaceId, signal, desktop.onListening),
+                userChanges(userId, followRosterChanges, "roster", signal),
+                spaceChanges(signal),
+                spaceChanges(signal, "meetingCalendar"),
+                spaceChanges(signal, "nativeCalendar"),
+                // Only a paired phone acts on it; it reads its work with its own credential.
+                ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
+                spaceChanges(signal, "pages"),
+                spaceChanges(signal, "deploymentModel"),
+                spaceChanges(signal, "preferences"),
+                spaceChanges(signal, "integrationInventory"),
+                // Only provider logins change the vault behind the person's back.
+                ...(credentialProviderOriginsFor(userId).length
+                  ? [spaceChanges(signal, "vault")]
+                  : []),
+                userChanges(userId, followOrganizationChanges, "organizations", signal),
+              ),
         );
         for await (const next of desktop.follow(frames)) {
           if (next === HEARTBEAT) yield { type: "heartbeat" as const };
-          else if (next === ROSTER_CHANGED) yield { type: "roster" as const };
-          else if (next === ORGANIZATIONS_CHANGED) yield { type: "organizations" as const };
+          else if (next === "chat") yield { type: "roster" as const, chatOnly: true as const };
+          else if (typeof next === "string") yield { type: next };
           else if ("spaceChange" in next) yield { type: next.spaceChange };
           else if (next.spaceId === spaceId) yield { type: "alert" as const, alert: next };
         }
       }),
-      subscribeCalls: authed.notifications.subscribeCalls.handler(async function* ({ context }) {
-        const { followIncomingCalls } = deps.events;
-        if (!deps.env?.phoneCallsEnabled || !followIncomingCalls) throw new ORPCError("NOT_FOUND");
-        const { userId } = context.actor;
-        const signals = withHeartbeats(context, (signal) => followIncomingCalls(userId, signal));
-        for await (const next of signals) {
-          yield next === HEARTBEAT
-            ? { type: "heartbeat" as const }
-            : {
-                type: "incoming.calls" as const,
-                payload: { calls: await loadUserIncomingCalls(deps.prisma, userId) },
-              };
-        }
-      }),
+      subscribeCalls: incomingCallStream(ctx),
       declineIncomingCall: authed.notifications.declineIncomingCall.handler(
         async ({ context, input }) => {
           if (!deps.env?.phoneCallsEnabled) throw new ORPCError("NOT_FOUND");
@@ -918,7 +911,10 @@ async function loadAutoReviewSettings(deps: RouterDeps, actor: Actor, scope?: Se
         : deploymentChecker?.provider;
     const credential = requiredUserProvider
       ? await deps.prisma.userModelCredential.findFirst({
-          where: { userId: actor.userId, provider: requiredUserProvider },
+          where: {
+            ...personalModelIn(actor),
+            provider: requiredUserProvider,
+          },
           select: { id: true },
         })
       : null;

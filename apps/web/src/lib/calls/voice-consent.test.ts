@@ -1,4 +1,4 @@
-import { AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
+import { AI_CONSENT_REQUIRED, AI_DISCLOSURE_VERSION } from "@rakazo/contracts";
 import { flush } from "@rakazo/core/test-async";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -40,7 +40,7 @@ it("records the reviewed recipient on the captured Space and settings copy befor
   expect(pendingVoiceConsent()?.recipient).toEqual(recipient);
   pendingVoiceConsent()!.finish(true);
   await Promise.all([first, second]);
-  expect(api.client).toHaveBeenCalledWith("space-a");
+  expect(api.client).toHaveBeenCalledWith("space-a", undefined);
   expect(api.status).toHaveBeenCalledWith(
     { uses: ["voice"], settingsScope: "account" },
     { signal: undefined },
@@ -59,8 +59,8 @@ it("cancels queued disclosures without recording a grant", async () => {
   const first = ensureVoiceConsent("space-a");
   const second = ensureVoiceConsent("space-b");
   const rejected = Promise.all([
-    expect(first).rejects.toThrow("not allowed"),
-    expect(second).rejects.toThrow("not allowed"),
+    expect(first).rejects.toThrow(AI_CONSENT_REQUIRED),
+    expect(second).rejects.toThrow(AI_CONSENT_REQUIRED),
   ]);
   await flush();
   cancelVoiceConsent();

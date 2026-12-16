@@ -2,17 +2,20 @@ import { t } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { BotMcpServer, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
+import type { McpToolDraft } from "@rakazo/core";
 import {
   connectionSharingOrganization,
   isRetryableError,
   mcpServerAccountInput,
   mcpServerTakesAccounts,
+  mcpToolAccess,
   organizationOfSpace,
   sameMcpServerAccess,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import {
   Button,
+  Checkbox,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -20,6 +23,9 @@ import {
   DropdownMenuTrigger,
   Empty,
   EmptyDescription,
+  Field,
+  FieldLabel,
+  FormActions,
   Spinner,
   toast,
 } from "@rakazo/ui-web";
@@ -460,7 +466,7 @@ export function McpServersOverlay({
     const canManage = manageable(server);
     const toolCount = working ? server.health.toolCount : null;
     // Listing launches the server, which only someone who manages it may do.
-    const listsTools = canManage && Boolean(toolCount);
+    const listsTools = canManage && (Boolean(toolCount) || server.organizationTools !== undefined);
     return (
       <li
         key={server.id}
@@ -584,9 +590,6 @@ export function McpServersOverlay({
         onClose={onClose}
         size="md"
         headerBorder
-        contentClassName="bg-dialog"
-        headerClassName="items-center px-6 py-5 sm:px-6 sm:pt-5"
-        bodyClassName="px-6 py-5 sm:px-6"
         closeLabel={t`Close MCP servers`}
         headerLeading={
           toolsServer ? (
@@ -613,13 +616,7 @@ export function McpServersOverlay({
             </Button>
           )
         }
-        banner={
-          shownError && !toolsServer ? (
-            <div className="shrink-0 px-6 pt-5 sm:px-8">
-              <ErrorNotice error={shownError} />
-            </div>
-          ) : null
-        }
+        banner={shownError && !toolsServer ? <ErrorNotice error={shownError} /> : null}
       >
         {toolsServer ? (
           <McpServerTools key={toolsServer.id} server={toolsServer} />
@@ -678,25 +675,87 @@ export function McpServersOverlay({
 function McpServerTools({ server }: { server: McpServer }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const probe = server.health.status === "ok" && Boolean(server.health.toolCount);
   const read = queries.mcp.servers.tools.queryOptions({ input: { id: server.id } });
   const tools = useQuery({
     ...read,
     queryKey: [...read.queryKey, server.revision],
+    enabled: probe,
     staleTime: 0,
     // A failure is the server's own, and asking again would launch it a second time.
     retry: false,
   });
-  if (tools.isError)
-    return <Notice tone="error">{errorText(tools.error, t`Could not load permissions`)}</Notice>;
-  if (!tools.data)
-    return <Spinner aria-label={t`Loading tool permissions…`} className="text-muted-foreground" />;
-  if (!tools.data.length)
+  const [draft, setDraft] = useState<McpToolDraft>();
+  const access = mcpToolAccess(server, probe ? (tools.data ?? []) : [], draft);
+  const save = useSave({
+    save: (_: undefined, rpc) => rpc.mcp.servers.organizationTools(access.request),
+    stale: [queries.mcp.servers.list.key()],
+    onSaved: () => setDraft(undefined),
+    failed: t`Could not save tool access`,
+    onFailed: () => queryClient.invalidateQueries({ queryKey: queries.mcp.servers.list.key() }),
+  });
+  if (draft !== undefined)
     return (
-      <Empty>
-        <EmptyDescription>
-          <Trans>No configurable tools.</Trans>
-        </EmptyDescription>
-      </Empty>
+      <div className="space-y-3">
+        {access.stale && !save.pending ? (
+          <Notice tone="warning">
+            <Trans>This server changed. Cancel to review the latest tool access.</Trans>
+          </Notice>
+        ) : null}
+        <Field orientation="horizontal">
+          <Checkbox
+            id="organization-all-tools"
+            checked={draft.all}
+            disabled={save.pending || access.stale}
+            onCheckedChange={(all) => setDraft(access.setAll(all))}
+          />
+          <FieldLabel htmlFor="organization-all-tools">
+            <Trans>Allow all current and future tools</Trans>
+          </FieldLabel>
+        </Field>
+        {!draft.all &&
+          access.choices.map(({ name, label, checked }, index) => (
+            <Field key={name} orientation="horizontal">
+              <Checkbox
+                id={`organization-tool-${index}`}
+                checked={checked}
+                disabled={save.pending || access.stale}
+                onCheckedChange={() => setDraft(access.toggle(name))}
+              />
+              <FieldLabel htmlFor={`organization-tool-${index}`}>{label}</FieldLabel>
+            </Field>
+          ))}
+        <FormActions>
+          <Button variant="secondary" disabled={save.pending} onClick={() => setDraft(undefined)}>
+            <Trans>Cancel</Trans>
+          </Button>
+          <Button disabled={save.pending || access.stale} onClick={() => save.run(undefined)}>
+            <Trans>Save organization access</Trans>
+          </Button>
+        </FormActions>
+      </div>
     );
-  return <ToolPermissions tools={tools.data} slug={server.slug} compact />;
+  return (
+    <>
+      {server.organizationTools !== undefined ? (
+        <Button variant="secondary" size="sm" onClick={() => setDraft(access.edit)}>
+          <Trans>Edit organization access</Trans>
+        </Button>
+      ) : null}
+      {probe && tools.isError ? (
+        <Notice tone="error">{errorText(tools.error, t`Could not load permissions`)}</Notice>
+      ) : probe && !tools.data ? (
+        <Spinner aria-label={t`Loading tool permissions…`} className="text-muted-foreground" />
+      ) : !tools.data?.length && server.organizationTools === undefined ? (
+        <Empty>
+          <EmptyDescription>
+            <Trans>No configurable tools.</Trans>
+          </EmptyDescription>
+        </Empty>
+      ) : access.personal.length ? (
+        <ToolPermissions tools={access.personal} slug={server.slug} compact />
+      ) : null}
+    </>
+  );
 }

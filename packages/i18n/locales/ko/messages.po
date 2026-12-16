@@ -13,6 +13,41 @@ msgstr ""
 "Language-Team: \n"
 "Plural-Forms: \n"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
+msgstr "채팅 공개 범위를 확인할 수 없습니다. 녹음 및 텍스트 변환에 대한 동의를 받으세요. 오디오 사본은 이 기기에 저장됩니다. 채팅으로 보내기가 비활성화되었습니다."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Get permission to record, transcribe and send to your private chat with {name}. A copy of the audio is saved on this device."
+msgstr "녹음하고 텍스트로 변환해 {name}와(과)의 비공개 채팅으로 보내려면 동의를 받으세요. 오디오 사본은 이 기기에 저장됩니다."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Get permission to record, transcribe and send to the shared chat with {name}. A copy of the audio is saved on this device."
+msgstr "녹음하고 텍스트로 변환해 {name}와(과)의 공유 채팅으로 보내려면 동의를 받으세요. 오디오 사본은 이 기기에 저장됩니다."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. Could not read saved audio or save captions on this device."
+msgstr "텍스트 변환이 일시 중지되었습니다. 이 기기에서 저장된 오디오를 읽거나 자막을 저장할 수 없습니다."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Review AI data sharing in Account settings to resume transcription."
+msgstr "텍스트 변환을 다시 시작하려면 계정 설정에서 AI 데이터 공유를 확인하세요."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused"
+msgstr "텍스트 변환 일시 중지됨"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "The original chat could not be verified. Your recording is saved here and cannot be sent."
+msgstr "원래 채팅을 확인할 수 없습니다. 녹음은 여기에 저장되었으며 보낼 수 없습니다."
+
 #: apps/web/src/pages/shell/app-rail.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
 msgid " (unread)"
@@ -219,6 +254,8 @@ msgid "{0} of {1} left"
 msgstr "{1} 중 {0} 남음"
 
 #. placeholder {0}: entry.label
+#. placeholder {0}: titles[role]
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 msgid "{0} options"
 msgstr "{0} 옵션"
@@ -385,6 +422,10 @@ msgstr "{commandVariable}은(는) 예약되어 있어 명령 변수로 사용할
 msgid "{connectedCount, plural, one {# connected} other {# connected}}"
 msgstr "{connectedCount, plural, other {#개 연결됨}}"
 
+#: packages/i18n/src/integration-summary.ts
+msgid "{connectedMembers, plural, one {# member} other {# members}}"
+msgstr "{connectedMembers, plural, other {멤버 #명}}"
+
 #: apps/web/src/pages/model-settings/space-bots-model.tsx
 msgid "{count, plural, one {{names} keeps its own model} other {{names} keep their own model}}"
 msgstr "{count, plural, other {{names}은(는) 자체 모델을 유지합니다}}"
@@ -494,6 +535,11 @@ msgstr "{days}일 무료, 이후 연 {price}. 언제든 해지할 수 있습니�
 msgid "{daysBehind, plural, one {This server is # day behind {latestRelease}.} other {This server is # days behind {latestRelease}.}}"
 msgstr "{daysBehind, plural, other {이 서버는 {latestRelease}보다 #일 뒤처져 있습니다.}}"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "{duration} saved on this device"
+msgstr "이 기기에 {duration} 저장됨"
+
 #: apps/mobile/lib/api/server-menu.ts
 msgid "{email} on {server}"
 msgstr "{server}의 {email}"
@@ -596,6 +642,10 @@ msgstr "{name} (읽을 수 없음)"
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "{name} (deleted)"
 msgstr "{name} (삭제됨)"
+
+#: packages/i18n/src/computer-usage.ts
+msgid "{name} (experimental)"
+msgstr "{name}(실험적)"
 
 #: apps/mobile/lib/thread/send/thread-attachments.ts
 msgid "{name} (max {count} attachments)"
@@ -894,6 +944,10 @@ msgstr "{seats, plural, other {좌석 #개}}"
 #: apps/mobile/app/(settings)/team-conversation.tsx
 msgid "{sender} rollup hours"
 msgstr "{sender} 요약 간격(시간)"
+
+#: packages/i18n/src/integration-summary.ts
+msgid "{shared, plural, one {# shared connection} other {# shared connections}}"
+msgstr "{shared, plural, other {공유 연결 #개}}"
 
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "{shown} a day"
@@ -1227,6 +1281,11 @@ msgstr "액세스 토큰(선택 사항)"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
+msgid "Accessories"
+msgstr "액세서리"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/avatar-messages.ts
 msgid "Accessory"
 msgstr "액세서리"
 
@@ -1236,6 +1295,7 @@ msgstr "액세서리"
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/components/account/AccountMenu.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Account"
 msgstr "계정"
 
@@ -1263,10 +1323,17 @@ msgstr "계정 레이블"
 msgid "Account menu for {name}"
 msgstr "{name}의 계정 메뉴"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Account name"
 msgstr "계정 이름"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Account name (optional)"
+msgstr "계정 이름(선택 사항)"
 
 #: apps/mobile/app/(settings)/account.tsx
 msgid "Account settings"
@@ -1306,9 +1373,14 @@ msgstr "{name} 작업"
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: packages/i18n/src/routine-approval.ts
 msgid "Active"
 msgstr "활성"
+
+#: packages/i18n/src/space-sharing.ts
+msgid "Active organization members and future joiners, except guests, will get access to all shared content in this Space, including existing chats and the team computer. Use a dedicated Space. Private chats stay private."
+msgstr "게스트를 제외한 활성 조직 멤버와 앞으로 가입하는 멤버는 기존 채팅과 팀 컴퓨터를 포함해 이 스페이스의 모든 공유 콘텐츠에 접근할 수 있게 됩니다. 전용 스페이스를 사용하세요. 비공개 채팅은 비공개로 유지됩니다."
 
 #: apps/mobile/components/routines/routine-list.ios.tsx
 #: apps/mobile/components/routines/routine-list.tsx
@@ -1351,6 +1423,13 @@ msgstr "추가"
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 msgid "Add {0} account"
 msgstr "{0} 계정 추가"
+
+#. placeholder {0}: person.email
+#. placeholder {1}: sharing.spaceName
+#: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Add {0} to {1}?"
+msgstr "{0}을(를) {1}에 추가할까요?"
 
 #. placeholder {0}: bot.name
 #: apps/web/src/pages/space/GroupPanel.tsx
@@ -1425,8 +1504,10 @@ msgid "Add a voice provider key and pick a voice in Voice settings."
 msgstr "음성 설정에서 음성 서비스 키를 추가하고 목소리를 선택하세요."
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Add account"
 msgstr "계정 추가"
@@ -1448,9 +1529,11 @@ msgstr "인증 앱 키 추가"
 msgid "Add an HTTPS server URL."
 msgstr "HTTPS 서버 URL을 입력하세요."
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Add another"
 msgstr "하나 더 추가"
 
@@ -1458,6 +1541,8 @@ msgstr "하나 더 추가"
 msgid "Add another {name}"
 msgstr "{name} 하나 더 추가"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-footer.tsx
 msgid "Add another account"
 msgstr "다른 계정 추가"
@@ -1545,6 +1630,7 @@ msgstr "다른 사이트 추가"
 msgid "Add passkey"
 msgstr "패스키 추가"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Add person"
 msgstr "사람 추가"
@@ -1593,6 +1679,10 @@ msgstr "스킬 추가"
 msgid "Add the OAuth client's authorization server."
 msgstr "OAuth 클라이언트의 인증 서버를 추가하세요."
 
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Add this URL in Linq webhooks to get your signing secret."
+msgstr "서명 시크릿을 받으려면 Linq 웹훅에 이 URL을 추가하세요."
+
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Add to draft"
 msgstr "초안에 추가"
@@ -1600,6 +1690,11 @@ msgstr "초안에 추가"
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "Add to routine"
 msgstr "자동 실행에 추가"
+
+#: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Add to Space"
+msgstr "스페이스에 추가"
 
 #: apps/mobile/app/routine.tsx
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
@@ -1666,16 +1761,19 @@ msgstr "관리자"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/bot-settings.tsx
+#: apps/mobile/components/integrations/mcp-server-account-screen.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 #: apps/mobile/components/routines/routine-schedule-editor.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 #: apps/web/src/lib/routines/cron.ts
+#: apps/web/src/pages/integrations/McpServerAccountForm.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Advanced"
 msgstr "고급 설정"
 
@@ -1763,6 +1861,11 @@ msgstr "모든 파일"
 msgid "All models"
 msgstr "모든 모델"
 
+#: apps/mobile/components/inbox/organization-menu.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "All organizations"
+msgstr "모든 조직"
+
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 msgid "All public sites"
 msgstr "모든 공개 사이트"
@@ -1823,10 +1926,19 @@ msgstr "모바일에서 {name} 허용"
 msgid "Allow access"
 msgstr "액세스 허용"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "Allow all current and future tools"
+msgstr "현재 및 향후 모든 도구 허용"
+
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Allow cross-space bot communication"
 msgstr "스페이스 간 봇 통신 허용"
+
+#: packages/i18n/src/organization-policy.ts
+msgid "Allow custom API connections"
+msgstr "사용자 지정 API 연결 허용"
 
 #: packages/i18n/src/approval-action.ts
 msgid "Allow every site"
@@ -1841,6 +1953,7 @@ msgstr "이 스페이스에서 허용"
 msgid "Allow microphone access in your device or browser settings."
 msgstr "기기 또는 브라우저 설정에서 마이크 접근을 허용하세요."
 
+#: apps/mobile/lib/calls/live-voice-client.ts
 #: apps/mobile/lib/voice/voice-clip.ts
 msgid "Allow microphone access to call a bot."
 msgstr "봇에게 전화하려면 마이크 접근을 허용하세요."
@@ -1849,10 +1962,35 @@ msgstr "봇에게 전화하려면 마이크 접근을 허용하세요."
 msgid "Allow microphone access to dictate."
 msgstr "받아쓰기를 하려면 마이크 접근을 허용하세요."
 
+#: packages/i18n/src/organization-policy.ts
+msgid "Allow Never ask mode"
+msgstr "'묻지 않기' 모드 허용"
+
+#: packages/i18n/src/organization-policy.ts
+msgid "Allow new guests"
+msgstr "새 게스트 허용"
+
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Allow once"
 msgstr "한 번 허용"
+
+#: packages/i18n/src/organization-policy.ts
+msgid "Allow permanent approvals"
+msgstr "영구 승인 허용"
+
+#: packages/i18n/src/organization-policy.ts
+msgid "Allow personal MCP servers"
+msgstr "개인 MCP 서버 허용"
+
+#: packages/i18n/src/organization-policy.ts
+msgid "Allow personal model connections"
+msgstr "개인 모델 연결 허용"
+
+#: packages/i18n/src/organization-policy.ts
+msgid "Allow personal plugins"
+msgstr "개인 플러그인 허용"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Allow phones to connect"
@@ -1900,13 +2038,17 @@ msgstr "허용된 도메인"
 msgid "Allowed in this space"
 msgstr "이 스페이스에서 허용됨"
 
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Allowed markets"
+msgstr "허용 지역"
+
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Allowed once"
 msgstr "한 번 허용됨"
 
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/import-need.ts
 msgid "Already connected"
 msgstr "이미 연결됨"
 
@@ -2018,6 +2160,11 @@ msgstr "다른 어시스턴트"
 msgid "Another bot"
 msgstr "다른 봇"
 
+#: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Another bot joins this calendar automatically."
+msgstr "이 캘린더의 회의에는 다른 봇이 자동으로 참여합니다."
+
 #: apps/mobile/components/calls/IncomingCall.tsx
 #: apps/mobile/lib/calls/incoming-calls.ts
 msgid "Answer"
@@ -2089,7 +2236,9 @@ msgstr "이 키를 사용하는 모든 항목이 작동을 멈춥니다."
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/model-settings/deployment-model-settings.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "API key"
 msgstr "API 키"
@@ -2123,12 +2272,19 @@ msgstr "API URL"
 #: apps/mobile/app/(settings)/app-icon.tsx
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AppIconPicker.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "App icon"
 msgstr "앱 아이콘"
+
+#: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "App password"
+msgstr "앱 비밀번호"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/AppearancePicker.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Appearance"
 msgstr "모양"
 
@@ -2150,6 +2306,10 @@ msgstr "적용"
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Apply now"
 msgstr "지금 적용"
+
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Approval mode"
+msgstr "승인 모드"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -2427,6 +2587,11 @@ msgstr "자동 참여"
 msgid "Automated senders"
 msgstr "자동 발신자"
 
+#: apps/mobile/app/space-members.tsx
+#: apps/web/src/components/spaces/SpaceMembersSettings.tsx
+msgid "Automatically add organization members"
+msgstr "조직 멤버 자동 추가"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Available after saving"
 msgstr "저장 후 사용 가능"
@@ -2453,6 +2618,10 @@ msgstr "셸 명령에서 {commandVariable}(으)로 사용 가능"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
+msgid "Avatar"
+msgstr "아바타"
+
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Avatar"
 msgstr "아바타"
 
@@ -2494,6 +2663,7 @@ msgstr "외부에서 접속"
 #: apps/web/src/pages/settings/SettingsOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -2537,6 +2707,8 @@ msgstr "최신 버전으로 돌아가기"
 msgid "Back to list"
 msgstr "목록으로 돌아가기"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Back to meetings"
 msgstr "회의로 돌아가기"
@@ -2637,6 +2809,10 @@ msgstr "차단"
 msgid "Blocked"
 msgstr "차단됨"
 
+#: packages/i18n/src/import-need.ts
+msgid "Blocked by your organization"
+msgstr "조직에서 차단됨"
+
 #: apps/web/src/pages/space/Collections.tsx
 msgid "Board"
 msgstr "보드"
@@ -2671,12 +2847,14 @@ msgstr "Bot"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/pages/integrations/IntegrationSetup.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 #: apps/web/src/pages/shell/chat/message-view.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
 #: apps/web/src/pages/shell/composer/chat-composer-area.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/space/Mail.tsx
 #: packages/i18n/src/identity-display.ts
 #: packages/i18n/src/search.ts
@@ -2724,6 +2902,7 @@ msgid "Bot memory"
 msgstr "봇 기억"
 
 #: apps/mobile/components/settings/space-bots-model.tsx
+#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Bot models"
 msgstr "봇 모델"
 
@@ -2737,6 +2916,7 @@ msgstr "봇 화면 미리보기"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Bot style"
 msgstr "봇 스타일"
 
@@ -2838,6 +3018,10 @@ msgstr "브레인 레이블"
 msgid "branch"
 msgstr "브랜치"
 
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Bring your own Linq account"
+msgstr "내 Linq 계정 사용"
+
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Browse"
@@ -2876,8 +3060,8 @@ msgid "Bug report sent"
 msgstr "버그 리포트를 보냈습니다"
 
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
+#: packages/i18n/src/import-need.ts
 msgid "Built-in"
 msgstr "기본 제공"
 
@@ -2996,10 +3180,12 @@ msgstr "카메라"
 msgid "Camera"
 msgstr "카메라"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can edit"
 msgstr "편집 가능"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Can use"
 msgstr "사용 가능"
@@ -3056,7 +3242,9 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
 #: apps/mobile/components/bots/ask-bot-button.tsx
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/mobile/components/bots/profile-edit-dialog.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/cards/AskActions.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/mobile/components/computers/computer-home-versions.tsx
@@ -3067,6 +3255,7 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/media/image-markup.tsx
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/mobile/components/messages/message-action-menu.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/native/form-modal-sheet.tsx
@@ -3111,8 +3300,11 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
@@ -3120,7 +3312,9 @@ msgstr "이미지를 읽을 수 없음"
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -3273,6 +3467,10 @@ msgstr "서버 변경"
 msgid "Changelog"
 msgstr "변경 내역"
 
+#: packages/i18n/src/computer-usage.ts
+msgid "Changes apply the next time the computer starts. Optional browsers download on first use and have separate sign-ins."
+msgstr "변경 사항은 컴퓨터가 다음에 시작될 때 적용됩니다. 선택형 브라우저는 처음 사용할 때 다운로드되며 로그인이 별도로 필요합니다."
+
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 msgid "Changing…"
 msgstr "변경 중…"
@@ -3291,6 +3489,7 @@ msgid "Chart failed to render: {error}"
 msgstr "차트를 표시하지 못했습니다: {error}"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Chat"
 msgstr "채팅"
 
@@ -3448,7 +3647,6 @@ msgstr "봇 모양과 색을 고르거나 이미지를 업로드하세요"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
-#: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/lib/composer/composer-model.ts
 #: apps/web/src/components/models/FoundModelPicker.tsx
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
@@ -3458,6 +3656,7 @@ msgstr "봇 모양과 색을 고르거나 이미지를 업로드하세요"
 msgid "Choose a model"
 msgstr "모델 선택"
 
+#: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Choose a model that can see the screen"
 msgstr "화면을 볼 수 있는 모델을 선택하세요"
@@ -3471,7 +3670,9 @@ msgid "Choose a plan"
 msgstr "요금제 선택"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
+#: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
+#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Choose a provider"
 msgstr "서비스 선택"
 
@@ -3491,6 +3692,14 @@ msgstr "유효한 시작 날짜를 선택하세요"
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose a value"
 msgstr "값 선택"
+
+#: apps/mobile/lib/thread/thread-voice.ts
+msgid "Choose a voice for calls"
+msgstr "통화 음성 선택"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Choose a voice provider that supports live calls."
+msgstr "실시간 통화를 지원하는 음성 서비스를 선택하세요."
 
 #: apps/web/src/pages/routines/routine-editor/mcp-event-fields.tsx
 msgid "Choose an event"
@@ -3533,6 +3742,10 @@ msgstr "폴더 선택"
 #: apps/web/src/components/billing/SubscriptionGate.tsx
 msgid "Choose how to use Rakazo"
 msgstr "Rakazo 사용 방식 선택"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Choose Point and Ask from the Rakazo tray icon."
+msgstr "Rakazo 트레이 아이콘에서 '가리키고 질문하기'를 선택하세요."
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Choose Same network to pair a phone on trusted Wi-Fi over plain HTTP."
@@ -3636,6 +3849,15 @@ msgstr "검색 지우기"
 msgid "Clearing…"
 msgstr "비우는 중…"
 
+#. placeholder {0}: approvalText(approval.control)
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Click {0}?"
+msgstr "{0}을(를) 클릭할까요?"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Click the Rakazo icon near the clock and choose Point and Ask."
+msgstr "시계 옆의 Rakazo 아이콘을 클릭하고 '가리키고 질문하기'를 선택하세요."
+
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
@@ -3662,10 +3884,12 @@ msgstr "클라이언트 시크릿(선택 사항)"
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/share.tsx
 #: apps/mobile/app/space-members.tsx
+#: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/mobile/components/native/sheet-close-button.ios.tsx
 #: apps/mobile/components/native/sheet-close-button.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
 #: apps/web/src/components/I18nBootstrap.tsx
+#: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/components/OverlayDialog.tsx
 #: apps/web/src/components/WindowChrome.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
@@ -3770,6 +3994,14 @@ msgstr "클라우드 에이전트"
 msgid "Cloud computer"
 msgstr "클라우드 컴퓨터"
 
+#: packages/i18n/src/voice.ts
+msgid "Cloud default"
+msgstr "클라우드 기본값"
+
+#: apps/mobile/lib/thread/thread-voice.ts
+msgid "Cloud default offers better voice quality. This device speaks replies locally, but call audio may still be sent for transcription."
+msgstr "클라우드 기본값은 음성 품질이 더 좋습니다. 이 기기는 답장을 로컬에서 읽어 주지만, 통화 오디오는 텍스트 변환을 위해 전송될 수 있습니다."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
@@ -3822,6 +4054,7 @@ msgid "column {index}"
 msgstr "열 {index}"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Comfortable"
 msgstr "넓게"
 
@@ -3862,6 +4095,7 @@ msgid "Communication"
 msgstr "커뮤니케이션"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Compact"
 msgstr "좁게"
 
@@ -3892,6 +4126,16 @@ msgstr "메일 쓰기"
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Computer"
 msgstr "컴퓨터"
+
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Computer access"
+msgstr "컴퓨터 접근"
+
+#: apps/mobile/app/(settings)/space.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
+#: packages/i18n/src/computer-usage.ts
+msgid "Computer browser"
+msgstr "컴퓨터 브라우저"
 
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: packages/i18n/src/computer-preview.ts
@@ -3933,6 +4177,10 @@ msgstr "컴퓨터가 중지됨"
 msgid "Computer keyboard"
 msgstr "컴퓨터 키보드"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Computer settings"
+msgstr "컴퓨터 설정"
+
 #: apps/mobile/app/(settings)/space.tsx
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
@@ -3942,12 +4190,13 @@ msgstr "컴퓨터 크기"
 
 #: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+msgid "Computer-use"
+msgstr "컴퓨터 사용"
+
+#: apps/mobile/app/(settings)/models.tsx
+#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Computer-use model"
 msgstr "컴퓨터 사용 모델"
-
-#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
-msgid "Computer-use model…"
-msgstr "컴퓨터 사용 모델…"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -3966,10 +4215,6 @@ msgstr "컴퓨터를 사용할 수 있습니다. 계속하려면 새로고침하
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 msgid "Computers are off on this server."
 msgstr "이 서버에서는 컴퓨터가 꺼져 있습니다."
-
-#: apps/web/src/pages/model-settings/models-in-use.tsx
-msgid "Configured models"
-msgstr "설정된 모델"
 
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -4035,6 +4280,10 @@ msgstr "{0} 연결"
 msgid "Connect {app}"
 msgstr "{app} 연결"
 
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Connect {calendarLabel} with an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
+msgstr "Rakazo용으로 만든 앱 비밀번호로 {calendarLabel}을(를) 연결하세요. Rakazo가 예정된 회의를 읽고, 봇이 참여할 회의는 직접 선택합니다."
+
 #: apps/mobile/app/(settings)/integrations.tsx
 #: apps/mobile/app/(settings)/wallet.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
@@ -4097,7 +4346,16 @@ msgstr "API 키 연결"
 msgid "Connect apps"
 msgstr "앱 연결"
 
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Connect calendar"
+msgstr "캘린더 연결"
+
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Connect iMessage"
+msgstr "iMessage 연결"
+
+#: packages/i18n/src/import-need.ts
 msgid "Connect it again"
 msgstr "다시 연결하세요"
 
@@ -4126,6 +4384,10 @@ msgstr "OAuth 연결"
 msgid "Connect this model's provider first."
 msgstr "먼저 이 모델의 제공자를 연결하세요."
 
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Connect WhatsApp"
+msgstr "WhatsApp 연결"
+
 #: apps/mobile/app/paywall.tsx
 msgid "Connect your AI"
 msgstr "AI 연결하기"
@@ -4135,6 +4397,10 @@ msgstr "AI 연결하기"
 msgid "Connect your own API key in Models or choose Rakazo credits in Billing."
 msgstr "AI 모델에서 자체 API 키를 연결하거나 결제에서 Rakazo 크레딧을 선택하세요."
 
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "Connect your own free Linq account in the web or desktop app."
+msgstr "웹 또는 데스크톱 앱에서 내 무료 Linq 계정을 연결하세요."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-catalog.ts
 msgid "Connected"
@@ -4143,6 +4409,7 @@ msgstr "연결됨"
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/components/bots/bot-template-adds.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/lib/cards/app-connect.ts
 #: apps/web/src/components/bot-templates/bot-templates-dialog.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
@@ -4152,6 +4419,7 @@ msgstr "연결됨"
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "Connected"
 msgstr "연결됨"
 
@@ -4178,6 +4446,10 @@ msgstr "캘린더 연결 중…"
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Connecting shares calendar access with the meeting service. You choose which meetings your bot joins."
 msgstr "연결하면 캘린더 접근 권한이 회의 서비스와 공유됩니다. 봇이 참여할 회의는 직접 선택합니다."
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Connecting to {app}…"
+msgstr "{app}에 연결 중…"
 
 #: packages/i18n/src/computer-preview.ts
 msgid "Connecting to the screen…"
@@ -4214,6 +4486,10 @@ msgstr "연결 대기 중"
 #: apps/web/src/pages/plugins/use-plugin-connections.ts
 msgid "Connection to {0} is still pending. You can close this and check again."
 msgstr "{0} 연결이 아직 진행 중입니다. 이 창을 닫고 나중에 다시 확인할 수 있습니다."
+
+#: apps/web/src/pages/settings/settings-nav.ts
+msgid "Connections"
+msgstr "연결"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -4255,6 +4531,7 @@ msgstr "컨텍스트 한도"
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/app/paywall.tsx
 #: apps/mobile/app/sign-in.tsx
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/vault/confirm-identity.tsx
@@ -4302,6 +4579,10 @@ msgstr "패스키로 계속"
 msgid "Control"
 msgstr "Control"
 
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Controlling {app}"
+msgstr "{app} 제어 중"
+
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
@@ -4338,7 +4619,7 @@ msgstr "컨텍스트를 저장하고 불러오기 위해 대화, 이름, 기억,
 #: apps/web/src/components/spaces/InviteDialog.tsx
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4378,7 +4659,7 @@ msgid "Copy {address}"
 msgstr "{address} 복사"
 
 #: apps/mobile/app/(settings)/vault.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Copy {label}"
 msgstr "{label} 복사"
 
@@ -4468,6 +4749,11 @@ msgstr "텍스트 복사"
 msgid "Copy URL"
 msgstr "URL 복사"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Copy webhook URL"
+msgstr "웹훅 URL 복사"
+
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "Cost"
 msgstr "비용"
@@ -4546,6 +4832,11 @@ msgstr "초대를 취소하지 못했습니다"
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
 msgid "Could not change"
 msgstr "변경하지 못했습니다"
+
+#: apps/mobile/app/(settings)/space.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
+msgid "Could not change browser"
+msgstr "브라우저를 변경하지 못했습니다"
 
 #: apps/mobile/components/computers/computer-size-row.tsx
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
@@ -4655,6 +4946,10 @@ msgstr "AI 서비스에 연결하지 못했습니다."
 msgid "Could not connect this voice provider"
 msgstr "음성 서비스에 연결하지 못했습니다."
 
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "Could not connect to live voice."
+msgstr "실시간 음성에 연결하지 못했습니다."
+
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 #: apps/web/src/pages/shell/computers/use-computer.tsx
@@ -4688,6 +4983,7 @@ msgstr "연결하지 못했습니다. MCP 클라이언트에서 다시 시작하
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 #: apps/web/src/components/settings/TrustedLinkSitesSettings.tsx
 #: apps/web/src/lib/auth/account-security.ts
+#: apps/web/src/lib/auth/browser-sign-in.ts
 #: apps/web/src/lib/auth/sso-flow.ts
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/auth/Redeem.tsx
@@ -4934,6 +5230,11 @@ msgstr "도구를 켜지 못했습니다"
 msgid "Could not end the call"
 msgstr "통화를 종료하지 못했습니다"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Could not export audio. The recording is still here."
+msgstr "오디오를 내보내지 못했습니다. 녹음은 그대로 남아 있습니다."
+
 #: apps/mobile/lib/thread/chat-export.ts
 #: apps/web/src/pages/shell/chat/chat-context-menu.tsx
 msgid "Could not export chat"
@@ -4996,6 +5297,10 @@ msgstr "스페이스에서 나가지 못했습니다"
 msgid "Could not load"
 msgstr "불러올 수 없음"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
+msgid "Could not load access"
+msgstr "접근 권한을 불러오지 못했습니다"
+
 #: apps/mobile/components/inbox/inbox-activity.tsx
 #: apps/web/src/components/vault/VaultItemActivity.tsx
 #: apps/web/src/pages/space/ActivityList.tsx
@@ -5024,6 +5329,7 @@ msgid "Could not load bot"
 msgstr "봇을 불러오지 못했습니다"
 
 #: apps/mobile/app/index.tsx
+#: apps/mobile/lib/api/api-server.ts
 #: apps/mobile/lib/inbox/use-inbox.ts
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Could not load bots"
@@ -5145,6 +5451,10 @@ msgstr "기억을 불러오지 못했습니다"
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 msgid "Could not load model settings"
 msgstr "AI 모델 설정을 불러오지 못했습니다."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Could not load models."
+msgstr "모델을 불러오지 못했습니다."
 
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Could not load OAuth clients"
@@ -5334,6 +5644,10 @@ msgstr "로그인 페이지를 열지 못했습니다. 다시 시도해 주세�
 msgid "Could not open the transcript"
 msgstr "대화 기록을 열지 못했습니다"
 
+#: apps/mobile/app/thread.tsx
+msgid "Could not open this chat"
+msgstr "이 채팅을 열지 못했습니다"
+
 #: apps/mobile/components/media/pdf-preview.tsx
 msgid "Could not open this PDF."
 msgstr "이 PDF를 열지 못했습니다."
@@ -5405,8 +5719,8 @@ msgid "Could not reach this model server"
 msgstr "이 모델 서버에 연결할 수 없습니다"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
+#: packages/i18n/src/import-need.ts
 msgid "Could not read these files"
 msgstr "이 파일을 읽지 못했습니다"
 
@@ -5516,6 +5830,10 @@ msgstr "이 페이지의 이름을 바꾸지 못했습니다. 다시 시도하�
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not render chart"
 msgstr "차트를 만들지 못했습니다."
+
+#: apps/mobile/lib/inbox/use-bot-reorder.ts
+msgid "Could not reorder bots"
+msgstr "봇 순서를 변경하지 못했습니다"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Could not reset password"
@@ -5696,7 +6014,7 @@ msgstr "클라이언트를 저장하지 못했습니다."
 msgid "Could not save the credential"
 msgstr "자격 증명을 저장하지 못했습니다"
 
-#: apps/mobile/lib/inbox/use-inbox.ts
+#: apps/mobile/lib/api/api-server.ts
 msgid "Could not save the default space"
 msgstr "기본 스페이스를 저장하지 못했습니다"
 
@@ -5711,6 +6029,11 @@ msgstr "서버 URL을 저장하지 못했습니다"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not save this choice"
 msgstr "선택 내용을 저장하지 못했습니다."
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "Could not save tool access"
+msgstr "도구 접근 권한을 저장하지 못했습니다"
 
 #: apps/mobile/lib/api/user-error.ts
 #: apps/mobile/lib/auth/api-auth.ts
@@ -5762,6 +6085,11 @@ msgstr "메시지를 보내지 못했습니다."
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "Could not send the message"
 msgstr "메시지를 보내지 못했습니다"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Could not send transcript"
+msgstr "대화 기록을 보내지 못했습니다"
 
 #: apps/mobile/components/media/audio-attachment.tsx
 #: apps/mobile/components/media/video-attachment.tsx
@@ -5834,6 +6162,10 @@ msgstr "읽어 주지 못했습니다"
 msgid "Could not speak that."
 msgstr "해당 내용을 읽어 주지 못했습니다."
 
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "Could not start live voice audio."
+msgstr "실시간 음성 오디오를 시작하지 못했습니다."
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/use-connection-actions.ts
 msgid "Could not start MCP OAuth"
@@ -5842,6 +6174,11 @@ msgstr "MCP OAuth를 시작하지 못했습니다"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Could not start OAuth"
 msgstr "OAuth 인증을 시작하지 못했습니다."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Could not start recording. Check microphone access."
+msgstr "녹음을 시작하지 못했습니다. 마이크 접근 권한을 확인하세요."
 
 #: apps/mobile/lib/auth/use-subscription-sign-in.ts
 msgid "Could not start sign-in"
@@ -5896,9 +6233,10 @@ msgstr "컴퓨터를 전환하지 못했습니다"
 msgid "Could not switch servers"
 msgstr "서버를 전환하지 못했습니다"
 
-#: apps/mobile/app/(settings)/archived-bots.tsx
 #: apps/mobile/app/index.tsx
+#: apps/mobile/app/new-bot.tsx
 #: apps/mobile/app/new-organization.tsx
+#: apps/mobile/app/new-section.tsx
 #: apps/mobile/app/search.tsx
 #: apps/mobile/app/thread.tsx
 #: apps/mobile/components/inbox/organization-menu.tsx
@@ -5916,6 +6254,7 @@ msgid "Could not test MCP server"
 msgstr "MCP 서버를 테스트하지 못했습니다."
 
 #: apps/web/src/lib/calls/dictation.ts
+#: apps/web/src/lib/calls/transcribe-audio.ts
 msgid "Could not transcribe that recording."
 msgstr "녹음을 텍스트로 변환하지 못했습니다."
 
@@ -6001,6 +6340,10 @@ msgstr "휴대전화 접근 설정을 업데이트하지 못했습니다"
 msgid "Could not update pin"
 msgstr "사이드바 고정 상태를 변경하지 못했습니다"
 
+#: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
+msgid "Could not update policy"
+msgstr "정책을 업데이트하지 못했습니다"
+
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/shell/composer/use-composer-actions.ts
 msgid "Could not update reaction"
@@ -6010,6 +6353,11 @@ msgstr "반응을 업데이트할 수 없습니다"
 #: apps/mobile/app/routines.tsx
 msgid "Could not update routine"
 msgstr "자동 실행을 업데이트하지 못했습니다"
+
+#: apps/mobile/app/space-members.tsx
+#: apps/web/src/components/spaces/SpaceMembersSettings.tsx
+msgid "Could not update sharing"
+msgstr "공유 설정을 업데이트하지 못했습니다"
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "Could not update the default memory scope"
@@ -6027,6 +6375,10 @@ msgstr "컴퓨터 설정을 확인할 수 없습니다 ({failureMessage}). 연�
 #: apps/web/src/pages/model-settings/use-model-connection-form.ts
 msgid "Could not verify local CLI"
 msgstr "로컬 CLI를 확인하지 못했습니다"
+
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "Could not verify voice consent."
+msgstr "음성 동의를 확인하지 못했습니다."
 
 #: apps/mobile/app/(settings)/app-icon.tsx
 #: apps/web/src/pages/settings/AppIconPicker.tsx
@@ -6109,9 +6461,25 @@ msgstr "지갑을 불러오지 못했습니다"
 msgid "Couldn't open {app}. Send the code manually."
 msgstr "{app} 앱을 열지 못했습니다. 코드를 직접 보내세요."
 
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Couldn't prepare webhook URL"
+msgstr "웹훅 URL을 준비하지 못했습니다"
+
 #: apps/mobile/components/thread/thread-error-notice.tsx
 msgid "Couldn't refresh. Showing the last loaded messages."
 msgstr "새로고침하지 못했습니다. 마지막으로 불러온 메시지를 표시합니다."
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Couldn't remove messaging settings"
+msgstr "메시징 설정을 삭제하지 못했습니다"
+
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Couldn't save Linq connection"
+msgstr "Linq 연결을 저장하지 못했습니다"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Couldn't save messaging settings"
+msgstr "메시징 설정을 저장하지 못했습니다"
 
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Couldn't send email"
@@ -6125,6 +6493,10 @@ msgstr "답장을 보내지 못했습니다"
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Couldn't start generating avatars"
 msgstr "아바타 생성을 시작할 수 없습니다"
+
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Couldn’t start live control. Check Voice settings and try again."
+msgstr "실시간 제어를 시작하지 못했습니다. 음성 설정을 확인하고 다시 시도하세요."
 
 #: apps/mobile/app/computer.tsx
 msgid "Couldn't start the computer"
@@ -6152,6 +6524,7 @@ msgstr "라벨을 업데이트하지 못했습니다"
 msgid "Couldn't update Labs"
 msgstr "실험실을 업데이트하지 못했습니다"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Couldn't update messaging settings"
 msgstr "메시징 설정을 업데이트할 수 없습니다"
@@ -6175,6 +6548,10 @@ msgstr "해당 단축키를 사용할 수 없습니다. 다른 앱에서 사용 
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "Country"
 msgstr "국가"
+
+#: packages/i18n/src/integration-summary.ts
+msgid "Counts use saved connection status and enabled MCP servers. Personal servers with unknown origins are excluded."
+msgstr "저장된 연결 상태와 사용 중인 MCP 서버를 기준으로 집계합니다. 출처를 알 수 없는 개인 서버는 제외됩니다."
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/new-bot.tsx
@@ -6475,12 +6852,17 @@ msgstr "미완료 작업 매일 확인"
 msgid "Dark"
 msgstr "다크"
 
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Dark mode"
+msgstr "다크 모드"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/plugin-category-messages.ts
 msgid "Data"
 msgstr "데이터"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Data"
 msgstr "데이터"
 
@@ -6544,6 +6926,7 @@ msgstr "거절됨"
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "기본값"
 
@@ -6552,11 +6935,11 @@ msgstr "기본값"
 msgid "Default ({0})"
 msgstr "기본값 ({0})"
 
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/import-need.ts
 msgid "Default from Hermes"
 msgstr "Hermes 기본값"
 
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/import-need.ts
 msgid "Default from OpenClaw"
 msgstr "OpenClaw 기본값"
 
@@ -6586,6 +6969,7 @@ msgstr "기본 기억 범위"
 #: apps/mobile/components/bots/bot-profile-menu.tsx
 #: apps/mobile/components/inbox/archived-bot-list.ios.tsx
 #: apps/mobile/components/inbox/archived-bot-list.tsx
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/mobile/components/routines/routine-list.ios.tsx
 #: apps/mobile/components/settings/account-deletion.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
@@ -6604,6 +6988,7 @@ msgstr "기본 기억 범위"
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -6731,6 +7116,10 @@ msgstr "레코드 삭제"
 msgid "Delete record?"
 msgstr "레코드를 삭제할까요?"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Delete recording"
+msgstr "녹음 삭제"
+
 #: apps/mobile/app/routine.tsx
 msgid "Delete routine"
 msgstr "자동 실행 삭제"
@@ -6750,6 +7139,11 @@ msgstr "스페이스 삭제"
 #: apps/web/src/components/vault/VaultImport.tsx
 msgid "Delete the exported file now. It holds your passwords unencrypted."
 msgstr "내보낸 파일을 지금 삭제하세요. 비밀번호가 암호화되지 않은 상태로 들어 있습니다."
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Delete this recording and transcript from this device?"
+msgstr "이 기기에서 이 녹음과 대화 기록을 삭제할까요?"
 
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/routines.tsx
@@ -6865,6 +7259,7 @@ msgid "Details"
 msgstr "세부 정보"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Detect call language automatically"
 msgstr "통화 언어 자동 감지"
@@ -7046,9 +7441,11 @@ msgstr "연결 해제 중…"
 #: apps/mobile/components/cards/ChoiceCard.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
+#: apps/mobile/components/inbox/product-changelog-card.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
+#: apps/web/src/components/account/ProductChangelogCard.tsx
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
@@ -7117,6 +7514,7 @@ msgstr "완료"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/mobile/components/cards/ImportSetupCard.tsx
+#: apps/mobile/components/inbox/inbox-header.tsx
 #: apps/mobile/components/messages/select-text-sheet.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/mobile/components/thread/routine-event-row.tsx
@@ -7124,6 +7522,7 @@ msgstr "완료"
 #: apps/mobile/components/vault/vault-item-sheet.tsx
 #: apps/mobile/lib/board/board.ts
 #: apps/mobile/lib/collections/crm-sheets.tsx
+#: apps/mobile/lib/inbox/use-inbox-header.ts
 #: apps/web/src/components/computers/ComputerCard.tsx
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 #: apps/web/src/components/credential-providers/CredentialProvidersSection.tsx
@@ -7170,6 +7569,10 @@ msgstr "{0} 다운로드"
 #: apps/web/src/components/messages/ArtifactFileCard.tsx
 msgid "Download {name}"
 msgstr "{name} 다운로드"
+
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Download audio"
+msgstr "오디오 다운로드"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Download CSV"
@@ -7242,6 +7645,7 @@ msgstr "이전 수정본"
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -7257,6 +7661,10 @@ msgstr "아바타 편집"
 msgid "Edit client for {0}"
 msgstr "{0} 클라이언트 편집"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Edit credentials"
+msgstr "자격 증명 편집"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Edit entry"
 msgstr "일정 편집"
@@ -7271,9 +7679,16 @@ msgid "Edit name"
 msgstr "이름 편집"
 
 #: apps/mobile/app/(settings)/plugin.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Edit OAuth client"
 msgstr "OAuth 클라이언트 편집"
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "Edit organization access"
+msgstr "조직 접근 권한 편집"
 
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Edit Profile"
@@ -7304,6 +7719,7 @@ msgstr "제안 편집"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 #: apps/web/src/pages/auth/Auth.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Email"
 msgstr "이메일"
 
@@ -7362,10 +7778,18 @@ msgstr "이메일 인증이 필요합니다"
 msgid "Embedded"
 msgstr "내장"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Enable"
+msgstr "사용"
+
 #. placeholder {0}: humanizeTool(toolName)
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "Enable {0}"
 msgstr "{0} 활성화"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Enabled"
+msgstr "사용 설정됨"
 
 #: apps/web/src/pages/model-settings/compatible-model-fields.tsx
 msgid "Enabled models"
@@ -7498,6 +7922,10 @@ msgstr "일정 제목"
 msgid "Envelope"
 msgstr "봉투"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Environment"
+msgstr "환경 변수"
+
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Environment ID"
 msgstr "환경 ID"
@@ -7601,6 +8029,10 @@ msgstr "매주 월요일"
 msgid "Every site"
 msgstr "모든 사이트"
 
+#: packages/i18n/src/space-sharing.ts
+msgid "Everyone already in this Space keeps access. Remove people individually to revoke access."
+msgstr "이미 이 스페이스에 있는 사람은 모두 접근 권한을 유지합니다. 접근 권한을 취소하려면 한 명씩 제거하세요."
+
 #: apps/web/src/components/spaces/SharedSpaceRules.tsx
 msgid "Everyone here sees its chats, bots and memory"
 msgstr "여기 있는 모든 사람이 채팅, 봇, 기억을 볼 수 있습니다"
@@ -7611,6 +8043,7 @@ msgstr "여기 있는 모든 사람이 채팅, 봇, 기억을 볼 수 있습니�
 msgid "Everyone in {organizationName} Organization"
 msgstr "{organizationName} 조직의 모든 사람"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Everyone in Space"
 msgstr "스페이스의 모든 사람"
@@ -7631,6 +8064,10 @@ msgstr "예: Project Falcon"
 #: apps/mobile/components/models/compatible-endpoint-form.tsx
 msgid "exact-model-id"
 msgstr "exact-model-id"
+
+#: packages/i18n/src/import-need.ts
+msgid "Excluded"
+msgstr "제외됨"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Expand"
@@ -7695,6 +8132,7 @@ msgstr "만료일"
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/components/audit/AuditLog.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Export"
@@ -7703,6 +8141,10 @@ msgstr "내보내기"
 #: apps/web/src/pages/settings/AccountDataPage.tsx
 msgid "Export account data"
 msgstr "계정 데이터 내보내기"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Export audio"
+msgstr "오디오 내보내기"
 
 #: apps/web/src/pages/settings/ExportBotsDialog.tsx
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
@@ -7840,6 +8282,11 @@ msgstr "봇으로 필터"
 msgid "Filter by date"
 msgstr "날짜로 필터"
 
+#: apps/mobile/components/inbox/organization-menu.tsx
+#: apps/web/src/pages/shell/sidebar/sidebar-roster.tsx
+msgid "Filter by organization"
+msgstr "조직별 필터"
+
 #: apps/mobile/app/artifacts.tsx
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "Filter by who made it"
@@ -7911,6 +8358,10 @@ msgstr "완료되었습니다."
 msgid "Finishing MCP connection…"
 msgstr "MCP 연결을 마무리하는 중…"
 
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "First ask your bot to read the app in a private chat. Then pick one control and choose Live."
+msgstr "먼저 비공개 채팅에서 봇에게 앱을 읽어 달라고 요청하세요. 그런 다음 컨트롤 하나를 골라 '실시간'을 선택하세요."
+
 #: packages/i18n/src/app-icon.ts
 msgid "Flower"
 msgstr "꽃"
@@ -7958,10 +8409,6 @@ msgstr "무료 이용"
 #: apps/web/src/pages/auth/AdminAccessPage.tsx
 msgid "Free months"
 msgstr "무료 개월 수"
-
-#: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
-msgid "Free plan ends {day}"
-msgstr "무료 플랜이 {day}에 종료됩니다"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Free trial"
@@ -8177,6 +8624,7 @@ msgstr "Grok Bot"
 #: apps/mobile/lib/thread/send/thread-send.ts
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 #: apps/web/src/pages/shell/chat/chat-header.tsx
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/side-panel.tsx
 #: packages/i18n/src/identity-display.ts
 #: packages/i18n/src/search.ts
@@ -8221,6 +8669,11 @@ msgstr "그룹에는 봇을 최대 10개까지 추가할 수 있습니다."
 msgid "Groups left with fewer than two active bots are deleted too, including their messages, files, and pages."
 msgstr "활성 봇이 2개 미만으로 남은 그룹도 메시지, 파일, 페이지와 함께 삭제됩니다."
 
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "Guest"
+msgstr "게스트"
+
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/computer-release-actions.tsx
 msgid "Hand back control"
@@ -8254,7 +8707,7 @@ msgstr "첨부 파일 있음"
 
 #: apps/mobile/components/integrations/mcp-header-group.tsx
 #: apps/web/src/pages/integrations/McpServerAccountForm.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Header"
 msgstr "헤더"
 
@@ -8362,7 +8815,7 @@ msgstr "{label} 숨기기"
 msgid "Hide chats"
 msgstr "채팅 숨기기"
 
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Hide key"
 msgstr "키 숨기기"
 
@@ -8536,8 +8989,10 @@ msgstr "샘플이 들렸다면 음성 설정이 완료되었습니다."
 msgid "Ignore"
 msgstr "무시"
 
+#: apps/mobile/app/(settings)/models.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
 #: apps/mobile/components/thread/thread-pins.ts
+#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
 msgid "Image"
 msgstr "이미지"
@@ -8568,6 +9023,7 @@ msgstr "이미지 및 동영상"
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/settings/AccountDataSettings.tsx
 #: apps/web/src/components/vault/VaultImport.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Import"
 msgstr "가져오기"
 
@@ -8652,11 +9108,17 @@ msgstr "사용 중"
 msgid "In your browser, sign in and paste this code when asked. Then return to Rakazo."
 msgstr "브라우저에서 로그인하고 요청이 표시되면 이 코드를 붙여넣으세요. 그런 다음 Rakazo로 돌아오세요."
 
+#: apps/mobile/app/meetings.tsx
+msgid "In-person meeting"
+msgstr "대면 회의"
+
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Inactive"
 msgstr "비활성"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/mail/index.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Inbox"
 msgstr "받은편지함"
@@ -8775,8 +9237,11 @@ msgstr "연동 도메인"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/mobile/components/inbox/inbox-toolbar.tsx
 #: apps/web/src/pages/plugins/PluginsOverlay.tsx
+#: apps/web/src/pages/settings/OrganizationIntegrations.tsx
+#: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 msgid "Integrations"
 msgstr "앱·도구 연동"
 
@@ -8806,6 +9271,7 @@ msgstr "초대를 보냈습니다"
 #: apps/mobile/app/space-members.tsx
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Invite"
 msgstr "초대"
 
@@ -8921,6 +9387,11 @@ msgstr "{organizationName}에 참여"
 msgid "Join {spaceName}"
 msgstr "{spaceName} 참여"
 
+#: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Join all eligible meetings"
+msgstr "참여 가능한 모든 회의에 참여"
+
 #: apps/mobile/app/meetings.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Join meeting"
@@ -8988,6 +9459,10 @@ msgstr "텍스트로 유지"
 msgid "Keep memories"
 msgstr "기억은 유지"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Keep recording"
+msgstr "계속 녹음"
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Keep tool results whole"
@@ -9002,6 +9477,7 @@ msgid "Key options"
 msgstr "키 옵션"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Keyboard shortcut"
 msgstr "키보드 단축키"
 
@@ -9046,6 +9522,7 @@ msgstr "실험실"
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/mobile/app/(settings)/language.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Language"
 msgstr "언어"
 
@@ -9153,6 +9630,7 @@ msgid "Let bots read app usage"
 msgstr "봇이 앱 사용량을 읽도록 허용"
 
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Let bots use this computer"
 msgstr "봇이 이 컴퓨터를 사용하도록 허용"
 
@@ -9165,6 +9643,10 @@ msgstr "라이트"
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Limit"
 msgstr "한도"
+
+#: apps/mobile/components/bots/bot-sharing.tsx
+msgid "Limit access to owners?"
+msgstr "소유자만 접근하도록 제한할까요?"
 
 #: apps/mobile/components/settings/space-policy-group.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
@@ -9198,6 +9680,11 @@ msgstr "링크를 복사했습니다"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Link DMs"
 msgstr "DM 연결"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
+msgid "Link phone"
+msgstr "휴대전화 연결"
 
 #: apps/web/src/pages/space/collection-dialogs.tsx
 msgid "Linked records"
@@ -9234,6 +9721,15 @@ msgstr "듣는 중"
 msgid "Listening…"
 msgstr "듣는 중…"
 
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Live"
+msgstr "실시간"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Live control"
+msgstr "실시간 제어"
+
 #: apps/web/src/pages/space/Board.tsx
 msgid "Live task updates are unavailable."
 msgstr "실시간 작업 업데이트를 사용할 수 없습니다."
@@ -9241,6 +9737,18 @@ msgstr "실시간 작업 업데이트를 사용할 수 없습니다."
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live update settings"
 msgstr "실시간 업데이트 설정"
+
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Live voice"
+msgstr "실시간 음성"
+
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "Live voice audio is unavailable on this device."
+msgstr "이 기기에서는 실시간 음성 오디오를 사용할 수 없습니다."
+
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "Live voice connection lost."
+msgstr "실시간 음성 연결이 끊어졌습니다."
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live working status"
@@ -9263,6 +9771,7 @@ msgstr "이전 실행 불러오기"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Load web images automatically"
 msgstr "웹 이미지 자동으로 불러오기"
 
@@ -9327,6 +9836,11 @@ msgstr "플러그인을 불러오는 중…"
 msgid "Loading preview…"
 msgstr "미리보기를 불러오는 중…"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Loading recordings…"
+msgstr "녹음 불러오는 중…"
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
@@ -9380,6 +9894,7 @@ msgstr "음성 서비스를 불러오는 중…"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/routines/RoutineRunHistory.tsx
+#: apps/web/src/pages/settings/OrganizationIntegrations.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
@@ -9445,7 +9960,7 @@ msgid "Long press to pin, move, or silence notifications"
 msgstr "길게 눌러 고정, 이동 또는 알림 끄기"
 
 #: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/import-need.ts
 msgid "Looks like it contains a key"
 msgstr "키가 포함된 것 같습니다"
 
@@ -9538,6 +10053,7 @@ msgstr "공유로 전환"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Manage"
 msgstr "관리"
@@ -9694,6 +10210,7 @@ msgstr "MCP 서버"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
+#: packages/i18n/src/integration-summary.ts
 msgid "MCP servers"
 msgstr "MCP 서버"
 
@@ -9735,6 +10252,13 @@ msgstr "회의 참여를 사용할 수 없습니다."
 msgid "Meeting link"
 msgstr "회의 링크"
 
+#: apps/mobile/app/(settings)/profile.tsx
+#: apps/mobile/app/meetings.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Meeting recordings"
+msgstr "회의 녹음"
+
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/meetings.tsx
@@ -9757,6 +10281,7 @@ msgstr "멤버"
 #: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
 #: apps/web/src/components/spaces/SpaceMembersSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Members"
 msgstr "멤버"
 
@@ -9815,6 +10340,10 @@ msgstr "OpenClaw 기능을 언급함"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Mentions: {mentions}"
 msgstr "언급: {mentions}"
+
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Menu bar"
+msgstr "메뉴 막대"
 
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
@@ -9955,6 +10484,7 @@ msgid "Missed call"
 msgstr "부재중 전화"
 
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Mode"
 msgstr "모드"
 
@@ -10000,6 +10530,7 @@ msgstr "모델 선택지"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Model picker in chat"
 msgstr "채팅에서 모델 선택"
 
@@ -10105,6 +10636,11 @@ msgid "More apps"
 msgstr "앱 더보기"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+msgid "More models"
+msgstr "더 많은 모델"
+
+#: apps/mobile/app/(settings)/models.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 msgid "More providers"
 msgstr "다른 서비스"
@@ -10113,6 +10649,7 @@ msgstr "다른 서비스"
 msgid "Morning briefing"
 msgstr "아침 브리핑"
 
+#: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Move down"
@@ -10143,6 +10680,7 @@ msgstr "받은편지함으로 이동"
 msgid "Move to inbox (e)"
 msgstr "받은편지함으로 이동 (e)"
 
+#: apps/mobile/components/inbox/bot-reorder-list.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 msgid "Move up"
@@ -10150,6 +10688,7 @@ msgstr "위로 이동"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "음소거"
 
@@ -10188,6 +10727,7 @@ msgstr "음소거됨"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/SpaceSettingsPanel.tsx
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
@@ -10265,6 +10805,10 @@ msgstr "가져온 봇이 2개 이상 필요합니다."
 #: apps/web/src/pages/space/ActivityList.tsx
 msgid "Needs attention"
 msgstr "확인 필요"
+
+#: apps/web/src/pages/shell/composer/composer-parts.tsx
+msgid "Needs auth"
+msgstr "인증 필요"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-status.ts
@@ -10527,6 +11071,11 @@ msgstr "다음 설정 섹션"
 msgid "Next thinking level"
 msgstr "다음 생각 깊이"
 
+#: apps/mobile/components/inbox/product-changelog-card.tsx
+#: apps/web/src/components/account/ProductChangelogCard.tsx
+msgid "Next update"
+msgstr "다음 업데이트"
+
 #: apps/mobile/lib/inbox/inbox-swipe.ts
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
 msgid "Next week"
@@ -10573,6 +11122,11 @@ msgstr "보관된 채팅 없음"
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "No artifacts yet"
 msgstr "아직 아티팩트가 없습니다"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "No audio recorded."
+msgstr "녹음된 오디오가 없습니다."
 
 #: apps/mobile/components/integrations/add-custom-integration.tsx
 msgid "No auth"
@@ -10632,6 +11186,11 @@ msgstr "아직 CRM 목록이 없습니다"
 #: packages/i18n/src/avatar-messages.ts
 msgid "No headwear"
 msgstr "모자 없음"
+
+#: apps/mobile/app/(settings)/organization/integrations.tsx
+#: apps/web/src/pages/settings/OrganizationIntegrations.tsx
+msgid "No integrations recorded"
+msgstr "기록된 연동이 없습니다"
 
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -10744,6 +11303,11 @@ msgstr "비밀번호 없음"
 msgid "No preview for this file type."
 msgstr "이 파일 형식은 미리 볼 수 없습니다."
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "No recordings on this device."
+msgstr "이 기기에 녹음이 없습니다."
+
 #: apps/mobile/app/collections/index.tsx
 #: apps/web/src/components/views/list-view.tsx
 #: apps/web/src/components/views/table-view.tsx
@@ -10798,6 +11362,10 @@ msgstr "보드 보기에 필요한 선택 필드가 없습니다"
 msgid "No session"
 msgstr "세션 없음"
 
+#: apps/web/src/pages/settings/SettingsOverlay.tsx
+msgid "No settings found"
+msgstr "설정을 찾을 수 없습니다"
+
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "No shared bots"
 msgstr "공유된 봇 없음"
@@ -10814,6 +11382,16 @@ msgstr "검색과 일치하는 스킬이 없습니다."
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 msgid "No skills yet"
 msgstr "아직 스킬이 없습니다"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "No sound detected. Check your microphone. {duration} saved."
+msgstr "소리가 감지되지 않았습니다. 마이크를 확인하세요. {duration} 저장됨."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "No speech detected. Audio saved."
+msgstr "음성이 감지되지 않았습니다. 오디오는 저장되었습니다."
 
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "No submissions"
@@ -10853,12 +11431,14 @@ msgstr "없음"
 #: apps/mobile/app/(settings)/billing.tsx
 #: apps/mobile/app/(settings)/spending-limit.tsx
 #: apps/mobile/components/cards/ToolQuestionCard.tsx
+#: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/components/settings/spending-limit-row.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/messages/ToolQuestionCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: packages/i18n/src/routine-approval.ts
 msgid "None"
 msgstr "없음"
@@ -10868,7 +11448,7 @@ msgstr "없음"
 msgid "Normal"
 msgstr "보통"
 
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/import-need.ts
 msgid "Not a valid skill"
 msgstr "올바른 스킬이 아닙니다"
 
@@ -10983,13 +11563,12 @@ msgstr "전송되지 않음. 탭하여 옵션 보기"
 msgid "Not sent. Tap to retry"
 msgstr "전송되지 않음. 탭하여 다시 시도"
 
-#: apps/mobile/app/(settings)/agent-import.tsx
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 #: apps/web/src/pages/shell/bots/import-status.ts
+#: packages/i18n/src/import-need.ts
 msgid "Not supported in Rakazo"
 msgstr "Rakazo에서 지원하지 않음"
 
-#: apps/web/src/pages/shell/bots/agent-import-plan.tsx
+#: packages/i18n/src/import-need.ts
 msgid "Not used by Rakazo"
 msgstr "Rakazo에서 사용하지 않음"
 
@@ -11046,6 +11625,7 @@ msgstr "알림 설정"
 #: apps/mobile/app/bot-profile.tsx
 #: apps/mobile/app/bot-settings.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/shell/bots/bot-panel.tsx
 msgid "Notifications"
 msgstr "알림"
@@ -11194,6 +11774,10 @@ msgstr "{host}에서 보낸 코드만 입력하세요."
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Only me"
 msgstr "나만"
+
+#: apps/mobile/app/(settings)/organization/integrations.tsx
+msgid "Only owners and admins can view integrations."
+msgstr "소유자와 관리자만 연동을 볼 수 있습니다."
 
 #: apps/mobile/components/thread/routine-event-row.tsx
 #: apps/web/src/pages/shell/chat/routine-event-row.tsx
@@ -11406,6 +11990,11 @@ msgstr "OpenAI 호환 서버 주소"
 msgid "OpenAPI JSON"
 msgstr "OpenAPI JSON"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Opening recording…"
+msgstr "녹음 여는 중…"
+
 #: apps/web/src/components/pages/DownloadPdfButton.tsx
 msgid "Opens your browser's print dialog. Choose Save as PDF as the destination."
 msgstr "브라우저의 인쇄 대화상자를 엽니다. 대상으로 PDF로 저장을 선택하세요."
@@ -11429,6 +12018,10 @@ msgstr "선택 사항인 헤더 값"
 #: apps/web/src/pages/settings/MessagingSettingsPanel.tsx
 msgid "Options for {app}"
 msgstr "{app} 옵션"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Options for {label}"
+msgstr "{label} 옵션"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 msgid "Or connect an API key"
@@ -11465,9 +12058,18 @@ msgstr "또는 API 키 붙여넣기"
 msgid "Organization"
 msgstr "조직"
 
+#: apps/mobile/app/(settings)/mcp-server.tsx
+msgid "Organization access"
+msgstr "조직 접근 권한"
+
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Organization API key"
 msgstr "조직 API 키"
+
+#: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "Organization members"
+msgstr "조직 멤버"
 
 #: apps/mobile/app/(settings)/organization/models.tsx
 msgid "Organization not found"
@@ -11517,6 +12119,10 @@ msgstr "기타 작업"
 #: apps/web/src/pages/plugins/tool-permissions.tsx
 msgid "Other approval rules still apply."
 msgstr "다른 승인 규칙은 계속 적용됩니다."
+
+#: packages/i18n/src/integration-summary.ts
+msgid "Other apps"
+msgstr "기타 앱"
 
 #: packages/i18n/src/computer-usage.ts
 msgid "Other computers"
@@ -11712,6 +12318,7 @@ msgstr "패스키"
 
 #: apps/mobile/app/(settings)/profile.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Passkeys"
 msgstr "패스키"
 
@@ -11728,6 +12335,7 @@ msgstr "패스키"
 #: apps/web/src/pages/auth/Auth.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Password"
 msgstr "비밀번호"
 
@@ -11805,6 +12413,7 @@ msgstr "API 키를 붙여넣으세요"
 
 #: apps/mobile/components/calls/voice-player-bar.tsx
 #: apps/mobile/components/media/audio-attachment.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Pause"
 msgstr "일시 정지"
 
@@ -11814,6 +12423,7 @@ msgstr "{name} 일시 정지"
 
 #: apps/mobile/lib/routines/routine.ts
 #: apps/web/src/pages/routines/RoutineList.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: packages/i18n/src/import-need.ts
 #: packages/i18n/src/routine-approval.ts
 msgid "Paused"
@@ -11837,6 +12447,7 @@ msgid "Pending"
 msgstr "대기 중"
 
 #: apps/mobile/app/bot-settings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Permissions"
 msgstr "권한"
 
@@ -11881,6 +12492,10 @@ msgstr "전화 통화"
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone disconnected"
 msgstr "휴대전화 연결이 해제되었습니다"
+
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Phone number"
+msgstr "전화번호"
 
 #: apps/web/src/components/computers/PhonePairingSettings.tsx
 msgid "Phone pairing QR code"
@@ -11961,6 +12576,7 @@ msgstr "사이드바에 고정"
 
 #: apps/mobile/app/pages.tsx
 #: apps/mobile/components/inbox/pinned-pages-section.tsx
+#: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/pages/shell/sidebar/sidebar-pins.tsx
@@ -12040,18 +12656,26 @@ msgid "Plugins"
 msgstr "플러그인"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Point and Ask"
 msgstr "가리키고 질문하기"
 
-#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
-msgid "Point and Ask needs a bot with private chats."
-msgstr "가리키고 질문하기를 사용하려면 비공개 채팅을 지원하는 봇이 필요합니다."
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Point Ask"
+msgstr "가리키고 질문"
 
 #: packages/i18n/src/import-need.ts
 msgid "Point its source at the new webhook"
 msgstr "소스가 새 웹훅을 가리키도록 설정하세요"
 
+#. placeholder {0}: provider.label
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Point your {0} webhook to this address."
+msgstr "{0} 웹훅이 이 주소를 가리키도록 설정하세요."
+
+#: apps/mobile/app/(settings)/organization/index.tsx
 #: apps/mobile/components/settings/space-policy-group.tsx
+#: apps/web/src/pages/settings/OrganizationSettingsPanel.tsx
 #: apps/web/src/pages/settings/SpacePolicySettings.tsx
 msgid "Policies"
 msgstr "정책"
@@ -12157,6 +12781,11 @@ msgstr "이전 상품"
 msgid "Previous settings sections"
 msgstr "이전 설정 섹션"
 
+#: apps/mobile/components/inbox/product-changelog-card.tsx
+#: apps/web/src/components/account/ProductChangelogCard.tsx
+msgid "Previous update"
+msgstr "이전 업데이트"
+
 #: packages/i18n/src/routine-approval.ts
 msgid "Previously: {value}"
 msgstr "이전: {value}"
@@ -12254,6 +12883,7 @@ msgstr "프로토콜"
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Provider"
 msgstr "서비스"
@@ -12268,6 +12898,7 @@ msgstr "제공업체 메시지"
 
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
+#: apps/web/src/pages/settings/settings-nav.ts
 msgid "Providers"
 msgstr "서비스"
 
@@ -12540,9 +13171,30 @@ msgstr "다시 연결해도 이 연결을 사용하는 기본 모델 선택은 �
 msgid "Record"
 msgstr "레코드판"
 
+#: apps/mobile/app/meetings.tsx
+#: apps/mobile/components/thread/header/thread-header-right.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
+msgid "Record meeting"
+msgstr "회의 녹음하기"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Recording · {duration} saved on this device"
+msgstr "녹음 중 · 이 기기에 {duration} 저장됨"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Recording interrupted. {duration} saved."
+msgstr "녹음이 중단되었습니다. {duration} 저장됨."
+
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording may have started, but the view could not refresh"
 msgstr "녹화가 시작됐을 수 있지만 화면을 새로고침하지 못했습니다"
+
+#: apps/mobile/lib/meetings/recording-device.ts
+msgid "Recording meeting"
+msgstr "회의 녹음 중"
 
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 msgid "Recording started. Refresh the view to continue."
@@ -12552,6 +13204,11 @@ msgstr "녹화가 시작되었습니다. 화면을 새로고침한 뒤 이어가
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Recording: {0}"
 msgstr "녹화 중: {0}"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Recordings"
+msgstr "녹음"
 
 #. placeholder {0}: update.name
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
@@ -12611,7 +13268,6 @@ msgstr "리디렉션 URI"
 #: apps/mobile/app/board.tsx
 #: apps/web/src/App.tsx
 #: apps/web/src/components/ErrorBoundary.tsx
-#: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Refresh"
 msgstr "새로고침"
 
@@ -12714,7 +13370,9 @@ msgstr "원격 MCP 서버"
 #: apps/mobile/app/routine.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/app/space-members.tsx
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/mobile/components/integrations/integration-detail.tsx
+#: apps/mobile/components/models/media-model-settings.tsx
 #: apps/mobile/components/models/model-role-settings.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/login-fields-editor.tsx
@@ -12728,9 +13386,11 @@ msgstr "원격 MCP 서버"
 #: apps/web/src/components/vault/LoginFieldsInput.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/ModelRoleSettings.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
 #: apps/web/src/pages/plugins/manage-view.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
 #: apps/web/src/pages/space/ScratchpadSection.tsx
@@ -12915,6 +13575,10 @@ msgstr "저장된 이 세션을 삭제할까요?"
 msgid "Remove webhook"
 msgstr "웹훅 제거"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Removed"
+msgstr "삭제됨"
+
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Removes everyone you added"
@@ -12973,6 +13637,12 @@ msgstr "{day}에 갱신"
 msgid "Reopen"
 msgstr "다시 열기"
 
+#: apps/mobile/components/inbox/bot-organize-modal.tsx
+#: apps/mobile/components/inbox/chat-menu-items.ios.tsx
+#: apps/mobile/lib/inbox/use-inbox-header.ts
+msgid "Reorder"
+msgstr "순서 변경"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "Repeated in the file"
@@ -13000,6 +13670,12 @@ msgstr "API 키 교체"
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Replace key"
 msgstr "키 교체"
+
+#. placeholder {0}: approvalText(approval.control)
+#. placeholder {1}: approvalText(approval.value)
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Replace the contents of {0} with “{1}”?"
+msgstr "{0}의 내용을 “{1}”(으)로 바꿀까요?"
 
 #. placeholder {0}: block.replaces.origin
 #. placeholder {0}: initial.replacedSite
@@ -13277,15 +13953,30 @@ msgstr "알림 다시 켜기"
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
+#: apps/web/src/pages/settings/SpaceBrowserSetting.tsx
 #: apps/web/src/pages/settings/SpaceSettingOverrides.tsx
 #: apps/web/src/pages/shell/bots/instruction-settings.tsx
 msgid "Retry"
 msgstr "다시 시도"
 
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Retry loading accounts"
+msgstr "계정 다시 불러오기"
+
 #: apps/web/src/App.tsx
 #: apps/web/src/pages/settings/PeerMessagesOverlay.tsx
 msgid "Retry now"
 msgstr "지금 다시 시도"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Retry transcription"
+msgstr "텍스트 변환 다시 시도"
+
+#: packages/i18n/src/run-error.ts
+msgid "Retrying the model request…"
+msgstr "모델 요청을 다시 시도하는 중…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -13517,6 +14208,8 @@ msgid "Same as {botName}"
 msgstr "{botName}와(과) 동일"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/components/models/media-model-settings.tsx
+#: apps/web/src/pages/model-settings/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 msgid "Same as main model"
 msgstr "기본 모델과 동일"
@@ -13591,6 +14284,8 @@ msgstr "토요일"
 #: apps/web/src/pages/routines/RoutineEditor.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
@@ -13616,6 +14311,11 @@ msgstr "저장하고 로그인"
 #: apps/mobile/app/(settings)/memory-note.tsx
 msgid "Save mine"
 msgstr "내 것 저장"
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "Save organization access"
+msgstr "조직 접근 권한 저장"
 
 #: apps/web/src/components/computers/SaveScreenshotButton.tsx
 msgid "Save screenshot"
@@ -13649,6 +14349,8 @@ msgstr "보관함에 저장"
 #: apps/web/src/pages/model-settings/model-settings-panel.tsx
 #: apps/web/src/pages/model-settings/use-model-settings.ts
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
 #: apps/web/src/pages/space/Calendar.tsx
 #: apps/web/src/pages/space/collection-dialogs.tsx
@@ -13663,9 +14365,18 @@ msgstr "{name}을(를) 기기에 저장했습니다"
 msgid "Saved at"
 msgstr "저장 시각"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Saved encrypted in the database and applied immediately without restarting the server."
+msgstr "데이터베이스에 암호화되어 저장되며 서버를 다시 시작하지 않아도 즉시 적용됩니다."
+
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 msgid "Saved model"
 msgstr "저장된 모델"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Saved on this device"
+msgstr "이 기기에 저장됨"
 
 #: apps/mobile/app/artifact.tsx
 #: apps/mobile/components/media/image-artifact-viewer.tsx
@@ -13711,6 +14422,11 @@ msgstr "워크스페이스 저장 중"
 msgid "Saving..."
 msgstr "저장 중..."
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Saving…"
+msgstr "저장 중…"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
@@ -13724,6 +14440,8 @@ msgstr "저장 중..."
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/model-settings/providers-section.tsx
 #: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "Saving…"
@@ -13791,6 +14509,10 @@ msgstr "범위 (선택 사항)"
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
 msgid "Screen not connected"
 msgstr "화면이 연결되지 않음"
+
+#: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
+msgid "Screen selections need a private chat. Click a bot’s name in Rakazo, then choose Settings → Conversations → Private per member."
+msgstr "화면 선택에는 비공개 채팅이 필요합니다. Rakazo에서 봇 이름을 클릭한 다음 설정 → 대화 → 멤버별 비공개를 선택하세요."
 
 #: apps/mobile/app/search.tsx
 #: apps/mobile/components/inbox/inbox-header.tsx
@@ -13879,6 +14601,10 @@ msgstr "레코드 검색"
 msgid "Search runs"
 msgstr "실행 검색"
 
+#: apps/web/src/pages/settings/SettingsOverlay.tsx
+msgid "Search settings"
+msgstr "설정 검색"
+
 #: apps/mobile/app/(settings)/skills.tsx
 #: apps/web/src/components/integrations/skills-dialog.tsx
 msgid "Search skills"
@@ -13907,7 +14633,7 @@ msgstr "검색: {0}"
 msgid "Searching…"
 msgstr "검색 중…"
 
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Secret"
 msgstr "시크릿"
 
@@ -13931,6 +14657,7 @@ msgid "Sections"
 msgstr "섹션"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Security"
 msgstr "보안"
 
@@ -13969,6 +14696,7 @@ msgstr "텍스트 선택"
 msgid "Selected"
 msgstr "선택됨"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Selected people"
 msgstr "선택한 사람"
@@ -14074,8 +14802,14 @@ msgstr "이 프롬프트를 {assistantName}에 보내기"
 msgid "Send this prompt to your assistant"
 msgstr "이 프롬프트를 어시스턴트에 보내기"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Send transcript"
+msgstr "대화 기록 보내기"
+
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Send with Enter"
 msgstr "Enter 키로 전송"
 
@@ -14113,6 +14847,15 @@ msgstr "이 채팅과 별도로"
 #: apps/mobile/app/server.tsx
 msgid "Server"
 msgstr "서버"
+
+#: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Server address"
+msgstr "서버 주소"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Server chat apps"
+msgstr "서버 채팅 앱"
 
 #: apps/web/src/pages/auth/AdminDefaultsPage.tsx
 #: apps/web/src/pages/auth/AdminPage.tsx
@@ -14187,6 +14930,15 @@ msgstr "해당 서버에서 설정합니다."
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Set routines, stay in flow"
 msgstr "자동 실행을 설정하고 흐름을 유지하세요"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Set up"
+msgstr "설정"
+
+#. placeholder {0}: provider.label
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Set up {0}"
+msgstr "{0} 설정"
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
@@ -14274,6 +15026,7 @@ msgstr "모양 {number}"
 #: apps/mobile/app/page-share.tsx
 #: apps/mobile/app/page.tsx
 #: apps/mobile/app/pages.tsx
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/components/pages/PagesList.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
@@ -14289,6 +15042,10 @@ msgstr "“{title}” 공유"
 #: apps/mobile/components/media/video-attachment.tsx
 msgid "Share {name}"
 msgstr "{name} 공유"
+
+#: packages/i18n/src/space-sharing.ts
+msgid "Share {spaceName} with {organizationName}?"
+msgstr "{spaceName}을(를) {organizationName}과(와) 공유할까요?"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/bots/bot-profile-menu.tsx
@@ -14310,6 +15067,10 @@ msgstr "초대 링크 공유"
 msgid "Share link"
 msgstr "링크 공유"
 
+#: packages/i18n/src/space-sharing.ts
+msgid "Share Space"
+msgstr "스페이스 공유"
+
 #: apps/mobile/app/share.tsx
 msgid "Share to"
 msgstr "공유 대상"
@@ -14322,6 +15083,10 @@ msgstr "대화 기록을 스페이스와 공유"
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
 msgid "Share voice data with {name}?"
 msgstr "{name}과(와) 음성 데이터를 공유할까요?"
+
+#: apps/mobile/components/bots/bot-sharing.tsx
+msgid "Share with everyone in this Space?"
+msgstr "이 스페이스의 모든 사람과 공유할까요?"
 
 #: apps/mobile/app/(settings)/skill.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
@@ -14424,7 +15189,7 @@ msgstr "메뉴 막대에 표시"
 msgid "Show in the tray menu"
 msgstr "트레이 메뉴에 표시"
 
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "Show key"
 msgstr "키 표시"
 
@@ -14479,6 +15244,7 @@ msgid "Show sidebar ([)"
 msgstr "사이드바 표시 ([)"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Show tool activity and thinking"
 msgstr "도구 활동 및 생각 과정 표시"
 
@@ -14503,12 +15269,14 @@ msgid "Showing last reading"
 msgstr "마지막으로 확인한 값 표시 중"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Sidebar density"
 msgstr "사이드바 밀도"
 
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/mobile/app/sign-in.tsx
+#: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/inbox/inbox-error-state.tsx
 #: apps/mobile/components/integrations/connected-apps.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -14518,6 +15286,7 @@ msgstr "사이드바 밀도"
 #: apps/web/src/pages/onboarding/use-onboarding-model.ts
 #: apps/web/src/pages/plugins/manage-view.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Sign in"
 msgstr "로그인"
 
@@ -14598,6 +15367,10 @@ msgstr "모든 계정에서 로그아웃"
 msgid "Sign up"
 msgstr "가입하기"
 
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Sign up for a free <0>Linq account<1/></0> to connect your own number."
+msgstr "내 번호를 연결하려면 무료 <0>Linq 계정<1/></0>에 가입하세요."
+
 #: apps/mobile/app/sign-in.tsx
 msgid "Sign up for Rakazo"
 msgstr "Rakazo 가입하기"
@@ -14652,6 +15425,10 @@ msgstr "로그인하면 보내지 않은 메시지가 삭제됩니다."
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 msgid "Signing out deletes unsent messages."
 msgstr "로그아웃하면 보내지 않은 메시지가 삭제됩니다."
+
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Signing secret"
+msgstr "서명 시크릿"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -14859,6 +15636,7 @@ msgstr "새 이메일을 분류하고 답장 초안을 작성합니다"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Sound for alerts that need attention"
 msgstr "확인 필요 알림 소리"
 
@@ -14890,6 +15668,7 @@ msgstr "스페이스를 만들었습니다"
 msgid "Space limit reached"
 msgstr "스페이스 한도 도달"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Space members"
 msgstr "스페이스 멤버"
@@ -14904,11 +15683,6 @@ msgstr "스페이스"
 #: apps/web/src/pages/settings/settings-nav.ts
 msgid "Spaces keep work apart. Bots, chats, memory and computers never cross between them."
 msgstr "스페이스는 작업을 분리합니다. 봇, 채팅, 기억, 컴퓨터는 스페이스 간에 절대 공유되지 않습니다."
-
-#: apps/mobile/app/(settings)/organization/members.tsx
-#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
-msgid "Spaces only they use pass to you."
-msgstr "이 멤버만 사용하는 스페이스는 나에게 넘어옵니다."
 
 #: apps/mobile/components/thread/message-row.tsx
 msgid "Speak message"
@@ -14929,6 +15703,7 @@ msgid "Specific sender"
 msgstr "특정 보낸 사람"
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Speech model"
 msgstr "음성 모델"
@@ -15005,7 +15780,9 @@ msgstr "요금제 시작"
 msgid "Start plan now"
 msgstr "지금 요금제 시작"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Start recording"
 msgstr "작업 녹화 시작"
 
@@ -15085,8 +15862,22 @@ msgstr "재고 알 수 없음"
 #: apps/web/src/pages/routines/RoutineList.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 #: apps/web/src/pages/shell/computers/computer-overlay.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Stop"
 msgstr "중지"
+
+#: packages/i18n/src/space-sharing.ts
+msgid "Stop adding"
+msgstr "추가 중지"
+
+#: packages/i18n/src/space-sharing.ts
+msgid "Stop adding new members to {spaceName}?"
+msgstr "{spaceName}에 새 멤버 추가를 중지할까요?"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Stop and save"
+msgstr "중지 및 저장"
 
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
@@ -15100,6 +15891,10 @@ msgstr "이 시리즈 참여 중지"
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
 msgid "Stop reading aloud"
 msgstr "읽기 중지"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+msgid "Stop recording?"
+msgstr "녹음을 중지할까요?"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
@@ -15124,6 +15919,11 @@ msgstr "중지됨"
 msgid "Stopped."
 msgstr "중지되었습니다."
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Storage error. Only {duration} confirmed saved."
+msgstr "저장 오류입니다. {duration}만 저장이 확인되었습니다."
+
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
 #: apps/web/src/pages/integrations/McpServerForm.tsx
@@ -15132,6 +15932,7 @@ msgstr "암호화해 저장"
 
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Stream replies"
 msgstr "답변 스트리밍"
 
@@ -15511,6 +16312,11 @@ msgid "The groups {names} will be deleted too, including their messages, files, 
 msgstr "{names} 그룹도 각 그룹의 메시지, 파일, 페이지와 함께 삭제됩니다."
 
 #. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "The microphone is in use. End the call or dictation first."
+msgstr "마이크가 사용 중입니다. 먼저 통화나 받아쓰기를 종료하세요."
+
+#. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "The model endpoint is paused. Resume it with your provider or choose another model."
 msgstr "모델 엔드포인트가 일시 중지되었습니다. 제공업체에서 다시 시작하거나 다른 모델을 선택하세요."
@@ -15636,6 +16442,10 @@ msgstr "자체 모델 설정이 해제되었습니다. 각 봇에서 다시 선�
 msgid "Them"
 msgstr "상대방"
 
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Theme"
+msgstr "테마"
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 msgid "These files are too large to import."
@@ -15652,10 +16462,20 @@ msgstr "파일이나 선택이 더 이상 맞지 않습니다. 파일을 다시 
 msgid "These saved settings can't be read. Remove it and add it again."
 msgstr "저장된 설정을 읽을 수 없습니다. 삭제한 후 다시 추가하세요."
 
+#: apps/mobile/components/bots/bot-sharing.tsx
+#: apps/web/src/pages/shell/bots/bot-access-section.tsx
+msgid "They can use this bot in a private chat and access all shared content in this Space. Only owners can edit this bot."
+msgstr "비공개 채팅에서 이 봇을 사용하고 이 스페이스의 모든 공유 콘텐츠에 접근할 수 있습니다. 소유자만 이 봇을 편집할 수 있습니다."
+
 #: apps/mobile/app/invite.tsx
 #: apps/web/src/components/spaces/InviteDialog.tsx
 msgid "They get {weeks} weeks free."
 msgstr "친구는 {weeks}주 동안 무료로 사용해요."
+
+#: apps/mobile/app/(settings)/organization/members.tsx
+#: apps/web/src/components/spaces/OrganizationMembersSettings.tsx
+msgid "They lose access to all spaces in this organization. Any spaces they own pass to another member or to you."
+msgstr "이 조직의 모든 스페이스에 대한 접근 권한을 잃습니다. 이 사용자가 소유한 스페이스는 다른 멤버나 나에게 이전됩니다."
 
 #: apps/web/src/pages/shell/point-ask/point-ask-send.ts
 msgid "Things picked on screen can only be sent to one bot."
@@ -15820,6 +16640,7 @@ msgid "This desktop didn't take the shortcut. Add it in your system settings."
 msgstr "이 데스크톱 환경에서 단축키를 등록하지 못했습니다. 시스템 설정에서 추가하세요."
 
 #: apps/mobile/app/(settings)/voice.tsx
+#: apps/mobile/lib/thread/thread-voice.ts
 msgid "This device"
 msgstr "이 기기"
 
@@ -15991,6 +16812,11 @@ msgstr "모든 메시지를 영구적으로 삭제하고 진행 중인 작업을
 msgid "This phone"
 msgstr "이 휴대전화"
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "This recording is already open. Close it there first."
+msgstr "이 녹음은 이미 다른 곳에서 열려 있습니다. 먼저 그곳에서 닫으세요."
+
 #: apps/mobile/lib/bots/bot-lifecycle.ts
 msgid "This removes every message and stops current work. The bot, computer, memory, and routines are kept."
 msgstr "모든 메시지가 삭제되고 현재 작업이 중지됩니다. 봇, 컴퓨터, 기억, 자동 실행은 유지됩니다."
@@ -16042,6 +16868,11 @@ msgstr "이 자동 실행은 더 이상 존재하지 않습니다"
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."
 msgstr "연결할 Bot이 없어 이 서버를 배정할 수 없습니다."
+
+#: apps/mobile/app/(settings)/mcp-server.tsx
+#: apps/web/src/pages/integrations/McpServersOverlay.tsx
+msgid "This server changed. Cancel to review the latest tool access."
+msgstr "이 서버가 변경되었습니다. 취소하고 최신 도구 접근 권한을 확인하세요."
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
@@ -16097,6 +16928,11 @@ msgstr "이 템플릿은 더 이상 사용할 수 없습니다."
 msgid "This template was just updated. Check it again."
 msgstr "이 템플릿이 방금 업데이트되었습니다. 다시 확인하세요."
 
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "This transcript will be sent in multiple messages."
+msgstr "이 대화 기록은 여러 메시지로 나뉘어 전송됩니다."
+
 #: apps/web/src/pages/space/Artifacts.tsx
 msgid "This week"
 msgstr "이번 주"
@@ -16133,6 +16969,7 @@ msgid "Time zone"
 msgstr "시간대"
 
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Timezone"
 msgstr "시간대"
 
@@ -16168,6 +17005,10 @@ msgstr "{0}까지"
 #: packages/i18n/src/vault.ts
 msgid "To add"
 msgstr "추가 예정"
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "To control an app by voice, let bots use this computer."
+msgstr "음성으로 앱을 제어하려면 봇이 이 컴퓨터를 사용하도록 허용하세요."
 
 #: apps/mobile/lib/board/board.ts
 #: apps/web/src/pages/space/ticket-status.ts
@@ -16275,7 +17116,9 @@ msgstr "합계"
 msgid "Track contacts, deals, projects, and custom lists your bots keep up to date"
 msgstr "봇이 최신 상태로 유지하는 연락처, 거래, 프로젝트, 사용자 지정 목록 관리"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Transcribing…"
 msgstr "텍스트로 변환 중…"
 
@@ -16311,7 +17154,7 @@ msgstr "텍스트 변환 모델"
 msgid "Transcription request timed out."
 msgstr "텍스트 변환 요청 시간이 초과되었습니다."
 
-#: apps/web/src/lib/calls/dictation.ts
+#: apps/web/src/lib/calls/transcribe-audio.ts
 msgid "Transcription response is too large."
 msgstr "텍스트 변환 응답이 너무 큽니다."
 
@@ -16325,9 +17168,18 @@ msgstr "텍스트 변환 서버 URL"
 msgid "Transcription vocabulary"
 msgstr "전사 어휘"
 
+#: apps/mobile/app/meeting-calendar.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Transcripts are shared with this Space."
+msgstr "대화 기록은 이 스페이스와 공유됩니다."
+
 #: apps/mobile/app/(settings)/mcp-server.tsx
 msgid "Transport"
 msgstr "전송 방식"
+
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Tray"
+msgstr "트레이"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -16426,6 +17278,7 @@ msgstr "다시 시도"
 #: apps/mobile/lib/calendar/new-event-sheet.tsx
 #: apps/mobile/lib/collections/crm-sheets.tsx
 #: apps/mobile/lib/composer/composer-dictation.ts
+#: apps/mobile/lib/inbox/use-bot-reorder.ts
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/settings/approval-settings.ts
 #: apps/mobile/lib/thread/chat-export.ts
@@ -16470,6 +17323,10 @@ msgstr "유형"
 msgid "Type {name} to confirm"
 msgstr "확인하려면 {name}을(를) 입력하세요"
 
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
+msgid "Type a request"
+msgstr "요청 입력"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Type without recording"
 msgstr "녹음 없이 입력"
@@ -16480,6 +17337,7 @@ msgstr "답변을 입력하세요"
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
+#: apps/mobile/lib/inbox/bot-reorder.ts
 #: apps/mobile/lib/inbox/inbox-spaces.ts
 #: apps/web/src/components/views/board-view.tsx
 #: apps/web/src/pages/shell/chat/bot-context-menu.tsx
@@ -16498,6 +17356,11 @@ msgstr "사용할 수 없는 조직 모델"
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 msgid "Undo"
 msgstr "실행 취소"
+
+#: apps/mobile/app/(settings)/general.tsx
+#: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
+msgid "Unified inbox"
+msgstr "통합 받은편지함"
 
 #: apps/mobile/components/integrations/integration-detail.tsx
 #: apps/web/src/pages/plugins/connector-detail.tsx
@@ -16519,6 +17382,7 @@ msgstr "목록에 없는 모델"
 
 #: apps/mobile/components/calls/CallCard.tsx
 #: apps/web/src/components/call/CallCard.tsx
+#: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
 msgstr "음소거 해제"
 
@@ -16718,7 +17582,6 @@ msgstr "업데이트 중…"
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
-#: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "Upgrade"
 msgstr "업그레이드"
 
@@ -16736,7 +17599,7 @@ msgstr "업로드"
 msgid "Urgent"
 msgstr "긴급"
 
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+#: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
 msgid "URL"
 msgstr "URL"
 
@@ -16805,6 +17668,10 @@ msgstr "{label}에 계정 설정 사용"
 msgid "Use an account with the same email address"
 msgstr "같은 이메일 주소의 계정을 사용하세요"
 
+#: apps/mobile/app/meeting-calendar.tsx
+msgid "Use an app password made for Rakazo. Rakazo reads your upcoming meetings, and you choose which ones your bot joins."
+msgstr "Rakazo용으로 만든 앱 비밀번호를 사용하세요. Rakazo가 예정된 회의를 읽고, 봇이 참여할 회의는 직접 선택합니다."
+
 #: apps/mobile/lib/api/endpoint.ts
 msgid "Use an http or https URL"
 msgstr "http 또는 https URL을 사용하세요"
@@ -16816,6 +17683,11 @@ msgstr "클라우드만 사용"
 #: apps/mobile/app/server.tsx
 msgid "Use default server"
 msgstr "기본 서버 사용"
+
+#: apps/mobile/components/cards/AppConnectCard.tsx
+#: apps/web/src/pages/shell/chat/message-cards.tsx
+msgid "Use existing"
+msgstr "기존 계정 사용"
 
 #: apps/mobile/app/(settings)/plugin.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -16913,6 +17785,7 @@ msgstr "사용자"
 msgid "User peer"
 msgstr "사용자 피어"
 
+#: apps/mobile/app/meeting-calendar.tsx
 #: apps/mobile/components/cards/secret-ask-sheet.tsx
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -16920,6 +17793,7 @@ msgstr "사용자 피어"
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Username"
 msgstr "사용자 이름"
 
@@ -17025,6 +17899,11 @@ msgstr "버전"
 msgid "Via {0}"
 msgstr "{0} 경유"
 
+#: apps/mobile/app/(settings)/models.tsx
+#: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
+msgid "Video"
+msgstr "동영상"
+
 #: apps/mobile/components/models/media-model-settings.tsx
 #: apps/web/src/pages/model-settings/media-model-settings.tsx
 msgid "Video model"
@@ -17092,13 +17971,21 @@ msgstr "음성 채팅"
 msgid "Voice chat isn’t ready on this device."
 msgstr "이 기기에서는 아직 음성 채팅을 사용할 준비가 되지 않았습니다."
 
-#: apps/web/src/lib/calls/voice-consent.ts
-msgid "Voice data sharing was not allowed."
-msgstr "음성 데이터 공유가 허용되지 않았습니다."
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Voice provider"
+msgstr "음성 서비스"
 
 #: apps/web/src/lib/calls/tts.ts
 msgid "Voice request timed out."
 msgstr "음성 요청 시간이 초과되었습니다."
+
+#: apps/web/src/pages/settings/PointAskSettings.tsx
+msgid "Voice settings"
+msgstr "음성 설정"
+
+#: apps/mobile/lib/thread/thread-voice.ts
+msgid "Voice settings changed. Try again."
+msgstr "음성 설정이 변경되었습니다. 다시 시도하세요."
 
 #: apps/mobile/components/cards/ComputerCard.tsx
 #: apps/web/src/components/computers/ComputerCard.tsx
@@ -17114,6 +18001,11 @@ msgstr "입장 승인 대기 중"
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 msgid "Waiting for an admin to review it."
 msgstr "관리자 검토를 기다리고 있습니다."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Waiting for microphone audio…"
+msgstr "마이크 오디오를 기다리는 중…"
 
 #: apps/mobile/components/thread/ask-block.tsx
 msgid "Waiting for this bot’s response."
@@ -17169,6 +18061,11 @@ msgstr "웹, 데스크톱, 모바일 앱"
 #: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
 msgid "Webhook"
 msgstr "웹훅"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "Webhook URL"
+msgstr "웹훅 URL"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "Website"
@@ -17283,6 +18180,18 @@ msgstr "결과물"
 msgid "What your bots remember between chats."
 msgstr "봇이 채팅 사이에 기억하는 내용."
 
+#: apps/web/src/components/account/ProductChangelogCard.tsx
+msgid "What's new"
+msgstr "새로운 기능"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "WhatsApp & iMessage"
+msgstr "WhatsApp 및 iMessage"
+
+#: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
+msgid "WhatsApp AI assistants are limited to EEA, BR, and TR."
+msgstr "WhatsApp AI 어시스턴트는 EEA, BR, TR에서만 사용할 수 있습니다."
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 #: apps/web/src/pages/routines/RoutineList.tsx
 msgid "When a webhook fires"
@@ -17352,6 +18261,7 @@ msgstr "이 페이지를 열 수 있는 사람"
 msgid "Who can start it"
 msgstr "시작할 수 있는 사람"
 
+#: apps/mobile/components/bots/bot-sharing.tsx
 #: apps/web/src/pages/shell/bots/bot-access-section.tsx
 msgid "Who can use"
 msgstr "사용할 수 있는 사람"
@@ -17536,6 +18446,10 @@ msgstr "통화를 종료했습니다"
 msgid "You get a free month when they start their trial with a new card."
 msgstr "친구가 새 카드로 체험을 시작하면 나는 한 달 무료를 받아요."
 
+#: packages/i18n/src/integration-summary.ts
+msgid "You need an active Space in this organization to view integrations."
+msgstr "연동을 보려면 이 조직에 활성 스페이스가 있어야 합니다."
+
 #: apps/mobile/app/paywall.tsx
 msgid "You're all set"
 msgstr "준비가 끝났습니다"
@@ -17544,6 +18458,14 @@ msgstr "준비가 끝났습니다"
 #: apps/mobile/app/(settings)/profile.tsx
 msgid "Your account"
 msgstr "내 계정"
+
+#: apps/mobile/app/(settings)/voice.tsx
+msgid "Your account voice was saved, but this phone couldn’t save the change."
+msgstr "계정 음성은 저장되었지만 이 휴대전화에서 변경 사항을 저장하지 못했습니다."
+
+#: apps/mobile/app/(settings)/voice.tsx
+msgid "Your account voice was saved. This phone still uses its own voice."
+msgstr "계정 음성이 저장되었습니다. 이 휴대전화는 계속 자체 음성을 사용합니다."
 
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Your account was created."
@@ -17617,6 +18539,7 @@ msgstr "평일 아침마다 하루 일정을 한눈에 보여 줍니다"
 
 #: apps/mobile/app/(settings)/computers.tsx
 #: apps/web/src/components/computers/ComputerDeviceSettings.tsx
+#: apps/web/src/pages/settings/settings-search.ts
 msgid "Your devices"
 msgstr "내 기기"
 

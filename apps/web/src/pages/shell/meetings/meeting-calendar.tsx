@@ -22,6 +22,7 @@ import {
   FieldLabel,
   Input,
   SectionHeading,
+  SwitchField,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { CalendarDays, ChevronDown, Ellipsis } from "lucide-react";
@@ -33,10 +34,12 @@ import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery"
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { MeetingSetup } from "./meeting-setup";
 
 type Selection = { eventId: string; action: MeetingCalendarAction };
 type Account = { serverUrl: string; username: string; password: string };
 type Action =
+  | { action: "autoJoin"; enabled: boolean }
   | Selection
   | { action: "connect" | "disconnect" }
   | ({ action: "connectAccount" } & Account);
@@ -75,6 +78,8 @@ export function MeetingCalendar({
             if (connect.current === controller) connect.current = undefined;
           }
         }
+        case "autoJoin":
+          return rpc.meetingCalendar.autoJoin({ botId, enabled: input.enabled });
         case "connectAccount":
           return rpc.meetingCalendar.connectAccount({
             botId,
@@ -99,7 +104,8 @@ export function MeetingCalendar({
     },
   });
   const statusRetry = showCalendarStatusRetry(availability);
-  if (!available && !statusRetry) return null;
+  if (!available && !statusRetry)
+    return availability.data && !availability.error ? <MeetingSetup reason="calendar" /> : null;
 
   const formatter = new Intl.DateTimeFormat(i18n.locale, {
     dateStyle: "medium",
@@ -116,7 +122,7 @@ export function MeetingCalendar({
           onClick={() => setOpen(!open)}
         >
           <CalendarDays className="size-4" />
-          <Trans>Auto-join</Trans>
+          <Trans>Auto-join calendar meetings</Trans>
           <ChevronDown className={open ? "size-4 rotate-180" : "size-4"} />
         </Button>
       </SectionHeading>
@@ -162,6 +168,19 @@ export function MeetingCalendar({
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
+              {list.data.autoJoin === "another_bot" ? (
+                <p className="text-muted-foreground">
+                  <Trans>Another bot joins this calendar automatically.</Trans>
+                </p>
+              ) : list.data.autoJoin ? (
+                <SwitchField
+                  label={t`Join all eligible meetings`}
+                  description={t`Transcripts are shared with this Space.`}
+                  checked={list.data.autoJoin === "this_bot"}
+                  disabled={save.pending}
+                  onCheckedChange={(enabled) => save.run({ action: "autoJoin", enabled })}
+                />
+              ) : null}
               {list.data.events.length ? (
                 <ul className="divide-y divide-border">
                   {list.data.events.map((event) => {

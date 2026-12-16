@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Readable } from "node:stream";
 import { PassThrough } from "node:stream";
-import type * as KubernetesClient from "@kubernetes/client-node";
 import type {
   ConfigurationOptions,
   CoreV1Api,
@@ -746,13 +745,7 @@ function execSocketError(event: unknown): unknown {
   return event instanceof Error ? event : (error ?? new Error(message || "Kubernetes exec failed"));
 }
 
-let kubernetesModule: Promise<typeof KubernetesClient> | undefined;
-
-/** Deferred so deployments that never select this provider do not load the SDK at boot. */
-function loadKubernetes(): Promise<typeof KubernetesClient> {
-  kubernetesModule ??= import("@kubernetes/client-node");
-  return kubernetesModule;
-}
+const loadKubernetes = () => import("@kubernetes/client-node");
 
 function podNameForBot(botId: string): string {
   const normalized = botId

@@ -132,6 +132,7 @@ describePostgres("routine tick prompt and model consistency (PostgreSQL)", () =>
     const run = await system.run.findFirstOrThrow({ where: { routineId: routine.id } });
     const task = await system.task.findUniqueOrThrow({ where: { id: run.taskId } });
     expect(task.prompt).toContain("CORRECTED");
+    expect(task.routinePromptPluginFree).toBe(true);
     expect(run).toMatchObject({ modelProvider: "prov-b", modelId: "model-B", modelPinned: true });
   });
 

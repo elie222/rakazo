@@ -19,14 +19,18 @@ import {
   AVAILABILITY_SELECT,
   allowConnectedTool,
   appendEventInTransaction,
+  assertMcpConnectionAllowed,
+  assertMcpOrganizationPolicy,
+  assertNameFreeWhereAvailable,
   assertThreadVisible,
-  assertToolAllowed,
   changeMessageBlocks,
   IsolationError,
   isUniqueViolation,
   lockOwner,
   lockSpacePolicy,
   mcpServerToolKeys,
+  NameTakenError,
+  organizationMcpServerWhere,
   personalOrOrganizationItemIn,
   runAsSystem,
   runAsSystemInTransaction,
@@ -181,7 +185,10 @@ async function copyToolRules(
 export function mcpServerAccountRoutes(ctx: RouterContext) {
   const { deps, authed, prepareMcpServer, insertMcpServer, announceMcpServer } = ctx;
 
-  async function addAccount(actor: Actor, input: McpServerAccountInput) {
+  async function addAccount(
+    actor: Actor,
+    input: Omit<McpServerAccountInput, "name"> & { name: string | null },
+  ) {
     const ownParent = {
       id: input.id,
       ...personalOrOrganizationItemIn(actor),
@@ -189,6 +196,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     };
     const parent = await deps.prisma.mcpServer.findFirst({ where: ownParent });
     if (!parent) throw new IsolationError();
+    await assertMcpOrganizationPolicy(deps.prisma, actor, parent);
     // A plugin's server is removed and placed with the plugin, which knows nothing of accounts.
     if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId || parent.installId)
       throw new ClientError("BAD_REQUEST", "This MCP server cannot have other accounts.");
@@ -203,10 +211,10 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       (!input.expectedEndpoint ||
         normalizeMcpEndpoint(server.endpoint) === normalizeMcpEndpoint(input.expectedEndpoint));
     if (!matchesExpected(parent)) throw new ClientError("CONFLICT", ACCOUNT_ADDRESS_CHANGED);
-    const accountConfig = (server: typeof parent) =>
+    const accountConfig = (server: typeof parent, label: string) =>
       McpServerConfigInput.parse({
-        slug: accountSlug(server.slug, input.name),
-        name: `${server.name.slice(0, 117 - input.name.length).trim()} (${input.name})`,
+        slug: accountSlug(server.slug, label),
+        name: `${server.name.slice(0, 117 - label.length).trim()} (${label})`,
         description: server.description,
         transport: server.transport,
         endpoint: server.endpoint,
@@ -216,7 +224,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         headers: input.headers,
         oauthClient: input.oauthClient,
       });
-    const config = accountConfig(parent);
+    const config = accountConfig(parent, input.name ?? "2");
     const stored = await prepareMcpServer(actor, config);
     const { row, event } = await persistPreparedSecret(
       deps.prisma,
@@ -237,6 +245,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               include: { availableIn: AVAILABILITY_SELECT },
             });
             if (!current) throw new IsolationError();
+            await assertMcpOrganizationPolicy(tx, actor, current);
             if (
               current.spaceId !== parent.spaceId ||
               current.slug !== parent.slug ||
@@ -249,7 +258,33 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
                   ? ACCOUNT_ADDRESS_CHANGED
                   : "This MCP server changed. Try again.",
               );
-            const row = await insertMcpServer(tx, actor, accountConfig(current), stored, {
+            let label = input.name;
+            if (label === null) {
+              const visible = await tx.mcpServer.findMany({
+                where: personalOrOrganizationItemIn(actor),
+                select: { slug: true },
+              });
+              const taken = new Set(visible.map((row) => row.slug));
+              for (let number = 2; ; number++) {
+                const slug = accountSlug(current.slug, String(number));
+                if (taken.has(slug)) continue;
+                // A server in another Space can also overlap this account's availability.
+                try {
+                  await assertNameFreeWhereAvailable(
+                    tx,
+                    "mcpServer",
+                    actor,
+                    slug,
+                    spaceAvailability(current),
+                  );
+                  label = String(number);
+                  break;
+                } catch (error) {
+                  if (!(error instanceof NameTakenError)) throw error;
+                }
+              }
+            }
+            const row = await insertMcpServer(tx, actor, accountConfig(current, label), stored, {
               // The account is where its parent is and keeps the parent's bots and tool limits.
               availability: spaceAvailability(current),
               allBots: current.allBots,
@@ -300,14 +335,14 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     actor: Actor,
     { name, endpoint: address, account, card }: RpcInput<"mcp/servers/connect">,
   ) {
-    if (card && !account?.addName)
+    if (card && account?.addName === undefined)
       await deps.prisma.$transaction(
         (tx) => checkAppAccount(tx, actor, card, account?.id, address),
         THREAD_LOCK_TRANSACTION_OPTIONS,
       );
     if (account) {
       if (!card) throw new ClientError("BAD_REQUEST", "Choose an account from a connection card.");
-      if (account.addName)
+      if (account.addName !== undefined)
         return addAccount(actor, {
           id: account.id,
           name: account.addName,
@@ -326,7 +361,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
       });
       if (!row || normalizeMcpEndpoint(row.endpoint) !== normalizeMcpEndpoint(address))
         throw new AppCardChangedError();
-      if (account.editClient) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(row));
+      await assertMcpConnectionAllowed(deps.prisma, actor, row);
       return mcpServerDto(
         row,
         await ctx.mcpOAuth.summaryFor(row, actor),
@@ -353,6 +388,7 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               enabled: true,
               endpoint: { not: null },
               accountOfId: null,
+              AND: [organizationMcpServerWhere(actor.spaceId)],
             },
             include: { availableIn: AVAILABILITY_SELECT },
             orderBy: { createdAt: "asc" },

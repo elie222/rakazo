@@ -87,7 +87,7 @@ function buttonByLabel(label: string) {
 }
 
 describe("ProductChangelogCard", () => {
-  it("steps through unread updates, opens the deep link, and persists dismissal", async () => {
+  it("steps through unread updates, opens the deep link without jumping, and persists dismissal on dismiss", async () => {
     const { update, changelog, onOpenIntegrations } = await renderCard();
 
     expect(container.textContent).toContain("Bot avatar styles");
@@ -110,13 +110,28 @@ describe("ProductChangelogCard", () => {
     });
 
     expect(onOpenIntegrations).toHaveBeenCalledTimes(1);
-    expect(update).toHaveBeenCalledWith({ dismissChangelogIds: ["2026-12-integrations"] });
+    expect(update).not.toHaveBeenCalled();
     expect(changelog).toHaveBeenCalledWith({
       entryId: "2026-12-integrations",
       action: "cta_clicked",
       surface: "web",
     });
-    expect(container.textContent).toContain("Bot avatar styles");
+    expect(container.textContent).toContain("New integrations");
+    expect(container.textContent).toContain("2/2");
+
+    await act(async () => {
+      buttonByLabel("Dismiss")?.click();
+    });
+
+    expect(update).toHaveBeenCalledWith({
+      dismissChangelogIds: ["2026-12-avatars", "2026-12-integrations"],
+    });
+    expect(changelog).toHaveBeenCalledWith({
+      entryId: "2026-12-integrations",
+      action: "dismissed",
+      surface: "web",
+    });
+    expect(container.querySelector('[data-testid="product-changelog-card"]')).toBeNull();
   });
 
   it("hides itself for accounts created after the latest update", async () => {

@@ -336,6 +336,9 @@ describe("model settings", () => {
       };
       const deps = {
         prisma: {
+          space: {
+            findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }),
+          },
           spacePolicy: { findUnique: async () => null },
           userModelCredential: { findFirst: vi.fn(async () => connection()) },
           secret: { findFirst: readSecret },

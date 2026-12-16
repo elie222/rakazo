@@ -31,6 +31,7 @@ const MeetingCalendarOccurrenceSchema = z.object({
   endsAt: z.number(),
   platform: MeetingPlatformSchema,
   recurring: z.boolean(),
+  automatic: z.boolean().optional(),
   selection: z.enum(["none", "once", "series", "skipped", "another_bot"]),
   scheduled: z.boolean(),
   quotaReached: z.boolean().optional(),
@@ -43,6 +44,7 @@ const MeetingCalendarUpcomingSchema = z.object({
   connected: z.boolean(),
   connecting: z.boolean().optional(),
   disconnecting: z.boolean().optional(),
+  autoJoin: z.enum(["off", "this_bot", "another_bot"]).optional(),
   calendarLabel: z.string(),
   /** `password` calendars connect with a server address and app password instead of OAuth. */
   signIn: z.enum(["oauth", "password"]).optional(),
@@ -78,6 +80,7 @@ export const meetingCalendarRpc = {
         }),
       )
       .output(z.void()),
+    autoJoin: oc.input(bot.extend({ enabled: z.boolean() })).output(z.void()),
     connectAccount: oc.input(bot.extend(MeetingCalendarAccountSchema.shape)).output(z.void()),
     select: oc
       .input(
