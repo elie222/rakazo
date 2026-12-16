@@ -7,7 +7,7 @@ export type ProductChangelogPreviewId =
   | "point-and-ask"
   | "dev-sandboxes";
 
-export type ProductChangelogSettingsSection =
+type ProductChangelogSettingsSection =
   | "general"
   | "organization"
   | "spaces"
@@ -58,16 +58,16 @@ export interface ProductChangelogEntry {
  * Keep entries rare and high-signal — see `.agents/skills/product-changelog/SKILL.md`.
  */
 export const PRODUCT_CHANGELOG: readonly ProductChangelogEntry[] = [
-  {
-    id: "2026-12-bot-avatar-styles",
-    publishedAt: "2026-12-15T00:00:00Z",
-    title: "Bot avatar styles",
-    summary: "Switch between avatar packs for all your bots in General settings.",
-    actionLabel: "Customize avatars",
-    action: { kind: "settings", section: "general" },
-    preview: "bot-avatar-styles",
-  },
-  // Temporarily hidden while live voice issues are being resolved.
+  // Temporarily hidden while we rework the changelog cards.
+  // {
+  //   id: "2026-12-bot-avatar-styles",
+  //   publishedAt: "2026-12-15T00:00:00Z",
+  //   title: "Bot avatar styles",
+  //   summary: "Switch between avatar packs for all your bots in General settings.",
+  //   actionLabel: "Customize avatars",
+  //   action: { kind: "settings", section: "general" },
+  //   preview: "bot-avatar-styles",
+  // },
   // {
   //   id: "2026-12-live-voice-chat",
   //   publishedAt: "2026-12-14T18:00:00Z",
@@ -77,23 +77,35 @@ export const PRODUCT_CHANGELOG: readonly ProductChangelogEntry[] = [
   //   action: { kind: "settings", section: "voice" },
   //   preview: "live-voice-chat",
   // },
-  {
-    id: "2026-12-point-and-ask",
-    publishedAt: "2026-12-14T12:00:00Z",
-    title: "Point and Ask",
-    summary: "Pick anything on screen from the menu bar or a shortcut to ask a bot about it.",
-    actionLabel: "Set up shortcut",
-    action: { kind: "settings", section: "general" },
-    platforms: ["desktop"],
-    preview: "point-and-ask",
-  },
-  {
-    id: "2026-12-dev-sandboxes",
-    publishedAt: "2026-12-14T06:00:00Z",
-    title: "On-demand computers",
-    summary: "Ask a bot in chat to spin up a fresh, separate computer for any task.",
-    preview: "dev-sandboxes",
-  },
+  // {
+  //   id: "2026-12-point-and-ask",
+  //   publishedAt: "2026-12-14T12:00:00Z",
+  //   title: "Point and Ask",
+  //   summary: "Pick anything on screen from the menu bar or a shortcut to ask a bot about it.",
+  //   actionLabel: "Set up shortcut",
+  //   action: { kind: "settings", section: "general" },
+  //   platforms: ["desktop"],
+  //   preview: "point-and-ask",
+  // },
+  // {
+  //   id: "2026-12-dev-sandboxes",
+  //   publishedAt: "2026-12-14T06:00:00Z",
+  //   title: "On-demand computers",
+  //   summary: "Ask a bot in chat to spin up a fresh, separate computer for any task.",
+  //   preview: "dev-sandboxes",
+  // },
+];
+
+/**
+ * Previously shipped changelog ids suppressed in `me.dismissedChangelogIds` so already-installed
+ * mobile and desktop builds hide them immediately without waiting on a new store release.
+ */
+export const HIDDEN_PRODUCT_CHANGELOG_IDS: readonly string[] = [
+  "2026-12-bot-avatar-styles",
+  "2026-12-live-voice-chat",
+  "2026-12-use-your-computer",
+  "2026-12-point-and-ask",
+  "2026-12-dev-sandboxes",
 ];
 
 const DEFAULT_MAX_VISIBLE = 5;
