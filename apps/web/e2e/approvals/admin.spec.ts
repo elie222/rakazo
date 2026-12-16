@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, makeAdmin, signup } from "../helpers/helpers";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  makeAdmin,
+  refocus,
+  signup,
+} from "../helpers/helpers";
 
 test.afterEach(async ({ page }) => {
   // A makeAdmin route.fetch can still be in flight when the test finishes.
@@ -104,6 +110,7 @@ test("an admin can trigger a server update when the updater sidecar is enabled",
   await page.route("**/rpc/bootstrap", (route) => makeAdmin(route, "bootstrap"));
   await page.route("**/rpc/releaseFreshness", (route) => route.fulfill({ json: { json: null } }));
 
+  let scheduledFailure = false;
   let phase: "idle" | "running" | "done" = "idle";
   await page.route("**/rpc/updater/status", (route) => {
     const body =
@@ -133,8 +140,10 @@ test("an admin can trigger a server update when the updater sidecar is enabled",
               revision: "2222222222222222222222222222222222222222",
               lastRun: {
                 startedAt: "2026-12-10T20:00:00.000Z",
-                finishedAt: "2026-12-10T20:01:00.000Z",
-                ok: true,
+                finishedAt: scheduledFailure
+                  ? "2026-12-10T20:02:00.000Z"
+                  : "2026-12-10T20:01:00.000Z",
+                ok: !scheduledFailure,
                 fromCommit: "1111111111111111111111111111111111111111",
                 toCommit: "2222222222222222222222222222222222222222",
                 fromTag: "sha-1111111111111111111111111111111111111111",
@@ -143,8 +152,8 @@ test("an admin can trigger a server update when the updater sidecar is enabled",
                 repoUrl: "https://github.com/elie222/rakazo",
                 branch: "main",
                 restart: "recreated",
-                restartAdvice: "Updated.",
-                error: null,
+                restartAdvice: scheduledFailure ? "" : "Updated.",
+                error: scheduledFailure ? "Could not check the next release." : null,
                 steps: [],
               },
             };
@@ -183,6 +192,15 @@ test("an admin can trigger a server update when the updater sidecar is enabled",
   const updateButton = section.getByRole("button", { name: "Update server" });
   await expect(updateButton).toBeEnabled();
 
+  // Another admin updates the server while this tab is in the background.
+  phase = "done";
+  await refocus(page);
+  await expect(section.getByText("Up to date")).toBeVisible();
+  await expect(updateButton).toBeHidden();
+  phase = "idle";
+  await refocus(page);
+  await expect(updateButton).toBeEnabled();
+
   for (const theme of ["dark", "light"]) {
     await page.evaluate((theme) => localStorage.setItem("rakazo.uiAppearance", theme), theme);
     await page.reload();
@@ -196,5 +214,11 @@ test("an admin can trigger a server update when the updater sidecar is enabled",
   await expect(section.getByText("Server updated. Reload to use the new version.")).toBeVisible({
     timeout: 10_000,
   });
-  await expect(section.getByRole("button", { name: "Reload" })).toBeVisible();
+  const reload = section.getByRole("button", { name: "Reload" });
+  await expect(reload).toBeVisible();
+
+  scheduledFailure = true;
+  await refocus(page);
+  await expect(section.getByText("Could not check the next release.")).toBeVisible();
+  await expect(reload).toBeVisible();
 });
