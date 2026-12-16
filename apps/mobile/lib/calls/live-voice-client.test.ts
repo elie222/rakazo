@@ -1,4 +1,5 @@
 import { AiConsentBlocked } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { LiveVoiceSocket, NativeLiveAudioModule } from "./live-voice-client";
 import { liveVoiceWsUrl, startMobileLiveVoiceSession } from "./live-voice-client";
@@ -110,10 +111,12 @@ describe("mobile live voice client", () => {
     });
     await vi.waitFor(() => {
       expect(fakeAudio.native.start).toHaveBeenCalledWith(24_000);
-      expect(updates).toContainEqual({ phase: "listening", caption: "" });
+      expect(fakeAudio.native.setMuted).toHaveBeenCalledWith(false);
     });
 
+    expect(updates).toEqual([]);
     fakeAudio.emitAudio("AAAA");
+    expect(updates).toContainEqual({ phase: "listening", caption: "" });
     expect(fakeWs.sent).toEqual([JSON.stringify({ type: "audio", payload: "AAAA" })]);
 
     fakeWs.socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "BBBB" }) });
@@ -142,6 +145,73 @@ describe("mobile live voice client", () => {
     expect(onFallback).not.toHaveBeenCalled();
     expect(onEnd).not.toHaveBeenCalled();
   });
+
+  it.each(["no frames", "greeting", "first frame", "hang up", "hang up during stop"])(
+    "only hands off an unmuted, empty stream after releasing the microphone: %s",
+    async (scenario) => {
+      vi.useFakeTimers();
+      try {
+        const fake = createFakeNative();
+        const { socket } = createFakeSocket();
+        const stopped = deferred<void>();
+        fake.native.stop = vi.fn(() => stopped.promise);
+        const onFallback = vi.fn();
+        let active = true;
+        let held = true;
+        const client = startMobileLiveVoiceSession(
+          {
+            botId: "bot-1",
+            callId: "call-1",
+            requestContext: { apiBase: "https://app.example.com", headers: {} },
+            isActive: () => active,
+            isMuted: () => held,
+            onUpdate: vi.fn(),
+            onConsentBlocked: vi.fn(),
+            onFallback,
+            onEnd: vi.fn(),
+          },
+          {
+            loadNative: async () => fake.native,
+            ensureConsent: async () => undefined,
+            requestMicPermission: async () => ({ granted: true }),
+            createWebSocket: () => socket,
+          },
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        socket.onmessage?.({ data: JSON.stringify({ type: "ready" }) });
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(fake.native.stop).not.toHaveBeenCalled();
+        held = false;
+        client.setMuted(false);
+        await vi.advanceTimersByTimeAsync(2000);
+        client.setMuted(true);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(fake.native.stop).not.toHaveBeenCalled();
+        client.setMuted(false);
+        if (scenario === "greeting") {
+          socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "AAAA" }) });
+          await vi.advanceTimersByTimeAsync(4000);
+          expect(fake.native.stop).not.toHaveBeenCalled();
+          fake.emitDrained();
+        }
+        if (scenario === "first frame") fake.emitAudio("AAAA");
+        if (scenario === "hang up") client.close();
+        await vi.advanceTimersByTimeAsync(3500);
+        expect(onFallback).not.toHaveBeenCalled();
+        if (scenario === "hang up during stop") active = false;
+        stopped.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        if (scenario === "no frames" || scenario === "greeting")
+          expect(onFallback).toHaveBeenCalledWith(expect.any(String));
+        else expect(onFallback).not.toHaveBeenCalled();
+        client.close();
+        expect(fake.native.stop).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("falls back when the socket closes before ready and surfaces consent refusal", async () => {
     const fakeAudio = createFakeNative();
