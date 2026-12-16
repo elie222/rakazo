@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { VoiceInfo } from "@rakazo/contracts";
 import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
+import { DisclosureRow } from "../../components/models/model-connection-fields";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { errorText } from "../api/user-error";
 import { native, useThemedStyles } from "../native/native";
@@ -24,6 +25,7 @@ export function VoiceIdLookupSection({
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createVoiceStyles);
+  const [open, setOpen] = useState(false);
   const [voiceIdInput, setVoiceIdInput] = useState("");
   const [checking, setChecking] = useState(false);
   const [found, setFound] = useState<VoiceInfo | null>(null);
@@ -58,47 +60,54 @@ export function VoiceIdLookupSection({
     if (await onConfirm(found)) {
       setFound(null);
       setVoiceIdInput("");
+      setOpen(false);
     }
   }
 
   return (
     <>
-      <Text style={styles.fieldLabel}>{t`Voice ID`}</Text>
-      <TextInput
-        accessibilityLabel={t`Voice ID`}
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!busy}
-        value={voiceIdInput}
-        onChangeText={(next) => {
-          setVoiceIdInput(next);
-          setFound(null);
-        }}
-        onSubmitEditing={() => void lookupVoice()}
-        placeholder={t`Paste a voice ID`}
-        placeholderTextColor={native.tertiaryLabel}
-        style={styles.input}
+      <DisclosureRow
+        label={t`Or use a voice ID`}
+        expanded={open}
+        onPress={() => setOpen((current) => !current)}
       />
-      <NativeActionButton
-        disabled={busy || !voiceIdInput.trim()}
-        label={checking ? t`Checking…` : t`Check`}
-        onPress={() => void lookupVoice()}
-      />
-      {found ? (
-        <View style={styles.group}>
-          <View style={styles.groupRow}>
-            <View style={styles.rowCopy}>
-              <Text style={styles.cardTitle}>{found.label}</Text>
-              {found.description ? <Text style={styles.note}>{found.description}</Text> : null}
-            </View>
-          </View>
-          <NativeActionButton
-            disabled={busy}
-            label={t`Use voice`}
-            onPress={() => void confirmVoice()}
-            prominence="primary"
+      {open ? (
+        <>
+          <TextInput
+            accessibilityLabel={t`Voice ID`}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+            value={voiceIdInput}
+            onChangeText={(next) => {
+              setVoiceIdInput(next);
+              setFound(null);
+            }}
+            onSubmitEditing={() => void lookupVoice()}
+            placeholder={t`Paste a voice ID`}
+            placeholderTextColor={native.tertiaryLabel}
+            style={styles.input}
           />
-        </View>
+          <NativeActionButton
+            disabled={busy || !voiceIdInput.trim()}
+            label={checking ? t`Checking…` : t`Check`}
+            onPress={() => void lookupVoice()}
+          />
+          {found ? (
+            <View style={styles.groupRow}>
+              <View style={styles.rowCopy}>
+                <Text style={styles.cardTitle}>{found.label}</Text>
+                {found.description ? <Text style={styles.note}>{found.description}</Text> : null}
+              </View>
+              <NativeActionButton
+                disabled={busy}
+                label={t`Use voice`}
+                onPress={() => void confirmVoice()}
+                prominence="primary"
+              />
+            </View>
+          ) : null}
+        </>
       ) : null}
     </>
   );

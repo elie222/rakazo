@@ -137,14 +137,14 @@ it("offers the speech models a provider lists and follows the new model's voices
       );
     });
     const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
-    // Provider, voice and speech model, once the model list has loaded.
+    // Provider, speech model and voice, once the model list has loaded.
     await vi.waitFor(() => expect(selects()).toHaveLength(3));
-    expect(selects()[1]?.textContent).toContain("alloy");
+    expect(selects()[2]?.textContent).toContain("alloy");
     expect(speechModelInput(container)).toBeUndefined();
     const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
 
     // A voice picked earlier must not keep the form from following the next model change.
-    await act(async () => selects()[1]!.click());
+    await act(async () => selects()[2]!.click());
     await act(async () =>
       options()
         .find((option) => option.textContent === "nova")!
@@ -156,7 +156,7 @@ it("offers the speech models a provider lists and follows the new model's voices
       provider: "openrouter",
     });
 
-    await act(async () => selects()[2]!.click());
+    await act(async () => selects()[1]!.click());
     expect(options().map((option) => option.textContent)).toEqual([
       "Default",
       "Mistral: Voxtral",
@@ -173,7 +173,7 @@ it("offers the speech models a provider lists and follows the new model's voices
       provider: "openrouter",
       speechModel: "mistralai/voxtral-mini-tts-2603",
     });
-    await vi.waitFor(() => expect(selects()[1]?.textContent).toContain("en_paul"));
+    await vi.waitFor(() => expect(selects()[2]?.textContent).toContain("en_paul"));
     expect(voice.setVoice).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
@@ -226,13 +226,17 @@ it("names the default speech model and lets a voice ID be checked and confirmed"
     });
     const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
     await vi.waitFor(() => expect(selects()).toHaveLength(3));
-    expect(selects()[2]?.textContent).toContain("Default (Starter TTS)");
+    expect(selects()[1]?.textContent).toContain("Default (Starter TTS)");
 
-    const voiceIdField = [...container.querySelectorAll("input")].find((input) => {
-      const label = container.querySelector(`label[for="${input.id}"]`);
-      return label?.textContent === "Voice ID";
-    });
-    expect(voiceIdField).toBeDefined();
+    // Voice ID lookup stays folded until asked for.
+    expect(container.querySelector('input[aria-label="Voice ID"]')).toBeNull();
+    const revealLookup = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Or use a voice ID",
+    );
+    await act(async () => revealLookup!.click());
+
+    const voiceIdField = container.querySelector<HTMLInputElement>('input[aria-label="Voice ID"]');
+    expect(voiceIdField).not.toBeNull();
     const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     await act(async () => {
       setValue?.call(voiceIdField, "custom-voice-42");
@@ -258,7 +262,8 @@ it("names the default speech model and lets a voice ID be checked and confirmed"
       voiceId: "custom-voice-42",
       provider: "fish-audio",
     });
-    await vi.waitFor(() => expect(selects()[1]?.textContent).toContain("Morgan"));
+    await vi.waitFor(() => expect(selects()[2]?.textContent).toContain("Morgan"));
+    expect(container.querySelector('input[aria-label="Voice ID"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();

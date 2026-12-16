@@ -842,6 +842,25 @@ export function VoiceSettingsOverlay({
               </div>
             </SettingsRow>
           ) : null}
+          {selected && credential && selected.speechModel ? (
+            <VoiceSpeechModelRow
+              value={speechModel}
+              choices={speechModelChoices}
+              listsModels={listsSpeechModels}
+              defaultModel={selected.defaultSpeechModel}
+              disabled={busy}
+              onChange={(next) => {
+                edited.current.add("speechModel");
+                setSpeechModel(next);
+              }}
+              onSelect={(next) => {
+                edited.current.add("speechModel");
+                setSpeechModel(next);
+                void saveSpeechModel(next);
+              }}
+              onBlur={() => void saveSpeechModel()}
+            />
+          ) : null}
           {selected && credential ? (
             <SettingsRow
               label={t`Voice`}
@@ -894,36 +913,18 @@ export function VoiceSettingsOverlay({
                   {sampleButton}
                 </>
               }
-            />
-          ) : null}
-          {selected && credential && selected.voiceLookup ? (
-            <VoiceIdLookupRow
-              key={selected.id}
-              provider={selected.id}
-              scope={scope}
-              disabled={busy}
-              onConfirm={confirmLookedUpVoice}
-              onError={setError}
-            />
-          ) : null}
-          {selected && credential && selected.speechModel ? (
-            <VoiceSpeechModelRow
-              value={speechModel}
-              choices={speechModelChoices}
-              listsModels={listsSpeechModels}
-              defaultModel={selected.defaultSpeechModel}
-              disabled={busy}
-              onChange={(next) => {
-                edited.current.add("speechModel");
-                setSpeechModel(next);
-              }}
-              onSelect={(next) => {
-                edited.current.add("speechModel");
-                setSpeechModel(next);
-                void saveSpeechModel(next);
-              }}
-              onBlur={() => void saveSpeechModel()}
-            />
+            >
+              {selected.voiceLookup ? (
+                <VoiceIdLookupRow
+                  key={selected.id}
+                  provider={selected.id}
+                  scope={scope}
+                  disabled={busy}
+                  onConfirm={confirmLookedUpVoice}
+                  onError={setError}
+                />
+              ) : null}
+            </SettingsRow>
           ) : null}
           {scope === "account" ? (
             <SettingsSwitchRow

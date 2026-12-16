@@ -1,8 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { SettingsScope, VoiceInfo } from "@rakazo/contracts";
-import { Button, Input } from "@rakazo/ui-web";
-import { useId, useRef, useState } from "react";
-import { SettingsRow } from "../../components/settings/SettingsRows";
+import { Button, Disclosure, Input } from "@rakazo/ui-web";
+import { useRef, useState } from "react";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorText } from "../../lib/query/user-error";
 import { isComposingKey } from "../shell/shell-shortcuts";
@@ -22,7 +21,7 @@ export function VoiceIdLookupRow({
 }) {
   const { t } = useLingui();
   const rpc = useSpaceRpc();
-  const inputId = useId();
+  const [open, setOpen] = useState(false);
   const [voiceIdInput, setVoiceIdInput] = useState("");
   const [checking, setChecking] = useState(false);
   const [found, setFound] = useState<VoiceInfo | null>(null);
@@ -53,57 +52,66 @@ export function VoiceIdLookupRow({
     if (await onConfirm(found)) {
       setFound(null);
       setVoiceIdInput("");
+      setOpen(false);
     }
   }
 
   return (
-    <SettingsRow
-      label={t`Voice ID`}
-      labelFor={inputId}
-      control={
-        <>
-          <Input
-            id={inputId}
-            className="w-56 max-w-full"
-            autoComplete="off"
-            spellCheck={false}
-            value={voiceIdInput}
-            disabled={busy}
-            placeholder={t`Paste a voice ID`}
-            onChange={(event) => {
-              setVoiceIdInput(event.target.value);
-              setFound(null);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
-              event.preventDefault();
-              void lookupVoice();
-            }}
-          />
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy || !voiceIdInput.trim()}
-            onClick={() => void lookupVoice()}
-          >
-            {checking ? <Trans>Checking…</Trans> : <Trans>Check</Trans>}
-          </Button>
-        </>
-      }
+    <Disclosure
+      className="mt-3 text-body-sm leading-[1.5] text-muted-foreground"
+      open={open}
+      onOpenChange={setOpen}
+      summary={<Trans>Or use a voice ID</Trans>}
     >
-      {found ? (
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
-          <div className="min-w-0">
-            <div className="truncate text-body-sm font-medium text-foreground">{found.label}</div>
-            {found.description ? (
-              <div className="truncate text-caption text-muted-foreground">{found.description}</div>
-            ) : null}
+      {open ? (
+        <div className="mt-3 space-y-3">
+          <div className="flex items-center gap-2">
+            <Input
+              aria-label={t`Voice ID`}
+              className="flex-1"
+              autoComplete="off"
+              spellCheck={false}
+              value={voiceIdInput}
+              disabled={busy}
+              placeholder={t`Paste a voice ID`}
+              onChange={(event) => {
+                setVoiceIdInput(event.target.value);
+                setFound(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || isComposingKey(event.nativeEvent)) return;
+                event.preventDefault();
+                void lookupVoice();
+              }}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy || !voiceIdInput.trim()}
+              onClick={() => void lookupVoice()}
+            >
+              {checking ? <Trans>Checking…</Trans> : <Trans>Check</Trans>}
+            </Button>
           </div>
-          <Button type="button" disabled={busy} onClick={() => void confirmVoice()}>
-            <Trans>Use voice</Trans>
-          </Button>
+          {found ? (
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                <div className="truncate text-body-sm font-medium text-foreground">
+                  {found.label}
+                </div>
+                {found.description ? (
+                  <div className="truncate text-caption text-muted-foreground">
+                    {found.description}
+                  </div>
+                ) : null}
+              </div>
+              <Button type="button" disabled={busy} onClick={() => void confirmVoice()}>
+                <Trans>Use voice</Trans>
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
-    </SettingsRow>
+    </Disclosure>
   );
 }
