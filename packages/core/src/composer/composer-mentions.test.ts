@@ -367,8 +367,27 @@ describe("mentionConnectorsFrom", () => {
         connectionId: "c1",
         logo: "https://example.test/gmail.svg",
       },
-      { id: "c2", name: "Notion", authStatus: "needs_auth", connectionId: "c2" },
+      { id: "c2", name: "Notion", authStatus: "needs_auth" },
     ]);
+  });
+
+  it("omits needs_auth real connections from mentionPayload and appends connector intent", () => {
+    const [notion] = buildComposerMentionOptions({
+      query: "",
+      bots: [],
+      groups: [],
+      routines: [],
+      connectors: mentionConnectorsFrom([
+        { id: "c2", displayName: "Notion", provider: "notion", status: "revoked" },
+      ]),
+    });
+    const plan = resolveComposerSendPlan({
+      text: "@Notion summarize",
+      mentions: [notion!],
+      hasAttachments: false,
+    });
+    expect(plan.mentionPayload).toEqual([]);
+    expect(plan.trimmed).toBe("summarize\n\nUse these connectors if relevant: Notion.");
   });
 });
 

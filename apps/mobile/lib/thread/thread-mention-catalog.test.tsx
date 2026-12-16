@@ -290,7 +290,6 @@ describe("screen-owned mention catalog", () => {
           id: "pending",
           name: "Example account",
           authStatus: "needs_auth",
-          connectionId: "pending",
         },
       ],
     });

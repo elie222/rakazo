@@ -97,14 +97,15 @@ export function mentionConnectorsFrom(
   const needsAuth: MentionPickerConnector[] = [];
   for (const row of connections) {
     const logo = catalogLogoFor(row, catalog);
+    const isConnected = row.status === "connected";
     const entry: MentionPickerConnector = {
       id: row.id,
       name: row.displayName,
-      authStatus: row.status === "connected" ? "connected" : "needs_auth",
-      connectionId: row.id,
+      authStatus: isConnected ? "connected" : "needs_auth",
+      ...(isConnected ? { connectionId: row.id } : {}),
       ...(logo ? { logo } : {}),
     };
-    if (entry.authStatus === "connected") connected.push(entry);
+    if (isConnected) connected.push(entry);
     else needsAuth.push(entry);
   }
   return [...connected, ...needsAuth];
@@ -375,8 +376,8 @@ export function toThreadMentionPayload(
       continue;
     }
     if (mention.kind === "connector") {
+      if (mention.authStatus === "needs_auth") continue;
       const connectionId = mention.connectionId ?? mention.id;
-      if (mention.authStatus === "needs_auth" && !mention.connectionId) continue;
       if (!connectionId || connectionId.startsWith("catalog:")) continue;
       payload.push({ kind: "connector", id: connectionId });
     }
