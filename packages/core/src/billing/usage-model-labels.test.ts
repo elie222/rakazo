@@ -2,6 +2,20 @@ import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { expect, it } from "vitest";
 import { usageHistoryBars, usageModelKey, usageModelLabels } from "./usage-model-labels.js";
 
+it("distinguishes a custom name from the localized filter reset without changing its key", () => {
+  const model = { provider: "openai-compatible", model: "alpha" };
+  const key = usageModelKey(model);
+  const names = usageModelLabels(
+    [model],
+    [],
+    "Unknown",
+    new Map([[key, "Tous  les modèles"]]),
+    "Tous les modèles",
+  );
+  expect(names.options[0]?.label).toBe("1. Tous  les modèles");
+  expect(names.byKey.get(key)).toBe(names.options[0]);
+});
+
 it("indexes a large history while preserving matching distinct row and filter labels", () => {
   const models = Array.from({ length: 100_000 }, (_, index) => ({
     provider: "alpha",
@@ -14,7 +28,7 @@ it("indexes a large history while preserving matching distinct row and filter la
     providerName: "Alpha AI",
   }));
   expectLinearTime(() => {
-    const labels = usageModelLabels(models, catalog, "Unlisted model");
+    const labels = usageModelLabels(models, catalog, "Unlisted model", undefined, "All models");
     expect(labels.options).toHaveLength(models.length);
     expect(labels.byKey.get(usageModelKey(models[0]!))).toBe(labels.options[0]);
     expect(labels.options[0]?.label).toBe("1. Shared model (Alpha AI)");
