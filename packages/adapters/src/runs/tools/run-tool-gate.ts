@@ -9,7 +9,6 @@ import {
   connectorReadRequiresApproval,
   connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
-  containsSecret,
   decisiveActionApprovalRules,
   displayName,
   outboundSiteGate,
@@ -59,7 +58,6 @@ import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
 import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
-import { LOCATION_INPUT_UNAVAILABLE } from "../../personal-calendar/mac-app.prompt.js";
 import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
@@ -86,7 +84,7 @@ import {
 import { enqueueSteeringContinuation, renewRunLease } from "../lifecycle/run-lifecycle.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
 import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
-import { refusal } from "../turn/tool-refusal.js";
+import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
@@ -143,12 +141,6 @@ export type ToolHandler = (ctx: RunContext, call: ToolCall) => Promise<unknown>;
 export type ToolHandlers = Record<string, ToolHandler>;
 
 type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
-
-export function locationInputRefusal(ctx: RunContext, input: unknown) {
-  const coordinates = ctx.state.locationSecrets;
-  if (coordinates && containsSecret(input, coordinates))
-    return refusal("location_disclosure", LOCATION_INPUT_UNAVAILABLE);
-}
 
 /**
  * Decide whether a resolved call runs, asks the owner, is reviewed, or is refused, and record

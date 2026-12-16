@@ -70,7 +70,7 @@ export function nativeCalendarScope({ spaceId, userId, sessionId }: Session) {
 }
 
 /** One-to-one chats in a shared Space are readable by other members. */
-export function privateDeviceRun(userId: string): Prisma.RunWhereInput {
+function privateDeviceRun(userId: string): Prisma.RunWhereInput {
   return {
     userId,
     status: "running",
@@ -105,6 +105,20 @@ export function privateDeviceRun(userId: string): Prisma.RunWhereInput {
       },
     },
   };
+}
+
+export async function macAppsAvailable(
+  store: Pick<Store, "run">,
+  run: { id: string; userId: string },
+  digest?: string | null,
+) {
+  if (!digest?.startsWith(MAC_DEVICE_PREFIX)) return false;
+  return Boolean(
+    await store.run.findFirst({
+      where: { id: run.id, ...privateDeviceRun(run.userId) },
+      select: { id: true },
+    }),
+  );
 }
 
 function originatingRun(session: Device, threadId?: string): Prisma.RunWhereInput {
