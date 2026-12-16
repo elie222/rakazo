@@ -1,5 +1,6 @@
 import {
   isVoiceProviderId,
+  voiceCatalogEntry,
   voiceDeploymentConnectionSupported,
   voiceDeploymentModelSupported,
   voiceTranscriptionUsageUnit,
@@ -35,7 +36,9 @@ const deploymentVoiceSchema = z
       .strict(),
     voiceId: z.string().min(1),
     allowUnmeteredUsage: z.boolean().optional(),
-    pricing: z.object({ synthesize: price, transcribe: price }).strict(),
+    pricing: z
+      .object({ synthesize: price, transcribe: price, realtime: price.optional() })
+      .strict(),
   })
   .strict();
 
@@ -76,6 +79,17 @@ export function deploymentVoiceFromEnv(
   if (!value) return undefined;
   try {
     const config = deploymentVoiceSchema.parse(JSON.parse(value));
+    const realtime = config.pricing.realtime;
+    if (
+      realtime &&
+      (!deploymentSupportsRealtime(config) ||
+        realtime.unit !== "seconds" ||
+        !voiceCatalogEntry(config.provider)?.callModels?.some(
+          (model) => model.id === realtime.model,
+        ))
+    ) {
+      throw new Error("Invalid deployment speech configuration");
+    }
     const connection = {
       ...config.connection,
       ttsModel: config.pricing.synthesize.model,

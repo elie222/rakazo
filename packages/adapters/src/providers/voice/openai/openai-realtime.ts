@@ -8,6 +8,7 @@ import {
   realtimeAudioFormatSpec,
 } from "../../../voice/realtime-ws.js";
 import { voiceLanguageHint } from "../../../voice/voice-http.js";
+import { OPENAI_LIVE_MODEL, openOpenAILiveSession } from "./openai-live.js";
 
 export const OPENAI_REALTIME_MODEL = "gpt-realtime-2.1";
 const REALTIME_URL = "wss://api.openai.com/v1/realtime";
@@ -41,6 +42,9 @@ export function openOpenAIRealtimeSession(
   const voice =
     request.voiceId && REALTIME_VOICES.has(request.voiceId) ? request.voiceId : DEFAULT_VOICE;
   const screen = request.tools.some((tool) => tool.name === "screen");
+  if (model === OPENAI_LIVE_MODEL && request.audioFormat === "pcm16_24k" && !screen) {
+    return openOpenAILiveSession(request, context, voice, options.url);
+  }
   const fastScreen =
     screen && (model === OPENAI_REALTIME_MODEL || model === "gpt-realtime-2.1-mini");
   const format = realtimeAudioFormatSpec(request.audioFormat);

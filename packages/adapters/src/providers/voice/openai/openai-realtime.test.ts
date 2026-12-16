@@ -44,6 +44,7 @@ describe("OpenAI realtime session", () => {
         ws.on("message", (data) => {
           const event = JSON.parse(data.toString()) as Record<string, unknown>;
           received.push(event);
+          if (event.type === "session.start") ws.send(JSON.stringify({ type: "session.started" }));
           if (event.type === "session.update") {
             ws.send(JSON.stringify({ type: "session.updated", session: event.session }));
           }
@@ -422,6 +423,88 @@ describe("OpenAI realtime session", () => {
     expect(events.filter((event) => event.type === "closed")).toEqual([
       { type: "closed", error: "The voice service hung up (1011)." },
     ]);
+  });
+
+  it("keeps Live audio flowing, dispatches only the caller transcript through the offset and sends correlated updates", async () => {
+    const session = await openOpenAIRealtimeSession(
+      {
+        apiKey: "fixture",
+        model: "gpt-live-1.1",
+        instructions: "unused",
+        voiceId: "nova",
+        audioFormat: "pcm16_24k",
+        tools: [],
+        onEvent: (event) => events.push(event),
+      },
+      context,
+      { url },
+    );
+    expect(upgrades[0]?.url).not.toContain("?model");
+    expect(received[0]).toMatchObject({
+      type: "session.start",
+      session: {
+        model: "gpt-live-1.1",
+        store: false,
+        delegation: { type: "client" },
+        audio: { format: { rate: 24000, type: "audio/pcm" }, output: { voice: "marin" } },
+      },
+    });
+    session.appendAudio("AQI=");
+    expect(await nextMessage("session.input_audio.append")).toMatchObject({ audio: "AQI=" });
+    const send = (frame: object) => sockets[0]!.send(JSON.stringify(frame));
+    const delta = (id: string, delta: string, start: number, source = "input") =>
+      send({
+        type: `session.${source}_transcript.delta`,
+        event_id: id,
+        delta,
+        start_ms: start,
+        end_ms: start + 5,
+      });
+    const handoff = (id: string, offset: number) =>
+      send({
+        type: "session.delegation.created",
+        delegation: { id, target: "client" },
+        offset_ms: offset,
+      });
+    delta("a", "Check", 0);
+    delta("a", "Check", 0);
+    delta("b", "Sure", 3, "output");
+    delta("c", " trains", 5);
+    delta("d", "Tomorrow", 12);
+    handoff("one", 10);
+    handoff("one", 17);
+    handoff("two", 17);
+    send({ type: "session.output_audio.delta", delta: "AQI=" });
+    handoff("empty", 18);
+    await nextMessage("session.commentary.append");
+    expect(
+      events
+        .filter((e) => e.type === "tool_call")
+        .map((e) => [e.callId, JSON.parse(e.arguments).request]),
+    ).toEqual([
+      ["one", "Check trains"],
+      ["two", "Tomorrow"],
+    ]);
+    expect(events).toContainEqual({ type: "audio", payload: "AQI=" });
+    expect(received.at(-1)).toMatchObject({ delegation_id: "empty" });
+    session.progress?.("two", "working", true);
+    session.progress?.("two", "approval", false);
+    const result = "🚂".repeat(190);
+    session.toolResult("two", result, true);
+    await session.close();
+    const updates = received.filter((e) => e.delegation_id === "two");
+    expect(updates.slice(0, 2)).toMatchObject([
+      { type: "session.thinking.append", content: "working" },
+      { type: "session.commentary.append", content: "approval" },
+    ]);
+    expect(
+      updates
+        .slice(2)
+        .map((e) => e.content)
+        .join(""),
+    ).toBe(result);
+    expect(updates.every((e) => Buffer.byteLength(String(e.content)) <= 450)).toBe(true);
+    expect(received.at(-1)?.type).toBe("session.close");
   });
 
   it("reports a close it asked for without an error", async () => {

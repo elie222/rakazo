@@ -23,7 +23,12 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { openOpenAIRealtimeSession, REALTIME_VOICES } from "./openai-realtime.js";
+import { OPENAI_LIVE_MODEL } from "./openai-live.js";
+import {
+  OPENAI_REALTIME_MODEL,
+  openOpenAIRealtimeSession,
+  REALTIME_VOICES,
+} from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
 const TTS_MODEL = "gpt-4o-mini-tts";
@@ -180,6 +185,10 @@ export const openaiVoice: VoiceProviderDefinition = {
     transcribe: true,
     modelConnection: true,
     realtime: true,
+    callModels: [
+      { id: OPENAI_REALTIME_MODEL, label: "GPT-Realtime 2.1" },
+      { id: OPENAI_LIVE_MODEL, label: "GPT-Live 1.1" },
+    ],
   },
   create: () => new OpenAIVoiceProvider(),
 };

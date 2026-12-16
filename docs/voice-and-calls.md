@@ -14,7 +14,7 @@ system may process speech online. The bot still receives the transcript.
 Your server may supply a default voice connection. To use your own, open **Settings → Voice**,
 pick a **Provider** and add its **API key**:
 
-- **OpenAI**, **Google Gemini**, and **xAI** support live speech-to-speech calls on web and desktop
+- **OpenAI**, **Google Gemini**, and **xAI** support live speech-to-speech calls on web, desktop and mobile
   as well as TTS and transcription. If you already connected the provider in **Models**, leave the
   **API key** empty to reuse that connection.
 - **ElevenLabs** and **Fish Audio** can speak and transcribe.
@@ -32,6 +32,11 @@ pick a **Provider** and add its **API key**:
 
 Then choose a **Voice**, and use **Hear a sample** to check it. **Speech model** and
 **Transcription model** let you pick the provider's models.
+
+For an OpenAI connection, choose **Call model** to switch from GPT-Realtime 2.1 to GPT-Live 1.1.
+The change applies to the next in-app call. Your bot keeps its own reasoning model and tools.
+Live can continue talking while your bot works. Approve actions in chat and use **Hang up** to
+end the call. Point and Ask and calls to businesses keep their existing models.
 
 Voice settings apply to every [space](./spaces.md). A space can customize them in its settings.
 
@@ -95,9 +100,9 @@ In-app calls are enabled by default. On a
 [separately managed server](./self-host-models.md#live-voice-chat-and-calls), the waveform stays
 hidden only if the operator sets `PHONE_CALLS_ENABLED=false`.
 
-With **OpenAI**, **Google Gemini**, or **xAI** connected, web and desktop calls stream live
+With **OpenAI**, **Google Gemini**, or **xAI** connected, web, desktop and compatible mobile apps stream live
 speech-to-speech audio with low-latency barge-in and delegate tool or integration requests to your
-bot automatically. Other providers and mobile use turn-based speech recognition and synthesis.
+bot automatically. Other providers and older mobile builds use turn-based speech recognition and synthesis.
 
 During a call you can
 **Mute**, open the **Transcript**, minimize the call and keep using the app, or **Hang up**. The

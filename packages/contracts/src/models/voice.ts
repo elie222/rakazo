@@ -36,6 +36,8 @@ export const VoiceCatalogEntrySchema = z.object({
   freeformVoice: z.boolean().optional(),
   /** The provider supports low-latency bidirectional live speech-to-speech sessions. */
   realtime: z.boolean().optional(),
+  /** Available in-app call models, default first. */
+  callModels: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
 });
 export type VoiceCatalogEntry = z.infer<typeof VoiceCatalogEntrySchema>;
 
@@ -64,6 +66,7 @@ export const VoiceCredentialSchema = z.object({
   voiceId: z.string(),
   /** Fish speech-model override. Empty uses the deployment default. */
   speechModel: z.string(),
+  callModel: z.string().optional(),
   transcribe: z.boolean(),
   /** Self-hosted server base URL and model ids (never the key). Empty for hosted providers. */
   endpoint: z.string().default(""),

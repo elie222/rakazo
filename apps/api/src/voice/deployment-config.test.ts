@@ -60,6 +60,23 @@ function deps(override = false, cred: unknown = null) {
 beforeEach(() => vi.mocked(remainingSpeechAllowance).mockResolvedValue(1000000n));
 
 describe("deployment speech default", () => {
+  it("accepts only a priced, supported in-app call model", () => {
+    const parse = (model: string, unit = "seconds") =>
+      deploymentVoiceFromEnv(
+        JSON.stringify({
+          ...config,
+          provider: "openai",
+          pricing: {
+            ...config.pricing,
+            transcribe: { ...config.pricing.transcribe, model: "whisper-1" },
+            realtime: { ...price, model, unit },
+          },
+        }),
+      );
+    expect(parse("gpt-live-1.1")?.pricing.realtime?.model).toBe("gpt-live-1.1");
+    expect(() => parse("other")).toThrow("Invalid DEPLOYMENT_VOICE");
+    expect(() => parse("gpt-live-1.1", "tokens")).toThrow("Invalid DEPLOYMENT_VOICE");
+  });
   it("is optional and rejects unsafe pricing without disclosing input", () => {
     expect(deploymentVoiceFromEnv(undefined)).toBeUndefined();
     expect(() =>

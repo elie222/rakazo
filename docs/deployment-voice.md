@@ -13,6 +13,13 @@ calls can also open live speech-to-speech sessions over `/api/voice/live` (cappe
 keeps its selected connection and funding source, tools and approvals. Speech costs are operator
 costs; this path never touches model-credit balances.
 
+To select GPT-Live 1.1 for included OpenAI calls, add a `pricing.realtime` object with the
+same fields as `pricing.transcribe`, using `"model": "gpt-live-1.1"`, `"unit": "seconds"`
+and your reviewed call rate and limit. Keep the existing transcription price and
+`allowUnmeteredUsage` setting. Omit the new object to keep GPT-Realtime 2.1.
+Elapsed-time estimates include quiet periods. The server relays audio over WebSocket.
+Member connections select their own model in Voice settings.
+
 ## Configure
 
 Apply the additive database migration before enabling the deployment default. Set

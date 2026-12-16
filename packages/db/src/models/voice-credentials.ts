@@ -88,7 +88,12 @@ export async function saveVoicePreference(
   prisma: VoicePreferenceClient,
   target: VoiceTarget,
   credentialId: string,
-  data: { voiceId?: string; speechModel?: string | null; isDefault?: true },
+  data: {
+    voiceId?: string;
+    speechModel?: string | null;
+    callModel?: string | null;
+    isDefault?: true;
+  },
 ) {
   if (data.isDefault) {
     const others = { isDefault: true, credentialId: { not: credentialId } };
@@ -151,6 +156,7 @@ function withVoicePreference<
     isDefault: boolean;
     voiceId: string;
     speechModel: string | null;
+    callModel?: string | null;
   },
 >(preference: T) {
   return {
@@ -158,6 +164,7 @@ function withVoicePreference<
     isDefault: preference.isDefault,
     voiceId: preference.voiceId,
     speechModel: preference.speechModel ?? "",
+    callModel: preference.callModel ?? undefined,
   };
 }
 

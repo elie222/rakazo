@@ -86,6 +86,57 @@ function withQueries(ui: ReactNode, client = new QueryClient()) {
   return <QueryClientProvider client={client}>{ui}</QueryClientProvider>;
 }
 
+it("changes the call model independently of the speaker and text to speech", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const cred = { ...fish, provider: "openai", id: "credential", voiceId: "marin" };
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "openai",
+      name: "OpenAI",
+      description: "",
+      transcribe: true,
+      realtime: true,
+      callModels: [
+        { id: "realtime", label: "Realtime" },
+        { id: "live", label: "Live" },
+      ],
+    },
+  ]);
+  voice.credentials.mockReset().mockResolvedValue([cred]);
+  voice.voices.mockReset().mockResolvedValue([{ id: "marin", label: "Marin" }]);
+  voice.status.mockReset().mockResolvedValue({ ready: true, provider: "openai" });
+  voice.setSpeechModel.mockReset().mockResolvedValue({ ...cred, callModel: "live" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
+      ),
+    );
+    const picker = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')].at(-1)!;
+    await vi.waitFor(() => expect(picker().textContent).toContain("Realtime"));
+    await act(async () => picker().click());
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((node) => node.textContent === "Live")!
+        .click(),
+    );
+    expect(voice.setSpeechModel).toHaveBeenCalledWith({
+      scope: "account",
+      provider: "openai",
+      callModel: "live",
+    });
+    expect(picker().textContent).toContain("Live");
+    expect(container.textContent).toContain("Marin");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("offers the speech models a provider lists and follows the new model's voices", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const router = {

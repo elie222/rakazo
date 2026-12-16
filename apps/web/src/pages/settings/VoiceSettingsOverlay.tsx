@@ -105,6 +105,7 @@ export function VoiceSettingsOverlay({
   const autoLanguage = callAutoLanguage.use();
   const apiKeyId = useId();
   const voiceSelectId = useId();
+  const callModelId = useId();
   const speechModelId = useId();
   const baseUrlId = useId();
   const ttsModelId = useId();
@@ -498,10 +499,10 @@ export function VoiceSettingsOverlay({
     }
   }
 
-  async function saveSpeechModel(value = speechModel) {
-    if (!credential || !selected?.speechModel) return;
+  async function saveSpeechModel(value = speechModel, call = false) {
+    if (!credential || !selected || !(call ? selected.callModels : selected.speechModel)) return;
     const next = value.trim();
-    if (next === credential.speechModel) return;
+    if (next === (call ? credential.callModel : credential.speechModel)) return;
     if (speechModelSave.current === next) return;
     speechModelSave.current = next;
     setError(null);
@@ -511,25 +512,34 @@ export function VoiceSettingsOverlay({
       saved = await rpc.voice.setSpeechModel({
         scope,
         provider: selected.id,
-        speechModel: next,
+        ...(call ? { callModel: next } : { speechModel: next }),
       });
-      setSpeechModel(saved.speechModel);
-      // The server moved the voice to one the new model has, unless one was typed meanwhile.
-      if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId);
+      if (!call) {
+        setSpeechModel(saved.speechModel);
+        // The server moved the voice to one the new model has, unless one was typed meanwhile.
+        if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId);
+      }
       const update = (current: VoiceCredential[]) =>
-        current.map((entry) => (entry.id === saved.id ? saved : entry));
+        current.map((entry) =>
+          entry.id === saved.id ? (call ? { ...entry, callModel: saved.callModel } : saved) : entry,
+        );
       setCredentials(update);
       queryClient.setQueryData(queries.voice.credentials.queryKey(scoped), (current) =>
         current ? update(current) : current,
       );
     } catch (err) {
-      setError(errorText(err, t`Could not save that speech model`));
+      setError(
+        errorText(
+          err,
+          call ? t`Could not save the call model` : t`Could not save that speech model`,
+        ),
+      );
       return;
     } finally {
       speechModelSave.current = null;
       markPending(null);
     }
-    if (selected.speechModels) await showSavedSpeechModelVoices(selected.id);
+    if (!call && selected.speechModels) await showSavedSpeechModelVoices(selected.id);
   }
 
   async function testVoice() {
@@ -882,6 +892,23 @@ export function VoiceSettingsOverlay({
                   </div>
                   {sampleButton}
                 </>
+              }
+            />
+          ) : null}
+          {credential && selected?.callModels?.length ? (
+            <SettingsRow
+              label={t`Call model`}
+              labelFor={callModelId}
+              control={
+                <div className="w-56">
+                  <OptionSelect
+                    id={callModelId}
+                    disabled={busy}
+                    options={selected.callModels.map(({ id, label }) => ({ value: id, label }))}
+                    value={credential.callModel ?? selected.callModels[0]!.id}
+                    onValueChange={(next) => void saveSpeechModel(next, true)}
+                  />
+                </div>
               }
             />
           ) : null}

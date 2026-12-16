@@ -6,7 +6,7 @@ import type {
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
 import type { UserDeviceGateway } from "@rakazo/adapters";
-import { LiveVoiceBridge } from "@rakazo/adapters";
+import { LiveVoiceBridge, voiceCatalogEntry } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError, pendingCallSecretAsk } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -93,7 +93,18 @@ async function openInAppRealtime(
         "Your configured voice provider does not support live speech-to-speech.",
       );
     }
-    const pricing = deploymentPolicy?.pricing.transcribe;
+    // App control depends on tool calls and image input. Keep its existing provider default.
+    const conversation = request.tools.some((tool) => tool.name === "ask_bot");
+    const callPrice = conversation ? deploymentPolicy?.pricing.realtime : undefined;
+    const pricing = callPrice ?? deploymentPolicy?.pricing.transcribe;
+    const requestedModel = conversation
+      ? (callPrice?.model ?? ("callModel" in loaded.cred ? loaded.cred.callModel : undefined))
+      : undefined;
+    const model = voiceCatalogEntry(providerId)?.callModels?.find(
+      (choice) => choice.id === requestedModel,
+    )?.id;
+    if (requestedModel && !model)
+      throw new ClientError("BAD_REQUEST", "Choose a supported call model in Voice settings.");
     const maxDurationSeconds =
       deploymentPolicy && pricing
         ? pricing.microsPerUnit > 0
@@ -120,18 +131,13 @@ async function openInAppRealtime(
         )
       : (request.voiceId ?? loaded.cred.voiceId);
     request.signal?.throwIfAborted();
-    const speechCostId = deploymentPolicy
-      ? await admitSpeech(
-          deps.prisma,
-          actor,
-          providerId,
-          "transcribe",
-          deploymentPolicy.pricing.transcribe,
-        )
-      : undefined;
+    const speechCostId =
+      deploymentPolicy && pricing
+        ? await admitSpeech(deps.prisma, actor, providerId, "transcribe", pricing)
+        : undefined;
     const session = await withVoiceConnection(providerId, loaded.linked, () =>
       provider.openRealtimeSession!(
-        { ...request, apiKey: loaded.apiKey, voiceId },
+        { ...request, apiKey: loaded.apiKey, voiceId, model },
         voiceContext(actor, request.signal),
       ),
     );

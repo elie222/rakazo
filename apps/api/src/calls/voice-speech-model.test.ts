@@ -3,7 +3,7 @@ import type { Actor } from "@rakazo/contracts";
 import * as db from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceDeps } from "./voice.js";
-import { updateVoiceSpeechModel } from "./voice.js";
+import { updateVoiceSpeechModel } from "./voice-speech-model.js";
 
 const actor = { userId: "user-1", spaceId: "space-1" } as Actor;
 
@@ -56,6 +56,20 @@ describe("updateVoiceSpeechModel", () => {
       space: prisma.spaceVoicePreference,
     };
   }
+
+  it("saves only a supported call model in the selected Space, independently of speech", async () => {
+    const { deps, account, space } = speechDeps(
+      { voiceId: "marin", isDefault: true },
+      { overridden: true, provider: "openai" },
+    );
+    await expect(
+      updateVoiceSpeechModel(deps, actor, { provider: "openai", callModel: "unknown" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(space.upsert).not.toHaveBeenCalled();
+    await updateVoiceSpeechModel(deps, actor, { provider: "openai", callModel: "gpt-live-1.1" });
+    expect(space.upsert.mock.calls[0]?.[0].update).toEqual({ callModel: "gpt-live-1.1" });
+    expect(account.upsert).not.toHaveBeenCalled();
+  });
 
   it("stores the override without changing the selected voice", async () => {
     const { deps, account, space } = speechDeps({ voiceId: "voice-1", isDefault: false });

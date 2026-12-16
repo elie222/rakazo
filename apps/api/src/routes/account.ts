@@ -82,13 +82,13 @@ import {
   persistVoiceCredential,
   prepareVoice,
   toVoiceCredential,
-  updateVoiceSpeechModel,
   voiceContext,
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
 import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
+import { updateVoiceSpeechModel } from "../calls/voice-speech-model.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
@@ -749,6 +749,7 @@ export function accountRoutes(ctx: RouterContext) {
             isDefault: preference?.isDefault ?? false,
             voiceId: preference?.voiceId ?? "",
             speechModel: preference?.speechModel ?? "",
+            callModel: preference?.callModel,
             ...details[index],
           });
         });

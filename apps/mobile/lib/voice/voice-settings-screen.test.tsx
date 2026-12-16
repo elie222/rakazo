@@ -402,6 +402,42 @@ it("drops a speech model typed for the provider an opening refresh replaces", as
   expect(field().value).toBe("eleven_v3");
 });
 
+it("keeps the voice selected while changing the call model", async () => {
+  let callModel: string | undefined;
+  const credential = () => ({ id: "cred", provider: "openai", voiceId: "marin", callModel });
+  mocks.rpc = async (method, input) => {
+    if (method === "voice/catalog")
+      return [
+        {
+          id: "openai",
+          name: "OpenAI",
+          transcribe: true,
+          callModels: [
+            { id: "first", label: "Realtime" },
+            { id: "second", label: "Live" },
+          ],
+        },
+      ];
+    if (method === "voice/credentials") return [credential()];
+    if (method === "voice/voices") return [{ id: "marin", label: "Marin" }];
+    if (method === "voice/status")
+      return { configured: true, ready: true, provider: "openai", voiceId: "marin" };
+    if (method === "voice/setSpeechModel") {
+      expect(input).toEqual({ provider: "openai", scope: "account", callModel: "second" });
+      callModel = "second";
+      return credential();
+    }
+    return [];
+  };
+  await render();
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((node) => node.textContent?.startsWith(label));
+  expect(button("Realtime")?.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => button("Live")!.click());
+  expect(button("Live")?.getAttribute("aria-pressed")).toBe("true");
+  expect(button("Marin")?.getAttribute("aria-pressed")).toBe("true");
+});
+
 it("picks a listed speech model and moves to a voice the new model has", async () => {
   const catalog = [
     {

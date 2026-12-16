@@ -285,10 +285,17 @@ export const modelsRpc = {
       .output(VoiceStatusSchema),
     setSpeechModel: oc
       .input(
-        settingsScopeInput.extend({
-          provider: z.string().min(1),
-          speechModel: z.string().max(64),
-        }),
+        settingsScopeInput
+          .extend({
+            provider: z.string().min(1),
+            speechModel: z.string().max(64),
+          })
+          .or(
+            settingsScopeInput.extend({
+              provider: z.string().min(1),
+              callModel: z.string().min(1).max(64),
+            }),
+          ),
       )
       .output(VoiceCredentialSchema),
     voices: oc

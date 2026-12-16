@@ -522,10 +522,16 @@ export default function VoiceSettings() {
     }
   }
 
-  async function saveSpeechModel(value = speechModel) {
-    if (!credential || !selected?.speechModel || pending !== null) return;
+  async function saveSpeechModel(value = speechModel, call = false) {
+    if (
+      !credential ||
+      !selected ||
+      !(call ? selected.callModels : selected.speechModel) ||
+      pending !== null
+    )
+      return;
     const next = value.trim();
-    if (next === (credential.speechModel ?? "")) return;
+    if (next === (call ? credential.callModel : (credential.speechModel ?? ""))) return;
     if (speechModelSave.current === next) return;
     speechModelSave.current = next;
     setPending("speech");
@@ -535,23 +541,36 @@ export default function VoiceSettings() {
       const saved = await rpc("voice/setSpeechModel", {
         provider: selected.id,
         scope,
-        speechModel: next,
+        ...(call ? { callModel: next } : { speechModel: next }),
       });
       const merge = (current: VoiceCredential[] = []) =>
-        current.map((entry) => (entry.id === saved.id ? { ...entry, ...saved } : entry));
+        current.map((entry) =>
+          entry.id === saved.id
+            ? call
+              ? { ...entry, callModel: saved.callModel }
+              : { ...entry, ...saved }
+            : entry,
+        );
       // A read still out started before this save, so it must not land; read again after it.
       loadRevision.current++;
-      edited.current.delete("speechModel");
-      setSpeechModel(saved.speechModel ?? "");
-      // The server moved the voice to one the new model has.
-      if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId ?? "");
+      if (!call) {
+        edited.current.delete("speechModel");
+        setSpeechModel(saved.speechModel ?? "");
+        // The server moved the voice to one the new model has.
+        if (!edited.current.has("voiceId")) setVoiceId(saved.voiceId ?? "");
+      }
       setCredentials(merge);
       await writeSaved(queryClient, voiceReads(target).credentials.queryKey, merge);
       void load(selected.id, { keepForm: true, reuse: !selected.speechModels }).catch(
         () => undefined,
       );
     } catch (err) {
-      setError(errorText(err, t`Could not save that speech model`));
+      setError(
+        errorText(
+          err,
+          call ? t`Could not save the call model` : t`Could not save that speech model`,
+        ),
+      );
     } finally {
       speechModelSave.current = null;
       setPending(null);
@@ -837,6 +856,17 @@ export default function VoiceSettings() {
               onPress={() => void disconnect()}
               prominence="destructive"
             />
+          ) : null}
+          {credential && selected.callModels?.length ? (
+            <View style={styles.group}>
+              <MenuPicker
+                label={t`Call model`}
+                disabled={pending !== null}
+                choices={selected.callModels.map(({ id, label }) => ({ key: id, label }))}
+                value={credential.callModel ?? selected.callModels[0]!.id}
+                onChange={(key) => void saveSpeechModel(key, true)}
+              />
+            </View>
           ) : null}
           {credential && selected.speechModel ? (
             <>
