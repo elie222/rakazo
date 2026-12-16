@@ -33,6 +33,8 @@ export interface MeetingMediaSession {
   actor: Actor;
   botId: string;
   botName: string;
+  /** The bot's own avatar as a data URL, shown on the meeting tile in place of the brand mark. */
+  avatar?: string;
   /** Whether this deployment has enabled voice for the camera page. */
   voice: boolean;
   admitted: boolean;
@@ -87,7 +89,7 @@ export function createMeetingMediaBridge(deps: {
         c.html(meetingPage, 200, {
           ...NO_STORE,
           "content-security-policy":
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'",
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'",
           "permissions-policy": "microphone=(self), camera=()",
           "referrer-policy": "no-referrer",
         }),
@@ -108,6 +110,22 @@ export function createMeetingMediaBridge(deps: {
       app.get(`${MEETING_MEDIA_PATH}/audio-worklet.js`, (c) =>
         c.body(meetingAudioWorklet, 200, { "content-type": "text/javascript; charset=utf-8" }),
       );
+      app.get(`${MEETING_MEDIA_PATH}/avatar`, async (c) => {
+        const session = await authenticate(c.req.raw);
+        const avatar = session?.avatar?.match(/^data:(image\/[\w.+-]+)(;base64)?,(.*)$/s);
+        if (!avatar) return c.body(null, session ? 404 : 401, NO_STORE);
+        const [, type, base64, data] = avatar;
+        const bytes = base64
+          ? Buffer.from(data!, "base64")
+          : Buffer.from(decodeURIComponent(data!));
+        return c.body(new Uint8Array(bytes), 200, {
+          ...NO_STORE,
+          "content-type": type!,
+          "x-content-type-options": "nosniff",
+          // A drawn avatar is SVG: it renders as an image and never runs as a document.
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        });
+      });
       app.get(`${MEETING_MEDIA_PATH}/session`, async (c) => {
         const session = await authenticate(c.req.raw);
         if (!session) return c.body(null, 401, NO_STORE);
