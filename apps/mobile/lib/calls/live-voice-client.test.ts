@@ -122,12 +122,14 @@ describe("mobile live voice client", () => {
     await flush();
     expect(fakeAudio.native.start).not.toHaveBeenCalled();
     expect(onStarted).not.toHaveBeenCalled();
+    expect(fakeWs.sent).toEqual([]);
     systemSound.resolve();
     await vi.waitFor(() => {
       expect(fakeAudio.native.start).toHaveBeenCalledWith(24_000);
       expect(fakeAudio.native.setMuted).toHaveBeenCalledWith(false);
     });
     expect(onStarted).toHaveBeenCalledOnce();
+    expect(fakeWs.sent.shift()).toBe(JSON.stringify({ type: "playback_ready" }));
 
     expect(updates).toEqual([]);
     fakeAudio.emitAudio("AAAA");

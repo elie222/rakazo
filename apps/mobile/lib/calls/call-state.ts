@@ -46,6 +46,7 @@ export type CallStart = {
   /** Spoken as the call connects, before the caller's first turn. */
   greeting?: string;
   answered?: {
+    muted?: boolean;
     callId: string;
     /** Told once whether the call went on from there, or never started. */
     settle?: (started: boolean) => void;

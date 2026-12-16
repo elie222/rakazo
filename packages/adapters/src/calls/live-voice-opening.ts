@@ -3,9 +3,6 @@ import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
 import { liveVoiceBotCallContext, liveVoiceBotCallOpening } from "./live-voice.prompt.js";
 
-/** A muted device sends no sound, so it is not waited for longer than this. */
-const DEVICE_SOUND_MS = 5_000;
-
 interface LiveVoiceOpening {
   /** Why the bot called. */
   context: string;
@@ -37,33 +34,4 @@ export async function loadLiveVoiceOpening(
     context: liveVoiceBotCallContext({ reason, opening }),
     ...(said ? {} : { greeting: liveVoiceBotCallOpening(opening) }),
   };
-}
-
-/**
- * Keeps what the bot says until the device is on the call, which its first sound shows: earlier
- * it plays to nobody. So the bot can start on its first words while the device still connects.
- */
-export class HeldOpening {
-  private held: [payload: string, awaited?: boolean][] | undefined = [];
-  private readonly timer = setTimeout(() => this.deviceHeard(), DEVICE_SOUND_MS);
-
-  constructor(private readonly play: (payload: string, awaited?: boolean) => void) {}
-
-  /** Plays it now, or once the device is there. */
-  say(payload: string, awaited?: boolean): void {
-    if (this.held) this.held.push([payload, awaited]);
-    else this.play(payload, awaited);
-  }
-
-  deviceHeard(): void {
-    if (!this.held) return;
-    clearTimeout(this.timer);
-    const held = this.held;
-    this.held = undefined;
-    for (const audio of held) this.play(...audio);
-  }
-
-  end(): void {
-    clearTimeout(this.timer);
-  }
 }

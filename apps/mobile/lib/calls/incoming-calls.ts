@@ -389,6 +389,7 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         autoLanguageChoices,
         greeting: result.opening,
         answered: {
+          muted: nativeMute?.callId === target.callId && nativeMute.muted,
           callId: target.callId,
           settle,
           audioReady: async () => native?.callAudioReady?.(target.callId),
@@ -397,7 +398,6 @@ export async function respondToMobileCall(call: IncomingBotCall, action: "answer
         requestContext: context,
         threadId: call.threadId,
       });
-      if (nativeMute?.callId === target.callId) setMuted(nativeMute.muted);
       if (realtime && AppState.currentState !== "active")
         setTimeout(() => {
           if (settled || activeNativeCall !== target.callId || AppState.currentState === "active")

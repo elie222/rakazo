@@ -357,7 +357,7 @@ describe("mobile incoming calls", () => {
     await tick();
     expect(setMuted).not.toHaveBeenCalled();
     await respondToMobileCall(call, "answer");
-    expect(setMuted).toHaveBeenLastCalledWith(true);
+    expect(fake.startCall.mock.calls[0]?.[0].answered.muted).toBe(true);
     fake.call = { botId: bot.id, muted: true };
     fake.onCall?.();
     expect(fake.native.setCallMuted).not.toHaveBeenCalled();

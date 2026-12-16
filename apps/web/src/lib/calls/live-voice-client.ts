@@ -408,6 +408,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
         void startCapture().then((ok) => {
           if (!ok || closed) return;
           ready = true;
+          link.playbackReady();
           options.onReady();
         });
         return;

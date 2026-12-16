@@ -257,7 +257,7 @@ export function startCall(call: CallStart, overrides: Partial<CallDeps> = {}): s
     botColor: call.botColor ?? "",
     botAvatarSet: call.botAvatarSet,
     phase: startLive ? "thinking" : "listening",
-    muted: false,
+    muted: call.answered?.muted ?? false,
     transcriptOpen: false,
     caption: "",
     heard: "",

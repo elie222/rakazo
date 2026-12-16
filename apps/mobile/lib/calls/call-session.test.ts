@@ -387,7 +387,7 @@ describe("mobile call session", () => {
         realtime: true,
         realtimeOnly: true,
         greeting: "The report is ready.",
-        answered: { callId: "call-1", settle },
+        answered: { callId: "call-1", settle, muted: true },
         requestContext: { apiBase: "https://app.rakazo.com", headers: {} },
       },
       {
@@ -399,6 +399,7 @@ describe("mobile call session", () => {
       },
     );
     expect(live?.callId).toBe("call-1");
+    expect(getSnapshot()?.muted).toBe(true);
     expect(settle).not.toHaveBeenCalled();
 
     act(live as MobileLiveVoiceHost);

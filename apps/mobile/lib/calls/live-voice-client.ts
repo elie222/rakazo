@@ -242,7 +242,10 @@ export function startMobileLiveVoiceSession(
       }
       audioStarted = true;
       syncCapture();
-      if (host.isActive()) host.onStarted();
+      if (host.isActive()) {
+        link?.playbackReady();
+        host.onStarted();
+      }
     } catch {
       teardown({ error: t`Could not start live voice audio.` });
       return;
