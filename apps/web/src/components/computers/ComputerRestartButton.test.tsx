@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import type { ComputerStatus } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createQueryRoot } from "../../lib/query/query-root.test-support";
@@ -36,6 +37,7 @@ afterEach(async () => {
   document.querySelectorAll("[data-slot='alert-dialog-portal']").forEach((node) => {
     node.remove();
   });
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -119,6 +121,21 @@ it("offers Force restart for a running computer and restarts it once on confirm"
   await act(async () => restarted.resolve(Response.json({ json: status("bot-1") })));
   await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
   expect(dialog()).toBeNull();
+});
+
+it("reports a failed refresh without asking to restart again", async () => {
+  const toastError = vi.spyOn(toast, "error").mockReturnValue("");
+  const onChanged = vi.fn(async () => {
+    throw new Error("refresh failed");
+  });
+  await render(status("bot-1"), { onChanged });
+  await click("Force restart computer");
+  await click("Force restart");
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
+  expect(requests.map(({ procedure }) => procedure)).toEqual(["computer/restart"]);
+  expect(onChanged).toHaveBeenCalledOnce();
+  expect(dialog()).toBeNull();
+  expect(toastError.mock.calls[0]?.[0]).toMatch(/restarted.*screen.*refresh/i);
 });
 
 it("opens the confirmation from the actions menu without restarting until confirmed", async () => {

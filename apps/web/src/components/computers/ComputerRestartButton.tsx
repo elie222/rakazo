@@ -6,6 +6,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  toast,
 } from "@rakazo/ui-web";
 import { Ellipsis } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -57,7 +58,13 @@ export function ComputerRestartButton({
         ...(target.expectedComputerId ? { expectedComputerId: target.expectedComputerId } : {}),
       });
       setTarget(null);
-      await onChanged();
+      try {
+        await onChanged();
+      } catch {
+        toast.error(
+          t`Computer restarted, but the screen could not refresh. Reconnect to try again.`,
+        );
+      }
     },
   });
   const pending = restart.pending;
