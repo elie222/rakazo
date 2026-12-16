@@ -160,6 +160,7 @@ function fakePrisma(users: Array<{ id: string; email: string; emailVerified: boo
         ),
   };
   const user = {
+    findMany: async () => [],
     findUnique: async ({ where }: { where: { id: string } }) =>
       users.find((candidate) => candidate.id === where.id) ?? null,
   };

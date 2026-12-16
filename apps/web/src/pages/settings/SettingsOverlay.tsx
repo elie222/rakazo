@@ -532,7 +532,11 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "confirmations" ? <ApprovalRulesSettings scope="account" /> : null}
                   {section === "vault" ? <VaultSettings scope="account" /> : null}
-                  {section === "messaging" && messagingEnabled ? <MessagingSettingsPanel /> : null}
+                  {section === "messaging" && messagingEnabled ? (
+                    <MessagingSettingsPanel
+                      onAdminSetup={billingEnabled ? undefined : () => onSectionChange("general")}
+                    />
+                  ) : null}
                   {section === "wallet" && paymentWalletProvider ? (
                     <PaymentWalletSettingsPanel provider={paymentWalletProvider} />
                   ) : null}

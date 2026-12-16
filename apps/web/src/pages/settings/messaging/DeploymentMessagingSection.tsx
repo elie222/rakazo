@@ -37,7 +37,9 @@ import { errorText } from "../../../lib/query/user-error";
 export function DeploymentMessagingSection({
   status,
   onChanged,
+  onAdminSetup,
 }: {
+  onAdminSetup?: (() => void) | undefined;
   status: MessagingStatus;
   onChanged: () => Promise<void>;
 }) {
@@ -51,6 +53,11 @@ export function DeploymentMessagingSection({
       <p className="mt-1 text-body">{status.setupApps.join(", ")}</p>
       <p className="mt-1 text-body-sm text-muted-foreground">
         <Trans>Ask your server operator to enable these apps.</Trans>{" "}
+        {onAdminSetup ? (
+          <Button variant="link" size="sm" className="px-0" onClick={onAdminSetup}>
+            <Trans>Server admin settings</Trans>
+          </Button>
+        ) : null}{" "}
         <a
           className="underline underline-offset-2"
           href="https://github.com/elie222/rakazo/blob/main/docs/self-host-integrations.md#messaging-apps"

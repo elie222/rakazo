@@ -149,7 +149,11 @@ function AppLabel({ provider, detail }: { provider: string; detail?: string }) {
   );
 }
 
-export function MessagingSettingsPanel() {
+export function MessagingSettingsPanel({
+  onAdminSetup,
+}: {
+  onAdminSetup?: (() => void) | undefined;
+}) {
   const { t } = useLingui();
   const rpc = useSpaceRpc();
   const [settingsConversationId, setSettingsConversationId] = useState<string | null>(null);
@@ -847,7 +851,13 @@ export function MessagingSettingsPanel() {
         </SettingsGroup>
       ) : null}
 
-      {status ? <DeploymentMessagingSection status={status} onChanged={refresh} /> : null}
+      {status ? (
+        <DeploymentMessagingSection
+          status={status}
+          onChanged={refresh}
+          onAdminSetup={onAdminSetup}
+        />
+      ) : null}
 
       <PersonalLinqDialog
         provider={linqDialog?.provider ?? null}

@@ -25,6 +25,7 @@ export function useSettingsSearch(
     switch (item.id) {
       case "general":
         add(t`Account`, t`Name`, t`Email`);
+        add(t`Server admin`, t`Set up admin`);
         if (desktop?.pointAskSettings)
           add(
             t`Point and Ask`,
