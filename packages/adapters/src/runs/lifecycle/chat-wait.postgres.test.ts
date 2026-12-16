@@ -400,6 +400,24 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
     },
   );
 
+  it("starts a helper's result turn only after the result turns delivered before it", async () => {
+    const working = await createRun({ trigger: "user", status: "running", startedAt: new Date() });
+    const earlier = await createRun({ trigger: "helper_result", status: "queued" });
+    expect(await claimRun(deps, earlier, "worker-2")).toBeUndefined();
+    await holdRunForChat(deps, earlier);
+    // The job publisher records the wake time on the run; this double does not.
+    await system.run.update({ where: { id: earlier.id }, data: { wakeAt: jobs[0]!.availableAt } });
+    await system.run.update({ where: { id: working.id }, data: { status: "completed" } });
+
+    // The last helper returns before the chat's waiting turns are woken.
+    const later = await createRun({ trigger: "helper_result", status: "queued" });
+    expect(await claimRun(deps, later, "worker-3")).toBeUndefined();
+    await system.run.update({ where: { id: earlier.id }, data: { wakeAt: null } });
+    expect(await claimRun(deps, earlier, "worker-2")).toBeDefined();
+    await system.run.update({ where: { id: earlier.id }, data: { status: "completed" } });
+    expect(await claimRun(deps, later, "worker-3")).toBeDefined();
+  });
+
   it("wakes a due app follow-up when the chat frees before its wait is recorded", async () => {
     const working = await createRun({
       trigger: "user",
