@@ -48,6 +48,43 @@ test("a self-hosted voice connection offers a separate transcription server", as
   await captureScreenshot(page, testInfo, "voice-self-hosted-transcription-server");
 });
 
+test("changing the OpenAI call model keeps the selected voice", async ({ page }, testInfo) => {
+  await signup(page, `call-model-${Date.now()}@rakazo.test`, "password12", "Voice Preview");
+  await completeOnboarding(page);
+  // Use the real catalog, with a saved connection fixture so no key or provider call is needed.
+  const credential = {
+    id: "voice-preview",
+    provider: "openai",
+    isDefault: true,
+    hasKey: true,
+    voiceId: "marin",
+    speechModel: "",
+    transcribe: true,
+  };
+  await page.route("**/rpc/voice/credentials", (route) =>
+    route.fulfill({ json: { json: [credential] } }),
+  );
+  await page.route("**/rpc/voice/status", (route) =>
+    route.fulfill({ json: { json: { ready: true, provider: "openai" } } }),
+  );
+  await page.route("**/rpc/voice/voices", (route) =>
+    route.fulfill({ json: { json: [{ id: "marin", label: "Marin" }] } }),
+  );
+  await page.route("**/rpc/voice/setSpeechModel", (route) =>
+    route.fulfill({
+      json: { json: { ...credential, callModel: route.request().postDataJSON().json.callModel } },
+    }),
+  );
+  await openUserSettings(page, "voice");
+  const voice = page.getByTestId("voice-settings");
+  const model = voice.getByRole("combobox", { name: "Call model" });
+  await expect(model).toContainText("GPT-Realtime 2.1");
+  await chooseOption(model, "GPT-Live 1.1");
+  await expect(model).toContainText("GPT-Live 1.1");
+  await expect(voice.getByText("Marin", { exact: true })).toBeVisible();
+  await captureScreenshot(page, testInfo, "voice-call-model");
+});
+
 test("automatic call language is opt-in and persists on this device", async ({
   page,
 }, testInfo) => {
