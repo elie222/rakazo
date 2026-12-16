@@ -228,10 +228,23 @@ describe("voiceCredentialDetails", () => {
 });
 
 describe("accountVoiceCatalog", () => {
-  async function catalogFor(modelCredentials: Array<typeof xaiModelCredential>) {
-    const deps = modelConnectionDeps({}, {}, modelCredentials) as unknown as VoiceDeps;
+  async function catalogFor(
+    modelCredentials: Array<typeof xaiModelCredential>,
+    allowPersonalModels = true,
+  ) {
+    const deps = modelConnectionDeps(
+      {},
+      { space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels } }) } },
+      modelCredentials,
+    ) as unknown as VoiceDeps;
     return accountVoiceCatalog(deps, actor);
   }
+
+  it("keeps voice providers available without offering blocked model sign-in", async () => {
+    const xai = (await catalogFor([], false)).find((entry) => entry.id === "xai");
+    expect(xai).toBeDefined();
+    expect(xai).not.toHaveProperty("modelSignIn");
+  });
 
   it("lists each of the account's model connections a provider can use for voice", async () => {
     const second = { ...xaiModelCredential, id: "model-cred-2", label: "xAI 2" };
@@ -455,6 +468,21 @@ describe("persistVoiceCredential through a model connection", () => {
 });
 
 describe("linked voice failures", () => {
+  it.each([true, false])(
+    "keeps rate limits distinct from key failures (linked %s)",
+    async (linked) => {
+      await expect(
+        withVoiceConnection("xai", linked, async () => {
+          throw new adapters.VoiceProviderRefusedError("private response", 429);
+        }),
+      ).rejects.toMatchObject({
+        kind: "TOO_MANY_REQUESTS",
+        code: "VOICE_RATE_LIMITED",
+        message: expect.not.stringContaining("private response"),
+      });
+    },
+  );
+
   it("hides refresh and provider response text", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", level: "warn", sinks: [sink] }));

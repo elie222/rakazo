@@ -98,6 +98,15 @@ describe("the chat a space reopens with", () => {
     expect(lastChatOf(left, { groupId: "group-a" })).toEqual({ groupId: "group-a" });
   });
 
+  it("keeps the complete chat when leaving a space from a search result", () => {
+    const previous = seed({ botId: "bot-a" });
+    const search = { botId: "bot-a", threadId: "thread-a", messages: [], cursor: 42 } as never;
+    const chat = { botId: "bot-a" };
+    const left = seedOnLeave(previous, {} as never, chat, search, "thread-a");
+    expect(left.thread).toEqual({ botId: "bot-a" });
+    expect(lastChatOf(left, chat)).toEqual(chat);
+  });
+
   it("keeps the selected chat's own snapshot", () => {
     const groupSnapshot = { groupId: "group-a", botId: "bot-a", messages: [] } as never;
     expect(seedOnLeave(seed(null), {} as never, { groupId: "group-a" }, groupSnapshot).thread).toBe(

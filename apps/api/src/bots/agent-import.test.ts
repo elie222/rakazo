@@ -26,7 +26,7 @@ const actor: Actor = {
  * A Prisma stand-in: writes echo their data with an id and are kept; `findFirst` by id finds
  * a kept row, other reads find nothing.
  */
-function fakeDb(): never {
+function fakeDb(allowPersonalMcp = true): never {
   let next = 0;
   const rows = new Map<string, Record<string, unknown>>();
   const model = (name: string) =>
@@ -36,6 +36,8 @@ function fakeDb(): never {
         get:
           (_, method: string) =>
           async (args?: { data?: Record<string, unknown>; where?: { id?: unknown } }) => {
+            if (name === "space" && method === "findUniqueOrThrow")
+              return { organization: { allowPersonalMcp } };
             if (method === "findMany") return [];
             if (method === "findFirst" && typeof args?.where?.id === "string") {
               return rows.get(args.where.id) ?? null;
@@ -257,6 +259,31 @@ describe("importing several Grok Bots at once", () => {
       content: JSON.stringify({ format: "grok-bot-export", version: 1, bots }),
     },
   ];
+
+  it("imports allowed bot content while omitting personal servers blocked by the organization", async () => {
+    const files = exported([
+      {
+        name: "Bramble",
+        instructions: "Plan.",
+        apps: [{ name: "Docs", mcp_url: "https://docs.example.test/mcp" }],
+      },
+    ]);
+    const deps = services({ prisma: fakeDb(false) });
+    const plan = await previewAgentImport(deps, actor, {
+      files,
+      skillFiles: {},
+      includeSecrets: false,
+    });
+    expect(plan.mcpServers).toEqual([]);
+    expect(plan.skipped).toContainEqual({
+      path: "Docs",
+      reason: "unsupported",
+      blockedByOrganization: true,
+    });
+    await expect(
+      createImportedBots(deps, actor, { agents: [{ importKey: "import-key-1", files }] }),
+    ).resolves.toEqual([{ bot }]);
+  });
 
   it("creates each with its own name, and one refused leaves the others", async () => {
     const names: string[] = [];

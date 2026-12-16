@@ -257,6 +257,7 @@ vi.mock("../native/glass-surface", () => ({
     createElement("div", { "data-glass": shape, "data-style": JSON.stringify(style) }, children),
 }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
+vi.mock("../integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../models/model-mark", () => ({ ModelMarkIcon: () => null }));
 vi.mock("../bots/bot-avatar", () => ({
   BotAvatar: ({ identity, size }: { identity?: string; size?: number }) =>
@@ -510,7 +511,7 @@ describe("thread composer isolation", () => {
     return (fiber.return.memoizedProps as { accessibilityRole?: string }).accessibilityRole;
   }
 
-  it("lists one row per bot with its avatar and name, at most five", () => {
+  it("lists one scrollable row per bot with its avatar and name", () => {
     const bots = ["Ada", "Ben", "Cleo", "Dan", "Eve", "Fay", "Gus"].map((name) => ({
       kind: "bot" as const,
       id: `bot-${name}`,
@@ -519,7 +520,15 @@ describe("thread composer isolation", () => {
     render({ composerMentionTargets: bots });
     type("@");
     const rows = pickerRows();
-    expect(rows.map((row) => row.textContent)).toEqual(["Ada", "Ben", "Cleo", "Dan", "Eve"]);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Ada",
+      "Ben",
+      "Cleo",
+      "Dan",
+      "Eve",
+      "Fay",
+      "Gus",
+    ]);
     expect(rows[0]!.querySelector("[data-avatar]")!.getAttribute("data-avatar")).toBe("bot-Ada");
     expect(rows[0]!.querySelector("[data-avatar]")!.getAttribute("data-size")).toBe("24");
   });

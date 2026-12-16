@@ -171,6 +171,7 @@ public static class RakazoPoint {
       if (Locked()) { reply["status"] = "locked"; return Json.Serialize(reply); }
       string op = Convert.ToString(request["op"]);
       if (op == "hit") Hit(reply, Convert.ToInt32(request["x"]), Convert.ToInt32(request["y"]), ownPid);
+      else if (op == "highlight") Highlight(reply, Convert.ToInt32(request["pid"]), Convert.ToString(request["label"]), Convert.ToString(request["window"]), ownPid);
       else if (op == "windows") ListWindows(reply, request, ownPid);
       else if (op == "front") Front(reply, ownPid);
       else if (op == "restore") Restore(reply);
@@ -213,6 +214,40 @@ public static class RakazoPoint {
     if (at == null || !Automation.Compare(at, root)) { reply["status"] = "error"; return; }
     reply["chain"] = chain.ConvertAll(Describe);
     reply["status"] = "ok";
+  }
+
+  static void Highlight(Dictionary<string, object> reply, int target, string label, string title, int ownPid) {
+    reply["status"] = "none";
+    var above = new List<RECT>();
+    foreach (var window in Windows(ownPid)) {
+      uint pid;
+      GetWindowThreadProcessId(window.Key, out pid);
+      if ((int)pid != target) { above.Add(window.Value); continue; }
+      var actual = new StringBuilder(514);
+      GetWindowText(window.Key, actual, actual.Capacity);
+      // Empty is an exact title too. The duplicate check below still requires a unique match.
+      if (actual.ToString() != title) { above.Add(window.Value); continue; }
+      foreach (var other in Windows(ownPid)) {
+        if (other.Key == window.Key) continue;
+        uint owner;
+        GetWindowThreadProcessId(other.Key, out owner);
+        if ((int)owner != target) continue;
+        actual.Clear();
+        GetWindowText(other.Key, actual, actual.Capacity);
+        if (actual.ToString() == title) return;
+      }
+      var named = new PropertyCondition(AutomationElement.NameProperty, label);
+      var matches = AutomationElement.FromHandle(window.Key).FindAll(TreeScope.Descendants, named);
+      if (matches.Count != 1) return;
+      var item = matches[0].Current;
+      var r = item.BoundingRectangle;
+      if (item.IsPassword || item.IsOffscreen || item.ProcessId != target || r.IsEmpty) return;
+      int x = (int)(r.X + r.Width / 2), y = (int)(r.Y + r.Height / 2);
+      if (!Contains(window.Value, x, y) || above.Exists(box => Contains(box, x, y))) return;
+      reply["frame"] = new Dictionary<string, object> { { "x", r.X }, { "y", r.Y }, { "width", r.Width }, { "height", r.Height } };
+      reply["status"] = "ok";
+      return;
+    }
   }
 
   static void Front(Dictionary<string, object> reply, int ownPid) {

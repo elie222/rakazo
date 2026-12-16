@@ -52,9 +52,40 @@ they choose.
 The owner and admins invite people, change roles and remove members; the owner can't be removed. A
 removed member's spaces that nobody else uses pass to whoever removed them.
 
-SSO and SCIM create accounts but don't add anyone to an organization: invite them after their first
-sign-in. A self-hosted server has no seats or billing unless you
-[set it up](./self-host-billing.md).
+By default, SSO and SCIM create accounts and you invite people separately. A self-hosted
+server has no seats or billing unless you [set it up](./self-host-billing.md).
+
+### Enroll new accounts in one organization
+
+Only enable this if **everyone** admitted by your configured OIDC provider or SCIM directory
+should join the same team. Restrict access at the identity provider and set the organization's
+allowed domains before enabling it. With both sources configured, either can qualify.
+
+Find the existing team's ID with a read-only database query and check the name and slug.
+
+```sql
+SELECT id, name, slug FROM "organization" ORDER BY name;
+```
+
+Set `AUTH_ENROLLMENT_ORGANIZATION_ID` to that exact ID in the API environment and recreate the
+API container. Leave it empty to disable enrollment. This setting does not open registration.
+
+Enrollment runs once, when a person's first admitted session creates their personal workspace.
+It requires a verified email and either an OIDC sign-in or an active SCIM record matching that
+account and email. SCIM provisioning alone grants no membership. A missing or deleting team,
+an unverified address or a domain mismatch leaves the person out. Invite them manually later.
+
+A valid pending invitation takes precedence. The recipient accepts it to join with the invited role.
+Otherwise the person joins as a member with a private space and gets access to active spaces
+explicitly shared with the whole organization. The audit
+log records `organization.member.joined`. Existing accounts keep their roles. Subsequent
+sign-ins do not restore removed members. Disabling enrollment does not remove anyone.
+
+If an enrollment attempt skips a person, check the API log for `organization.enrollment.skipped`.
+The event records the sign-in source and reason without an email address or account ID.
+For `organization_unavailable`, check the configured team ID, whether deletion has started,
+and whether the account was deactivated during sign-in.
+For `directory_mismatch`, check that the active SCIM record matches the verified email.
 
 ## Email verification and sign-in codes
 
@@ -358,6 +389,11 @@ deletion or create another account in that flow. A stale or borrowed session alo
 email configured, **Send deletion code** sends a single-use code to the account email, valid for ten
 minutes. Enter it in account settings to confirm deletion. Email-code requests are rate-limited;
 invalid, expired or wrong-account codes fail. No password needs to be created for deletion.
+
+Once account teardown begins, signing in cannot recreate a workspace or enroll the same
+account again. If deletion stops after removing the last workspace, an operator can
+[resume account deletion](./self-host.md) with the admin CLI. The command requires the
+database job runner (`WAKEUP_DRIVER=graphile`).
 
 ## Google and Apple sign-in
 

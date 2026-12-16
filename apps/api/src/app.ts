@@ -25,7 +25,6 @@ import type {
   UserDeviceGateway,
 } from "@rakazo/adapters";
 import {
-  BillingEmulator,
   CodexCatalogCache,
   closeServerFoundation,
   configuredMessaging,
@@ -34,6 +33,7 @@ import {
   createArtifactStore,
   createCloudAgentConnection,
   createConnectorRuntime,
+  createDeadJobPruner,
   createDubPartnerProgram,
   createLifecycleEmailSender,
   createMediaGenerationProvider,
@@ -71,7 +71,7 @@ import {
 } from "@rakazo/adapters";
 import { createAuth, emailCopyAvailable, isBlockedAuthPath } from "@rakazo/auth";
 import type { ModelCredential } from "@rakazo/contracts";
-import { isLocalhostOrLoopbackIp, SERVER_BUILD_HEADER } from "@rakazo/contracts";
+import { SERVER_BUILD_HEADER } from "@rakazo/contracts";
 import { settleWithTimeout } from "@rakazo/core";
 import { encryptionKeyWarning } from "@rakazo/core/node/secrets-guard";
 import type { Pool, PrismaClient } from "@rakazo/db";
@@ -97,7 +97,7 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { finishStalledOrganizationDeletions } from "./account/account-deletion.js";
-import { mountAccountImportRoute } from "./account/account-import.js";
+import { mountAccountImportRoute } from "./account/account-import-route.js";
 import { mountExportRoutes } from "./account/export-routes.js";
 import { mountAuthCapabilities } from "./auth/auth-capabilities.js";
 import {
@@ -105,7 +105,7 @@ import {
   emptyAuthBodyAsJson,
   withAuthLibraryFailures,
 } from "./auth/auth-library-failures.js";
-import { scimDirectory } from "./auth/directory-route.js";
+import { organizationEnrollment, scimDirectory } from "./auth/directory-route.js";
 import { preventSessionResponseCaching, requestSessions } from "./auth/request-session.js";
 import { createAuthResponseAudit } from "./auth/security-audit.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
@@ -113,6 +113,8 @@ import { isTrustedOrigin, mobileAuthOrigins } from "./auth/trusted-origins.js";
 import { mountUserDeviceRoutes } from "./auth/user-devices.js";
 import { createBillingService } from "./billing/billing.js";
 import { mountBillingRoutes } from "./billing/billing-webhook.js";
+import { localBillingProvider } from "./billing/provider.js";
+import { migratedSeatPool, startSeatWorker } from "./billing/seat-count.js";
 import { mountBotAccess, prepareMcpAuthorization } from "./bot-access/public-api-routes.js";
 import { mountBotAvatarFiles } from "./bots/bot-avatar-file.js";
 import { createSpeechSummarizer } from "./calls/speech-summary.js";
@@ -256,18 +258,24 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const runtimeEnv: RunRuntimeEnv = { ...env, inboundEmailDomain: env.inboundEmail?.domain };
   const logger = loggerOverride ?? createServiceLogger({ service: SERVICE_NAMES.api });
   installLogger(logger);
+  const stripeBilling = stripeBillingConfigFromEnv(env);
+  const billingProvider =
+    billingOverride ??
+    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingProvider(env));
+  // Graphile holds one LISTEN connection for the lifetime of the billing worker.
+  const seatUrl = env.realtimeDatabaseUrl === env.databaseUrl ? undefined : env.realtimeDatabaseUrl;
+  const seatListener = billingProvider && !seatUrl ? 1 : 0;
   const poolMax = parsePositiveInteger(process.env.DB_POOL_MAX, 8);
   configureProviderTransactionPool(poolMax);
   const created = prismaOverride
     ? { prisma: prismaOverride, pool: undefined }
     : createDb(env.databaseUrl, {
-        poolMax,
+        poolMax: poolMax + seatListener,
         applicationName: "rakazo-api",
         keyProvider: contentKeyProviderFromEnv(),
         encryptContent: env.contentEncryption,
         onQuerySuccess: () => databaseOutage.querySucceeded(),
       });
-  // Built before anything listens, so a bad TRUSTED_PROXIES entry stops startup.
   const clientIp = createClientIpResolver({
     // Unset trusts the proxies a stack is built with: on loopback or on the API's own networks.
     // Trusting none would make the web proxy every client, one sign-in rate-limit bucket for all.
@@ -297,28 +305,20 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   let ownedJobPool: Pool | undefined;
   if (!inMemoryJobs && !created.pool) {
     ownedJobPool = createPool(env.databaseUrl, {
-      poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4),
+      poolMax: parsePositiveInteger(process.env.DB_POOL_MAX, 4) + seatListener,
       applicationName: "rakazo-api-jobs",
     });
   }
-  const jobPool = created.pool ?? ownedJobPool;
+  const jobPool = inMemoryJobs ? undefined : (created.pool ?? ownedJobPool);
+  if (!inMemoryJobs && !jobPool)
+    throw new Error("Graphile job publisher requires a PostgreSQL pool");
+  const seatPool = jobPool ?? (billingProvider && (await migratedSeatPool(created.pool)));
   const shutdown = new AbortController();
   const runDrain = drainRuns(shutdown.signal, RUN_DRAIN_MS);
   // Chat starts in the process that receives it; the worker only takes what this one can't.
   const runs = inMemoryJobs ? undefined : new RunStarter(realtime, { signal: shutdown.signal });
   const jobs =
-    inMemoryJobs ??
-    new RunJobPublisher(
-      prisma,
-      new GraphileJobPublisher(
-        jobPool ??
-          (() => {
-            throw new Error("Graphile job publisher requires a PostgreSQL pool");
-          })(),
-        prisma,
-      ),
-      runs!,
-    );
+    inMemoryJobs ?? new RunJobPublisher(prisma, new GraphileJobPublisher(jobPool!, prisma), runs!);
   foundation.useJobs(jobs);
   const ticketChanges = createTicketChangeNotifier({
     boardEvents,
@@ -348,8 +348,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   );
   const artifacts = createArtifactStore(env.dataDir, prisma);
   const memory = new MarkdownMemoryStore(prisma);
-  const { messaging, installations: messagingInstallations } = messagingOverride
-    ? { messaging: messagingOverride, installations: undefined }
+  const messagingSetup: Partial<ReturnType<typeof configuredMessaging>> = messagingOverride
+    ? { messaging: messagingOverride }
     : configuredMessaging({
         prisma,
         secrets,
@@ -357,31 +357,21 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         env,
         deploymentModelConfigured: env.deploymentModelConfigured,
         openSignup: env.messagingOpenSignup,
-        // This process registers the inbound sink, so it must hold Telegram's getUpdates connection.
         pollInboundMessages: true,
       });
+  const { messaging, installations: messagingInstallations } = messagingSetup;
   const { email, localEmailEmulator, lifecycleEmailKinds, botEmail } = apiEmail(env, {
     override: emailOverride,
     singleProcess: Boolean(inMemoryJobs),
   });
   const onEmailError = emailErrorLogger("transactional email delivery failed");
-  const stripeBilling = stripeBillingConfigFromEnv(env);
-  const localBillingEmulator =
-    !billingOverride && !stripeBilling && env.billingEmulator
-      ? new BillingEmulator({ modelCredits: true })
-      : undefined;
-  if (localBillingEmulator && !isLocalhostOrLoopbackIp(env.apiHost)) {
-    throw new Error("BILLING_EMULATOR requires API_HOST to be a loopback host");
-  }
-  const billingProvider: BillingProvider | undefined =
-    billingOverride ??
-    (stripeBilling ? new StripeBillingProvider(stripeBilling) : localBillingEmulator);
   // One instance: chat runs submit videos and, in single-process mode, background polls finish them.
   const mediaGeneration = createMediaGenerationProvider();
   const billing = billingProvider
     ? createBillingService({
         prisma,
         provider: billingProvider,
+        seatBackups: Boolean(seatPool),
         sandbox,
         mediaGeneration,
         realtime,
@@ -440,7 +430,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     media: meetingMediaConfig,
     meetings,
     calendar: meetingCalendar,
-  } = await createMeetingServices({ prisma, jobs, events, webOrigin: env.webOrigin });
+  } = await createMeetingServices({ prisma, jobs, events, env });
   // Every Space deletion, from account deletion, the organization sweep or an import rollback,
   // tears down the same bots, computers, meetings and secrets.
   const spaceDeletionDeps: SpaceDeletionDeps = {
@@ -472,6 +462,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const directory = await scimDirectory(prisma, env);
   const mcpAuth = await prepareMcpAuthorization(env, prisma);
   const auth = createAuth(prisma, {
+    enrollMember: organizationEnrollment(env.enrollmentOrganizationId, { prisma, events, billing }),
     mcpOAuthPlugins: mcpAuth?.plugins,
     directoryProvisioning: Boolean(directory),
     apiKeyRequestsPerMinute: env.apiKeyRequestsPerMinute,
@@ -556,8 +547,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       analytics,
       mediaGeneration,
       meetingWork: meetingProvider && meetings.work.bind(meetings),
-      meetingCalendarSync:
-        meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
+      meetingCalendar,
       contextStrategy,
       prisma,
       runtime: baseRuntime,
@@ -610,6 +600,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         {
           prisma,
           secretStore: secrets,
+          phoneCalls: phoneCalls.service,
           jobs,
           events,
           notifications,
@@ -619,7 +610,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           mediaGeneration,
           billingEnabled: modelCreditsEnabled,
         },
-        {},
+        { reconcileDeadJobs: seatPool ? createDeadJobPruner(seatPool) : undefined },
         { messagingDelivery, teamChat },
       )
     : undefined;
@@ -745,6 +736,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     dataDir: env.dataDir,
     billing,
     messagingInstallations,
+    deploymentMessagingSettings: messagingSetup.deploymentSettings,
+    personalLinq: messagingSetup.personalLinq,
+    messagingWebhookOrigin: env.inboundOrigin ?? env.apiUrl ?? env.webOrigin,
     messagingDelivery,
     messaging: messagingRouterStatus(messaging, env.messagingOpenSignup, env.teamChatBotId),
     env: routerEnv(env),
@@ -913,6 +907,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         })
       : undefined;
 
+  const seatWorker = await startSeatWorker(seatPool, billing, REQUEST_DRAIN_MS, seatUrl);
   app.route(
     "/",
     healthRoutes(
@@ -928,13 +923,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         jobs: env.wakeupDriver,
         realtime: realtime.describe().id,
         secrets: secrets.describe(),
-        degraded: secrets.describe().capabilities.degraded ?? false,
+        seatQueueDown: seatWorker?.down(),
+        degraded: secrets.describe().capabilities.degraded === true,
         revision: env.gitSha ?? null,
       }),
       databaseProbe(prisma),
     ),
   );
-  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor);
+  const phoneHandlers = phoneCalls.serve(app, deviceUpgrade, sessionActor, botUserDevices);
   app.use("*", logRouteMiss);
 
   let stopped: Promise<void> | undefined;
@@ -961,6 +957,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         // and end run claims at once while ordinary requests still finish.
         shutdown.abort();
         const stoppingHomeCleanup = stopHomeCleanup();
+        const stoppingSeats = bestEffort("stop seat worker", seatWorker?.stop());
         // Aborted runs and live phone calls hand themselves back while realtime is still open.
         const runsStopped = Promise.all([runs?.stop(), phoneCalls.drain()]);
         // The next release polls for chat messages now; replies from turns still running send.
@@ -980,13 +977,16 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         await runsStopped;
         await messagingRuntime?.stop();
         await requestsSettled;
+        await stoppingSeats;
+        await settleWithTimeout(billing?.drainSeatUpdates(), REQUEST_DRAIN_MS);
         await botEmail?.drain?.();
         await email?.drain?.();
         await closeServerFoundation(foundation, { jobs, connectors });
-        // A stalled rename must keep its database lock, but cannot hold up the rest of shutdown.
-        const closingPool = bestEffort("close database pool", created.pool?.end());
-        if (cacheCleanup === "done") await closingPool;
-        await bestEffort("close job database pool", ownedJobPool?.end());
+        // A stalled cache rename or seat listener can still hold a connection.
+        const pool = bestEffort("close database pool", created.pool?.end());
+        const jobPoolClose = bestEffort("close job database pool", ownedJobPool?.end());
+        const closing = cacheCleanup === "done" ? Promise.all([pool, jobPoolClose]) : jobPoolClose;
+        await settleWithTimeout(closing, REQUEST_DRAIN_MS);
         await analytics?.flush();
         await logger.flush({ timeoutMs: 2_000 });
       })();

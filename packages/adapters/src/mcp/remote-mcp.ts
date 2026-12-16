@@ -29,11 +29,11 @@ import type { ResolvedAddress, ResolveHostname } from "../network/network-addres
 import {
   createAddressCheckedLookup,
   egressRefused,
+  privateAddressReason,
   withPinnedDnsLookup,
 } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
-import { credentialDigest } from "../secrets/credential-digest.js";
 import { mcpToolAppResourceUri, mcpToolVisibleToModel } from "./mcp-app.js";
 import type { McpCallAsker } from "./mcp-elicitation.js";
 import {
@@ -42,7 +42,7 @@ import {
   McpElicitationRouter,
   mcpClientCapabilities,
 } from "./mcp-elicitation.js";
-import { createMcpClient } from "./mcp-output-schema.js";
+import { createMcpClient, withMcpOutputSchemas } from "./mcp-output-schema.js";
 import type { SafeRedirectOptions } from "./mcp-redirects.js";
 import { ConnectorRedirectError, sendWithSafeRedirects } from "./mcp-redirects.js";
 import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
@@ -50,6 +50,7 @@ import { mcpRequestDecoration } from "./mcp-request-protocol.js";
 import { limitMcpResponseBody } from "./mcp-response-limit.js";
 import { limitRemoteMcpPayload } from "./mcp-result-limit.js";
 import { withoutDuplicatedStructuredText } from "./mcp-structured-text.js";
+import { remoteMcpSessionKey } from "./sessions/mcp-session-fingerprint.js";
 
 const DEFAULT_MAX_MCP_TOOLS = 250;
 const DEFAULT_MAX_MCP_PAGES = 20;
@@ -79,7 +80,7 @@ export interface RemoteUrlPolicy {
 
 interface SafeRemoteFetchPolicy extends RemoteUrlPolicy {
   /** Follow safe redirects (same-origin and HTTPS apex <-> www). Default off. */
-  allowSafeRedirects?: boolean | SafeRedirectOptions;
+  allowSafeRedirects?: boolean | SafeRedirectOptions | "manual";
 }
 
 export interface RemoteTransportDependencies {
@@ -89,6 +90,8 @@ export interface RemoteTransportDependencies {
 
 export interface RemoteMcpOptions extends RemoteTransportDependencies, RemoteUrlPolicy {
   endpoint: string;
+  /** Recheck permissions after initialization, immediately before dispatch. */
+  authorizeTool?: (tool: string) => Promise<void>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   /** Reuse one MCP session for every call that carries the same scope (one run
@@ -162,11 +165,15 @@ function positiveIntegerOrDefault(value: string | undefined, fallback: number): 
 
 /** Follow `tools/list` cursors within the shared caps, with the shortest `ttlMs` any page sent.
  * Tools only a server's own app may call are left out: the model never sees them. */
-export async function listMcpTools(
+export function listMcpTools(
   client: Client,
   options: RequestOptions,
   elicitation = false,
 ): Promise<{ tools: Tool[]; ttlMs?: number }> {
+  return withMcpOutputSchemas(() => listToolPages(client, options, elicitation));
+}
+
+async function listToolPages(client: Client, options: RequestOptions, elicitation: boolean) {
   const { meta } = mcpRequestDecoration(elicitation ? mcpClientCapabilities(true) : undefined);
   const maxTools = positiveIntegerOrDefault(process.env.MCP_MAX_TOOLS, DEFAULT_MAX_MCP_TOOLS);
   const maxPages = positiveIntegerOrDefault(process.env.MCP_MAX_PAGES, DEFAULT_MAX_MCP_PAGES);
@@ -199,8 +206,11 @@ export async function callRemoteMcpTool(
   const long = options.longToolCalls === true;
   return withScopedMcpClient(
     options,
-    (client, signal, router) =>
-      callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult),
+    (client, signal, router) => {
+      const dispatch = () =>
+        callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult);
+      return options.authorizeTool ? options.authorizeTool(toolName).then(dispatch) : dispatch();
+    },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
     long ? null : MCP_TIMEOUT_MS,
   );
@@ -352,7 +362,7 @@ type ScopedMcpSession = {
   safeFetch: SafeRemoteFetch;
   lastUsedAt: number;
   inFlight: number;
-  closed: boolean;
+  closing?: Promise<void>;
   /** False in request mode, where tool requests carry no session id a server could expire. */
   sendsToolSessionId: () => boolean;
   /** The client's own transport closed, unlike a server's JSON-RPC error response. */
@@ -369,10 +379,11 @@ type ScopedMcpSession = {
  * belongs to the process: a run that resumes elsewhere just opens a new session. */
 export class RemoteMcpSessionCache {
   private readonly sessions = new Map<string, ScopedMcpSession>();
+  private closed = false;
+  // Keep only live calls. A run may end before signing, connecting or a replay finishes.
+  private readonly calls = new Set<{ runId?: string; ended: boolean }>();
   private readonly connecting = new Map<string, Promise<ScopedMcpSession>>();
-  /** Sessions already dropped from reuse whose last call is still running; the
-   * last of those calls closes them, so a sibling failure never cuts off a
-   * response that may belong to a committed write. */
+  /** Keep dropped sessions visible to shutdown through their last response and teardown. */
   private readonly retiring = new Set<ScopedMcpSession>();
   private reaper?: ReturnType<typeof setInterval>;
 
@@ -388,50 +399,68 @@ export class RemoteMcpSessionCache {
     deadlineMs: number | null = MCP_TIMEOUT_MS,
     request: { sendsSessionId?: boolean } = {},
   ): Promise<T> {
-    const key = remoteMcpSessionKey(options);
-    for (let attempt = 0; ; attempt += 1) {
-      const session = await this.sessionFor(key, options);
-      session.inFlight += 1;
-      const controller = new AbortController();
-      const deadlineReason = new DOMException("Timed out", "TimeoutError");
-      const deadline =
-        deadlineMs === null
-          ? undefined
-          : setTimeout(() => controller.abort(deadlineReason), deadlineMs);
-      const onAbort = () => controller.abort(options.signal?.reason);
-      if (options.signal?.aborted) onAbort();
-      else options.signal?.addEventListener("abort", onAbort, { once: true });
-      const signal = controller.signal;
-      try {
-        return await run(session.client, signal, session.elicitation);
-      } catch (error) {
-        // The server rejected the session id before running the request, so a
-        // fresh session can replay it once without doubling a write. Closing the
-        // dead session (a bounded DELETE, then teardown) must not delay the
-        // replay or the error, so it runs in the background.
-        const hadSession = request.sendsSessionId === true || session.sendsToolSessionId();
-        if (attempt === 0 && hadSession && isMcpSessionGoneError(error)) {
-          void this.drop(session);
-          continue;
+    // Sign and send the same snapshot even if the caller rotates its headers while we wait.
+    options = { ...options, headers: { ...options.headers } };
+    const call = { runId: options.sessionRunId, ended: false };
+    this.calls.add(call);
+    try {
+      const key = await remoteMcpSessionKey(options);
+      let replayed = false;
+      for (;;) {
+        options.signal?.throwIfAborted();
+        if (call.ended) throw new Error("MCP run ended");
+        const session = await this.sessionFor(key, options);
+        if (call.ended || this.closed) {
+          // Another run may share the scope. Only retire the session this run opened.
+          if (this.closed || session.runId === call.runId) void this.drop(session);
+          throw new Error("MCP run ended or cache closed");
         }
-        // The SDK stops waiting at the deadline but leaves the HTTP request
-        // running on the transport; only closing the session aborts it and
-        // tells the server to drop the work, as a one-off session does. The
-        // combined signal keeps the reason of whichever signal fired first.
-        const timedOut =
-          (signal.aborted && signal.reason === deadlineReason) || isMcpWaitTimeout(error);
-        if (brokeMcpSession(session, error) || timedOut) void this.drop(session);
-        throw error;
-      } finally {
-        clearTimeout(deadline);
-        options.signal?.removeEventListener("abort", onAbort);
-        session.inFlight -= 1;
-        session.lastUsedAt = this.now();
-        // The last call on a dropped session retires it in the background, so
-        // the replay or the error above is never delayed by the closing DELETE.
-        if (session.inFlight === 0 && this.retiring.delete(session))
-          void closeMcpSession(session).catch(() => undefined);
+        options.signal?.throwIfAborted();
+        // A sibling may have retired the shared connection before this caller resumed.
+        if (this.sessions.get(key) !== session || session.closing) continue;
+        session.inFlight += 1;
+        const controller = new AbortController();
+        const deadlineReason = new DOMException("Timed out", "TimeoutError");
+        const deadline =
+          deadlineMs === null
+            ? undefined
+            : setTimeout(() => controller.abort(deadlineReason), deadlineMs);
+        const onAbort = () => controller.abort(options.signal?.reason);
+        options.signal?.addEventListener("abort", onAbort, { once: true });
+        const signal = controller.signal;
+        try {
+          return await run(session.client, signal, session.elicitation);
+        } catch (error) {
+          // The server rejected the session id before running the request, so a
+          // fresh session can replay it once without doubling a write. Closing the
+          // dead session (a bounded DELETE, then teardown) must not delay the
+          // replay or the error, so it runs in the background.
+          const hadSession = request.sendsSessionId === true || session.sendsToolSessionId();
+          if (!replayed && hadSession && isMcpSessionGoneError(error)) {
+            replayed = true;
+            void this.drop(session);
+            continue;
+          }
+          // The SDK stops waiting at the deadline but leaves the HTTP request
+          // running on the transport; only closing the session aborts it and
+          // tells the server to drop the work, as a one-off session does. The
+          // combined signal keeps the reason of whichever signal fired first.
+          const timedOut =
+            (signal.aborted && signal.reason === deadlineReason) || isMcpWaitTimeout(error);
+          if (brokeMcpSession(session, error) || timedOut) void this.drop(session);
+          throw error;
+        } finally {
+          clearTimeout(deadline);
+          options.signal?.removeEventListener("abort", onAbort);
+          session.inFlight -= 1;
+          session.lastUsedAt = this.now();
+          // The last call on a dropped session retires it in the background, so
+          // the replay or the error above is never delayed by the closing DELETE.
+          if (session.inFlight === 0 && this.retiring.has(session)) void this.drop(session);
+        }
       }
+    } finally {
+      this.calls.delete(call);
     }
   }
 
@@ -439,6 +468,7 @@ export class RemoteMcpSessionCache {
    * ends for good on this worker; a run that ended elsewhere, was cancelled
    * while waiting or never resumed is bounded by the idle reaper instead. */
   endRun(runId: string): void {
+    for (const call of this.calls) if (call.runId === runId) call.ended = true;
     for (const session of [...this.sessions.values()]) {
       if (session.runId === runId) void this.drop(session);
     }
@@ -446,15 +476,12 @@ export class RemoteMcpSessionCache {
 
   /** Close every session; for shutdown. */
   async close(): Promise<void> {
+    this.closed = true;
     if (this.reaper) clearInterval(this.reaper);
     this.reaper = undefined;
     await Promise.allSettled([...this.connecting.values()]);
-    for (let pass = 0; pass < 2; pass += 1) {
-      // A second sweep catches a session whose connect resolved during the first.
-      const sessions = [...this.sessions.values(), ...this.retiring];
-      this.sessions.clear();
-      await Promise.allSettled(sessions.map((session) => closeMcpSession(session)));
-    }
+    const sessions = [...this.sessions.values(), ...this.retiring];
+    await Promise.allSettled(sessions.map((session) => this.drop(session)));
   }
 
   /** Close sessions unused for `idleMs`. Returns how many were closed. */
@@ -480,28 +507,28 @@ export class RemoteMcpSessionCache {
   }
 
   private async sessionFor(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
+    if (this.closed) throw new Error("MCP session cache has closed");
     const existing = this.sessions.get(key);
-    if (existing && !existing.closed) {
+    if (existing && !existing.closing) {
       existing.lastUsedAt = this.now();
       return existing;
     }
     if (existing) this.sessions.delete(key);
     let pending = this.connecting.get(key);
     if (!pending) {
-      pending = this.connectSession(key, options).finally(() => {
-        if (this.connecting.get(key) === pending) this.connecting.delete(key);
-      });
+      pending = this.connectSession(key, options)
+        .then((session) => {
+          this.sessions.set(key, session);
+          session.lastUsedAt = this.now();
+          return session;
+        })
+        .finally(() => {
+          if (this.connecting.get(key) === pending) this.connecting.delete(key);
+        });
       this.connecting.set(key, pending);
       this.startReaper();
     }
-    const session = await pending;
-    // Another caller's failure may have closed this session between the shared
-    // connect resolving and this caller resuming; connect again instead of
-    // handing out a closed client.
-    if (session.closed) return this.sessionFor(key, options);
-    if (!this.sessions.has(key)) this.sessions.set(key, session);
-    session.lastUsedAt = this.now();
-    return session;
+    return pending;
   }
 
   private async connectSession(key: string, options: RemoteMcpOptions): Promise<ScopedMcpSession> {
@@ -516,7 +543,6 @@ export class RemoteMcpSessionCache {
       safeFetch,
       lastUsedAt: this.now(),
       inFlight: 0,
-      closed: false,
       connectionClosed: false,
       runId: options.sessionRunId,
     };
@@ -542,11 +568,13 @@ export class RemoteMcpSessionCache {
    * of them closes this one (the terminating DELETE, then teardown). */
   private async drop(session: ScopedMcpSession): Promise<void> {
     if (this.sessions.get(session.key) === session) this.sessions.delete(session.key);
-    if (session.inFlight > 0) {
-      this.retiring.add(session);
-      return;
-    }
-    await closeMcpSession(session).catch(() => undefined);
+    if (session.closing) return session.closing;
+    this.retiring.add(session);
+    if (session.inFlight > 0 && !this.closed) return;
+    session.closing = closeMcpSession(session)
+      .catch(() => undefined)
+      .finally(() => this.retiring.delete(session));
+    return session.closing;
   }
 
   private startReaper(): void {
@@ -559,22 +587,7 @@ export class RemoteMcpSessionCache {
   }
 }
 
-/** Identity of a reusable session: the run-scope plus everything that decided
- * how the session was opened, so rotated credentials or a changed policy never
- * reuse a session opened as someone or somewhere else. */
-function remoteMcpSessionKey(options: RemoteMcpOptions & { sessionScope: string }): string {
-  return JSON.stringify([
-    options.sessionScope,
-    options.endpoint,
-    options.allowPrivateEndpoint === true,
-    options.elicitation === true,
-    credentialDigest(JSON.stringify(options.headers ?? {})),
-  ]);
-}
-
 async function closeMcpSession(session: ScopedMcpSession): Promise<void> {
-  if (session.closed) return;
-  session.closed = true;
   // Ask the server to drop the session (spec: HTTP DELETE with the session id)
   // before the client teardown aborts every pending request.
   await Promise.race([
@@ -690,7 +703,7 @@ export function createSafeRemoteFetch(
   // Injected fetches are not given this Agent; they keep the original hostname
   // for TLS/SNI and pin TCP to the already-validated address through dns.lookup.
   const usePackageFetch = fetchPairedWithDispatcher(baseFetch) === dispatcherFetch;
-  const redirectPolicy: SafeRedirectOptions | undefined =
+  const redirectPolicy =
     policy.allowSafeRedirects === true ? {} : policy.allowSafeRedirects || undefined;
   const safeFetch = async (input: string | URL | Request, init?: RequestInit) => {
     if (typeof input !== "string" && !(input instanceof URL)) {
@@ -943,7 +956,7 @@ function assertPublicAddresses(addresses: ResolvedAddress[]): void {
       (entry) => isCloudMetadataAddress(entry.address) || isNonPublicAddress(entry.address),
     )
   ) {
-    throw new ConnectionSetupError("Connector URL resolves to a private address");
+    throw new ConnectionSetupError(`Connector URL ${privateAddressReason(addresses)}`);
   }
 }
 

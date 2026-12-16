@@ -65,6 +65,7 @@ describe("Pi OpenTelemetry", () => {
     "does not initialize or create spans with endpoint %j",
     async (endpoint) => {
       vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+      vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint);
       vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
       expect(
         await withPiTelemetry(ids, () =>
@@ -184,11 +185,13 @@ describe("Pi OpenTelemetry", () => {
   });
 
   it("keeps runs working when optional SDK initialization fails", async () => {
-    setup();
-    factory.mockImplementation(() => {
+    const { output } = setup();
+    factory.mockImplementationOnce(() => {
       throw new Error("invalid exporter config");
     });
     expect(await withPiTelemetry(ids, async () => "done")).toBe("done");
+    expect(await withPiTelemetry(ids, async () => "retry")).toBe("retry");
+    expect(output.getFinishedSpans()).toHaveLength(1);
   });
 
   it("maps a real Pi model stream's usage without exporting prompt or response", async () => {

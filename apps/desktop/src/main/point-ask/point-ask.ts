@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import type { RakazoDesktopPointAskSettings } from "@rakazo/contracts";
+import type { RakazoDesktopPointAskSettings, RakazoDesktopPointAskState } from "@rakazo/contracts";
 import { isPointAccelerator } from "@rakazo/contracts";
 import { secureHttpOrigin } from "@rakazo/contracts/network-host";
 import { bestEffort } from "@rakazo/logging";
@@ -7,6 +7,7 @@ import {
   app,
   BrowserWindow,
   desktopCapturer,
+  dialog,
   globalShortcut,
   nativeImage,
   powerMonitor,
@@ -14,6 +15,7 @@ import {
   systemPreferences,
 } from "electron";
 import { appWindowTargets, desktop, pointAskTarget, pointAskWindow } from "../desktop-state.js";
+import { t } from "../i18n.js";
 import { handleIpc } from "../ipc/ipc.js";
 import { desktopBot, registerDesktopTrayQuickAsk } from "../system/tray-quick-ask.js";
 import type { ScreenPermissionApi } from "../this-computer/host-screen.js";
@@ -91,6 +93,35 @@ function registerPointAsk(deps: {
     return win && !win.isDestroyed() ? win : null;
   }
 
+  function withLiveDevice(state: RakazoDesktopPointAskState | null) {
+    const url = pointAskTarget()?.url;
+    if (
+      !url ||
+      state?.phase !== "composing" ||
+      state.sources.length !== 1 ||
+      (platform !== "darwin" && platform !== "win32")
+    )
+      return state;
+    if (desktop.currentSetup?.mode === "new")
+      return desktop.hostComputer?.isEnabled() && url === desktop.localStack.webUrl()
+        ? {
+            ...state,
+            liveApp: point.liveApp(),
+            liveAlternate: point.liveAlternate(),
+            liveDeviceId: "this-computer",
+          }
+        : state;
+    const device = desktop.userDevices?.state(new URL(url).origin);
+    return device?.allowed && device.deviceId
+      ? {
+          ...state,
+          liveApp: point.liveApp(),
+          liveAlternate: point.liveAlternate(),
+          liveDeviceId: device.deviceId,
+        }
+      : state;
+  }
+
   function createWindow(url: string) {
     const win = openPointAskWindow(url, sessionLoading(url));
     win.webContents.on("did-finish-load", () => {
@@ -101,6 +132,7 @@ function registerPointAsk(deps: {
     win.webContents.on("did-navigate-in-page", (_event, _url, main) => {
       if (main && panel() === win && !pointAskTarget()) point.invalidate();
     });
+    win.on("blur", () => point.panelBlurred(win));
     win.on("closed", () => point.panelClosed(win));
     return win;
   }
@@ -119,6 +151,22 @@ function registerPointAsk(deps: {
         .filter((win) => win.isVisible() && !win.isMinimized())
         .map((win) => win.getBounds()),
     pointer: () => screen.getCursorScreenPoint(),
+    async confirmLive(app) {
+      const win = panel();
+      if (!win || win.isDestroyed() || !win.isVisible()) return false;
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
+        message: t("Let your voice provider read and control {app} while you talk?", { app }),
+        detail: t(
+          "It will receive your audio and window text, and may see images of the whole app window.",
+        ),
+        buttons: [t("Cancel"), t("Start live control")],
+        cancelId: 0,
+        defaultId: 0,
+        noLink: true,
+      });
+      return response === 1 && !win.isDestroyed() && win.isVisible();
+    },
     locked: () => powerMonitor.getSystemIdleState(1) === "locked",
     enabled: () => prefs.shortcut,
     targetUrl,
@@ -137,7 +185,8 @@ function registerPointAsk(deps: {
       return createWindow(url);
     },
     panelUrl: (win) => appWindowTargets.get(win as BrowserWindow),
-    send: (state) => pointAskTarget()?.webContents.send("desktop.pointAsk.state", state),
+    send: (state) =>
+      pointAskTarget()?.webContents.send("desktop.pointAsk.state", withLiveDevice(state)),
     shoot: async (display, size, signal) =>
       placer
         ? [
@@ -197,9 +246,15 @@ function registerPointAsk(deps: {
     await savePointPrefs(userData, prefs);
     return settings();
   });
-  handleIpc("desktop.pointAsk.state", () => point.state());
+  handleIpc("desktop.pointAsk.state", () => withLiveDevice(point.state()));
   handleIpc("desktop.pointAsk.setBots", (_event, list, current, scope) =>
     point.setBots(list, current, scope),
+  );
+  handleIpc("desktop.pointAsk.shareWindow", (_event, id, enabled) =>
+    point.shareWindow(id, enabled),
+  );
+  handleIpc("desktop.pointAsk.highlight", (_event, id, label, window) =>
+    point.highlight(id, label, window),
   );
   handleIpc("desktop.pointAsk.layout", (_event, height) => point.layout(height));
   handleIpc("desktop.pointAsk.sent", (_event, id) => point.sent(id));

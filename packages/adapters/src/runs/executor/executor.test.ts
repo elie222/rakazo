@@ -4,7 +4,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, isOwnerStartedRun, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { personalOrManagedOrganizationItemIn, RunHistoryWriteError } from "@rakazo/db";
+import { RunHistoryWriteError } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import { parseUpdateBotPatch } from "../../bots/update-bot-patch.js";
@@ -2924,7 +2924,7 @@ describe("createRunExecutor", () => {
     );
   });
 
-  it("expands @skill mentions in the routine prompt at fire time", async () => {
+  it("queues skill references without copying plugin instructions before run authorization", async () => {
     const scheduledAt = new Date(Date.now() - 1_000);
     const enqueue = vi.fn(async () => undefined);
     let createdPrompt = "";
@@ -2932,13 +2932,6 @@ describe("createRunExecutor", () => {
       createdPrompt = args.data.prompt;
       return { id: "task-1" };
     });
-    const skillContent = `---
-name: Daily standup
-description: Prepare standup notes
----
-
-1. Summarize wins.
-`;
     const claim = vi.fn(async (_args: unknown) => ({ count: 1 }));
     const prisma = {
       user: { findUnique: vi.fn(async () => null) },
@@ -2960,18 +2953,6 @@ description: Prepare standup notes
           id: "bot-1",
           thread: { id: "thread-1" },
         })),
-      },
-      space: { findFirst: vi.fn(async () => ({ organizationId: "org-1" })) },
-      agentSkill: {
-        findMany: vi.fn(async (_args: unknown) => [
-          {
-            id: "skill-1",
-            name: "Daily standup",
-            description: "Prepare standup notes",
-            content: skillContent,
-            source: "user",
-          },
-        ]),
       },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
@@ -3000,15 +2981,7 @@ description: Prepare standup notes
 
     await executor.wakeRoutine("routine-1", scheduledAt.toISOString());
 
-    expect(createdPrompt).toContain("Use skill: Daily standup");
-    expect(createdPrompt).toContain("Summarize wins");
-    expect(createdPrompt).not.toMatch(/@Daily standup/);
-    // A routine resolves skills and claims the run as its owner.
-    expect(prisma.agentSkill.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: personalOrManagedOrganizationItemIn({ userId: "user-1", spaceId: "ws-1" }, "org-1"),
-      }),
-    );
+    expect(createdPrompt).toBe("Run @Daily standup, then email me");
     expect(claim).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ userId: "user-1" }) }),
     );
@@ -3849,7 +3822,14 @@ description: Prepare standup notes
       task: { findUniqueOrThrow: vi.fn(async () => ({ id: "task-1", prompt: "hello" })) },
       connection: { findMany: vi.fn(async () => []) },
       space: {
-        findFirst: vi.fn(async () => ({ organization: { modelCredits: { mode: "byok" } } })),
+        findFirst: vi.fn(async () => ({
+          organizationId: "org-1",
+          organization: {
+            allowPersonalPlugins: true,
+            members: [{ id: "member-1" }],
+            modelCredits: { mode: "byok" },
+          },
+        })),
         findUnique: vi.fn(async () => ({ organizationId: "org-1" })),
       },
       member: { findUnique: vi.fn(async () => ({ role: "owner" })) },

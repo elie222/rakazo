@@ -332,4 +332,31 @@ describe("desktop tray quick ask", () => {
     cleanup();
     startDesktopLocale("en", "en-US");
   });
+
+  it("clears pending settings state when main-frame load fails so later clicks still work", () => {
+    const window = testWindow();
+    desktop.mainWindow = window.browserWindow;
+    window.webContents.isLoadingMainFrame.mockReturnValue(true);
+    registerTray()();
+
+    choose("Settings…");
+    window.webContents.emit(
+      "did-fail-load",
+      {},
+      -105,
+      "ERR_NAME_NOT_RESOLVED",
+      "https://a.test",
+      true,
+    );
+    expect(window.webContents.send).not.toHaveBeenCalled();
+
+    // A subsequent unrelated load does not trigger the aborted settings open.
+    window.webContents.emit("did-finish-load");
+    expect(window.webContents.send).not.toHaveBeenCalled();
+
+    // Clicking Settings again after recovery works normally.
+    window.webContents.isLoadingMainFrame.mockReturnValue(false);
+    choose("Settings…");
+    expect(window.webContents.send).toHaveBeenCalledExactlyOnceWith("desktop.settings.open");
+  });
 });

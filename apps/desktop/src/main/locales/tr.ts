@@ -70,6 +70,11 @@ export const TR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Güncelleme tamamlanamadı. Daha sonra yeniden deneyin.",
   "Could not reach the update server.": "Güncelleme sunucusuna ulaşılamadı.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Siz konuşurken ses hizmeti sağlayıcınızın {app} uygulamasının içeriğini okumasına ve uygulamayı kontrol etmesine izin verilsin mi?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Sağlayıcı sesinizi ve penceredeki metni alır. Ayrıca uygulama penceresinin tamamının görüntülerini görebilir.",
+  "Start live control": "Canlı kontrolü başlat",
   "Allow local computer access?": "Yerel bilgisayara erişime izin verilsin mi?",
   "Allow bots to use this computer?": "Botların bu bilgisayarı kullanmasına izin verilsin mi?",
   "Let a bot browse through this computer?":
@@ -143,8 +148,6 @@ export const TR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Bu adrese ulaşılamadı.",
   "A connection attempt is already running.": "Zaten devam eden bir bağlantı denemesi var.",
   "Could not open that server. {detail}": "Bu sunucu açılamadı. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Kayıtlı sunucuya yeniden bağlanılamadı. {detail}",
   "The server page did not become ready.": "Sunucu sayfası hazır hâle gelmedi.",
   "Page failed to load.": "Sayfa yüklenemedi.",
   "Renderer stopped ({reason}).": "Oluşturucu durdu ({reason}).",
@@ -260,6 +263,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
   "Can't read this part of the screen.": "Ekranın bu kısmı okunamıyor.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“Göster ve sor” diğer uygulamalarda çalışır. Rakazo penceresini kenara taşıyın.",
   "Can't tell which window is on top here.":
     "Burada hangi pencerenin en üstte olduğu anlaşılamıyor.",
   "Password fields can't be picked.": "Parola alanları seçilemez.",
@@ -277,4 +282,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "Seçmek için Sistem Ayarları > Gizlilik ve Güvenlik > Erişilebilirlik'te Rakazo'ya izin verin.",
   "Turn on accessibility support to pick.": "Seçmek için erişilebilirlik desteğini açın.",
+  "Can’t reach Rakazo Cloud": "Rakazo Cloud adresine ulaşılamıyor",
+  "Can’t reach {host}": "{host} adresine ulaşılamıyor",
+  "Reconnecting…": "Yeniden bağlanılıyor…",
+  "Switch server": "Sunucuyu değiştir",
 };

@@ -217,6 +217,67 @@ describe("acpAgentRuntime", () => {
 
     expect(error?.message).toContain('no model "fake/missing"');
     expect(requests("session/prompt")).toHaveLength(0);
+    expect(requests("session/delete")).toHaveLength(1);
+  });
+
+  it("keeps a resumed chat when model selection fails before the prompt", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const threadId = `thread-${randomUUID()}`;
+    await collect(runtime, request({ threadId }));
+    const { error } = await collect(
+      runtime,
+      request({ threadId, model: { provider: "fake-agent", id: "fake/missing" } }),
+    );
+    expect(error?.message).toContain('no model "fake/missing"');
+
+    await collect(runtime, request({ threadId }));
+    expect(requests("session/delete")).toHaveLength(0);
+    expect(requests("session/resume")).toHaveLength(2);
+    expect(requests("session/new")).toHaveLength(1);
+  });
+
+  it("rebuilds the chat after cancellation before the first session update", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const input = request({ prompt: "unheard" });
+    const stopped = collect(runtime, input);
+    await vi.waitFor(() => expect(requests("session/prompt")).toHaveLength(1));
+    await runtime.abort(input.runId);
+    expect((await stopped).error).toBeUndefined();
+
+    await collect(runtime, request({ threadId: input.threadId }));
+    expect(requests("session/delete")).toHaveLength(1);
+    expect(requests("session/new")).toHaveLength(2);
+    expect(requests("session/resume")).toHaveLength(0);
+  });
+
+  it("continues the chat after cancellation once the CLI acknowledged the prompt", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const executeTool = vi.fn(async () => ({ ok: true }));
+    const input = request({ prompt: "note", executeTool });
+    const stopped = collect(runtime, input);
+    await vi.waitFor(() => expect(executeTool).toHaveBeenCalled());
+    await runtime.abort(input.runId);
+    expect((await stopped).error).toBeUndefined();
+
+    await collect(runtime, request({ threadId: input.threadId }));
+    expect(requests("session/delete")).toHaveLength(0);
+    expect(requests("session/resume")).toHaveLength(1);
+  });
+
+  it("drops a failed session without switching models after streaming begins", async () => {
+    const runtime = acpAgentRuntime(fallback, descriptor(), { accessCheck: allowed });
+    const input = request({
+      prompt: "partial",
+      fallbackModels: [{ provider: "openrouter", id: "some/backup" }],
+      resolveFallbackModel: async (provider, id) => ({ provider, id }),
+    });
+    const { events, error } = await collect(runtime, input);
+    expect(events).toContainEqual({ type: "thinking", active: true });
+    expect(error?.message).toContain("Stream interrupted");
+
+    await collect(runtime, request({ threadId: input.threadId }));
+    expect(requests("session/delete")).toHaveLength(1);
+    expect(requests("session/new")).toHaveLength(2);
   });
 
   it("starts a new session with the chat so far, and continues it with only what is new", async () => {
