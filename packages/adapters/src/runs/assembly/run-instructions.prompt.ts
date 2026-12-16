@@ -41,10 +41,7 @@ export function draftMode(
   const changeOfTask =
     /^\s*(?:actually|instead|never mind|nevermind|forget that|scratch that|change of plans|new task)\b/i;
   if (changeOfTask.test(text)) return "possible-change";
-  const revision =
-    /\b(?:edit|polish|rewrite|rephrase|reword|shorten|soften|tighten|simplify|make (?:it|that|this))\b/i;
-  if (/\btranslate\b/i.test(previous)) return "translation";
-  return revision.test(text) ? "revision" : undefined;
+  return /\btranslate\b/i.test(previous) ? "translation" : "revision";
 }
 
 /** Added to the turn prompt when the user spoke this message on a live voice call. */

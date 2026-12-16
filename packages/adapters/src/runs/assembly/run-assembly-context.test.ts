@@ -6,7 +6,7 @@ describe("draftMode", () => {
   const announcement = "Please proofread my speech. I’ll paste it below.";
 
   it.each([
-    [announcement, "draft", "Please edit this"],
+    [announcement, "draft", "Send a message to the team"],
     [announcement, "message", "Actually, please edit this"],
     ["Translate my next message. I'll paste it now.", "passage", "Hello"],
   ])("keeps pasted delimiters inside the %s input", (previous, tag, start) => {
@@ -28,7 +28,7 @@ describe("draftMode", () => {
     expect(draftMode(previous, "She said, ‘Actually, remind me.’")).toBe("translation");
   });
 
-  it("requires both an announced draft and a current editing request", () => {
+  it("requires an editing task and an announcement of forthcoming text", () => {
     expect(draftMode(announcement, "Actually, remind me to buy bread.")).toBe("possible-change");
     expect(draftMode("I will paste the inventory.", "Make it a table.")).toBeUndefined();
     expect(draftMode("Rewrite the introduction.", "Make it shorter.")).toBeUndefined();
