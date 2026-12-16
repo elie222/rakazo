@@ -107,7 +107,9 @@ export interface RealtimeVoiceSession {
   /** True once the transport has queued the text and any requested reply. */
   appendText?(text: string, respond: boolean): boolean;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
-  instruct(text: string): void;
+  instruct(text: string, silent?: boolean): void;
+  /** Nonterminal, trusted status. Silent updates never request a spoken reply. */
+  progress?(callId: string, text: string, silent: boolean): void;
   /** Answers a `tool_call`; `respond` lets the model speak after reading it. */
   toolResult(callId: string, output: string, respond: boolean): void;
   close(): Promise<void>;

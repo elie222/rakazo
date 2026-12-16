@@ -260,11 +260,11 @@ export function openGoogleRealtimeSession(
           clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
         });
       },
-      instruct: (text) => {
+      instruct: (text, silent) => {
         handle.send({
           clientContent: {
             turns: [{ role: "user", parts: [{ text }] }],
-            turnComplete: true,
+            turnComplete: !silent,
           },
         });
       },

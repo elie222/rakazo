@@ -13,6 +13,17 @@ export function callClientNonce(callId: string): string {
   return `${CALL_CLIENT_NONCE_PREFIX}${callId}:${newClientId()}`;
 }
 
+const REALTIME_HANDOFF_MARK = "live-handoff:";
+
+/** A call message the realtime call model chose to send, not the caller's own words. */
+export function realtimeHandoffClientNonce(callId: string, delegationKey = newClientId()): string {
+  return `${REALTIME_HANDOFF_MARK}${callId}:${delegationKey}`;
+}
+
+export function isRealtimeHandoffClientNonce(clientNonce: string | null | undefined): boolean {
+  return Boolean(clientNonce?.startsWith(REALTIME_HANDOFF_MARK));
+}
+
 export function isCallClientNonce(clientNonce: string | null | undefined): boolean {
   return Boolean(clientNonce?.startsWith(CALL_CLIENT_NONCE_PREFIX));
 }

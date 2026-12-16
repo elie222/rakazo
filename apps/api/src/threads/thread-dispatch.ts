@@ -66,7 +66,7 @@ import {
 } from "./send-receipt.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput } from "./thread-image-admission.js";
-import { cancelThreadRuns, finishThreadStop, isStopMessage } from "./thread-stop.js";
+import { cancelThreadRuns, finishThreadStop, isStopMessage, liveTaskScope } from "./thread-stop.js";
 
 import type { MentionTargetInput, ThreadTarget } from "./thread-target.js";
 import {
@@ -265,6 +265,8 @@ export async function sendThreadMessage(
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
+    /** Only the server supplies this identifier, distinct from the client's transcript id. */
+    liveCallId?: string;
     /** No model to start a turn: the send may only stop active work. */
     noModel?: boolean;
   },
@@ -281,7 +283,7 @@ export async function sendThreadMessage(
   // A transcript is reference material, including when a retry replays an earlier send.
   const replay = () =>
     replayExistingSend(deps, target.threadId, input.clientNonce, {
-      releaseTakeover,
+      releaseTakeover: input.liveCallId ? undefined : releaseTakeover,
       transcript: Boolean(input.meetingTranscript),
     });
   const existing = await replay();
@@ -444,11 +446,13 @@ export async function sendThreadMessage(
             userId: true,
             modelProvider: true,
             modelId: true,
+            sourceMessage: input.liveCallId ? { select: { clientNonce: true } } : false,
             modelPinned: true,
             thinkingLevel: true,
             routine: { select: { inChat: true } },
           },
         });
+        const callScope = liveTaskScope(activeRuns, actor, input);
         if (input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
@@ -490,6 +494,7 @@ export async function sendThreadMessage(
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
           (run) =>
+            !input.liveCallId &&
             !input.meetingTranscript &&
             !stopping &&
             run.status === "waiting_input" &&
@@ -549,14 +554,15 @@ export async function sendThreadMessage(
           });
           return { message, runs: answered, routineRuns, eventSeq: event.seq };
         }
-        const holdingRuns = stopping
-          ? activeRuns
-          : activeRuns.filter(
-              (run) =>
-                QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
-                runHoldsChat(run),
-            );
+        const holdingRuns =
+          stopping || input.liveCallId
+            ? activeRuns
+            : activeRuns.filter(
+                (run) =>
+                  QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
+                  !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
+                  runHoldsChat(run),
+              );
         const active =
           holdingRuns.find((run) => steersMessageFrom(run, actor)) ??
           holdingRuns.find(steersUserMessage) ??
@@ -570,7 +576,7 @@ export async function sendThreadMessage(
               messageId: message.id,
               botId: target.botId,
               userId: actor.userId,
-              runId: steersMessageFrom(active, actor) ? active.id : null,
+              runId: input.liveCallId || steersMessageFrom(active, actor) ? active.id : null,
             },
           });
           if (ownRunId) {
@@ -596,7 +602,12 @@ export async function sendThreadMessage(
             },
           });
           if (stopping) {
-            const stop = await cancelThreadRuns(actor, target, { botId: target.botId })(tx);
+            const stop = await cancelThreadRuns(
+              actor,
+              target,
+              { botId: target.botId },
+              callScope,
+            )(tx);
             return { message, runs: [active], routineRuns, eventSeq: event.seq, stop };
           }
           return { message, runs: [active], routineRuns, eventSeq: event.seq };
@@ -979,7 +990,7 @@ export async function sendThreadMessage(
       text: text?.trim() ?? "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
-  if (releaseTakeover && !input.meetingTranscript) {
+  if (releaseTakeover && !input.liveCallId && !input.meetingTranscript) {
     for (const run of committed.runs) {
       if (steersMessageFrom(run, actor)) await releaseTakeover(run.id);
     }

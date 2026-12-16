@@ -11,6 +11,7 @@ import { apiLiveVoice } from "../calls/app-live-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
 import type { AppEnv } from "../env.js";
 import { allowPhoneHandover } from "../http/drain.js";
+import type { RouterDeps } from "../router.js";
 import { mountPhoneCallWebhooks } from "./phone-call-routes.js";
 import { openPhoneCallRealtime } from "./phone-call-voice.js";
 
@@ -57,21 +58,27 @@ export async function apiPhoneCalls(
     serve(
       app: Hono,
       devices: { handleUpgrade: UpgradeListener } | undefined,
-      authenticate?: (request: Request) => Promise<Actor | null>,
-      userDevices?: UserDeviceGateway,
+      {
+        routerDeps: router,
+        sessionActor: authenticate,
+        botUserDevices: userDevices,
+      }: {
+        routerDeps: RouterDeps;
+        sessionActor: (request: Request) => Promise<Actor | null>;
+        botUserDevices?: UserDeviceGateway;
+      },
     ): { handleUpgrade?: UpgradeListener; handleInboundUpgrade?: UpgradeListener } {
-      const liveVoice = authenticate
-        ? apiLiveVoice(
-            deps.env.phoneCallsEnabled,
-            {
-              ...deps,
-              authenticate,
-              userDevices,
-              trustedOrigin: (origin) => isTrustedOrigin(origin, deps.env),
-            },
-            devices,
-          )
-        : { upgrade: devices, close: async () => undefined };
+      const liveVoice = apiLiveVoice(
+        deps.env.phoneCallsEnabled,
+        {
+          ...deps,
+          router,
+          authenticate,
+          userDevices,
+          trustedOrigin: (origin) => isTrustedOrigin(origin, deps.env),
+        },
+        devices,
+      );
       closeLiveVoice = liveVoice.close;
       if (!service || !bridge) return { handleUpgrade: liveVoice.upgrade?.handleUpgrade };
       mountPhoneCallWebhooks(app, service);

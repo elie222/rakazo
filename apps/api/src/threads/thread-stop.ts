@@ -6,7 +6,13 @@ import {
   toComputerRef,
 } from "@rakazo/adapters";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, parseMessagingCommand, runStatusSources } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  ClientError,
+  parseMessagingCommand,
+  realtimeHandoffClientNonce,
+  runStatusSources,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -40,8 +46,28 @@ export function stoppedRoutineNote(routineName: string) {
   return `Stopped the routine "${routineName}".`;
 }
 
+/** Called under the thread lock. Never let one call take over another task or a chat turn. */
+export function liveTaskScope(
+  runs: { id: string; userId: string; sourceMessage?: { clientNonce: string | null } | null }[],
+  actor: Actor,
+  input: { liveCallId?: string; text?: string },
+) {
+  if (!input.liveCallId) return;
+  const [run] = runs;
+  const prefix = realtimeHandoffClientNonce(input.liveCallId, "");
+  if (
+    runs.length > 1 ||
+    (run
+      ? run.userId !== actor.userId || !run.sourceMessage?.clientNonce?.startsWith(prefix)
+      : isStopMessage(input))
+  ) {
+    throw new ClientError("CONFLICT", "There is no matching call task to update.");
+  }
+  return run ? { runId: run.id, userId: actor.userId } : undefined;
+}
+
 /** A helper card's message, or the specific run selected in the routines list. */
-type StopScope = string | { routineId: string; runId: string };
+type StopScope = string | { routineId: string; runId: string } | { userId: string; runId: string };
 
 const stopRunSelect = {
   id: true,
@@ -93,22 +119,24 @@ export function cancelThreadRuns(
     sourceMessage: { threadId: target.threadId },
   };
   const helperMessageId = typeof scope === "string" ? scope : undefined;
-  const routineRun = typeof scope === "object" ? scope : undefined;
+  const scopedRun = typeof scope === "object" ? scope : undefined;
   const work = helperMessageId
     ? { ...helpers, sourceMessageId: helperMessageId }
-    : routineRun
+    : scopedRun
       ? {
           spaceId: actor.spaceId,
           threadId: target.threadId,
-          id: routineRun.runId,
-          routineId: routineRun.routineId,
+          id: scopedRun.runId,
+          ...("routineId" in scopedRun
+            ? { routineId: scopedRun.routineId }
+            : { userId: scopedRun.userId }),
         }
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
-    const cancelled = routineRun
+    const cancelled = scopedRun
       ? await cancelRunsInTransaction(
           tx,
           await tx.run.findMany({ where, select: stopRunSelect }),
@@ -120,8 +148,12 @@ export function cancelThreadRuns(
           select: stopRunSelect,
         });
     const ids = cancelled.map((run) => run.id);
-    if (!routineRun) await clearEndedRunState(tx, ids);
-    if (!scope) {
+    if (!scopedRun) await clearEndedRunState(tx, ids);
+    if (scopedRun && "userId" in scopedRun) {
+      await tx.steeringMessage.deleteMany({
+        where: { runId: { in: ids }, userId: scopedRun.userId },
+      });
+    } else if (!scope) {
       await tx.steeringMessage.deleteMany({
         where: {
           botId: { in: target.kind === "bot" ? [target.botId] : target.memberBotIds },

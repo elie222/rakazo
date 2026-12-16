@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { RPCHandler } from "@orpc/server/fetch";
 import { serializeModelSecret } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
+import { MODEL_REQUIRED_SEND_ERROR, realtimeHandoffClientNonce } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { botsRunOwnModels } from "../routes/shared.js";
+import { sendAsUser } from "./thread-send.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
@@ -92,6 +93,52 @@ describe.skipIf(!enabled)("send model gate with a bot's own model (PostgreSQL)",
       where: { id },
       data: { modelProvider, modelId: modelProvider ? "openai/gpt-4o" : null },
     });
+  it("lets a live call correct and stop only its own work without answering an approval", async () => {
+    await useModel(botId, "openrouter");
+    await runAsTenant(actor, async () => {
+      const submit = (liveCallId: string, text: string) =>
+        sendAsUser(deps, actor, {
+          botId,
+          liveCallId,
+          text,
+          clientNonce: realtimeHandoffClientNonce(liveCallId),
+        });
+      const { runId } = await submit("first", "Check the schedule");
+      const run = await prisma.run.update({
+        where: { id: runId },
+        data: { status: "waiting_input" },
+      });
+      const card = await createThreadMessage(prisma, {
+        threadId: run.threadId,
+        botId,
+        runId,
+        role: "bot",
+        blocks: [
+          {
+            kind: "ask",
+            text: "Allow action?",
+            approvalEffectId: "fixture",
+            status: "pending",
+            actions: [{ id: "allow", label: "Allow once" }],
+          },
+        ],
+      });
+      await expect(submit("second", "stop")).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(submit("second", "try tomorrow")).rejects.toMatchObject({ code: "CONFLICT" });
+      expect((await submit("first", "yes")).runId).toBe(runId);
+      expect(await prisma.steeringMessage.count({ where: { runId } })).toBe(1);
+      expect(await prisma.message.findUnique({ where: { id: card.id } })).toMatchObject({
+        blocks: [{ status: "pending" }],
+      });
+      expect((await submit("first", "stop")).runId).toBe(runId);
+      expect(await prisma.run.findUnique({ where: { id: runId } })).toMatchObject({
+        status: "cancelled",
+      });
+      expect(await prisma.steeringMessage.count({ where: { runId } })).toBe(0);
+      await expect(submit("first", "stop")).rejects.toMatchObject({ code: "CONFLICT" });
+    });
+  });
+
   const expectRefused = async (response: Response) => {
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({

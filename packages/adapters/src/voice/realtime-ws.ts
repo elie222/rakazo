@@ -432,12 +432,12 @@ export function openOpenAiStyleRealtimeSession(
         }
         return sent && (!respond || createResponse(handle));
       },
-      instruct: (text) => {
+      instruct: (text, silent) => {
         handle.send({
           type: "conversation.item.create",
           item: { type: "message", role: "system", content: [{ type: "input_text", text }] },
         });
-        createResponse(handle);
+        if (!silent) createResponse(handle);
       },
       toolResult: (callId, output, respond) => {
         if (config.screen && !pendingCalls.delete(callId)) return;

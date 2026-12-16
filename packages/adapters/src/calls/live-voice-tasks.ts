@@ -1,0 +1,140 @@
+import type { RealtimeVoiceSession } from "@rakazo/adapter-kit";
+import { newClientId, realtimeHandoffClientNonce } from "@rakazo/core";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { storedMessageBlocks } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import { LIVE_VOICE_TOOL_REPLIES as replies } from "./live-voice.prompt.js";
+
+export type LiveTaskInput = {
+  botId: string;
+  expectedThreadId: string;
+  clientNonce: string;
+  liveCallId: string;
+  text: string;
+};
+
+/** One owner per authenticated connection. A caller-provided transcript id is never authority. */
+export function liveVoiceTasks(options: {
+  botId: string;
+  threadId: string;
+  prisma: PrismaClient;
+  events: Pick<ThreadEvents, "follow">;
+  signal: AbortSignal;
+  session: RealtimeVoiceSession;
+  authorize: () => Promise<void>;
+  send: (input: LiveTaskInput) => Promise<{ runId: string }>;
+  refused: () => void;
+}) {
+  const { botId, threadId, session, signal, prisma } = options;
+  const liveCallId = newClientId();
+  const seen = new Set<string>();
+  const followers = new Map<string, string>();
+  let chain = Promise.resolve();
+
+  async function authorize() {
+    signal.throwIfAborted();
+    await options.authorize();
+    signal.throwIfAborted();
+  }
+
+  async function follow(runId: string, cursor: number) {
+    let lastProgress = Date.now();
+    for await (const event of options.events.follow(threadId, cursor, signal)) {
+      if (signal.aborted) return;
+      if (event.runId !== runId) continue;
+      const waiting =
+        event.type === "run.waiting_input" || event.type === "computer.takeover.requested";
+      const progress =
+        event.type === "thread.progress" &&
+        event.payload.activity === true &&
+        Date.now() - lastProgress >= 15_000;
+      if (waiting || progress) {
+        await authorize();
+        const id = followers.get(runId);
+        if (!id) return;
+        lastProgress = Date.now();
+        const status = waiting ? replies.needsApproval : replies.stillWorking;
+        if (session.progress) session.progress(id, status, !waiting);
+        else session.instruct(status, !waiting);
+        continue;
+      }
+      if (
+        event.type !== "run.completed" &&
+        event.type !== "run.cancelled" &&
+        event.type !== "run.failed"
+      )
+        continue;
+      let answer: string;
+      if (event.type === "run.completed") {
+        const message = await prisma.message.findFirst({
+          where: { threadId, runId, role: "bot" },
+          orderBy: { seq: "desc" },
+          select: { id: true, blocks: true },
+        });
+        const text = message
+          ? storedMessageBlocks(message)
+              .flatMap((block) => (block.kind === "text" ? [block.text.trim()] : []))
+              .join("\n")
+              .trim()
+          : "";
+        answer = text.length > 4000 ? replies.sentToChat : text || replies.done;
+      } else answer = event.type === "run.cancelled" ? replies.stopped : replies.actionFailed;
+      await chain;
+      await authorize();
+      const id = followers.get(runId);
+      if (id && !signal.aborted) session.toolResult(id, answer, true);
+      return;
+    }
+  }
+  // Serialize admission only. Audio and corrections keep flowing throughout a long run.
+  return (id: string, text: string, withdrawn?: AbortSignal) => {
+    if (signal.aborted || seen.has(id)) return chain;
+    if (seen.size >= 1000) {
+      options.refused();
+      return chain;
+    }
+    seen.add(id);
+    chain = chain
+      .then(async () => {
+        if (withdrawn?.aborted || signal.aborted) return;
+        const cursor = await prisma.event.findFirst({
+          where: { threadId },
+          orderBy: { seq: "desc" },
+          select: { seq: true },
+        });
+        await authorize();
+        if (withdrawn?.aborted) return;
+        const sent = await bestEffort(
+          "live-voice.send",
+          options.send({
+            botId,
+            expectedThreadId: threadId,
+            liveCallId,
+            text,
+            clientNonce: realtimeHandoffClientNonce(liveCallId),
+          }),
+        );
+        if (signal.aborted) return;
+        if (!sent) {
+          session.toolResult(id, replies.handoffFailed, true);
+          return;
+        }
+        const { runId } = sent;
+        const previous = followers.get(runId);
+        followers.set(runId, id);
+        if (previous) {
+          session.toolResult(previous, replies.updated, false);
+          return;
+        }
+        void follow(runId, cursor?.seq ?? 0)
+          .catch(() => {
+            if (!signal.aborted) options.refused();
+          })
+          .finally(() => followers.delete(runId));
+      })
+      .catch(() => {
+        if (!signal.aborted) options.refused();
+      });
+    return chain;
+  };
+}

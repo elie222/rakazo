@@ -1,7 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type {
-  JobPublisher,
   RealtimeFanout,
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
@@ -9,11 +8,15 @@ import type {
 import type { UserDeviceGateway } from "@rakazo/adapters";
 import { LiveVoiceBridge } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, pendingCallSecretAsk } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { aiConsentStatus } from "../account/ai-consent.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
+import type { RouterDeps } from "../router.js";
+import { sendAsUser } from "../threads/thread-send.js";
+import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
 import { deploymentSupportsRealtime } from "../voice/deployment-config.js";
@@ -34,7 +37,12 @@ async function openInAppRealtime(
   deps: VoiceDeps,
   actor: Actor,
   request: Omit<RealtimeVoiceSessionRequest, "apiKey">,
-): Promise<{ provider: string; session: RealtimeVoiceSession; maxDurationSeconds?: number }> {
+): Promise<{
+  provider: string;
+  session: RealtimeVoiceSession;
+  checkVoice: () => Promise<void>;
+  maxDurationSeconds?: number;
+}> {
   return runAsTenant(actor, async () => {
     const loaded = await loadDefaultVoiceCredential(deps, actor, undefined, request.signal);
     if (!loaded) {
@@ -45,36 +53,39 @@ async function openInAppRealtime(
     }
     const providerId = loaded.cred.provider;
     const deploymentPolicy = loaded.deployment ? deps.env?.deploymentVoice : undefined;
-    if (deploymentPolicy) {
-      if (!deploymentSupportsRealtime(deploymentPolicy)) {
-        throw new ClientError(
-          "BAD_REQUEST",
-          "Deployment voice is not configured for live speech-to-speech sessions.",
+    const checkVoice = async () => {
+      if (deploymentPolicy) {
+        if (!deploymentSupportsRealtime(deploymentPolicy)) {
+          throw new ClientError(
+            "BAD_REQUEST",
+            "Deployment voice is not configured for live speech-to-speech sessions.",
+          );
+        }
+        const allowed = await hasDeploymentVoiceConsent(deps.prisma, actor, deploymentPolicy, {
+          synthesize: true,
+          transcribe: true,
+        });
+        if (!allowed) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Allow voice audio sharing before starting a live call.",
+          );
+        }
+      } else {
+        const consents = await Promise.all(
+          (["synthesize", "transcribe"] as const).map((operation) =>
+            hasCredentialVoiceConsent(deps.prisma, actor, providerId, loaded.apiKey, operation),
+          ),
         );
+        if (!consents.every(Boolean)) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "Allow voice audio sharing in Voice settings before starting a live call.",
+          );
+        }
       }
-      const allowed = await hasDeploymentVoiceConsent(deps.prisma, actor, deploymentPolicy, {
-        synthesize: true,
-        transcribe: true,
-      });
-      if (!allowed) {
-        throw new ClientError(
-          "FORBIDDEN",
-          "Allow voice audio sharing before starting a live call.",
-        );
-      }
-    } else {
-      const consents = await Promise.all(
-        (["synthesize", "transcribe"] as const).map((operation) =>
-          hasCredentialVoiceConsent(deps.prisma, actor, providerId, loaded.apiKey, operation),
-        ),
-      );
-      if (!consents.every(Boolean)) {
-        throw new ClientError(
-          "FORBIDDEN",
-          "Allow voice audio sharing in Voice settings before starting a live call.",
-        );
-      }
-    }
+    };
+    await checkVoice();
     const provider = await voiceProviderFor(deps, providerId);
     if (!provider.openRealtimeSession) {
       throw new ClientError(
@@ -125,7 +136,7 @@ async function openInAppRealtime(
       ),
     );
     if (!speechCostId || !deploymentPolicy || !pricing || !maxDurationSeconds) {
-      return { provider: providerId, session };
+      return { provider: providerId, session, checkVoice };
     }
     const startedAt = Date.now();
     let settled = false;
@@ -147,13 +158,15 @@ async function openInAppRealtime(
     };
     return {
       provider: providerId,
+      checkVoice,
       maxDurationSeconds,
       session: {
+        progress: session.progress?.bind(session),
         interrupt: session.interrupt?.bind(session),
         appendImage: session.appendImage?.bind(session),
         appendText: session.appendText?.bind(session),
         appendAudio: (payload) => session.appendAudio(payload),
-        instruct: (text) => session.instruct(text),
+        instruct: session.instruct.bind(session),
         toolResult: (callId, output, respond) => session.toolResult(callId, output, respond),
         close: async () => {
           try {
@@ -174,7 +187,7 @@ export function apiLiveVoice(
     prisma: PrismaClient;
     userDevices?: UserDeviceGateway;
     events: ThreadEvents;
-    jobs: JobPublisher;
+    router: RouterDeps;
     realtime: Pick<RealtimeFanout, "subscribe">;
     authenticate: (request: Request) => Promise<Actor | null>;
     trustedOrigin: (origin: string) => boolean;
@@ -186,7 +199,25 @@ export function apiLiveVoice(
     prisma: deps.prisma,
     userDevices: deps.userDevices,
     events: deps.events,
-    jobs: deps.jobs,
+    send: (actor, input) => sendAsUser(deps.router, actor, input),
+    authorizeTask: async (actor, botId, threadId) => {
+      const target = await resolveThreadTarget(deps.prisma, actor, { botId });
+      if (
+        target.kind !== "bot" ||
+        target.threadId !== threadId ||
+        pendingCallSecretAsk(await threadSnapshot(deps, target, actor.userId))
+      ) {
+        throw new ClientError("FORBIDDEN", "Check the chat before continuing this call.");
+      }
+      await assertTeachingSendAllowed(deps.prisma, actor, botId);
+      const consent = await aiConsentStatus(deps.router, actor, {
+        botId,
+        uses: ["voice", "model", "memory"],
+      });
+      if (consent.recipients.some((r) => !r.optional && !r.allowed)) {
+        throw new ClientError("FORBIDDEN", "Review data sharing before continuing this call.");
+      }
+    },
     realtime: deps.realtime,
     authenticate: deps.authenticate,
     trustedOrigin: deps.trustedOrigin,
