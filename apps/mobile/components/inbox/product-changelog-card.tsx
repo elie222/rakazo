@@ -13,7 +13,7 @@ import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import type { Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Linking, Modal, Pressable, SafeAreaView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { reportChangelogAnalytics } from "../../lib/api/changelog-analytics";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -107,10 +107,12 @@ function ChangelogPreview({
     return (
       <View style={styles.sandboxPreview}>
         <View style={styles.sandboxHeader}>
-          <Text style={styles.sandboxTitle}>linux-sandbox</Text>
+          <View style={styles.sandboxCopy}>
+            <Text style={styles.sandboxTitle}>Temporary computer</Text>
+            <Text style={styles.sandboxSubtitle}>Fresh and separate</Text>
+          </View>
           <Text style={styles.sandboxBadge}>Ready</Text>
         </View>
-        <Text style={styles.sandboxCmd}>$ pnpm test --run</Text>
       </View>
     );
   }
@@ -177,7 +179,6 @@ export function ProductChangelogCard({
   const styles = useThemedStyles(createStyles);
   const [optimisticDismissed, setOptimisticDismissed] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const viewedIds = useRef(new Set<string>());
 
   const cachedMe = useQuery({ ...accountRpcQuery("me"), enabled: false }, queryClient).data;
@@ -240,7 +241,6 @@ export function ProductChangelogCard({
   }
 
   function dismissAllVisible() {
-    setDetailsOpen(false);
     dismiss(
       visible.map((item) => item.id),
       entry?.id,
@@ -248,9 +248,8 @@ export function ProductChangelogCard({
   }
 
   function runAction(action: ProductChangelogAction, entryId: string) {
-    setDetailsOpen(false);
+    hapticSelection();
     reportChangelogAnalytics(entryId, "cta_clicked");
-    dismiss([entryId]);
     switch (action.kind) {
       case "settings":
         onNavigate(mobileSettingsHref(action.section));
@@ -280,18 +279,10 @@ export function ProductChangelogCard({
     <View style={styles.container} testID="product-changelog-card">
       <View style={styles.card}>
         <View style={styles.header}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              hapticSelection();
-              reportChangelogAnalytics(entry.id, "opened_details");
-              setDetailsOpen(true);
-            }}
-            style={styles.headerCopy}
-          >
+          <View style={styles.headerCopy}>
             <Text style={styles.title}>{entry.title}</Text>
             <Text style={styles.summary}>{entry.summary}</Text>
-          </Pressable>
+          </View>
           <View style={styles.headerActions}>
             {visible.length > 1 ? (
               <>
@@ -354,16 +345,7 @@ export function ProductChangelogCard({
           </View>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => {
-            hapticSelection();
-            reportChangelogAnalytics(entry.id, "opened_details");
-            setDetailsOpen(true);
-          }}
-        >
-          {entry.preview ? <ChangelogPreview id={entry.preview} styles={styles} /> : null}
-        </Pressable>
+        {entry.preview ? <ChangelogPreview id={entry.preview} styles={styles} /> : null}
 
         {entry.action && entry.actionLabel ? (
           <Pressable
@@ -383,67 +365,6 @@ export function ProductChangelogCard({
           </Pressable>
         ) : null}
       </View>
-
-      <Modal
-        visible={detailsOpen}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => setDetailsOpen(false)}
-      >
-        <SafeAreaView style={styles.modalScreen}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>{entry.title}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t`Close`}
-              hitSlop={8}
-              onPress={() => setDetailsOpen(false)}
-              style={({ pressed }) => [styles.iconButton, pressed && styles.pressed]}
-            >
-              <NativeSymbol ios="xmark" android="close" size={14} color={native.secondaryLabel} />
-            </Pressable>
-          </View>
-          <Text style={styles.modalDetails}>{entry.details ?? entry.summary}</Text>
-          {entry.preview ? <ChangelogPreview id={entry.preview} styles={styles} /> : null}
-          <View style={styles.modalActions}>
-            {entry.action && entry.actionLabel ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => runAction(entry.action!, entry.id)}
-                style={({ pressed }) => [styles.actionButton, pressed && styles.actionPressed]}
-              >
-                <Text numberOfLines={1} style={styles.actionLabel}>
-                  {entry.actionLabel}
-                </Text>
-                <NativeSymbol
-                  ios="arrow.right"
-                  android="arrow-forward"
-                  size={13}
-                  color={palette.primaryForeground}
-                />
-              </Pressable>
-            ) : null}
-            {entry.readMoreUrl ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  reportChangelogAnalytics(entry.id, "read_more_clicked");
-                  void bestEffort("open changelog read more", Linking.openURL(entry.readMoreUrl!));
-                }}
-                style={({ pressed }) => [styles.readMoreButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.readMoreLabel}>{t`Read more`}</Text>
-                <NativeSymbol
-                  ios="arrow.up.right"
-                  android="open-outline"
-                  size={13}
-                  color={native.secondaryLabel}
-                />
-              </Pressable>
-            ) : null}
-          </View>
-        </SafeAreaView>
-      </Modal>
     </View>
   );
 }
@@ -546,20 +467,26 @@ function createStyles() {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      gap: 8,
+    },
+    sandboxCopy: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
     },
     sandboxTitle: {
       ...typeScale.caption,
       fontWeight: "600",
       color: native.label,
     },
+    sandboxSubtitle: {
+      ...typeScale.caption,
+      color: native.secondaryLabel,
+    },
     sandboxBadge: {
       ...typeScale.caption,
       fontWeight: "500",
       color: tokens.success,
-    },
-    sandboxCmd: {
-      ...typeScale.caption,
-      color: native.secondaryLabel,
     },
     voicePreview: {
       marginTop: 10,
@@ -604,48 +531,6 @@ function createStyles() {
       ...typeScale.secondary,
       fontWeight: "600",
       color: tokens.primaryForeground,
-    },
-    modalScreen: {
-      flex: 1,
-      backgroundColor: tokens.background,
-      padding: 20,
-    },
-    modalHeader: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 12,
-    },
-    modalTitle: {
-      flex: 1,
-      ...typeScale.title,
-      fontWeight: "600",
-      color: native.label,
-    },
-    modalDetails: {
-      marginTop: 10,
-      ...typeScale.body,
-      color: native.secondaryLabel,
-    },
-    modalActions: {
-      marginTop: 16,
-      gap: 8,
-    },
-    readMoreButton: {
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      borderRadius: 9,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: native.separator,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: 6,
-    },
-    readMoreLabel: {
-      ...typeScale.secondary,
-      fontWeight: "500",
-      color: native.label,
     },
   });
 }
