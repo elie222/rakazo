@@ -20,7 +20,6 @@ type Row = [
   serverHomeMount: SandboxKindCapabilities["serverHomeMount"],
   serverOwnsStoredTeamHome: boolean,
   storedHomeIsBackup: boolean,
-  forceRestart: boolean,
   readStoppedFiles?: true,
   sizedUsage?: true,
   maxFileBytes?: number,
@@ -30,48 +29,22 @@ type Row = [
 // What the per-kind id lists in shared code answered before providers declared these themselves,
 // except boxd and railway: those lists had left out their terminal and stored team home.
 const EXPECTED: Record<KnownSandboxKind, Row> = {
-  none: [false, false, false, false, DEFAULT_SCREEN, "never", false, false, false],
-  docker: [true, true, false, false, DEFAULT_SCREEN, "always", false, true, true],
-  e2b: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, false],
-  novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, false],
-  daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false, false],
-  boat: [
-    true,
-    true,
-    false,
-    false,
-    LARGE_SCREEN,
-    "never",
-    true,
-    false,
-    true,
-    true,
-    true,
-    undefined,
-    true,
-  ],
-  boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, false],
-  instabox: [
-    true,
-    true,
-    false,
-    false,
-    DEFAULT_SCREEN,
-    "never",
-    true,
-    false,
-    false,
-    undefined,
-    true,
-  ],
-  railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, false],
-  kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false, true],
-  incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false, true],
-  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true, false],
+  none: [false, false, false, false, DEFAULT_SCREEN, "never", false, false],
+  docker: [true, true, false, false, DEFAULT_SCREEN, "always", false, true],
+  e2b: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  novita: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  daytona: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  createos: [false, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  boat: [true, true, false, false, LARGE_SCREEN, "never", true, false, true, true, undefined, true],
+  boxd: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  instabox: [true, true, false, false, DEFAULT_SCREEN, "never", true, false, undefined, true],
+  railway: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  digitalocean: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  kubernetes: [true, true, false, false, DEFAULT_SCREEN, "optional", true, false],
+  incus: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  exe: [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  "local-vm": [true, true, false, false, DEFAULT_SCREEN, "never", true, false],
+  wuying: [false, false, true, false, DEFAULT_SCREEN, "never", false, true],
   desktop: [
     false,
     false,
@@ -81,12 +54,11 @@ const EXPECTED: Record<KnownSandboxKind, Row> = {
     "never",
     false,
     true,
-    false,
     undefined,
     undefined,
     8 * 1024 * 1024,
   ],
-  fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false, true],
+  fake: [true, true, false, false, DEFAULT_SCREEN, "never", false, false],
 };
 const OPTIONAL_BROWSERS: KnownSandboxKind[] = [
   "boat",
@@ -115,7 +87,18 @@ const IN_GUEST_REMOTE_DISK: string[] = [
 ];
 const UNAVAILABLE: string[] = ["none"];
 const DEV_SANDBOXES: string[] = ["boat", "fake"];
-const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false, false];
+const FORCE_RESTART: string[] = [
+  "boat",
+  "daytona",
+  "docker",
+  "exe",
+  "fake",
+  "incus",
+  "kubernetes",
+  "local-vm",
+  "railway",
+];
+const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
   terminal,
@@ -126,7 +109,6 @@ function capabilities([
   serverHomeMount,
   serverOwnsStoredTeamHome,
   storedHomeIsBackup,
-  forceRestart,
   readStoppedFiles,
   sizedUsage,
   maxFileBytes,
@@ -141,7 +123,7 @@ function capabilities([
     serverHomeMount,
     serverOwnsStoredTeamHome,
     storedHomeIsBackup,
-    forceRestart,
+    forceRestart: false,
     ...(readStoppedFiles ? { readStoppedFiles } : {}),
     ...(sizedUsage ? { sizedUsage } : {}),
     ...(maxFileBytes ? { maxFileBytes } : {}),
@@ -157,6 +139,7 @@ describe("sandbox kind capabilities", () => {
   it.each(knownSandboxKinds)("%s declares the pinned values", (kind) => {
     expect(sandboxKindCapabilities(kind)).toEqual({
       ...capabilities(EXPECTED[kind]),
+      forceRestart: FORCE_RESTART.includes(kind),
       ...(OPTIONAL_BROWSERS.includes(kind)
         ? { browsers: [{ id: "camouwolf", name: "Camouwolf", experimental: true }] }
         : {}),
@@ -178,6 +161,7 @@ describe("sandbox kind capabilities", () => {
   });
 
   it("lists the kinds with a capability", () => {
+    expect(sandboxKindsWhere((entry) => entry.forceRestart).sort()).toEqual(FORCE_RESTART);
     expect(sandboxKindsWhere((entry) => entry.storedHomeIsBackup).sort()).toEqual([
       "desktop",
       "docker",
@@ -191,12 +175,5 @@ describe("sandbox kind capabilities", () => {
       IN_GUEST_REMOTE_DISK,
     );
     expect(sandboxKindsWhere((entry) => entry.unavailable === true)).toEqual(UNAVAILABLE);
-  });
-
-  it("lists the kinds that cannot force-restart a running guest", () => {
-    const expected = (Object.keys(EXPECTED) as KnownSandboxKind[])
-      .filter((kind) => !capabilities(EXPECTED[kind]).forceRestart)
-      .sort();
-    expect(sandboxKindsWhere((entry) => !entry.forceRestart).sort()).toEqual(expected);
   });
 });

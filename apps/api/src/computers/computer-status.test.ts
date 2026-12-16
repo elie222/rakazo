@@ -172,6 +172,8 @@ describe("toComputerStatus", () => {
     expect(status({ kind: "e2b", state: "booting", providerRef: null })).not.toHaveProperty(
       "forceRestartUnavailable",
     );
+    // A missing reference is unknown, not the confirmed null of a first boot.
+    expect(status({ kind: "e2b", providerRef: undefined }).forceRestartUnavailable).toBe(true);
 
     // Never offer on the person's own desktop, even before it has a machine reference.
     expect(status({ kind: "desktop" }).forceRestartUnavailable).toBe(true);

@@ -56,6 +56,19 @@ export interface ComputerWork {
   takeoverUserId?: string | null;
 }
 
+/** Only an explicit null confirms a first boot with no machine to stop. */
+export function providerAllowsForceRestart(computer: {
+  kind: string;
+  providerRef?: string | null;
+}): boolean {
+  const capabilities = sandboxKindCapabilities(computer.kind);
+  return (
+    !capabilities.unavailable &&
+    !capabilities.runsOnUserMachine &&
+    (capabilities.forceRestart || computer.providerRef === null)
+  );
+}
+
 export function toComputerStatus(
   botId: string,
   computer: {
@@ -115,13 +128,9 @@ export function toComputerStatus(
     diskPercent > (computer?.diskDismissedPercent ?? 0);
   const forceRestartUnavailable =
     !computer ||
-    capabilities.unavailable === true ||
-    capabilities.runsOnUserMachine ||
+    !providerAllowsForceRestart(computer) ||
     computer.state === "quarantined" ||
-    Boolean(computer.maintenanceId) ||
-    // A stale first boot with no machine yet has nothing to stop, so it can start fresh even
-    // where stopping a live machine would keep its running session.
-    (!capabilities.forceRestart && computer.providerRef !== null);
+    Boolean(computer.maintenanceId);
   return {
     botId,
     ...(computer?.id ? { computerId: computer.id } : {}),

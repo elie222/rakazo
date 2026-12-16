@@ -1270,46 +1270,17 @@ it.each(["error", "booting"] as const)(
 
 it("restarts the shown computer without stranding another bot's booting spinner", async () => {
   vi.useRealTimers();
-  const fixture = { id: "bot-fixture", name: "Fixture" } as never;
-  const other = { id: "bot-other", name: "Other" } as never;
-  const activeBotId = { current: "bot-fixture" as string | undefined };
+  const fixture = { id: "bot-fixture", name: "Fixture" };
+  const other = { id: "bot-other", name: "Other" };
   const bootOther = deferred<{ botId: string; state: string }>();
   const boot = vi.fn(({ botId }: { botId: string }) =>
     botId === "bot-other" ? bootOther.promise : Promise.reject(new Error("unexpected boot")),
   );
   const rpc = { computer: { boot } } as never;
-  let controls!: ReturnType<typeof useComputerControls>;
-  function Controls() {
-    state = useComputerState({
-      rpc,
-      panel: null,
-      activeId: "bot-fixture",
-      activeBotId,
-    });
-    controls = useComputerControls({
-      rpc,
-      state,
-      panel: null,
-      active: fixture,
-      bots: [fixture, other],
-      botsRef: { current: [fixture, other] },
-      activeBotId,
-      activeGroupId: { current: undefined },
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
-      onSendError: vi.fn(),
-    });
-    return (
-      <>
-        {controls.computerScreenError}
-        {controls.computerBooting}
-      </>
-    );
-  }
-  await act(async () => root.render(<Controls />));
+  const { controls } = await renderRestartScreen(rpc, {
+    active: true,
+    bots: [fixture, other],
+  });
   const requests = stubRestartResponse(() =>
     Response.json({ json: { botId: "bot-fixture", state: "booting" } }),
   );
@@ -1346,8 +1317,6 @@ it("restarts the shown computer without stranding another bot's booting spinner"
 
 it("retries a failed single-use screen after force-restarting a group desktop", async () => {
   vi.useRealTimers();
-  activeBotId.current = undefined;
-  const bot = { id: "bot-group", name: "Group bot" } as never;
   const running = {
     botId: "bot-group",
     computerId: "computer-group",
@@ -1365,43 +1334,10 @@ it("retries a failed single-use screen after force-restarting a group desktop", 
       heartbeat: vi.fn(async () => ({ ok: true })),
     },
   } as never;
-  let controls!: ReturnType<typeof useComputerControls>;
-  function GroupControls() {
-    state = useComputerState({ rpc, panel: null, activeId: undefined, activeBotId });
-    controls = useComputerControls({
-      rpc,
-      state,
-      panel: null,
-      active: undefined,
-      bots: [bot],
-      botsRef: { current: [bot] },
-      activeBotId,
-      activeGroupId: { current: "group-1" },
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
-      onSendError: vi.fn(),
-    });
-    return (
-      <>
-        {state.screenUrl && !state.screenLoadError
-          ? screenFrames(state.screenFrameKey, state.screenUrl, state.heldScreen).map((frame) => (
-              <iframe
-                key={frame.key}
-                ref={frame.held ? undefined : state.setScreenFrame}
-                data-src={frame.url}
-                title="screen"
-              />
-            ))
-          : null}
-        {controls.computerScreenError}
-        {controls.computerBooting}
-      </>
-    );
-  }
-  await act(async () => root.render(<GroupControls />));
+  await renderRestartScreen(rpc, {
+    bots: [{ id: "bot-group", name: "Group bot" }],
+    activeGroupId: "group-1",
+  });
   await act(async () => {
     state.setComputerOpen(true);
     state.setComputerBotId("bot-group");
@@ -1439,9 +1375,8 @@ it("retries a failed single-use screen after force-restarting a group desktop", 
 
 it("does not clear another bot's error or boot when a restart finishes after switching", async () => {
   vi.useRealTimers();
-  activeBotId.current = undefined;
-  const first = { id: "bot-a", name: "First" } as never;
-  const second = { id: "bot-b", name: "Second" } as never;
+  const first = { id: "bot-a", name: "First" };
+  const second = { id: "bot-b", name: "Second" };
   const status = (botId: string, computerId: string) =>
     ({
       botId,
@@ -1459,32 +1394,10 @@ it("does not clear another bot's error or boot when a restart finishes after swi
       heartbeat: vi.fn(),
     },
   } as never;
-  function SwitchingControls() {
-    state = useComputerState({ rpc, panel: null, activeId: undefined, activeBotId });
-    const controls = useComputerControls({
-      rpc,
-      state,
-      panel: null,
-      active: undefined,
-      bots: [first, second],
-      botsRef: { current: [first, second] },
-      activeBotId,
-      activeGroupId: { current: "group-1" },
-      runStatus: undefined,
-      sandboxProvider: undefined,
-      refreshThread: vi.fn(),
-      refreshGroupThread: vi.fn(),
-      onUpgrade: vi.fn(),
-      onSendError: vi.fn(),
-    });
-    return (
-      <>
-        {controls.computerScreenError}
-        {controls.computerBooting}
-      </>
-    );
-  }
-  await act(async () => root.render(<SwitchingControls />));
+  await renderRestartScreen(rpc, {
+    bots: [first, second],
+    activeGroupId: "group-1",
+  });
   await act(async () => {
     state.setComputerOpen(true);
     state.setComputerBotId("bot-a");
@@ -1524,37 +1437,45 @@ const runningComputer = {
   busyBotName: null,
 } as ComputerStatus;
 
+type RestartBot = { id: string; name: string };
+
+const defaultRestartBot: RestartBot = { id: "bot-1", name: "Desktop" };
+
 async function renderRestartScreen(
   rpc: never,
   {
     panel = null,
     active = false,
+    bots = [defaultRestartBot],
+    activeGroupId,
     refreshThread = vi.fn(),
   }: {
     panel?: "settings" | null;
     active?: boolean;
+    bots?: readonly RestartBot[];
+    activeGroupId?: string;
     refreshThread?: (...args: never[]) => Promise<unknown>;
   } = {},
 ) {
-  const bot = { id: "bot-1", name: "Desktop" } as never;
-  const activeBotRef = { current: active ? "bot-1" : undefined };
+  const activeBot = active ? bots[0] : undefined;
+  const activeBotId = { current: activeBot?.id };
   let controls!: ReturnType<typeof useComputerControls>;
   function RestartHarness() {
     state = useComputerState({
       rpc,
       panel,
-      activeId: active ? "bot-1" : undefined,
-      activeBotId: activeBotRef,
+      activeId: activeBot?.id,
+      activeBotId,
     });
     controls = useComputerControls({
       rpc,
       state,
       panel,
-      active: active ? bot : undefined,
-      bots: [bot],
-      botsRef: { current: [bot] },
-      activeBotId: activeBotRef,
-      activeGroupId: { current: undefined },
+      active: activeBot as never,
+      bots: [...bots] as never,
+      botsRef: { current: [...bots] as never },
+      activeBotId,
+      activeGroupId: { current: activeGroupId },
       runStatus: undefined,
       sandboxProvider: undefined,
       refreshThread: refreshThread as never,
@@ -1572,6 +1493,7 @@ async function renderRestartScreen(
   }
   await act(async () => root.render(<RestartHarness />));
   return {
+    controls,
     restart: () => controls.screenProps.onComputerRestarted(),
     refreshThread,
   };

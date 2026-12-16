@@ -14,11 +14,9 @@ import { useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
 
-/**
- * Force-restarts this bot's computer: stops it without saving, then boots it again from the last
- * saved workspace. This is the recovery for a computer that is wedged — booting forever, or
- * running with a screen that will not connect — where Stop and Reconnect cannot help.
- */
+type RestartRequest = { botId: string; expectedComputerId?: string };
+
+/** Restart without a checkpoint. The provider may retain the latest disk, but unsaved work can be lost. */
 export function ComputerRestartButton({
   botId,
   computer,
@@ -34,7 +32,7 @@ export function ComputerRestartButton({
 }) {
   // The computer the user agreed to restart, captured when the dialog opens: a background
   // status refresh must not retarget the confirmation at a replacement computer.
-  const [target, setTarget] = useState<{ botId: string; expectedComputerId?: string } | null>(null);
+  const [target, setTarget] = useState<RestartRequest | null>(null);
   const { t } = useLingui();
   // The shared status can belong to another bot's open computer; acting on this bot needs its own.
   const canRestart =
@@ -42,22 +40,21 @@ export function ComputerRestartButton({
     computer.botId === botId &&
     !computer.controlledByOther &&
     !computer.forceRestartUnavailable;
-  useEffect(() => {
-    setTarget(null);
-  }, [botId, computer?.botId, computer?.computerId, canRestart]);
-  const targetMatches =
+  const activeTarget =
     target !== null &&
     canRestart &&
     target.botId === botId &&
-    target.expectedComputerId === computer?.computerId;
-  const restart = useSave({
-    save: async (_input, rpc) => {
-      if (!target || !targetMatches) return;
-      await rpc.computer.restart({
-        botId: target.botId,
-        ...(target.expectedComputerId ? { expectedComputerId: target.expectedComputerId } : {}),
-      });
-      setTarget(null);
+    target.expectedComputerId === computer?.computerId
+      ? target
+      : null;
+  useEffect(() => {
+    if (target !== null && activeTarget === null) setTarget(null);
+  }, [target, activeTarget]);
+  // Keep the pending request locked even if the control temporarily disappears.
+  const restart = useSave<RestartRequest>({
+    save: async (request, rpc) => {
+      await rpc.computer.restart(request);
+      setTarget((current) => (current === request ? null : current));
       try {
         await onChanged();
       } catch {
@@ -78,9 +75,8 @@ export function ComputerRestartButton({
     });
     restart.reset();
   };
-  const confirmation = (
+  const confirmation = activeTarget ? (
     <ConfirmDialog
-      open={targetMatches}
       onCancel={() => setTarget(null)}
       title={<Trans>Force restart computer?</Trans>}
       description={
@@ -91,13 +87,10 @@ export function ComputerRestartButton({
       }
       error={restart.error ? errorText(restart.error, t`Could not restart computer`) : null}
       busy={pending}
-      confirmDisabled={pending}
-      onConfirm={() => {
-        if (targetMatches) restart.run();
-      }}
+      onConfirm={() => restart.run(activeTarget)}
       confirmLabel={pending ? <Trans>Restarting…</Trans> : <Trans>Force restart</Trans>}
     />
-  );
+  ) : null;
 
   if (variant === "menu") {
     return (

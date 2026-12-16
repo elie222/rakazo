@@ -35,6 +35,7 @@ import {
   liveBotLeaseHolder,
   otherActiveRunOnComputer,
 } from "./computer-control.js";
+import { providerAllowsForceRestart } from "./computer-status.js";
 
 export type ComputerStartCapacityCheck = (computer: {
   id: string;
@@ -83,12 +84,10 @@ async function sameBotRunWonBoot(
 }
 
 /**
- * Force-restarts a bot's computer: stops it without saving, then boots it again from the last
- * saved home. Unlike Stop it claims from any state — a row wedged in "booting" is exactly what
- * it exists to recover — and it skips the checkpoint a guest that cannot answer would hang on.
- * The claim still fences on the state and machine first read, so a boot that finished in between
- * refuses instead of being knocked out from under its bot. A boot or suspend claim younger than
- * an execution lease is live and also refuses: only abandoned claims may be stolen.
+ * Stop without checkpointing a guest that may be unresponsive. Boot normally resumes its
+ * latest disk. Only confirmed machine loss clears the reference and restores the last save.
+ * Fence the claim on the observed state and machine so a concurrent boot cannot be stopped.
+ * Only abandoned boot or suspend claims can be reclaimed.
  */
 export async function restartComputer(
   deps: RouterDeps,
@@ -100,6 +99,9 @@ export async function restartComputer(
 ): Promise<ComputerStatus> {
   if (!bot.computer) throw new IsolationError();
   const computer = bot.computer;
+  if (!providerAllowsForceRestart(computer)) {
+    throw new ClientError("BAD_REQUEST", "This computer does not support force restart.");
+  }
   assertComputerRepairTarget(computer.id, expectedComputerId);
   assertNotAnotherPersonsControl(computer, actor);
   if (computer.state === "quarantined") {
@@ -196,7 +198,7 @@ export async function restartComputer(
   // old running state.
   let paused = false;
   let gone = false;
-  let stopAborted = false;
+  let stopSignal: AbortSignal | undefined;
   let stopConfirmed = false;
   try {
     const otherRun = await otherActiveRunOnComputer(deps.prisma, computer.id, bot.id);
@@ -212,15 +214,7 @@ export async function restartComputer(
         const ctx = computerContext(actor, bot.id, "stop");
         // Outlasts providers' own stall handling (an archiving stop force-stops itself after
         // ~90s): aborting earlier would strand the replacement boot behind a late stop.
-        const stopSignal = deadlineSignal(120_000, ctx.signal);
-        stopSignal.addEventListener(
-          "abort",
-          () => {
-            stopAborted = true;
-          },
-          { once: true },
-        );
-        if (stopSignal.aborted) stopAborted = true;
+        stopSignal = deadlineSignal(120_000, ctx.signal);
         const outcome = await withAbort(
           deps.sandbox.stop(
             toComputerRef(computer),
@@ -272,7 +266,7 @@ export async function restartComputer(
     // ignore the signal), so the suspending claim stays: a new boot waits on it instead of
     // racing the late stop, and it goes stale for reclaim like any abandoned claim. Once the
     // stop landed, never put the old state back: the guest is no longer running.
-    if (!stopConfirmed && !stopAborted) {
+    if (!stopConfirmed && !stopSignal?.aborted) {
       const restored = await bestEffort(
         "restore computer state after a refused restart stop",
         restoreClaim(),

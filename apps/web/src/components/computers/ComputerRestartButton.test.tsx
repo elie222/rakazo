@@ -57,7 +57,7 @@ const render = (
     botId = "bot-1",
     onChanged = async () => {},
     variant,
-  }: { botId?: string; onChanged?: () => Promise<void>; variant?: "menu" } = {},
+  }: { botId?: string; onChanged?: () => Promise<void>; variant?: "button" | "menu" } = {},
 ) =>
   act(async () =>
     root.render(
@@ -97,14 +97,31 @@ const chooseAction = (label: string) =>
     if (!item) throw new Error(`No menuitem named ${label}`);
     item.click();
   });
+const openConfirmation = async (variant?: "button" | "menu") => {
+  if (variant === "menu") {
+    await openActions();
+    await chooseAction("Force restart computer");
+  } else {
+    await click("Force restart computer");
+  }
+};
 
-it("offers Force restart for a running computer and restarts it once on confirm", async () => {
+it.each([
+  { control: "button", variant: undefined },
+  { control: "actions menu", variant: "menu" as const },
+])("restarts the computer once from the $control after confirmation", async ({ variant }) => {
   const restarted = deferred<Response>();
   response = () => restarted.promise;
   const onChanged = vi.fn(async () => {});
-  await render(status("bot-1"), { onChanged });
-  expect(labels()).toEqual(["Force restart computer"]);
-  await click("Force restart computer");
+  await render(status("bot-1"), { onChanged, variant });
+  if (variant === "menu") {
+    expect(actionsTrigger()).not.toBeNull();
+    expect(labels()).not.toContain("Force restart computer");
+  } else {
+    expect(labels()).toEqual(["Force restart computer"]);
+  }
+  await openConfirmation(variant);
+  expect(dialog()).not.toBeNull();
   await act(async () => {
     const confirm = button("Force restart");
     confirm.click();
@@ -129,7 +146,7 @@ it("reports a failed refresh without asking to restart again", async () => {
     throw new Error("refresh failed");
   });
   await render(status("bot-1"), { onChanged });
-  await click("Force restart computer");
+  await openConfirmation();
   await click("Force restart");
   await vi.waitFor(() => expect(toastError).toHaveBeenCalledOnce());
   expect(requests.map(({ procedure }) => procedure)).toEqual(["computer/restart"]);
@@ -157,30 +174,6 @@ it("opens the confirmation from the actions menu without restarting until confir
   expect(onChanged).not.toHaveBeenCalled();
 });
 
-it("restarts the computer once from the actions menu after confirmation", async () => {
-  const restarted = deferred<Response>();
-  response = () => restarted.promise;
-  const onChanged = vi.fn(async () => {});
-  await render(status("bot-1"), { onChanged, variant: "menu" });
-  await openActions();
-  await chooseAction("Force restart computer");
-  await act(async () => {
-    const confirm = button("Force restart");
-    confirm.click();
-    confirm.click();
-  });
-  await vi.waitFor(() => expect(requests).toHaveLength(1));
-  expect(requests[0]).toEqual({
-    procedure: "computer/restart",
-    input: { botId: "bot-1", expectedComputerId: "computer-1" },
-  });
-  expect((button("Restarting…") as HTMLButtonElement).disabled).toBe(true);
-  expect((button("Cancel") as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => restarted.resolve(Response.json({ json: status("bot-1") })));
-  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-  expect(dialog()).toBeNull();
-});
-
 it("hides the actions menu when restart is unavailable or someone else has the computer", async () => {
   await render(status("bot-1"), { variant: "menu" });
   expect(actionsTrigger()).not.toBeNull();
@@ -198,26 +191,29 @@ it("offers Force restart while the computer is booting", async () => {
   expect(labels()).toEqual(["Force restart computer"]);
 });
 
-it("hides the button when the shared status belongs to another bot's computer", async () => {
-  await render(status("bot-peer"));
+it.each([
+  { reason: "the shared status belongs to another bot's computer", computer: status("bot-peer") },
+  {
+    reason: "another person controls the computer",
+    computer: status("bot-1", { controlledByOther: true }),
+  },
+  {
+    reason: "force restart is unavailable",
+    computer: status("bot-1", { forceRestartUnavailable: true }),
+  },
+])("hides the button when $reason", async ({ computer }) => {
+  await render(computer);
   expect(labels()).toEqual([]);
 });
 
-it("hides the button while another person controls the computer", async () => {
-  await render(status("bot-1", { controlledByOther: true }));
-  expect(labels()).toEqual([]);
-});
-
-it("hides the button when force restart is unavailable", async () => {
-  await render(status("bot-1", { forceRestartUnavailable: true }));
-  expect(labels()).toEqual([]);
-});
-
-it("dismisses the confirmation when force restart becomes unavailable", async () => {
+it.each([
+  { reason: "force restart becomes unavailable", change: { forceRestartUnavailable: true } },
+  { reason: "another person takes control", change: { controlledByOther: true } },
+])("dismisses the confirmation when $reason", async ({ change }) => {
   await render(status("bot-1"));
-  await click("Force restart computer");
+  await openConfirmation();
   expect(dialog()).not.toBeNull();
-  await render(status("bot-1", { forceRestartUnavailable: true }));
+  await render(status("bot-1", change));
   expect(dialog()).toBeNull();
   expect(labels()).toEqual([]);
   await render(status("bot-1"));
@@ -226,14 +222,32 @@ it("dismisses the confirmation when force restart becomes unavailable", async ()
   expect(requests).toEqual([]);
 });
 
-it("dismisses the confirmation when another person takes control", async () => {
-  await render(status("bot-1"));
-  await click("Force restart computer");
-  expect(dialog()).not.toBeNull();
-  await render(status("bot-1", { controlledByOther: true }));
+it("keeps a held restart and does not reopen its confirmation when eligibility returns", async () => {
+  const restarted = deferred<Response>();
+  response = () => restarted.promise;
+  const onChanged = vi.fn(async () => {});
+  await render(status("bot-1"), { onChanged });
+  await openConfirmation();
+  await click("Force restart");
+  await vi.waitFor(() => expect(requests).toHaveLength(1));
+
+  await render(status("bot-1", { forceRestartUnavailable: true }));
   expect(dialog()).toBeNull();
   expect(labels()).toEqual([]);
-  expect(requests).toEqual([]);
+
+  await render(status("bot-1"));
+  expect(dialog()).toBeNull();
+  expect(labels()).toEqual(["Force restart computer"]);
+  expect((button("Force restart computer") as HTMLButtonElement).disabled).toBe(true);
+  expect(requests).toHaveLength(1);
+
+  await act(async () => restarted.resolve(Response.json({ json: status("bot-1") })));
+  await vi.waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+  await vi.waitFor(() =>
+    expect((button("Force restart computer") as HTMLButtonElement).disabled).toBe(false),
+  );
+  expect(dialog()).toBeNull();
+  expect(requests).toHaveLength(1);
 });
 
 it("keeps the confirmation open with the reason when the restart fails", async () => {
@@ -243,7 +257,7 @@ it("keeps the confirmation open with the reason when the restart fails", async (
       { status: 409 },
     );
   await render(status("bot-1"));
-  await click("Force restart computer");
+  await openConfirmation();
   await click("Force restart");
   await vi.waitFor(() =>
     expect(document.querySelector('[role="alert"]')?.textContent).toBe("Computer is busy"),
@@ -252,43 +266,43 @@ it("keeps the confirmation open with the reason when the restart fails", async (
   expect((button("Force restart") as HTMLButtonElement).disabled).toBe(false);
 });
 
-it("guards a confirmation when the panel switches to another bot", async () => {
+it.each([
+  {
+    reason: "the panel switches to another bot",
+    next: {
+      computer: status("bot-2", { computerId: "computer-2" }),
+      botId: "bot-2",
+      input: { botId: "bot-2", expectedComputerId: "computer-2" },
+    },
+  },
+  {
+    reason: "the bot's computer is replaced",
+    next: {
+      computer: status("bot-1", { computerId: "computer-2" }),
+      botId: "bot-1",
+      input: { botId: "bot-1", expectedComputerId: "computer-2" },
+    },
+  },
+])("guards a confirmation when $reason", async ({ next }) => {
   await render(status("bot-1"));
-  await click("Force restart computer");
+  await openConfirmation();
   expect(dialog()).not.toBeNull();
-  await render(status("bot-2", { computerId: "computer-2" }), { botId: "bot-2" });
+  await render(next.computer, { botId: next.botId });
   expect(dialog()).toBeNull();
   expect(requests).toEqual([]);
 
-  await click("Force restart computer");
+  await openConfirmation();
   await click("Force restart");
   await vi.waitFor(() => expect(requests).toHaveLength(1));
   expect(requests[0]).toEqual({
     procedure: "computer/restart",
-    input: { botId: "bot-2", expectedComputerId: "computer-2" },
-  });
-});
-
-it("guards a confirmation when the bot's computer is replaced", async () => {
-  await render(status("bot-1"));
-  await click("Force restart computer");
-  expect(dialog()).not.toBeNull();
-  await render(status("bot-1", { computerId: "computer-2" }));
-  expect(dialog()).toBeNull();
-  expect(requests).toEqual([]);
-
-  await click("Force restart computer");
-  await click("Force restart");
-  await vi.waitFor(() => expect(requests).toHaveLength(1));
-  expect(requests[0]).toEqual({
-    procedure: "computer/restart",
-    input: { botId: "bot-1", expectedComputerId: "computer-2" },
+    input: next.input,
   });
 });
 
 it("keeps the confirmation through a status refresh of the same computer", async () => {
   await render(status("bot-1", { state: "error" }));
-  await click("Force restart computer");
+  await openConfirmation();
   await render(status("bot-1", { state: "booting" }));
   expect(dialog()).not.toBeNull();
   await click("Force restart");
@@ -314,7 +328,7 @@ it("does not open a clickable preview behind its confirmation", async () => {
       </div>,
     ),
   );
-  await click("Force restart computer");
+  await openConfirmation();
   expect(onPreview).not.toHaveBeenCalled();
   expect(dialog()).not.toBeNull();
 });
