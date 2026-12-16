@@ -44,4 +44,26 @@ describe("experiments", () => {
     ]);
     expect(addExperimentTags(analytics, createExperiments(undefined))).toBe(analytics);
   });
+
+  it("tags every running experiment from the catalog, not just hardcoded keys", () => {
+    const capture = vi.fn();
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };
+    const experiments = createExperiments("fixture-test", catalog);
+    const event = { name: "screen_viewed", surface: "web", screen: "home" } as const;
+    const tagged = addExperimentTags(analytics, experiments);
+    tagged?.capture("user-1", event);
+    expect(capture).toHaveBeenCalledWith("user-1", event, undefined, {
+      "fixture-test": experiments.variant("fixture-test", "user-1"),
+    });
+  });
+
+  it("does not tag experiments that are not running", () => {
+    const capture = vi.fn();
+    const analytics = { capture, setPersonProperties: vi.fn(), flush: async () => {} };
+    const experiments = createExperiments("", catalog);
+    const event = { name: "screen_viewed", surface: "web", screen: "home" } as const;
+    const tagged = addExperimentTags(analytics, experiments);
+    tagged?.capture("user-1", event);
+    expect(capture).toHaveBeenCalledWith("user-1", event);
+  });
 });
