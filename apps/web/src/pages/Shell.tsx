@@ -522,13 +522,11 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     stopRun,
     setSendError: composer.setSendError,
   });
-  function openChatSettings(kind: "bot" | "group", id: string) {
-    const destKey =
-      userId && bootstrapMe?.spaceId
-        ? rightPanelStorageKey(userId, bootstrapMe.spaceId, kind, id)
-        : null;
+  function openChatSettings(kind: "bot" | "group", id: string, spaceId = bootstrapMe?.spaceId) {
+    const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
+    const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
     rightPanel.openPanelInChat(destKey, kind === "bot" ? "settings" : "group-settings", () =>
-      navigate(kind === "bot" ? `/app/${id}` : `/app/g/${id}`),
+      spaceId && spaceId !== bootstrapMe?.spaceId ? openSpaceChat(spaceId, path) : navigate(path),
     );
   }
 
@@ -549,6 +547,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const rosterDrop = useRosterDrop({
     rpc,
     bots,
+    spaces,
+    openSpaceId: bootstrapMe?.spaceId,
     reorderRosterBot: roster.reorderRosterBot,
     refreshBots,
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
@@ -618,15 +618,17 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const chatMenu = useChatMenu({
     bots,
     groups,
+    spaces,
     rpc,
     sections: botSections,
     spaceId: bootstrapMe?.spaceId,
+    setSpaces,
     refreshBots,
     read,
     snooze,
     dialogs,
     openChatSettings,
-    navigate,
+    openSpaceChat,
   });
   if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
   const shell = (
