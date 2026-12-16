@@ -16,6 +16,7 @@ export const MailActions = {
   }),
   read_mac_mail: z.strictObject({
     messageId: key,
+    copyId: key.optional(),
     mailbox: MailboxName.optional(),
     account: label.optional(),
   }),
@@ -36,6 +37,7 @@ export type MailOperation = z.infer<typeof MailOperation>;
 
 const MailSummary = z.object({
   messageId: key,
+  copyId: key.optional(),
   mailbox: MailboxName,
   account: label,
   from: label,

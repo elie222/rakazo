@@ -1,7 +1,7 @@
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import type { MacAppContext } from "./mac-apps.js";
-import type { NotesAnswer } from "./notes.js";
+import type { MacHelperAnswer } from "./mac-helper.js";
 import { createNotesHandler } from "./notes.js";
 import { NOTES_SCRIPT } from "./notes-script.js";
 
@@ -13,9 +13,9 @@ const note = {
   modifiedAt: "2026-12-01T12:00:00.000Z",
 };
 
-function setup(answers: Record<string, NotesAnswer> = {}, confirmed = true) {
+function setup(answers: Record<string, MacHelperAnswer> = {}, confirmed = true) {
   const run = vi.fn(
-    async ({ action }: { action: string }): Promise<NotesAnswer> =>
+    async ({ action }: { action: string }): Promise<MacHelperAnswer> =>
       answers[action] ?? { ok: true, data: action === "summary" ? note : destination },
   );
   const context = {

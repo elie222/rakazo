@@ -13,10 +13,14 @@ import { MAC_HELPER_TIMEOUT_MS, runMacHelper } from "./mac-helper.js";
 import { verifyMacClaim } from "./verify-claim.js";
 
 /** macOS only: installed builds ship the helper as an extra resource; `pnpm build` compiles it. */
-export function registerMacApps() {
-  const helper = app.isPackaged
+export function macAppsHelperPath() {
+  return app.isPackaged
     ? path.join(process.resourcesPath, "mac-apps", "rakazo-mac-apps")
     : path.join(app.getAppPath(), "build", "mac-apps", "rakazo-mac-apps");
+}
+
+export function registerMacApps() {
+  const helper = macAppsHelperPath();
   const report = (error: unknown) =>
     reportDesktopError(error, "desktop.ipc", { "ipc.channel": "macApps" });
   const macApps = createMacApps({

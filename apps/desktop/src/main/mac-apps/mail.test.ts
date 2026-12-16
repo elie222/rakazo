@@ -112,9 +112,10 @@ describe("mail handler", () => {
 
   it("fills the search limit from readable messages when the newest lacks an ID", () => {
     const copies = ["", message.messageId].map((id, index) => ({
+      id: () => index,
       messageId: () => id,
       dateReceived: () => new Date(Date.parse(message.receivedAt) - index * 1000),
-      mailbox: () => ({ account: () => ({ name: () => message.account }) }),
+      mailbox: () => ({ account: () => ({ id: () => "primary", name: () => message.account }) }),
       sender: () => message.from,
       subject: () => message.subject,
     }));
@@ -170,10 +171,12 @@ describe("mail handler", () => {
     const { context } = setup();
     expect(await handler.prepare(read, context)).toEqual({ status: "unavailable" });
     expect(context.confirm).not.toHaveBeenCalled();
-    copies.pop();
-    const prepared = await handler.prepare(read, context);
+    const prepared = await handler.prepare(
+      { ...read, input: { ...read.input, copyId: "1:primary" } },
+      context,
+    );
     if (!("perform" in prepared)) throw new Error("expected a confirmed read");
-    copies.splice(0, 1, copy(2, "primary"), copy(1, "secondary"));
+    copies.splice(0, 1, copy(2, "primary"));
     expect(await prepared.perform()).toEqual({ status: "unavailable" });
     expect(content).not.toHaveBeenCalled();
   });

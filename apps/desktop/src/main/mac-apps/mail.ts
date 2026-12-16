@@ -1,63 +1,18 @@
-import { MAIL_TEXT_MAX, MailOperation, MailResults } from "@rakazo/contracts";
+import { MAIL_TEXT_MAX, MailOperation } from "@rakazo/contracts";
 import { t } from "../i18n.js";
-import { reportDesktopError } from "../system/monitoring.js";
+import type { RunScript } from "./app-script.js";
+import { appScript, result } from "./app-script.js";
 import type { MacAppHandler } from "./mac-apps.js";
 import { helperFailure, oneLine, previewField, UNAVAILABLE } from "./mac-apps.js";
-import type { MacHelperAnswer } from "./mac-helper.js";
-import { macScript, runMacHelper } from "./mac-helper.js";
 import { MAIL_SCRIPT } from "./mail-script.js";
-
-type RunMailScript = (request: {
-  action: string;
-  input?: unknown;
-  signal?: AbortSignal;
-}) => Promise<MacHelperAnswer>;
 
 const SEARCH_LIMIT = 10;
 const mailboxLabel = (box: "inbox" | "sent") => (box === "sent" ? t("Sent") : t("Inbox"));
-const UNCERTAIN = { status: "uncertain" } as const;
-
-// Only the action and a cause: the answer can quote mail or what the bot asked for.
-function report(action: string, cause: string) {
-  reportDesktopError(new Error(`Mail script failed (${action}: ${cause})`), "desktop.ipc", {
-    "ipc.channel": "macApps",
-  });
-}
-
-const runMailScript: RunMailScript = async ({ action, input, signal }) => {
-  const answer = await runMacHelper(
-    macScript(MAIL_SCRIPT),
-    "mail",
-    action,
-    input,
-    (error) => reportDesktopError(error, "desktop.ipc", { "ipc.channel": "macApps" }),
-    signal,
-  );
-  if (signal?.aborted) return answer;
-  // The script names an unexpected failure with macOS's error number.
-  if (answer.ok || answer.error === "denied" || answer.error === "missing") return answer;
-  report(action, answer.error);
-  return { ok: false, error: "failed" };
-};
-
-function result<Action extends keyof typeof MailResults>(
-  action: Action,
-  answer: MacHelperAnswer,
-  write = false,
-) {
-  // A save can succeed even if opening the compose window fails.
-  if (!answer.ok) return write && answer.error !== "denied" ? UNCERTAIN : helperFailure(answer);
-  const parsed = MailResults[action].safeParse(answer.data);
-  if (parsed.success) return { status: "ok", data: parsed.data } as const;
-  report(action, "answer doesn't match its contract");
-  return write ? UNCERTAIN : ({ status: "unavailable" } as const);
-}
-
 /**
  * The Mac's Mail app, reached by scripting it. Every request is confirmed on the Mac first, and a
  * draft only opens for the person to send: nothing here sends mail.
  */
-export function createMailHandler(run: RunMailScript): MacAppHandler {
+export function createMailHandler(run: RunScript): MacAppHandler {
   return {
     async prepare(input, { confirm, signal }) {
       const parsed = MailOperation.safeParse(input);
@@ -155,4 +110,4 @@ export function createMailHandler(run: RunMailScript): MacAppHandler {
   };
 }
 
-export const mailHandler = createMailHandler(runMailScript);
+export const mailHandler = createMailHandler(appScript("mail", MAIL_SCRIPT));

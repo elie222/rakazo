@@ -329,9 +329,10 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
     case "read_note":
       return NotesResults.read_note.parse(data).id === operation.input.noteId;
     case "read_mac_mail": {
-      const { messageId, mailbox, account } = MailResults.read_mac_mail.parse(data);
+      const { messageId, mailbox, account, copyId } = MailResults.read_mac_mail.parse(data);
       return (
         messageId === operation.input.messageId &&
+        (!operation.input.copyId || copyId === operation.input.copyId) &&
         mailbox === (operation.input.mailbox ?? "inbox") &&
         (!operation.input.account || account === operation.input.account)
       );

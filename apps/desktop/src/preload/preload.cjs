@@ -132,7 +132,7 @@ contextBridge.exposeInMainWorld("rakazoDesktop", {
       }
     : {}),
   // The Mac's own apps answer through a macOS helper.
-  ...(process.platform === "darwin"
+  ...(process.platform === "darwin" && process.argv.includes("--rakazo-mac-apps")
     ? {
         macApps: {
           cancel: (id) => ipcRenderer.invoke("desktop.macApps.cancel", id),

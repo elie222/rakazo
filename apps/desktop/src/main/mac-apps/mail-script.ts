@@ -38,12 +38,14 @@ function answer(command, input) {
           receivedAt: date.toISOString(),
         }
       : undefined;
+  const copyId = (message) => String(message.id()) + ":" + message.mailbox().account().id();
   const find = () => {
     // Internet Message-IDs can repeat. Bind the read to the exact Mail copy shown for consent.
     const matches = mailbox().messages.whose({ messageId: input.messageId })();
     if (command === "summary") {
       const candidates = matches.filter((each) =>
-        !input.account || short(each.mailbox().account().name()) === input.account);
+        (!input.account || short(each.mailbox().account().name()) === input.account) &&
+        (!input.copyId || copyId(each) === input.copyId));
       if (candidates.length !== 1) throw new Error("missing");
       return candidates[0];
     }
@@ -91,7 +93,7 @@ function answer(command, input) {
         if (rows.length === input.limit) break;
         const item = summary(message);
         if (item && item.receivedAt !== date.toISOString()) throw new Error("missing");
-        if (item) rows.push(item);
+        if (item) rows.push({ ...item, copyId: copyId(message) });
       }
       return { messages: rows, truncated: newest.length > rows.length };
     }
@@ -102,6 +104,7 @@ function answer(command, input) {
       const cc = message.ccRecipients.address().map(short);
       return {
         ...requiredSummary(message),
+        copyId: copyId(message),
         to: to.slice(0, 100),
         cc: cc.slice(0, 100),
         text: clip(text, input.max),

@@ -103,6 +103,7 @@ export const calendarTool: ToolHandler = async (ctx, call) => {
           { owner: ctx.workerId, fence: ctx.fence },
           operation,
           ctx.context.signal,
+          call.effectKey,
         ),
       ),
     );

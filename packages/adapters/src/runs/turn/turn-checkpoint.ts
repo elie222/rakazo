@@ -29,6 +29,20 @@ export interface ComputerModeCheckpoint {
   computer: TurnModelSelection;
 }
 
+const replyMetadata = new Set([
+  "version",
+  "keptResultChars",
+  "progressBudgetStart",
+  "steeringResets",
+  "lastSteeringResetAt",
+  "turnStartedAtMs",
+  "count",
+  "durationMs",
+  "succeeded",
+  "failed",
+  "stopped",
+]);
+
 /** Internal, versioned transcript; never a client event payload. */
 export interface TurnCheckpoint {
   version: 1;
@@ -84,14 +98,14 @@ export function serializeTurnCheckpoint(
   // Preserve the original instruction baseline, identifiers and counters for exact replay.
   return JSON.stringify({ ...checkpoint, messages }, (key, value) => {
     if (key === "reply" && value === checkpoint.reply && value && typeof value === "object") {
-      // The snapshot's top-level numbers are schema metadata, counters and clocks.
-      return Object.fromEntries(
-        Object.entries(value).map(([field, item]) => [
-          field,
-          typeof item === "number" || item === undefined
-            ? item
-            : redactConnectorPayload(item, coordinates),
-        ]),
+      // Step counts and timing are trusted replay metadata even when they equal a coordinate.
+      return JSON.parse(
+        JSON.stringify(value, (field, item) => {
+          if (typeof item === "string") return redactSecrets(item, coordinates);
+          if (typeof item === "number" && !replyMetadata.has(field))
+            return redactConnectorPayload(item, coordinates);
+          return item;
+        }),
       );
     }
     if (key === "arguments" || key === "details" || key === "reply" || key === "routineItemNotes")

@@ -72,14 +72,17 @@ describe("turn checkpoint", () => {
       version: 1,
       keptResultChars: 1,
       assembled: "Near 1.000",
-      messageSegments: [{ latitude: 1 }],
+      messageSegments: [{ latitude: 1 }, { kind: "steps", steps: [{ label: "Search", count: 1 }] }],
     };
     const blob = serializeTurnCheckpoint({ ...checkpoint, reply }, locationSecrets("1.000"));
     expect(JSON.parse(blob).reply).toEqual({
       version: 1,
       keptResultChars: 1,
       assembled: "Near [redacted]",
-      messageSegments: [{ latitude: "[redacted]" }],
+      messageSegments: [
+        { latitude: "[redacted]" },
+        { kind: "steps", steps: [{ label: "Search", count: 1 }] },
+      ],
     });
   });
 
