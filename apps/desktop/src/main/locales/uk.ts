@@ -264,6 +264,10 @@ export const UK_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} видалено.",
   "Move to Trash": "Перемістити в кошик",
   "Can't read this part of the screen.": "Не вдається прочитати цю частину екрана.",
+  "Click something to ask about it, or drag to select an area.":
+    "Натисніть на об’єкт, щоб запитати про нього, або перетягніть вказівник, щоб виділити область.",
+  "Drag the app into the list and turn it on.": "Перетягніть програму до списку й увімкніть її.",
+  "Return to Rakazo": "Повернутися до Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "Функція «Вказати й запитати» працює в інших програмах. Посуньте вікно Rakazo вбік.",
   "Can't tell which window is on top here.": "Не вдається визначити, яке вікно тут зверху.",

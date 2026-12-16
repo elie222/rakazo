@@ -248,6 +248,10 @@ export const ZH_CN_MESSAGES: Record<string, string> = {
   "{name} was removed.": "“{name}”已被移除。",
   "Move to Trash": "移到废纸篓",
   "Can't read this part of the screen.": "无法读取屏幕的这一部分。",
+  "Click something to ask about it, or drag to select an area.":
+    "点击要提问的内容，或拖动以选择区域。",
+  "Drag the app into the list and turn it on.": "将应用拖入列表并打开对应的开关。",
+  "Return to Rakazo": "返回 Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "“指向提问”可用于其他应用。请将 Rakazo 窗口移到一边。",
   "Can't tell which window is on top here.": "无法判断这里哪个窗口在最上层。",

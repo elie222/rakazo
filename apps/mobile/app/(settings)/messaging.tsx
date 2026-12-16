@@ -695,6 +695,16 @@ export default function MessagingSettings() {
             detail={t`Connect your own free Linq account in the web or desktop app.`}
           />
         ) : null}
+        {status?.setupApps?.length ? (
+          <SettingsRow
+            title={status.setupApps.join(", ")}
+            detail={
+              status.canManageDeployment
+                ? t`Set up server chat apps in the web or desktop app.`
+                : t`Ask your server operator to enable these apps.`
+            }
+          />
+        ) : null}
         {otherIdentities.map((identity) => identityRow(identity))}
       </SettingsGroup>
       <SettingsGroup label={t`Conversations`}>

@@ -283,6 +283,10 @@ export const ES_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} se eliminó.",
   "Move to Trash": "Trasladar a la papelera",
   "Can't read this part of the screen.": "No se puede leer esta parte de la pantalla.",
+  "Click something to ask about it, or drag to select an area.":
+    "Haz clic en algo para preguntar sobre ello o arrastra para seleccionar un área.",
+  "Drag the app into the list and turn it on.": "Arrastra la app a la lista y actívala.",
+  "Return to Rakazo": "Volver a Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "«Señalar y preguntar» funciona en otras aplicaciones. Mueve la ventana de Rakazo a un lado.",
   "Can't tell which window is on top here.": "No se puede saber qué ventana está delante aquí.",

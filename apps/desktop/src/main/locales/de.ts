@@ -272,6 +272,10 @@ export const DE_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} wurde entfernt.",
   "Move to Trash": "In den Papierkorb legen",
   "Can't read this part of the screen.": "Dieser Teil des Bildschirms kann nicht gelesen werden.",
+  "Click something to ask about it, or drag to select an area.":
+    "Klicke auf etwas, um danach zu fragen, oder ziehe, um einen Bereich auszuwählen.",
+  "Drag the app into the list and turn it on.": "Ziehe die App in die Liste und aktiviere sie.",
+  "Return to Rakazo": "Zurück zu Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "„Zeigen und fragen“ funktioniert in anderen Apps. Schiebe das Rakazo-Fenster zur Seite.",
   "Can't tell which window is on top here.":

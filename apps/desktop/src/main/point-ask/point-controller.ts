@@ -138,6 +138,7 @@ export function createPointController(host: PointHost) {
   let owner: string | null = null;
   let phase: RakazoDesktopPointAskState["phase"] | null = null;
   let notice: string | null = null;
+  let firstUseHint = false;
   let noticeTimer: NodeJS.Timeout | undefined;
   let bots: RakazoDesktopPointBot[] = [];
   let botId: string | null = null;
@@ -198,6 +199,7 @@ export function createPointController(host: PointHost) {
 
   function showNotice(message: string | null, forMs?: number) {
     clearTimeout(noticeTimer);
+    firstUseHint = false;
     notice = message;
     render();
     if (message && forMs) noticeTimer = setTimeout(() => showNotice(null), forMs);
@@ -250,7 +252,7 @@ export function createPointController(host: PointHost) {
   function onHover(outcome: HitOutcome | null) {
     hover = outcome;
     const snap = outcome?.kind === "target" ? JSON.stringify(outcome.target.rect) : null;
-    if (snap && notice) showNotice(null);
+    if (snap && notice && !firstUseHint) showNotice(null);
     if (snap && snap !== lastSnap) backend?.haptic?.();
     lastSnap = snap;
     render();
@@ -302,8 +304,8 @@ export function createPointController(host: PointHost) {
     if (composeNext) compose();
   }
 
-  function activate() {
-    const pending = startPicking();
+  function activate(firstUse = false) {
+    const pending = startPicking(firstUse);
     const id = sessionId;
     void bestEffort(
       "point.start",
@@ -315,7 +317,7 @@ export function createPointController(host: PointHost) {
     return pending;
   }
 
-  async function startPicking() {
+  async function startPicking(firstUse = false) {
     if (host.locked()) return;
     if (phase === "picking") return resumed ? session?.compose() : close("cancelled");
     const url = host.targetUrl();
@@ -352,6 +354,7 @@ export function createPointController(host: PointHost) {
       events: {
         hover: live(onHover),
         picks: live((next) => {
+          if (firstUseHint) showNotice(null);
           picks = next;
           render();
           sendState();
@@ -372,7 +375,11 @@ export function createPointController(host: PointHost) {
     overlays.open(all, lastDisplayId);
     sendState();
     if (pointerAt) session.pointer(pointerAt);
-    showNotice(readiness());
+    const unavailable = readiness();
+    if (!unavailable && firstUse) {
+      showNotice(t("Click something to ask about it, or drag to select an area."), 5000);
+      firstUseHint = true;
+    } else showNotice(unavailable);
   }
 
   function cursor() {
