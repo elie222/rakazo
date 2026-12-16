@@ -176,11 +176,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     chatConnections,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
-  const { call, callBot, voiceCallFor, voice } = useBotCall({
-    phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
-    voiceStatus,
-    openVoiceSettings: () => openSettings("voice"),
-  });
   const { mobileSidebarOpen, setMobileSidebarOpen, swipeHandlers } = useMobileSidebar();
   const isMobileSidebar = useIsMobile();
   const [panelCoversChat, setPanelCoversChat] = useState(false);
@@ -203,6 +198,12 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   });
   const { inGroup, routeChat, active, activeGroup, activeBotId, activeGroupId, userBubble } =
     useActiveChat({ botId, groupId, startChat, bots, groups, now: snoozeNow });
+  const { call, onCallBack, voiceCall, voice } = useBotCall({
+    bot: inGroup ? undefined : active,
+    phoneCallsEnabled: Boolean(bootstrapMe?.phoneCallsEnabled),
+    voiceStatus,
+    openVoiceSettings: () => openSettings("voice"),
+  });
   const selectBot = useCallback(
     (id: string) => {
       setMobileSidebarOpen(false);
@@ -782,7 +783,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
               setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot)))
             }
             phoneCallsEnabled={bootstrapMe?.phoneCallsEnabled === true}
-            voiceCall={voiceCallFor(inGroup ? undefined : active)}
+            voiceCall={voiceCall}
             dictationTranscribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
             artifactTarget={view.artifactTarget}
             mentionTargets={composerMentionTargets}
@@ -811,11 +812,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             unreadAfterSeq={read.unreadAfterSeq}
             loadingOlder={loadingOlder}
             userBubble={userBubble}
-            onCallBack={
-              bootstrapMe?.phoneCallsEnabled && !inGroup && active
-                ? () => callBot(active)
-                : undefined
-            }
+            onCallBack={onCallBack}
             onLoadOlder={loadOlder}
             onOpenBot={openBot}
             onAnswer={composer.answerMessage}
