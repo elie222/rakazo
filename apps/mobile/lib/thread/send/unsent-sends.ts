@@ -22,7 +22,6 @@ import {
 import { errorText } from "../../api/user-error";
 import { verifiedScope } from "../../api/verified-scope";
 import { artifactCacheSession } from "../../artifacts/artifact-cache-session";
-import { seedImageArtifactPreview } from "../../artifacts/artifact-open";
 import { askToAddModel } from "../../models/model-settings";
 import { foregroundCalendarDeviceKey } from "../../personal-calendar/device-calendar-key";
 import { hasSavedUnsentSends, outboxDisk } from "./outbox-disk";
@@ -117,7 +116,10 @@ export function prepareUnsentSends(): Promise<void> {
 // Configure the wipe before bootstrap can replace credentials or the saved server.
 configureUnsentSends({
   foregroundCalendarDeviceKey,
-  seedImagePreview: seedImageArtifactPreview,
+  seedImagePreview: async (target, artifactId, mimeType, source) => {
+    const { seedImageArtifactPreview } = await import("../../artifacts/artifact-open");
+    await seedImageArtifactPreview(target, artifactId, mimeType, source);
+  },
   request: async (proc, body, options, spaceId) => {
     const generation = currentSessionGeneration();
     const context = await captureApiRequestContext();
