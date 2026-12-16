@@ -110,7 +110,7 @@ export function SidebarRoster({
   setDraggedBotId: (id: string | null) => void;
   chatMenu: ChatMenuState;
   reorderRosterBot: (sourceId: string, targetId: string, groupBotIds: string[]) => void;
-  moveSpace: (sourceId: string, targetId: string) => void;
+  moveSpace: (sourceId: string, targetId: string, visibleSpaceIds: readonly string[]) => void;
   activeSnapshot: ThreadSnapshot | null;
   mini?: boolean;
 }) {
@@ -219,7 +219,7 @@ export function SidebarRoster({
             onDrop={(event) => {
               if (!draggedSpaceId || spaceDropId !== group.spaceId) return;
               event.preventDefault();
-              moveSpace(draggedSpaceId, group.spaceId);
+              moveSpace(draggedSpaceId, group.spaceId, orderedSpaceIds);
               setDraggedSpaceId(null);
               setSpaceDropId(null);
             }}
@@ -277,7 +277,7 @@ export function SidebarRoster({
                         .with(index, targetId)
                         .with(targetIndex, group.spaceId);
                       movedHeadingRef.current = event.currentTarget;
-                      moveSpace(group.spaceId, targetId);
+                      moveSpace(group.spaceId, targetId, ids);
                     }}
                     onDragStart={(event) => {
                       setDraggedSpaceId(group.spaceId);
@@ -353,7 +353,8 @@ export function SidebarRoster({
                           <ContextMenuItem
                             disabled={!previousSpaceId}
                             onClick={() => {
-                              if (previousSpaceId) moveSpace(group.spaceId, previousSpaceId);
+                              if (previousSpaceId)
+                                moveSpace(group.spaceId, previousSpaceId, orderedSpaceIds);
                             }}
                           >
                             <ArrowUp />
@@ -362,7 +363,8 @@ export function SidebarRoster({
                           <ContextMenuItem
                             disabled={!nextSpaceId}
                             onClick={() => {
-                              if (nextSpaceId) moveSpace(group.spaceId, nextSpaceId);
+                              if (nextSpaceId)
+                                moveSpace(group.spaceId, nextSpaceId, orderedSpaceIds);
                             }}
                           >
                             <ArrowDown />

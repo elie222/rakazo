@@ -261,6 +261,7 @@ export function useInbox(
     spaces,
     setSpaces,
     loadBots,
+    inboxRequestId,
     onFailed: (err) => Alert.alert(t`Could not move space`, errorText(err, t`Try again.`)),
   });
 
