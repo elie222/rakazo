@@ -1,5 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MeetingAction, MessageBlock } from "@rakazo/contracts";
 import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -995,4 +995,6 @@ export async function selectRunTools(
   };
 }
 
-export type SelectedRunTools = Awaited<ReturnType<typeof selectRunTools>>;
+export type SelectedRunTools = Awaited<ReturnType<typeof selectRunTools>> & {
+  meetingActions?: readonly MeetingAction[];
+};

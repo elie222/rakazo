@@ -3,6 +3,7 @@ import type { SpacePolicy } from "@rakazo/contracts";
 import {
   allowedSpaceToolIds,
   canonicalSpaceToolKey,
+  MEETING_ACTIONS,
   NO_SPACE_POLICY,
   SPACE_ALLOWED_TOOLS_MAX,
   spaceToolAllowed,
@@ -56,7 +57,13 @@ export async function readSpacePolicy(db: PolicyDb, spaceId: string): Promise<Sp
         : null,
     membersCreateBots: row.membersCreateBots,
     allowedTools: row.restrictTools ? row.allowedTools : null,
+    meetingActions: knownMeetingActions(row.meetingActions),
   };
+}
+
+/** Saved actions this version knows, in their canonical order. */
+function knownMeetingActions(saved: readonly string[]): SpacePolicy["meetingActions"] {
+  return MEETING_ACTIONS.filter((action) => saved.includes(action));
 }
 
 /**
@@ -194,6 +201,7 @@ export async function saveSpacePolicy(
     ...policy,
     allowedTools:
       policy.allowedTools && [...new Set(policy.allowedTools.map(canonicalSpaceToolKey))].sort(),
+    meetingActions: knownMeetingActions(policy.meetingActions ?? []),
   };
   await prisma.$transaction(async (tx) => {
     await requireSpaceOwner(tx, ref);
@@ -216,6 +224,7 @@ export async function saveSpacePolicy(
         membersCreateBots: next.membersCreateBots,
         restrictTools: next.allowedTools !== null,
         allowedTools: next.allowedTools ?? [],
+        meetingActions: next.meetingActions,
       };
       await tx.spacePolicy.upsert({
         where: { spaceId: ref.spaceId },
@@ -234,6 +243,7 @@ export async function saveSpacePolicy(
         membersCreateBots: next.membersCreateBots,
         toolsRestricted: next.allowedTools !== null,
         allowedToolCount: next.allowedTools?.length ?? null,
+        meetingActions: next.meetingActions.join(",") || null,
       },
     });
   });

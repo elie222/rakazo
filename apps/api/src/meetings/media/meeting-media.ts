@@ -3,6 +3,7 @@ import type { AgentRunRequest, AgentRuntime, AgentRuntimeEvent } from "@rakazo/a
 import { ModelAccountError, VoiceAccountError } from "@rakazo/adapter-kit";
 import {
   isRetiredModelCredentialError,
+  MEETING_ACTION_DESCRIPTIONS,
   NoVoiceConfigured,
   UnavailableModelForAuthError,
 } from "@rakazo/adapters";
@@ -24,10 +25,11 @@ import { hasCredentialVoiceConsent } from "../../voice/credential-consent.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
 import type { MeetingMediaSession } from "./meeting-media-bridge.js";
 import { createMeetingMediaBridge } from "./meeting-media-bridge.js";
-import { meetingReplyPrompt } from "./meeting-reply.prompt.js";
+import { meetingReplyPrompt, meetingRequestTask } from "./meeting-reply.prompt.js";
 
 type ModelScope = Pick<Actor, "userId" | "spaceId"> & { botId: string };
 type ReplyModel = AgentRunRequest["model"];
+type ActiveSession = MeetingMediaSession & { sessionId: string; recentSpeech: string };
 
 const SPOKEN_REPLY_LIMIT = 420;
 const replySchema = z.object({
@@ -41,18 +43,57 @@ const replySchema = z.object({
         : `${truncatePlainText(text, SPOKEN_REPLY_LIMIT - 1).trimEnd()}…`,
     )
     .nullable(),
+  /** A request to hand to the bot, honored only with a reply and only when the Space allows it. */
+  request: z.string().trim().min(1).max(2_000).nullish(),
 });
 
 export function createMeetingMedia(
   deps: VoiceDeps &
-    Omit<Parameters<typeof createMeetingMediaBridge>[0], "respond"> & {
+    Omit<Parameters<typeof createMeetingMediaBridge>[0], "respond" | "result"> & {
       /** This runtime must be constructed without persistent session recording. */
       runtime: AgentRuntime;
       resolveModel: (scope: ModelScope) => Promise<ReplyModel>;
+      /**
+       * Starts the bot's run on a request from the meeting, limited to the Space's meeting
+       * actions; returns its id, or undefined when no run started.
+       */
+      handOver?: (
+        session: ActiveSession,
+        task: { prompt: string; speech: string },
+      ) => Promise<string | undefined>;
+      /** The bot's final text once that run ends, or pending while it works. */
+      handedOverAnswer?: (
+        session: ActiveSession,
+        runId: string,
+        signal: AbortSignal,
+      ) => Promise<{ pending: true } | { pending: false; text: string | null }>;
     },
 ) {
   const bridge = createMeetingMediaBridge({
     ...deps,
+    ...(deps.handedOverAnswer && {
+      result: async (session, runId, signal) => {
+        const answer = await deps.handedOverAnswer!(session, runId, signal);
+        if (answer.pending) return answer;
+        if (!answer.text) return { pending: false as const, clip: null };
+        try {
+          const clip = await runAsTenant(session.actor, () =>
+            synthesizeVoice(deps, session.actor, {
+              botId: session.botId,
+              text: spokenText(answer.text!),
+              callId: session.sessionId,
+              signal,
+            }),
+          );
+          return { pending: false as const, clip };
+        } catch (error) {
+          if (error instanceof VoiceAccountError || error instanceof NoVoiceConfigured) {
+            return { pending: false as const, clip: null };
+          }
+          throw error;
+        }
+      },
+    }),
     respond: (session, audio, signal) =>
       runAsTenant(session.actor, async () => {
         try {
@@ -85,11 +126,25 @@ export function createMeetingMedia(
               if (!utterance) return { clip: null };
               const context = `${session.recentSpeech}
 Participant: ${utterance}`.trimStart();
-              const answer = await reply(session, scope, model, utterance, lease.signal);
-              if (!answer) return { clip: null, context };
+              const abilities = deps.handOver
+                ? session.meetingActions.map((action) => MEETING_ACTION_DESCRIPTIONS[action])
+                : [];
+              const answer = await reply(session, scope, model, utterance, abilities, lease.signal);
+              if (!answer?.reply) return { clip: null, context };
+              const pendingRunId =
+                answer.request && abilities.length && deps.handOver
+                  ? await deps.handOver(session, {
+                      prompt: meetingRequestTask({
+                        request: answer.request,
+                        abilities,
+                        speech: context,
+                      }),
+                      speech: utterance,
+                    })
+                  : undefined;
               const clip = await synthesizeVoice(deps, session.actor, {
                 botId: session.botId,
-                text: answer,
+                text: answer.reply,
                 callId: session.sessionId,
                 signal: lease.signal,
               });
@@ -97,7 +152,8 @@ Participant: ${utterance}`.trimStart();
                 clip,
                 context,
                 spokenContext: `${context}
-Bot: ${answer}`,
+Bot: ${answer.reply}`,
+                pendingRunId,
               };
             },
           );
@@ -147,6 +203,7 @@ Bot: ${answer}`,
     scope: ModelScope,
     model: ReplyModel,
     utterance: string,
+    abilities: readonly string[],
     signal: AbortSignal,
   ) {
     const id = `meeting-voice:${randomUUID()}`;
@@ -163,6 +220,7 @@ Bot: ${answer}`,
           participantName: session.botName,
           earlierMeeting: session.recentSpeech,
           latestUtterance: utterance,
+          abilities,
         }),
         history: [],
         tools: [],
@@ -180,7 +238,7 @@ Bot: ${answer}`,
       if (event.type === "usage" && !event.accounted) await onUsage(event);
       if (event.type === "done") {
         signal.throwIfAborted();
-        return parseModelJson(event.text ?? "", replySchema)?.reply ?? null;
+        return parseModelJson(event.text ?? "", replySchema) ?? null;
       }
     }
     return null;
@@ -230,4 +288,17 @@ export function meetingVoiceReady(
       throw error;
     }
   });
+}
+
+/** A bot's chat reply as a meeting hears it: plain words, within the spoken limit. */
+function spokenText(text: string) {
+  const plain = text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[*_`#>]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length <= SPOKEN_REPLY_LIMIT
+    ? plain
+    : `${truncatePlainText(plain, SPOKEN_REPLY_LIMIT - 1).trimEnd()}…`;
 }

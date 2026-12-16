@@ -4,7 +4,7 @@ import {
   meetingMediaPageUrl,
   meetingMediaSignature,
 } from "@rakazo/adapters/meeting-media";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MeetingAction } from "@rakazo/contracts";
 import { isAbortError, isTimeoutError, pollUntil, requestDeadline } from "@rakazo/core";
 import { timingSafeStringEqual } from "@rakazo/core/node/secrets-guard";
 import { getLogger } from "@rakazo/logging";
@@ -23,6 +23,8 @@ import { meetingTurnContext } from "./meeting-turn-context.js";
 
 const CONTEXT_HEADER = "x-meeting-context";
 const SPOKEN_CONTEXT_HEADER = "x-meeting-spoken-context";
+const PENDING_HEADER = "x-meeting-pending";
+const PENDING_RUN = "run:";
 const NO_STORE = { "cache-control": "no-store" };
 const startFailure = z.object({
   step: z.enum(["microphone", "audio"]),
@@ -36,6 +38,8 @@ export interface MeetingMediaSession {
   /** Whether this deployment has enabled voice for the camera page. */
   voice: boolean;
   admitted: boolean;
+  /** What the Space lets a request from the meeting do; empty keeps replies to the meeting. */
+  meetingActions: readonly MeetingAction[];
 }
 
 type ActiveSession = MeetingMediaSession & { sessionId: string; recentSpeech: string };
@@ -50,7 +54,19 @@ export function createMeetingMediaBridge(deps: {
     session: ActiveSession,
     audio: Uint8Array,
     signal: AbortSignal,
-  ) => Promise<{ clip: SpeechClip | null; context?: string; spokenContext?: string }>;
+  ) => Promise<{
+    clip: SpeechClip | null;
+    context?: string;
+    spokenContext?: string;
+    /** The run now working on a request the meeting handed to the bot. */
+    pendingRunId?: string;
+  }>;
+  /** The spoken answer of a handed-over request once its run ends; pending while it works. */
+  result?: (
+    session: ActiveSession,
+    runId: string,
+    signal: AbortSignal,
+  ) => Promise<{ pending: true } | { pending: false; clip: SpeechClip | null }>;
 }) {
   const context = meetingTurnContext(deps.signingSecret);
   async function authenticate(request: Request) {
@@ -193,9 +209,16 @@ export function createMeetingMediaBridge(deps: {
           ) {
             return c.body(null, 401, NO_STORE);
           }
-          const headers = turn.context
-            ? { ...NO_STORE, [CONTEXT_HEADER]: context.seal(turn.context, session.grant) }
-            : NO_STORE;
+          const headers = {
+            ...NO_STORE,
+            ...(turn.context && {
+              [CONTEXT_HEADER]: context.seal(turn.context, session.grant),
+            }),
+            // Sealed to this grant, so a page can only ask after a run its own turn started.
+            ...(turn.pendingRunId && {
+              [PENDING_HEADER]: context.seal(PENDING_RUN + turn.pendingRunId, session.grant),
+            }),
+          };
           if (!turn.clip) return c.body(null, 204, headers);
 
           return new Response(new Uint8Array(turn.clip.bytes), {
@@ -213,6 +236,43 @@ export function createMeetingMediaBridge(deps: {
             (error === signal.reason || isAbortError(error) || isTimeoutError(error))
           ) {
             return c.body(null, 204, NO_STORE);
+          }
+          throw error;
+        } finally {
+          deadline.dispose();
+        }
+      });
+      app.post(`${MEETING_MEDIA_PATH}/result`, async (c) => {
+        const session = await authenticate(c.req.raw);
+        if (!session?.voice || !session.admitted || !deps.result) {
+          return c.body(null, 401, NO_STORE);
+        }
+        const pending = context.open(c.req.header(PENDING_HEADER), session.grant);
+        if (!pending.startsWith(PENDING_RUN)) return c.body(null, 400, NO_STORE);
+        const deadline = requestDeadline(
+          Math.min(18_000, Math.max(1, session.expiresAt - Date.now())),
+          "Meeting result deadline exceeded",
+          c.req.raw.signal,
+        );
+        const { signal } = deadline;
+        try {
+          const result = await deps.result(
+            { ...session, recentSpeech: "" },
+            pending.slice(PENDING_RUN.length),
+            signal,
+          );
+          signal.throwIfAborted();
+          if (result.pending) return c.body(null, 202, NO_STORE);
+          if (!result.clip) return c.body(null, 204, NO_STORE);
+          return new Response(new Uint8Array(result.clip.bytes), {
+            headers: { ...NO_STORE, "content-type": result.clip.mimeType },
+          });
+        } catch (error) {
+          if (
+            signal.aborted &&
+            (error === signal.reason || isAbortError(error) || isTimeoutError(error))
+          ) {
+            return c.body(null, 202, NO_STORE);
           }
           throw error;
         } finally {

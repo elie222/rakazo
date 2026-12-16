@@ -72,9 +72,11 @@ const noiseThreshold = 0.025;
 const preRollLimit = 5;
 const maxTurnFrames = 200;
 const silenceFrames = 8;
+// How long a handed-over request's answer is awaited.
+const resultWaitMs = 180000;
 
 let audio, microphone, processor, playback, pending;
-let queued;
+let queued, answer;
 let preRoll = [];
 let utterance = [];
 let voiced = 0;
@@ -116,21 +118,14 @@ async function respond(frames) {
     if (response.status === 401 || response.status === 403) close();
     if (!response.ok || request.signal.aborted) return;
     context = response.headers.get("X-Meeting-Context") ?? context;
+    // The answer is spoken later even when this acknowledgement is not.
+    const handedOver = response.headers.get("X-Meeting-Pending");
+    if (handedOver) void awaitResult(handedOver);
     if (response.status === 204 || queued || utterance.length > 0) return;
     const spokenContext = response.headers.get("X-Meeting-Spoken-Context");
     const clip = await audio.decodeAudioData(await response.arrayBuffer());
     if (request.signal.aborted || queued || utterance.length > 0) return;
-
-    const source = audio.createBufferSource();
-    source.buffer = clip;
-    source.connect(audio.destination);
-    source.onended = () => {
-      if (playback !== source) return;
-      playback = undefined;
-      context = spokenContext ?? context;
-    };
-    playback = source;
-    source.start();
+    play(clip, spokenContext);
   } catch {
     if (!request.signal.aborted) console.warn("Meeting reply playback failed");
   } finally {
@@ -138,6 +133,51 @@ async function respond(frames) {
     const next = queued;
     queued = undefined;
     if (next && !closed) void respond(next);
+    else speakAnswer();
+  }
+}
+
+function play(clip, spokenContext) {
+  const source = audio.createBufferSource();
+  source.buffer = clip;
+  source.connect(audio.destination);
+  source.onended = () => {
+    if (playback !== source) return;
+    playback = undefined;
+    context = spokenContext ?? context;
+    speakAnswer();
+  };
+  playback = source;
+  source.start();
+}
+
+// A handed-over request's answer waits until nobody is talking or being answered.
+function speakAnswer() {
+  if (!answer || closed || utterance.length > 0 || playback || pending) return;
+  const clip = answer;
+  answer = undefined;
+  play(clip);
+}
+
+async function awaitResult(token) {
+  const giveUp = Date.now() + resultWaitMs;
+  try {
+    while (!closed && Date.now() < giveUp) {
+      const response = await fetch(base + "/result", {
+        method: "POST",
+        headers: { ...headers, "X-Meeting-Pending": token },
+        credentials: "omit",
+      });
+      // The server holds each request until the bot's chat changes.
+      if (response.status === 202) continue;
+      if (response.status === 401 || response.status === 403) close();
+      if (response.status !== 200 || closed) return;
+      answer = await audio.decodeAudioData(await response.arrayBuffer());
+      speakAnswer();
+      return;
+    }
+  } catch {
+    console.warn("Meeting result playback failed");
   }
 }
 

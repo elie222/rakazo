@@ -11,7 +11,7 @@ import type { SettingsSpace } from "../shell/create-delete-dialogs";
 import { DeleteSpaceDialog } from "../shell/create-delete-dialogs";
 import { ExportBotsDialog } from "./ExportBotsDialog";
 import { SpaceBrowserSetting } from "./SpaceBrowserSetting";
-import { SpacePolicySettings } from "./SpacePolicySettings";
+import { MeetingActionSettings, SpacePolicySettings } from "./SpacePolicySettings";
 import { SpaceSettingOverrides } from "./SpaceSettingOverrides";
 
 /**
@@ -112,6 +112,7 @@ export function SpaceSettingsPanel({
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       {space.canRename ? <SpaceBrowserSetting /> : null}
       <SpacePolicySettings spaceId={space.id} />
+      <MeetingActionSettings />
       <SpaceSettingOverrides
         hideUntilCustomized={lone}
         onUpgrade={onUpgrade}

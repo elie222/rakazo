@@ -17,6 +17,7 @@ import {
 } from "../../credential-proxy/credential-proxy-tools.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { meetingCallRefusal } from "../../meetings/meeting-actions.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
 import {
   meetingTranscriptArgs,
@@ -157,8 +158,10 @@ export async function applyTool(
   observer?: AgentToolExecutionObserver,
 ) {
   ctx.state.toolStarted = true;
-  // Refused there: a routine with its owner's computer is never offered update_bot.
-  if (ctx.source.ownerComputerRoutine) return dispatchTool(ctx, name, args, executionId, observer);
+  // Refused there: neither a routine with its owner's computer nor meeting speech is offered
+  // update_bot.
+  if (ctx.source.ownerComputerRoutine || ctx.tools.meetingActions)
+    return dispatchTool(ctx, name, args, executionId, observer);
   // A bot naming itself in bot_id means its own settings. Dropping it here sends the call down
   // the own path everywhere: preparation, the stored approval, the handler and its taint check.
   if (
@@ -301,6 +304,15 @@ async function dispatchTool(
   }
   if (ctx.tools.disabled.has(name)) {
     return refuse(refusal("tool_disabled", "This tool is disabled for this bot."));
+  }
+  // Meeting speech may run only what the Space allows for meetings, whatever name the runtime
+  // emits. Its run is offered no catalog or connector tool.
+  const meetingActions = ctx.tools.meetingActions;
+  if (meetingActions) {
+    const refused = ctx.tools.offered.some((tool) => tool.name === name)
+      ? meetingCallRefusal(meetingActions, name, args)
+      : `${name} is not available in this run.`;
+    if (refused) return refuse(refusal("meeting_action_not_allowed", refused));
   }
   // A routine with its owner's computer may run only what it was offered, whatever name the
   // runtime emits. It is offered no catalog or connector tool, so no call of its remaps either.

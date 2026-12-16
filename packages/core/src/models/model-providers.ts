@@ -1,5 +1,6 @@
 import type {
   Bot,
+  MeetingAction,
   ModelApiProtocol,
   ModelCatalogEntry,
   ModelSettings,
@@ -8,6 +9,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  MEETING_ACTIONS,
   modelConnectionNames,
   normalizeOpenAiCompatibleBaseUrl,
   OPENAI_COMPATIBLE_PROVIDER_ID,
@@ -531,6 +533,7 @@ export function spacePolicySettings(
     model: view.model,
     membersCreateBots: view.membersCreateBots,
     allowedTools: view.allowedTools,
+    meetingActions: view.meetingActions,
   };
   if (!policy.model && policy.membersCreateBots && !policy.allowedTools && memberCount < 2)
     return null;
@@ -558,6 +561,30 @@ export function spacePolicySettings(
           ? allowed
           : [...allowed, key]
         : allowed.filter((other) => other !== key),
+    }),
+  };
+}
+
+/**
+ * What a Space's owner lets bots do when someone addresses them by voice in a meeting, or null
+ * for anyone else. Each change returns the whole policy to save.
+ */
+export function meetingActionSettings(view: SpacePolicyView | null | undefined) {
+  if (!view?.canEdit) return null;
+  const policy: SpacePolicy = {
+    model: view.model,
+    membersCreateBots: view.membersCreateBots,
+    allowedTools: view.allowedTools,
+    meetingActions: view.meetingActions,
+  };
+  return {
+    actions: MEETING_ACTIONS,
+    allowed: (action: MeetingAction) => policy.meetingActions.includes(action),
+    allow: (action: MeetingAction, on: boolean): SpacePolicy => ({
+      ...policy,
+      meetingActions: MEETING_ACTIONS.filter((other) =>
+        other === action ? on : policy.meetingActions.includes(other),
+      ),
     }),
   };
 }

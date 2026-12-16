@@ -15,6 +15,20 @@ const SpaceToolKeySchema = z
 /** The most tools a Space may allow by name. */
 export const SPACE_ALLOWED_TOOLS_MAX = 5000;
 
+/**
+ * What a bot may do for someone who addresses it by voice during a meeting. Anyone in the
+ * meeting can speak, so each is off until the Space's owner turns it on.
+ */
+export const MEETING_ACTIONS = [
+  "read_calendar",
+  "create_calendar_event",
+  "web_search",
+  "recall_memory",
+  "send_email",
+] as const;
+const MeetingActionSchema = z.enum(MEETING_ACTIONS);
+export type MeetingAction = z.infer<typeof MeetingActionSchema>;
+
 export const SpacePolicySchema = z.object({
   /** Every bot in the Space runs this model; null leaves each bot its own. */
   model: z
@@ -24,6 +38,8 @@ export const SpacePolicySchema = z.object({
   membersCreateBots: z.boolean(),
   /** Null allows every tool; otherwise runs use only these and members connect nothing else. */
   allowedTools: z.array(SpaceToolKeySchema).max(SPACE_ALLOWED_TOOLS_MAX).nullable(),
+  /** What bots may do when addressed by voice in a meeting; none beyond a spoken reply by default. */
+  meetingActions: z.array(MeetingActionSchema).max(MEETING_ACTIONS.length).default([]),
 });
 export type SpacePolicy = z.infer<typeof SpacePolicySchema>;
 
@@ -44,6 +60,7 @@ export const NO_SPACE_POLICY: SpacePolicy = {
   model: null,
   membersCreateBots: true,
   allowedTools: null,
+  meetingActions: [],
 };
 
 export function spaceToolKey(kind: SpaceToolKind, id: string): string {
