@@ -28,7 +28,7 @@ export function liveVoiceTasks(options: {
   const { botId, threadId, session, signal, prisma } = options;
   const liveCallId = newClientId();
   const seen = new Set<string>();
-  const followers = new Map<string, string>();
+  const followers = new Map<string, { id: string; nonce: string }>();
   let chain = Promise.resolve();
 
   async function authorize() {
@@ -50,7 +50,7 @@ export function liveVoiceTasks(options: {
         Date.now() - lastProgress >= 15_000;
       if (waiting || progress) {
         await authorize();
-        const id = followers.get(runId);
+        const id = followers.get(runId)?.id;
         if (!id) return;
         lastProgress = Date.now();
         const status = waiting ? replies.needsApproval : replies.stillWorking;
@@ -64,6 +64,36 @@ export function liveVoiceTasks(options: {
         event.type !== "run.failed"
       )
         continue;
+      await chain;
+      const current = followers.get(runId);
+      if (!current || signal.aborted) return;
+      // A late correction can become the source of a new run in the same
+      // transaction as this terminal event. Follow that exact message only.
+      if (event.type !== "run.cancelled") {
+        const next = await prisma.run.findFirst({
+          where: {
+            threadId,
+            botId,
+            trigger: "follow_up",
+            id: { not: runId },
+            sourceMessage: { clientNonce: current.nonce },
+          },
+          select: { id: true },
+        });
+        if (next) {
+          if (followers.has(next.id)) {
+            if (!signal.aborted) session.toolResult(current.id, replies.updated, false);
+            return;
+          }
+          followers.set(next.id, current);
+          try {
+            await follow(next.id, event.seq);
+          } finally {
+            followers.delete(next.id);
+          }
+          return;
+        }
+      }
       let answer: string;
       if (event.type === "run.completed") {
         const message = await prisma.message.findFirst({
@@ -79,10 +109,8 @@ export function liveVoiceTasks(options: {
           : "";
         answer = text.length > 4000 ? replies.sentToChat : text || replies.done;
       } else answer = event.type === "run.cancelled" ? replies.stopped : replies.actionFailed;
-      await chain;
       await authorize();
-      const id = followers.get(runId);
-      if (id && !signal.aborted) session.toolResult(id, answer, true);
+      session.toolResult(current.id, answer, true);
       return;
     }
   }
@@ -104,6 +132,7 @@ export function liveVoiceTasks(options: {
         });
         await authorize();
         if (withdrawn?.aborted) return;
+        const nonce = realtimeHandoffClientNonce(liveCallId);
         const sent = await bestEffort(
           "live-voice.send",
           options.send({
@@ -111,7 +140,7 @@ export function liveVoiceTasks(options: {
             expectedThreadId: threadId,
             liveCallId,
             text,
-            clientNonce: realtimeHandoffClientNonce(liveCallId),
+            clientNonce: nonce,
           }),
         );
         if (signal.aborted) return;
@@ -121,9 +150,9 @@ export function liveVoiceTasks(options: {
         }
         const { runId } = sent;
         const previous = followers.get(runId);
-        followers.set(runId, id);
+        followers.set(runId, { id, nonce });
         if (previous) {
-          session.toolResult(previous, replies.updated, false);
+          session.toolResult(previous.id, replies.updated, false);
           return;
         }
         void follow(runId, cursor?.seq ?? 0)

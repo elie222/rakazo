@@ -8,6 +8,7 @@ import {
   isConversationalRun,
   messagingChannelId,
   QUEUE_HOLDING_RUN_STATUSES,
+  realtimeHandoffCallId,
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
@@ -328,7 +329,7 @@ export async function createPendingSteeringRun(
       runId: null,
       message: { threadId: input.threadId },
     },
-    include: { message: { select: { id: true, blocks: true, seq: true } } },
+    include: { message: { select: { id: true, blocks: true, seq: true, clientNonce: true } } },
     orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
   });
   if (pending.length === 0) return null;
@@ -369,7 +370,17 @@ export async function createPendingSteeringRun(
     automatic = false;
   }
   const userId = pending.find((item) => steeringOrigin(item) === origin)!.userId;
-  const batch = pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId);
+  const sameSender = pending.filter(
+    (item) => steeringOrigin(item) === origin && item.userId === userId,
+  );
+  // Never mix a voice correction with typed or messaging input. The newest source
+  // carries both the approval policy and the identity of the call awaiting a result.
+  const callId = sameSender
+    .map((item) => realtimeHandoffCallId(item.message.clientNonce))
+    .find(Boolean);
+  const batch = callId
+    ? sameSender.filter((item) => realtimeHandoffCallId(item.message.clientNonce) === callId)
+    : sameSender;
   const source = batch.at(-1)!;
   const modelPin = continuationModelPin(batch);
   const task = await tx.task.create({

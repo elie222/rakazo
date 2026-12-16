@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { realtimeHandoffClientNonce } from "@rakazo/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
@@ -423,6 +424,40 @@ describePostgres("steering after a run ends without completing (PostgreSQL)", ()
         where: { id: { in: rows.map((row) => row.id) }, runId: continuationRunId },
       }),
     ).toBe(2);
+  });
+
+  it("keeps late voice corrections in their own continuation with the call as the source", async () => {
+    await system.run.updateMany({
+      where: { threadId, status: { in: ["queued", "running", "waiting_input"] } },
+      data: { status: "cancelled" },
+    });
+    await system.steeringMessage.deleteMany({ where: { botId, runId: null } });
+    const messages = [];
+    for (const clientNonce of [
+      realtimeHandoffClientNonce("first"),
+      realtimeHandoffClientNonce("first"),
+      undefined,
+    ]) {
+      const msg = await createThreadMessage(system, {
+        threadId,
+        role: "user",
+        clientNonce,
+        blocks: [{ kind: "text", text: "Update" }],
+      });
+      await system.steeringMessage.create({ data: { messageId: msg.id, botId, userId } });
+      messages.push(msg.id);
+    }
+    const id = await asOwner(() =>
+      prisma.$transaction((tx) => createPendingSteeringRun(tx, { spaceId, threadId, botId })),
+    );
+    expect(await system.run.findUnique({ where: { id: id! } })).toMatchObject({
+      trigger: "follow_up",
+      sourceMessageId: messages[1],
+    });
+    expect(await system.steeringMessage.count({ where: { runId: id } })).toBe(2);
+    expect(
+      await system.steeringMessage.count({ where: { messageId: messages[2], runId: null } }),
+    ).toBe(1);
   });
 
   it("keeps a channel message queued before origins were recorded a messaging run", async () => {
