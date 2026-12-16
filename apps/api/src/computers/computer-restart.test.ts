@@ -10,12 +10,14 @@ import {
   InMemoryJobQueue,
   LocalAgentHomeStore,
 } from "@rakazo/adapters";
-import { RELEASED_CONTROL } from "@rakazo/core";
+import { ClientError, RELEASED_CONTROL } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
+import { getComputerBot } from "./computer-control.js";
+import { restartComputer } from "./computer-force-restart.js";
 
 const context = {
   operationId: "restart",
@@ -193,12 +195,12 @@ async function harness(
   return { prisma, sandbox, provisioned, row, deps };
 }
 
-async function restart(deps: RouterDeps) {
+async function computerRpc(deps: RouterDeps, action: "restart" | "boot") {
   const handler = new RPCHandler(createRouter(deps), {
     clientInterceptors: [onError((error, { path }) => handleRpcError(error, path))],
   });
   const { response } = await handler.handle(
-    new Request("https://api.example.test/rpc/computer/restart", {
+    new Request(`https://api.example.test/rpc/computer/${action}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ json: { botId: "bot" } }),
@@ -217,6 +219,14 @@ async function restart(deps: RouterDeps) {
   );
   if (!response) throw new Error("no response");
   return response;
+}
+
+async function restart(deps: RouterDeps) {
+  return computerRpc(deps, "restart");
+}
+
+async function boot(deps: RouterDeps) {
+  return computerRpc(deps, "boot");
 }
 
 it("force-stops a running computer, then boots it again", async () => {
@@ -456,4 +466,113 @@ it("boots the stopped computer even when recording its run end fails", async () 
   expect(provision).toHaveBeenCalled();
   expect(row.state).toBe("running");
   expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
+});
+
+it.each(["stopped write failure", "stop aborted at deadline"] as const)(
+  "boots an abandoned force restart with a parked user control after %s",
+  async (failure) => {
+    const { prisma, sandbox, provisioned, row, deps } = await harness({
+      state: "running",
+      providerRef: null,
+      controlHolder: "user",
+      controlLeaseId: "lease-1",
+      controlLeaseExpiresAt: new Date(Date.now() + 60_000),
+      controlBotId: "bot",
+      controlUserId: "user",
+    });
+    row.providerRef = provisioned.providerRef;
+    if (failure === "stopped write failure") {
+      const updateMany = vi.mocked(prisma.computer.updateMany) as unknown as {
+        getMockImplementation(): ((args: unknown) => Promise<unknown>) | undefined;
+        mockImplementation(fn: (args: { data?: unknown }) => Promise<unknown>): void;
+      };
+      const realUpdateMany = updateMany.getMockImplementation()!;
+      updateMany.mockImplementation(async (args) => {
+        if ((args.data as Record<string, unknown> | undefined)?.state === "stopped") {
+          throw new Error("database unavailable");
+        }
+        return realUpdateMany(args);
+      });
+      const failed = await restart(deps);
+      updateMany.mockImplementation(realUpdateMany);
+      expect(failed.status).not.toBe(200);
+    } else {
+      const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+      const deadline = new AbortController();
+      const timeout = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => (ms === 120_000 ? deadline.signal : realTimeout(ms)));
+      vi.spyOn(sandbox, "stop").mockImplementationOnce(() => {
+        deadline.abort(new DOMException("The operation timed out.", "TimeoutError"));
+        return new Promise<void>(() => {});
+      });
+      const failed = await restart(deps);
+      timeout.mockRestore();
+      expect(failed.status).not.toBe(200);
+    }
+    expect(row).toMatchObject({
+      state: "suspending",
+      controlHolder: "none",
+      controlLeaseId: "lease-1",
+      controlLeaseExpiresAt: new Date(0),
+      controlBotId: "bot",
+      controlUserId: "user",
+    });
+    row.updatedAt = new Date(Date.now() - 10 * 60_000);
+    const realSetTimeout = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", ((fn: (...args: never[]) => void, _ms?: number, ...args: never[]) =>
+      realSetTimeout(fn, 0, ...args)) as unknown as typeof setTimeout);
+    let status = 0;
+    try {
+      status = (await boot(deps)).status;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(status).toBe(200);
+    expect(row).toMatchObject({
+      state: "running",
+      controlHolder: "none",
+      controlLeaseId: null,
+      controlLeaseExpiresAt: null,
+      controlBotId: null,
+      controlUserId: null,
+    });
+    expect(row.providerRef).toBeTruthy();
+    expect(sandbox.boxes.get(row.providerRef!)?.running).toBe(true);
+  },
+);
+
+it("refuses a force restart when the capacity check rejects, before touching the computer", async () => {
+  const { prisma, sandbox, provisioned, row, deps } = await harness({
+    state: "running",
+    providerRef: null,
+  });
+  row.providerRef = provisioned.providerRef;
+  const originalStamp = row.updatedAt;
+  const actor = {
+    userId: "user",
+    spaceId: "space",
+    email: "user@example.test",
+    isDeploymentOwner: false,
+  };
+  const bot = await getComputerBot(deps, actor, "bot");
+  const bootNow = vi.fn(async () => {
+    throw new Error("boot should not run");
+  });
+  const checkCapacity = vi.fn(async () => {
+    throw new ClientError("CONFLICT", "Computer capacity is full");
+  });
+  const stop = vi.spyOn(sandbox, "stop");
+  const provision = vi.spyOn(sandbox, "provision");
+  await expect(
+    restartComputer(deps, actor, bot, "computer", bootNow, checkCapacity),
+  ).rejects.toMatchObject({ kind: "CONFLICT", message: "Computer capacity is full" });
+  expect(checkCapacity).toHaveBeenCalledOnce();
+  expect(prisma.computer.updateMany).not.toHaveBeenCalled();
+  expect(prisma.computerExecutionLease.updateMany).not.toHaveBeenCalled();
+  expect(stop).not.toHaveBeenCalled();
+  expect(provision).not.toHaveBeenCalled();
+  expect(bootNow).not.toHaveBeenCalled();
+  expect(row.state).toBe("running");
+  expect(row.updatedAt.getTime()).toBe(originalStamp.getTime());
 });

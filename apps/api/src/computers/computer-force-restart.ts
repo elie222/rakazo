@@ -1,5 +1,6 @@
 import { computerControlExpireJobKey } from "@rakazo/adapter-kit";
 import {
+  ComputerBusyError,
   endTeachingWithLease,
   hasLiveForeignRunLease,
   isAbandonedLifecycleClaim,
@@ -21,16 +22,65 @@ import {
   expireComputerExecutionLeases,
   IsolationError,
   recordComputerRunEnd,
+  runsOnComputer,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
-import type { getComputerBot } from "./computer-control.js";
 import {
   assertComputerRepairTarget,
   assertNotAnotherPersonsControl,
+  computerStatus,
+  getComputerBot,
+  liveBotLeaseHolder,
   otherActiveRunOnComputer,
 } from "./computer-control.js";
+
+export type ComputerStartCapacityCheck = (computer: {
+  id: string;
+  scope: string;
+  kind: string;
+  homeKey: string;
+}) => Promise<void>;
+
+/**
+ * Whether a live run of this bot took over the computer while the restart booted it, so the
+ * restart succeeded even though its own boot was refused as busy. Team runs prove it with the
+ * execution lease and their actual run; dedicated runs with a live active run on this computer.
+ */
+async function sameBotRunWonBoot(
+  deps: RouterDeps,
+  actor: Actor,
+  botId: string,
+  target: { id: string },
+): Promise<boolean> {
+  const fresh = await getComputerBot(deps, actor, botId);
+  const computer = fresh.computer;
+  if (!computer || computer.id !== target.id || fresh.computerSwitching || computer.maintenanceId) {
+    return false;
+  }
+  if (computer.scope === "team") {
+    const holder = await liveBotLeaseHolder(deps.prisma, {
+      computerId: computer.id,
+      botId,
+    });
+    return (
+      holder?.status === "running" && ["stopped", "booting", "running"].includes(computer.state)
+    );
+  }
+  if (computer.state !== "booting" && computer.state !== "running") return false;
+  const run = await deps.prisma.run.findFirst({
+    where: {
+      botId,
+      status: "running",
+      computerUseStartedAt: { not: null },
+      leaseExpiresAt: { gt: new Date() },
+      AND: [runsOnComputer(computer)],
+    },
+    select: { id: true },
+  });
+  return run !== null;
+}
 
 /**
  * Force-restarts a bot's computer: stops it without saving, then boots it again from the last
@@ -46,6 +96,7 @@ export async function restartComputer(
   bot: Awaited<ReturnType<typeof getComputerBot>>,
   expectedComputerId: string | undefined,
   bootNow: () => Promise<ComputerStatus>,
+  assertComputerStartCapacity?: ComputerStartCapacityCheck,
 ): Promise<ComputerStatus> {
   if (!bot.computer) throw new IsolationError();
   const computer = bot.computer;
@@ -86,6 +137,7 @@ export async function restartComputer(
         : await hasLiveForeignRunLease(deps.prisma, computer);
     if (provisionStillLive) throw new ClientError("CONFLICT", "Computer is busy");
   }
+  await assertComputerStartCapacity?.(computer);
   // Advance past the observed stamp so a second claim from the same read cannot also match,
   // even when the clock is still in that millisecond or behind the stored stamp.
   const claimStamp = new Date(Math.max(now.getTime(), previousStamp.getTime() + 1));
@@ -241,5 +293,11 @@ export async function restartComputer(
     "cancel computer control expiry after restart",
     deps.jobs.cancel(computerControlExpireJobKey(computer.id, controlLeaseId ?? undefined)),
   );
-  return bootNow();
+  try {
+    return await bootNow();
+  } catch (error) {
+    if (!(error instanceof ComputerBusyError)) throw error;
+    if (!(await sameBotRunWonBoot(deps, actor, bot.id, computer))) throw error;
+    return computerStatus(deps, actor, bot.id);
+  }
 }

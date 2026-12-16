@@ -88,7 +88,7 @@ export async function acquireBootLease(
   }
 }
 
-async function liveBotLeaseHolder(
+export async function liveBotLeaseHolder(
   prisma: PrismaClient,
   input: { computerId: string; botId: string },
 ): Promise<{ lease: ComputerExecutionLease; status: string } | null> {
@@ -97,7 +97,10 @@ async function liveBotLeaseHolder(
     select: { runId: true, fence: true, expiresAt: true },
   });
   if (!lease || lease.expiresAt.getTime() <= Date.now()) return null;
-  const run = await prisma.run.findUnique({ where: { id: lease.runId }, select: { status: true } });
+  const run = await prisma.run.findUnique({
+    where: { id: lease.runId, botId: input.botId },
+    select: { status: true },
+  });
   if (!run) return null;
   return {
     lease: {

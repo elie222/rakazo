@@ -100,7 +100,9 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const bot = await system.bot.create({
       data: { spaceId: id, userId: id, name: "Fixture", color: "test", computerId: computer.id },
     });
-    await system.thread.create({ data: { spaceId: id, userId: id, botId: bot.id } });
+    const thread = await system.thread.create({
+      data: { spaceId: id, userId: id, botId: bot.id },
+    });
     const sandbox = new FailingSandbox();
     const enqueue = vi.fn<JobPublisher["enqueue"]>(async () => undefined);
     const jobs: JobPublisher = {
@@ -132,24 +134,47 @@ describePostgres("computer stop (PostgreSQL)", () => {
     await boot();
     // Runs once, right after Stop reads the bot and its computer.
     let afterRead: (() => Promise<unknown>) | undefined;
+    // Runs once, right after force restart records the provider-confirmed stop.
+    let afterStoppedWrite: (() => Promise<void>) | undefined;
     const reading = new Proxy(prisma, {
       get(target, key) {
         const value = Reflect.get(target, key);
-        if (key !== "bot") return typeof value === "function" ? value.bind(target) : value;
-        return new Proxy(value, {
-          get(bots, method) {
-            const found = Reflect.get(bots, method);
-            if (method !== "findFirst")
-              return typeof found === "function" ? found.bind(bots) : found;
-            return async (...args: unknown[]) => {
-              const bot = await found.apply(bots, args);
-              const hook = afterRead;
-              afterRead = undefined;
-              await hook?.();
-              return bot;
-            };
-          },
-        });
+        if (key === "bot") {
+          return new Proxy(value, {
+            get(bots, method) {
+              const found = Reflect.get(bots, method);
+              if (method !== "findFirst")
+                return typeof found === "function" ? found.bind(bots) : found;
+              return async (...args: unknown[]) => {
+                const bot = await found.apply(bots, args);
+                const hook = afterRead;
+                afterRead = undefined;
+                await hook?.();
+                return bot;
+              };
+            },
+          });
+        }
+        if (key === "computer") {
+          return new Proxy(value, {
+            get(computers, method) {
+              const found = Reflect.get(computers, method);
+              if (method !== "updateMany")
+                return typeof found === "function" ? found.bind(computers) : found;
+              return async (...args: unknown[]) => {
+                const result = await found.apply(computers, args);
+                const input = args[0] as { data?: Record<string, unknown> } | undefined;
+                if (result?.count === 1 && input?.data?.state === "stopped") {
+                  const hook = afterStoppedWrite;
+                  afterStoppedWrite = undefined;
+                  await hook?.();
+                }
+                return result;
+              };
+            },
+          });
+        }
+        return typeof value === "function" ? value.bind(target) : value;
       },
     });
     const router = createRouter({
@@ -191,7 +216,56 @@ describePostgres("computer stop (PostgreSQL)", () => {
     const staleRead = (change: () => Promise<unknown>) => {
       afterRead = change;
     };
-    return { id, bot, computer, sandbox, enqueue, jobs, stop, restart, boot, staleRead };
+    const afterStopped = (change: () => Promise<void>) => {
+      afterStoppedWrite = change;
+    };
+    return {
+      id,
+      bot,
+      computer,
+      thread,
+      sandbox,
+      enqueue,
+      jobs,
+      stop,
+      restart,
+      boot,
+      staleRead,
+      afterStopped,
+    };
+  }
+
+  async function startRunningRun(input: {
+    spaceId: string;
+    userId: string;
+    botId: string;
+    threadId: string;
+  }) {
+    const task = await system.task.create({
+      data: {
+        spaceId: input.spaceId,
+        botId: input.botId,
+        threadId: input.threadId,
+        userId: input.userId,
+        prompt: "Restart fixture",
+        status: "running",
+      },
+    });
+    return system.run.create({
+      data: {
+        spaceId: input.spaceId,
+        botId: input.botId,
+        threadId: input.threadId,
+        taskId: task.id,
+        userId: input.userId,
+        status: "running",
+        trigger: "message",
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        leaseExpiresAt: new Date(Date.now() + 60_000),
+        computerUseStartedAt: new Date(),
+      },
+    });
   }
 
   it.each([
@@ -399,6 +473,99 @@ describePostgres("computer stop (PostgreSQL)", () => {
       state: row.state,
     });
   });
+
+  it("succeeds without a second boot when this bot's live run takes the lease during the stop", async () => {
+    const { id, bot, computer, thread, sandbox, restart, afterStopped } = await runningComputer();
+    const run = await startRunningRun({
+      spaceId: id,
+      userId: id,
+      botId: bot.id,
+      threadId: thread.id,
+    });
+    const provision = vi.spyOn(sandbox, "provision");
+    sandbox.onStop = async () => {
+      await system.computerExecutionLease.create({
+        data: {
+          computerId: computer.id,
+          botId: bot.id,
+          runId: run.id,
+          fence: 1,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+    };
+    // The live run claims the replacement boot after the stop is recorded, before the manual boot.
+    afterStopped(async () => {
+      const stopped = await system.computer.findUniqueOrThrow({ where: { id: computer.id } });
+      await system.computer.update({
+        where: { id: computer.id },
+        data: { state: "booting", updatedAt: new Date(stopped.updatedAt.getTime() + 1_000) },
+      });
+    });
+
+    expect(await restart()).toBe(200);
+
+    expect(sandbox.stopped).toHaveBeenCalledOnce();
+    expect(provision).not.toHaveBeenCalled();
+    expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject({
+      state: "booting",
+    });
+    expect(
+      await system.computerExecutionLease.findUniqueOrThrow({
+        where: { computerId_botId: { computerId: computer.id, botId: bot.id } },
+      }),
+    ).toMatchObject({ runId: run.id, fence: 1 });
+  });
+
+  it.each(["manual", "other bot"] as const)(
+    "still refuses a restart whose replacement boot meets a %s lease",
+    async (holder) => {
+      const { id, bot, computer, sandbox, restart } = await runningComputer();
+      const provision = vi.spyOn(sandbox, "provision");
+      const manualRunId = `boot:${randomUUID()}`;
+      sandbox.onStop = async () => {
+        let runId = manualRunId;
+        if (holder === "other bot") {
+          const other = await system.bot.create({
+            data: {
+              spaceId: id,
+              userId: id,
+              name: "Other",
+              color: "test",
+              computerId: computer.id,
+            },
+          });
+          const thread = await system.thread.create({
+            data: { spaceId: id, userId: id, botId: other.id },
+          });
+          const run = await startRunningRun({
+            spaceId: id,
+            userId: id,
+            botId: other.id,
+            threadId: thread.id,
+          });
+          runId = run.id;
+        }
+        await system.computerExecutionLease.create({
+          data: {
+            computerId: computer.id,
+            botId: bot.id,
+            runId,
+            fence: 1,
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        });
+      };
+
+      expect(await restart()).toBe(409);
+
+      expect(sandbox.stopped).toHaveBeenCalledOnce();
+      expect(provision).not.toHaveBeenCalled();
+      expect(await system.computer.findUniqueOrThrow({ where: { id: computer.id } })).toMatchObject(
+        { state: "stopped" },
+      );
+    },
+  );
 
   it("still marks a computer errored when the provider fails its stop", async () => {
     const { computer, sandbox, stop } = await runningComputer();
