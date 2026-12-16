@@ -2,8 +2,8 @@ import { t } from "@lingui/core/macro";
 import type { ComposerMention, ComposerMentionBinding, SlashActionId } from "@rakazo/core";
 import { composerMentionSegments, mentionChipKey } from "@rakazo/core";
 import { BotAvatar, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { Clock, Puzzle, X } from "lucide-react";
-import type { ComponentProps, ReactNode, Ref } from "react";
+import { Box, Clock, Puzzle, X } from "lucide-react";
+import type { Ref } from "react";
 import { Fragment, useState } from "react";
 import { FALLBACK_BOT_COLOR } from "../chat/chat-shared";
 
@@ -133,63 +133,65 @@ export function ComposerMentionHighlights({
         const binding = segment.binding;
         if (!binding) return <Fragment key={index}>{segment.text}</Fragment>;
         const mention = current.get(mentionChipKey(binding.mention)) ?? binding.mention;
-        return (
-          <span
-            key={index}
-            data-testid="mention-chip"
-            data-mention-kind={mention.kind}
-            className="rounded-full bg-accent ring-1 ring-accent box-decoration-clone"
-            style={
-              mention.kind === "bot" && mention.color
-                ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
-                : undefined
-            }
-          >
-            <span className="relative text-transparent">
-              @
-              <span className="absolute inset-0 grid place-items-center">
-                <MentionCardIcon mention={mention} />
-              </span>
-            </span>
-            {segment.text.slice(1)}
-          </span>
-        );
+        return <MentionChip key={index} mention={mention} text={segment.text} />;
       })}
       {text.endsWith("\n") ? " " : null}
     </div>
   );
 }
 
-/** The selected skill, shown before the draft in the composer field. */
-export function ComposerChip({
-  icon,
-  label,
-  removeLabel,
-  onRemove,
-  ...props
+export function MentionChip({
+  mention,
+  text,
+  sent,
 }: {
-  icon: ReactNode;
-  label: string;
-  removeLabel: string;
-  onRemove: () => void;
-} & ComponentProps<"span">) {
+  mention: ComposerMention;
+  text: string;
+  sent?: boolean;
+}) {
   return (
     <span
-      {...props}
+      data-testid={sent ? "sent-mention" : "mention-chip"}
+      data-mention-kind={mention.kind}
+      className="rounded-full bg-accent ring-1 ring-accent box-decoration-clone"
+      style={
+        mention.kind === "bot" && mention.color
+          ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
+          : undefined
+      }
+    >
+      <span className="relative text-transparent">
+        @
+        <span className="absolute inset-0 grid place-items-center">
+          <MentionCardIcon mention={mention} />
+        </span>
+      </span>
+      {text.slice(1)}
+    </span>
+  );
+}
+
+export function SkillChip({ name, onRemove }: { name: string; onRemove?: () => void }) {
+  return (
+    <span
+      data-testid={onRemove ? "skill-chip" : "sent-skill"}
       className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-body-sm text-foreground"
     >
-      {icon}
+      <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
       <span dir="auto" className="truncate">
-        {label}
+        {!onRemove && <span className="sr-only">/</span>}
+        {name}
       </span>
-      <button
-        type="button"
-        aria-label={removeLabel}
-        onClick={onRemove}
-        className="text-muted-foreground hover:text-foreground"
-      >
-        <X size={12} strokeWidth={2} />
-      </button>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={t`Remove skill ${name}`}
+          onClick={onRemove}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X size={12} strokeWidth={2} />
+        </button>
+      )}
     </span>
   );
 }

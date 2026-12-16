@@ -15,7 +15,6 @@ import {
   updateComposerMentionBindings,
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Box } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
   memo,
@@ -55,7 +54,7 @@ import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
 import { ComposerError } from "./composer-error";
-import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
+import { ComposerMentionHighlights, SkillChip } from "./composer-mentions";
 import {
   ComposerActions,
   ComposerAttach,
@@ -786,17 +785,7 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
-          {selectedSkill ? (
-            <ComposerChip
-              data-testid="skill-chip"
-              icon={
-                <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
-              }
-              label={selectedSkill.name}
-              removeLabel={t`Remove skill ${selectedSkill.name}`}
-              onRemove={removeSkill}
-            />
-          ) : null}
+          {selectedSkill ? <SkillChip name={selectedSkill.name} onRemove={removeSkill} /> : null}
           <HoldToTalkStrip talk={talk} />
           <div className="relative min-w-[min(8rem,100%)] flex-1" hidden={talk.recording !== null}>
             <textarea

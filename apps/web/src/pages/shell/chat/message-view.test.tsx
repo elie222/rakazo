@@ -124,6 +124,27 @@ function renderMessage(
   return { mention, onOpenBot };
 }
 
+it("shows known prompt chips without changing user text or splitting links", () => {
+  const text = "/dream\n@Writer請看 @Unknown and https://example.org/@Writer";
+  renderView("user", [{ kind: "text", text }], {
+    mentionTargets: [{ kind: "bot", id: "writer", name: "Writer" }],
+    agentSkills: [{ name: "dream" }],
+  });
+  expect(container.querySelector('[data-testid="sent-skill"]')?.textContent).toBe("/dream");
+  expect(container.querySelector('[data-testid="sent-mention"]')?.textContent).toBe("@Writer");
+  expect(container.querySelectorAll('[data-testid="sent-mention"]')).toHaveLength(1);
+  expect(container.textContent).toContain("/dream\n@Writer請看 @Unknown");
+  expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.org/@Writer");
+});
+
+it("leaves unknown commands and inline skill names literal", () => {
+  renderView("user", [{ kind: "text", text: "/tmp\n/dream" }], {
+    agentSkills: [{ name: "dream" }],
+  });
+  expect(container.querySelector('[data-testid="sent-skill"]')).toBeNull();
+  expect(container.textContent).toContain("/tmp\n/dream");
+});
+
 it("keeps a received peer marker off the user's side while user replies align to the end", () => {
   renderView("user", [
     { kind: "bot_message_received", fromBotId: "peer", fromBotName: "Atlas", text: "Done." },

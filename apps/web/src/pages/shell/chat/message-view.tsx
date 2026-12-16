@@ -10,7 +10,7 @@ import type {
   ThreadMessage,
 } from "@rakazo/contracts";
 import { consecutiveImageRun } from "@rakazo/contracts";
-import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
+import type { ChildBotBlock, ComposerMention, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
   composerDraftKey,
@@ -18,6 +18,7 @@ import {
   isToolActivityBlock,
   messageAuthorName,
   otherAuthor,
+  splitMentionText,
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
@@ -61,6 +62,7 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
+import { MentionChip, SkillChip } from "../composer/composer-mentions";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
@@ -89,6 +91,8 @@ export const MessageView = memo(function MessageView({
   canDismiss,
   message,
   meId,
+  mentionTargets,
+  agentSkills,
   mentions,
   pages,
   isPageSuperseded,
@@ -128,6 +132,8 @@ export const MessageView = memo(function MessageView({
   message: ThreadMessage;
   /** The signed-in person; anyone else's message is named and set apart. */
   meId?: string;
+  mentionTargets?: readonly ComposerMention[];
+  agentSkills?: readonly { name: string }[];
   /** Bots this reply announces, named inline in its text. */
   mentions?: readonly ChildBotBlock[];
   /** Pages saved just before this reply, drawn under its text. */
@@ -739,9 +745,9 @@ export const MessageView = memo(function MessageView({
             );
           }
           if (block.kind === "text" && message.role === "user") {
-            // User bubbles stay literal text on web and mobile. Only explicit URLs,
-            // email addresses and page links are links, so a sent address is tappable
-            // without formatting bold or headings.
+            // Match the complete first line written by serializeComposerPrompt.
+            const name = i === firstTextIndex && /^\/([^\n]+)(?:\n|$)/.exec(block.text)?.[1];
+            const skill = name && agentSkills?.find((skill) => skill.name === name);
             return (
               <div
                 key={i}
@@ -761,7 +767,29 @@ export const MessageView = memo(function MessageView({
                   dir="auto"
                 >
                   {i === firstTextIndex ? quoteWells : null}
-                  <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  {skill && <SkillChip name={skill.name} />}
+                  <LinkifiedText
+                    onOpenPage={openPage}
+                    renderText={
+                      mentionTargets && block.text.includes("@")
+                        ? (text) =>
+                            splitMentionText(text, mentionTargets).map((part, index) =>
+                              part.target ? (
+                                <MentionChip
+                                  key={index}
+                                  sent
+                                  mention={part.target}
+                                  text={part.text}
+                                />
+                              ) : (
+                                part.text
+                              ),
+                            )
+                        : undefined
+                    }
+                  >
+                    {skill ? block.text.slice(skill.name.length + 1) : block.text}
+                  </LinkifiedText>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>

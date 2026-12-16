@@ -8,7 +8,7 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
+import type { ChildBotBlock, ComposerMention, FoldedTranscript } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
   expandPeerReplies,
@@ -90,6 +90,8 @@ export const Transcript = memo(function Transcript({
   artifactTarget,
   transcript,
   meId,
+  mentionTargets,
+  agentSkills,
   showToolActivity,
   olderCursor,
   unreadAfterSeq,
@@ -136,6 +138,8 @@ export const Transcript = memo(function Transcript({
   artifactTarget: ArtifactTarget;
   transcript: FoldedTranscript<ThreadMessage>;
   meId?: string;
+  mentionTargets?: readonly ComposerMention[];
+  agentSkills?: readonly { name: string }[];
   showToolActivity: boolean;
   olderCursor: number | null;
   /** The seq read up to when this chat opened; null when nothing was unread. */
@@ -855,6 +859,8 @@ export const Transcript = memo(function Transcript({
                         message={message}
                         separateAnswers={separateAnswers.get(message.id)}
                         meId={meId}
+                        mentionTargets={message.role === "user" ? mentionTargets : undefined}
+                        agentSkills={message.role === "user" ? agentSkills : undefined}
                         markedUnread={message.id === markedUnreadMessageId}
                         mentions={mentionView.mentions.get(message.id)}
                         pages={pageView.pages.get(message.id)}
