@@ -958,7 +958,6 @@ export function VoiceSettingsOverlay({
       title={<Trans>Voice</Trans>}
       closeLabel={t`Close voice settings`}
       closeDisabled={busy}
-      contentClassName="bg-dialog"
     >
       <div className="max-w-xl">{content}</div>
     </OverlayDialog>

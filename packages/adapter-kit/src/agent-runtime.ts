@@ -180,6 +180,7 @@ export interface AgentRunRequest {
     | { kind: "speechSummary"; requesterId: string; spaceId: string }
     | { kind: "compaction"; requesterId: string; spaceId: string; sourceRunId?: string }
     | { kind: "pageRevision"; requestId: string };
+  routineScript?: { code?: string; save: (code: string) => void };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;

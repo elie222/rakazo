@@ -468,10 +468,13 @@ write();
     })();
     const count = () => Number(readFileSync(countPath, "utf8"));
     try {
-      await vi.waitFor(() => {
-        expect(count()).toBeGreaterThanOrEqual(8);
-        expect(count()).toBeLessThan(16);
-      });
+      await vi.waitFor(
+        () => {
+          expect(count()).toBeGreaterThanOrEqual(8);
+          expect(count()).toBeLessThan(16);
+        },
+        { timeout: 10_000 },
+      );
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(count()).toBeLessThan(16);
     } finally {

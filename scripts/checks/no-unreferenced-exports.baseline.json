@@ -525,7 +525,6 @@
   "packages/adapters/src/runtime/pi/stream/pi-runtime-stream.ts:StreamIdleWatchdog",
   "packages/adapters/src/runtime/pi/stream/pi-runtime-stream.ts:isCodexModel",
   "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts:EventQueue",
-  "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts:normalizeAgentToolNames",
   "packages/adapters/src/runtime/pi/tools/pi-runtime-tools.ts:redactedAskUserDetail",
   "packages/adapters/src/runtime/provider-request-shape.ts:ProviderRequestShape",
   "packages/adapters/src/secrets/secret-migration.ts:SecretMigrationOptions",

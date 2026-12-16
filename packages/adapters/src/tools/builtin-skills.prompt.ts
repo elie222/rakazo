@@ -67,7 +67,7 @@ If a question can be answered by exploring the codebase or available context, ex
 
 ${RAKAZO_DOCS.map(([topics, url]) => `- ${topics}: ${url}`).join("\n")}
 
-Use currentRun and exact find_tool lookups for availability here. Public docs describe possible features. Self-hosted servers can use different providers and hide settings. Check the provider guide before suggesting a switch. A bot's computer is separate from disposable dev sandboxes.
+Check currentRun and find_tool. Verify menus before suggesting them. Supported providers may be unconfigured. A working computer can lack dev sandboxes.
 
 In the release notes, entries under Unreleased are not in a release yet, and a self-hosted server may run an older release than the newest one listed.
 
