@@ -93,6 +93,8 @@ export type PointHost = {
 
 function refusalMessage(reason: Refusal, platform: NodeJS.Platform): string | null {
   switch (reason) {
+    case "own":
+      return t("Point and Ask works in other apps. Move Rakazo out of the way.");
     case "protected":
       return t("Password fields can't be picked.");
     case "private":
@@ -117,6 +119,7 @@ export function createPointController(host: PointHost) {
   const { platform, wayland, permissions, placer, overlays, ownPids } = host;
   let placedPanel: Rect | null = null;
   let placedCard: Rect | null = null;
+  let showSelection = false;
   let heldAt: Point | null = null;
   let backend: PointBackend | null = null;
   let sessionWindow: PanelWindow | null = null;
@@ -179,7 +182,9 @@ export function createPointController(host: PointHost) {
       return {
         bot: picking || !bot ? bot : { ...bot, name: "" },
         hover: shown,
-        picks: (guide ? [guide] : picks).flatMap((pick) => described(pick) ?? []),
+        picks: (guide ? [guide] : picking || showSelection ? picks : []).flatMap(
+          (pick) => described(pick) ?? [],
+        ),
         below: !picking && !resumed && composerAbove,
         notice: picking && display.id === lastDisplayId ? notice : null,
         cursor:
@@ -399,6 +404,7 @@ export function createPointController(host: PointHost) {
   function openComposer() {
     phase = resumed ? "panel" : "composing";
     hover = null;
+    showSelection = true;
     heldAt = picks.length ? pointerAt : null;
     pointerAt = null;
     if (!picks.length) overlays.close();
@@ -722,6 +728,14 @@ export function createPointController(host: PointHost) {
     },
     get phase() {
       return phase;
+    },
+    panelBlurred(win: PanelWindow) {
+      if (sessionWindow !== win || (phase !== "composing" && phase !== "panel")) return;
+      if (phase === "composing" && owner && !bots.length) return close("closed");
+      clearGuide();
+      showSelection = false;
+      heldAt = null;
+      render();
     },
     panelClosed(win: PanelWindow) {
       if (sessionWindow === win) close("closed");
