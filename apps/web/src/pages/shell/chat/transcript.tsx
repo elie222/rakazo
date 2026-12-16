@@ -49,9 +49,17 @@ import {
   quoteDraftForSelection,
 } from "../../../lib/chat/quote-selection";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
-import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
+  isStandaloneHandoff,
+  TRANSCRIPT_CONTENT_PADDING,
+} from "../../../lib/chat/transcript-layout";
+import {
+  firstReplyRow,
+  isHeld,
+  NESTED_SCROLL,
+  pointerPausesFollowing,
   replyStartScrollTop,
+  trackHandoffResizes,
   transcriptIsNearEnd,
   transcriptMovedDown,
 } from "../../../lib/chat/transcript-scroll";
@@ -80,7 +88,6 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
 
 /** Rows drawn in the frame a chat opens; the rest mount right after without blocking input. */
 const FIRST_FRAME_ROWS = 20;
-const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
 export const Transcript = memo(function Transcript({
   scrollRef,
@@ -93,6 +100,7 @@ export const Transcript = memo(function Transcript({
   showToolActivity,
   olderCursor,
   unreadAfterSeq,
+  awaitingSnapshot,
   loadingOlder,
   answerableAskIds,
   dismissableAskIds,
@@ -140,6 +148,7 @@ export const Transcript = memo(function Transcript({
   olderCursor: number | null;
   /** The seq read up to when this chat opened; null when nothing was unread. */
   unreadAfterSeq: number | null;
+  awaitingSnapshot?: boolean;
   loadingOlder: boolean;
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
@@ -167,7 +176,7 @@ export const Transcript = memo(function Transcript({
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   onJumpToMessage: (messageId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
-  memberName?: (botId: string | undefined) => string | undefined;
+  memberName?: (botId: string | undefined, savedName?: string) => string | undefined;
   peerBot: (
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
@@ -199,11 +208,27 @@ export const Transcript = memo(function Transcript({
   const heldAt = useRef<number | null>(null);
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
+  // A click, selection or small nudge that ends near the end leaves the reader at the
+  // latest message, so new messages keep following; scrolling away beyond it does not.
+  const followIfNearEnd = useCallback(() => {
+    const element = scrollRef.current;
+    if (
+      element &&
+      !jumpScrolling.current &&
+      !isHeld(element, heldAt.current) &&
+      transcriptIsNearEnd(element)
+    ) {
+      following.current = true;
+    }
+  }, [scrollRef]);
+
+  const handoffs = useMemo(trackHandoffResizes, []);
   const touchScrollTop = useRef<number | null>(null);
   const lastScrollTop = useRef<number | null>(null);
-  // Where the chat stood when an upward wheel started over a Page preview, until we know which
-  // of the two it scrolled.
-  const previewWheelTop = useRef<number | null>(null);
+  // A touch can outlast several streamed scroll updates. A wheel applies to one scroll.
+  const releaseFrame = useRef(0);
+  const nestedTouchTop = useRef<number | null>(null);
+  const nestedWheelTop = useRef<number | null>(null);
   // The fallback that ends a smooth jump to the latest message when no scroll reaches the end.
   const [autoScrollFallback, setAutoScrollFallback] = useState<{ ms: number } | null>(null);
   const jumpButtonRef = useRef<HTMLButtonElement>(null);
@@ -331,10 +356,9 @@ export const Transcript = memo(function Transcript({
   const unreadDividerId = pointPanel
     ? null
     : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
-  // Remounted per chat, so each opened chat paints its latest rows before the full history.
+  // Paint the latest rows first unless a jump needs the entire history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
-  // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
@@ -348,7 +372,12 @@ export const Transcript = memo(function Transcript({
       )
     : items;
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
-  const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const continuedSenderIds = continuedSenderMessageIds(
+    shownItems,
+    separatorIds,
+    unreadDividerId,
+    (message) => !isStandaloneHandoff(message),
+  );
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
   const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
@@ -447,20 +476,6 @@ export const Transcript = memo(function Transcript({
     });
   }, [messageById]);
 
-  // A click, selection or small nudge that ends near the end leaves the reader at the
-  // latest message, so new messages keep following; scrolling away beyond it does not.
-  const followIfNearEnd = useCallback(() => {
-    const element = scrollRef.current;
-    if (
-      element &&
-      !jumpScrolling.current &&
-      !isHeld(element, heldAt.current) &&
-      transcriptIsNearEnd(element)
-    ) {
-      following.current = true;
-    }
-  }, [scrollRef]);
-
   // Keyboard and assistive-tech selections never reach a mouseup, so the pill
   // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
   // a drag is still in flight.
@@ -500,18 +515,42 @@ export const Transcript = memo(function Transcript({
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
-    previewWheelTop.current = null;
+    clearNestedWheel();
     following.current = true;
     autoScrolling.current = false;
     setAtEnd(true);
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
   }, [scrollRef]);
-
+  const observeRow = useMemo(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const element = scrollRef.current;
+      if (!element) return;
+      for (const entry of entries) {
+        const change = handoffs.resize(entry);
+        if (!change) continue;
+        if (change === "resumed") {
+          if (following.current && !messagesBeforeReply.current) snapToEnd();
+        } else if (change === "shrank") followIfNearEnd();
+        else if (following.current && !autoScrolling.current && !transcriptIsNearEnd(element)) {
+          following.current = false;
+          messagesBeforeReply.current = null;
+        }
+        setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
+      }
+    });
+    return (row: HTMLDivElement | null) => {
+      if (!row) return;
+      observer.observe(row);
+      return () => observer.unobserve(row);
+    };
+  }, [scrollRef, followIfNearEnd, handoffs, snapToEnd]);
   const jumpToLatest = useCallback(() => {
     const element = scrollRef.current;
     if (!element) return;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    previewWheelTop.current = null;
+    clearNestedWheel();
+    handoffs.resume();
     following.current = true;
     messagesBeforeReply.current = null;
     heldAt.current = null;
@@ -523,7 +562,7 @@ export const Transcript = memo(function Transcript({
     });
     // Fallback only: onScroll clears autoScrolling once near-end is reached.
     setAutoScrollFallback({ ms: reducedMotion ? 0 : 2_000 });
-  }, [scrollRef]);
+  }, [scrollRef, handoffs]);
   useTimeout(
     () => {
       autoScrolling.current = false;
@@ -553,7 +592,7 @@ export const Transcript = memo(function Transcript({
     );
     if (!element || !row) return;
     scrolledJump.current = scrollRequest.nonce;
-    previewWheelTop.current = null;
+    clearNestedWheel();
     following.current = false;
     messagesBeforeReply.current = null;
     autoScrolling.current = false;
@@ -579,10 +618,11 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     if (followedRequest.current === followRequest) return;
     followedRequest.current = followRequest;
+    handoffs.resume();
     messagesBeforeReply.current = new Set(messages.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
-  }, [followRequest, messages, snapToEnd]);
+  }, [followRequest, messages, snapToEnd, handoffs]);
 
   const scrollPaddingTopRef = useRef<{
     element: HTMLDivElement;
@@ -653,8 +693,12 @@ export const Transcript = memo(function Transcript({
     });
   }, [onLoadOlder, scrollRef]);
 
+  function clearNestedWheel() {
+    nestedWheelTop.current = null;
+  }
+
   function pauseFollowing(scrollTop: number) {
-    previewWheelTop.current = null;
+    clearNestedWheel();
     lastScrollTop.current = scrollTop;
     autoScrolling.current = false;
     following.current = false;
@@ -668,62 +712,58 @@ export const Transcript = memo(function Transcript({
         <div
           ref={scrollRef}
           data-testid="transcript"
+          data-history-loading={awaitingSnapshot || loadingOlder || showTail || undefined}
           onPointerDown={(event) => {
-            // A native scrollbar drag on a Page preview scrolls only the preview.
-            if (event.target instanceof Element && event.target.matches(PAGE_PREVIEW_SCROLL))
-              return;
-            pauseFollowing(event.currentTarget.scrollTop);
+            if (pointerPausesFollowing(event)) pauseFollowing(event.currentTarget.scrollTop);
           }}
           onTouchStart={(event) => {
-            touchScrollTop.current = event.currentTarget.scrollTop;
-            pauseFollowing(event.currentTarget.scrollTop);
+            cancelAnimationFrame(releaseFrame.current);
+            const top = event.currentTarget.scrollTop;
+            const nested = event.target instanceof Element && event.target.closest(NESTED_SCROLL);
+            nestedTouchTop.current = nested ? top : null;
+            touchScrollTop.current = nested ? null : top;
+            if (!nested) pauseFollowing(top);
           }}
+          onTouchCancel={() => (nestedTouchTop.current = null)}
           onTouchEnd={(event) => {
+            if (event.touches.length) return;
+            // A flick's first scroll may arrive between touchend and paint.
+            releaseFrame.current = requestAnimationFrame(() => (nestedTouchTop.current = null));
             // Reply swipes have no scrollend. Leave scrolling to the element that consumed it.
-            if (
-              event.touches.length === 0 &&
-              touchScrollTop.current === event.currentTarget.scrollTop
-            )
-              followIfNearEnd();
+            if (touchScrollTop.current === event.currentTarget.scrollTop) followIfNearEnd();
           }}
           onScrollEnd={() => {
-            previewWheelTop.current = null;
+            clearNestedWheel();
             followIfNearEnd();
             if (jumpScrolling.current) endJumpScroll();
           }}
           onWheel={(event) => {
-            previewWheelTop.current = null;
+            clearNestedWheel();
             if (event.deltaY >= 0) return;
             const top = event.currentTarget.scrollTop;
-            if (event.target instanceof Element && event.target.closest(PAGE_PREVIEW_SCROLL)) {
-              // The preview may take this wheel, and a passive wheel event can arrive after the
-              // browser has moved either one. Pause only once the chat itself moves up.
-              previewWheelTop.current = lastScrollTop.current ?? top;
+            if (event.target instanceof Element && event.target.closest(NESTED_SCROLL)) {
+              // Discard unused wheel intent after this frame's scroll events.
+              nestedWheelTop.current = lastScrollTop.current ?? top;
+              requestAnimationFrame(clearNestedWheel);
               return;
             }
             pauseFollowing(top);
           }}
           onScrollCapture={(event) => {
-            touchScrollTop.current = null;
-            const wheelTop = previewWheelTop.current;
-            if (
-              wheelTop !== null &&
-              event.currentTarget.scrollTop >= wheelTop &&
-              event.target instanceof Element &&
-              event.target.matches(PAGE_PREVIEW_SCROLL)
-            ) {
-              // The preview took the wheel, so a later layout shift in the chat is not the reader.
-              previewWheelTop.current = null;
-            }
+            if (event.target instanceof Element && event.target.matches(NESTED_SCROLL)) {
+              const start = nestedWheelTop.current;
+              if (start !== null && event.currentTarget.scrollTop >= start) clearNestedWheel();
+            } else touchScrollTop.current = null;
           }}
           onScroll={(event) => {
             const top = event.currentTarget.scrollTop;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
-            const wheelTop = previewWheelTop.current;
-            if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
+            const start = nestedTouchTop.current ?? nestedWheelTop.current;
+            if (nestedTouchTop.current !== null) nestedTouchTop.current = top;
+            if (start !== null && top < start) pauseFollowing(top);
             else {
               lastScrollTop.current = top;
-              previewWheelTop.current = null;
+              clearNestedWheel();
             }
             const nearEnd = transcriptIsNearEnd(event.currentTarget);
             const held = isHeld(event.currentTarget, heldAt.current);
@@ -791,6 +831,8 @@ export const Transcript = memo(function Transcript({
             }
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
+            const standaloneHandoff = isStandaloneHandoff(message);
+            const hasHandoff = message.blocks.some((block) => block.kind === "handoff");
             const swipe = peerReceipt ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
@@ -802,6 +844,7 @@ export const Transcript = memo(function Transcript({
                   <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
                 ) : null}
                 <div
+                  ref={hasHandoff ? observeRow : undefined}
                   data-message-id={message.id}
                   className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
                 >
@@ -809,7 +852,9 @@ export const Transcript = memo(function Transcript({
                     className={
                       peerReceipt
                         ? undefined
-                        : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
+                        : standaloneHandoff
+                          ? "relative flex"
+                          : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
                     }
                   >
                     <div
@@ -825,22 +870,24 @@ export const Transcript = memo(function Transcript({
                                   block.kind === "tool_question",
                               )
                             ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                            : // Product cards scroll across the transcript, wider than a bubble, but
-                              // still leave room for the actions beside them.
-                              message.blocks.some((block) => block.kind === "products")
-                              ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
-                              : `relative ${
-                                  message.blocks.some(
-                                    (block) =>
-                                      block.kind === "app_connect" ||
-                                      block.kind === "page" ||
-                                      block.kind === "computer" ||
-                                      block.kind === "phone_call" ||
-                                      block.kind === "routine_event",
-                                  ) || pageView.pages.has(message.id)
-                                    ? "w-full"
-                                    : "w-fit"
-                                } min-w-0 ${bubbleFrameWidth(message.role)}`
+                            : standaloneHandoff
+                              ? "relative mx-auto w-full min-w-0 max-w-[min(88%,39rem)]"
+                              : // Product cards scroll across the transcript, wider than a bubble, but
+                                // still leave room for the actions beside them.
+                                message.blocks.some((block) => block.kind === "products")
+                                ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
+                                : `relative ${
+                                    message.blocks.some(
+                                      (block) =>
+                                        block.kind === "app_connect" ||
+                                        block.kind === "page" ||
+                                        block.kind === "computer" ||
+                                        block.kind === "phone_call" ||
+                                        block.kind === "routine_event",
+                                    ) || pageView.pages.has(message.id)
+                                      ? "w-full"
+                                      : "w-fit"
+                                  } min-w-0 ${bubbleFrameWidth(message.role)}`
                       }
                     >
                       {swipe ? (
@@ -864,7 +911,7 @@ export const Transcript = memo(function Transcript({
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}
-                        hideSenderLabel={continuedSenderIds.has(message.id)}
+                        hideSenderLabel={standaloneHandoff || continuedSenderIds.has(message.id)}
                         onAnswer={onAnswer}
                         speakerName={
                           peerReceipt
@@ -951,29 +998,3 @@ export const Transcript = memo(function Transcript({
     </div>
   );
 });
-
-/** The first reply row shown after the last of the messages in `before`; older history never counts. */
-function firstReplyRow(
-  element: HTMLElement,
-  messages: ThreadMessage[],
-  before: ReadonlySet<string> | null,
-): HTMLElement | null {
-  if (!before) return null;
-  const start = messages.findLastIndex((message) => before.has(message.id)) + 1;
-  for (const message of messages.slice(start)) {
-    if (message.role === "user") continue;
-    const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"]`);
-    if (row) return row;
-  }
-  return null;
-}
-
-function isHeld(element: HTMLElement, heldAt: number | null): boolean {
-  return heldAt !== null && Math.abs(element.scrollTop - heldAt) < 1;
-}
-
-/**
- * Floating Quote action anchored to the selection's bounding rect. Measures
- * itself after mount so it can flip below the selection when there is no room
- * above and stay clamped inside the viewport; re-anchors on scroll/resize.
- */

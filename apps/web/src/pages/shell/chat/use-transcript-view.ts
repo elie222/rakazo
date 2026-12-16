@@ -86,8 +86,9 @@ export function useTranscriptView({
     [workingRuns, resolveBot],
   );
   const resolveMemberName = useCallback(
-    (botId: string | undefined) =>
+    (botId: string | undefined, savedName?: string) =>
       groupTranscriptMemberName({
+        savedName,
         botId,
         members: transcriptMembers,
         bots,
@@ -104,6 +105,7 @@ export function useTranscriptView({
     resolveMemberName,
     /** What the transcript draws from the open chat's snapshot. */
     transcriptProps: {
+      awaitingSnapshot: !activeSnapshot,
       transcript,
       artifactTarget,
       olderCursor: activeSnapshot?.olderCursor ?? null,

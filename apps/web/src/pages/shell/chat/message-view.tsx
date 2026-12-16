@@ -1,6 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import {
+  ChatMarkdown,
+  DeferredMarkdownContext,
+  LinkifiedText,
+  withBlockMentions,
+} from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -14,6 +19,7 @@ import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
   composerDraftKey,
+  handoffText,
   isPeerReceiptBlocks,
   isToolActivityBlock,
   messageAuthorName,
@@ -21,16 +27,25 @@ import {
 } from "@rakazo/core";
 import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
-import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
-import { UserRound } from "lucide-react";
-import { memo, Suspense, use, useCallback, useMemo } from "react";
+import {
+  BotAvatar,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  cn,
+  resolvePersonaColorDef,
+} from "@rakazo/ui-web";
+import { ArrowLeftRight, ChevronDown, UserRound } from "lucide-react";
+import type { ReactNode } from "react";
+import { memo, Suspense, use, useCallback, useMemo, useState } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
+import { ErrorBoundary } from "../../../components/ErrorBoundary";
 import { ArtifactFileCard } from "../../../components/messages/ArtifactFileCard";
 import { AskCard } from "../../../components/messages/AskCard";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
-import { McpAppCard } from "../../../components/messages/McpAppCard";
+import { McpAppFrame } from "../../../components/messages/McpAppFrame";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
@@ -51,6 +66,7 @@ import {
   shouldRenderToolCard,
   toolStepCount,
 } from "../../../lib/chat/tool-activity-view";
+import { isStandaloneHandoff } from "../../../lib/chat/transcript-layout";
 import { offerComposerText } from "../../../lib/composer/composer-draft";
 import { messageProviderLabel } from "../../../lib/integrations/messaging";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
@@ -64,6 +80,7 @@ import { PointSourceCard } from "../point-ask/point-ask-lazy";
 import { PointPanelContext } from "../point-ask/point-panel-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import { SearchClosedHandoffs } from "./handoff-search";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -77,6 +94,9 @@ import { MessageHoverActions } from "./message-hover-actions";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRow } from "./routine-event-row";
 
+const McpAppCard = lazyComponent(() =>
+  import("../../../components/messages/McpAppCard").then((mod) => mod.McpAppCard),
+);
 const PhoneCallCard = lazyComponent(() =>
   import("../../../components/phone-calls/PhoneCallCard").then((module) => module.PhoneCallCard),
 );
@@ -146,7 +166,7 @@ export const MessageView = memo(function MessageView({
   peerExchange?: PeerExchange;
   hideSenderLabel?: boolean;
   speakerName?: string;
-  memberName?: (botId: string | undefined) => string | undefined;
+  memberName?: (botId: string | undefined, savedName?: string) => string | undefined;
   peerBot: (
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
@@ -252,12 +272,13 @@ export const MessageView = memo(function MessageView({
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+  const handoffOwnsActions = !quotesOnly && isStandaloneHandoff(message);
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const hoverActions =
     peerReceipt || pointPanel ? null : (
       <MessageHoverActions
         message={message}
-        side={message.role === "user" ? "start" : "end"}
+        side={handoffOwnsActions ? "center" : message.role === "user" ? "start" : "end"}
         speakerName={speakerName ?? author?.name}
         onReply={onReply}
         onMarkUnread={onMarkUnread}
@@ -440,17 +461,29 @@ export const MessageView = memo(function MessageView({
           if (isToolActivityBlock(block)) return null;
           if (block.kind === "handoff") {
             const from = memberName?.(block.fromBotId) ?? t`bot`;
-            const to = memberName?.(block.toBotId) ?? t`bot`;
+            const recipient = memberName?.(block.toBotId, block.toBotName);
+            const { to: target, body } = handoffText(block, recipient);
+            const to = target ?? t`bot`;
+            const label = t`${from} messaged ${to}`;
+            const actions = handoffOwnsActions ? hoverActions : null;
+            if (!body.trim() && !actions) {
+              return (
+                <div
+                  key={i}
+                  className="text-center wrap-anywhere text-body-sm text-muted-foreground"
+                >
+                  {label}
+                </div>
+              );
+            }
             return (
-              <div
-                key={i}
-                className="flex items-center justify-center gap-2 py-1 text-body text-muted-foreground"
-              >
-                <span>
-                  ↪ {to} ← {from}
-                </span>
-                <span>{block.text}</span>
-              </div>
+              <Handoff key={i} label={label} actions={actions}>
+                {body.trim() ? (
+                  <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
+                    {body}
+                  </ChatMarkdown>
+                ) : null}
+              </Handoff>
             );
           }
           if (block.kind === "bot_message_sent" || block.kind === "bot_message_received") {
@@ -605,7 +638,11 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "app") {
             return (
               <div key={i} className="flex justify-start">
-                <McpAppCard block={block} target={artifactTarget} />
+                <ErrorBoundary fallback={<McpAppFrame block={block} failed />}>
+                  <Suspense fallback={<McpAppFrame block={block} />}>
+                    <McpAppCard block={block} target={artifactTarget} />
+                  </Suspense>
+                </ErrorBoundary>
               </div>
             );
           }
@@ -859,12 +896,55 @@ export const MessageView = memo(function MessageView({
           }
           return null;
         })}
-        {hoverAnchorIndex === -1 && !quotesOnly ? hoverActions : null}
+        {hoverAnchorIndex === -1 && !quotesOnly && !handoffOwnsActions ? hoverActions : null}
       </div>
       {pageCards}
     </>
   );
 });
+
+/** Find needs rendered text, but a closed handoff must not fetch link icons or images. */
+function Handoff({
+  label,
+  children,
+  actions,
+}: {
+  label: string;
+  children: ReactNode;
+  actions: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const searchable = use(SearchClosedHandoffs);
+  return (
+    <Collapsible onOpenChange={setOpen} className="w-full min-w-0">
+      <CollapsibleTrigger className="group mx-auto flex min-h-8 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-2 text-body-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <ArrowLeftRight aria-hidden size={14} className="shrink-0" />
+        <span data-handoff-label="" className="wrap-anywhere">
+          {label}
+        </span>
+        <ChevronDown
+          aria-hidden
+          size={14}
+          className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-180 motion-reduce:transition-none"
+        />
+      </CollapsibleTrigger>
+      {/* Measure the disclosure immediately, before any deferred media loads. */}
+      <CollapsibleContent data-handoff-body="" hiddenUntilFound className="transition-none">
+        {children && (open || searchable) ? (
+          <div
+            dir="auto"
+            className="mt-1 rounded-2xl bg-muted px-4 py-2.5 text-body text-foreground"
+          >
+            <DeferredMarkdownContext value={!open && searchable}>
+              {children}
+            </DeferredMarkdownContext>
+          </div>
+        ) : null}
+        {open ? actions : null}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
 
 /** A bot named inline in its color. A deleted, archived, or missing bot keeps only its name. */
 function BotMention({

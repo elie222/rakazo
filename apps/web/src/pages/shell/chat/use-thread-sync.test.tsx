@@ -6,6 +6,7 @@ import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { findNavigation } from "../../../lib/chat/transcript-scroll";
 import { queryClient } from "../../../lib/query/query";
 import { useComputerControls, useComputerState } from "../computers/use-computer";
 import { useThreadSync } from "./use-thread-sync";
@@ -562,8 +563,8 @@ it("anchors Load earlier on the first visible row, not the whole height delta", 
   expect(queryClient.getQueryData(["thread"])).toEqual(snapshot);
 });
 
-it.each(["history reset", "different bot", "different group", "viewport replacement"])(
-  "skips a queued Load earlier scroll adjustment after %s",
+it.each(["history reset", "different bot", "different group", "remount", "Find", "momentum"])(
+  "handles a queued Load earlier scroll adjustment after %s",
   async (change) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const frames: FrameRequestCallback[] = [];
@@ -614,10 +615,11 @@ it.each(["history reset", "different bot", "different group", "viewport replacem
       if (change === "history reset") input.thread.historyEpoch.current += 1;
       if (change === "different bot") input.activeBotId.current = "bot-2";
       if (change === "different group") input.activeGroupId.current = "group-2";
-      if (change === "viewport replacement")
-        scroll.current = replacement as unknown as HTMLDivElement;
+      if (change === "remount") scroll.current = replacement as unknown as HTMLDivElement;
+      if (change === "Find") findNavigation.set(scroll.current!, Symbol());
+      if (change === "Find" || change === "momentum") original.scrollTop = 55;
       act(() => frames[0]!(0));
-      expect(original.scrollTop).toBe(120);
+      expect(original.scrollTop).toBe(change === "momentum" ? 255 : change === "Find" ? 55 : 120);
       expect(replacement.scrollTop).toBe(120);
     } finally {
       act(() => root.unmount());

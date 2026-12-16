@@ -2,10 +2,12 @@ import type { ReactNode, RefObject } from "react";
 import { useRef, useState } from "react";
 import { CallReturnBar } from "../../../components/call/CallCard";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
+import { desktopBridge } from "../../../lib/platform/desktop";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
 import type { PointAsk } from "../point-ask/use-point-ask";
-import { ChatFindBar } from "./chat-find-bar";
+import { ChatFindOverlay } from "./chat-find-overlay";
+import { SearchClosedHandoffs } from "./handoff-search";
 import { MessagePinsProvider } from "./message-pins";
 import "./chat-top-fade.css";
 
@@ -39,6 +41,8 @@ export function ChatColumn({
 }) {
   const chatColumnRef = useRef<HTMLDivElement>(null);
   const [dropZone, setDropZone] = useState<HTMLElement | null>(null);
+  const [searching, setSearching] = useState(false);
+  if (searching && (!findOpen || pointAsk)) setSearching(false);
   if (pointAsk)
     return pointAsk.Column ? (
       <pointAsk.Column
@@ -84,13 +88,22 @@ export function ChatColumn({
         />
         {findOpen ? (
           <div className="absolute end-3 top-14 z-20">
-            <ChatFindBar scope={chatColumnRef} inputRef={findInputRef} onClose={onCloseFind} />
+            <ChatFindOverlay
+              scope={chatColumnRef}
+              inputRef={findInputRef}
+              onClose={onCloseFind}
+              onSearchingChange={setSearching}
+            />
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
           {header}
           <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            {children}
+            <SearchClosedHandoffs
+              value={searching || (!desktopBridge() && "onbeforematch" in document && "browser")}
+            >
+              {children}
+            </SearchClosedHandoffs>
           </AttachmentPlaybackPausedContext>
         </MessagePinsProvider>
       </div>

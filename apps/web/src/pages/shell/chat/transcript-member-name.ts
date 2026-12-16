@@ -13,11 +13,13 @@ type NamedBot = {
  */
 export function resolveTranscriptMemberName({
   botId,
+  savedName,
   members,
   bots,
   archivedBots,
 }: {
   botId: string | undefined;
+  savedName?: string;
   /** Absent in a 1:1 chat, where the transcript draws no speaker header. */
   members: readonly { botId: string; name: string }[] | undefined;
   bots: readonly NamedBot[];
@@ -27,7 +29,7 @@ export function resolveTranscriptMemberName({
   const current = botDisplayName(members, bots, botId);
   if (current !== undefined) return current;
   if (!botId) return undefined;
-  return nameOf(archivedBots, botId) ?? t`Deleted bot`;
+  return nameOf(archivedBots, botId) ?? savedName ?? t`Deleted bot`;
 }
 
 function nameOf(bots: readonly NamedBot[], botId: string): string | undefined {
