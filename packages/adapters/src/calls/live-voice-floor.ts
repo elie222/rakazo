@@ -66,9 +66,7 @@ export class LiveVoiceFloor {
     const first = this.waiting.find(({ unprompted }) => !unprompted) ?? this.waiting[0];
     if (!first) return;
     const now = Date.now();
-    const free = first.unprompted
-      ? Math.max(this.callerUntil, this.modelUntil) + LULL_MS
-      : this.callerUntil;
+    const free = Math.max(this.callerUntil, this.modelUntil) + (first.unprompted ? LULL_MS : 0);
     if (free > now) {
       this.timer = setTimeout(this.next, free - now);
       return;

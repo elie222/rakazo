@@ -67,3 +67,15 @@ it("drops news that is no longer true, and everything once the call ends", () =>
   vi.advanceTimersByTime(10_000);
   expect(said).toEqual([]);
 });
+
+it("holds a second reply through startup and playback of the first", () => {
+  speak("first", false);
+  speak("second", false);
+  expect(said).toEqual(["first"]);
+  vi.advanceTimersByTime(1_900);
+  floor.modelSpoke(SECOND_OF_AUDIO);
+  vi.advanceTimersByTime(500);
+  expect(said).toEqual(["first"]);
+  vi.advanceTimersByTime(600);
+  expect(said).toEqual(["first", "second"]);
+});
