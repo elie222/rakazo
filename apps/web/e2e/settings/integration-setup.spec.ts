@@ -4,9 +4,30 @@ import {
   captureScreenshot,
   completeOnboarding,
   openIntegrationsAdd,
+  openUserSettings,
   signup,
 } from "../helpers/helpers";
 import { searchConsoleServer } from "./mcp-server-fixture";
+
+test("a self-hosted member can find the server admin command without receiving access", async ({
+  page,
+}, testInfo) => {
+  const email = `setup-${Date.now()}@rakazo.test`;
+  await signup(page, email, "password12", "Server setup");
+  await completeOnboarding(page);
+  const settings = await openUserSettings(page);
+  const search = settings.getByRole("searchbox");
+  await search.fill("Server admin");
+  await search.press("Enter");
+  const setup = settings.getByRole("button", { name: "Set up admin", exact: true });
+  await expect(setup).toBeFocused();
+  await setup.click();
+  await expect(settings.locator("code").filter({ hasText: "server-admin grant" })).toContainText(
+    email,
+  );
+  await expect(settings.getByRole("link", { name: "Open admin" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "server-admin-setup");
+});
 
 test("ordinary accounts can add personal MCP connections without server setup", async ({
   page,

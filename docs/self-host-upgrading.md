@@ -251,7 +251,7 @@ It exposes `/health`, `/state`, `/plan`, `/apply`, and `/rollback` at `http://up
 `RAKAZO_UPDATER_TOKEN`. Operator CLI upgrades above do not need it; the sidecar is for automated
 apply/rollback over that private HTTP API. On the published-images stack (`docker-compose.images.yml`),
 `install-images.sh` enables the `updater` profile by default on Linux and `api` connects to
-`http://updater:7092` automatically so accounts in `RAKAZO_ADMIN_EMAILS` get the **Update server**
+`http://updater:7092` automatically so [server admins](./self-host-accounts.md#server-admin-setup) get the **Update server**
 button on `/admin` (to disable it, remove `COMPOSE_PROFILES=updater` and run
 `docker compose --env-file .env -f docker-compose.images.yml rm -sf updater`). On production Compose
 (`docker-compose.prod.yml`), both the profile and `RAKAZO_UPDATER_URL=http://updater:7092` remain
