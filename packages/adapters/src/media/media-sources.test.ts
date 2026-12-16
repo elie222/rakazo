@@ -110,8 +110,8 @@ describe("run media sources", () => {
   it("rebuilds a saved job's provider from its connection, and none once it is gone", async () => {
     const source = { kind: "connection" as const, connectionId: "connection", model: "m" };
     const live = deps({ id: "connection", provider: "openai" });
-    expect((await mediaVideoProviderForSource(live, "owner", source))?.id).toBe("openai");
-    expect(await mediaVideoProviderForSource(deps(null), "owner", source)).toBeUndefined();
+    expect((await mediaVideoProviderForSource(live, scope, source))?.id).toBe("openai");
+    expect(await mediaVideoProviderForSource(deps(null), scope, source)).toBeUndefined();
   });
 
   it("uses the main ChatGPT subscription model for images when no dedicated image model is set or after removal", async () => {

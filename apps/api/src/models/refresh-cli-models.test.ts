@@ -42,6 +42,7 @@ function fixture(profileId = "original", lockedModels = ["retired"]) {
   ]);
   const held = vi.fn(async () => []);
   const prisma = {
+    space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
     $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
     secret: { findFirst: async () => ({ ciphertext: snapshot("original") }) },
     userModelCredential: {

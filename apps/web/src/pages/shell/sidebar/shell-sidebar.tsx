@@ -33,8 +33,6 @@ import { useUsageHint } from "../../../components/billing/PlanUsage";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { ErrorBoundary, SectionLoadFailed } from "../../../components/ErrorBoundary";
-import { CreateOrganizationDialog } from "../../../components/spaces/CreateOrganizationDialog";
-import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import {
   addAccount,
   fetchSwitchableAccounts,
@@ -52,6 +50,7 @@ import { useWorkspaceApps } from "../../../lib/use-lab";
 import { SpaceSearchResults } from "../../space/SpaceSearch";
 import { isWideAppRail, SIDEBAR_TOOLTIP_DELAY_MS, useAppRail } from "../app-rail";
 import type { ChatMenuState } from "../chat/chat-context-menu";
+import { CreateOrganizationDialog, InviteDialog } from "../organization-dialogs";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { SidebarFooter } from "./sidebar-footer";
@@ -691,13 +690,18 @@ function ShellSidebarFooter({
           onConfirm={() => void addAccount(userId)}
         />
       ) : null}
-      <CreateOrganizationDialog
-        open={creatingOrganization}
-        onOpenChange={setCreatingOrganization}
-        openSpaceChat={openSpaceChat}
-      />
-      {referral ? (
-        <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      {creatingOrganization ? (
+        <Suspense>
+          <CreateOrganizationDialog
+            onClose={() => setCreatingOrganization(false)}
+            openSpaceChat={openSpaceChat}
+          />
+        </Suspense>
+      ) : null}
+      {referral && inviteOpen ? (
+        <Suspense>
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
+        </Suspense>
       ) : null}
       {billingEnabled !== undefined ? (
         <FeedbackDialog

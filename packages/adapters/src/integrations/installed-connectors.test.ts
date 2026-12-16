@@ -20,6 +20,15 @@ import {
   verifyMcpInstall,
 } from "./installed-connectors.js";
 
+const unrestrictedSpace = {
+  spacePolicy: { findUnique: async () => null },
+  space: {
+    findUniqueOrThrow: async () => ({
+      organization: { allowPersonalMcp: true, allowCustomApis: true },
+    }),
+  },
+};
+
 describe("MCP source presets", () => {
   it("stores an open-URL preset as a custom bearer source", () => {
     const open = MCP_SOURCE_PRESETS.find((preset) => !preset.url)!;
@@ -73,7 +82,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -199,7 +208,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -275,7 +284,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -331,7 +340,7 @@ describe("OpenAPI connector import", () => {
       },
     }));
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue(installs),
         findFirst: vi
@@ -391,6 +400,15 @@ describe("OpenAPI connector import", () => {
     expect(resolvedA?.tool.name).toBe("installed__install-A__delete_item");
     expect(resolvedB?.tool.name).toBe("installed__install-B__delete_item");
     expect(resolvedA?.tool.name).not.toBe(resolvedB?.tool.name);
+    // When B disappears (for example, by policy), A no longer needs the prefix.
+    prisma.capabilityInstall.findMany.mockResolvedValue([installs[0]]);
+    const saved = (tool: string) =>
+      provider.resolveCall({ tool, args: { target: "a" }, executionId: "saved-watch" }, context);
+    await expect(saved("installed__install-A__delete_item")).resolves.toMatchObject({
+      call: { route: { resourceId: "install-A", toolName: "delete_item" } },
+      tool: { name: "delete_item", previousName: "installed__install-A__delete_item" },
+    });
+    await expect(saved("installed__install-B__delete_item")).resolves.toBeUndefined();
   });
 
   it("exposes 20 installed tools directly and switches at 21", async () => {
@@ -418,7 +436,7 @@ describe("OpenAPI connector import", () => {
     } as never;
 
     const directPrisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([makeInstall(20)]),
       },
@@ -432,7 +450,7 @@ describe("OpenAPI connector import", () => {
     expect(direct.every((tool) => !tool.name.startsWith("installed__"))).toBe(true);
 
     const lazyPrisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([makeInstall(21)]),
       },
@@ -483,7 +501,7 @@ describe("OpenAPI connector import", () => {
 
     const directProvider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(0)]) },
       } as never,
       {} as never,
@@ -494,7 +512,7 @@ describe("OpenAPI connector import", () => {
 
     const catalogProvider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue([makeInstall(20)]) },
       } as never,
       {} as never,
@@ -570,7 +588,7 @@ describe("OpenAPI connector import", () => {
     ];
     const provider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) },
       } as never,
       {} as never,
@@ -602,7 +620,7 @@ describe("OpenAPI connector import", () => {
   it("returns no tools for an empty installed catalog", async () => {
     const provider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue([]) },
       } as never,
       {} as never,
@@ -636,7 +654,7 @@ describe("OpenAPI connector import", () => {
       },
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findMany: vi.fn().mockResolvedValue([install]),
         findFirst: vi.fn().mockResolvedValue(install),
@@ -907,7 +925,7 @@ describe("OpenAPI connector import", () => {
       config: JSON.parse(JSON.stringify(prepared.config)),
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
     };
     fetch.mockReset();
@@ -1025,7 +1043,7 @@ describe("OpenAPI connector import", () => {
         config: { auth: { type: "none" }, operations: prepared.operations },
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
@@ -1112,7 +1130,7 @@ describe("OpenAPI connector import", () => {
         config: { auth: { type: "none" }, operations: prepared.operations },
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       const fetch = vi.fn(async (_url: string | URL | Request) => Response.json({ ok: true }));
@@ -1528,7 +1546,7 @@ describe("OpenAPI connector import", () => {
         config: JSON.parse(JSON.stringify(prepared.config)),
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       fetch.mockReset();
@@ -1646,7 +1664,7 @@ describe("OpenAPI connector import", () => {
         config: JSON.parse(JSON.stringify(prepared.config)),
       };
       const prisma = {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       };
       fetch.mockReset();
@@ -1785,7 +1803,7 @@ describe("OpenAPI connector import", () => {
       config: prepared.config,
     };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
     };
     fetch.mockReset();
@@ -2554,7 +2572,7 @@ describe("installed MCP sessions last for a whole run", () => {
 
   function providerFor(server: ReturnType<typeof statefulMcpServer>) {
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: {
         findFirst: vi.fn().mockResolvedValue(server.install),
         findMany: vi.fn().mockResolvedValue([server.install]),
@@ -2778,7 +2796,7 @@ describe("an installed source whose tools cannot be listed", () => {
     });
     const provider = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: {
           findMany: vi.fn().mockResolvedValue([mcpInstall, apiInstall]),
           findFirst: vi.fn().mockResolvedValue(mcpInstall),
@@ -2826,7 +2844,7 @@ describe("an installed source whose tools cannot be listed", () => {
     }));
     const lister = new InstalledConnectorProvider(
       {
-        spacePolicy: { findUnique: async () => null },
+        ...unrestrictedSpace,
         capabilityInstall: { findMany: vi.fn().mockResolvedValue(installs) },
       } as never,
       {} as never,
@@ -2891,7 +2909,7 @@ describe("private installed connectors", () => {
     };
     const deployment = { ownerUserId: "owner-1" };
     const prisma = {
-      spacePolicy: { findUnique: async () => null },
+      ...unrestrictedSpace,
       capabilityInstall: { findFirst: vi.fn().mockResolvedValue(install) },
       deploymentSettings: { findUnique: vi.fn(async () => deployment) },
     };
@@ -2997,7 +3015,7 @@ describe("declared JSON request bodies", () => {
       const fetch = vi.fn(async () => Response.json({ ok: true }));
       const provider = new InstalledConnectorProvider(
         {
-          spacePolicy: { findUnique: async () => null },
+          ...unrestrictedSpace,
           capabilityInstall: { findFirst: vi.fn(async () => install) },
         } as never,
         {} as never,

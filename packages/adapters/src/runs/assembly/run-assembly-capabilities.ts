@@ -25,6 +25,7 @@ import { createApprovedEffectReplayQueue } from "../../approvals/approval-effect
 import { appendOutsideText, taskPromptIsOutside } from "../../approvals/review-target-sources.js";
 import { loadGroupContext } from "../../bots/group-handoff.js";
 import { USER_CLOUD_AGENT_KEY_PREFIX } from "../../cloud-agents/cloud-agent-factory.js";
+import { cloudAgentAccess } from "../../cloud-agents/cloud-agent-service.js";
 import { recordComputerDisk } from "../../computers/computer-disk.js";
 import { routineSleepNotAfter, scheduleComputerSleep } from "../../computers/computer-idle.js";
 import {
@@ -58,6 +59,7 @@ import { paymentWalletConnected } from "../../payments/payment-wallets.js";
 import { phoneCallToolAccess } from "../../phone-calls/phone-call-tool-access.js";
 import { backOffRoutineAfterAccountError } from "../../routines/routine-backoff.js";
 import { pauseRoutineAfterRepeatedFailures } from "../../routines/routine-failure-pause.js";
+import { routineComputerFingerprint } from "../../routines/routine-owner-computer.js";
 import {
   ROUTINE_APP_DATA_NOTE,
   ROUTINE_MCP_EVENT_NOTE_START,
@@ -102,7 +104,7 @@ import {
   resolvedModelRunFields,
   runtimeFallbackModel,
 } from "../turn/run-model.js";
-import { runModelBackups, startRunModel } from "../turn/run-model-start.js";
+import { restoredModelSelection, runModelBackups, startRunModel } from "../turn/run-model-start.js";
 import { RECENT_TURN_IMAGE_TURNS } from "../turn/run-turn-images.js";
 import { refreshTakeoverContinuePlan } from "../turn/takeover-resume.js";
 import { historyReplaysOutsideContent, historyToolResults } from "../turn/tool-step-calls.js";
@@ -151,11 +153,8 @@ export async function startTurnModel(
       const ref = { routineId: run.routineId, userId: run.userId };
       if (accountFailure) await backOffRoutineAfterAccountError(deps, ref);
       // The model setup the user chose cannot start, which only they can change.
-      await pauseRoutineAfterRepeatedFailures(deps, {
-        ...ref,
-        spaceId: run.spaceId,
-        botId: run.botId,
-      });
+      const { spaceId, botId } = run;
+      await pauseRoutineAfterRepeatedFailures(deps, { ...ref, spaceId, botId });
     }
   };
   if (pinnedTurnFailure || lockedTurnError) {
@@ -169,14 +168,7 @@ export async function startTurnModel(
   let selected: Parameters<typeof startRunModel>[2];
   try {
     selected = pinnedTurnModels
-      ? {
-          provider: pinnedTurnModels.main.provider,
-          id: pinnedTurnModels.main.id,
-          thinkingLevel: pinnedTurnModels.main.thinkingLevel,
-          credential: null,
-          connectionId: pinnedTurnModels.main.connectionId,
-          fixedPersonalConnection: pinnedTurnModels.main.fixedPersonalConnection,
-        }
+      ? restoredModelSelection(pinnedTurnModels.main)
       : requireConfiguredModel({
           override: modelChoice,
           overrideCredential,
@@ -636,7 +628,11 @@ export async function resolveRunCapabilities(
     messagingChannelRun: nonOwnerChatRun,
     runUserId: run.userId,
     botUserId: bot.userId,
-    ownerComputerRoutine: parts.records.ownerComputerRoutine,
+    // Keep the approved run isolated from new skill text even when that match
+    // turns the device switch off. The settings view checks the same fingerprint.
+    ownerComputerRoutine:
+      parts.records.ownerComputerRoutine &&
+      routineComputerFingerprint(parts.records.task.prompt, parts.records.agentSkills) !== null,
   });
   let userComputer: UserComputerState;
   let userComputerShell = false;
@@ -674,10 +670,10 @@ export async function resolveRunCapabilities(
         )
       )?.length,
   );
-  const cloudAgent = await cloudAgentPromise;
+  const access = cloudAgentAccess(await cloudAgentPromise);
   // Revocation blocks new instructions, but existing owned agents still need cleanup.
   const cloudAgentCleanupEnabled = Boolean(
-    !cloudAgent &&
+    !access.cloudAgent &&
       deps.userCloudAgents &&
       (await deps.prisma.cloudAgent
         .findFirst({
@@ -721,7 +717,7 @@ export async function resolveRunCapabilities(
     userComputerScreen,
     userComputerConnected,
     phoneAppUsage,
-    cloudAgent,
+    ...access,
     cloudAgentCleanupEnabled,
   };
 }
@@ -762,7 +758,7 @@ export async function selectRunTools(
   const { connectedPlugins, semanticMemory } = parts.connected;
   const { discovered, groupReplyOptional, history, semanticMemoryEnabled } = parts.turnContext;
   const {
-    cloudAgent,
+    cloudAgentEnabled,
     cloudAgentCleanupEnabled,
     computerAvailable,
     computerScreenshotAllowed,
@@ -859,7 +855,7 @@ export async function selectRunTools(
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
       credentialProxy: credentialProxy?.displayName,
-      cloudAgentEnabled: Boolean(cloudAgent),
+      cloudAgentEnabled,
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
@@ -952,7 +948,9 @@ export async function selectRunTools(
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
     ...recordedHistory,
-    ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt) ? [task.prompt] : []),
+    ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt)
+      ? [parts.turnContext.routinePrompt ?? task.prompt]
+      : []),
     ...historyToolResults(history),
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),

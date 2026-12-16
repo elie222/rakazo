@@ -1,3 +1,5 @@
+import { deferred } from "@rakazo/core/test-async";
+import { QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient, spaceQueries } from "../query/query";
 import type * as RpcModule from "../query/rpc";
@@ -133,6 +135,23 @@ describe("leaving an organization", () => {
 });
 
 describe("an organization signal", () => {
+  it("replaces an initial landing Space read that predates the signal", async () => {
+    const stale = deferred<string>();
+    const query = new QueryObserver(queryClient, {
+      queryKey: organizationsQuery("loading").queryKey,
+      queryFn: vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValue("current"),
+    });
+    const stop = query.subscribe(() => {});
+    try {
+      const refresh = organizationsChanged();
+      stale.resolve("stale");
+      await refresh;
+      expect(query.getCurrentResult().data).toBe("current");
+    } finally {
+      stop();
+    }
+  });
+
   it("refreshes organization lists and billing status", async () => {
     const list = organizationsQuery("user-1").queryKey;
     const members = organizationMembersQuery("user-1", "org-work").queryKey;

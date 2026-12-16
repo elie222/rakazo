@@ -58,9 +58,11 @@ import {
   commitBotUpdate,
   conversationModeOf,
   deploymentModelChangesScope,
+  distributeBot,
   getBotAccess,
   IsolationError,
   isRecordNotFound,
+  recordAuditEvent,
   recordSecurityEvent,
   runAsSystem,
   setBotAccess,
@@ -520,6 +522,16 @@ export function botsRoutes(ctx: RouterContext) {
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
         getBotAccess(deps.prisma, context.actor, input.botId),
       ),
+      distribute: authed.bots.distribute.handler(async ({ context, input }) => {
+        const access = await distributeBot(deps.prisma, context.actor, input);
+        await recordAuditEvent({
+          action: "space.member.added",
+          actor: { type: "user", id: context.actor.userId },
+          spaceId: context.actor.spaceId,
+          target: { type: "user", id: input.userId },
+        });
+        return access;
+      }),
       setAccess: authed.bots.setAccess.handler(({ context, input }) =>
         setBotAccess(deps.prisma, context.actor, input, (tx, retained) =>
           releaseCalendarAutoJoin(tx, input.botId, deps, retained),

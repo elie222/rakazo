@@ -9,11 +9,11 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { useBilling } from "../../../components/billing/SubscriptionGate";
 import { lazyOverlay } from "../../../components/ErrorBoundary";
 import { IconTooltip } from "../../../components/IconTooltip";
-import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
 import { canRecordMeeting } from "../meetings/recording-support";
+import { InviteDialog } from "../organization-dialogs";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazyOverlay(() =>
@@ -122,8 +122,10 @@ export function ChatHeader({
           </IconTooltip>
         ) : null}
       </div>
-      {referral ? (
-        <InviteDialog referral={referral} open={inviteOpen} onOpenChange={setInviteOpen} />
+      {referral && inviteOpen ? (
+        <Suspense>
+          <InviteDialog referral={referral} onClose={() => setInviteOpen(false)} />
+        </Suspense>
       ) : null}
     </div>
   );

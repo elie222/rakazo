@@ -1,6 +1,11 @@
 import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
-import { botMessageAllowsSilence, sliceWellFormed, userTurnMessageForRun } from "@rakazo/core";
+import {
+  botMessageAllowsSilence,
+  expandSkillReferencesInPrompt,
+  sliceWellFormed,
+  userTurnMessageForRun,
+} from "@rakazo/core";
 import {
   isPartialReplyClientNonce,
   loadCurrentRunImageMessages,
@@ -189,6 +194,7 @@ export async function loadTurnContext(
     nonOwnerChatRun,
     ownerComputerRoutine,
     peerMessage,
+    routineInstructions,
     task,
     thread,
     ticketBoardEnabled,
@@ -197,6 +203,13 @@ export async function loadTurnContext(
   // with its owner's computer never reads. Split deliveries also exclude sibling writes.
   const savedContextHidden = nonOwnerChatRun || ownerComputerRoutine;
   const sharedContextHidden = savedContextHidden || parts.records.firstSiblingSeq != null;
+  // Expand only the saved instructions. A watch's event data cannot select skills.
+  const routinePrompt = task.routinePromptSnapshot
+    ? task.prompt
+    : routineInstructions !== undefined && !savedContextHidden
+      ? expandSkillReferencesInPrompt(routineInstructions, parts.records.agentSkills) +
+        task.prompt.slice(routineInstructions.length)
+      : undefined;
   const { context, discoveredPromise, memoryScope, semanticMemory } = parts.connected;
   const { compactedHistory, threadContext } = parts.thread;
   let history = compactedHistory.history.map(
@@ -313,7 +326,7 @@ export async function loadTurnContext(
         ? Promise.resolve(undefined)
         : loadAgentTicketContext(deps, {
             spaceId: run.spaceId,
-            text: task.prompt,
+            text: routinePrompt ?? task.prompt,
           }),
       recallPromise,
     ]);
@@ -355,6 +368,7 @@ export async function loadTurnContext(
     memoryArchiveAvailable: memoryResult.hasArchive,
     scratchpadContext,
     ticketContext,
+    routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,
   };

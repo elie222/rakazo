@@ -90,6 +90,8 @@ export interface RemoteTransportDependencies {
 
 export interface RemoteMcpOptions extends RemoteTransportDependencies, RemoteUrlPolicy {
   endpoint: string;
+  /** Recheck permissions after initialization, immediately before dispatch. */
+  authorizeTool?: (tool: string) => Promise<void>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   /** Reuse one MCP session for every call that carries the same scope (one run
@@ -200,8 +202,11 @@ export async function callRemoteMcpTool(
   const long = options.longToolCalls === true;
   return withScopedMcpClient(
     options,
-    (client, signal, router) =>
-      callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult),
+    (client, signal, router) => {
+      const dispatch = () =>
+        callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult);
+      return options.authorizeTool ? options.authorizeTool(toolName).then(dispatch) : dispatch();
+    },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
     long ? null : MCP_TIMEOUT_MS,
   );

@@ -64,7 +64,6 @@ import {
   clampCatalogThinkingLevel,
   isAbortError,
   modelSettingsDefaults,
-  sanitizeModelConnectionError,
 } from "@rakazo/core";
 import {
   canEditBotRecord,
@@ -74,6 +73,7 @@ import {
   isOwnerRole,
   modelCredentialProviderFilter,
   modelRoleTarget,
+  organizationPolicyForSpace,
   Prisma,
   runAsSystem,
   runAsSystemInTransaction,
@@ -85,6 +85,8 @@ import { bestEffort } from "@rakazo/logging";
 import { assertNoDanglingModelPins } from "../bots/model-pins.js";
 import { mayUsePrivateEndpoint } from "../integrations/mcp-servers.js";
 import type { RouterDeps } from "../router.js";
+import type { ConnectionCredentials } from "./model-connection-errors.js";
+import { modelConnectionErrorMessage } from "./model-connection-errors.js";
 
 export function prepareAllowedThinkingLevels(
   deps: RouterDeps,
@@ -108,6 +110,14 @@ async function allowedThinkingLevels(
   return (await prepareAllowedThinkingLevels(...args)).allowed;
 }
 
+export async function requirePersonalModels(deps: RouterDeps, actor: Actor) {
+  if (!(await organizationPolicyForSpace(deps.prisma, actor.spaceId)).allowPersonalModels)
+    throw new ClientError(
+      "FORBIDDEN",
+      "Your organization doesn't allow personal model connections.",
+    );
+}
+
 /**
  * The connection a save updates: the named one, none for a new one, or the provider's
  * newest for apps that predate several connections per provider.
@@ -118,9 +128,10 @@ export async function modelConnectionTarget(
   provider: string,
   credentialId: string | null | undefined,
 ) {
+  await requirePersonalModels(deps, actor);
   if (credentialId === null) return null;
   if (credentialId === undefined)
-    return findNewestUserModelCredential(deps.prisma, actor.userId, provider);
+    return findNewestUserModelCredential(deps.prisma, actor, provider);
   const credential = await deps.prisma.userModelCredential.findFirst({
     where: {
       id: credentialId,
@@ -637,27 +648,6 @@ export async function prepareModelReconnectSettings(
   };
 }
 
-type ConnectionCredentials = { apiKey?: string; headers?: Record<string, string> };
-
-/**
- * What a client is told when a connection attempt fails. Every credential the attempt could have
- * sent is hidden here, so a client that does not hide them itself never receives them.
- */
-export function modelConnectionErrorMessage(
-  error: unknown,
-  fallback: string,
-  ...attempted: ConnectionCredentials[]
-): string {
-  if (!(error instanceof Error)) return fallback;
-  const headerValues = attempted.flatMap(({ headers }) => Object.values(headers ?? {}));
-  // The sanitizer only masks short values as whole words, but a provider can echo one anywhere.
-  if (headerValues.some((value) => value.trim().length < 8)) return fallback;
-  return sanitizeModelConnectionError(error.message, [
-    ...attempted.map(({ apiKey }) => apiKey),
-    ...headerValues,
-  ]);
-}
-
 /** The key and headers a saved connection holds, which a request that leaves them out reuses. */
 function savedConnectionCredentials(plaintext: string): ConnectionCredentials {
   try {
@@ -687,13 +677,18 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     actor: Actor,
     input: ModelConnectInput,
     signal: AbortSignal | undefined,
+    owner: "personal" | "organization" = "personal",
   ) => {
     // Before the submitted endpoint is contacted, not after: a blocked provider is not
     // probed, and its refusal is not replaced by whatever the probe would have said.
     assertModelProviderAllowed(input.provider);
     // Refused before the checks below, whose catch would turn it into a code-less error.
     dataRetentionForConnect(input);
-    const credential = await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
+    // Organization setup verifies only the submitted key, never a personal connection.
+    const credential =
+      owner === "organization"
+        ? null
+        : await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
     const cliInfo = connectablePersonalCli(input.provider);
     if (input.cli === true && !cliInfo) {
       throw new ORPCError("BAD_REQUEST", {

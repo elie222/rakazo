@@ -51,12 +51,12 @@ describe("reading a live page source", () => {
     const read = vi.fn(async () => ({ value: [1], asOf: "2026-10-31T12:00:00.000Z" }));
     const answer = await readPageSource(
       { pages: { readSource: read } } as never,
-      { id: "p1", version: 3 },
+      { id: "p1", version: 3, viewerSpaceId: "original" },
       "sales",
     );
     expect(read).toHaveBeenCalledWith(
       { pageId: "p1", version: 3, sourceId: "sales" },
-      { signal: undefined },
+      { signal: undefined, context: { spaceId: "original" } },
     );
     expect(answer).toEqual({ value: [1], asOf: "2026-10-31T12:00:00.000Z" });
   });

@@ -91,6 +91,10 @@ export function organizationEnrollment(
       }),
     );
     if (joined) {
+      void events.publishRosterChange?.({
+        spaceIds: joined.enrolledSpaceIds,
+        userIds: [input.userId],
+      });
       void events.publishOrganizationChange?.(enrollmentOrganizationId, [input.userId]);
       void bestEffort("seat count after enrollment", billing?.syncSeats(enrollmentOrganizationId));
     }

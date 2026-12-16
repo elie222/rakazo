@@ -9,10 +9,15 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryClient, spaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { useBrowserNotifications } from "./use-browser-notifications";
 
-type Frame = { type: "alert" | "roster" | "heartbeat"; alert?: ChatAlert };
+type Frame = {
+  type: "alert" | "roster" | "organizations" | "heartbeat";
+  alert?: ChatAlert;
+  chatOnly?: boolean;
+};
 
 class FakeNotification {
   static permission: NotificationPermission = "granted";
@@ -295,15 +300,27 @@ describe("useBrowserNotifications chat alerts", () => {
     expect(shown()).toHaveLength(1);
   });
 
-  it("passes roster signals on", async () => {
-    roster.changed.mockClear();
-    await open({ botId: "bot-a" });
-    streams[0]!.push({ type: "roster" });
-    streams[0]!.push({ type: "heartbeat" });
-    await flush();
-    expect(roster.changed).toHaveBeenCalledTimes(1);
-    expect(shown()).toEqual([]);
-  });
+  it.each(["roster", "organizations"] as const)(
+    "refreshes Space members on %s signals",
+    async (type) => {
+      const key = spaceQueries("user", "other").spaces.members.list.queryKey({
+        input: { spaceId: "other" },
+      });
+      queryClient.setQueryData(key, { spaceName: "Shared", members: [], canManage: true });
+      roster.changed.mockClear();
+      await open({ botId: "bot-a" });
+      streams[0]!.push({ type: "roster", chatOnly: true });
+      await flush();
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+      streams[0]!.push({ type });
+      streams[0]!.push({ type: "heartbeat" });
+      await flush();
+      expect(roster.changed).toHaveBeenCalledTimes(2);
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+      queryClient.removeQueries({ queryKey: key });
+      expect(shown()).toEqual([]);
+    },
+  );
 
   it("opens the chat from its own finished-run notification", async () => {
     const focus = vi.spyOn(window, "focus").mockImplementation(() => undefined);

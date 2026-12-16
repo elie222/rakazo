@@ -41,6 +41,9 @@ export const spacesRpc = {
       .output(z.object({ ok: z.literal(true), activeSpaceId: Id })),
     members: {
       list: oc.input(z.object({ spaceId: Id })).output(SpaceMembersSchema),
+      setEnrollment: oc
+        .input(z.object({ spaceId: Id, spaceName, enabled: z.boolean() }))
+        .output(z.object({ ok: z.literal(true) })),
       /** Owner only. Adds someone already in the Space's organization. */
       add: oc
         .input(z.object({ spaceId: Id, userId: Id }))
@@ -73,6 +76,16 @@ export const spacesRpc = {
     },
   },
   organizations: {
+    integrations: oc.output(
+      z.array(
+        z.object({
+          kind: z.enum(["app", "mcp"]),
+          name: z.string().nullable(),
+          connectedMembers: z.number().int().nonnegative(),
+          shared: z.number().int().nonnegative(),
+        }),
+      ),
+    ),
     vault: organizationVaultRpc,
     list: oc.output(OrganizationListSchema),
     setPolicy: oc

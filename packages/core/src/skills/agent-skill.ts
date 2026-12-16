@@ -34,6 +34,7 @@ export type SkillCatalogEntry = {
 
 export type SkillRecord = SkillCatalogEntry & {
   id?: string;
+  organization?: boolean;
   content: string;
 };
 
@@ -406,7 +407,7 @@ export function expandSkillReferencesInPrompt(
   if (forced) {
     const skill = findSkillByName(skills, forced.name);
     if (skill) {
-      // Routines expand at fire time into `Use skill: …`; run time expands again — stay idempotent.
+      // A saved prompt may already include the skill body.
       if (restAlreadyIncludesSkillContent(forced.rest, skill.content)) {
         return prompt.trimStart();
       }
@@ -504,4 +505,15 @@ function stringifyScalar(value: unknown): string {
 
 function stringifySkillField(value: unknown): string {
   return stringifyScalar(value).trim();
+}
+
+/** Only personal plugin bodies can be revoked by the organization's personal plugin switch. */
+export function routineSkillSnapshot(original: string, skills: readonly SkillRecord[]) {
+  const prompt = expandSkillReferencesInPrompt(original, skills);
+  const permitted = skills.filter((skill) => skill.source !== "plugin" || skill.organization);
+  const routinePromptPluginFree =
+    prompt === original ||
+    permitted.length === skills.length ||
+    prompt === expandSkillReferencesInPrompt(original, permitted);
+  return { prompt, routinePromptPluginFree };
 }

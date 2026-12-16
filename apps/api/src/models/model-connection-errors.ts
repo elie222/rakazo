@@ -1,0 +1,33 @@
+import { ConnectionSetupError } from "@rakazo/contracts";
+import { ClientError, sanitizeModelConnectionError } from "@rakazo/core";
+
+export type ConnectionCredentials = { apiKey?: string; headers?: Record<string, string> };
+
+/**
+ * What a client is told when a connection attempt fails. Every credential the attempt could have
+ * sent is hidden here, so a client that does not hide them itself never receives them.
+ */
+export function modelConnectionErrorMessage(
+  error: unknown,
+  fallback: string,
+  ...attempted: ConnectionCredentials[]
+): string {
+  if (!(error instanceof Error)) return fallback;
+  const headerValues = attempted.flatMap(({ headers }) => Object.values(headers ?? {}));
+  // The sanitizer only masks short values as whole words, but a provider can echo one anywhere.
+  if (headerValues.some((value) => value.trim().length < 8)) return fallback;
+  return sanitizeModelConnectionError(error.message, [
+    ...attempted.map(({ apiKey }) => apiKey),
+    ...headerValues,
+  ]);
+}
+
+/** What a probe found wrong with the server or its details is the member's to fix. */
+export function probeRefusal(error: unknown, attempted: ConnectionCredentials): unknown {
+  return error instanceof ConnectionSetupError
+    ? new ClientError(
+        "BAD_REQUEST",
+        modelConnectionErrorMessage(error, "Could not list models", attempted),
+      )
+    : error;
+}

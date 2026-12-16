@@ -295,11 +295,10 @@ export function OrganizationMembersSettings({
           }}
           title={<Trans>Remove {removingName}?</Trans>}
           description={
-            removing.guest ? (
-              <Trans>They lose access to every space in this organization.</Trans>
-            ) : (
-              <Trans>Spaces only they use pass to you.</Trans>
-            )
+            <Trans>
+              They lose access to all spaces in this organization. Any spaces they own pass to
+              another member or to you.
+            </Trans>
           }
           error={change.error ? errorText(change.error, t`Could not remove member`) : null}
           busy={change.pending}

@@ -1,7 +1,7 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { Actor, ModelCredential } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { comparePreferenceOrder, newestModelCredentialOrder } from "@rakazo/db";
+import { comparePreferenceOrder, newestModelCredentialOrder, personalModelIn } from "@rakazo/db";
 import { modelCredentialDto } from "./model-connect.js";
 import { loadModelDetails } from "./model-display.js";
 import { modelProviderAllowed, modelProviderAllowlist } from "./model-provider-allowlist.js";
@@ -10,9 +10,14 @@ import { revokedCliSecretId } from "./model-secret.js";
 
 type ListDeps = { prisma: PrismaClient; secretStore: Pick<SecretStore, "load"> };
 
-async function loadConnections(deps: ListDeps, userId: string, runnable: boolean) {
+async function loadConnections(
+  deps: ListDeps,
+  actor: Pick<Actor, "userId" | "spaceId">,
+  runnable: boolean,
+) {
+  const { userId } = actor;
   const allRows = await deps.prisma.userModelCredential.findMany({
-    where: { userId },
+    where: personalModelIn(actor),
     include: { userPreferences: { where: { userId } } },
     orderBy: newestModelCredentialOrder,
   });
@@ -62,7 +67,7 @@ export async function listModelCredentials(
   actor: Pick<Actor, "userId" | "spaceId">,
   { showMainModel = false, runnable = false }: { showMainModel?: boolean; runnable?: boolean } = {},
 ): Promise<ModelCredential[]> {
-  const connections = loadConnections(deps, actor.userId, runnable);
+  const connections = loadConnections(deps, actor, runnable);
   const displayDetails = async (secretId: string) => (await connections).details.get(secretId);
   const [main, { rows, details }] = await Promise.all([
     showMainModel ? resolveMemberMainModel(deps, actor, undefined, displayDetails) : null,

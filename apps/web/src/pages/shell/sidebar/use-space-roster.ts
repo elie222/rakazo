@@ -114,6 +114,8 @@ export function useSpaceRoster({
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
+  const openSpaceId = useRef(bootstrapMe?.spaceId);
+  openSpaceId.current = bootstrapMe?.spaceId;
   // Set when the first load failed without a seed: roster re-reads then fetch the account too,
   // or what it decides (Labs, Billing, ...) would stay hidden until a reload.
   const meMissingRef = useRef(false);
@@ -174,10 +176,12 @@ export function useSpaceRoster({
           () => {},
         );
       }
+      // An implicit landing Space can change during a pause. Keep this chat's roster.
+      const options = { context: { spaceId: openSpaceId.current } };
       const [navigation, archived, archivedGroupList] = await Promise.all([
-        rpc.spaces.list({ avatarFiles: true, inbox: true }),
-        includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
-        includeArchived ? rpc.groups.listArchived() : Promise.resolve(null),
+        rpc.spaces.list({ avatarFiles: true, inbox: true }, options),
+        includeArchived ? rpc.bots.listArchived(undefined, options) : Promise.resolve(null),
+        includeArchived ? rpc.groups.listArchived(undefined, options) : Promise.resolve(null),
       ]);
       const { bots: list, botSections: sections, groups: groupList } = navigation.current;
       markOnce("rk:renderer:bots-response");

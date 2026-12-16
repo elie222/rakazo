@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import {
   aiRecipient,
-  cloudAgentForActor,
   cloudAgentsEnabled,
   cloudAgentsForActor,
   findEffectiveMemoryProvider,
@@ -315,17 +314,23 @@ export async function aiConsentStatus(
         baseUrl: memory.settings.baseUrl,
       }),
     );
-  // Each target agent's own connection and the deployment's, which takes over once that one
-  // stops answering; without a target, every one any agent may use, so allowing what a
-  // targeted check showed always finds it.
+  // Existing agents can send follow-ups to any authorized environment, even when
+  // another connection handles new launches. The deployment is also a fallback.
   const owner = { spaceId: actor.spaceId, userId: actor.userId };
   const cloudAgents = !uses.includes("model")
     ? []
     : botIds
       ? [
-          ...(await Promise.all(
-            botIds.map((botId) => cloudAgentForActor(deps, { ...owner, botIds: [botId] })),
-          )),
+          ...(
+            await Promise.all(
+              botIds.map((botId) =>
+                cloudAgentsForActor(
+                  { userCloudAgents: deps.userCloudAgents },
+                  { ...owner, botIds: [botId] },
+                ),
+              ),
+            )
+          ).flat(),
           cloudAgentsEnabled(deps.cloudAgent, actor.spaceId) ? deps.cloudAgent : null,
         ]
       : await cloudAgentsForActor(deps, owner);

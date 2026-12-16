@@ -106,6 +106,11 @@ export function runModelBackups(
   return { load, unavailable, startOnBackup };
 }
 
+export function restoredModelSelection(model: AgentRunModel) {
+  const { provider, id, thinkingLevel, connectionId, fixedPersonalConnection } = model;
+  return { provider, id, thinkingLevel, connectionId, fixedPersonalConnection, credential: null };
+}
+
 /**
  * The model a run starts on: its selected model, else the first backup that starts. Returns the
  * failure to record on the run when none can start; a credential refusal worth retrying throws.

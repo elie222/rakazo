@@ -63,6 +63,7 @@ describe("project routing connection checks", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -111,6 +112,7 @@ describe("failed connection messages", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -169,6 +171,7 @@ describe("failed connection messages", () => {
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: vi.fn(async () => saved) },
         secret: { findFirst: vi.fn(async () => ({ ciphertext: "fixture-ciphertext" })) },
       },
@@ -258,6 +261,7 @@ it.each(["unreadable", "missing", "wrong kind", "empty catalog", "outage"])(
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         user: { count: async () => 1 },
         deploymentSettings: { findUnique: async () => null },
         userModelCredential: { findFirst: async () => saved },
@@ -308,6 +312,7 @@ it.each([{ maxTokens: 4096 }, { contextWindow: 65536 }])(
     const deps = {
       env: {},
       prisma: {
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
         userModelCredential: { findFirst: async () => saved },
         secret: { findFirst: async () => ({ ciphertext: "fixture" }) },
       },
@@ -355,6 +360,7 @@ it("keeps the saved CLI profile and its thinking levels without probing the host
   const deps = {
     env: {},
     prisma: {
+      space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalModels: true } }) },
       userModelCredential: { findFirst: async () => saved },
       secret: { findFirst: async () => ({ ciphertext: "fixture" }) },
       bot: noPins,

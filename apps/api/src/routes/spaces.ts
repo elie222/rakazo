@@ -37,6 +37,7 @@ import {
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
   saveSpacePolicy,
+  setSpaceEnrollment,
   setSpaceSettingOverride,
   spaceSettingOverrides,
   teamComputerUserId,
@@ -278,6 +279,17 @@ export function spacesRoutes(ctx: RouterContext) {
             }),
           ),
         ),
+        setEnrollment: authed.spaces.members.setEnrollment.handler(({ context, input }) =>
+          asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
+            const userIds = await setSpaceEnrollment(deps.prisma, {
+              ...input,
+              userId: context.actor.userId,
+            });
+            if (userIds)
+              void deps.events?.publishRosterChange?.({ spaceIds: [input.spaceId], userIds });
+            return { ok: true as const };
+          }),
+        ),
         add: authed.spaces.members.add.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
             const added = await addSpaceMember(deps.prisma, {
@@ -302,8 +314,6 @@ export function spacesRoutes(ctx: RouterContext) {
               userId: context.actor.userId,
               memberUserId: input.userId,
             });
-            if (departure.guestOrganizationId)
-              void deps.events?.publishOrganizationChange?.(departure.guestOrganizationId);
             await recordAuditEvent({
               action: "space.member.removed",
               actor: { type: "user", id: context.actor.userId },
@@ -325,8 +335,6 @@ export function spacesRoutes(ctx: RouterContext) {
               spaceId: input.spaceId,
               userId: context.actor.userId,
             });
-            if (departure.guestOrganizationId)
-              void deps.events?.publishOrganizationChange?.(departure.guestOrganizationId);
             await recordAuditEvent({
               action: "space.member.left",
               actor: { type: "user", id: context.actor.userId },

@@ -76,13 +76,15 @@ account and email. SCIM provisioning alone grants no membership. A missing or de
 an unverified address or a domain mismatch leaves the person out. Invite them manually later.
 
 A valid pending invitation takes precedence. The recipient accepts it to join with the invited role.
-Otherwise the person joins as a member with a private space. Share other spaces separately. The audit
+Otherwise the person joins as a member with a private space and gets access to active spaces
+explicitly shared with the whole organization. The audit
 log records `organization.member.joined`. Existing accounts keep their roles. Subsequent
 sign-ins do not restore removed members. Disabling enrollment does not remove anyone.
 
 If an enrollment attempt skips a person, check the API log for `organization.enrollment.skipped`.
 The event records the sign-in source and reason without an email address or account ID.
-For `organization_unavailable`, check the configured team ID and whether deletion has started.
+For `organization_unavailable`, check the configured team ID, whether deletion has started,
+and whether the account was deactivated during sign-in.
 For `directory_mismatch`, check that the active SCIM record matches the verified email.
 
 ## Email verification and sign-in codes

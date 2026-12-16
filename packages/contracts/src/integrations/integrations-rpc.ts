@@ -30,6 +30,7 @@ import {
   McpServerConfigInput,
   McpServerSchema,
   McpSourcePresetSchema,
+  McpToolNamesSchema,
 } from "./mcp.js";
 import { McpCapturesLoopbackSchema, McpOAuthClientKindSchema } from "./mcp-oauth-return.js";
 import {
@@ -258,6 +259,15 @@ export const integrationsRpc = {
       test: oc.input(z.object({ id: Id })).output(McpServerSchema),
       /** The server's tools, listed as `test` does, to set each one's approval. */
       tools: oc.input(z.object({ id: Id })).output(z.array(AppPermissionToolSchema)),
+      organizationTools: oc
+        .input(
+          z.object({
+            id: Id,
+            expectedRevision: z.number().int().positive(),
+            tools: McpToolNamesSchema.max(10000).nullable(),
+          }),
+        )
+        .output(z.object({ ok: z.literal(true) })),
       /** Which agents can use the server: all of them, or only `botIds`. */
       agents: oc
         .input(z.object({ id: Id }).merge(McpServerAccessInput))
@@ -284,7 +294,7 @@ export const integrationsRpc = {
               z.object({
                 serverId: Id,
                 allowAllTools: z.boolean().default(true),
-                allowedTools: z.array(z.string().min(1).max(200)).max(500).default([]),
+                allowedTools: McpToolNamesSchema.max(500).default([]),
               }),
             ),
           }),

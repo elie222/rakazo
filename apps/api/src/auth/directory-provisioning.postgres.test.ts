@@ -14,6 +14,7 @@ import {
   createOrganizationForUser,
   createRepos,
   enrollOrganizationMember,
+  MAX_SPACES_PER_MEMBER,
   personalOrganizationSlug,
   reserveBotEmailSend,
   SharedOrganizationError,
@@ -33,6 +34,7 @@ const PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
 describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
   const enrollmentOrganizationId = randomUUID();
+  const sharedSpaceId = randomUUID();
   let handles: AppHandles;
   let system: PrismaClient;
   let dataDir: string;
@@ -86,6 +88,8 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
         allowedDomains: ["example.test"],
       },
     });
+    const ownership = { userId: owner.id, organizationId: enrollmentOrganizationId, role: "owner" };
+    await system.member.create({ data: { id: randomUUID(), ...ownership, createdAt: new Date() } });
     await system.space.create({
       data: {
         id: enrollmentOrganizationId,
@@ -94,6 +98,24 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
         isDefault: true,
         createdByUserId: owner.id,
       },
+    });
+    await system.space.create({
+      data: {
+        id: sharedSpaceId,
+        organizationId: enrollmentOrganizationId,
+        name: "Shared",
+        enrollOrganizationMembers: true,
+        createdByUserId: owner.id,
+      },
+    });
+    await system.spaceMember.createMany({
+      data: [enrollmentOrganizationId, sharedSpaceId].map((spaceId) => ({
+        id: randomUUID(),
+        spaceId,
+        ...ownership,
+        createdAt: new Date(),
+      })),
+      skipDuplicates: true,
     });
   });
   afterAll(async () => {
@@ -411,6 +433,13 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       organizationId: enrollmentOrganizationId,
       source: "oidc" as const,
     };
+    await expect(
+      enrollOrganizationMember(system, {
+        ...input,
+        organizationId: randomUUID(),
+        recordAudit: async () => {},
+      }),
+    ).resolves.toBe(false);
     const personalId = randomUUID();
     await system.organization.create({
       data: {
@@ -432,9 +461,26 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     expect(await system.spaceMember.count({ where: { userId } })).toBe(0);
     expect(await system.spaceKey.count({ where: { spaceId: personalId } })).toBe(0);
     const retry = () => enrollOrganizationMember(system, { ...input, recordAudit: async () => {} });
+    const owner = await accountOf("team-owner@example.test");
+    const extra = Array.from({ length: MAX_SPACES_PER_MEMBER - 1 }, () => randomUUID());
+    await system.space.createMany({
+      data: extra.map((id) => ({
+        id,
+        organizationId: enrollmentOrganizationId,
+        name: "Shared",
+        enrollOrganizationMembers: true,
+        createdByUserId: owner.id,
+      })),
+    });
+    try {
+      await expect(retry()).rejects.toMatchObject({ name: "SpaceLimitError" });
+      expect(await system.spaceKey.count({ where: { spaceId: personalId } })).toBe(0);
+    } finally {
+      await system.space.deleteMany({ where: { id: { in: extra } } });
+    }
     const concurrent = await Promise.all([retry(), retry()]);
-    expect(concurrent.filter(Boolean)).toHaveLength(1);
-    expect(await system.spaceMember.count({ where: { userId } })).toBe(2);
+    expect(concurrent.filter(Boolean)).toMatchObject([{ enrolledSpaceIds: [sharedSpaceId] }]);
+    expect(await system.spaceMember.count({ where: { userId } })).toBe(3);
     expect(
       await system.spaceMember.findFirst({ where: { userId, spaceId: personalId } }),
     ).toMatchObject({ role: "owner" });
@@ -529,8 +575,11 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
       { role: "member" },
     ]);
     const spaces = await system.spaceMember.findMany({ where: team });
-    expect(spaces).toHaveLength(1);
-    expect(spaces[0]?.spaceId).not.toBe(enrollmentOrganizationId);
+    expect(spaces).toHaveLength(2);
+    expect(spaces).toContainEqual(
+      expect.objectContaining({ spaceId: sharedSpaceId, role: "member" }),
+    );
+    expect(spaces.map((space) => space.spaceId)).not.toContain(enrollmentOrganizationId);
     expect(
       await system.auditEvent.count({
         where: {
@@ -547,7 +596,9 @@ describePostgres("directory provisioning over SCIM (PostgreSQL)", () => {
     expect(await (await (await rawSession(ada.id))()).json()).toMatchObject({
       user: { id: ada.id },
     });
-    const membership = await system.spaceMember.findFirstOrThrow({ where: { userId: ada.id } });
+    const membership = await system.spaceMember.findFirstOrThrow({
+      where: { userId: ada.id, organizationId: { not: enrollmentOrganizationId } },
+    });
     const bot = await createRepos(system).createBot(
       { userId: ada.id, spaceId: membership.spaceId, email: address, isDeploymentOwner: false },
       { name: "Helper", description: "", instructions: "", notifyOnFinish: false },

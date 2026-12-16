@@ -1,7 +1,7 @@
 import { emailMatchesAllowedDomains } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { AuditEventInput, AuditEventTx } from "../account/audit-events.js";
-import { bootstrapUserSpace, spaceCreationOptions } from "../account/bootstrap-user.js";
+import { spaceCreationOptions } from "../account/bootstrap-user.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
@@ -78,8 +78,7 @@ export async function enrollOrganizationMember(
         });
         // First sign-in is gated by workspace membership. Roll both writes back together
         // so failed enrollment can retry without re-enrolling people after removal.
-        await bootstrapUserSpace(tx, { id: userId });
-        return addOrganizationMember(tx, organizationId, input, "member");
+        return addOrganizationMember(tx, organizationId, { userId, firstSignIn: true }, "member");
       },
       {
         ...spaceCreationOptions(prisma, 2),

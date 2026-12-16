@@ -250,7 +250,7 @@ export function selectBuiltinToolsForRun(options: {
   semanticMemoryForgets?: boolean;
   /** The configured provider can answer a question from many memories. */
   semanticMemoryReflects?: boolean;
-  cloudAgentEnabled?: boolean;
+  cloudAgentEnabled?: boolean | "reply" | "launch";
   cloudAgentCleanupEnabled?: boolean;
   /** The run's user connected a payment wallet. */
   paymentWalletEnabled?: boolean;
@@ -333,7 +333,7 @@ export function selectBuiltinToolsForRun(options: {
       Boolean(options.semanticMemoryForgets),
       Boolean(options.semanticMemoryReflects),
     ),
-    Boolean(options.cloudAgentEnabled),
+    options.cloudAgentEnabled ?? false,
     Boolean(options.cloudAgentCleanupEnabled),
   ).filter(
     (tool) =>

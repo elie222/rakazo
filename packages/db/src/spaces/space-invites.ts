@@ -15,7 +15,13 @@ import {
 } from "./organization-members.js";
 import type { SpaceRef } from "./space-members.js";
 import { requireSpaceOwner, SpaceOwnerRequiredError } from "./space-members.js";
-import { lockSpaceDeletion, SpaceNotFoundError, SpacePausedError } from "./spaces.js";
+import {
+  lockSpaceDeletion,
+  MAX_SPACES_PER_MEMBER,
+  SpaceLimitError,
+  SpaceNotFoundError,
+  SpacePausedError,
+} from "./spaces.js";
 
 const SPACE_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Open links per Space, so a lost or leaked batch stays small. */
@@ -221,8 +227,8 @@ export async function acceptSpaceInvite(
         const { invite, alreadyMember } = await findInvite(tx, input.token, input.userId);
         const result = { spaceId: invite.spaceId, organizationId: invite.space.organizationId };
         if (alreadyMember) return { ...result, joined: false };
-        // A restricted join relies on membership, so lock it before the Space. Open joins
-        // skip that lock and retry if the policy changed while waiting for the Space.
+        // Avoid blocking unrelated joins in open organizations. The locked domain
+        // read below checks the current policy even if it changed during the wait.
         if (
           !invite.space.organization.allowGuests ||
           invite.space.organization.allowedDomains.length
@@ -233,12 +239,21 @@ export async function acceptSpaceInvite(
           organizationId: invite.space.organizationId,
           userId: input.userId,
         });
+        if (!policy) throw new SpaceInviteNotFoundError();
+        // An organization join may have granted this Space while we waited.
+        // Recheck the link too, before reporting an idempotent join.
+        if ((await findInvite(tx, input.token, input.userId)).alreadyMember)
+          return { ...result, joined: false };
         await enforceSpaceInvitePolicy(tx, {
           organizationId: invite.space.organizationId,
           ...policy,
           userId: input.userId,
           requireVerifiedEmail: input.requireVerifiedEmail,
         });
+        const count = await tx.spaceMember.count({
+          where: { organizationId: result.organizationId, userId: input.userId },
+        });
+        if (count >= MAX_SPACES_PER_MEMBER) throw new SpaceLimitError();
         const now = new Date();
         const claimed = await tx.spaceInvite.updateMany({
           where: { id: invite.id, acceptedAt: null, expiresAt: { gt: now } },
@@ -290,7 +305,7 @@ export async function acceptSpaceInvite(
         });
         return { ...result, joined: true };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     ),
   );
 }
