@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { TICKET_FIELD_TYPES } from "@rakazo/contracts";
+import {
+  TICKET_FIELD_CHOICE_MAX_LENGTH,
+  TICKET_FIELD_NAME_MAX_LENGTH,
+  TICKET_FIELD_TYPES,
+} from "@rakazo/contracts";
 import { errorCode } from "@rakazo/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -135,6 +139,7 @@ export default function BoardFieldScreen() {
           <SettingsInputRow
             accessibilityLabel={t`Name`}
             autoCapitalize="sentences"
+            maxLength={TICKET_FIELD_NAME_MAX_LENGTH}
             value={form.name}
             onChangeText={(name) => change({ name })}
           />
@@ -171,6 +176,7 @@ export default function BoardFieldScreen() {
                   // Rows are edited in place, so a row's position is its identity.
                   key={index}
                   accessibilityLabel={t`Choice ${position}`}
+                  maxLength={TICKET_FIELD_CHOICE_MAX_LENGTH}
                   value={choice}
                   onChangeText={(text) =>
                     change({ choices: form.choices.map((old, at) => (at === index ? text : old)) })
