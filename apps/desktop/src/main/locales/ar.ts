@@ -269,6 +269,8 @@ export const AR_MESSAGES: Record<string, string> = {
   "{name} was removed.": "تمت إزالة {name}.",
   "Move to Trash": "نقل إلى سلة المهملات",
   "Can't read this part of the screen.": "تتعذر قراءة هذا الجزء من الشاشة.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "تعمل ميزة «أشِر واسأل» في التطبيقات الأخرى. حرّك نافذة Rakazo جانبًا.",
   "Can't tell which window is on top here.": "يتعذر معرفة النافذة التي في المقدمة هنا.",
   "Password fields can't be picked.": "لا يمكن اختيار حقول كلمات السر.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":

@@ -259,6 +259,8 @@ export const HI_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} हटा दिया गया।",
   "Move to Trash": "ट्रैश में ले जाएँ",
   "Can't read this part of the screen.": "स्क्रीन का यह हिस्सा पढ़ा नहीं जा सकता।",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“दिखाएँ और पूछें” दूसरे ऐप में काम करता है। Rakazo की विंडो को एक तरफ़ हटाएँ।",
   "Can't tell which window is on top here.": "यहाँ पता नहीं चल रहा कि कौन-सी विंडो सबसे ऊपर है।",
   "Password fields can't be picked.": "पासवर्ड फ़ील्ड नहीं चुने जा सकते।",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":

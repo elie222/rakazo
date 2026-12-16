@@ -1176,9 +1176,12 @@ describe("notes that can't be posted as messages", () => {
     return { results, sent: sentTexts(messages), statuses, reply: finalText(finalizeRun) };
   };
 
-  it("shows a message_user update it can't post as the working line, with nothing to retry", async () => {
+  const postedUpdate = { ok: true, posted: true };
+  const workingStatus = { ok: true, posted: false, reason: "working_status_only" };
+
+  it("distinguishes a temporary working status from a posted chat message", async () => {
     expect(await updateTurn(["On it, checking now."])).toEqual({
-      results: [{ ok: true }],
+      results: [workingStatus],
       sent: [],
       statuses: ["On it, checking now."],
       reply: "Done.",
@@ -1186,7 +1189,7 @@ describe("notes that can't be posted as messages", () => {
     const earlier = ["One.", "Two.", "Three."];
     const longTurn = new Date(Date.now() - 120_000);
     expect(await updateTurn([...earlier, "Four."], { startedAt: longTurn })).toEqual({
-      results: Array(4).fill({ ok: true }),
+      results: [postedUpdate, postedUpdate, postedUpdate, workingStatus],
       sent: earlier,
       statuses: ["Four."],
       reply: "Done.",
@@ -1243,7 +1246,12 @@ describe("notes that can't be posted as messages", () => {
         startedAt: longTurn,
       }),
     ).toMatchObject({
-      results: Array(4).fill({ ok: true }),
+      results: [
+        postedUpdate,
+        { ok: true, posted: false, reason: "already_posted" },
+        { ok: true, posted: false, reason: "already_posted" },
+        postedUpdate,
+      ],
       sent: ["Checking.", "Done checking."],
     });
   });
@@ -1277,12 +1285,12 @@ describe("notes that can't be posted as messages", () => {
 
   it("still says when an update was cut off, whether it was posted or shown as the working line", async () => {
     const long = `Checking ${"every invoice ".repeat(60)}`.trim();
-    const cutOff = { ok: true, truncated: true, note: expect.stringContaining("cut off") };
+    const cutOff = { truncated: true, note: expect.stringContaining("cut off") };
     const fresh = await updateTurn([long]);
-    expect(fresh.results).toEqual([cutOff]);
+    expect(fresh.results).toEqual([{ ...workingStatus, ...cutOff }]);
     expect(fresh.sent).toEqual([]);
     const posted = await updateTurn([long], { startedAt: new Date(Date.now() - 120_000) });
-    expect(posted.results).toEqual([cutOff]);
+    expect(posted.results).toEqual([{ ...postedUpdate, ...cutOff }]);
     expect(posted.sent).toHaveLength(1);
   });
 
@@ -3133,6 +3141,62 @@ describe("text written before a step on a live voice call", () => {
     expect(kinds.indexOf("text")).toBeLessThan(kinds.indexOf("steps"));
     expect(kinds.lastIndexOf("text")).toBeGreaterThan(kinds.indexOf("steps"));
     expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toBe(`${long} ${short}`);
+  });
+
+  it("hides a secret split across a step in the reply and in the speech", async () => {
+    const { finalizeRun, append, messages } = await runTurn(
+      "Done.",
+      false,
+      ["The token is hunter", " abcxyz saved."],
+      ["hunter abcxyz"],
+      "fyi",
+      { sourceClientNonce: "call:call-1:abc" },
+    );
+    const blocks = blocksOf(finalizeRun);
+    const where = Object.entries({
+      events: append.mock.calls,
+      messages,
+      blocks,
+      speech: speechFromBlocks(blocks),
+    })
+      .filter(([, value]) => /abcxyz|hunter/.test(JSON.stringify(value)))
+      .map(([name]) => name);
+    expect(where).toEqual([]);
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
+  });
+
+  it("hides a secret split across a step with no whitespace on either side", async () => {
+    const { finalizeRun, append, messages } = await runTurn(
+      "Done.",
+      false,
+      ["The token is hunter", "abcxyz saved."],
+      ["hunterabcxyz"],
+      "fyi",
+      { sourceClientNonce: "call:call-1:abc" },
+    );
+    const blocks = blocksOf(finalizeRun);
+    const progressDeltas = append.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event.type === "thread.progress")
+      .map(
+        (event) =>
+          (event.payload as { text?: string; delta?: string }).delta ??
+          (event.payload as { text?: string }).text ??
+          "",
+      )
+      .join("");
+    const where = Object.entries({
+      events: append.mock.calls,
+      stream: progressDeltas,
+      messages,
+      blocks,
+      speech: speechFromBlocks(blocks),
+    })
+      .filter(([, value]) => /abcxyz|hunter/.test(JSON.stringify(value)))
+      .map(([name]) => name);
+    expect(where).toEqual([]);
+    expect(progressDeltas).toContain("is [redacted] saved.");
+    expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
   });
 
   it("leaves the call-end wrap-up run unchanged", async () => {

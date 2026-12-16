@@ -252,6 +252,8 @@ export const TH_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} ถูกลบแล้ว",
   "Move to Trash": "ย้ายไปที่ถังขยะ",
   "Can't read this part of the screen.": "อ่านส่วนนี้ของหน้าจอไม่ได้",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "ใช้ «ชี้แล้วถาม» ได้ในแอปอื่น เลื่อนหน้าต่าง Rakazo ไปด้านข้าง",
   "Can't tell which window is on top here.": "บอกไม่ได้ว่าหน้าต่างใดอยู่บนสุดตรงนี้",
   "Password fields can't be picked.": "เลือกช่องรหัสผ่านไม่ได้",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":

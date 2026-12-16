@@ -1,4 +1,5 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
   expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
@@ -359,7 +360,14 @@ export async function buildTurnPrompt(
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const { routinePrompt } = parts.turnContext;
-  const input = [routinePrompt ?? task.prompt, attachedFilesPrompt, missingImagesInstruction]
+  const input = [
+    routinePrompt === undefined && recordedSpeech(task.prompt) !== undefined
+      ? meetingSummaryInstruction
+      : undefined,
+    routinePrompt ?? task.prompt,
+    attachedFilesPrompt,
+    missingImagesInstruction,
+  ]
     .filter(Boolean)
     .join("\n\n");
   const taskPrompt =
@@ -578,6 +586,7 @@ export async function buildTurnPrompt(
     taughtSkillsLine,
     agentSkillsLine,
     taskPrompt,
+    basePrompt,
     prompt,
     hasHistoricalContext: historicalContext.length + recalledContext.length > 0,
     runtimeHistory,

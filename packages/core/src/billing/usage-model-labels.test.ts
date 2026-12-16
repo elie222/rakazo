@@ -1,6 +1,11 @@
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { expect, it } from "vitest";
-import { usageHistoryBars, usageModelKey, usageModelLabels } from "./usage-model-labels.js";
+import {
+  usageFormatters,
+  usageHistoryBars,
+  usageModelKey,
+  usageModelLabels,
+} from "./usage-model-labels.js";
 
 it("distinguishes a custom name from the localized filter reset without changing its key", () => {
   const model = { provider: "openai-compatible", model: "alpha" };
@@ -49,4 +54,13 @@ it("keeps zero usage at the baseline, makes unknown usage full-height, and scale
     false,
     false,
   ]);
+});
+
+it("marks a figure some calls did not report, without calling a lower bound an upper one", () => {
+  const { figure } = usageFormatters("en-US", "day");
+  expect(figure({ totalTokens: 1200, partial: ["totalTokens"] }, "totalTokens")).toBe("1,200+");
+  expect(figure({ totalTokens: 1200, tokensPartial: true }, "totalTokens")).toBe("1,200+");
+  expect(figure({ costUsd: 0.001 }, "costUsd")).toBe("<$0.01");
+  expect(figure({ costUsd: 0.001, partial: ["costUsd"] }, "costUsd")).toBe("$0.00+");
+  expect(figure({ costUsd: null, partial: ["totalTokens"] }, "costUsd")).toBe("—");
 });

@@ -1305,6 +1305,19 @@ describe("Pi runtime ordered model fallback", () => {
     },
   );
 
+  it("respects a provider reset later than the first backoff", async () => {
+    vi.useFakeTimers();
+    const reset = Date.now() + 15_000;
+    const error = `429 {"message":"Rate limit exceeded","headers":{"X-RateLimit-Reset":"${reset}"}}`;
+    providerState.stream
+      .mockImplementationOnce(() => stream(primary, message(primary, [], "error", error)))
+      .mockImplementation(() =>
+        stream(primary, message(primary, [{ type: "text", text: "Recovered." }], "stop")),
+      );
+    await run(request());
+    expect(providerState.delay.mock.calls.map(([delay]) => delay)).toEqual([15_000]);
+  });
+
   it("retries a short usage window on the same model without a backup", async () => {
     providerState.stream
       .mockImplementationOnce(() =>
@@ -1332,6 +1345,7 @@ describe("Pi runtime ordered model fallback", () => {
   });
 
   it.each([
+    '429 {"message":"Daily request limit exceeded","headers":{"Retry-After":"900"}}',
     "You have hit your ChatGPT usage limit (plus plan). Try again in ~158 min.",
     '403 {"error":{"type":"permission_error","message":"You\'ve reached your 5-hour usage limit."}}',
   ])(

@@ -32,3 +32,8 @@ export function sandboxKindsWhere(
 ): string[] {
   return knownSandboxKinds.filter((kind) => matches(computerProviders[kind].capabilities));
 }
+
+/** Providers operators can use for disposable workspaces, excluding the test double. */
+export const supportedDevSandboxProviders = knownSandboxKinds
+  .filter((kind) => kind !== "fake" && computerProviders[kind].capabilities.devSandboxes)
+  .map((kind) => computerProviders[kind].settings?.displayName ?? kind);

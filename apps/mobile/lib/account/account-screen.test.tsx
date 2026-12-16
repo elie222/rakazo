@@ -77,6 +77,7 @@ const { element, account } = vi.hoisted(() => ({
     messaging: { enabled: true },
     plans: [] as unknown[],
     billing: {} as Record<string, unknown>,
+    usage: {} as Record<string, unknown>,
   },
 }));
 
@@ -319,7 +320,9 @@ vi.mock("../api/api", async (importOriginal) => ({
                 ? account.plans
                 : method === "billing/status"
                   ? account.billing
-                  : {},
+                  : method === "usage/summary"
+                    ? account.usage
+                    : {},
   ),
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
     apiBase: "http://127.0.0.1:3100",
@@ -476,6 +479,7 @@ beforeEach(() => {
   account.messaging = { enabled: true };
   account.plans = [];
   account.billing = {};
+  account.usage = {};
   haptics.enabled = true;
   storeUpdate.available = false;
   storeReview.url = null;
@@ -1207,7 +1211,7 @@ it.each([true, false])("labels mobile Usage with catalog available: %s", async (
           runs: 1,
           models: [
             { provider: "vendor", model: "slug" },
-            { provider, model: "custom" },
+            { provider, model: "custom", partial: ["totalTokens", "costUsd"] },
             { provider, model: "retired" },
           ].map((row) => ({ ...row, modelCalls: 1, totalTokens: 3, costUsd: 0 })),
         } as never;
@@ -1229,7 +1233,10 @@ it.each([true, false])("labels mobile Usage with catalog available: %s", async (
     await act(flush);
     expect(view.screen.textContent).toContain("Local Chat");
     if (available) {
-      expect(view.button("Local Chat")?.dataset.detail).not.toContain("openai-compatible");
+      const custom = view.button("Local Chat")!;
+      expect(custom.dataset.detail).not.toContain("openai-compatible");
+      expect(custom.dataset.detail).toContain("3+ tokens");
+      expect(custom.dataset.value).toBe("$0.00+");
       expect(view.button("Fast")?.dataset.detail).toContain("Vendor AI");
       expect(view.button("Unlisted model")).toBeDefined();
     } else {
@@ -1433,6 +1440,18 @@ it("shows subscription allowances and credits only for members who have them", a
   expect(titles).toContain("Allowance unavailable right now.");
   expect(view.button("Session")!.dataset.value).toBe("62% left");
   expect(view.button("Credits")!.dataset.value).toBe("$12.50 left");
+});
+
+it("marks a cost some calls did not report as a lower bound", async () => {
+  account.usage = { costUsd: 0.001 };
+  let view = await renderAccount();
+  expect(view.button("Usage")!.dataset.value).toBe("<$0.01");
+
+  act(() => root?.unmount());
+  container?.remove();
+  account.usage = { ...account.usage, partial: ["costUsd"] };
+  view = await renderAccount();
+  expect(view.button("Usage")!.dataset.value).toBe("$0.00+");
 });
 
 it("shows the Server row in Account only when another server is saved or active", async () => {

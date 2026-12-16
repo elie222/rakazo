@@ -132,6 +132,7 @@ function registerPointAsk(deps: {
     win.webContents.on("did-navigate-in-page", (_event, _url, main) => {
       if (main && panel() === win && !pointAskTarget()) point.invalidate();
     });
+    win.on("blur", () => point.panelBlurred(win));
     win.on("closed", () => point.panelClosed(win));
     return win;
   }

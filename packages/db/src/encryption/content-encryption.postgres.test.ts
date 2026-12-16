@@ -173,6 +173,33 @@ describePostgres("content encryption (PostgreSQL)", () => {
       }
     }));
 
+  it("seals saved scripts on completion and only opens them for explicit run lookups", () =>
+    runAsSystem("routine fixture", async () => {
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "daily", status: "running" },
+      });
+      const run = await prisma.run.create({
+        data: { ...scope, taskId: task.id, trigger: "routine", status: "completed" },
+      });
+      const routineScript = JSON.stringify({ code: "return 'fixture'" });
+      await prisma.task.updateMany({
+        where: { id: task.id, threadId, botId },
+        data: { status: "completed", routineScript },
+      });
+      expect(
+        (await raw.query('SELECT "routineScript" FROM tasks WHERE id = $1', [task.id])).rows[0]
+          .routineScript,
+      ).toMatch(/^rkz1:/);
+      expect(await prisma.task.findUnique({ where: { id: task.id } })).not.toHaveProperty(
+        "routineScript",
+      );
+      const previous = await prisma.run.findFirst({
+        where: { id: run.id },
+        select: { task: { select: { routineScript: true } } },
+      });
+      expect(previous?.task.routineScript).toBe(routineScript);
+    }));
+
   it("claims steering from sealed message blocks without a second copy of the text", () =>
     runAsSystem("test fixture", async () => {
       const task = await prisma.task.create({

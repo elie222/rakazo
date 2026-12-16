@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
@@ -30,6 +31,14 @@ const SCHEMA_MAP_KEYWORDS = new Set([
 // A backslash before one of these is significant in a unicode regular expression.
 const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
 
+// Ajv retains every schema it compiles. Share it across pages of one listing for
+// $refs, but not across refreshes (which can even redefine the same $id).
+const listingCompiler = new AsyncLocalStorage<AjvJsonSchemaValidator>();
+
+export function withMcpOutputSchemas<T>(list: () => Promise<T>): Promise<T> {
+  return listingCompiler.run(new AjvJsonSchemaValidator(), list);
+}
+
 /**
  * Compiler for MCP tool output schemas.
  *
@@ -41,10 +50,10 @@ const REGEX_SYNTAX = new Set("\\^$.*+?()[]{}|".split(""));
  * and the failure is logged.
  */
 export function createMcpJsonSchemaValidator(): jsonSchemaValidator {
-  const strict = new AjvJsonSchemaValidator();
   return {
     getValidator<T>(schema: JsonSchemaType): JsonSchemaValidator<T> {
       try {
+        const strict = listingCompiler.getStore() ?? new AjvJsonSchemaValidator();
         return strict.getValidator(schema);
       } catch (error) {
         return compileWithoutInvalidPatterns(schema, error);

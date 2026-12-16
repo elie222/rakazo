@@ -277,6 +277,8 @@ export const ID_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} telah dihapus.",
   "Move to Trash": "Pindahkan ke Sampah",
   "Can't read this part of the screen.": "Tidak dapat membaca bagian layar ini.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "Tunjuk dan Tanya berfungsi di aplikasi lain. Geser jendela Rakazo ke samping.",
   "Can't tell which window is on top here.":
     "Tidak dapat mengetahui jendela mana yang paling atas di sini.",
   "Password fields can't be picked.": "Kolom kata sandi tidak dapat dipilih.",
