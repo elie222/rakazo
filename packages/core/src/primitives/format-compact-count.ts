@@ -11,8 +11,12 @@ export function formatCompactCount(value: number, locale?: string): string {
     unit += 1;
   }
   if (unit === 0) {
-    const whole = Math.round(value);
-    return locale ? new Intl.NumberFormat(locale).format(whole) : String(whole);
+    const whole = Math.round(value) || 0;
+    if (Math.abs(whole) < 1000) {
+      return locale ? new Intl.NumberFormat(locale).format(whole) : String(whole);
+    }
+    scaled = Math.abs(whole) / 1000;
+    unit = 1;
   }
   let rounded = Math.round(scaled * 10) / 10;
   if (rounded >= 1000 && unit < COMPACT_UNITS.length - 1) {

@@ -15,3 +15,12 @@ it("localizes decimal separators and ignores non-finite values", () => {
   expect(formatCompactCount(2_288_099, "fr")).toBe("2,3M");
   expect(formatCompactCount(Number.NaN, "en")).toBe("");
 });
+
+it("promotes values rounding to 1000 and normalizes negative zero", () => {
+  expect(formatCompactCount(999.6, "en")).toBe("1K");
+  expect(formatCompactCount(999.6)).toBe("1K");
+  expect(formatCompactCount(-999.6, "en")).toBe("-1K");
+  expect(formatCompactCount(-999.6)).toBe("-1K");
+  expect(formatCompactCount(-0.1, "en")).toBe("0");
+  expect(formatCompactCount(-0.1)).toBe("0");
+});
