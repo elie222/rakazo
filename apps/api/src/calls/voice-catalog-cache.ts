@@ -1,19 +1,11 @@
-import { createHmac, randomBytes } from "node:crypto";
-
 const VOICE_CATALOG_TTL_MS = 2 * 60_000;
 const VOICE_CATALOG_MAX_ENTRIES = 64;
 const VOICE_CATALOG_MAX_BYTES = 4 * 1024 * 1024;
 
 export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
-  // Catalogs vary by credential. Keep fingerprints local to this cache instance.
-  const secret = randomBytes(32);
   const entries = new Map<string, { value: unknown; bytes: number; expiresAt: number }>();
   const inFlight = new Map<string, Promise<unknown>>();
   let totalBytes = 0;
-
-  function cacheKey(parts: readonly (string | undefined)[]) {
-    return createHmac("sha256", secret).update(JSON.stringify(parts)).digest("hex");
-  }
 
   function remove(key: string) {
     const existing = entries.get(key);
@@ -23,10 +15,11 @@ export function createVoiceCatalogCache(ttlMs = VOICE_CATALOG_TTL_MS) {
   }
 
   async function get<T>(
-    parts: readonly (string | undefined)[],
+    parts: readonly (string | undefined)[] | null,
     load: () => Promise<T>,
   ): Promise<T> {
-    const key = cacheKey(parts);
+    if (!parts) return load();
+    const key = JSON.stringify(parts);
     const now = Date.now();
     const cached = entries.get(key);
     if (cached && cached.expiresAt > now) {

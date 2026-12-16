@@ -112,6 +112,17 @@ import {
 
 const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 
+// Saving a voice key creates a new secret ID. A linked model can rotate independently.
+function catalogKey(
+  row: NonNullable<Awaited<ReturnType<typeof loadVoiceCredential>>>,
+  kind: "voices" | "models",
+  ...options: (string | undefined)[]
+) {
+  if (row.linked) return null;
+  const { cred } = row;
+  return [kind, cred.provider, "secretId" in cred ? cred.secretId : undefined, ...options];
+}
+
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
   const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
@@ -822,7 +833,7 @@ export function accountRoutes(ctx: RouterContext) {
         const language = input.language?.trim().toLowerCase() || undefined;
         return withVoiceConnection(provider, row.linked, () =>
           voiceCatalogCache.get(
-            ["voices", provider, row.apiKey, speechModel ?? "", realtimeModel, language],
+            catalogKey(row, "voices", speechModel, realtimeModel, language),
             () =>
               listConnectionVoices(deps, context.actor, row, {
                 language: input.language,
@@ -843,7 +854,7 @@ export function accountRoutes(ctx: RouterContext) {
         const provider = await voiceProviderFor(deps, row.cred.provider);
         if (!provider.listModels) return [];
         return withVoiceConnection(row.cred.provider, row.linked, () =>
-          voiceCatalogCache.get(["models", row.cred.provider, row.apiKey], () =>
+          voiceCatalogCache.get(catalogKey(row, "models"), () =>
             provider.listModels!(
               row.apiKey,
               voiceContext(context.actor, AbortSignal.timeout(20_000)),
