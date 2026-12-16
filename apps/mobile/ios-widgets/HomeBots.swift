@@ -278,6 +278,9 @@ struct HomeBotsView: View {
     } ?? .secondary
     return ZStack {
       if let image {
+        if rgb != nil {
+          Circle().fill(color.opacity(0.14))
+        }
         Image(uiImage: image)
           .resizable()
           .scaledToFill()
