@@ -76,7 +76,7 @@ import { useComposerTriggers } from "./use-composer-triggers";
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
 const ATTACHMENT_ACCEPT = attachmentPickerAccept(navigator.userAgent);
-const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words px-0.5 py-0.5 text-body-lg";
+const COMPOSER_TEXT = "rk-scroll whitespace-pre-wrap break-words p-1 text-body-lg";
 const ComposerBody = memo(function Composer({
   artifactTarget,
   activeName,

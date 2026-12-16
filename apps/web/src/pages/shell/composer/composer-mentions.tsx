@@ -141,7 +141,7 @@ export function ComposerMentionHighlights({
             <span
               data-testid="mention-chip"
               data-mention-kind={mention.kind}
-              className="rounded-full bg-accent ring-1 ring-accent box-decoration-clone"
+              className="rounded-full bg-accent ring-2 ring-accent box-decoration-clone"
               style={
                 mention.kind === "bot" && mention.color
                   ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
