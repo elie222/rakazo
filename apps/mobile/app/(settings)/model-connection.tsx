@@ -27,7 +27,7 @@ import {
   sanitizeModelConnectionError,
   savedCompatibleModelIds,
 } from "@rakazo/core";
-import { localizeModelEntry } from "@rakazo/i18n/model-provider";
+import { localizeModelEntry, modelApiKeyAdvice } from "@rakazo/i18n/model-provider";
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -97,7 +97,9 @@ export default function ModelConnection() {
   const [me, setMe] = useState<MobileMe | null>(null);
   const provider = request?.provider ?? "";
   // The provider whose optional personal-key form is open.
-  const [ownKeyProvider, setOwnKeyProvider] = useState<string | null>(null);
+  const [ownKeyProvider, setOwnKeyProvider] = useState<string | null>(
+    request?.auth === "key" ? request.provider : null,
+  );
   const [modelId, setModelId] = useState("");
   const [enabledModelIds, setEnabledModelIds] = useState<string[]>([]);
   const [apiKey, setApiKey] = useState("");
@@ -322,13 +324,17 @@ export default function ModelConnection() {
     id: (id) => id,
     selectedIds: [modelId, ...enabledModelIds],
   });
-  const acceptsKey = selected?.auth !== "oauth" && selected?.auth !== "cli";
+  const acceptsKey =
+    selected?.auth !== "oauth" &&
+    selected?.auth !== "cli" &&
+    (Boolean(credential) || request?.auth !== "sign-in");
   const isCli = selected?.auth === "cli";
   const onCliModelsLoaded = useCallback((ids: string[], defaultModelId?: string) => {
     setEnabledModelIds(ids);
     setModelId((current) => pickCliModelId(ids, current, defaultModelId));
   }, []);
-  const subscriptionSignIn = selected?.signIn !== undefined;
+  const subscriptionSignIn =
+    selected?.signIn !== undefined && (Boolean(credential) || request?.auth !== "key");
   const busy = pending !== null || oauthPending;
   const openAiCompatibleReady = compatibleConnectionReady({
     apiKey,
@@ -571,6 +577,9 @@ export default function ModelConnection() {
             value={apiKey}
           />
         ) : null}
+        {compatibleKeyRequired || (showApiKey && apiKey.trim()) ? (
+          <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
+        ) : null}
       </View>
     ) : null;
 
@@ -773,6 +782,9 @@ export default function ModelConnection() {
                   textContentType="none"
                   value={apiKey}
                 />
+                {!subscriptionSignIn || apiKey.trim() ? (
+                  <Text style={styles.secondary}>{modelApiKeyAdvice()}</Text>
+                ) : null}
               </>
             ) : null}
             {!credential && acceptsKey && modelsForProvider.length ? (

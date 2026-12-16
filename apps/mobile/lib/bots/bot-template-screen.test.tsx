@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   addToSearchInbox: vi.fn(),
   openFromSettingsSheet: vi.fn(),
 }));
+vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
 vi.mock("../native/native", () => ({
   native: {},
@@ -50,16 +51,25 @@ vi.mock("expo-router", () => ({
   useNavigation: () => ({ isFocused: () => mocks.focused }),
   useRouter: () => mocks.router,
 }));
-vi.mock("@rakazo/chat-ui/native", () => ({
-  ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@rakazo/chat-ui/native", async () => {
+  const { createContext } = await import("react");
+  return {
+    ChatMarkdown: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    LinkFaviconsContext: createContext<unknown>(null),
+    RemoteImagesContext: createContext(false),
+  };
+});
 vi.mock("../../components/bots/bot-template-icon", () => ({ BotTemplateIcon: () => null }));
 vi.mock("../../components/integrations/connector-icon", () => ({ ConnectorIcon: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../../components/integrations/skill-symbol", () => ({ SkillSymbol: () => null }));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children?: ReactNode }) => <section>{children}</section>,
   SettingsRow: ({ title }: { title: string }) => <div>{title}</div>,
+  useStackedSettings: () => false,
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({

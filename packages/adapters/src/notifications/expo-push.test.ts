@@ -213,6 +213,7 @@ describe("expo push", () => {
           botId: "bot-1",
           threadId: "thread-1",
           groupId: "group-1",
+          messageId: "message-1",
         },
         "space-1",
         "delivery-1",
@@ -223,6 +224,7 @@ describe("expo push", () => {
       threadId: "thread-1",
       spaceId: "space-1",
       groupId: "group-1",
+      messageId: "message-1",
       deliveryId: "delivery-1",
     });
     expect(
@@ -1083,6 +1085,143 @@ it("falls back to the small avatar when no larger one fit the payload", async ()
     String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
   );
   expect(request.data.sender).toEqual({ botId: "bot", name: "Marketing", avatar: "small" });
+});
+
+describe("desktop push", () => {
+  const message = {
+    kind: "completion" as const,
+    title: "Done",
+    body: "ok",
+    botId: "b",
+    threadId: "t",
+  };
+  const desktopSender = (result: "sent" | "invalid" | "failed" = "sent") => ({
+    send: vi.fn(async () => result),
+  });
+
+  it("reaches a closed desktop app without a phone, and counts it as a recipient", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const desktop = desktopSender();
+    const push = new ExpoPushProvider(tokens, { desktop });
+    await expect(push.hasPushRecipient("user-1")).resolves.toBe(true);
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("delivered");
+    expect(desktop.send).toHaveBeenCalledWith("a".repeat(64), message, "w", false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "honors the sound setting on a Mac without a phone (%s)",
+    async (enabled) => {
+      const tokens = new MemoryPushTokenStore();
+      await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+      const desktop = desktopSender();
+      const push = new ExpoPushProvider(tokens, {
+        desktop,
+        notificationSounds: async () => enabled,
+      });
+      const question = { ...message, kind: "help" as const };
+      await push.deliver(question, notifyContext);
+      expect(desktop.send).toHaveBeenCalledWith("a".repeat(64), question, "w", enabled);
+    },
+  );
+
+  it("delivers to a Mac even if phone tokens cannot be loaded", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    tokens.list = async () => {
+      throw new Error("phone token unavailable");
+    };
+    const desktop = desktopSender();
+    const push = new ExpoPushProvider(tokens, { desktop });
+    await expect(push.hasPushRecipient("user-1", "w")).resolves.toBe(true);
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("delivered");
+    expect(desktop.send).toHaveBeenCalledOnce();
+    desktop.send.mockResolvedValue("failed");
+    await expect(push.deliver(message, notifyContext)).rejects.toThrow("phone token unavailable");
+  });
+
+  it("starts phone delivery while the Mac push is still pending", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.save("user-1", "ExponentPushToken[test]");
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    const phone = deferred();
+    vi.stubGlobal("fetch", async () => {
+      phone.resolve();
+      return jsonResponse({ data: { status: "ok", id: "ticket" } });
+    });
+    const desktop = {
+      send: async () => {
+        await phone.promise;
+        return "failed" as const;
+      },
+    };
+    const push = new ExpoPushProvider(tokens, { desktop });
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("delivered");
+  });
+
+  it("skips an app showing this Space's alerts itself, but not another Space's", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    await tokens.markDesktopLive("user-1", "session-1", {
+      spaceId: "w",
+      since: new Date(1000),
+      until: new Date(Date.now() + 60_000),
+    });
+    const desktop = desktopSender();
+    const push = new ExpoPushProvider(tokens, { desktop });
+    await expect(push.hasPushRecipient("user-1", "w")).resolves.toBe(false);
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("undeliverable");
+    expect(desktop.send).not.toHaveBeenCalled();
+    await push.deliver(message, { ...notifyContext, spaceId: "other" });
+    expect(desktop.send).toHaveBeenCalledOnce();
+    await push.deliver({ ...message, alertPublishedAt: Promise.resolve(null) }, notifyContext);
+    expect(desktop.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("pushes again once an app's live mark has lapsed", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    await tokens.markDesktopLive("user-1", "session-1", {
+      spaceId: "w",
+      since: new Date(1000),
+      until: new Date(Date.now() - 1),
+    });
+    const desktop = desktopSender();
+    await new ExpoPushProvider(tokens, { desktop }).deliver(message, notifyContext);
+    expect(desktop.send).toHaveBeenCalledOnce();
+  });
+
+  it("drops a token APNs no longer knows and keeps the phone push", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.save("user-1", "ExponentPushToken[test]");
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => jsonResponse({ data: { status: "ok", id: "ticket" } })),
+    );
+    const push = new ExpoPushProvider(tokens, { desktop: desktopSender("invalid") });
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("delivered");
+    expect(tokens.desktop.size).toBe(0);
+  });
+
+  it("fails a desktop-only delivery that APNs could not take, so the caller can retry", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    const push = new ExpoPushProvider(tokens, { desktop: desktopSender("failed") });
+    await expect(push.deliver(message, notifyContext)).rejects.toThrow("Desktop push failed.");
+    expect(tokens.desktop.size).toBe(1);
+  });
+
+  it("ignores desktop registrations when the server cannot send to desktops", async () => {
+    const tokens = new MemoryPushTokenStore();
+    await tokens.saveDesktop("user-1", "a".repeat(64), "session-1");
+    const push = new ExpoPushProvider(tokens);
+    await expect(push.hasPushRecipient("user-1")).resolves.toBe(false);
+    await expect(push.deliver(message, notifyContext)).resolves.toBe("undeliverable");
+  });
 });
 
 describe("oversized Expo push answers", () => {

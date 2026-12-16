@@ -15,7 +15,7 @@ import {
 } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
-import { egressRefused } from "../network/network-address.js";
+import { egressRefused, privateAddressReason } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 
@@ -49,6 +49,8 @@ export interface SafeWebFetchOptions {
   truncate?: boolean;
   /** Refuse any hop, redirects included, whose port is not listed. */
   allowedPorts?: readonly number[];
+  /** Whether a redirect may be followed to this address; a refused one is a refused destination. */
+  allowRedirect?: (next: URL) => boolean;
   /**
    * Test seam for dispatcher teardown. Defaults to `dispatcher.close()`.
    * Always raced against the shared operation deadline.
@@ -185,6 +187,7 @@ export async function fetchSafeWebBytes(
       redirectsRemaining: options.maxRedirects ?? MAX_REDIRECTS,
       truncate: options.truncate ?? false,
       allowedPorts: options.allowedPorts,
+      allowRedirect: options.allowRedirect,
     }),
   );
 }
@@ -310,6 +313,7 @@ async function followRedirects(
     redirectsRemaining: number;
     truncate: boolean;
     allowedPorts?: readonly number[];
+    allowRedirect?: (next: URL) => boolean;
   },
 ): Promise<SafeWebResponse<Uint8Array>> {
   if (state.signal.aborted) {
@@ -343,6 +347,11 @@ async function followRedirects(
       throw new Error("Redirect missing Location header");
     }
     const next = new URL(location, validated.href);
+    if (state.allowRedirect && !state.allowRedirect(next)) {
+      await cancelResponseBody(response, state.signal);
+      // The message never names the address: it can carry a token.
+      throw egressRefused(next.hostname, new Error("Redirect leaves the allowed site"));
+    }
     const headers = next.origin === validated.origin ? state.headers : undefined;
     // Release this hop before following — do not leave the body open across recursion.
     await cancelResponseBody(response, state.signal);
@@ -430,7 +439,7 @@ async function readBodyPrefix(
 
 function assertPublicAddresses(addresses: ResolvedAddress[]): void {
   if (addresses.length === 0 || addresses.some((entry) => isNonPublicAddress(entry.address))) {
-    throw new Error("URL resolves to a private address");
+    throw new Error(`URL ${privateAddressReason(addresses)}`);
   }
 }
 

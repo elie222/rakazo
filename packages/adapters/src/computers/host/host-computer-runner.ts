@@ -3,10 +3,11 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { SandboxFileTooLargeError } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import { DesktopSandboxProvider } from "../../providers/computer/desktop/desktop-sandbox.js";
 import { WorkspacePathError } from "../screens/computer-support.js";
 import type { HostScreen } from "../screens/host-screen.js";
-import { HostScreenError } from "../screens/host-screen.js";
+import { HostScreenError, screenTargetError } from "../screens/host-screen.js";
 import { BrowserEgressRefusedError } from "./browser-egress-destination.js";
 import type { HostComputerFrame, HostComputerRequest } from "./host-computer-protocol.js";
 import {
@@ -15,6 +16,7 @@ import {
   hostComputerFileTooLargeMessage,
   hostComputerRequest,
   hostComputerRequestPool,
+  isHostComputerLifecycle,
 } from "./host-computer-protocol.js";
 
 /** Where one request's frames go. A write may wait for the transport to drain. */
@@ -50,7 +52,7 @@ export function createHostComputerRunner(options: {
     request: Extract<HostComputerRequest, { method: "browserEgressStatus" }>,
   ) => Promise<readonly string[] | null>;
 }) {
-  let enabled = false;
+  let admission: "enabled" | "paused" | "disabled" = "disabled";
   const active = new Map<
     AbortController,
     { botId: string; runId?: string; method: string } | undefined
@@ -96,12 +98,36 @@ export function createHostComputerRunner(options: {
         if (!options.browserEgress) throw new Error("Browser routing is unavailable");
         await options.browserEgress(input, context.signal);
         break;
+      case "screenCheck":
+        yield screen().hasLiveGrant?.(input.liveGrant, input.app) === true;
+        break;
+      case "screenWatch": {
+        const frames = screen().watch?.(
+          { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },
+          input.app,
+        );
+        if (frames) yield* frames;
+        break;
+      }
       case "screenObserve":
-        yield await screen().observe(scope, input.app, { query: input.query });
+        yield await screen().observe(
+          input.liveGrant ? { ...scope, live: true, liveGrant: input.liveGrant } : scope,
+          input.app,
+          {
+            query: input.query,
+          },
+        );
         break;
-      case "screenAct":
-        yield await screen().act(scope, input.app, input.actions);
+      case "screenAct": {
+        const error = screenTargetError(input.actions);
+        if (error) throw new InvalidScreenTargetError(error);
+        yield await screen().act(
+          { ...scope, snapshot: input.snapshot, liveGrant: input.liveGrant },
+          input.app,
+          input.actions,
+        );
         break;
+      }
       case "environment":
         yield await provider.environment();
         break;
@@ -186,13 +212,18 @@ export function createHostComputerRunner(options: {
   }
 
   return {
-    isEnabled: () => enabled,
+    isEnabled: () => admission === "enabled",
+    isDisabled: () => admission === "disabled",
+    /** Decline new requests without revoking work already admitted. */
+    pause() {
+      if (admission === "enabled") admission = "paused";
+    },
     setEnabled(value: boolean) {
-      enabled = value;
+      admission = value ? "enabled" : "disabled";
       if (!value) abortAll();
     },
     close() {
-      enabled = false;
+      admission = "disabled";
       abortAll();
     },
     /** Reserves a slot before the request body arrives, or null when execution capacity is full. */
@@ -215,11 +246,9 @@ export function createHostComputerRunner(options: {
         async run(input, sink) {
           const parsed = hostComputerRequest.safeParse(input);
           if (!parsed.success || pool !== hostComputerRequestPool(parsed.data)) return "invalid";
-          if (!enabled || signal.aborted) return "disabled";
-          const lifecycle =
-            parsed.data.method === "cancelRunWork" ||
-            parsed.data.method === "stop" ||
-            parsed.data.method === "destroy";
+          const lifecycle = isHostComputerLifecycle(parsed.data);
+          if (signal.aborted || admission === "disabled" || (admission === "paused" && !lifecycle))
+            return "disabled";
           if (!browser) {
             if (!lifecycle && active.size > 16) return "busy";
             active.set(controller, {
@@ -269,9 +298,19 @@ export function createHostComputerRunner(options: {
   };
 }
 
+class InvalidScreenTargetError extends ClientError {
+  constructor(message: string) {
+    super("BAD_REQUEST", message);
+  }
+}
+
 /** Only messages that reveal nothing beyond the caller's own request leave this computer. */
 function hostComputerErrorMessage(error: unknown) {
-  if (error instanceof HostScreenError || error instanceof BrowserEgressRefusedError)
+  if (
+    error instanceof InvalidScreenTargetError ||
+    error instanceof HostScreenError ||
+    error instanceof BrowserEgressRefusedError
+  )
     return error.message;
   if (error instanceof SandboxFileTooLargeError)
     return hostComputerFileTooLargeMessage(error.maxBytes);

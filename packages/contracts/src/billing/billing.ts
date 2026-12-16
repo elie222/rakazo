@@ -1,10 +1,15 @@
 import * as z from "zod";
-import type { ComputerSize } from "../computers/computer.js";
+import type { ComputerSize, DevSandboxSize } from "../computers/computer.js";
 import { ComputerSizeSchema } from "../computers/computer.js";
 
-export const MODEL_CREDIT_AMOUNTS = [2000, 3000, 5000, 10000, 20000] as const;
+export const MODEL_CREDIT_AMOUNTS = [2000, 5000, 10000, 20000] as const;
 /** Amounts no longer offered that existing purchases and subscriptions may still carry. */
-export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 50000] as const;
+export const RETIRED_MODEL_CREDIT_AMOUNTS = [1000, 3000, 50000] as const;
+
+/** How many times the smallest plan's usage an amount buys, e.g. 2.5 for $50. */
+export function planUsageMultiple(amountCents: number): number {
+  return amountCents / MODEL_CREDIT_AMOUNTS[0];
+}
 
 /**
  * The allowance rate for historical runs and providers that cannot confirm their machine size.
@@ -16,6 +21,11 @@ export const SANDBOX_SIZE_HOURLY_COST_MICROS = {
   xlarge: SANDBOX_HOURLY_COST_MICROS,
 } satisfies Record<ComputerSize, number>;
 
+export const DEV_SANDBOX_SIZE_HOURLY_COST_MICROS = {
+  small: 25_000,
+  ...SANDBOX_SIZE_HOURLY_COST_MICROS,
+} satisfies Record<DevSandboxSize, number>;
+
 /** How quickly a size uses the computer allowance relative to Standard. */
 export function computerSizeUsageRate(size: ComputerSize): number {
   return SANDBOX_SIZE_HOURLY_COST_MICROS[size] / SANDBOX_SIZE_HOURLY_COST_MICROS.standard;
@@ -23,6 +33,10 @@ export function computerSizeUsageRate(size: ComputerSize): number {
 
 export function computerSizesUpTo(max: ComputerSize): ComputerSize[] {
   return ComputerSizeSchema.options.slice(0, ComputerSizeSchema.options.indexOf(max) + 1);
+}
+
+export function devSandboxSizesUpTo(max: ComputerSize): DevSandboxSize[] {
+  return ["small", ...computerSizesUpTo(max)];
 }
 /** What a trial may spend on computers, in cents; ending the trial early starts the full allowance. */
 export const TRIAL_SANDBOX_ALLOWANCE_CENTS = 100;
@@ -114,7 +128,7 @@ export const ByokPlanQuoteSchema = z.object({
   nextAmountCents: z.number().int().positive(),
 });
 export type ByokPlanQuote = z.infer<typeof ByokPlanQuoteSchema>;
-export const DEFAULT_MONTHLY_CREDIT_AMOUNT = 3000;
+export const DEFAULT_MONTHLY_CREDIT_AMOUNT = MODEL_CREDIT_AMOUNTS[0];
 export const ModelCreditAmountSchema = z.union(
   MODEL_CREDIT_AMOUNTS.map((amount) => z.literal(amount)),
 );
@@ -156,6 +170,15 @@ export const BillingStatusSchema = z.object({
   funding: z.enum(["byok", "credits"]).nullable().optional(),
   balanceUsd: z.number().optional(),
   monthlyAmountCents: z.number().int().positive().nullable().optional(),
+  /** How much of the monthly plan's allowance is spent; only on a live monthly plan. */
+  planUsage: z
+    .object({
+      usedPercent: z.number().min(0).max(100),
+      resetsAt: z.string(),
+      /** Purchased extra usage left, in dollars; it is spent after the monthly allowance. */
+      extraUsd: z.number().nonnegative().optional(),
+    })
+    .optional(),
   /** The server accepts a quoted amount and checks it before changing a monthly plan. */
   canChangeMonthlyCredits: z.literal(true).optional(),
   creditPurchasesEnabled: z.boolean().optional(),

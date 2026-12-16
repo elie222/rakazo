@@ -64,6 +64,15 @@ describePostgres("caller and tenant scoping (PostgreSQL)", () => {
     });
     for (const space of [shared, other])
       await system.space.create({ data: { id: space, organizationId, name: space } });
+    await system.member.createMany({
+      data: [userA, userB].map((userId) => ({
+        id: randomUUID(),
+        organizationId,
+        userId,
+        role: "member",
+        createdAt: new Date(),
+      })),
+    });
   });
 
   afterAll(async () => {

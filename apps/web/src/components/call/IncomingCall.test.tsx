@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { act, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { voiceWorkInProgress } from "../../lib/calls/call-activity";
 import { callAutoLanguage } from "../../lib/calls/call-language-preference";
 import type { CallState } from "../../lib/calls/call-session";
 import { getSnapshot, isLeavingSession, startCall } from "../../lib/calls/call-session";
@@ -66,7 +67,7 @@ async function flushFocus() {
   await act(() => vi.advanceTimersByTimeAsync(50));
 }
 function render(bots: Bot[]) {
-  act(() => root.render(<IncomingCall bots={bots} onAnswered={vi.fn()} />));
+  act(() => root.render(<IncomingCall ready bots={bots} onAnswered={vi.fn()} />));
 }
 beforeEach(() => {
   vi.useFakeTimers();
@@ -213,7 +214,9 @@ it("hangs up an answer that lands after the call view is gone", async () => {
   vi.mocked(rpc.threads.endCall).mockResolvedValue({ ok: true });
   const onAnswered = vi.fn();
   act(() =>
-    root.render(<IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />),
+    root.render(
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />,
+    ),
   );
   act(() =>
     [...container.querySelectorAll("button")]
@@ -221,7 +224,9 @@ it("hangs up an answer that lands after the call view is gone", async () => {
       .click(),
   );
   act(() => root.render(null));
+  expect(voiceWorkInProgress()).toBe(true);
   await act(async () => deliver.resolve({ opening: "Ready?", reason: "Review" }));
+  expect(voiceWorkInProgress()).toBe(false);
   expect(startCall).not.toHaveBeenCalled();
   expect(onAnswered).not.toHaveBeenCalled();
   expect(rpc.threads.endCall).toHaveBeenCalledWith(
@@ -290,7 +295,9 @@ it("sends nothing for an answer that lands while the page reloads for another se
   vi.mocked(rpc.threads.answerCall).mockReturnValue(deliver.promise);
   const onAnswered = vi.fn();
   act(() =>
-    root.render(<IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />),
+    root.render(
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />,
+    ),
   );
   act(() =>
     [...container.querySelectorAll("button")]
@@ -318,7 +325,7 @@ it("hangs up an answer that lands while a lazy route hides the call view", async
   }
   const view = (loading: boolean) => (
     <Suspense fallback={null}>
-      <IncomingCall bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />
+      <IncomingCall ready bots={[bot("call-1", start + 45_000)]} onAnswered={onAnswered} />
       <Route loading={loading} />
     </Suspense>
   );

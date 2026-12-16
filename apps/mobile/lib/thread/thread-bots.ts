@@ -46,7 +46,9 @@ export function useThreadBots({
   // The call outlives renders, so its switch check reads the newest bot list from here.
   const mentionBotsRef = useRef<MobileBot[]>([]);
   mentionBotsRef.current = mentionBots;
-  const [mentionGroups, setMentionGroups] = useState<MobileGroup[]>([]);
+  const [mentionGroups, setMentionGroups] = useState<MobileGroup[]>(
+    () => queryClient.getQueryData(rpcQuery("groups/list").queryKey) ?? [],
+  );
 
   const refreshMentionBots = useCallback(async () => {
     if (!botId && !groupId) return;
@@ -91,13 +93,15 @@ export function useThreadBots({
   const refreshMentionGroups = useCallback(async () => {
     if (!botId && !groupId) return;
     const generation = ++mentionGroupsRefreshGeneration.current;
+    const read = rpcQuery("groups/list");
     try {
       const groups = await rpc("groups/list");
+      if (generation < mentionGroupsAppliedGeneration.current) return;
+      queryClient.setQueryData(read.queryKey, groups);
       if (
         !mounted.current ||
         activeTarget.current.botId !== botId ||
-        activeTarget.current.groupId !== groupId ||
-        generation < mentionGroupsAppliedGeneration.current
+        activeTarget.current.groupId !== groupId
       )
         return;
       mentionGroupsAppliedGeneration.current = generation;
@@ -122,6 +126,7 @@ export function useThreadBots({
     mentionGroups,
     rosterSource,
     refreshMentionBots,
+    refreshMentionGroups,
     refreshMentionRoster,
   };
 }

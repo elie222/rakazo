@@ -41,7 +41,19 @@ export type MobileBot = Pick<
   | "dailyCheckIns"
   | "meetingsEnabled"
 > &
-  Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
+  Partial<
+    Pick<
+      Bot,
+      | "conversationMode"
+      | "parentBotId"
+      | "spaceId"
+      | "instructions"
+      | "snoozedUntil"
+      | "access"
+      | "canEdit"
+      | "canManageAccess"
+    >
+  >;
 export type MobileBotSection = BotSection;
 export type MobileMe = Pick<
   Me,
@@ -63,6 +75,8 @@ export type MobileMe = Pick<
   | "labsAvailable"
   | "botAvatarSet"
   | "chatPreferences"
+  | "accountCreatedAt"
+  | "dismissedChangelogIds"
 >;
 export type MobileModel = ModelCatalogEntry;
 /** Shared DTO includes headerNames only; header values remain in the server secret. */
@@ -86,7 +100,8 @@ export type MobileSpace = Space;
 export type MobileSpaceNavigation = SpaceNavigation;
 /**
  * A thread as the screen holds it: live events patch it between refreshes, and a saved chat
- * reopens without its cursor, runs, or computer.
+ * reopens with its event cursor (so a failed fetch can resume without replaying history) but
+ * without its runs or computer.
  */
 export type MobileSnapshot = Omit<
   ThreadSnapshot,
@@ -163,6 +178,7 @@ export function blockText(message: MobileMessage) {
       if (block.kind === "tool_question") return `[question: ${block.question.source}]`;
       if (block.kind === "page") return `[page: ${block.title}]`;
       if (block.kind === "image") return `[image: ${block.name ?? "attachment"}]`;
+      if (block.kind === "point_source") return `[${block.app}: ${block.label}]`;
       if (block.kind === "file") {
         return `[file: ${block.name ?? "attachment"}${block.size ? ` (${block.size} bytes)` : ""}]`;
       }

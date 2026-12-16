@@ -149,7 +149,7 @@ export interface ReplyState {
   /** What the bot wrote since its last step: empty means nothing follows the last step. */
   textSinceLastStep: string;
   /** The working line shows a note; tool status lines wait until the bot writes again. */
-  narrationStatusShowing: boolean;
+  narrationStatus: string | undefined;
   /**
    * Tool calls that land mid-sentence wait here until the narration catches up to a
    * sentence boundary, so the step chips never render in the middle of a clause.
@@ -209,6 +209,7 @@ export interface ScreenState {
 
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
+  routineScript?: string;
   routineItemNotes?: RoutineItemNote[];
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
@@ -273,6 +274,8 @@ export interface RunState {
    */
   pageUrlUncertain?: boolean;
   vaultUses: Set<string>;
+  /** The run shared its answer to a team chat channel, so it may end without another reply. */
+  teamChatBroadcastSent?: boolean;
   /** What this attempt opened with the credential proxy, made on first use. */
   credentialProxy?: {
     /** Each credential's session read, served until `until`, and the session's end as last read. */

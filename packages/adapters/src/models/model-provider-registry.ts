@@ -34,6 +34,10 @@ import {
   OPENAI_IMAGE_MODELS,
   OpenAIMediaGenerationProvider,
 } from "../providers/media/openai/openai-media.js";
+import {
+  OPENAI_CODEX_IMAGE_MODELS,
+  OpenAICodexMediaGenerationProvider,
+} from "../providers/media/openai-codex/openai-codex-media.js";
 import { OpenRouterMediaGenerationProvider } from "../providers/media/openrouter/openrouter-media.js";
 import { openRouterMediaModels } from "../providers/media/openrouter/openrouter-media-models.js";
 import { groqRequestContextWindow } from "../providers/model/groq/request-budget.js";
@@ -104,13 +108,16 @@ export interface ModelProviderDefinition {
   routingFields?: ModelRoutingField[];
   /** A connection can ask that requests only reach endpoints that keep no prompts or replies. */
   dataRetentionControl?: true;
-  /** An API key connection can also generate media, which bots then use instead of the hosted provider. */
+  /** A connection can also generate media, which bots then use instead of the hosted provider. */
   media?: {
     images?: MediaModelList;
     video?: MediaModelList;
+    /** True when this main chat model itself generates images (e.g. via a built-in tool). */
+    supportsMainModel?: (modelId: string) => boolean;
     /** A model left out is the list's default. */
     create(connection: {
       apiKey: string;
+      accountId?: string;
       zeroDataRetention?: boolean;
       imageModel?: string;
       videoModel?: string;
@@ -122,6 +129,10 @@ const bearer = (apiKey: string) => ({ Authorization: `Bearer ${apiKey}` });
 const unauthorized = async (response: Response) =>
   response.status === 401 || response.status === 403 ? MODEL_KEY_REJECTED_ERROR : undefined;
 
+const openAICodexImages: MediaModelList = {
+  defaultModel: OPENAI_CODEX_IMAGE_MODELS[0]!,
+  models: async () => OPENAI_CODEX_IMAGE_MODELS.map(({ id, label }) => ({ id, label })),
+};
 const openAIImages: MediaModelList = {
   defaultModel: OPENAI_IMAGE_MODELS[0]!,
   models: async () => OPENAI_IMAGE_MODELS.map(({ id, label }) => ({ id, label })),
@@ -163,6 +174,17 @@ export const modelProviders = {
       },
     },
     planLimits: chatGptPlanLimitsProvider,
+    media: {
+      images: openAICodexImages,
+      supportsMainModel: (modelId) =>
+        OPENAI_CODEX_IMAGE_MODELS.some((model) => model.id === modelId),
+      create: ({ apiKey, accountId, imageModel }) =>
+        new OpenAICodexMediaGenerationProvider({
+          accessToken: apiKey,
+          accountId,
+          imageModel: imageModel ?? openAICodexImages.defaultModel.id,
+        }),
+    },
   },
   openai: {
     recommendedModel: "gpt-6-luna",

@@ -1,12 +1,10 @@
-import type { ExecFileException } from "node:child_process";
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access, lstat, open, readFile, rename, unlink } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import type { ServerUpdateRun } from "@rakazo/contracts";
-import type { ComposeUpdateStep } from "@rakazo/core";
+import type { ComposeUpdateStep, UpdateRequest } from "@rakazo/core";
 import {
   chooseUpdateStrategy,
   commitImageTag,
@@ -42,6 +40,8 @@ import { createRootLogger } from "@rakazo/logging/axiom";
 import { requestLogging } from "@rakazo/logging/hono";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import type { CommandResult, UpdaterCommandRunner } from "./host-command.js";
+import { commandEnvironment, runHostCommand } from "./host-command.js";
 import type { ComputerTagChange } from "./runtime-state.js";
 import {
   COMPUTER_TAG_ENV,
@@ -57,14 +57,15 @@ import {
 import { applyStableUpdate, startUpdateSchedule } from "./schedule.js";
 
 export { applyStableUpdate } from "./schedule.js";
+export { type CommandResult, commandEnvironment, runHostCommand, type UpdaterCommandRunner };
 
 import type { UpdaterConfig } from "./updater-logic.js";
 import {
   missingSecretAssignments,
   readTagState,
+  refusedRecord,
   resolveUpdaterConfig,
   scheduledImageEnvironment,
-  truncateOutput,
   UpdateRefused,
   upToDateRecord,
 } from "./updater-logic.js";
@@ -82,130 +83,6 @@ const STEP_TIMEOUT_MS: Record<string, number> = {
 };
 const DEFAULT_TIMEOUT_MS = 120_000;
 
-export interface CommandResult {
-  ok: boolean;
-  exitCode: number | null;
-  /** Complete machine-readable stdout, bounded by the child process maxBuffer. */
-  stdout: string;
-  /** Truncated stdout/stderr for diagnostics and update step logs. */
-  output: string;
-}
-
-export type UpdaterCommandRunner = (
-  command: string,
-  args: string[],
-  options: { cwd: string; timeoutMs: number; env?: Record<string, string> },
-) => Promise<CommandResult>;
-
-const PASSTHROUGH_ENV = [
-  "PATH",
-  "HOME",
-  "LANG",
-  "LC_ALL",
-  "HTTP_PROXY",
-  "HTTPS_PROXY",
-  "NO_PROXY",
-  "http_proxy",
-  "https_proxy",
-  "no_proxy",
-  "SSL_CERT_FILE",
-  "SSL_CERT_DIR",
-  "DOCKER_HOST",
-  "DOCKER_CONFIG",
-  "DOCKER_TLS_VERIFY",
-  "DOCKER_CERT_PATH",
-] as const;
-
-/** Child processes get connectivity and Docker settings, never the application's secret-filled env. */
-export function commandEnvironment(
-  source: NodeJS.ProcessEnv,
-  overrides: Readonly<Record<string, string>> = {},
-): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of PASSTHROUGH_ENV) {
-    const value = source[key];
-    if (value !== undefined) env[key] = value;
-  }
-  // Root against a checkout the deploy user owns makes git exit 128 with "detected dubious
-  // ownership". It is declared here, not in Compose, because this allowlist drops the service
-  // environment; it is applied after `overrides` so a caller cannot widen it.
-  const deployDir = source.RAKAZO_DEPLOY_DIR?.trim();
-  const gitOwnership =
-    deployDir === undefined || deployDir === ""
-      ? {}
-      : {
-          GIT_CONFIG_COUNT: "1",
-          GIT_CONFIG_KEY_0: "safe.directory",
-          GIT_CONFIG_VALUE_0: deployDir,
-        };
-  return {
-    ...env,
-    ...overrides,
-    GIT_TERMINAL_PROMPT: "0",
-    GIT_ASKPASS: "true",
-    CI: "1",
-    ...gitOwnership,
-  };
-}
-
-function directArguments(args: readonly string[]): string[] | undefined {
-  if (!Array.isArray(args)) return undefined;
-  if (args.some((arg) => typeof arg !== "string" || arg.includes("\0"))) return undefined;
-  return [...args];
-}
-
-/**
- * git and docker only, each as argv with `shell: false`. A repository URL or a branch reaches
- * git as one argument and reaches Compose not at all, so there is no string a caller can craft
- * that becomes part of a command line, a build argument, or a service definition.
- */
-export const runHostCommand: UpdaterCommandRunner = (command, args, options) => {
-  const argv = directArguments(args);
-  if ((command !== "git" && command !== "docker") || !argv) {
-    return Promise.resolve({
-      ok: false,
-      exitCode: null,
-      stdout: "",
-      output: "Refusing to run an unexpected program.",
-    });
-  }
-  return new Promise((resolve) => {
-    const execOptions = {
-      cwd: options.cwd,
-      timeout: options.timeoutMs,
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true,
-      shell: false as const,
-      env: commandEnvironment(process.env, options.env),
-    };
-    const done = (
-      error: ExecFileException | null,
-      stdout: string | Buffer,
-      stderr: string | Buffer,
-    ) => {
-      const output = truncateOutput(`${stdout}${stderr}`);
-      if (!error) {
-        resolve({ ok: true, exitCode: 0, stdout: String(stdout), output });
-        return;
-      }
-      const exitCode = typeof error.code === "number" ? error.code : null;
-      const timedOut = Boolean(error.killed);
-      const signal = error.signal ? String(error.signal) : "killed";
-      const reason = timedOut
-        ? `Timed out after ${options.timeoutMs}ms (${signal}).`
-        : error.message;
-      resolve({
-        ok: false,
-        exitCode,
-        stdout: String(stdout),
-        output: output ? `${output}\n${reason}` : reason,
-      });
-    };
-    if (command === "git") execFile("git", argv, execOptions, done);
-    else execFile("docker", argv, execOptions, done);
-  });
-};
-
 export function createUpdaterApp(
   config: UpdaterConfig,
   options: { run?: UpdaterCommandRunner; logger?: Logger } = {},
@@ -220,6 +97,7 @@ export function createUpdaterApp(
     services: config.updateServices,
   };
   let running = false;
+  let activeRun: Promise<unknown> | null = null;
   let planInFlight: Promise<unknown> | null = null;
   /** Survives API recreate so Settings can confirm apply after the proxy drops. */
   let lastRun: ServerUpdateRun | null = null;
@@ -248,6 +126,7 @@ export function createUpdaterApp(
         imageRef: imageRef(config.image, tags.currentTag),
         running,
         lastRun,
+        capabilities: { mainChannel: true, asyncApply: true },
         autoUpdateIntervalHours: config.autoUpdateIntervalMs / 3_600_000,
         autoUpdateDisabledReason: config.autoUpdateDisabledReason,
         ...tags,
@@ -263,7 +142,8 @@ export function createUpdaterApp(
       if (planInFlight !== null) throw new UpdateRefused("A plan is already running.");
       const request = parseRequest(await body(c.req.raw));
       const work = (async () => {
-        const tags = readTagState(await readEnvFile());
+        const envContents = await readEnvFile();
+        const tags = readTagState(envContents);
         const decision = chooseUpdateStrategy(request);
         const checkout = await readCheckout();
         if (decision.strategy === "build") {
@@ -276,6 +156,21 @@ export function createUpdaterApp(
             targetTag: null as string | null,
             targetCommit,
             upToDate: upToDateForBuild(tags.currentTag, checkout.commit, targetCommit),
+            checkout,
+          };
+        }
+        if (request.channel === "main") {
+          const commit = await resolvePublishedBuild(request);
+          const imageTag = commitImageTag(commit);
+          const computer = await readManualComputer(config, envContents, imageTag, run);
+          return {
+            strategy: decision.strategy,
+            reason: `${decision.reason} Latest ${request.branch} build: ${commit.slice(0, 7)}.`,
+            currentTag: tags.currentTag,
+            previousTag: tags.previousTag,
+            targetTag: imageTag,
+            targetCommit: commit,
+            upToDate: imageTag === tags.currentTag && (computer?.current ?? true),
             checkout,
           };
         }
@@ -303,6 +198,23 @@ export function createUpdaterApp(
   app.post("/apply", async (c) => {
     try {
       const request = parseRequest(await body(c.req.raw));
+      if (c.req.query("async") === "1") {
+        if (running) throw new UpdateRefused("An update is already running.");
+        running = true;
+        const startedAt = new Date().toISOString();
+        const job = apply(request)
+          .catch((error) => {
+            const record = refusedRecord(request, startedAt, error);
+            options.logger?.error("background update failed", { error: record.error });
+            rememberRun(record);
+          })
+          .finally(() => {
+            running = false;
+            if (activeRun === job) activeRun = null;
+          });
+        activeRun = job;
+        return c.json({ started: true }, 202);
+      }
       return c.json(await withRunLock(() => apply(request)));
     } catch (error) {
       return refusal(c, error);
@@ -318,15 +230,31 @@ export function createUpdaterApp(
   });
 
   return Object.assign(app, {
+    waitForActiveRun: async () => {
+      await activeRun;
+    },
     // In-process entry point: scheduled work cannot weaken its safeguards or choose a fork.
     applyScheduledUpdate: () =>
       withRunLock(async () => {
-        if (config.autoUpdateDisabledReason)
-          throw new UpdateRefused(config.autoUpdateDisabledReason);
-        if (config.image !== OFFICIAL_SERVER_IMAGE) {
-          throw new UpdateRefused("Scheduled updates require the official stable release image.");
+        const request = {
+          repoUrl: OFFICIAL_REPO_URL,
+          branch: "main",
+          official: true,
+          channel: "stable",
+        } as const;
+        const startedAt = new Date().toISOString();
+        try {
+          if (config.autoUpdateDisabledReason)
+            throw new UpdateRefused(config.autoUpdateDisabledReason);
+          if (config.image !== OFFICIAL_SERVER_IMAGE) {
+            throw new UpdateRefused("Scheduled updates require the official stable release image.");
+          }
+          return await apply(request, true);
+        } catch (error) {
+          // No one is watching a scheduled run, so /admin reads its failure from lastRun.
+          rememberRun(refusedRecord(request, startedAt, error));
+          throw error;
         }
-        return apply({ repoUrl: OFFICIAL_REPO_URL, branch: "main", official: true }, true);
       }),
   });
 
@@ -340,7 +268,7 @@ export function createUpdaterApp(
 
   /** The sidecar is its own trust boundary: it re-validates rather than trusting the API's checks. */
   function parseRequest(input: unknown) {
-    const source = (input ?? {}) as { repoUrl?: unknown; branch?: unknown };
+    const source = (input ?? {}) as { repoUrl?: unknown; branch?: unknown; channel?: unknown };
     const result = validateUpdateRequest(source);
     if ("error" in result) throw new UpdateRefused(result.error);
     return result.request;
@@ -489,6 +417,31 @@ export function createUpdaterApp(
     };
   }
 
+  /** Main images publish on a separate cadence. Pin the snapshot instead of pulling a moving tag. */
+  async function resolvePublishedBuild(request: UpdateRequest) {
+    if (request.branch !== "main") return resolveRemoteHead(request);
+    const inspected = await run(
+      "docker",
+      [
+        "buildx",
+        "imagetools",
+        "inspect",
+        imageRef(config.image, "edge"),
+        "--format",
+        '{{range .Image}}{{or (index .Config.Labels "org.opencontainers.image.revision") "missing"}}{{println}}{{end}}',
+      ],
+      { cwd: config.deployDir, timeoutMs: STEP_TIMEOUT_MS.remote ?? DEFAULT_TIMEOUT_MS },
+    );
+    const revisions = new Set(inspected.stdout.trim().split(/\s+/));
+    const [commit] = revisions;
+    if (!inspected.ok || revisions.size !== 1 || !commit || !isGitCommit(commit)) {
+      throw new UpdateRefused(
+        "Could not verify the published main snapshot. Check the edge image in the registry.",
+      );
+    }
+    return commit.toLowerCase();
+  }
+
   /** The branch head on the remote, read without fetching, so a plan does not mutate the checkout. */
   async function resolveRemoteHead(request: { repoUrl: string; branch: string }) {
     const ref = `refs/heads/${request.branch}`;
@@ -518,10 +471,7 @@ export function createUpdaterApp(
     return currentTag === forkImageTag(commit);
   }
 
-  async function apply(
-    request: { repoUrl: string; branch: string; official: boolean },
-    scheduled = false,
-  ) {
+  async function apply(request: UpdateRequest, scheduled = false) {
     const decision = chooseUpdateStrategy(request);
     const envContents = await readEnvFile();
     const imageEnvironment = scheduled ? scheduledImageEnvironment(config, envContents) : undefined;
@@ -559,44 +509,57 @@ export function createUpdaterApp(
     let targetCommit: string | null = null;
     let releaseTag: string | null = null;
     if (decision.strategy === "pull") {
-      const target = await resolveRelease(request.repoUrl);
-      if (scheduled) {
-        const runtime = await readScheduledRuntime(config, target.releases, run);
-        const computer = await readScheduledComputer(
-          config,
-          runtime,
-          envContents,
-          target.imageTag,
-          run,
-        );
-        await cacheRuntimeBaseline(config, runtime, run);
-        recoveryAllowed =
-          runtime.uniform &&
-          runtime.baseline.tag !== target.imageTag &&
-          (computer?.uniform ?? true);
-        computerTags = computer?.tags;
-        const current =
-          runtime.uniform && runtime.services.every((service) => service.commit === target.commit);
-        if (current && (computer?.current ?? true)) {
-          const pins: Record<string, string> = {};
-          if (tags.currentTag !== target.imageTag) pins[IMAGE_TAG_ENV] = target.imageTag;
-          if (computer && computer.envTag !== target.imageTag)
-            pins[COMPUTER_TAG_ENV] = target.imageTag;
-          if (Object.keys(pins).length > 0) await writeEnvAssignments(pins);
-          return rememberRun(upToDateRecord(request, target.imageTag, "pull", target.commit));
-        }
-        // Recovery pins must describe the observed runtime rather than a stale environment file.
-        tags.currentTag = runtime.baseline.tag;
-        fromCommit = runtime.baseline.commit;
-      } else {
-        const computer = await readManualComputer(config, envContents, target.imageTag, run);
+      if (!scheduled && request.channel === "main") {
+        const commit = await resolvePublishedBuild(request);
+        const imageTag = commitImageTag(commit);
+        const computer = await readManualComputer(config, envContents, imageTag, run);
         computerTags = computer?.tags;
         computerCurrent = computer?.current ?? true;
         recoveryAllowed = computer?.uniform ?? true;
+        targetTag = imageTag;
+        targetCommit = commit;
+        releaseTag = null;
+      } else {
+        const target = await resolveRelease(request.repoUrl);
+        if (scheduled) {
+          const runtime = await readScheduledRuntime(config, target.releases, run);
+          const computer = await readScheduledComputer(
+            config,
+            runtime,
+            envContents,
+            target.imageTag,
+            run,
+          );
+          await cacheRuntimeBaseline(config, runtime, run);
+          recoveryAllowed =
+            runtime.uniform &&
+            runtime.baseline.tag !== target.imageTag &&
+            (computer?.uniform ?? true);
+          computerTags = computer?.tags;
+          const current =
+            runtime.uniform &&
+            runtime.services.every((service) => service.commit === target.commit);
+          if (current && (computer?.current ?? true)) {
+            const pins: Record<string, string> = {};
+            if (tags.currentTag !== target.imageTag) pins[IMAGE_TAG_ENV] = target.imageTag;
+            if (computer && computer.envTag !== target.imageTag)
+              pins[COMPUTER_TAG_ENV] = target.imageTag;
+            if (Object.keys(pins).length > 0) await writeEnvAssignments(pins);
+            return rememberRun(upToDateRecord(request, target.imageTag, "pull", target.commit));
+          }
+          // Recovery pins must describe the observed runtime rather than a stale environment file.
+          tags.currentTag = runtime.baseline.tag;
+          fromCommit = runtime.baseline.commit;
+        } else {
+          const computer = await readManualComputer(config, envContents, target.imageTag, run);
+          computerTags = computer?.tags;
+          computerCurrent = computer?.current ?? true;
+          recoveryAllowed = computer?.uniform ?? true;
+        }
+        targetTag = target.imageTag;
+        targetCommit = target.commit;
+        releaseTag = target.releaseTag;
       }
-      targetTag = target.imageTag;
-      targetCommit = target.commit;
-      releaseTag = target.releaseTag;
       if (!scheduled && targetTag === tags.currentTag && computerCurrent) {
         return rememberRun(upToDateRecord(request, targetTag, "pull", targetCommit));
       }
@@ -688,7 +651,7 @@ export function createUpdaterApp(
    * leaves the deployment's `.env` pointing at an image the host does not have.
    */
   async function execute(input: {
-    request: { repoUrl: string; branch: string };
+    request: { repoUrl: string; branch: string; channel?: UpdateRequest["channel"] };
     strategy: "pull" | "build";
     recoveryAllowed?: boolean;
     imageEnvironment?: Record<string, string>;
@@ -818,7 +781,15 @@ export function createUpdaterApp(
 
       for (const step of composeSteps) {
         if (!(await runStep(record, step, composeEnv))) {
-          const primaryError = record.error ?? `${step.label} failed.`;
+          const missingMainImage =
+            step.id === "pull" &&
+            input.request.channel === "main" &&
+            /manifest unknown|failed to resolve reference "[^"\n]+": (?:\S+: )?not found\b/i.test(
+              record.steps.at(-1)?.output ?? "",
+            );
+          const primaryError = missingMainImage
+            ? "An image for the selected main build is unavailable. It may still be publishing."
+            : (record.error ?? `${step.label} failed.`);
           // The failed revision may have changed Compose or files it references. The old image
           // must be recreated from the old checkout, using the same configured Compose target.
           const checkoutRestored = await restoreCheckout();
@@ -853,7 +824,11 @@ export function createUpdaterApp(
               ? `${primaryError} The updater restored the previously running ${input.fromTag} image${envRestored ? " and its environment pin" : ", but could not restore the environment pin"}. Read the failed step output before retrying.`
               : `${primaryError} Automatic recovery to ${input.fromTag} ${checkoutRestored ? "also failed" : "was skipped because the previous checkout could not be restored"}${envRestored ? "" : ", and the environment pin could not be restored"}. The runtime may contain a mix of versions; use the recorded commands to recover it manually.`;
           } else {
-            record.restartAdvice = `${primaryError} No service was recreated${envRestored ? ", and the prior environment pin was restored" : ", but the prior environment pin could not be restored"}. Read the failed step output before retrying.`;
+            const nextStep =
+              missingMainImage && envRestored
+                ? "Try again in a few minutes."
+                : "Read the failed step output before retrying.";
+            record.restartAdvice = `${primaryError} No service was recreated${envRestored ? ", and the prior environment pin was restored" : ", but the prior environment pin could not be restored"}. ${nextStep}`;
           }
           record.error = primaryError;
           return record;
@@ -940,6 +915,7 @@ async function startUpdater() {
     if (stopping) return;
     stopping = true;
     await stopSchedule();
+    await app.waitForActiveRun();
     await closeListeningServer(server);
     await logger.flush({ timeoutMs: 2_000 });
     process.exit(0);

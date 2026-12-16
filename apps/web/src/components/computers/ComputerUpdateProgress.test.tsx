@@ -32,6 +32,7 @@ vi.mock("@rakazo/ui-web", () => ({
   DialogContent: ({ children, ...props }: ComponentProps<"div">) => (
     <div {...props}>{children}</div>
   ),
+  DialogFooter: ({ children, ...props }: ComponentProps<"div">) => <div {...props}>{children}</div>,
   DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
   Spinner: () => <span />,
   cn: (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" "),

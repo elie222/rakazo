@@ -26,6 +26,7 @@ const APPROVAL_EXEMPT_TOOLS = new Set([
   "search_history",
   "write_file",
   "shell",
+  "sandbox",
   "open_path",
   "launch_app",
   "remember",
@@ -56,6 +57,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "browser_snapshot",
   "cloud_agent_status",
   "computer_observe",
+  "get_team_chat_message_link",
   "list_files",
   "user_computer_list",
   "list_fleet",
@@ -114,6 +116,7 @@ const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   "place_call",
   "respond_agent_connection",
   "set_child_instructions",
+  "suggest_approval_rule",
 ]);
 
 const READ_ONLY_CONNECTOR_PATTERN = /(^|[_-])(get|list|search|find|read)([_-]|$)/i;
@@ -468,6 +471,8 @@ function whatCouldSend(
   switch (toolName) {
     case "shell":
       return "other";
+    case "sandbox":
+      return args.action === "exec" ? "other" : undefined;
     case "browser_navigate":
       return "page";
     case "open_path":

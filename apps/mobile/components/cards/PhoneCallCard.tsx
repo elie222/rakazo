@@ -23,6 +23,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { ThreadCard } from "./ThreadCard";
 
 /** A phone call the bot placed for the user, from dialing to its outcome. */
 export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
@@ -49,7 +50,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     ]);
   }
   return (
-    <View testID="phone-call-card" style={[styles.card, { backgroundColor: native.fill }]}>
+    <ThreadCard testID="phone-call-card" sizing="fill" gap={8}>
       <View style={styles.header}>
         <NativeSymbol
           ios={live ? "phone.arrow.up.right" : "phone.down"}
@@ -116,7 +117,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
         </Pressable>
       ) : null}
       {open && block.lines > 0 ? <PhoneCallTranscript block={block} /> : null}
-    </View>
+    </ThreadCard>
   );
 }
 
@@ -207,13 +208,6 @@ function PhoneCallTranscript({ block }: { block: PhoneCallBlock }) {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    alignSelf: "stretch",
-    borderRadius: 18,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 8,
-  },
   header: { flexDirection: "row", alignItems: "center", gap: 10 },
   heading: { flex: 1, minWidth: 0 },
   subline: { flexDirection: "row", gap: 8 },

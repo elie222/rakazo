@@ -14,6 +14,7 @@ import {
   loadAdminDeploymentModelKey,
   matchingAdminDeploymentModel,
 } from "../../models/deployment-model.js";
+import { readModelCredential } from "../../models/model-credential-read.js";
 import {
   persistRefreshedModelCredential,
   refreshStoredModelCredential,
@@ -364,7 +365,12 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       where: { id: credential.secretId, userId: bot.userId, spaceId: null },
     });
     if (!secret) return null;
-    const plaintext = await this.deps.secrets.load(secret.ciphertext, secret.id);
+    const plaintext = await readModelCredential(
+      this.deps.secrets,
+      secret.ciphertext,
+      secret.id,
+      "team_chat",
+    );
     const retire = retireToReconnectMarker(
       this.deps.prisma,
       this.deps.secrets,

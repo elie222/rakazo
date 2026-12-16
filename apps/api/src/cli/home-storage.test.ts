@@ -38,7 +38,7 @@ export class ObjectAgentHomeStore {
     return ["first", "second"];
   }
   async hydrate(key, options) {
-    if (options?.keepLiveCache) throw Error("must refresh stale caches");
+    if (options?.mount === "reconnect") throw Error("must refresh stale caches");
     console.log("hydrate: " + key);
   }
   async migrateLocal(key, { replaceStored }) {

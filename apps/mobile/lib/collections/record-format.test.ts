@@ -1,0 +1,40 @@
+import type { CollectionField } from "@rakazo/contracts";
+import { describe, expect, it } from "vitest";
+import { formatFieldValue } from "./record-format";
+
+describe("formatFieldValue", () => {
+  it("shows option labels for a multi-select field instead of option ids", () => {
+    const field: CollectionField = {
+      id: "stage",
+      name: "Stage",
+      type: "multi_select",
+      options: [
+        { id: "in_progress", label: "Working on it" },
+        { id: "done", label: "Finished" },
+      ],
+    };
+    expect(formatFieldValue(field, ["in_progress", "done"], "Yes", "No")).toBe(
+      "Working on it, Finished",
+    );
+  });
+
+  it("shows an impossible stored day as stored instead of the next month", () => {
+    const field: CollectionField = { id: "due", name: "Due", type: "date" };
+    expect(formatFieldValue(field, "2026-04-31", "Yes", "No")).toBe("2026-04-31");
+    expect(formatFieldValue(field, "2026-12-01T99:00:00Z", "Yes", "No")).toBe(
+      "2026-12-01T99:00:00Z",
+    );
+  });
+
+  it("shows a date saved with a time as a readable day", () => {
+    const field: CollectionField = { id: "due", name: "Due", type: "date" };
+    const savedAt = new Date(2026, 5, 1, 9, 30).toISOString();
+    expect(formatFieldValue(field, savedAt, "Yes", "No")).toBe(
+      new Date(2026, 5, 1).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      }),
+    );
+  });
+});

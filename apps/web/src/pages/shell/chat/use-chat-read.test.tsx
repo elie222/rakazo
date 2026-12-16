@@ -43,7 +43,8 @@ const rpc = {
   threads: { markRead: request("markRead"), markUnread: request("markUnread") },
 } as unknown as ReturnType<typeof createSpaceRpc>;
 
-function Harness({ active, group }: { active?: Bot; group?: Group }) {
+type Chat = { active?: Bot; group?: Group; hidden?: boolean };
+function Harness({ active, group, hidden }: Chat) {
   const [bots, setBots] = useState([botA, botB]);
   const [groups, setGroups] = useState([groupG]);
   const read = useChatRead({
@@ -51,6 +52,8 @@ function Harness({ active, group }: { active?: Bot; group?: Group }) {
     active,
     groupId: group?.id,
     activeGroup: group,
+    hidden,
+    snoozeNow: 0,
     setBots,
     setGroups,
   });
@@ -64,7 +67,7 @@ async function flush() {
   });
 }
 
-async function open(chat: { active?: Bot; group?: Group }) {
+async function open(chat: Chat) {
   act(() => root.render(<Harness {...chat} />));
   await flush();
 }
@@ -98,6 +101,16 @@ afterEach(() => {
 });
 
 describe("useChatRead automatic reads", () => {
+  it("waits for the transcript to open when only the composer has focus", async () => {
+    await open({ active: botA, hidden: true });
+    await focus();
+    act(() => latest.read.markBotReadIfVisible(botA.id));
+    await flush();
+    expect(sent()).toEqual([]);
+    await open({ active: botA });
+    expect(sent()).toEqual([["markRead", botA.id]]);
+  });
+
   it("reads an open bot and clears its unread flag", async () => {
     await open({ active: botA });
     expect(sent()).toEqual([["markRead", "bot-a"]]);

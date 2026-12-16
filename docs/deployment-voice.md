@@ -5,9 +5,13 @@ optional, self-hosted operation. Members' explicit account connections, Space co
 an empty copy), and bot voice choices retain precedence. A broken member connection is not
 silently replaced with an operator-paid one. Device speech continues to run on the device.
 
-The existing call session still sends a recognized utterance through the normal thread/run path,
-then speaks its reply. Reasoning keeps its selected connection and funding source, tools and
-approvals. Speech costs are operator costs; this path never touches model-credit balances.
+Turn-based call sessions send a recognized utterance through the normal thread/run path, then speak
+its reply. When `DEPLOYMENT_VOICE` uses a realtime-capable provider (`google`, `openai`, or `xai`),
+sets `"allowUnmeteredUsage": true`, and prices `pricing.transcribe` in `"seconds"`, web and desktop
+calls can also open live speech-to-speech sessions over `/api/voice/live` (capped to
+`maxRequestMicros / microsPerUnit`, at most 10 minutes, and settled by elapsed seconds). Reasoning
+keeps its selected connection and funding source, tools and approvals. Speech costs are operator
+costs; this path never touches model-credit balances.
 
 ## Configure
 
@@ -117,3 +121,41 @@ pending/unresolved rows; they intentionally reduce available allowance until res
 A completed request whose settlement write fails still returns its audio or transcript. The error
 log identifies `speechCostId`, provider, operation and provider request ID (when available), so an
 operator can locate its pending row without transcript, audio or credentials in the log.
+
+## Ordered live voice backups
+
+The top-level provider is always first. To try OpenAI after Google, for example, add this
+field inside the existing secret `DEPLOYMENT_VOICE` JSON object with Google as primary.
+Append more entries in priority order. Replace the example key and illustrative rates
+with your own reviewed values. Deploy server support before adding the field.
+
+```json
+{
+  "liveFallbacks": [
+    {
+      "provider": "openai",
+      "connection": { "plaintext": "FAKE_BACKUP_API_KEY" },
+      "voiceId": "marin",
+      "pricing": {
+        "model": "gpt-realtime-2.1-mini",
+        "unit": "seconds",
+        "microsPerUnit": 100,
+        "maxRequestMicros": 60000,
+        "source": "https://pricing.example/live",
+        "version": "example-v1"
+      }
+    }
+  ]
+}
+```
+
+Each provider must be distinct and support realtime calls. Each backup uses its own
+live model, voice, server key and per-second estimate. On a rate limit or unavailable
+service during startup, the server tries approved backups in order. Each attempt reserves
+its own maximum against the same speech allowance. Explicit startup refusals and cancellations
+before dispatch release the reservation before another attempt. Failures with unknown usage
+retain their reservations. The connected session settles by elapsed time.
+
+A caller can decline a backup and still call. An established call stays on one service.
+Screen sharing, personal connections, dictation and read-aloud keep their existing routing.
+Omit the list or set it to `[]` to disable backups.

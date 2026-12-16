@@ -24,6 +24,8 @@ export async function connectMeetingCalendar(rpc: RpcClient, botId: string, sign
   const started = await rpc.meetingCalendar.begin({ botId, client: "desktop", loopbackPort });
   signal.throwIfAborted();
   const deadline = deadlineSignal(10 * 60_000, signal);
+  const cleanup = new AbortController();
+  const waitSignal = AbortSignal.any([deadline, cleanup.signal]);
   let release: (() => void) | undefined;
   const returned = new Promise<string>((resolve) => {
     release = oauth.onCallback(({ code, state }) => {
@@ -33,7 +35,7 @@ export async function connectMeetingCalendar(rpc: RpcClient, botId: string, sign
   try {
     const [, code] = await Promise.all([
       oauth.open(started.authorizationUrl),
-      withAbort(returned, deadline),
+      withAbort(returned, waitSignal),
     ]);
     if (code === DESKTOP_MEETING_CALENDAR_UNAVAILABLE) {
       throw new Error(t`Calendar sign-in is temporarily unavailable.`);
@@ -45,6 +47,7 @@ export async function connectMeetingCalendar(rpc: RpcClient, botId: string, sign
       await rpc.meetingCalendar.complete({ state: started.state, code });
     }
   } finally {
+    cleanup.abort();
     release?.();
     if (deadline.aborted) await oauth.cancel?.(started.authorizationUrl);
   }

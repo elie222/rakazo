@@ -39,6 +39,7 @@ All of these are optional:
 RAKAZO_EXTRA_AUTH_ORIGINS=   # extra origins allowed to sign in and call the API; see below
 SIGNUPS_ENABLED=true
 SIGNUP_ALLOWLIST=you@example.com,@company.com
+AUTH_ENROLLMENT_ORGANIZATION_ID= # optional team for new SSO or SCIM accounts, see self-host-accounts.md
 SCIM_BEARER_TOKEN=        # lets your identity provider add and remove accounts; see self-host-accounts.md
 SANDBOX_PROVIDER=docker   # none, docker, e2b, novita, daytona, createos, boat, boxd, instabox, digitalocean, wuying, incus, exe, local-vm, kubernetes, railway; desktop runs commands on this host; keep fake only for pnpm test. Each provider's own keys are in .env.example.
 AGENT_RUNTIME=pi          # Keep scripted only for pnpm test.
@@ -115,7 +116,7 @@ callbacks.
 
 | Variable                      | Default          | Effect                                                                                                                                                                               |
 | ----------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `TICKET_BOARD_ENABLED`        | `false`          | Turns the ticket board on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                 |
+| `TICKET_BOARD_ENABLED`        | `false`          | Turns Tasks on for every account. Otherwise each person turns it on in **Settings → Labs**. Set it on the API and worker.                                                            |
 | `USER_DEVICES_ENABLED`        | on               | `false` stops signed-in desktop apps from letting bots run commands on the user's own computer. Set it on the API and worker.                                                        |
 | `PI_SESSION_RECORDING`        | off              | `true` records agent sessions as JSONL under `DATA_DIR/pi-sessions`. The files are not encrypted, so do not use it on a shared or multi-tenant install.                              |
 | `PRIVACY_POLICY_URL`          | Rakazo's policy  | The privacy policy linked from the AI data-sharing notice. Set it on the API.                                                                                                        |
@@ -188,9 +189,13 @@ Run `pg_dump` as the owner. The app login would only dump rows it is allowed to 
 
 ## Database connections
 
-The API keeps a pool of 4 Postgres connections and the worker a pool of 8. `DB_POOL_MAX` sets both
+The API and worker each keep a pool of 8 Postgres connections by default. `DB_POOL_MAX` sets both
 to the same value, so size it for the worker: Graphile Worker needs at least 6, and the worker also
 holds three listening connections and a leadership connection.
+On migrated databases, billing uses durable seat updates even with in-memory run wakeups.
+With billing enabled, each API reserves one additional connection for the seat worker’s
+listener. When `REALTIME_DATABASE_URL` differs, only that listener uses the separate address.
+Queue operations still use `DATABASE_URL`, so the listener login needs no Graphile queue permissions.
 
 `REALTIME_DATABASE_URL` sends the long-lived `LISTEN` connections that carry live updates to a
 different address than `DATABASE_URL`, for example a direct connection when `DATABASE_URL` goes
@@ -283,6 +288,11 @@ every tunnel on the checked address.
 ```env
 RAKAZO_PROXY_CONNECT_BY_HOSTNAME_HOSTS=api.example.com,*.downloads.example.com
 ```
+
+Proxies such as mihomo and sing-box can answer DNS with placeholder addresses from
+`198.18.0.0/15` (Fake-IP). Rakazo refuses those like any private address, so web fetches and
+connectors fail with "resolves to a private address". Make the proxy return real addresses to
+Rakazo: in mihomo, set `enhanced-mode: redir-host`.
 
 For mirrors of the installer and images, see [restricted networks](./self-host-restricted-network.md).
 

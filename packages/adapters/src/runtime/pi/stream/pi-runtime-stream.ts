@@ -11,6 +11,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { isAbortError } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { Dispatcher } from "undici";
 import { createNodeFetchDispatcher } from "../../../network/proxy-dispatcher.js";
 import { fetchPairedWithDispatcher, isNodeFetch } from "../../../network/undici-fetch.js";
@@ -191,6 +192,22 @@ function boundRetryableErrorBody(response: Response, idleTimeoutMs: number): Res
 
 let modelDispatcher: Dispatcher | undefined;
 
+function isBrokenHttp2SessionError(error: unknown, depth = 0): boolean {
+  if (depth > 4 || error == null || typeof error !== "object") return false;
+  const record = error as { code?: unknown; message?: unknown; cause?: unknown };
+  const text = `${typeof record.code === "string" ? record.code : ""} ${
+    typeof record.message === "string" ? record.message : ""
+  }`.toLowerCase();
+  if (
+    /err_http2_(?:invalid_session|goaway_session|stream_cancel)|session has been destroyed|pending stream has been canceled/.test(
+      text,
+    )
+  ) {
+    return true;
+  }
+  return isBrokenHttp2SessionError(record.cause, depth + 1);
+}
+
 function modelRequestFetch(
   fetchImpl: ModelsSimpleStreamOptions["fetch"],
   idleTimeoutMs: number,
@@ -203,7 +220,8 @@ function modelRequestFetch(
     const viaNodeFetch =
       !(init && "dispatcher" in init) && isNodeFetch(fetchImpl ?? globalThis.fetch);
     if (viaNodeFetch) modelDispatcher ??= createNodeFetchDispatcher();
-    const request = viaNodeFetch ? { ...init, dispatcher: modelDispatcher } : init;
+    const usedDispatcher = viaNodeFetch ? modelDispatcher : undefined;
+    const request = usedDispatcher ? { ...init, dispatcher: usedDispatcher } : init;
     const transport =
       request && "dispatcher" in request
         ? fetchPairedWithDispatcher(fetchImpl)
@@ -211,6 +229,14 @@ function modelRequestFetch(
     try {
       return boundRetryableErrorBody(await transport(input, request), idleTimeoutMs);
     } catch (error) {
+      if (
+        usedDispatcher &&
+        modelDispatcher === usedDispatcher &&
+        isBrokenHttp2SessionError(error)
+      ) {
+        modelDispatcher = undefined;
+        void bestEffort("close model dispatcher", usedDispatcher.close());
+      }
       const requestSignal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
       // The SDK's per-request timer aborts its fetch while the stream's signal is still live.
       // Keep that distinction before the SDK flattens both the error and its cause into text.

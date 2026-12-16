@@ -38,7 +38,7 @@ type ScreenHeaderIconAction = {
 
 export type ScreenHeaderMenuProps = {
   label: string;
-  items: readonly { id: string; label: string; selected?: boolean }[];
+  items: readonly { id: string; label: string; selected?: boolean; destructive?: boolean }[];
   onSelect: (id: string) => void;
 };
 
@@ -145,12 +145,13 @@ function toNativeHeaderItem(
       accessibilityLabel: entry.label,
       icon: { type: "sfSymbol", name: entry.symbol },
       menu: {
-        items: entry.items.map(({ id, label, selected }) => ({
+        items: entry.items.map(({ id, label, selected, destructive }) => ({
           type: "action",
           label,
           ...(selected !== undefined
             ? { state: selected ? ("on" as const) : ("off" as const) }
             : {}),
+          ...(destructive ? { destructive: true } : {}),
           onPress: () => {
             const now = latest.current?.[index];
             if (now?.kind === "menu") now.onSelect(id);

@@ -6,8 +6,13 @@ import type {
   ComputerInput,
   ComputerRef,
   ControlLeaseRef,
+  DevSandboxCommandRequest,
+  DevSandboxCreateRequest,
+  DevSandboxRef,
+  DevSandboxTemplateTarget,
   PortableFile,
   ProcessEvent,
+  SandboxDestroyOptions,
   SandboxProvider,
   ScreenRequest,
   SecretStore,
@@ -33,6 +38,7 @@ import { computerSignInToken } from "../sign-in/computer-sign-in-token.js";
 import {
   ConfiguredSandbox,
   computerCreatedOnOwnConnection,
+  loadAccountComputerSettings,
   loadComputerOwnerSettings,
   loadComputerProviderSelection,
 } from "./configured-sandbox.js";
@@ -60,6 +66,7 @@ export async function createRunSandbox(
     {
       onSecretChange: secrets.onChange?.bind(secrets),
       loadOwn: (homeKey) => loadComputerOwnerSettings(prisma, secrets, homeKey, true),
+      loadOwnUser: (userId) => loadAccountComputerSettings(prisma, secrets, userId, true),
       createdOnOwnConnection: (computer) => computerCreatedOnOwnConnection(prisma, computer),
       createProvider: (settings) => {
         const descriptor = computerProviderDescriptor(settings.provider);
@@ -360,10 +367,57 @@ export class HostAwareSandbox implements SandboxProvider {
     return this.route(computer).stop(computer, context, options);
   }
 
-  destroy(computer: ComputerRef, context: AdapterContext, options?: { discardUnsaved?: boolean }) {
+  async assertDestroyConnection(computer: ComputerRef, signal: AbortSignal) {
+    await this.route(computer).assertDestroyConnection?.(computer, signal);
+  }
+
+  destroy(computer: ComputerRef, context: AdapterContext, options?: SandboxDestroyOptions) {
     const provider = this.route(computer);
     return options
       ? provider.destroy(computer, context, options)
       : provider.destroy(computer, context);
+  }
+
+  resolveDevSandboxConnection(userId: string) {
+    return this.isolated.resolveDevSandboxConnection?.(userId) ?? Promise.resolve(null);
+  }
+
+  createDevSandbox(request: DevSandboxCreateRequest, context: AdapterContext) {
+    if (!this.isolated.createDevSandbox) {
+      return Promise.reject(new Error("Dev sandboxes are unavailable on this computer provider"));
+    }
+    return this.isolated.createDevSandbox(request, context);
+  }
+
+  execDevSandbox(
+    sandbox: DevSandboxRef,
+    request: DevSandboxCommandRequest,
+    context: AdapterContext,
+  ) {
+    if (!this.isolated.execDevSandbox) {
+      throw new Error("Dev sandboxes are unavailable on this computer provider");
+    }
+    return this.isolated.execDevSandbox(sandbox, request, context);
+  }
+
+  deleteDevSandbox(sandbox: DevSandboxRef, signal: AbortSignal) {
+    if (!this.isolated.deleteDevSandbox) {
+      return Promise.reject(new Error("Dev sandboxes are unavailable on this computer provider"));
+    }
+    return this.isolated.deleteDevSandbox(sandbox, signal);
+  }
+
+  saveDevTemplate(sandbox: DevSandboxRef, templateRef: string, context: AdapterContext) {
+    if (!this.isolated.saveDevTemplate) {
+      return Promise.reject(new Error("Dev sandbox templates are unavailable on this provider"));
+    }
+    return this.isolated.saveDevTemplate(sandbox, templateRef, context);
+  }
+
+  deleteDevTemplate(template: DevSandboxTemplateTarget, signal: AbortSignal) {
+    if (!this.isolated.deleteDevTemplate) {
+      return Promise.reject(new Error("Dev sandbox templates are unavailable on this provider"));
+    }
+    return this.isolated.deleteDevTemplate(template, signal);
   }
 }

@@ -8,7 +8,6 @@ import {
   encodeStripeForm,
   mapStripeSubscriptionStatus,
   parseStripeWebhook,
-  STRIPE_API_VERSION,
   StripeBillingProvider,
   signStripeWebhook,
   stripeBillingConfigFromEnv,
@@ -65,8 +64,7 @@ describe("Stripe billing HTTP boundary", () => {
 
     await provider.createCheckout({ customerId, seats: 4, ...urls });
     const plain = wire.requests.at(-1)!;
-    expect(STRIPE_API_VERSION).toBe("2026-09-30.endive");
-    expect(plain.headers.get("stripe-version")).toBe(STRIPE_API_VERSION);
+    expect(plain.headers.get("stripe-version")).toBe("2026-09-30.endive");
     expect(plain.form["subscription_data[billing_mode][type]"]).toBe("classic");
     expect(plain.headers.get("content-type")).toBe("application/x-www-form-urlencoded");
     expect(plain.form).toMatchObject({
@@ -219,6 +217,25 @@ describe("Stripe billing HTTP boundary", () => {
     await seedHistory(wire, provider, customerId, ["active", "canceled"]);
     await provider.updateSeats(customerId, 7);
     expect(wire.subscriptions.map((s) => s.items.data[0]!.quantity)).toEqual([7, 1]);
+  });
+
+  it("checks the seat writer again before retrying a transient failure", async () => {
+    const { wire, provider } = setup((wire) => async (input, init) => {
+      if (new URL(String(input)).pathname.startsWith("/v1/subscription_items/"))
+        wire.failures.push({ status: 503, message: "Try again" });
+      return wire.fetch(input, init);
+    });
+    const { customerId } = await provider.createCustomer(owner);
+    await seedHistory(wire, provider, customerId, ["active"]);
+    const lost = new Error("Lease lost");
+    const beforeWrite = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(lost);
+    await expect(provider.updateSeats(customerId, 7, beforeWrite)).rejects.toBe(lost);
+    expect(wire.requests.filter((r) => r.path.startsWith("/v1/subscription_items/"))).toHaveLength(
+      1,
+    );
   });
 
   const writes = {

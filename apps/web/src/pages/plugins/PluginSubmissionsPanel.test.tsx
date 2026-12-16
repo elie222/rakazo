@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   submissions: vi.fn(),
+  submissionCounts: vi.fn(),
   review: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -26,6 +27,13 @@ vi.mock("../../lib/query/query", async (importOriginal) => ({
         queryOptions: ({ input }: { input: { status: string } }) => ({
           queryKey: ["submissions", input.status],
           queryFn: () => api.submissions(input),
+        }),
+      },
+      submissionCounts: {
+        key: () => ["submissionCounts"],
+        queryOptions: () => ({
+          queryKey: ["submissionCounts"],
+          queryFn: () => api.submissionCounts(),
         }),
       },
       catalog: { key: () => ["catalog"] },
@@ -47,6 +55,20 @@ vi.mock("@rakazo/ui-web", () => {
     }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
       <button type="button" {...props} />
     ),
+    Checkbox: ({
+      checked,
+      onCheckedChange,
+      ...props
+    }: Omit<ComponentProps<"input">, "type" | "onChange"> & {
+      onCheckedChange?: (checked: boolean) => void;
+    }) => (
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onCheckedChange?.(event.target.checked)}
+        {...props}
+      />
+    ),
     Dialog: ({ open, children }: { open: boolean; children?: ReactNode }) =>
       open ? <div role="dialog">{children}</div> : null,
     DialogContent: Pass,
@@ -59,6 +81,15 @@ vi.mock("@rakazo/ui-web", () => {
         {children}
       </div>
     ),
+    Field: Pass,
+    FieldLabel: ({ htmlFor, children }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
+    SectionHeading: ({
+      as: Tag = "h3",
+      variant: _variant,
+      ...props
+    }: ComponentProps<"h3"> & { as?: "h2" | "h3" | "h4"; variant?: string }) => <Tag {...props} />,
     Spinner: () => <span role="status" />,
     Tabs: Pass,
     TabsList: Pass,
@@ -93,6 +124,7 @@ let root: ReturnType<typeof createRoot>;
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.submissions.mockReset().mockResolvedValue([submission]);
+  api.submissionCounts.mockReset().mockResolvedValue({ pending: 1, approved: 4, rejected: 2 });
   api.review.mockReset().mockResolvedValue({ ...submission, status: "approved" });
   api.toastError.mockReset();
   container = document.createElement("div");
@@ -179,9 +211,11 @@ it("approves a submission once, holds both decisions meanwhile, then lists it ag
   expect(button("Reject").disabled).toBe(true);
 
   api.submissions.mockResolvedValue([]);
+  api.submissionCounts.mockResolvedValue({ pending: 0, approved: 5, rejected: 2 });
   await act(async () => reviewing.resolve({ ...submission, status: "approved" }));
   await vi.waitFor(() => expect(container.textContent).toContain("No submissions"));
   expect(api.submissions).toHaveBeenCalledTimes(2);
+  expect(api.submissionCounts).toHaveBeenCalledTimes(2);
 });
 
 it("shows why an approval failed and offers both decisions again", async () => {
@@ -242,4 +276,30 @@ it("rejects only with a reason and sends it", async () => {
     reason: "The repository has no plugin manifest.",
   });
   expect(container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("passes notify: false when Email submitter is unchecked", async () => {
+  await act(async () => button("Reject").click());
+  const dialog = container.querySelector('[role="dialog"]');
+  if (!dialog) throw new Error("Missing reject dialog");
+  const field = dialog.querySelector("textarea");
+  const checkbox = dialog.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
+  if (!field || !checkbox) throw new Error("Missing reject controls");
+  expect(checkbox.checked).toBe(true);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      field,
+      "Duplicate of approved submission",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    checkbox.click();
+  });
+  expect(checkbox.checked).toBe(false);
+  await act(async () => button("Reject", dialog).click());
+  expect(api.review).toHaveBeenCalledWith({
+    id: submission.id,
+    decision: "reject",
+    reason: "Duplicate of approved submission",
+    notify: false,
+  });
 });

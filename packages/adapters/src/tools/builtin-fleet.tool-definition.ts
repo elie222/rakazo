@@ -157,7 +157,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "spawn_bot",
     description:
-      "Create a full, regular bot — the same kind the user creates from the + button. It gets its own thread, screen, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
+      "Create a regular bot once per distinct name in this run. It gets its own thread, screen, and memory, and appears as a peer in the bot list. Do not also call run_subagent. To give the new bot more than instructions (skills, routines, memories, apps to connect) or a task the user wants started, put it in prompt; the bot sets itself up from it. Otherwise creating the bot is the whole action.",
     inputSchema: {
       type: "object",
       properties: {
@@ -407,7 +407,7 @@ export const fleetTools: ConnectorTool[] = [
   {
     name: "message_bot",
     description:
-      'Send an update, question or result to another of the user\'s bots. Only this tool delivers it: a message written in your reply, such as "[to Comms] …", never reaches them. Delivery is async, so keep working; send no acknowledgements or repeats.',
+      "Message a teammate directly. For a delegated request or question, your final reply goes back automatically. Never send that result twice. Skip acknowledgements and routine progress.",
     inputSchema: {
       type: "object",
       properties: {
@@ -507,6 +507,22 @@ export const fleetTools: ConnectorTool[] = [
           description: "Show replies as they are written.",
         },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "suggest_approval_rule",
+    description:
+      "Offer the user one change to their approval rules: allow a tool or site without asking, always ask first, block it, or remove their rule. It only posts a card; nothing changes until they approve it. Use it only when the user asks to stop or start being asked about something, or never to do it; end with one short sentence asking them to look at the card.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        change: { type: "string", enum: ["allow", "ask", "block", "remove"] },
+        tool: { type: "string", description: "Exact tool name, built-in or app." },
+        site: { type: "string", description: "A site such as example.com, instead of a tool." },
+        reason: { type: "string", maxLength: 200, description: "Shown on the card." },
+      },
+      required: ["change"],
       additionalProperties: false,
     },
   },
