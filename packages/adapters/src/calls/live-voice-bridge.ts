@@ -504,6 +504,8 @@ export class LiveVoiceBridge {
         model?.answer(callId, text, speak);
       const hangUpAfterWords = (stillTrue: () => boolean) =>
         floor.speak({ say: () => void cleanup(), unprompted: true, stillTrue });
+      // A reply can wait behind other speech long after the caller lost access.
+      let delivery = Promise.resolve();
       const runs = new LiveVoiceRuns(
         this.deps,
         actor,
@@ -521,7 +523,14 @@ export class LiveVoiceBridge {
             return;
           }
           floor.speak({
-            say: () => answer(callId, text, true),
+            say: () => {
+              delivery = delivery.then(async () => {
+                if (closed || !stillTrue()) return;
+                const denied = await refusal();
+                if (denied) return cleanup("Check the chat before continuing this call.");
+                if (!closed && stillTrue()) answer(callId, text, true);
+              });
+            },
             unprompted: !repliesToCaller(news),
             stillTrue,
           });
@@ -559,7 +568,7 @@ export class LiveVoiceBridge {
             answer(callId, liveVoiceNewsText({ kind: "queued" }), true);
           }
         } catch (error) {
-          const message = error instanceof Error ? error.message : "Could not reach the bot.";
+          const message = error instanceof ClientError ? error.message : "Could not reach the bot.";
           answer(callId, LIVE_VOICE_TOOL_REPLIES.handoffFailed(message), true);
         } finally {
           sendingWords -= 1;

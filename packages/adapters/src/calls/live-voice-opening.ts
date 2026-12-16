@@ -1,15 +1,8 @@
-import {
-  CALL_CLIENT_NONCE_PREFIX,
-  callRequestBlock,
-  callRequestClientNonce,
-  sliceWellFormed,
-} from "@rakazo/core";
+import { CALL_CLIENT_NONCE_PREFIX, callRequestBlock, callRequestClientNonce } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
 import { liveVoiceBotCallContext, liveVoiceBotCallOpening } from "./live-voice.prompt.js";
 
-/** Enough of an event or a routine to talk about; the bot itself reads the rest in the chat. */
-const TASK_MAX = 1_500;
 /** A muted device sends no sound, so it is not waited for longer than this. */
 const DEVICE_SOUND_MS = 5_000;
 
@@ -28,33 +21,20 @@ export async function loadLiveVoiceOpening(
   const clientNonce = callRequestClientNonce(call.callId);
   const request = await prisma.message.findUnique({
     where: { threadId_clientNonce: { threadId: call.threadId, clientNonce } },
-    select: { id: true, blocks: true, runId: true },
+    select: { id: true, blocks: true },
   });
   const block = request && callRequestBlock(storedMessageBlocks(request));
   if (block?.status !== "answered") return null;
-  const [run, said] = await Promise.all([
-    request?.runId
-      ? prisma.run.findFirst({
-          where: { id: request.runId, threadId: call.threadId },
-          select: { task: { select: { prompt: true } } },
-        })
-      : null,
-    prisma.message.findFirst({
-      where: {
-        threadId: call.threadId,
-        clientNonce: { startsWith: `${CALL_CLIENT_NONCE_PREFIX}${call.callId}:`, not: clientNonce },
-      },
-      select: { id: true },
-    }),
-  ]);
+  const said = await prisma.message.findFirst({
+    where: {
+      threadId: call.threadId,
+      clientNonce: { startsWith: `${CALL_CLIENT_NONCE_PREFIX}${call.callId}:`, not: clientNonce },
+    },
+    select: { id: true },
+  });
   const { reason, opening } = block;
-  const task = run?.task?.prompt.trim();
   return {
-    context: liveVoiceBotCallContext({
-      reason,
-      opening,
-      task: task && sliceWellFormed(task, TASK_MAX),
-    }),
+    context: liveVoiceBotCallContext({ reason, opening }),
     ...(said ? {} : { greeting: liveVoiceBotCallOpening(opening) }),
   };
 }
