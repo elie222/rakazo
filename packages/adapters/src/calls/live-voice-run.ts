@@ -30,11 +30,12 @@ interface FollowedRun {
   request: string[];
   late: boolean;
   askedUser: boolean;
-  startedHelpers: boolean;
+  /** A finished child stays known until its parent settles. */
+  childIds: string[];
 }
 
 function followedRun(callId: string, request: string[], late = false): FollowedRun {
-  return { callId, request, late, askedUser: false, startedHelpers: false };
+  return { callId, request, late, askedUser: false, childIds: [] };
 }
 
 const RUN_SELECT = {
@@ -163,7 +164,7 @@ export class LiveVoiceRuns {
       where: {
         delegatedFromRunId: { in: rows.map((row) => row.id) },
         trigger: { in: [BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER] },
-        id: { notIn: [...this.runs.keys()] },
+        id: { notIn: [...this.runs.values()].flatMap((run) => run.childIds) },
       },
       select: RUN_SELECT,
     });
@@ -202,7 +203,7 @@ export class LiveVoiceRuns {
     for (const child of started) {
       if (child.delegatedFromRunId !== row.id) continue;
       this.runs.set(child.id, followedRun(run.callId, run.request, true));
-      run.startedHelpers = true;
+      run.childIds.push(child.id);
       this.changed = true;
     }
     if (helper) {
@@ -227,7 +228,7 @@ export class LiveVoiceRuns {
     if (reply && this.told.has(reply.id)) return this.settleWords(row.id);
     if (reply) this.told.add(reply.id);
     const text = reply ? messageText(reply) : "";
-    if (run.startedHelpers) this.news(row.id, run, { kind: "started", text });
+    if (run.childIds.length) this.news(row.id, run, { kind: "started", text });
     // A result turn may leave its result for a later one; it has nothing to say then.
     else if (text || !run.late) {
       const request = run.request.join(" ");
