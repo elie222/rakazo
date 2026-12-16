@@ -48,7 +48,7 @@ async function collect(events: AsyncIterable<ProcessEvent>) {
 }
 
 /** A fake CLI whose setup exec and workspace probe answer deterministically. */
-function prepareFailureCli(prepare: FakeExecReply, probe: FakeExecReply) {
+function prepareCli(prepare: FakeExecReply, probe: FakeExecReply) {
   return fakeCli(
     {},
     false,
@@ -362,7 +362,7 @@ describe("AppleContainerSandboxProvider", () => {
   });
 
   it("reports a failed setup as damage only when the workspace probe says it is unwritable", async () => {
-    const fake = prepareFailureCli(
+    const fake = prepareCli(
       {
         code: 1,
         stderr: "mkdir: cannot create directory '/home/rakazo': Permission denied\n",
@@ -402,7 +402,7 @@ describe("AppleContainerSandboxProvider", () => {
       { code: 124, stdout: "unwritable\n", stderr: "command timed out\n" },
     ],
   ])("keeps a failed setup ordinary when %s", async (_name, prepareReply, probeReply) => {
-    const fake = prepareFailureCli(prepareReply, probeReply);
+    const fake = prepareCli(prepareReply, probeReply);
 
     const failure = await fake.provider
       .prepare(ref("rakazo-1"), context)
@@ -411,17 +411,40 @@ describe("AppleContainerSandboxProvider", () => {
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(SandboxDamagedError);
     expect(failure).toMatchObject({ message: prepareReply.stderr });
+    expect(fake.calls()).toHaveLength(2);
   });
 
-  it("does not probe the workspace when setup succeeds", async () => {
-    const fake = prepareFailureCli({ code: 0 }, { code: 0, stdout: "unwritable\n" });
+  it("probes the workspace when setup succeeds and reports it as damage if unwritable", async () => {
+    const fake = prepareCli({ code: 0 }, { code: 0, stdout: "unwritable\n" });
+
+    const failure = await fake.provider
+      .prepare(ref("rakazo-1"), context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SandboxDamagedError);
+    const calls = fake.calls();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.argv).toEqual(
+      expect.arrayContaining(["--uid", "1000", "--workdir", "/home/rakazo"]),
+    );
+  });
+
+  it.each([
+    ["the workspace is writable", { code: 0, stdout: "" }],
+    ["the probe cannot run", { code: 1, stderr: "container is not running" }],
+    [
+      "the probe times out after printing unwritable",
+      { code: 124, stdout: "unwritable\n", stderr: "command timed out\n" },
+    ],
+  ])("leaves a successful setup healthy when %s", async (_name, probeReply) => {
+    const fake = prepareCli({ code: 0 }, probeReply);
 
     await expect(fake.provider.prepare(ref("rakazo-1"), context)).resolves.toBeUndefined();
-    expect(fake.calls()).toHaveLength(1);
+    expect(fake.calls()).toHaveLength(2);
   });
 
   it("preserves caller cancellation during setup without reporting damage", async () => {
-    const fake = prepareFailureCli({ code: 0, hang: true }, { code: 0, stdout: "unwritable\n" });
+    const fake = prepareCli({ code: 0, hang: true }, { code: 0, stdout: "unwritable\n" });
     const controller = new AbortController();
     const stopped = new Error("stopped");
     const preparing = fake.provider.prepare(ref("rakazo-1"), {
