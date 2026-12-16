@@ -590,9 +590,6 @@ export function McpServersOverlay({
         onClose={onClose}
         size="md"
         headerBorder
-        contentClassName="bg-dialog"
-        headerClassName="items-center px-6 py-5 sm:px-6 sm:pt-5"
-        bodyClassName="px-6 py-5 sm:px-6"
         closeLabel={t`Close MCP servers`}
         headerLeading={
           toolsServer ? (
@@ -619,13 +616,7 @@ export function McpServersOverlay({
             </Button>
           )
         }
-        banner={
-          shownError && !toolsServer ? (
-            <div className="shrink-0 px-6 pt-5 sm:px-8">
-              <ErrorNotice error={shownError} />
-            </div>
-          ) : null
-        }
+        banner={shownError && !toolsServer ? <ErrorNotice error={shownError} /> : null}
       >
         {toolsServer ? (
           <McpServerTools key={toolsServer.id} server={toolsServer} />

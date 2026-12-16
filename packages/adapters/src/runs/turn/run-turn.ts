@@ -325,8 +325,7 @@ function resetHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn
 function releaseHeldTurn(reply: RunContext["state"]["reply"], held: HeldSilentTurn) {
   if (!held.active) return;
   held.active = false;
-  if (held.separator) reply.pendingProgress += reply.redactor.push(held.separator);
-  if (held.text) reply.pendingProgress += reply.redactor.push(held.text);
+  if (held.text) reply.pendingProgress += reply.redactor.push(held.text, held.separator);
   held.separator = "";
   held.text = "";
 }
@@ -392,8 +391,7 @@ async function streamText(ctx: RunContext, event: RuntimeEvent<"text">, held: He
     if (mayBeSilentEnding(ctx, reply.assistantTurnText)) return;
     releaseHeldTurn(reply, held);
   } else {
-    if (separator) reply.pendingProgress += reply.redactor.push(separator);
-    reply.pendingProgress += reply.redactor.push(event.text);
+    reply.pendingProgress += reply.redactor.push(event.text, separator);
   }
   const now = Date.now();
   if (!ctx.scripted && reply.pendingProgress && now - reply.lastProgressAt >= 250) {

@@ -567,6 +567,14 @@ describe("retrying a routine run after a transient model failure", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("waits for the provider reset unless the next occurrence covers it", async () => {
+    const error = new TransientModelError('429 {"headers":{"Retry-After":"1800"}}');
+    const { retries } = await failRun({ error });
+    expect(retries).toMatchObject([{ availableAt: new Date(NOW.getTime() + 30 * MINUTE) }]);
+    const covered = await failRun({ error, nextRunAt: new Date(NOW.getTime() + 50 * MINUTE) });
+    expect(covered.retries).toEqual([]);
+  });
+
   it("keeps the routine retry when finalization queues a human follow-up", async () => {
     const { retries } = await failRun({ error: overloaded(), continuationRunId: "follow-up" });
 

@@ -61,9 +61,6 @@ export default function MeetingsDialog({
     <OverlayDialog
       onClose={onClose}
       size="md"
-      contentClassName="bg-dialog"
-      headerClassName="items-center px-6 pt-6 pb-4 sm:px-6 sm:pt-6"
-      bodyClassName="px-6 pt-0 pb-6 sm:px-6"
       headerLeading={
         activeTranscript ? (
           <Button
