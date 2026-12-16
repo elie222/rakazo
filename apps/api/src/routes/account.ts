@@ -602,7 +602,9 @@ export function accountRoutes(ctx: RouterContext) {
                 spaceChanges(signal, "meetingCalendar"),
                 spaceChanges(signal, "nativeCalendar"),
                 // Only a paired phone acts on it; it reads its work with its own credential.
-                ...(context.nativeSessionId ? [spaceChanges(signal, "deviceWork")] : []),
+                ...(context.nativeSessionId && !context.desktopDevice
+                  ? [spaceChanges(signal, "deviceWork")]
+                  : []),
                 spaceChanges(signal, "pages"),
                 spaceChanges(signal, "deploymentModel"),
                 spaceChanges(signal, "preferences"),
