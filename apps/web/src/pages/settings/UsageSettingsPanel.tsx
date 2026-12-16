@@ -213,7 +213,7 @@ export function UsageSettingsPanel({ panelRef }: { panelRef?: RefObject<HTMLDivE
         ))}
       </dl>
 
-      {[totals, ...models].some((row) => row?.partial?.length) ? (
+      {totals?.tokensPartial || [totals, ...models].some((row) => row?.partial?.length) ? (
         <p className="text-caption text-muted-foreground">
           <Trans>+ means some calls did not report this figure.</Trans>
         </p>

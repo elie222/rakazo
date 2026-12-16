@@ -18,6 +18,7 @@ import {
   SUPPORT_EMAIL,
 } from "@rakazo/contracts";
 import { accountDisplay, formatCompactCount } from "@rakazo/core";
+import { formatUsageCost } from "@rakazo/core/usage-model-labels";
 import { formatResetWait } from "@rakazo/i18n/billing";
 import type { Href } from "expo-router";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -216,14 +217,8 @@ export default function Account() {
       ? "—"
       : `${formatCompactCount(totalTokens, dateLocaleForUi(locale))}${partial?.includes("totalTokens") ? "+" : ""}`;
   const cost = ({ costUsd, partial }: UsageRow) =>
-    costUsd == null
-      ? undefined
-      : partial?.includes("costUsd")
-        ? `${usd.format(costUsd)}+`
-        : costUsd > 0 && costUsd < 0.01
-          ? `<${usd.format(0.01)}`
-          : usd.format(costUsd);
-  const usageFooter = usage?.partial?.length
+    costUsd == null ? undefined : formatUsageCost(usd, costUsd, partial?.includes("costUsd"));
+  const usageFooter = usage?.partial?.some((key) => key === "totalTokens" || key === "costUsd")
     ? t`+ means some calls did not report this figure.`
     : undefined;
   const usageBlock = (

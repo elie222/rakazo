@@ -74,7 +74,7 @@ describePostgres("read_usage (PostgreSQL)", () => {
             runId: data.runId,
             provider: "example",
             model: data.model,
-            inputTokens: 100,
+            inputTokens: data.model === "unpriced" ? null : 100,
             outputTokens: 20,
             totalTokens: 120,
             costUsd: data.costUsd,
@@ -94,8 +94,10 @@ describePostgres("read_usage (PostgreSQL)", () => {
       if ("error" in result) throw new Error(result.error);
       expect(result.totals).toMatchObject({
         calls: 4,
-        input_tokens: 400,
+        input_tokens: 300,
+        input_tokens_partial: true,
         output_tokens: 80,
+        total_tokens: 480,
         cost_usd: expect.closeTo(0.52),
         cost_partial: true,
         unpriced_calls: 1,
