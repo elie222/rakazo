@@ -142,11 +142,6 @@ answer or **Decline**. A missed call shows **Call back** in the chat.
 A bot's call uses the same voice as the calls you start. With a live voice provider it is a live
 call: the bot speaks first, says why it is calling, and you can go on to ask it for other things.
 
-A routine that starts from an event can call you too, when you set the routine up in your own chat
-with the bot and asked for the call there: “When the camera reports motion at night, call me.” After
-three such calls in a row that nobody answers, the bot writes to you instead for up to 12 hours.
-Answering one of its calls lets events ring again.
-
 ## Have a bot phone a business
 
 When phone calls are enabled on your server, a bot can phone US and Canadian businesses on your
