@@ -13,6 +13,7 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuSeparator,
   ContextMenuTrigger,
   GroupAvatar,
   OptionSelect,
@@ -21,6 +22,8 @@ import {
   TooltipTrigger,
 } from "@rakazo/ui-web";
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
   CircleAlert,
   Globe,
@@ -30,6 +33,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { useChatPreload } from "../../../lib/chat/preload-chats";
 import {
@@ -74,6 +78,7 @@ export function SidebarRoster({
   setDraggedBotId,
   chatMenu,
   reorderRosterBot,
+  moveSpace,
   activeSnapshot,
   mini = false,
 }: {
@@ -105,11 +110,27 @@ export function SidebarRoster({
   setDraggedBotId: (id: string | null) => void;
   chatMenu: ChatMenuState;
   reorderRosterBot: (sourceId: string, targetId: string, groupBotIds: string[]) => void;
+  moveSpace: (sourceId: string, targetId: string) => void;
   activeSnapshot: ThreadSnapshot | null;
   mini?: boolean;
 }) {
   useRedrawAtMidnight();
   const { t } = useLingui();
+  const [draggedSpaceId, setDraggedSpaceId] = useState<string | null>(null);
+  const [spaceDropId, setSpaceDropId] = useState<string | null>(null);
+  const orderedSpaceIds =
+    mini || inbox.labels.size
+      ? []
+      : [...new Set(sidebarGroups.flatMap((group) => (group.title ? [group.spaceId] : [])))];
+  // A repeated key press can arrive before the last move has rendered.
+  const orderedSpaceIdsRef = useRef(orderedSpaceIds);
+  orderedSpaceIdsRef.current = orderedSpaceIds;
+  // The browser drops focus from a heading whose block moves in the list.
+  const movedHeadingRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    movedHeadingRef.current?.focus({ preventScroll: true });
+    movedHeadingRef.current = null;
+  }, [orderedSpaceIds.join()]);
   const picker = inboxFilterPicker(inbox, t`All organizations`);
   const userId = useQueryUserId();
   const queries = useSpaceQueries();
@@ -148,6 +169,11 @@ export function SidebarRoster({
       ) : null}
       {sidebarGroups.map((group, groupIndex) => {
         const collapsed = Boolean(group.title) && collapsedSidebarSections.has(group.key);
+        // Pinned tiles sit above every Space under no heading, so they take no part in the order.
+        const canMoveSpace = Boolean(group.title) && orderedSpaceIds.length > 1;
+        const spaceIndex = orderedSpaceIds.indexOf(group.spaceId);
+        const previousSpaceId = orderedSpaceIds[spaceIndex - 1];
+        const nextSpaceId = orderedSpaceIds[spaceIndex + 1];
         const groupBotIds = inbox.labels.size
           ? []
           : group.bots.flatMap((item) => (item.kind === "bot" ? [item.chat.id] : []));
@@ -178,13 +204,36 @@ export function SidebarRoster({
             }}
             data-sidebar-group={group.key}
             className={`flex flex-col gap-0.5 ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
+            onDragOver={(event) => {
+              if (!canMoveSpace || !draggedSpaceId || draggedSpaceId === group.spaceId) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+              setSpaceDropId(group.spaceId);
+            }}
+            onDragLeave={(event) => {
+              if (spaceDropId !== group.spaceId) return;
+              const next = event.relatedTarget;
+              if (next instanceof Node && event.currentTarget.contains(next)) return;
+              setSpaceDropId(null);
+            }}
+            onDrop={(event) => {
+              if (!draggedSpaceId || spaceDropId !== group.spaceId) return;
+              event.preventDefault();
+              moveSpace(draggedSpaceId, group.spaceId);
+              setDraggedSpaceId(null);
+              setSpaceDropId(null);
+            }}
           >
             {!mini && group.title ? (
               // biome-ignore lint/a11y/useSemanticElements: groups sidebar controls, not form fields; Move to remains the keyboard alternative.
               <div
                 role="group"
                 data-roster-drop={rosterDropKey === headerDropKey ? "true" : undefined}
-                className={`group/header mt-2 grid rounded-lg ${rosterDropKey === headerDropKey ? "bg-sidebar-accent" : ""}`}
+                className={`group/header mt-2 grid rounded-lg ${
+                  rosterDropKey === headerDropKey || spaceDropId === group.spaceId
+                    ? "bg-sidebar-accent"
+                    : ""
+                }`}
                 onDragOver={(event) => {
                   if (!headerDropTarget || !rosterDropAction(headerDropTarget, false)) return;
                   event.preventDefault();
@@ -200,16 +249,48 @@ export function SidebarRoster({
                   applyRosterDrop(headerDropTarget, false, groupBotIds);
                 }}
               >
-                <ContextMenu disabled={!section}>
+                <ContextMenu disabled={!section && !canMoveSpace}>
                   <ContextMenuTrigger
                     render={group.emptySpaceId ? <button type="button" /> : <CollapsibleTrigger />}
                     className="col-start-1 row-start-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-start text-body-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                    draggable={canMoveSpace}
+                    aria-keyshortcuts={canMoveSpace ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
                     onClick={() => {
                       if (group.emptySpaceId) {
                         openSpaceChat(group.emptySpaceId, "/onboarding");
                       }
                     }}
-                    onContextMenu={section ? (event) => event.currentTarget.focus() : undefined}
+                    onKeyDown={(event) => {
+                      if (
+                        !canMoveSpace ||
+                        !event.altKey ||
+                        (event.key !== "ArrowUp" && event.key !== "ArrowDown")
+                      )
+                        return;
+                      const ids = orderedSpaceIdsRef.current;
+                      const index = ids.indexOf(group.spaceId);
+                      const targetIndex = index + (event.key === "ArrowUp" ? -1 : 1);
+                      const targetId = ids[targetIndex];
+                      if (!targetId) return;
+                      event.preventDefault();
+                      orderedSpaceIdsRef.current = ids
+                        .with(index, targetId)
+                        .with(targetIndex, group.spaceId);
+                      movedHeadingRef.current = event.currentTarget;
+                      moveSpace(group.spaceId, targetId);
+                    }}
+                    onDragStart={(event) => {
+                      setDraggedSpaceId(group.spaceId);
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", group.spaceId);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedSpaceId(null);
+                      setSpaceDropId(null);
+                    }}
+                    onContextMenu={
+                      section || canMoveSpace ? (event) => event.currentTarget.focus() : undefined
+                    }
                     aria-description={
                       chatCount > 0
                         ? t`${plural(chatCount, { one: "# chat", other: "# chats" })}`
@@ -260,24 +341,57 @@ export function SidebarRoster({
                       </span>
                     )}
                   </ContextMenuTrigger>
-                  {section ? (
+                  {section || canMoveSpace ? (
                     <ContextMenuContent
-                      aria-label={t`Actions for ${section.name}`}
+                      aria-label={
+                        section ? t`Actions for ${section.name}` : t`Actions for ${group.spaceName}`
+                      }
                       className="w-[220px]"
                     >
-                      <ContextMenuItem
-                        onClick={() => setRenameSectionTarget({ section, spaceId: group.spaceId })}
-                      >
-                        <Pencil />
-                        {t`Rename section`}
-                      </ContextMenuItem>
-                      <ContextMenuItem
-                        variant="destructive"
-                        onClick={() => setDeleteSectionTarget({ section, spaceId: group.spaceId })}
-                      >
-                        <Trash2 />
-                        {t`Delete section`}
-                      </ContextMenuItem>
+                      {canMoveSpace ? (
+                        <>
+                          <ContextMenuItem
+                            disabled={!previousSpaceId}
+                            onClick={() => {
+                              if (previousSpaceId) moveSpace(group.spaceId, previousSpaceId);
+                            }}
+                          >
+                            <ArrowUp />
+                            {t`Move space up`}
+                          </ContextMenuItem>
+                          <ContextMenuItem
+                            disabled={!nextSpaceId}
+                            onClick={() => {
+                              if (nextSpaceId) moveSpace(group.spaceId, nextSpaceId);
+                            }}
+                          >
+                            <ArrowDown />
+                            {t`Move space down`}
+                          </ContextMenuItem>
+                          {section ? <ContextMenuSeparator /> : null}
+                        </>
+                      ) : null}
+                      {section ? (
+                        <>
+                          <ContextMenuItem
+                            onClick={() =>
+                              setRenameSectionTarget({ section, spaceId: group.spaceId })
+                            }
+                          >
+                            <Pencil />
+                            {t`Rename section`}
+                          </ContextMenuItem>
+                          <ContextMenuItem
+                            variant="destructive"
+                            onClick={() =>
+                              setDeleteSectionTarget({ section, spaceId: group.spaceId })
+                            }
+                          >
+                            <Trash2 />
+                            {t`Delete section`}
+                          </ContextMenuItem>
+                        </>
+                      ) : null}
                     </ContextMenuContent>
                   ) : null}
                 </ContextMenu>

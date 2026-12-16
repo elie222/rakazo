@@ -709,6 +709,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             setDraggedBotId={rosterDrop.setDraggedBotId}
             chatMenu={chatMenu}
             reorderRosterBot={roster.reorderRosterBot}
+            moveSpace={roster.moveSpace}
             activeSnapshot={activeSnapshot}
           />
         }

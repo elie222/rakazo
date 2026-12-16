@@ -224,6 +224,60 @@ test("deleting every bot leaves an empty space instead of a new Chief", async ({
   expect(await rpc<unknown[]>(page, "bots/list", {})).toEqual([]);
 });
 
+test("spaces can be reordered by drag, keyboard or the context menu and keep that order", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `space-reorder-${stamp}@rakazo.test`, "password12", "Space Order");
+  await completeOnboarding(page);
+  const { spaces: before } = await rpc<{ spaces: Array<{ id: string; name: string }> }>(
+    page,
+    "spaces/list",
+    {},
+  );
+  const personal = before.find((space) => space.name === "Personal")!;
+  const second = await rpc<{ id: string }>(page, "spaces/create", { name: "Second space" });
+  const third = await rpc<{ id: string }>(page, "spaces/create", { name: "Third space" });
+  await page.reload();
+
+  const sidebar = page.locator("aside").first();
+  const blocks = sidebar.locator('[data-sidebar-group^="space:"]');
+  const order = () =>
+    blocks.evaluateAll((items) =>
+      items.map((item) => item.getAttribute("data-sidebar-group")!.split(":")[1]),
+    );
+  const heading = (spaceId: string) =>
+    sidebar
+      .locator(`[data-sidebar-group^="space:${spaceId}:"]`)
+      .getByRole("button", { name: /^(Open|Collapse|Expand) / });
+
+  await expect.poll(order).toEqual([personal.id, second.id, third.id]);
+
+  await heading(third.id).dragTo(heading(personal.id));
+  await expect.poll(order).toEqual([third.id, personal.id, second.id]);
+  await page.reload();
+  await expect.poll(order).toEqual([third.id, personal.id, second.id]);
+
+  await heading(third.id).focus();
+  await page.keyboard.press("Alt+ArrowDown");
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect.poll(order).toEqual([personal.id, second.id, third.id]);
+  await page.reload();
+  await expect.poll(order).toEqual([personal.id, second.id, third.id]);
+
+  await heading(second.id).click({ button: "right" });
+  const moveUp = page.getByRole("menuitem", { name: "Move space up", exact: true });
+  await expect(moveUp).toBeEnabled();
+  await captureScreenshot(page, testInfo, "space-context-menu");
+  await moveUp.click();
+  await expect.poll(order).toEqual([second.id, personal.id, third.id]);
+  await page.reload();
+  await expect.poll(order).toEqual([second.id, personal.id, third.id]);
+
+  await heading(second.id).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Move space up", exact: true })).toBeDisabled();
+});
+
 test("the space Calendar shows Spanish weekdays and all-day entry details", async ({
   page,
 }, testInfo) => {

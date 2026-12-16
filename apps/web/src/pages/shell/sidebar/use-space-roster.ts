@@ -46,6 +46,7 @@ import type { ThreadState } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 import { firstThreadRoute } from "../use-shell-navigation";
 import { createRosterSignals } from "./roster-signals";
+import { useSpaceOrder } from "./use-space-order";
 
 type Navigation = ReturnType<typeof useShellNavigation>;
 type ChatRoute = NonNullable<ReturnType<typeof initialBootstrapTarget>>;
@@ -269,6 +270,13 @@ export function useSpaceRoster({
     [navigate, liveRoute, recoverAccount],
   );
 
+  const { spaces: orderedSpaces, moveSpace } = useSpaceOrder({
+    rpc,
+    spaces,
+    setSpaces,
+    refreshBots,
+  });
+
   /**
    * Leaves the route alone while `live` says a switch to another space is on its way. The switch
    * calls the returned function when it is over; one that stayed in this space has its route
@@ -379,7 +387,7 @@ export function useSpaceRoster({
     setBots,
     botsRef,
     botSections,
-    spaces,
+    spaces: orderedSpaces,
     setSpaces,
     firstBotDue,
     setFirstBotDue,
@@ -402,6 +410,7 @@ export function useSpaceRoster({
     beginSpaceSwitch,
     refreshBots,
     reorderRosterBot,
+    moveSpace,
     addCreatedBot,
     botOrderEpochRef,
     savingBotOrderRef,

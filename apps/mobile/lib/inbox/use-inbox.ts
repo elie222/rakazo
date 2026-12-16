@@ -5,6 +5,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useFocusEffect, useRouter } from "expo-router";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert } from "react-native";
 import { currentApiBase, currentSpaceSelectionGeneration, rpc, selectedSpaceId } from "../api/api";
 import { acceptInboxSpace } from "../api/api-server";
 import type {
@@ -31,6 +32,7 @@ import { askFirstBot } from "./first-bot";
 import { retainInboxValue } from "./inbox-retention";
 import { beginHomeBotsRead } from "./publish-home-bots";
 import { saveInbox } from "./saved-chats";
+import { useSpaceOrder } from "./use-space-order";
 
 /** The account this launch has saved its language to (see the inbox load). */
 let localeReportedFor: string | null = null;
@@ -255,6 +257,13 @@ export function useInbox(
     }
   }, [loadBots]);
 
+  const { spaces: shownSpaces, moveSpace } = useSpaceOrder({
+    spaces,
+    setSpaces,
+    loadBots,
+    onFailed: (err) => Alert.alert(t`Could not move space`, errorText(err, t`Try again.`)),
+  });
+
   return {
     bots,
     setBots,
@@ -262,8 +271,9 @@ export function useInbox(
     setGroups,
     botSections,
     setBotSections,
-    spaces,
+    spaces: shownSpaces,
     setSpaces,
+    moveSpace,
     me,
     setMe,
     error,
