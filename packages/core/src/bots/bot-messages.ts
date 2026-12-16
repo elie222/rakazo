@@ -5,6 +5,14 @@ import { isToolActivityBlock } from "../runs/tool-activity.js";
 
 export const BOT_MESSAGE_MAX_LENGTH = 8_000;
 
+/** Keep the first line aligned with the rest of a Markdown code block or list. */
+export function trimHandoff(message: string) {
+  const body = message.trimEnd().replace(/^(?:[ \t]*\r?\n)+/, "");
+  if (/^(?: {4}| {0,3}\t)/.test(body)) return body;
+  const trimmed = body.trimStart();
+  return /^(?:`{3}|~~~|(?:[-*+]|\d{1,9}[.)])(?:\s|$))/.test(trimmed) ? body : trimmed;
+}
+
 /** Bots that hit the limit tend to resend the text in chunks; the error steers them to files. */
 export const BOT_MESSAGE_TOO_LONG = `message exceeds the ${BOT_MESSAGE_MAX_LENGTH} character limit. Nothing was sent. Save long content to a file and send it with files instead of splitting it across messages.`;
 
