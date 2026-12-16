@@ -44,6 +44,7 @@ export function useBotCall({
     voice.ready,
     voice.deviceVoice,
     voiceStatus?.transcribe,
+    voiceStatus?.liveFallbacks,
     voiceStatus?.realtime,
   ]);
   const active = call?.botId === bot?.id;
