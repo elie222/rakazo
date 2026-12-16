@@ -536,6 +536,9 @@ services:
     # process before its graceful shutdown finishes in-flight requests and jobs.
     working_dir: /app/apps/api
     command: ["node", "--enable-source-maps", "dist/index.js"]
+    # A stop drains requests for up to 20 seconds and hands back running turns; Docker's default
+    # of 10 would kill it first.
+    stop_grace_period: 30s
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:

@@ -17,6 +17,7 @@ interface ComposeService {
   command?: unknown;
   user?: string;
   build?: unknown;
+  stop_grace_period?: string;
 }
 
 const composeDir = path.resolve(import.meta.dirname, "../../compose");
@@ -56,6 +57,24 @@ describe("worker error reporting configuration", () => {
     for (const key of ["SENTRY_DSN", "SENTRY_ENVIRONMENT", "SENTRY_RELEASE"]) {
       expect(services.worker?.environment?.[key]).toBe(interpolated(key));
     }
+  });
+});
+
+describe("every self-hosted stack", () => {
+  const stacks = [
+    "docker-compose.yml",
+    "docker-compose.prod.yml",
+    "docker-compose.images.yml",
+    "docker-compose.standalone.yml",
+  ].map((file) => {
+    const { services } = parse(readFileSync(path.join(composeDir, file), "utf8"), {
+      merge: true,
+    }) as { services: Record<string, ComposeService> };
+    return { file, services };
+  });
+
+  it.each(stacks)("gives the API time to drain before it is killed in $file", ({ services }) => {
+    expect(services.api?.stop_grace_period).toBe("30s");
   });
 });
 
