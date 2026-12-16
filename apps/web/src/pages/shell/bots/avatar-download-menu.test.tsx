@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { downloadAvatarFromElement } from "./avatar-download-menu";
+import { downloadAvatarFromElement } from "./avatar-download";
 
 describe("downloadAvatarFromElement", () => {
   it("downloads a raster image avatar with its MIME extension and bot slug", () => {
