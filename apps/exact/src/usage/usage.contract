@@ -176,6 +176,8 @@ component UsagePane
             else
               row padding="12px 16px"
                 text "Loading model names…" color="muted-foreground" role="status"
+          if namedCurrent and named.customNamed
+            text "Custom models use current names. Usage is grouped by model ID across servers." color="muted-foreground" testId="usage-custom-note"
         if usage.routines.length > 0
           SettingsSection(title="Routines")
             for row, i in usage.routines key=row.key
