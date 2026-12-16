@@ -426,9 +426,9 @@ describe("public plugin submissions", () => {
 });
 
 describe("reviewing submissions", () => {
-  async function submitted() {
+  async function submitted(category?: string) {
     const { rows, prisma } = fakePrisma();
-    await routes(prisma).submit(valid);
+    await routes(prisma).submit({ ...valid, category });
     const email = new EmailEmulator();
     const deps = {
       prisma,
@@ -498,7 +498,7 @@ describe("reviewing submissions", () => {
   });
 
   it("publishes approved plugins by slug without exposing submitter emails", async () => {
-    const { deps, prisma, rows } = await submitted();
+    const { deps, prisma, rows } = await submitted("code");
     preview.mockResolvedValue({
       source: { gitUrl: "https://github.com/acme/plugins", subdir: "tickets" },
       resolvedSha: SHA,
@@ -507,6 +507,7 @@ describe("reviewing submissions", () => {
       skipped: [],
     });
     await reviewPluginSubmission(deps, { id: "sub-1", decision: "approve" });
+    expect(await approvedPluginEntries(prisma)).toMatchObject([{ category: "code" }]);
     rows.push(
       {
         ...rows[0]!,
@@ -530,7 +531,7 @@ describe("reviewing submissions", () => {
         description: valid.description,
         logo: valid.logo,
         website: null,
-        category: null,
+        category: "code",
         hasConnector: false,
         skillCount: 1,
         actions: [{ name: "a", description: "Search tickets", readOnly: false }],
