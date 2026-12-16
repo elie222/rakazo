@@ -58,11 +58,11 @@ requests to the api app, as in the [Kubernetes example](./examples/kubernetes/).
 - **No virtual network in this guide.** The environment is created without one, so the database must
   be reachable over its public address with TLS. A private setup (virtual network integration and a
   private DNS zone) has not been tried here.
-- **The three apps share one identity.** It can read every Key Vault secret and the whole storage
-  account, including from the public web app. If someone gained code execution in the web
-  container, they could use it to reach the database credentials and stored files. A separate
-  identity for the web app, limited to `screen-proxy-secret`, would narrow this; it has not been
-  tried here.
+- **The api, worker and jobs share one identity.** It reads every Key Vault secret and the whole
+  storage account, so anything that runs code in one of them can reach all of it. The public web app
+  has its own identity, limited to `screen-proxy-secret`. That split was made on a running
+  deployment by moving the web app to the new identity; the commands in this guide were not re-run
+  from an empty subscription.
 - **Scratch space is small.** `DATA_DIR` is the container's temporary disk. Saving a bot home
   streams it through that disk, so keep `WORKSPACE_SAVE_MAX_GB` below the free scratch space.
 
@@ -97,6 +97,7 @@ export ALERT_EMAIL=ops@example.com
 export IMAGE=ghcr.io/elie222/rakazo/app:$APP_TAG
 export ENV_NAME=cae-rakazo
 export IDENTITY=id-rakazo
+export WEB_IDENTITY=id-rakazo-web
 export SA=strakazo$SUFFIX             # 3 to 24 lowercase letters and digits
 export KV=kv-rakazo-$SUFFIX
 export LAW=log-rakazo
@@ -157,14 +158,19 @@ and check the total against the server's `max_connections`. See
 
 ## Storage and identity
 
-One user-assigned managed identity reads Key Vault secrets and reaches Blob Storage, so no storage
-key is stored anywhere:
+Two user-assigned managed identities keep storage keys out of the deployment. The api, worker and
+jobs share one that reads Key Vault secrets and reaches Blob Storage. The public web app gets its
+own, which later reads a single secret, so code running in the web container cannot reach the
+database credentials or the stored files:
 
 ```bash
 az identity create -g "$RG" -n "$IDENTITY" -l "$LOCATION"
 export IDENTITY_ID="$(az identity show -g "$RG" -n "$IDENTITY" --query id -o tsv)"
 export IDENTITY_CLIENT_ID="$(az identity show -g "$RG" -n "$IDENTITY" --query clientId -o tsv)"
 export IDENTITY_PRINCIPAL_ID="$(az identity show -g "$RG" -n "$IDENTITY" --query principalId -o tsv)"
+az identity create -g "$RG" -n "$WEB_IDENTITY" -l "$LOCATION"
+export WEB_IDENTITY_ID="$(az identity show -g "$RG" -n "$WEB_IDENTITY" --query id -o tsv)"
+export WEB_IDENTITY_PRINCIPAL_ID="$(az identity show -g "$RG" -n "$WEB_IDENTITY" --query principalId -o tsv)"
 
 az storage account create -g "$RG" -n "$SA" -l "$LOCATION" --sku Standard_LRS --kind StorageV2 \
   --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2
@@ -221,6 +227,11 @@ put_secret screen-proxy-secret "$SCREEN_PROXY_SECRET"
 put_secret owner-password "$OWNER_PASSWORD"
 put_secret e2b-api-key "$E2B_API_KEY"
 put_secret openrouter-api-key "$OPENROUTER_API_KEY"
+
+# The web app may read this one secret and nothing else in the vault.
+az role assignment create --assignee-object-id "$WEB_IDENTITY_PRINCIPAL_ID" \
+  --assignee-principal-type ServicePrincipal --role "Key Vault Secrets User" \
+  --scope "$KV_ID/secrets/screen-proxy-secret"
 ```
 
 With role-based access, a service principal that is Owner of the resource group still cannot read
@@ -311,7 +322,7 @@ common_env() { cat <<EOF
 EOF
 }
 kv_secret() { for n in "$@"; do
-  printf '      - name: %s\n        keyVaultUrl: %s/secrets/%s\n        identity: %s\n' "$n" "$KV_URI" "$n" "$IDENTITY_ID"
+  printf '      - name: %s\n        keyVaultUrl: %s/secrets/%s\n        identity: %s\n' "$n" "$KV_URI" "$n" "${SECRET_IDENTITY:-$IDENTITY_ID}"
 done; }
 ```
 
@@ -489,13 +500,13 @@ location: $LOCATION
 identity:
   type: UserAssigned
   userAssignedIdentities:
-    "$IDENTITY_ID": {}
+    "$WEB_IDENTITY_ID": {}
 properties:
   environmentId: $ENV_ID
   configuration:
     activeRevisionsMode: Single
     secrets:
-$(kv_secret screen-proxy-secret)
+$(SECRET_IDENTITY="$WEB_IDENTITY_ID" kv_secret screen-proxy-secret)
   template:
     terminationGracePeriodSeconds: 60
     containers:
