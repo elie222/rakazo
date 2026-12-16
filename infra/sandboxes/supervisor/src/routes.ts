@@ -846,6 +846,7 @@ app.get("/computers/:id/files", async (c) => {
       // must not let a profile without a shell of its own read what is beyond the root.
       const result = await runContainerCommand(container, [
         "python3",
+        "-I",
         "-c",
         workspaceReadScript(),
         WORKSPACE_ROOT,
@@ -874,6 +875,7 @@ app.get("/computers/:id/files", async (c) => {
     ].join("\n");
     const result = await runContainerCommand(container, [
       "python3",
+      "-I",
       "-c",
       script,
       target,

@@ -696,13 +696,15 @@ export function sanitizeJsonValue<T>(value: T): T {
   if (Array.isArray(value)) return value.map((item) => sanitizeJsonValue(item)) as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
-    const used = new Map<string, number>();
+    const assigned = new Set<string>();
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-      let safeKey = sanitizeUtf16ForJson(key);
-      const seen = used.get(safeKey) ?? 0;
-      used.set(safeKey, seen + 1);
+      const baseKey = sanitizeUtf16ForJson(key);
+      let safeKey = baseKey;
       // Deterministic collision handling when sanitizing collapses distinct keys.
-      if (seen > 0) safeKey = `${safeKey}#${seen + 1}`;
+      for (let suffix = 2; assigned.has(safeKey); suffix += 1) {
+        safeKey = `${baseKey}#${suffix}`;
+      }
+      assigned.add(safeKey);
       // An own property, so a parsed "__proto__" key stays data instead of setting the prototype.
       Object.defineProperty(out, safeKey, {
         value: sanitizeJsonValue(nested),
