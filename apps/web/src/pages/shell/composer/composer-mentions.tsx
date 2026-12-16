@@ -61,9 +61,9 @@ export function MentionOptionIcon({
   if (mention.kind === "group" || mention.kind === "everyone") {
     return (
       <span
-        // off-scale: glyph must fit the small icon dot
         className={cn(
           "grid place-items-center rounded-full bg-accent text-foreground/75",
+          // off-scale: glyph must fit the small icon dot
           compact ? "size-3 text-[9px] leading-none" : "size-5 shrink-0 text-[10px] font-medium",
         )}
       >
