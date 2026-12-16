@@ -16,6 +16,7 @@ import {
   loadRunOrigin,
   organizeBot,
   returnHelperOutcome,
+  ScriptedAgentRuntime,
   startBackgroundHelper,
   toComputerRef,
 } from "@rakazo/adapters";
@@ -30,6 +31,7 @@ import {
 } from "@rakazo/core";
 import { openScreenCapability } from "@rakazo/core/node/screen-capability";
 import { resolveScreenProxySecret } from "@rakazo/core/node/secrets-guard";
+import type { Deferred } from "@rakazo/core/test-async";
 import { deferred } from "@rakazo/core/test-async";
 import {
   appendEvent,
@@ -2128,7 +2130,13 @@ describeJourneys("required product journeys", () => {
 
   let helperStarts = 0;
   /** Starts a background helper from the bot's chat the way run_subagent does. */
-  async function startHelper(cookie: string, botId: string, task: string, effectKey?: string) {
+  async function startHelper(
+    cookie: string,
+    botId: string,
+    task: string,
+    effectKey?: string,
+    name = "scout",
+  ) {
     const chat = await prisma.thread.findUniqueOrThrow({ where: { botId } });
     let parent = await prisma.run.findFirst({
       where: { threadId: chat.id, trigger: "user", status: "completed" },
@@ -2153,7 +2161,7 @@ describeJourneys("required product journeys", () => {
           thread: chat,
         } as never,
         {
-          name: "scout",
+          name,
           task,
           instructions: "",
           modelProvider: "",
@@ -2829,6 +2837,160 @@ describeJourneys("required product journeys", () => {
       );
     },
   );
+
+  it("13k: helpers started together return while their result turns overlap, and one last turn combines every result", async () => {
+    const { cookie, bot, chat } = await newChief("Background Panel");
+    const reviewers = ["correctness", "compatibility", "verification"];
+    const markers = new Map(
+      reviewers.map((name) => [name, [1, 2, 3].map((n) => `${name.toUpperCase()}-FINDING-${n}`)]),
+    );
+    const allMarkers = [...markers.values()].flat();
+    const gates = (): Map<string, Deferred> =>
+      new Map(
+        reviewers.flatMap((name) => [
+          [`helper:${name}`, deferred()],
+          [`result:${name}`, deferred()],
+        ]),
+      );
+    const arrived = gates();
+    const release = gates();
+    const helperNames = new Map<string, string>();
+    const requests: Array<{ key: string; runId: string; input: string }> = [];
+    const order: string[] = [];
+    const heldForChat = new Set<string>();
+    const enqueue = jobs.enqueue.bind(jobs);
+    const delayed = vi.spyOn(jobs, "enqueue").mockImplementation(async (job) => {
+      const runId = (job.payload as { runId?: string }).runId;
+      if (job.name === "run.continue" && job.availableAt && runId) heldForChat.add(runId);
+      return enqueue(job);
+    });
+    // Holds each helper and each result turn at its model call until the test lets it go.
+    const scriptedRun = ScriptedAgentRuntime.prototype.run;
+    const gate = vi
+      .spyOn(ScriptedAgentRuntime.prototype, "run")
+      .mockImplementation(async function* (this: ScriptedAgentRuntime, request, context) {
+        let key: string | undefined;
+        if (request.botId === bot.id) {
+          const run = await prisma.run.findUniqueOrThrow({
+            where: { id: request.runId },
+            select: { trigger: true, delegatedFromRunId: true },
+          });
+          const helper = helperNames.get(request.runId);
+          const delivered = run.delegatedFromRunId && helperNames.get(run.delegatedFromRunId);
+          if (helper) key = `helper:${helper}`;
+          else if (run.trigger === "helper_result" && delivered) key = `result:${delivered}`;
+        }
+        if (key) {
+          const history = request.history.map((entry) => entry.content);
+          requests.push({
+            key,
+            runId: request.runId,
+            input: [request.prompt, ...history].join("\n"),
+          });
+          order.push(`start ${key}`);
+          arrived.get(key)!.resolve();
+          await release.get(key)!.promise;
+        }
+        try {
+          yield* scriptedRun.call(this, request, context);
+        } finally {
+          if (key) order.push(`end ${key}`);
+        }
+      });
+    try {
+      await sendAndWait(app, cookie, bot.id, "review the patch with three reviewers at once");
+      const parent = await prisma.run.findFirstOrThrow({
+        where: { threadId: chat.id, trigger: "user", status: "completed" },
+        orderBy: { createdAt: "desc" },
+      });
+      await Promise.all(
+        reviewers.map(async (name) => {
+          const effectKey = `panel-${stamp}-${name}`;
+          const task = `review the patch for ${name} and report ${markers.get(name)!.join(" ")}`;
+          expect(await startHelper(cookie, bot.id, task, effectKey, name)).toMatchObject({
+            ok: true,
+          });
+          const helper = await prisma.run.findFirstOrThrow({
+            where: { clientNonce: `background-helper:${effectKey}` },
+            select: { id: true, delegatedFromRunId: true },
+          });
+          expect(helper.delegatedFromRunId).toBe(parent.id);
+          helperNames.set(helper.id, name);
+        }),
+      );
+      // The helpers work at the same time.
+      await Promise.all(reviewers.map((name) => arrived.get(`helper:${name}`)!.promise));
+      // Each helper finishes while the result turn before it is still in its model call.
+      for (const name of reviewers) {
+        release.get(`helper:${name}`)!.resolve();
+        const helperId = [...helperNames].find(([, helper]) => helper === name)![0];
+        await waitForDatabase(async () => {
+          const turn = await prisma.run.findFirst({
+            where: { threadId: chat.id, trigger: "helper_result", delegatedFromRunId: helperId },
+            select: { id: true },
+          });
+          return Boolean(
+            turn && (order.includes(`start result:${name}`) || heldForChat.has(turn.id)),
+          );
+        });
+      }
+      // The last delivery is let go first; a turn that has not started cannot end yet.
+      for (const name of [...reviewers].reverse()) {
+        release.get(`result:${name}`)!.resolve();
+        await waitForDatabase(
+          async () =>
+            order.includes(`end result:${name}`) || !order.includes(`start result:${name}`),
+        );
+      }
+      await waitForDatabase(
+        async () =>
+          (await prisma.run.count({
+            where: { threadId: chat.id, trigger: "helper_result", status: "completed" },
+          })) === reviewers.length,
+      );
+    } finally {
+      for (const pending of release.values()) pending.resolve();
+      gate.mockRestore();
+      delayed.mockRestore();
+    }
+    expect(order.slice(0, 3).every((step) => step.startsWith("start helper:"))).toBe(true);
+    // Every finished helper is delivered once, and exactly one turn receives all nine findings,
+    // each inside the result of the reviewer that reported it.
+    const results = requests.filter((request) => request.key.startsWith("result:"));
+    expect(results.map((request) => request.key).sort()).toEqual(
+      reviewers.map((name) => `result:${name}`).sort(),
+    );
+    const attributed = (input: string, name: string) =>
+      allMarkers.filter((marker) =>
+        [
+          ...input.matchAll(
+            /<helper_result from="([^"]*)" status="completed">\n([\s\S]*?)\n<\/helper_result>/g,
+          ),
+        ]
+          .filter((block) => block[1] === name)
+          .some((block) => block[2]!.includes(marker)),
+      );
+    const combining = results.filter((request) =>
+      reviewers.every((name) => attributed(request.input, name).length > 0),
+    );
+    expect(combining).toHaveLength(1);
+    for (const name of reviewers)
+      expect(attributed(combining[0]!.input, name)).toEqual(markers.get(name));
+    // Its reply is the chat's last word: no result turn answers after the combined report.
+    const snap = await rpc<Snap>(app, cookie, "threads/get", { botId: bot.id });
+    const resultRunIds = new Set(results.map((request) => request.runId));
+    const replies = snap.messages
+      .filter((message) => resultRunIds.has(message.runId ?? ""))
+      .map((message) => ({ runId: message.runId, text: JSON.stringify(message.blocks) }));
+    expect(replies.at(-1)?.runId).toBe(combining[0]!.runId);
+    expect(
+      replies.filter((reply) => allMarkers.every((marker) => reply.text.includes(marker))),
+    ).toHaveLength(1);
+    // The chat stays usable afterwards.
+    expect(
+      (await sendAndWait(app, cookie, bot.id, "what is on my calendar today?")).run.status,
+    ).toBe("completed");
+  });
 
   it("14: this-mac is refused unless the sandbox is docker", async () => {
     const cookie = await signup(app, `host-j-${stamp}@rakazo.test`, "Host");

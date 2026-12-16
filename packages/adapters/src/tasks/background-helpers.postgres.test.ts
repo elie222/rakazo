@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { MessageBlock } from "@rakazo/contracts";
 import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER, HELPER_RESULT_TRIGGER } from "@rakazo/core";
 import {
   asSystem,
   createDb,
@@ -316,5 +316,158 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     await post(me, h, [app(await widget(me, h.run.id, "<html>Stopped</html>")), products]);
 
     expect(await finish(h, "stopped")).toBeNull();
+  });
+});
+
+describePostgres("results of the helpers one turn started (PostgreSQL)", () => {
+  const db = createDb(databaseUrl!);
+  const system = asSystem(db.prisma);
+  afterAll(() => db.pool.end());
+  const fixture = <T>(work: () => Promise<T>) => runAsSystem("helper results fixture", work);
+
+  /** A turn in the bot's chat that started one helper per name, each with its card there. */
+  async function request(names: string[]) {
+    const me = await fixture(() =>
+      provisionMessagingIdentity(db.prisma, {
+        provider: "email",
+        address: `helper-results-${randomUUID()}@example.test`,
+      }),
+    );
+    return requestIn(me, names);
+  }
+
+  type Identity = Awaited<ReturnType<typeof provisionMessagingIdentity>>;
+  async function requestIn(me: Identity, names: string[]) {
+    return fixture(async () => {
+      const owner = { spaceId: me.spaceId, botId: me.botId, userId: me.userId };
+      const turnTask = await system.task.create({
+        data: { ...owner, threadId: me.threadId, prompt: "review", status: "completed" },
+      });
+      const parent = await system.run.create({
+        data: {
+          ...owner,
+          threadId: me.threadId,
+          taskId: turnTask.id,
+          status: "completed",
+          trigger: "user",
+        },
+      });
+      const helpers = [];
+      for (const name of names) {
+        const card = await createThreadMessage(db.prisma, {
+          threadId: me.threadId,
+          botId: me.botId,
+          role: "bot",
+          blocks: [{ kind: "subagent", agentId: randomUUID(), name, task: "t", status: "running" }],
+        });
+        const thread = await system.thread.create({
+          data: { spaceId: me.spaceId, userId: me.userId, helperBotId: me.botId },
+        });
+        const task = await system.task.create({
+          data: { ...owner, threadId: thread.id, prompt: "t", status: "running" },
+        });
+        helpers.push(
+          await system.run.create({
+            data: {
+              ...owner,
+              threadId: thread.id,
+              taskId: task.id,
+              status: "running",
+              trigger: BACKGROUND_HELPER_TRIGGER,
+              sourceMessageId: card.id,
+              delegatedFromRunId: parent.id,
+            },
+          }),
+        );
+      }
+      return { me, helpers };
+    });
+  }
+
+  /** Ends a helper and returns the results its result turn was given, if it got one. */
+  async function finish(
+    helper: {
+      id: string;
+      spaceId: string;
+      botId: string;
+      userId: string;
+      sourceMessageId: string | null;
+    },
+    status: "completed" | "failed" | "stopped",
+    text = "",
+  ) {
+    return fixture(async () => {
+      await system.run.update({
+        where: { id: helper.id },
+        data: { status: status === "stopped" ? "cancelled" : status },
+      });
+      await returnHelperOutcome(
+        { prisma: db.prisma, events: { notify: vi.fn(async () => undefined) } },
+        helper,
+        { status, text },
+      );
+      const turn = await system.run.findFirst({
+        where: { delegatedFromRunId: helper.id },
+        select: { task: { select: { prompt: true } } },
+      });
+      if (!turn) return null;
+      return [
+        ...turn.task.prompt.matchAll(
+          /<helper_result from="([^"]*)" status="([a-z]+)">\n([\s\S]*?)\n<\/helper_result>/g,
+        ),
+      ].map(([, from, state, body]) => `${from} ${state}: ${body}`);
+    });
+  }
+
+  const resultTurns = (me: Identity) =>
+    system.run.count({ where: { threadId: me.threadId, trigger: HELPER_RESULT_TRIGGER } });
+
+  it("gives the last helper to return every result of its turn, and a repeat starts nothing", async () => {
+    const { me, helpers } = await request(["correctness", "compatibility", "verification"]);
+    const [correctness, compatibility, verification] = helpers;
+    expect(await finish(compatibility!, "completed", "C1 C2")).toEqual([
+      "compatibility completed: C1 C2",
+    ]);
+    expect(await finish(correctness!, "failed", "no repository access")).toEqual([
+      "correctness failed: no repository access",
+    ]);
+    expect(await finish(verification!, "completed", "V1")).toEqual([
+      "correctness failed: no repository access",
+      "compatibility completed: C1 C2",
+      "verification completed: V1",
+    ]);
+    await finish(verification!, "completed", "V1");
+    expect(await resultTurns(me)).toBe(3);
+  });
+
+  it("names a stopped helper without a result, and a stop that comes last starts no turn", async () => {
+    const first = await request(["correctness", "verification"]);
+    expect(await finish(first.helpers[0]!, "stopped")).toBeNull();
+    expect(await finish(first.helpers[1]!, "completed", "V1")).toEqual([
+      "correctness stopped: ",
+      "verification completed: V1",
+    ]);
+
+    const second = await request(["correctness", "verification"]);
+    expect(await finish(second.helpers[0]!, "completed", "C1")).toEqual([
+      "correctness completed: C1",
+    ]);
+    expect(await finish(second.helpers[1]!, "stopped")).toBeNull();
+    expect(await resultTurns(second.me)).toBe(1);
+  });
+
+  it("keeps two requests in one chat apart, even with the same helper names", async () => {
+    const first = await request(["correctness", "verification"]);
+    const second = await requestIn(first.me, ["correctness", "verification"]);
+    await finish(first.helpers[0]!, "completed", "first C");
+    await finish(second.helpers[0]!, "completed", "second C");
+    expect(await finish(second.helpers[1]!, "completed", "second V")).toEqual([
+      "correctness completed: second C",
+      "verification completed: second V",
+    ]);
+    expect(await finish(first.helpers[1]!, "completed", "first V")).toEqual([
+      "correctness completed: first C",
+      "verification completed: first V",
+    ]);
   });
 });
