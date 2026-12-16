@@ -153,7 +153,7 @@ describe("run connection selection", () => {
 });
 
 it("drops apps the Space stopped allowing from a call's connections", async () => {
-  const policy = { restrictTools: true, allowedTools: ["app:github"] };
+  const policy = { restrictTools: true, allowedTools: ["app:github"], meetingActions: [] };
   const prisma = {
     spacePolicy: { findUnique: async () => policy },
   } as unknown as PrismaClient;
