@@ -58,6 +58,11 @@ requests to the api app, as in the [Kubernetes example](./examples/kubernetes/).
 - **No virtual network in this guide.** The environment is created without one, so the database must
   be reachable over its public address with TLS. A private setup (virtual network integration and a
   private DNS zone) has not been tried here.
+- **The three apps share one identity.** It can read every Key Vault secret and the whole storage
+  account, including from the public web app. If someone gained code execution in the web
+  container, they could use it to reach the database credentials and stored files. A separate
+  identity for the web app, limited to `screen-proxy-secret`, would narrow this; it has not been
+  tried here.
 - **Scratch space is small.** `DATA_DIR` is the container's temporary disk. Saving a bot home
   streams it through that disk, so keep `WORKSPACE_SAVE_MAX_GB` below the free scratch space.
 
@@ -114,6 +119,11 @@ export OWNER_PASSWORD="$(openssl rand -hex 24)"
 read -rsp "E2B API key: " E2B_API_KEY; export E2B_API_KEY; echo
 read -rsp "OpenRouter API key: " OPENROUTER_API_KEY; export OPENROUTER_API_KEY; echo
 ```
+
+The OpenRouter key is optional. It gives every account a deployment-wide model; without it, the owner
+connects a model in the app after sign-in. To skip it, leave out this prompt, the `put_secret
+openrouter-api-key` line, the `OPENROUTER_API_KEY` environment entry and the `openrouter-api-key` name
+in each `kv_secret` list. Leaving it out was not run here.
 
 Use hexadecimal values for database passwords: they go into a URL and need no escaping.
 
@@ -230,7 +240,9 @@ be healthy:
 az containerapp update -g "$RG" -n ca-api --set-env-vars "SECRETS_REFRESH=$(date +%s)"
 ```
 
-Do the same for `ca-worker`, which reads the same secrets.
+Do the same for `ca-worker`, which reads the same secrets. `ca-web` also reads
+`screen-proxy-secret`, so after rotating that secret refresh `ca-web` too; the api rejects a web app
+that still holds the old value, and computer screens stop opening.
 
 ## Environment
 
