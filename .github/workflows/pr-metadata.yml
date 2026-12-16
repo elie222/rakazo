@@ -9,7 +9,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: pr-metadata-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.display_title }}
+  # A report-only rerun must never evict a queued edit from the first-attempt group.
+  group: pr-metadata-${{ github.run_attempt }}-${{ github.event.workflow_run.head_sha }}-${{ github.event.workflow_run.display_title }}
 
 env:
   PR_HEAD: ${{ github.event.workflow_run.head_sha }}
