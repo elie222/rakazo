@@ -279,6 +279,42 @@ const imageArtifactSizes = createKeyedPromiseCache<ImageSize>(
 
 type ResolvedImagePreview = { uri: string; size: ImageSize };
 const resolvedImagePreviews = new Map<string, ResolvedImagePreview>();
+const previewListeners = new Map<string, Set<() => void>>();
+
+function setResolvedImagePreview(key: string, preview: ResolvedImagePreview) {
+  const prev = resolvedImagePreviews.get(key);
+  if (
+    prev &&
+    prev.uri === preview.uri &&
+    prev.size.width === preview.size.width &&
+    prev.size.height === preview.size.height
+  ) {
+    return;
+  }
+  resolvedImagePreviews.set(key, preview);
+  const listeners = previewListeners.get(key);
+  if (listeners) for (const listener of listeners) listener();
+}
+
+/** Subscribes to in-memory preview updates (e.g. when a seeded temp URI upgrades to its durable cache file). */
+export function subscribeImageArtifactPreview(
+  target: MobileArtifactTarget,
+  artifactId: string,
+  mimeType: string,
+  listener: () => void,
+): () => void {
+  const key = currentPreviewKey(target, artifactId, mimeType);
+  let set = previewListeners.get(key);
+  if (!set) {
+    set = new Set();
+    previewListeners.set(key, set);
+  }
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+    if (set.size === 0) previewListeners.delete(key);
+  };
+}
 
 /** Synchronous lookup for an already-cached or just-uploaded image preview so it renders on frame 0. */
 export function peekImageArtifactPreview(
@@ -315,7 +351,7 @@ export async function seedImageArtifactPreview(
     knownSize &&
     (source.previewUri.startsWith("data:") || new File(source.previewUri).exists)
   ) {
-    resolvedImagePreviews.set(previewKey, { uri: source.previewUri, size: knownSize });
+    setResolvedImagePreview(previewKey, { uri: source.previewUri, size: knownSize });
   }
   const scope = await artifactScope();
   assertCurrent(scope);
@@ -347,7 +383,7 @@ export async function seedImageArtifactPreview(
   metadata.writeSync(JSON.stringify({ key }));
   const size = knownSize ?? (await imageArtifactSizes.get(file.uri));
   assertCurrent(scope);
-  resolvedImagePreviews.set(previewKey, { uri: file.uri, size });
+  setResolvedImagePreview(previewKey, { uri: file.uri, size });
 }
 
 export async function imageArtifactPreview(
@@ -366,7 +402,7 @@ export async function imageArtifactPreview(
   const size = await imageArtifactSizes.get(uri);
   assertCurrent(scope);
   const resolved = { uri, size };
-  resolvedImagePreviews.set(previewKey, resolved);
+  setResolvedImagePreview(previewKey, resolved);
   return resolved;
 }
 

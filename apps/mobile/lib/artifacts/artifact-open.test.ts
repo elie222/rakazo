@@ -321,6 +321,13 @@ describe("artifact preview caches", () => {
   it("seeds uploaded image previews locally so chat renders without re-downloading", async () => {
     const api = await load();
     state.files.set("file:///picker/photo.jpg", "local-bytes");
+    const onUpdate = vi.fn();
+    const unsubscribe = api.subscribeImageArtifactPreview(
+      target,
+      "art-local",
+      "image/jpeg",
+      onUpdate,
+    );
     const seeding = api.seedImageArtifactPreview(target, "art-local", "image/jpeg", {
       previewUri: "file:///picker/photo.jpg",
       contentBase64: "bG9jYWw=",
@@ -332,6 +339,12 @@ describe("artifact preview caches", () => {
       size: { width: 800, height: 600 },
     });
     await seeding;
+    // Subscribers are notified when the temporary picker URI upgrades to the durable cache file.
+    const durable = api.peekImageArtifactPreview(target, "art-local", "image/jpeg");
+    expect(durable?.uri).not.toBe("file:///picker/photo.jpg");
+    expect(durable?.uri).toContain("artifact-previews");
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+    unsubscribe();
     const preview = await api.imageArtifactPreview(target, "art-local", "image/jpeg");
     expect(preview.size).toEqual({ width: 800, height: 600 });
     expect(artifactFetches()).toBe(0);

@@ -29,6 +29,7 @@ vi.mock("../../lib/appearance/appearance", () => ({
 vi.mock("../../lib/artifacts/artifact-open", () => ({
   imageArtifactPreview: vi.fn(),
   peekImageArtifactPreview: vi.fn(() => undefined),
+  subscribeImageArtifactPreview: vi.fn(() => () => undefined),
 }));
 vi.mock("../native/native-symbol", () => ({
   NativeSymbol: () => createElement("span", { "data-icon": "" }),
