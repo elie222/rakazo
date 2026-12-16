@@ -1,4 +1,5 @@
-import type { Ticket, TicketField, TicketFieldValue } from "./board.js";
+import type { Ticket, TicketField } from "./board.js";
+import type { TicketFieldValue } from "./ticket-field-value.js";
 
 /** One field's value in a lane; null is the lane for tickets without a value. */
 type TicketLaneValue = TicketFieldValue | null;

@@ -1,6 +1,6 @@
 import * as z from "zod";
-import { TicketFieldTypeSchema, TicketFieldValueSchema } from "../artifacts/board.js";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
+import { TicketFieldTypeSchema, TicketFieldValueSchema } from "../artifacts/ticket-field-value.js";
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { ConversationModeSchema, Id, IsoDate, ReplyModeSchema } from "../ids.js";

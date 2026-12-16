@@ -1,5 +1,11 @@
 import * as z from "zod";
 import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
+import type { TicketFieldValue } from "./ticket-field-value.js";
+import {
+  TICKET_FIELD_TEXT_MAX_LENGTH,
+  TicketFieldTypeSchema,
+  TicketFieldValueSchema,
+} from "./ticket-field-value.js";
 
 export const TICKET_STATUSES = ["todo", "doing", "review", "blocked", "done", "closed"] as const;
 export const TicketStatusSchema = z.enum(TICKET_STATUSES);
@@ -88,22 +94,10 @@ export const TicketCommentSchema = z.object({
 });
 export type TicketComment = z.infer<typeof TicketCommentSchema>;
 
-const TICKET_FIELD_TYPES = ["text", "number", "date"] as const;
-export const TicketFieldTypeSchema = z.enum(TICKET_FIELD_TYPES);
-export type TicketFieldType = z.infer<typeof TicketFieldTypeSchema>;
-
 export const TICKET_FIELDS_MAX = 20;
 const TICKET_FIELD_NAME_MAX_LENGTH = 60;
 const TICKET_FIELD_CHOICES_MAX = 50;
 const TICKET_FIELD_CHOICE_MAX_LENGTH = 100;
-const TICKET_FIELD_TEXT_MAX_LENGTH = 500;
-
-/** Dates travel as `YYYY-MM-DD` strings. */
-export const TicketFieldValueSchema = z.union([
-  z.string().max(TICKET_FIELD_TEXT_MAX_LENGTH).refine(hasNoNulByte, NO_NUL_MESSAGE),
-  z.number(),
-]);
-export type TicketFieldValue = z.infer<typeof TicketFieldValueSchema>;
 
 const TicketFieldNameSchema = z
   .string()
