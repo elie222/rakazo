@@ -20,7 +20,7 @@ import {
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
-import { createSecretMatcher } from "./secret-matcher.js";
+import { createSecretMatcher, rangesAcrossBreaks } from "./secret-matcher.js";
 
 export function projectMessages(
   events: Array<{
@@ -896,6 +896,15 @@ export function sanitizeJsonValue<T>(value: T): T {
   return value;
 }
 
+/** Stored replies keep the blank lines between turns, even when adjacent text blocks coalesce.
+ * Check both representations so formatting can't split a secret or complete a multiline one. */
+export function replySecretRanges(text: string, secrets: string[]) {
+  const matcher = matcherFor(secrets);
+  if (matcher.empty || !text.includes("\n\n")) return matcher.ranges(text);
+  const breaks = Array.from(text.matchAll(/(?<=\S)\n\n(?=\S)/g), (match) => match.index);
+  return rangesAcrossBreaks(matcher, text, breaks);
+}
+
 export function createStreamingRedactor(secrets: string[]) {
   const values = protectedValues(secrets);
   const matcher = createSecretMatcher(values);
@@ -903,59 +912,47 @@ export function createStreamingRedactor(secrets: string[]) {
   const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
   let buffer = "";
   let covered = 0;
-  // Text the caller adds between chunks (a break between two turns) and where it goes in
-  // `buffer`. It stays out of matching, so it can't split a secret, and is shown with the text.
-  let breaks: Array<{ at: number; text: string }> = [];
-
-  /** `buffer[from, to)` with the breaks inside it, and one at `to` when `includeEnd`. */
-  const withBreaks = (from: number, to: number, includeEnd = false) => {
-    let text = "";
-    let at = from;
-    for (const entry of breaks) {
-      if (entry.at < from || entry.at > to || (entry.at === to && !includeEnd)) continue;
-      text += buffer.slice(at, entry.at) + entry.text;
-      at = entry.at;
-    }
-    return text + buffer.slice(at, to);
-  };
+  let breaks: number[] = [];
 
   const drain = (final: boolean) => {
     let output: string;
-    let cut = buffer.length;
     if (values.length === 0) {
-      output = withBreaks(0, buffer.length);
+      output = buffer;
       buffer = "";
     } else {
       // A match a later chunk completes starts in the last maxLength - 1 units, so text before
       // that is final. A stretch reaching past it is shown now and its rest kept as `covered`: a
       // later match starting inside it extends the same placeholder, so nothing is held for long.
-      cut = final ? buffer.length : Math.max(0, buffer.length - maxLength + 1);
+      let cut = final ? buffer.length : Math.max(0, buffer.length - maxLength + 1);
+      // Keep the last maxLength - 1 model characters, excluding inserted blank lines.
+      for (let i = breaks.length - 1; i >= 0 && breaks[i]! + 2 > cut; i--) {
+        cut = Math.max(0, cut - 2);
+      }
       let offset = covered;
       output = "";
-      for (const [start, end] of matcher.ranges(buffer)) {
+      for (const [start, end] of rangesAcrossBreaks(matcher, buffer, breaks)) {
         if (start >= cut) break;
-        if (start >= offset) output += `${withBreaks(offset, start, true)}${REDACTED_MARKER}`;
+        if (start >= offset) output += `${buffer.slice(offset, start)}${REDACTED_MARKER}`;
         offset = Math.max(offset, end);
       }
-      output += withBreaks(Math.min(offset, cut), cut);
+      output += buffer.slice(Math.min(offset, cut), cut);
       covered = Math.max(0, offset - cut);
       buffer = buffer.slice(cut);
+      if (breaks.length) breaks = breaks.filter((at) => at >= cut).map((at) => at - cut);
     }
-    breaks = breaks.flatMap((entry) => (entry.at >= cut ? [{ ...entry, at: entry.at - cut }] : []));
     // No-secret path emits the whole buffer; hold a trailing high until the next chunk.
     if (!final && endsWithHighSurrogate(output)) {
       buffer = output.slice(-1) + buffer;
-      breaks = breaks.map((entry) => ({ ...entry, at: entry.at + 1 }));
+      if (breaks.length) breaks = breaks.map((at) => at + 1);
       output = output.slice(0, -1);
     }
     return sanitizeUtf16ForJson(output);
   };
 
   return {
-    /** `separator` is shown before `chunk` but never matched, so a secret can span it. */
     push(chunk: string, separator = "") {
-      if (separator) breaks.push({ at: buffer.length, text: separator });
-      buffer += chunk;
+      if (separator === "\n\n" && values.length) breaks.push(buffer.length);
+      buffer += separator + chunk;
       return drain(false);
     },
     finish() {

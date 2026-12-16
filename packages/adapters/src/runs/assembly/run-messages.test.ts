@@ -272,6 +272,12 @@ describe("redactBlocks", () => {
     ]);
   });
 
+  it("hides a split value when multiple turns were assembled into one text block", () => {
+    expect(
+      redactBlocks([{ kind: "text", text: "Use hunt\n\ner\n\nabc now." }], ["hunterabc"]),
+    ).toEqual([{ kind: "text", text: "Use [redacted] now." }]);
+  });
+
   it("redacts a secret inside one text block as before", () => {
     expect(redactBlocks([{ kind: "text", text: "Use hunter now." }], ["hunter"])).toEqual([
       { kind: "text", text: "Use [redacted] now." },

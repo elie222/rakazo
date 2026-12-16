@@ -1211,6 +1211,22 @@ describe("createStreamingRedactor breaks between turns", () => {
     );
   });
 
+  it("matches the displayed multiline value as well as the uninterrupted model text", () => {
+    const stream = createStreamingRedactor(["abc\n\ndef", "xyz123"]);
+    const output =
+      stream.push("abc") +
+      stream.push("def xyz", "\n\n") +
+      stream.push("1", "\n\n") +
+      stream.push("23", "\n\n") +
+      stream.finish();
+    expect(output).toBe("[redacted] [redacted]");
+  });
+
+  it("keeps enough model text when a chunk would cut inside a break", () => {
+    const stream = createStreamingRedactor(["abcd"]);
+    expect(stream.push("ab") + stream.push("cd", "\n\n") + stream.finish()).toBe("[redacted]");
+  });
+
   it("shows the break when there is nothing to hide", () => {
     const redactor = createStreamingRedactor([]);
     expect(redactor.push("Done.") + redactor.push("Next.", "\n\n")).toBe("Done.\n\nNext.");
