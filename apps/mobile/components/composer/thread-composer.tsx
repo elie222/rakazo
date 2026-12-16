@@ -49,6 +49,8 @@ import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
+import type { NativeEdit } from "../../lib/composer/composer-native-edit";
+import { inferredEditCaret, samePickerQuery } from "../../lib/composer/composer-native-edit";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import type { ComposerSnapshot, ReplyQuoteInput } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
@@ -57,15 +59,6 @@ import { ComposerKeyboard } from "./composer-keyboard";
 import { ComposerMentionPicker } from "./composer-mention-picker";
 import { ModelChip, TrailingControls } from "./composer-model-chip";
 import { DictationBar } from "./dictation-bar";
-
-type NativeEdit = {
-  beforeText: string;
-  afterText: string;
-  bindings: ComposerMentionBinding[];
-  beforeSelections: ComposerMentionRange[];
-  /** Start of the mention that was selected when the edit began. */
-  selectedMention: number | null;
-};
 
 export type ThreadComposerHandle = {
   snapshot: () => ComposerSnapshot;
@@ -76,12 +69,6 @@ export type ThreadComposerHandle = {
 };
 
 const DRAFT_SAVE_DELAY_MS = 500;
-
-function samePickerQuery(first: ComposerMentionQuery | null, second: ComposerMentionQuery | null) {
-  return (
-    first?.start === second?.start && first?.end === second?.end && first?.query === second?.query
-  );
-}
 
 type ThreadComposerProps = {
   ref: Ref<ThreadComposerHandle>;
@@ -357,43 +344,22 @@ export function ThreadComposer({
       nativeSelection.current,
     );
     if (continued) {
-      const bindings = updateComposerMentionBindings(
-        previous,
-        continued.text,
-        bindingsRef.current,
-        {
-          before: [nativeSelection.current, ...selectionHistory.current.toReversed()],
-          after: { start: continued.caret, end: continued.caret },
-        },
-      );
+      const after = { start: continued.caret, end: continued.caret };
+      const before = [nativeSelection.current, ...selectionHistory.current.toReversed()];
       pendingNativeEdit.current = null;
-      selectMention(null);
-      updateBindings(bindings);
-      draftRef.current = continued.text;
-      setDraft(continued.text);
-      if (!continued.text) setWrapped(false);
-      completedSelection.current = null;
-      nativeSelection.current = { start: continued.caret, end: continued.caret };
-      selectionHistory.current = [nativeSelection.current];
-      setSelection(nativeSelection.current);
+      commitDraftValue(
+        continued.text,
+        updateComposerMentionBindings(previous, continued.text, bindingsRef.current, {
+          before,
+          after,
+        }),
+        null,
+      );
+      nativeSelection.current = after;
+      selectionHistory.current = [after];
+      setSelection(after);
       updatePickerQueries(continued.text, continued.caret);
       return;
-    }
-    let prefix = 0;
-    while (
-      prefix < previous.length &&
-      prefix < nativeValue.length &&
-      previous[prefix] === nativeValue[prefix]
-    ) {
-      prefix += 1;
-    }
-    let suffix = 0;
-    while (
-      suffix < previous.length - prefix &&
-      suffix < nativeValue.length - prefix &&
-      previous[previous.length - suffix - 1] === nativeValue[nativeValue.length - suffix - 1]
-    ) {
-      suffix += 1;
     }
     const edit = {
       beforeText: previous,
@@ -405,10 +371,24 @@ export function ThreadComposer({
     pendingNativeEdit.current = edit;
     selectionHistory.current = [];
     const { text: value, caret: widenedCaret } = applyNativeEdit(edit, nativeSelection.current);
-    const caret = widenedCaret ?? nativeValue.length - suffix;
+    const caret = widenedCaret ?? inferredEditCaret(previous, nativeValue);
     if (widenedCaret !== null) nativeSelection.current = { start: caret, end: caret };
     setSelection(widenedCaret === null ? undefined : nativeSelection.current);
     updatePickerQueries(value, caret);
+  }
+
+  function commitDraftValue(
+    text: string,
+    bindings: ComposerMentionBinding[],
+    selected: number | null,
+  ) {
+    selectMention(selected);
+    updateBindings(bindings);
+    draftRef.current = text;
+    setDraft(text);
+    // An emptied box goes back to one row even when its height did not change on the way.
+    if (!text) setWrapped(false);
+    completedSelection.current = null;
   }
 
   function applyNativeEdit(edit: NativeEdit, after: ComposerMentionRange) {
@@ -423,13 +403,7 @@ export function ThreadComposer({
       ...resolveComposerMentionEdit(edit.beforeText, edit.afterText, edit.bindings, hints),
       selected: null,
     };
-    selectMention(resolved.selected);
-    updateBindings(resolved.bindings);
-    draftRef.current = resolved.text;
-    setDraft(resolved.text);
-    // An emptied box goes back to one row even when its height did not change on the way.
-    if (!resolved.text) setWrapped(false);
-    completedSelection.current = null;
+    commitDraftValue(resolved.text, resolved.bindings, resolved.selected);
     return resolved;
   }
 

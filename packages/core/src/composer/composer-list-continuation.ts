@@ -1,6 +1,6 @@
 import type { ComposerMentionRange } from "./composer-mentions.js";
 
-export interface ComposerListContinuation {
+interface ComposerListContinuation {
   text: string;
   caret: number;
 }
