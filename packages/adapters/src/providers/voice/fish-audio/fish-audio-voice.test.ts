@@ -340,3 +340,50 @@ describe("Fish Audio language filter", () => {
       expect(query).not.toContain("language=");
   });
 });
+
+describe("Fish Audio voice lookup", () => {
+  it("looks up a single voice by ID", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL) =>
+      Response.json({
+        _id: "7f92f8afb8ec43bf81429cc1c9199cb1",
+        title: "Morgan",
+        description: "Warm narrator",
+        languages: ["en"],
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    const voice = await new FishAudioVoiceProvider().lookupVoice(
+      "fake-fish-key",
+      " 7f92f8afb8ec43bf81429cc1c9199cb1 ",
+      context,
+    );
+
+    expect(String(fetch.mock.calls[0]?.[0])).toBe(
+      "https://api.fish.audio/model/7f92f8afb8ec43bf81429cc1c9199cb1",
+    );
+    expect(voice).toEqual({
+      id: "7f92f8afb8ec43bf81429cc1c9199cb1",
+      label: "Morgan",
+      description: "Warm narrator · en",
+    });
+  });
+
+  it("reports a missing or taken-down voice clearly", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ detail: "Not Found" }), { status: 404 })),
+    );
+    await expect(
+      new FishAudioVoiceProvider().lookupVoice("fake-fish-key", "missing-id", context),
+    ).rejects.toThrow("No voice found with that ID.");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ _id: "taken-down", title: "Gone", dmca_taken_down: true })),
+    );
+    await expect(
+      new FishAudioVoiceProvider().lookupVoice("fake-fish-key", "taken-down", context),
+    ).rejects.toThrow("That voice is not available.");
+  });
+});

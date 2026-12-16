@@ -26,6 +26,8 @@ export interface VoiceProviderDefinition {
   listed?(options: VoiceProviderOptions): boolean;
   /** The connection can route synthesis and recognition to operator-specified servers. */
   customEndpoints?: boolean;
+  /** True when changing the speech model changes which voices are available. */
+  modelScopedVoices?: boolean;
   /** Reuse dispatch credential validation before advertising a deployment connection. */
   validateConnection?(connection: VoiceConnectionFields, options: VoiceProviderOptions): void;
   /** A fixed synthesis model when the endpoint has no model selector. */

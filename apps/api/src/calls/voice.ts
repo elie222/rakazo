@@ -16,6 +16,7 @@ import {
   serializeOpenAiCompatibleVoiceSecret,
   VoiceProviderUnavailableError,
   voiceCatalogEntry,
+  voiceProviderHasModelScopedVoices,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
 import {
@@ -649,7 +650,7 @@ export async function updateVoiceSpeechModel(
   const speechModel = speechModelValue(input.speechModel);
   // A model has its own voices, so one the new model lacks is replaced in the same save.
   // The voices only pick a replacement, so a listing that fails does not block saving the model.
-  const modelVoices = entry.speechModels
+  const modelVoices = voiceProviderHasModelScopedVoices(input.provider)
     ? await bestEffort(
         "list the voices of a speech model",
         voicesOfSpeechModel(deps, actor, input, speechModel),

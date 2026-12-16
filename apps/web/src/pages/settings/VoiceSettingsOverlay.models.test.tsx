@@ -12,6 +12,7 @@ const voice = vi.hoisted(() => ({
   credentials: vi.fn(),
   status: vi.fn(),
   voices: vi.fn(),
+  lookupVoice: vi.fn(),
   models: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -174,6 +175,90 @@ it("offers the speech models a provider lists and follows the new model's voices
     });
     await vi.waitFor(() => expect(selects()[1]?.textContent).toContain("en_paul"));
     expect(voice.setVoice).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("names the default speech model and lets a voice ID be checked and confirmed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "fish-audio",
+      name: "Fish Audio",
+      description: "",
+      transcribe: true,
+      speechModel: true,
+      speechModels: true,
+      defaultSpeechModel: "model-default",
+      voiceLookup: true,
+    },
+  ]);
+  let savedVoiceId = fish.voiceId;
+  voice.credentials
+    .mockReset()
+    .mockImplementation(async () => [{ ...fish, voiceId: savedVoiceId }]);
+  voice.status.mockReset().mockResolvedValue({ ready: true, provider: "fish-audio" });
+  voice.voices.mockReset().mockResolvedValue([{ id: "voice-1", label: "Starter" }]);
+  voice.models.mockReset().mockResolvedValue([
+    { id: "model-default", label: "Starter TTS" },
+    { id: "model-pro", label: "Pro TTS" },
+  ]);
+  voice.lookupVoice.mockReset().mockResolvedValue({
+    id: "custom-voice-42",
+    label: "Morgan",
+    description: "Warm · en",
+  });
+  voice.setVoice.mockReset().mockImplementation(async (input: { voiceId: string }) => {
+    savedVoiceId = input.voiceId;
+    return { ready: true, provider: "fish-audio", voiceId: input.voiceId };
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
+      );
+    });
+    const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
+    expect(selects()[2]?.textContent).toContain("Default (Starter TTS)");
+
+    const voiceIdField = [...container.querySelectorAll("input")].find((input) => {
+      const label = container.querySelector(`label[for="${input.id}"]`);
+      return label?.textContent === "Voice ID";
+    });
+    expect(voiceIdField).toBeDefined();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setValue?.call(voiceIdField, "custom-voice-42");
+      voiceIdField!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const checkButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Check",
+    );
+    await act(async () => checkButton!.click());
+    expect(voice.lookupVoice).toHaveBeenCalledWith({
+      scope: "account",
+      provider: "fish-audio",
+      voiceId: "custom-voice-42",
+    });
+    expect(container.textContent).toContain("Morgan");
+
+    const confirmButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Use voice",
+    );
+    await act(async () => confirmButton!.click());
+    expect(voice.setVoice).toHaveBeenCalledWith({
+      scope: "account",
+      voiceId: "custom-voice-42",
+      provider: "fish-audio",
+    });
+    await vi.waitFor(() => expect(selects()[1]?.textContent).toContain("Morgan"));
   } finally {
     await act(async () => root.unmount());
     container.remove();
