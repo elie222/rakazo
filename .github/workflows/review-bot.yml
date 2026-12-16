@@ -6,8 +6,9 @@ name: Review bot
 # the PR is labeled review:cr so CodeRabbit reviews it instead (.coderabbit.yaml
 # reviews only that label).
 #
-# pull_request_target and pull_request_review so fork PRs get the fallback;
-# this workflow never checks out or runs PR code.
+# pull_request_target gives fork PRs the fallback once CODERABBIT_UNTIL is set;
+# pull_request_review only gets a write token on same-repo PRs. This workflow
+# never checks out or runs PR code.
 on:
   pull_request_target:
     types: [opened, reopened]
@@ -23,6 +24,7 @@ jobs:
       ((github.event_name == 'pull_request_target' &&
         vars.CODERABBIT_UNTIL != '') ||
        (github.event_name == 'pull_request_review' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.review.user.login == 'greptile-apps[bot]' &&
         contains(github.event.review.body, 'Reactivate Greptile')))
     runs-on: ubuntu-latest

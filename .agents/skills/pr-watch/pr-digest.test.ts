@@ -521,6 +521,10 @@ describe("pr-digest", () => {
         );
         expect(result.stdout).toContain("VERDICT green");
       }
+      const staleQodo = sticky([]);
+      staleQodo.body = staleQodo.body.replace("abc0000", "def0000");
+      const takeover = runDigest({ conversation: [staleQodo, summary("abc")] });
+      expect(takeover.stdout).toContain("VERDICT green");
     });
 
     it("wakes the watch when an edit adds a finding", () => {
