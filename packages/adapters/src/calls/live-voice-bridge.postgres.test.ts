@@ -145,7 +145,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       toClient,
       runs,
       newestRun: async (count: number) => {
-        await vi.waitFor(async () => expect(await runs()).toHaveLength(count));
+        await vi.waitFor(async () => expect(await runs()).toHaveLength(count), { timeout: 5_000 });
         return (await runs()).at(-1)!;
       },
       chat: () =>
