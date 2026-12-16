@@ -32,6 +32,7 @@ export {
   mcpHeaderEditValid,
   mcpOAuthClientInput,
   mcpServerHeaders,
+  mcpToolAccess,
   remoteMcpServerChanged,
   remoteMcpServerEdit,
   remoteMcpServerUpdate,

@@ -563,4 +563,25 @@ describe("objectStorageConfigFromEnv", () => {
       /PATH_STYLE/,
     );
   });
+
+  it("retries S3 client initialization after an initial connect failure", async () => {
+    let reads = 0;
+    const config = {
+      bucket: "homes",
+      endpoint: "http://127.0.0.1:9",
+      accessKeyId: "id",
+      secretAccessKey: "secret",
+      prefix: "",
+      pathStyle: true,
+      get region() {
+        reads += 1;
+        if (reads === 1) throw new Error("transient config failure");
+        return "us-east-1";
+      },
+    };
+    const store = new S3ObjectStorage(config);
+    await expect(store.delete([])).rejects.toThrow("transient config failure");
+    await expect(store.delete([])).resolves.toBeUndefined();
+    expect(reads).toBe(2);
+  });
 });

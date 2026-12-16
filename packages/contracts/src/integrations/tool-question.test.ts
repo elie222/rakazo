@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { ToolQuestionField } from "./tool-question.js";
 import {
   checkToolQuestionValues,
+  toolApprovalChoices,
+  toolApprovalText,
   toolQuestionInitialDraft,
+  toolQuestionReceipt,
   toolQuestionSentValues,
   toolQuestionShownStatus,
 } from "./tool-question.js";
@@ -90,4 +93,40 @@ describe("tool question forms", () => {
     expect(toolQuestionShownStatus("pending", undefined)).toBe("pending");
     expect(toolQuestionShownStatus("expired", "accept")).toBe("expired");
   });
+});
+
+it("only offers the scopes in a complete, standalone permission question", () => {
+  const field = {
+    name: "approval_choice",
+    type: "choice" as const,
+    required: true,
+    label: "Read?",
+    options: [
+      { value: "DENY_ONCE", label: "Don't allow" },
+      { value: "ALLOW_RESOURCE_ALWAYS", label: "Always allow this email" },
+      { value: "ALLOW_ONCE", label: "Allow once" },
+    ],
+  };
+  expect(toolApprovalChoices([field])?.actions.map((action) => action.value)).toEqual([
+    "ALLOW_ONCE",
+    "ALLOW_RESOURCE_ALWAYS",
+    "DENY_ONCE",
+  ]);
+  expect(toolApprovalChoices([field, ...fields])).toBeUndefined();
+  expect(
+    toolApprovalChoices([
+      { ...field, options: [...field.options, { value: "other", label: "Other" }] },
+    ]),
+  ).toBeUndefined();
+  expect(toolQuestionReceipt("accepted", undefined)).toBe("answered");
+});
+it("emphasizes approval text without interpreting links, HTML or incomplete markdown", () => {
+  const literal = "[link](https://example.test) <img src=x> **unclosed";
+  const runs = toolApprovalText(
+    `Read **2 items**: **"Monday, Tuesday"**, **"Friday"**. ${literal}`,
+  );
+  expect(runs.filter((run) => run.strong).map((run) => run.text)).toEqual(["2 items"]);
+  expect(runs.map((run) => run.text).join("")).toBe(
+    `Read 2 items: \n• Monday, Tuesday\n• Friday\n\n${literal}`,
+  );
 });

@@ -6,6 +6,92 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-16
+
+### Security
+
+- Team chat messages, saved ambient prompts, engagement reasons and outbound messaging bodies are encrypted at rest; see [docs/content-encryption.md](docs/content-encryption.md#rollout).
+- MCP OAuth grants are bound to Rakazo's MCP endpoint when a client omits the `resource` indicator.
+- Error reports redact secret-named keys inside error metadata, and bearer-token checks refuse missing or non-Bearer credentials.
+- Dependencies flagged by security scanning, including transitive packages covered by open advisories, are updated.
+
+### Added
+
+- Organization controls for owners and admins on web, desktop and mobile: restrict new guests and remove existing ones, turn off Never ask and permanent approvals, require managed model connections in organization spaces, limit personal MCP servers, plugins and custom APIs, limit organization MCP servers to selected tools, view a read-only integration inventory, share private bots with colleagues, and automatically share a dedicated Space with current and future members.
+- People in several organizations see chats from all of them in one inbox by default, with a filter or the option to switch back to separate inboxes.
+- Meeting bots can automatically join every eligible meeting on a connected calendar, and auto-join works with CalDAV calendars such as iCloud, Fastmail and Nextcloud; see [docs/self-host-meetings.md](docs/self-host-meetings.md).
+- **Mobile:** Record an in-person meeting from a bot chat, watch captions arrive and send the transcript back to the chat.
+- **Mobile:** Live speech-to-speech voice chat with Gemini Live, OpenAI Realtime and xAI Realtime. Older app builds fall back to turn-based voice.
+- **Desktop:** Point and Ask: pick something on screen from the tray or a global shortcut and ask a private bot about it in a floating chat, including by live voice with guidance on the selected app's controls.
+- **macOS:** Desktop builds with push enabled show replies, questions and failures after the app is quit, and clicking one opens the chat.
+- **iOS:** Home Screen widgets with one, three or six bots.
+- **Apple Watch:** The watch app works with every Space, and complications can hold a bot from any Space with a sharper picture.
+- **Mobile:** A Reorder mode in the inbox for pinned and unpinned bots.
+- Bring your own free Linq account to connect WhatsApp or iMessage/SMS to your bots; see [docs/linq-messaging.md](docs/linq-messaging.md).
+- Bots can generate and edit images with a connected ChatGPT subscription, and a dedicated Image or Video model can be removed in Models settings.
+- Chat can show a fresh connection card to reconnect a saved app, set up an OAuth client or add another Gmail inbox.
+- Choose reasoning effort for models connected through an Agent Client Protocol (ACP) CLI that exposes it.
+- Space owners can try an experimental browser on managed Linux computers.
+- A What's new card in the sidebar on web and desktop and at the top of the mobile inbox.
+- Voice settings gain "Cloud default" to return to the included voice without deleting personal connections.
+- Admins can reject a plugin submission without emailing the submitter.
+- 23 official remote MCP presets, including Meta, Google APIs, Figma, Vercel, GitLab and Dropbox.
+
+### Changed
+
+- Models settings fold Computer-use, Image and Video overrides under **More models** and rename Configured models to **Bot models**.
+- Chat shows when the model request is being retried, and offers a model change after a provider is overloaded or the model is excluded from the plan.
+- New illustrated bot avatars start without headwear or held items, with accessory pickers collapsed on creation.
+- **Desktop:** The app stays in its window and reconnects when the server cannot be reached at launch, instead of returning to the setup screen.
+- **Desktop:** Electron is updated to 45.7.0.
+- **Mobile:** Settings follow the web order, and the split-view sidebar animates open and closed.
+- **iOS:** A phone keeps at most one Live Activity card for bot work.
+- Mixed Arabic and English messages are laid out right to left when most letters are Arabic.
+- **Web:** The persistent Free plan ends banner is removed from the sidebar.
+- Stopping a run cancels the Composio call in progress.
+- Phone call transcripts show "Used the keypad" instead of the digits pressed.
+
+### Fixed
+
+- A recurring routine's next occurrence ends a run still waiting on an unanswered question instead of being skipped.
+- Routines pause after repeated setup failures from an oversized disk or a damaged computer.
+- A one-time routine's run time is read in the routine's timezone on web and desktop.
+- Google Gemini Live voice calls connect, and live voice bot tool handoffs no longer stall.
+- Phone call state, chat cards and transcripts stay consistent through handover.
+- Calendar and CRM calendar views show weekdays, All day and statuses in the app's language, and CRM date-times show the viewer's day.
+- Markdown tables size columns for wide CJK characters.
+- MCP tools that return a list as their structured result work, and long-lived sessions pick up changed output schemas.
+- `find_tool` keeps matched deferred built-in tools in its results.
+- Mail sent as a bot from the Mail screen goes through the bot email provider.
+- Group runs show a consistent status across live updates and refreshes, and completed group imports are kept when a later batch fails.
+- Settings errors clear when a model connection form closes or a new key is typed, onboarding offers Try again when the model list fails to load, and the redeem email code step opens without an error.
+- **Mobile:** Tool question cards lay out correctly, and in-flight dictation finishes instead of being cancelled on send.
+- **macOS:** Tall dialogs stay below the window controls.
+- **Desktop:** Local sign-up on packaged desktop builds keeps its cookie, and the install-as-app dialog no longer shows the last failure.
+- The Minimal avatar pack shows its name instead of a translation key, and a skill pack without a description shows its count once.
+- Activity date filter chips show formatted dates.
+- A Space's allowed-tool list keeps one entry per tool.
+- Refused private addresses caused by a proxy's Fake-IP DNS say why.
+- Interrupted computer suspensions recover, and stalled Boat sandboxes are force-stopped when discarding unsaved state.
+- Optional SDKs and clients that fail to load retry on later calls instead of staying broken.
+- Many cleanup fixes for abort listeners, timers and stream readers across web, desktop, mobile and the server.
+
+### Self-host upgrade notes
+
+- **Encryption rollout:** Team chat and outbound message encryption activates on the first full content migration. Drain all old API and worker processes before running it, then check status and rerun `migrate --dry-run`. To roll back, run `decrypt` before starting old processes; see [docs/content-encryption.md](docs/content-encryption.md#rollout).
+- `AUTH_ENROLLMENT_ORGANIZATION_ID` enrolls new verified OIDC and SCIM accounts as members of one existing organization. It is off by default; see [docs/self-host-accounts.md](docs/self-host-accounts.md).
+- `OIDC_DISCOVERY_URL` optionally sets which OpenID Connect discovery document to load; see [docs/self-host-configuration.md](docs/self-host-configuration.md).
+- `MEETING_CALENDAR_PROVIDER=caldav` on the API and worker selects CalDAV calendars for meeting bots. Have members disconnect calendars before switching providers; see [docs/self-host-meetings.md](docs/self-host-meetings.md).
+- `RAKAZO_LOCAL_MODELS` accepts a JSON array with readable names. Restore the comma-separated format before downgrading; see [docs/self-host-models.md](docs/self-host-models.md).
+- Admins can configure Slack, Microsoft Teams, Telegram, WhatsApp, Feishu/Lark and Linq in **Settings → Messaging** without editing `.env` or restarting.
+- API hosts clean idle cached computer homes at startup and every ten minutes.
+- `install-images.sh` downloads Compose files from the newest stable release when the image tag is `latest`.
+- The source-build Compose stack restarts its services after a crash or reboot, the supervisor and updater run on SELinux hosts, and the Postgres container `pids_limit` rises to 512.
+- With `SANDBOX_COMPUTER_EGRESS=auto`, the Docker supervisor rechecks missing host firewall rules instead of keeping open egress until restart.
+- Workers export Pi traces when only `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set.
+- The backup guide restores snapshots into a fresh database and says where to keep `ENCRYPTION_KEY`.
+- The Kubernetes example pins the v0.30.0 images.
+
 ## [0.30.0] - 2026-12-14
 
 ### Added

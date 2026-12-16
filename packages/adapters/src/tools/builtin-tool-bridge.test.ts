@@ -6,12 +6,7 @@ import {
 } from "../runs/tools/run-tool-selection.js";
 import { describeToolActivity } from "../runtime/pi/tools/pi-runtime-tools.js";
 import { FIND_TOOL, USE_TOOL } from "./builtin.tool-definition.js";
-import {
-  CORE_BUILTIN_TOOL_NAMES,
-  findTools,
-  isDeferredTool,
-  partitionTools,
-} from "./builtin-tool-bridge.js";
+import { CORE_BUILTIN_TOOL_NAMES, findTools, partitionTools } from "./builtin-tool-bridge.js";
 
 const find = async (
   deferred: ConnectorTool[],
@@ -89,8 +84,8 @@ describe("built-in tool bridge", () => {
     // create_child_routine offered, schedule_create says a job in a teammate's area goes on that
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
     // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
-    // way to start a teammate's turn.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_544);
+    // way to start a teammate's turn; web_search says results carry publication dates when known.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_574);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",
@@ -100,6 +95,31 @@ describe("built-in tool bridge", () => {
         "scratchpad_add",
       ]),
     );
+  });
+
+  it("keeps messaging discoverable when the only teammate gets the answer automatically", async () => {
+    const tools = (onlyRequester: boolean, peerIntent: "request" | "status") =>
+      partitionTools(
+        selectBuiltinToolsForRun({
+          graphicalToolsAllowed: false,
+          groupId: null,
+          trigger: "bot_message",
+          semanticMemoryEnabled: false,
+          messagingChannelRun: false,
+          onlyRequester,
+          peerIntent,
+        }),
+      );
+    const { listed, deferred } = tools(true, "request");
+    for (const name of ["message_bot", "message_user"]) {
+      expect(listed.some((tool) => tool.name === name)).toBe(false);
+      expect((await find(deferred, { names: [name] })).tools.map((tool) => tool.name)).toEqual([
+        name,
+      ]);
+      for (const other of [tools(false, "request"), tools(true, "status")]) {
+        expect(other.listed.some((tool) => tool.name === name)).toBe(true);
+      }
+    }
   });
 
   it("lists the handoff in a group, where it is the only way to start a teammate's turn", () => {
@@ -252,7 +272,7 @@ describe("bridge tool definitions", () => {
       },
       {
         name: "use_tool",
-        description: "Run a tool returned by find_tool this turn.",
+        description: "Run a tool loaded by find_tool. Reload it each turn, even if used before.",
         inputSchema: {
           type: "object",
           properties: {

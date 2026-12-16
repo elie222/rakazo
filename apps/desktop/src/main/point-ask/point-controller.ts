@@ -4,11 +4,11 @@ import type {
   RakazoDesktopPointBot,
   RakazoDesktopPointSource,
 } from "@rakazo/contracts";
-import { abortableDelay } from "@rakazo/core";
+import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
 import { t } from "../i18n.js";
-import type { ScreenPermissionApi } from "../this-computer/host-screen.js";
+import type { LiveWindowTarget, ScreenPermissionApi } from "../this-computer/host-screen.js";
 import type { LinuxPlacer } from "./linux-placer.js";
 import type { PointBackend } from "./point-backend.js";
 import type { Shot, ShotSize } from "./point-capture.js";
@@ -40,6 +40,18 @@ import type { HitOutcome, PickTarget, Refusal } from "./point-target.js";
 import { acceptHit } from "./point-target.js";
 
 const MAX_BOTS = 50;
+
+// Only the active Point and Ask panel can issue a grant. A remote screen request cannot.
+let sharing: { target: LiveWindowTarget; grant: string; controller: AbortController } | undefined;
+
+export function liveWindowTarget(grant: string): LiveWindowTarget | undefined {
+  if (sharing?.grant === grant) return sharing.target;
+}
+
+function stopSharing() {
+  sharing?.controller.abort();
+  sharing = undefined;
+}
 const HEX = /^#[0-9a-f]{6}$/i;
 const FADE_MS = 300;
 const SPARE_MS = 1_000;
@@ -62,6 +74,7 @@ export type PointHost = {
   ownFrames(): Rect[];
   pointer(): Point;
   locked(): boolean;
+  confirmLive(app: string): Promise<boolean>;
   enabled(): boolean;
   targetUrl(): string | null;
   backend(): PointBackend;
@@ -80,6 +93,8 @@ export type PointHost = {
 
 function refusalMessage(reason: Refusal, platform: NodeJS.Platform): string | null {
   switch (reason) {
+    case "own":
+      return t("Point and Ask works in other apps. Move Rakazo out of the way.");
     case "protected":
       return t("Password fields can't be picked.");
     case "private":
@@ -104,11 +119,17 @@ export function createPointController(host: PointHost) {
   const { platform, wayland, permissions, placer, overlays, ownPids } = host;
   let placedPanel: Rect | null = null;
   let placedCard: Rect | null = null;
+  let showSelection = false;
   let heldAt: Point | null = null;
   let backend: PointBackend | null = null;
   let sessionWindow: PanelWindow | null = null;
   let session: ReturnType<typeof createPointSession> | null = null;
   let sessionId = 0;
+  let confirming = false;
+  let shareRequest = 0;
+  let guide: PickTarget | undefined;
+  let guideTimer: NodeJS.Timeout | undefined;
+  let lookup: AbortController | undefined;
   let hover: HitOutcome | null = null;
   let picks: readonly PickTarget[] = [];
   let capture: AbortController | null = null;
@@ -135,7 +156,7 @@ export function createPointController(host: PointHost) {
     const found = bots.find((candidate) => candidate.id === botId);
     const bot = found ? { name: found.name, color: found.color } : null;
     const picking = phase === "picking";
-    const at = picking ? pointerAt : heldAt;
+    const at = picking ? pointerAt : guide ? null : heldAt;
     overlays.render((display): OverlayFrame => {
       const local = (rect: Rect) => {
         const clipped = clipTo(rect, display.bounds);
@@ -161,7 +182,9 @@ export function createPointController(host: PointHost) {
       return {
         bot: picking || !bot ? bot : { ...bot, name: "" },
         hover: shown,
-        picks: picks.flatMap((pick) => described(pick) ?? []),
+        picks: (guide ? [guide] : picking || showSelection ? picks : []).flatMap(
+          (pick) => described(pick) ?? [],
+        ),
         below: !picking && !resumed && composerAbove,
         notice: picking && display.id === lastDisplayId ? notice : null,
         cursor:
@@ -381,6 +404,7 @@ export function createPointController(host: PointHost) {
   function openComposer() {
     phase = resumed ? "panel" : "composing";
     hover = null;
+    showSelection = true;
     heldAt = picks.length ? pointerAt : null;
     pointerAt = null;
     if (!picks.length) overlays.close();
@@ -408,7 +432,57 @@ export function createPointController(host: PointHost) {
     placeWindow(win, card, true);
   }
 
+  function clearGuide() {
+    lookup?.abort();
+    lookup = undefined;
+    clearTimeout(guideTimer);
+    guide = undefined;
+  }
+
+  async function highlight(id: unknown, label: unknown, window?: unknown) {
+    const pick = picks[0];
+    if (
+      id !== sessionId ||
+      phase !== "composing" ||
+      picks.length !== 1 ||
+      !pick ||
+      typeof label !== "string" ||
+      label.length > 160 ||
+      !backend?.highlight
+    )
+      return;
+    clearGuide();
+    render();
+    if (
+      !label ||
+      typeof window !== "string" ||
+      (!window && platform !== "win32") ||
+      window.length > 4096
+    )
+      return;
+    const pid = Number(pick.windowKey.split(":")[0]);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
+    if (sharing?.target.pid !== pid || host.locked()) return;
+    lookup = new AbortController();
+    const signal = AbortSignal.any([
+      lookup.signal,
+      sharing.controller.signal,
+      deadlineSignal(1500),
+    ]);
+    const rect = await bestEffort("point.highlight", backend.highlight(pid, label, signal, window));
+    if (!rect || signal.aborted || host.locked() || phase !== "composing" || picks[0] !== pick)
+      return;
+    guide = { ...pick, rect, source: { ...pick.source, label } };
+    render();
+    guideTimer = setTimeout(() => {
+      clearGuide();
+      render();
+    }, 3000);
+  }
+
   function endSession() {
+    stopSharing();
+    clearGuide();
     capture?.abort();
     capture = null;
     typed = "";
@@ -585,6 +659,7 @@ export function createPointController(host: PointHost) {
 
   return {
     activate,
+    highlight,
     close,
     invalidate,
     reconcile,
@@ -592,8 +667,75 @@ export function createPointController(host: PointHost) {
     state,
     sendState,
     sent,
+    async shareWindow(id: unknown, enabled: unknown) {
+      if (id !== sessionId || (platform !== "darwin" && platform !== "win32")) return;
+      const request = ++shareRequest;
+      stopSharing();
+      if (guide || lookup) {
+        clearGuide();
+        render();
+      }
+      if (
+        confirming ||
+        enabled !== true ||
+        phase !== "composing" ||
+        picks.length !== 1 ||
+        !picks[0] ||
+        host.locked()
+      )
+        return;
+      const pick = picks[0];
+      const pid = Number(pick.windowKey.split(":")[0]);
+      if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
+      confirming = true;
+      try {
+        if (!(await host.confirmLive(pick.source.app))) return;
+      } finally {
+        confirming = false;
+      }
+      if (
+        request !== shareRequest ||
+        id !== sessionId ||
+        phase !== "composing" ||
+        picks.length !== 1 ||
+        picks[0] !== pick ||
+        host.locked() ||
+        !sessionWindow ||
+        sessionWindow !== host.panel() ||
+        sessionWindow.isDestroyed()
+      )
+        return;
+      const controller = new AbortController();
+      sharing = {
+        target: {
+          appId: pick.windowKey.split(":")[1]!,
+          pid,
+          signal: controller.signal,
+          application: backend?.application,
+        },
+        grant: randomUUID(),
+        controller,
+      };
+      return sharing.grant;
+    },
+    liveAlternate() {
+      const identifier = picks[0]?.windowKey.split(":")[1];
+      if (!identifier) return;
+      return platform === "win32" ? `${identifier}.exe` : undefined;
+    },
+    liveApp() {
+      return picks[0]?.windowKey.split(":")[1];
+    },
     get phase() {
       return phase;
+    },
+    panelBlurred(win: PanelWindow) {
+      if (sessionWindow !== win || (phase !== "composing" && phase !== "panel")) return;
+      if (phase === "composing" && owner && !bots.length) return close("closed");
+      clearGuide();
+      showSelection = false;
+      heldAt = null;
+      render();
     },
     panelClosed(win: PanelWindow) {
       if (sessionWindow === win) close("closed");

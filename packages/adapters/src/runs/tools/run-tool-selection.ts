@@ -1,4 +1,5 @@
-import type { ConnectorTool } from "@rakazo/adapter-kit";
+import type { ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
+import type { BotMessageIntent } from "@rakazo/contracts";
 import {
   disabledBuiltinToolSet,
   FLEET_TOOL_NAMES,
@@ -11,8 +12,10 @@ import {
   isOwnerStartedRun,
   PERSON_RUN_TRIGGERS,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import { READ_USAGE } from "../../billing/read-usage.tool-definition.js";
 import { selectCloudAgentTools } from "../../cloud-agents/cloud-agent-tools-select.js";
+import { isKnownSandboxKind } from "../../computers/computer-providers.js";
 import { DEV_SANDBOX_TOOL } from "../../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import {
   CONNECT_CREDENTIAL_PROXY,
@@ -47,6 +50,7 @@ import {
   backgroundRunToolUnavailableReason,
   computerUnavailableToolReason,
   createdRunToolUnavailableReason,
+  devSandboxUnavailableReason,
   disabledBuiltinToolUnavailableReason,
   groupMessageBotUnavailableReason,
   routineRunToolUnavailableReason,
@@ -234,7 +238,7 @@ export function selectBuiltinToolsForRun(options: {
   semanticMemoryForgets?: boolean;
   /** The configured provider can answer a question from many memories. */
   semanticMemoryReflects?: boolean;
-  cloudAgentEnabled?: boolean;
+  cloudAgentEnabled?: boolean | "reply" | "launch";
   cloudAgentCleanupEnabled?: boolean;
   /** The run's user connected a payment wallet. */
   paymentWalletEnabled?: boolean;
@@ -254,6 +258,8 @@ export function selectBuiltinToolsForRun(options: {
   createBotsAllowed?: boolean;
   /** False when the Space has no other bot to message. */
   hasTeammates?: boolean;
+  onlyRequester?: boolean;
+  peerIntent?: BotMessageIntent;
   /** The bot belongs to a group other than the one this run is in. */
   hasGroups?: boolean;
   /** A member's private chat, which shares nothing with a group or another group member. */
@@ -294,6 +300,12 @@ export function selectBuiltinToolsForRun(options: {
     options.trigger !== BACKGROUND_HELPER_TRIGGER &&
     !isBackgroundRunTrigger(options.trigger);
   const builtins = builtinAgentTools.map((tool) => {
+    if (
+      (tool.name === "message_bot" || tool.name === "message_user") &&
+      options.onlyRequester &&
+      (options.peerIntent === "request" || options.peerIntent === "question")
+    )
+      return { ...tool, deferred: true };
     if (tool.name === "search_history" && !options.historyMyChats) return searchHistoryThisChat;
     if (tool.name === "attach_file" && screenshotAllowed) return attachFileWithScreenshot;
     if (tool.name === CONNECT_CREDENTIAL_PROXY && options.credentialProxy) {
@@ -317,7 +329,7 @@ export function selectBuiltinToolsForRun(options: {
       Boolean(options.semanticMemoryForgets),
       Boolean(options.semanticMemoryReflects),
     ),
-    Boolean(options.cloudAgentEnabled),
+    options.cloudAgentEnabled ?? false,
     Boolean(options.cloudAgentCleanupEnabled),
   ).filter(
     (tool) =>
@@ -427,6 +439,25 @@ function withShellScreenTool<T extends { name: string; description?: string }>(t
   return tools.map((tool) => (tool.name === "shell" ? { ...tool, description } : tool));
 }
 
+export async function devSandboxAvailability(
+  sandbox: DevSandboxProviderMethods,
+  userId: string,
+  computerKind: string,
+) {
+  const connection = sandbox.resolveDevSandboxConnection
+    ? await bestEffort(
+        "dev-sandbox.resolve_connection",
+        sandbox.resolveDevSandboxConnection(userId),
+      )
+    : null;
+  // A failed lookup returns undefined. Only a confirmed absence warrants setup advice.
+  return {
+    available: Boolean(connection),
+    missingProvider:
+      connection === null && isKnownSandboxKind(computerKind) ? computerKind : undefined,
+  };
+}
+
 /**
  * Why each built-in this run was not offered is unavailable, for the model's find_tool and
  * use_tool responses. The first matching reason wins; a built-in dropped for another reason gets
@@ -438,6 +469,7 @@ export function unavailableBuiltinToolReasons(
     trigger: string;
     disabledBuiltinTools?: readonly string[];
     computerAvailable?: boolean;
+    sandboxProviderWithoutConnection?: string;
   },
   offered: readonly { name: string }[],
 ): Record<string, string> {
@@ -452,6 +484,8 @@ export function unavailableBuiltinToolReasons(
       reasons[name] = disabledBuiltinToolUnavailableReason(name);
     } else if (options.computerAvailable === false && COMPUTER_TOOL_NAMES.has(name)) {
       reasons[name] = computerUnavailableToolReason(name);
+    } else if (name === DEV_SANDBOX_TOOL && options.sandboxProviderWithoutConnection) {
+      reasons[name] = devSandboxUnavailableReason(options.sandboxProviderWithoutConnection);
     } else if (options.groupId && name === "message_bot") {
       reasons[name] = groupMessageBotUnavailableReason(offeredNames.has("handoff_to_bot"));
     } else if (isBackgroundRunTrigger(options.trigger) && BACKGROUND_DROPPED_TOOL_NAMES.has(name)) {

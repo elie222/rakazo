@@ -24,6 +24,7 @@ import {
   unreadDividerMessageId,
   voiceChatHoldsMessage,
 } from "@rakazo/core";
+import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown, Reply } from "lucide-react";
@@ -317,10 +318,16 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     committedSeparateAnswers.current = separateAnswers;
   }, [separateAnswers]);
-  // A reply made only of quotes has no blocks of its own to show.
-  const shown = (message: ThreadMessage) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
-  const visibleReceipts = reactionView.visibleMessages.filter(shown);
+  const { visibleReceipts, items } = useMemo(() => {
+    // A reply made only of quotes has no blocks of its own to show.
+    const shown = (message: ThreadMessage) =>
+      messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
+    const visibleReceipts = reactionView.visibleMessages.filter(shown);
+    const items = groupVoiceChats(reactionView.visibleMessages).filter(
+      (item) => item.kind === "voiceChat" || shown(item.message),
+    );
+    return { visibleReceipts, items };
+  }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
     (message) => !exchanges.lineOf.has(message.id) || exchanges.lines.has(message.id),
@@ -336,9 +343,6 @@ export const Transcript = memo(function Transcript({
   // A jump needs older rows, and must keep them after it clears its request.
   if (tailOnly && scrollRequest) setTailOnly(false);
   const showTail = tailOnly && !scrollRequest;
-  const items = groupVoiceChats(reactionView.visibleMessages).filter(
-    (item) => item.kind === "voiceChat" || shown(item.message),
-  );
   const exchangeItems = pointPanel
     ? items.filter((item) =>
         (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
@@ -348,7 +352,9 @@ export const Transcript = memo(function Transcript({
     : items;
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
-  const activityLine = liveActivityLine(messages);
+  const activity = liveActivityLine(messages);
+  const retrying = activity?.modelRetry;
+  const activityLine = retrying ? modelRetryLabel() : activity?.text.trim() || undefined;
   const workingLabel =
     activityLine ?? (workingRoutine ? t`Running ${workingRoutine}…` : t`Thinking…`);
   const [quoteDraft, setQuoteDraft] = useState<{
@@ -909,11 +915,18 @@ export const Transcript = memo(function Transcript({
             );
           })}
           {running &&
-          !messages.some(
-            (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
-          ) ? (
+          (retrying ||
+            !messages.some(
+              (message) =>
+                message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
+            )) ? (
             pointPanel ? (
-              <pointPanel.Working bots={workingBots} activity={activityLine} messages={messages} />
+              <pointPanel.Working
+                bots={workingBots}
+                activity={activityLine}
+                retrying={retrying}
+                messages={messages}
+              />
             ) : (
               <ActiveBotGlyph bots={workingBots} label={workingLabel} />
             )

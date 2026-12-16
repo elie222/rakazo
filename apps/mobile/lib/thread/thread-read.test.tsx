@@ -25,7 +25,8 @@ vi.mock("react-native", () => ({
   Alert: { alert: state.alert },
   AppState: { currentState: "active" },
 }));
-vi.mock("../api/api", () => ({ rpc: state.rpc }));
+vi.mock("../api/api", () => ({ rpc: state.rpc, selectedSpaceId: () => "s" }));
+vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../notifications/live-notifications", () => ({
   dismissThreadNotifications: vi.fn(async () => {}),
 }));
@@ -212,4 +213,32 @@ it("acknowledges without a cap once an empty snapshot is ready", async () => {
   render({ botId: "bot-1", focused: true, snapshotReady: true });
   await flush();
   expect(state.rpc).toHaveBeenCalledWith("threads/markRead", { botId: "bot-1" });
+});
+
+it("keeps the last rendered read when switching chats with one-second RPC latency", async () => {
+  vi.useFakeTimers();
+  try {
+    const seen = new Map<string, number>();
+    state.rpc.mockImplementation(async (_, { botId, displayedSeq }) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      seen.set(botId, displayedSeq);
+      return { unreadAfterSeq: null };
+    });
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    render({ botId: "a", focused: true, displayedSeq: 10 });
+    await advance(100);
+    render({ botId: "a", focused: true, displayedSeq: 11 });
+    await advance(100);
+    render({ botId: "b", focused: true, displayedSeq: 5 });
+    await advance(100);
+    expect(seen.size).toBe(0);
+    await advance(2000);
+    expect(seen.get("b")).toBe(5);
+    expect(seen.get("a")).toBe(11);
+  } finally {
+    vi.useRealTimers();
+  }
 });

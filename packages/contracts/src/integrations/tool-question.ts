@@ -200,3 +200,70 @@ export function toolQuestionShownStatus(
   if (status !== "pending" || !sent) return status;
   return sent === "accept" ? "accepted" : "declined";
 }
+
+const approvalOrder = [
+  "ALLOW_ONCE",
+  "ALLOW_RESOURCE_ALWAYS",
+  "ALLOW_OWNER_ALWAYS",
+  "ALLOW_AUDIENCE_ALWAYS",
+  "ALLOW_TOOL_ALWAYS",
+  "DENY_ONCE",
+] as const;
+export type ToolApprovalValue = (typeof approvalOrder)[number];
+
+/** A standalone decision can replace the form. Even a denial goes back as the requested
+ * form value. Unknown options keep the whole question in its original form. */
+export function toolApprovalChoices(fields: readonly ToolQuestionField[]) {
+  const [field] = fields;
+  if (
+    fields.length !== 1 ||
+    field?.type !== "choice" ||
+    !field.required ||
+    field.name !== "approval_choice"
+  )
+    return;
+  const offered = new Set(field.options.map((option) => option.value));
+  const choices = approvalOrder.filter((value) => offered.has(value));
+  if (
+    !offered.has("ALLOW_ONCE") ||
+    !offered.has("DENY_ONCE") ||
+    choices.length !== field.options.length
+  )
+    return;
+  return {
+    label: field.label === field.name ? undefined : field.label,
+    description: field.description,
+    actions: choices.map((value) => ({
+      value,
+      primary: value === "ALLOW_ONCE",
+      values: { [field.name]: value },
+    })),
+  };
+}
+
+/** Plain text runs only. Never interpret links, images, HTML or arbitrary Markdown.
+ * Break up comma-separated quoted subjects without guessing their contents. */
+export function toolApprovalText(message: string) {
+  const parts = message.replace(
+    /\*\*"[^"\n]+"\*\*(?:,\s*\*\*"[^"\n]+"\*\*)+(?:\.[ \t]+)?/g,
+    (list) => {
+      const items = Array.from(list.matchAll(/\*\*"([^"\n]+)"\*\*/g), (match) => `• ${match[1]}`);
+      return `\n${items.join("\n")}\n\n`;
+    },
+  );
+  return parts.split(/(\*\*[^*\n]+\*\*)/).map((text, index) => ({
+    text: index % 2 ? text.slice(2, -2) : text,
+    strong: index % 2 === 1,
+  }));
+}
+
+/** Answers are sealed to the waiting call. A reloaded card only knows the form
+ * was answered, which can also mean the person chose a denial. */
+export function toolQuestionReceipt(
+  status: ReturnType<typeof toolQuestionShownStatus>,
+  choice: ToolQuestionDraft[string],
+) {
+  if (status !== "accepted") return status;
+  if (choice === "DENY_ONCE") return "declined";
+  return typeof choice === "string" && choice.startsWith("ALLOW_") ? "approved" : "answered";
+}

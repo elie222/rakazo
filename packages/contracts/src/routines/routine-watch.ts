@@ -194,9 +194,19 @@ const RoutineWatchStateBase = z.object({
   detail: z.string().nullable(),
   restock: RestockObservationSchema.optional(),
 });
-// The cursor and event ids are internal protocol state and are omitted from routine views.
+// Routing and event state are internal and omitted from routine views.
 export const RoutineWatchStateSchema = RoutineWatchStateBase;
+// A non-hash route also fails closed on workers that only compare route keys.
+export const TRANSFERRED_WATCH_ROUTE = "transferred";
+export const WatchBindingSchema = z.object({
+  // A display name can be reassigned when policy hides an installation.
+  installId: z.string().optional(),
+  installName: z.string().optional(),
+  routeKey: z.string().optional(),
+});
+export type WatchBinding = z.infer<typeof WatchBindingSchema>;
 export const StoredRoutineWatchStateSchema = RoutineWatchStateBase.extend({
+  ...WatchBindingSchema.shape,
   mcp: z
     .object({
       revision: z.number().int(),

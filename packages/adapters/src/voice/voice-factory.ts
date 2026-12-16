@@ -17,6 +17,10 @@ export function voiceCatalogEntry(id: string): VoiceCatalogEntry | undefined {
   return provider && { id, ...provider.catalog };
 }
 
+export function voiceProviderHasModelScopedVoices(id: string): boolean {
+  return Boolean(knownVoiceProvider(id)?.modelScopedVoices);
+}
+
 export function isVoiceProviderId(value: string): value is VoiceProviderId {
   const provider = knownVoiceProvider(value);
   return !!provider && (provider.available?.() ?? true);
@@ -38,7 +42,7 @@ export class NoVoiceConfigured extends Error {
   constructor(reason: "key" | "voice") {
     super(
       reason === "key"
-        ? "Add a voice provider key in Voice settings to turn on speaking."
+        ? "Connect a voice provider in Voice settings."
         : "Pick a voice in Voice settings.",
     );
     this.reason = reason;

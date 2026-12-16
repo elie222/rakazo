@@ -75,6 +75,11 @@ export const ID_MESSAGES: Record<string, string> = {
   "Could not reach the update server.": "Tidak dapat menjangkau server pembaruan.",
 
   // Computer access
+  "Let your voice provider read and control {app} while you talk?":
+    "Izinkan penyedia layanan suara Anda membaca isi {app} dan mengontrol aplikasi saat Anda berbicara?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Penyedia akan menerima audio Anda dan teks di jendela, serta mungkin melihat gambar seluruh jendela aplikasi.",
+  "Start live control": "Mulai kontrol langsung",
   "Allow local computer access?": "Izinkan akses komputer lokal?",
   "Allow bots to use this computer?": "Izinkan bot menggunakan komputer ini?",
   "Let a bot browse through this computer?": "Izinkan bot menjelajah web melalui komputer ini?",
@@ -154,8 +159,6 @@ export const ID_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Tidak dapat menjangkau alamat tersebut.",
   "A connection attempt is already running.": "Upaya koneksi sudah berjalan.",
   "Could not open that server. {detail}": "Tidak dapat membuka server tersebut. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Tidak dapat menyambung ulang ke server tersimpan. {detail}",
   "The server page did not become ready.": "Halaman server tidak kunjung siap.",
   "Page failed to load.": "Halaman gagal dimuat.",
   "Renderer stopped ({reason}).": "Renderer berhenti ({reason}).",
@@ -274,6 +277,8 @@ export const ID_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} telah dihapus.",
   "Move to Trash": "Pindahkan ke Sampah",
   "Can't read this part of the screen.": "Tidak dapat membaca bagian layar ini.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "Tunjuk dan Tanya berfungsi di aplikasi lain. Geser jendela Rakazo ke samping.",
   "Can't tell which window is on top here.":
     "Tidak dapat mengetahui jendela mana yang paling atas di sini.",
   "Password fields can't be picked.": "Kolom kata sandi tidak dapat dipilih.",
@@ -292,4 +297,8 @@ export const ID_MESSAGES: Record<string, string> = {
   "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
     "Untuk memilih, izinkan Rakazo di Pengaturan Sistem > Privasi & Keamanan > Aksesibilitas.",
   "Turn on accessibility support to pick.": "Aktifkan dukungan aksesibilitas untuk memilih.",
+  "Can’t reach Rakazo Cloud": "Tidak dapat menjangkau Rakazo Cloud",
+  "Can’t reach {host}": "Tidak dapat menjangkau {host}",
+  "Reconnecting…": "Menyambungkan kembali…",
+  "Switch server": "Ganti server",
 };

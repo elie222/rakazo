@@ -265,7 +265,10 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   },
   meeting_sessions: bySpace,
   meeting_allowance_uses: bySpace,
-  meeting_calendar_connections: bySpace,
+  meeting_calendar_connections: {
+    ...bySpace,
+    secrets: [{ column: "accountCiphertext", recordId: (row) => `meeting-calendar:${row.id}` }],
+  },
   meeting_calendar_rules: {
     space: `"connectionId" IN (SELECT mcc.id FROM meeting_calendar_connections mcc WHERE mcc."spaceId" = ANY($1))`,
   },
@@ -300,6 +303,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   rateLimit: { skip: TRANSIENT },
   push_registrations: { skip: DEVICE, count: OWN },
   call_push_devices: { skip: DEVICE, count: OWN },
+  desktop_push_devices: { skip: DEVICE, count: OWN },
   work_activity_tokens: { skip: DEVICE, count: OWN },
   work_activity_start_tokens: { skip: DEVICE, count: OWN },
   user_devices: { skip: DEVICE, count: OWN },

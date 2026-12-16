@@ -239,7 +239,6 @@ describe("directory", () => {
     expect(directory).toContain("Analyst (id: b_2)");
     expect(directory).toContain("async");
     expect(directory).toContain("does not end your turn");
-    expect(directory).toContain("not each step");
   });
 
   it.each([

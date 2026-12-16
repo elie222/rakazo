@@ -35,7 +35,6 @@ import {
 import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
-import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
@@ -48,7 +47,11 @@ import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
 import { clipToolResultText } from "../pi-runtime-limits.js";
 import type { RuntimeModelTarget } from "../pi-runtime-models.js";
 import { recordPiTelemetryContent, withPiTelemetrySpan } from "../usage/pi-telemetry.js";
+import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
+import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
+import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
+import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
@@ -75,12 +78,6 @@ const TOOL_CALL_BUDGET_MAX_REFUSALS = 5;
 // Optional fuse kept in memory across a pause; a turn resumed elsewhere starts from its saved count.
 const toolCallBudgetsByRun = new Map<string, ToolCallBudget>();
 
-// Pi forwards these names to OpenAI Responses, whose function-name contract is
-// ^[a-zA-Z0-9_-]+$ with a maximum length of 64 characters.
-const AGENT_TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]+$/;
-const MAX_AGENT_TOOL_NAME_LENGTH = 64;
-const FALLBACK_AGENT_TOOL_NAME = "connector_tool";
-
 /** Optional self-host fuse. Unset, empty, or 0 means unlimited (default); anything else must be a whole number. */
 export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.MAX_TOOL_CALLS_PER_TURN?.trim();
@@ -101,10 +98,15 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   const tools = named.map(({ tool, name }) =>
     toAgentTool(tool, host, name, { deferred, listed: listedByExposedName }),
   );
-  if (!listed.some((tool) => tool.name === USE_TOOL && !tool.route)) return tools;
+  const bridge = listed.some((tool) => tool.name === USE_TOOL && !tool.route);
+  const code = named.findIndex(({ tool }) => tool === codeModeTool);
+  if (!bridge && code < 0) return tools;
   const runnable = new Map(
     [...tools, ...deferred.map((tool) => toAgentTool(tool, host, tool.name, { viaUseTool: true }))]
-      .filter((tool) => ![FIND_TOOL, USE_TOOL, READ_TOOL_RESULT].includes(tool.name))
+      .filter(
+        (tool) =>
+          tool !== tools[code] && ![FIND_TOOL, USE_TOOL, READ_TOOL_RESULT].includes(tool.name),
+      )
       .map((tool) => [tool.name, tool]),
   );
   // A connector's held-back tools run through its catalog, as find_tool found them.
@@ -115,19 +117,38 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
         : [],
     ),
   );
-  return tools.map((tool) =>
-    tool.name === USE_TOOL ? useToolAgentTool(tool, runnable, catalogRunners, host) : tool,
-  );
+  return tools.map((tool, index) => {
+    if (index === code) {
+      const script = codeModeAgentTool(
+        tool,
+        useToolAgentTool(tool, runnable, catalogRunners, host),
+        host,
+      );
+      return {
+        ...script,
+        execute: async (...args: Parameters<AgentTool["execute"]>) => {
+          if (host.pausePending)
+            return { content: [], details: { skipped: true }, terminate: true };
+          if (!beginToolCall(host))
+            return {
+              content: [
+                { type: "text" as const, text: toolCallBudgetRefusal(host.toolCallBudget.limit) },
+              ],
+              details: { skipped: true },
+            };
+          try {
+            return await script.execute(...args);
+          } finally {
+            endToolCall(host);
+          }
+        },
+      };
+    }
+    return bridge && tool.name === USE_TOOL
+      ? useToolAgentTool(tool, runnable, catalogRunners, host)
+      : tool;
+  });
 }
-
-/** Tools that can change the page a sibling page action would type into. */
-const PAGE_CHANGING_TOOL_NAMES = new Set([
-  "computer_act",
-  "open_path",
-  "launch_app",
-  "browser_navigate",
-  "browser_act",
-]);
 
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
 export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
@@ -175,22 +196,9 @@ export function namedAgentTools(toolDefs: readonly ConnectorTool[]) {
     .map(({ tool }) => tool);
   // The notice must name the local reader even if a connector claims that name.
   if (toolDefs.some((tool) => tool.route)) ordered.unshift(readToolResult);
+  if (codeModeRuntime() && ordered.length) ordered.unshift(codeModeTool);
   const names = normalizeAgentToolNames(ordered);
   return ordered.map((tool, index) => ({ tool, name: names[index]! }));
-}
-
-/**
- * Normalize connector names only at the boundary where they are exposed to Pi.
- * Connector execution continues to use the original name captured by toAgentTool.
- */
-export function normalizeAgentToolName(name: string): string {
-  if (isProviderSafeAgentToolName(name)) return name;
-  const normalized = name
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-zA-Z0-9_-]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return (normalized || FALLBACK_AGENT_TOOL_NAME).slice(0, MAX_AGENT_TOOL_NAME_LENGTH);
 }
 
 const ACTIVITY_DETAIL_LIMIT = 90;
@@ -297,55 +305,6 @@ export function describeToolActivity(
 }
 
 /**
- * Existing valid names are reserved first so sanitizing a connector cannot
- * rename or shadow a builtin tool with the same valid name.
- */
-export function normalizeAgentToolNames(tools: readonly ConnectorTool[]): string[] {
-  const reservedValidNames = new Set(
-    tools.filter((tool) => isProviderSafeAgentToolName(tool.name)).map((tool) => tool.name),
-  );
-  const usedNames = new Set<string>();
-
-  return tools.map((tool) => {
-    const base = normalizeAgentToolName(tool.name);
-    const originalIsValid = isProviderSafeAgentToolName(tool.name);
-    let candidate = base;
-
-    if (usedNames.has(candidate) || (!originalIsValid && reservedValidNames.has(candidate))) {
-      candidate = withToolNameSuffix(base, stableToolNameHash(tool.name));
-    }
-
-    let suffix = 2;
-    while (usedNames.has(candidate) || (!originalIsValid && reservedValidNames.has(candidate))) {
-      candidate = withToolNameSuffix(base, `${stableToolNameHash(tool.name)}_${suffix}`);
-      suffix += 1;
-    }
-
-    usedNames.add(candidate);
-    return candidate;
-  });
-}
-
-function isProviderSafeAgentToolName(name: string): boolean {
-  return AGENT_TOOL_NAME_PATTERN.test(name) && name.length <= MAX_AGENT_TOOL_NAME_LENGTH;
-}
-
-function withToolNameSuffix(base: string, suffix: string): string {
-  const suffixWithSeparator = `_${suffix}`;
-  const prefixLength = Math.max(1, MAX_AGENT_TOOL_NAME_LENGTH - suffixWithSeparator.length);
-  return `${base.slice(0, prefixLength)}${suffixWithSeparator}`;
-}
-
-function stableToolNameHash(name: string): string {
-  let hash = 2166136261;
-  for (const character of name) {
-    hash ^= character.codePointAt(0) ?? 0;
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
-}
-
-/**
  * Missing label/purpose must fail rather than filling Code/otp placeholders.
  * `credential` and `replace` must survive: the executor stores a submitted
  * value only when `credential` is present. Top-level destination fields and a
@@ -395,20 +354,7 @@ function toAgentTool(
     name: exposedName,
     label: tool.name,
     description: tool.description,
-    // Pi runs a turn's tool calls concurrently by default, so a batch that
-    // creates a routine and lists routines can read the list before the row
-    // exists. Pi runs the whole batch in order when any call in it is
-    // sequential. Remember also needs this to avoid competing revision writes, request_secret
-    // so a sibling request cannot start after one pauses for its card and share its answer, and the
-    // page and desktop tools so a page action is gated against the page it will act on, never one
-    // a sibling is about to change. A handoff passes on files and work its siblings may still write.
-    ...(SCHEDULE_TOOL_NAMES.has(tool.name) ||
-    tool.name === "remember" ||
-    tool.name === "handoff_to_bot" ||
-    tool.name === "request_secret" ||
-    PAGE_CHANGING_TOOL_NAMES.has(tool.name)
-      ? { executionMode: "sequential" as const }
-      : {}),
+    ...(runsInOrder(tool) ? { executionMode: "sequential" as const } : {}),
     parameters: parametersFor(tool),
     prepareArguments: (args: unknown) => {
       const raw = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
@@ -547,7 +493,8 @@ function toAgentTool(
           // This makes the saved sequential tail safe to resolve on resume.
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
-          await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
+          if (!host.codeCallId || host.codeCallId !== toolCallId)
+            await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
           // Checked right before the count goes up, so calls running together cannot all pass.
@@ -902,6 +849,8 @@ export interface ToolHost {
   abortTurn(): void;
   signal: AbortSignal;
   agentNamespace?: string;
+  codeCallId?: string;
+  routineReplay?: import("../pi-runtime-checkpoint.js").RoutineReplay;
   pausePending: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */

@@ -17,7 +17,12 @@ export function openInvite(router: ImperativeRouter) {
  */
 export function chatMenuLead(
   router: ImperativeRouter,
-  { botId, name, onShowPins }: { botId: string; name: string; onShowPins?: () => void },
+  {
+    botId,
+    threadId,
+    name,
+    onShowPins,
+  }: { botId: string; threadId?: string; name: string; onShowPins?: () => void },
 ): BotProfileAction[] {
   return [
     {
@@ -25,6 +30,13 @@ export function chatMenuLead(
       text: t`View profile`,
       icon: "person.crop.circle",
       onPress: () => router.push({ pathname: "/bot-profile", params: { botId, name } }),
+    },
+    {
+      id: "record-meeting",
+      text: t`Record in-person meeting`,
+      icon: "waveform",
+      onPress: () =>
+        router.push({ pathname: "/meetings", params: { botId, threadId, record: "1" } }),
     },
     ...(onShowPins
       ? [{ id: "pins", text: t`Pinned messages`, icon: "pin" as const, onPress: onShowPins }]

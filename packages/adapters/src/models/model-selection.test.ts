@@ -492,7 +492,7 @@ describe("space catalog auth", () => {
     expect(auth.byProvider["openai-codex"]).toBe("oauth");
     expect(credentialFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: scope.userId },
+        where: expect.objectContaining({ userId: scope.userId }),
       }),
     );
     expect(listsSpark(auth)).toBe(false);

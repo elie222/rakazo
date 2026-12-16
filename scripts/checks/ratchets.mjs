@@ -7,23 +7,34 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
-const rulesDir = path.join(here, "ratchets");
+export const rulesPath = "scripts/checks/ratchets";
+const rulesDir = path.join(repoRoot, rulesPath);
+
+/** Paths relative to the ratchet directory use repository separators. */
+export function ruleBaselinePath(file) {
+  if (!/^(?:[^/]+\/)?[^/]+\.mjs$/.test(file)) return undefined;
+  return `${file.slice(0, -4)}.baseline.json`;
+}
 
 /** Rule files in `dir` and its topic folders, one level deep. */
 function ruleFiles(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (entry.isDirectory()) {
-      return readdirSync(path.join(dir, entry.name))
-        .filter((file) => file.endsWith(".mjs"))
-        .map((file) => path.join(entry.name, file));
-    }
-    return entry.name.endsWith(".mjs") ? [entry.name] : [];
-  });
+  return readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => {
+      if (entry.isDirectory()) {
+        return readdirSync(path.join(dir, entry.name)).map((file) =>
+          path.posix.join(entry.name, file),
+        );
+      }
+      return [entry.name];
+    })
+    .filter(ruleBaselinePath);
 }
 
-/** Loads every rule module in `dir`; a rule is named after its file, wherever it sits. */
-export async function loadRules(dir = rulesDir) {
-  const files = ruleFiles(dir).sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
+/** Select by filename before importing so a single check need not load unrelated rules. */
+export async function loadRules(dir = rulesDir, onlyName) {
+  const files = ruleFiles(dir)
+    .filter((file) => !onlyName || path.basename(file, ".mjs") === onlyName)
+    .sort((a, b) => path.basename(a).localeCompare(path.basename(b)));
   const names = files.map((file) => path.basename(file, ".mjs"));
   const repeated = names.find((name, index) => names.indexOf(name) !== index);
   if (repeated) throw new Error(`Two rules are named ${repeated}; rule names must be unique`);
@@ -45,7 +56,7 @@ export async function loadRules(dir = rulesDir) {
         message: rule.message,
         matches: pathMatcher(rule.include, rule.exclude ?? []),
         hits: rule.count ? countHits(name, rule.count) : patternHits(rule.pattern),
-        baselinePath: path.join(dir, path.dirname(file), `${name}.baseline.json`),
+        baselinePath: path.join(dir, ruleBaselinePath(file)),
       };
     }),
   );
@@ -113,7 +124,7 @@ export function report(rule, offenders) {
   const lines = [`${rule.name}: ${rule.message}`];
   for (const { file, hits, allowed } of offenders) {
     if (allowed > 0) lines.push(`  ${file}: ${hits.length} found, ${allowed} allowed`);
-    for (const hit of hits) lines.push(`  ${file}:${hit.line}  ${hit.text}`);
+    for (const hit of new Set(hits)) lines.push(`  ${file}:${hit.line}  ${hit.text}`);
   }
   return lines.join("\n");
 }
@@ -194,7 +205,7 @@ function globsToRegExp(globs) {
       return `\\${token}`;
     }),
   );
-  return new RegExp(`^(?:${sources.join("|")})$`);
+  return new RegExp(`^(?:${sources.join("|")})$`, "s");
 }
 
 async function main(args) {

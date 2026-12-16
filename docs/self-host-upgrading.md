@@ -14,7 +14,20 @@ Without network access the lookup fails quietly and no notice appears.
 
 ## Upgrade
 
-A Compose deployment on a published release tag upgrades by moving that tag:
+An install made with `install-images.sh` upgrades by running the installer again from its folder. It
+keeps `.env`, replaces `docker-compose.images.yml` and starts the new images:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/install-images.sh
+bash install-images.sh
+```
+
+This follows `RAKAZO_IMAGE_TAG` in `.env`. After **Update server** or a scheduled update, that and
+`RAKAZO_COMPUTER_IMAGE_TAG` name one exact build (`sha-<full-commit>`), so the installer stays on it.
+To follow releases again, set both to `latest` first, unless the build is newer than the latest
+release: an update may already have changed the database in ways older images do not support.
+
+A production Compose deployment on a published release tag upgrades by moving that tag:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml pull api worker web
@@ -180,16 +193,19 @@ your CI cannot publish into someone else's.
 | `local-<full-commit>` | nothing — built on the server by a fork update | never                                         |
 | `vX.Y.Z`, `vX.Y`      | release tags                                   | conventionally no / on patch releases         |
 | `latest`              | stable `vX.Y.Z` tags only (not prereleases)    | yes, to the newest stable release             |
-| `sha-<full-commit>`   | every main commit, release tag and manual run  | source-addressed; used by the updater sidecar |
-| `edge`                | pushes to main                                 | yes, to the newest main build                 |
+| `sha-<full-commit>`   | release tags, nightly builds and manual runs   | source-addressed; used by the updater sidecar |
+| `edge`                | nightly and manual builds of main              | yes, to the newest published snapshot         |
 
-Every publish, including `edge` from main merges, is multi-arch (`amd64` + `arm64`): each
+Ordinary main pushes build only the AMD64 cloud app when production deployment is enabled.
+They leave self-hosted tags unchanged. To publish the current main revision before the nightly
+snapshot, run the image publication workflow manually on `main`.
+
+Self-hosted builds publish both `amd64` and `arm64` for each image. Each
 architecture builds natively, on Depot when the `DEPOT_PROJECT_ID` repository variable names a
 project and on GitHub's runners otherwise, and one manifest is assembled per image. Depot builds
 publish and attest each image in the same job; native GitHub builds combine their architecture
-artifacts in a separate publication job. Main CI revisions validate independently. Publication
-locks are per image, and a superseded main build keeps its commit tag without moving `edge`.
-Image and release queues retain pending jobs so a slower older run cannot displace a newer one.
+artifacts in a separate publication job. The nightly snapshot can update `edge` even when
+main advances during the build. Manual runs and retries only move `edge` at the current main tip.
 Production deployment remains serialized and deploys the exact revision that passed its checks.
 Before any tag points at a new app image, CI fails the publish if it holds a `.env` file, a `.git` directory or a
 private key (`infra/compose/check-image.sh`). Until a
@@ -241,16 +257,18 @@ button on `/admin` (to disable it, remove `COMPOSE_PROFILES=updater` and run
 (`docker-compose.prod.yml`), both the profile and `RAKAZO_UPDATER_URL=http://updater:7092` remain
 opt-in so CI-managed servers do not run the sidecar.
 
-**Update server** sends `channel: "main"` to `/plan` and `/apply`. It targets the newest commit
-on the official `main` branch, even while its images are still publishing. If a required image
-is missing, the updater stops before recreating any services. Try again in a few minutes.
+**Update server** sends `channel: "main"` to `/plan` and `/apply`. It targets the published
+`edge` snapshot of the official `main` branch. Commits merged after that snapshot become available
+with the next nightly or manual publication. Older updater sidecars still target the Git branch tip.
+[Upgrade the sidecar](#upgrade) to use published snapshots. If a required image is missing,
+the updater stops before recreating any services.
 The button accepts only the official repository. Scheduled updates and requests to the official
 repository without a channel select stable releases.
 
 The API cannot update itself — its image has no `.git`, and nothing inside the container would
 restart it — so the work happens in a separate `updater` container that outlives the recreate:
 
-- _Official repository:_ resolves the head of `main` with `git ls-remote --heads` for the admin
+- _Official repository:_ reads the source revision from the `edge` app image labels for the admin
   button or the newest stable release with `git ls-remote --tags` for the default channel.
   It pins the corresponding full `sha-<commit>` image tag in `.env`, keeps the
   outgoing tag in `RAKAZO_IMAGE_TAG_PREVIOUS`, explicitly pulls the new image, then runs

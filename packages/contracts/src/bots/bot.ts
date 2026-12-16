@@ -60,6 +60,12 @@ export const BotAccessDetailsSchema = z.object({
   members: z.array(BotAccessMemberSchema),
   owners: z.array(BotAccessOwnerSchema),
   spaceMembers: z.array(BotAccessPersonSchema),
+  organizationSharing: z
+    .object({
+      spaceName: z.string(),
+      people: z.array(BotAccessPersonSchema),
+    })
+    .optional(),
   canRestrictReason: BotRestrictReasonSchema.nullable(),
   updatedAt: z.string(),
 });

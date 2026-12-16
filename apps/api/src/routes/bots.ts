@@ -17,6 +17,7 @@ import {
   pageUrlOrigin,
   refreshProviderLogins,
   relabelVaultItem,
+  releaseCalendarAutoJoin,
   revealBotSecret,
   SpaceVaultNotInUseError,
   stopCancelledGroupRuns,
@@ -56,9 +57,11 @@ import {
   commitBotUpdate,
   conversationModeOf,
   deploymentModelChangesScope,
+  distributeBot,
   getBotAccess,
   IsolationError,
   isRecordNotFound,
+  recordAuditEvent,
   recordSecurityEvent,
   runAsSystem,
   setBotAccess,
@@ -516,8 +519,20 @@ export function botsRoutes(ctx: RouterContext) {
       getAccess: authed.bots.getAccess.handler(({ context, input }) =>
         getBotAccess(deps.prisma, context.actor, input.botId),
       ),
+      distribute: authed.bots.distribute.handler(async ({ context, input }) => {
+        const access = await distributeBot(deps.prisma, context.actor, input);
+        await recordAuditEvent({
+          action: "space.member.added",
+          actor: { type: "user", id: context.actor.userId },
+          spaceId: context.actor.spaceId,
+          target: { type: "user", id: input.userId },
+        });
+        return access;
+      }),
       setAccess: authed.bots.setAccess.handler(({ context, input }) =>
-        setBotAccess(deps.prisma, context.actor, input),
+        setBotAccess(deps.prisma, context.actor, input, (tx, retained) =>
+          releaseCalendarAutoJoin(tx, input.botId, deps, retained),
+        ),
       ),
       restoreInstructions: authed.bots.restoreInstructions.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
@@ -558,6 +573,7 @@ export function botsRoutes(ctx: RouterContext) {
         await assertCanChangeBot(deps.prisma, context.actor, bot, { manageAccess: true });
         await archiveBot(
           {
+            meetingCalendar: deps.meetingCalendar,
             prisma: deps.prisma,
             sandbox: deps.sandbox,
             home: deps.home,

@@ -5,6 +5,7 @@ import { searchRunTools } from "./run-tool-search.js";
 
 function makeCtx(
   searchPublicMcpCatalog: NonNullable<RunContext["deps"]["searchPublicMcpCatalog"]>,
+  allowPersonalMcp = true,
 ) {
   return {
     runId: "run-1",
@@ -19,6 +20,7 @@ function makeCtx(
     deps: {
       prisma: {
         bot: { findFirst: vi.fn(async () => null) },
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPersonalMcp } }) },
         spacePolicy: { findUnique: vi.fn(async () => null) },
       },
       searchPublicMcpCatalog,
@@ -71,6 +73,13 @@ describe("searchRunTools", () => {
 
     expect(searchPublicMcpCatalog).not.toHaveBeenCalled();
     expect(result.hits).toEqual([sandboxHit]);
+  });
+
+  it("keeps the query out of the public directory when personal MCP is disabled", async () => {
+    const search = vi.fn(async () => []);
+    const result = await searchRunTools(makeCtx(search, false), { query: "docs", limit: 5 });
+    expect(search).not.toHaveBeenCalled();
+    expect(result.hits).toEqual([]);
   });
 
   it("still queries the public MCP directory when no local tool or catalog app matched", async () => {
