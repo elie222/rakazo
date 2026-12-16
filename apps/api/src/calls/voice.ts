@@ -835,7 +835,7 @@ export async function transcribeVoice(
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) {
     throw new ORPCError("BAD_REQUEST", {
-      message: "This voice provider does not transcribe audio. Use on-device dictation instead.",
+      message: "This provider cannot transcribe audio. Choose another provider in Voice settings.",
     });
   }
   if (input.audio.byteLength === 0 || input.audio.byteLength > MAX_TRANSCRIBE_BYTES) {

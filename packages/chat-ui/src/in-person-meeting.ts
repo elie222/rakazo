@@ -9,7 +9,7 @@ import {
   sliceWellFormed,
   transcriptTime,
 } from "@rakazo/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTimeout } from "./hooks.js";
 
 export type MeetingBot = ReturnType<typeof meetingDestination>;
@@ -77,12 +77,14 @@ export function useInPersonMeeting(
   const release = useRef<(() => void) | undefined>(undefined);
   const capture = useRef<AbortController | undefined>(undefined);
   const fileTask = useRef<Promise<unknown> | undefined>(undefined);
+  const [sendAfterStop, setSendAfterStop] = useState<MeetingBot["conversationMode"]>();
   const [fileBusy, setFileBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     let opened: RecordingStore | undefined;
     setPhase("loading");
+    setSendAfterStop(undefined);
     setFileBusy(false);
     setRecords([]);
     setState(emptyRecording);
@@ -260,6 +262,30 @@ export function useInPersonMeeting(
     });
   }
 
+  const canStopAndSend =
+    phase === "recording" && !!bot?.conversationMode && !destinationChanged && !state.paused;
+  function stopAndSend() {
+    if (!canStopAndSend || !capture.current) return;
+    setSendAfterStop(bot.conversationMode);
+    stop();
+  }
+
+  // Only a deliberate stop can send. Never resume a pending send after a retry or chat change.
+  const waitingToSend = Boolean(
+    sendAfterStop &&
+      !destinationChanged &&
+      bot?.conversationMode === sendAfterStop &&
+      !state.paused &&
+      !state.storageFailed,
+  );
+  const sendCompleted = useEffectEvent(submit);
+  useEffect(() => {
+    if (!sendAfterStop) return;
+    if (waitingToSend && !(phase === "stopped" && state.complete)) return;
+    setSendAfterStop(undefined);
+    if (waitingToSend && canSend) sendCompleted();
+  }, [sendAfterStop, waitingToSend, phase, state.complete, canSend]);
+
   async function fileAction(action: "back" | "delete" | "export") {
     const current = session.current;
     const storage = store.current;
@@ -313,6 +339,10 @@ export function useInPersonMeeting(
     problem,
     open,
     stop,
+    stopAndSend,
+    canStopAndSend,
+    waitingToSend,
+    cancelSend: () => setSendAfterStop(undefined),
     interrupt,
     back: (remove = false) => fileAction(remove ? "delete" : "back"),
     submit,
@@ -333,6 +363,6 @@ export function useInPersonMeeting(
     canSend,
     destinationChanged,
     audienceUnknown: Boolean(bot && !bot.conversationMode),
-    active: capturing || phase === "saving",
+    active: capturing || phase === "saving" || waitingToSend,
   };
 }
