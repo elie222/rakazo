@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdapterContext, ComputerRef, ProcessEvent } from "@rakazo/adapter-kit";
-import { SandboxUnavailableError } from "@rakazo/adapter-kit";
+import { SandboxDamagedError, SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExecComputer } from "../../../computers/sandbox/exec-computer.js";
@@ -15,6 +15,7 @@ import {
 } from "../../../computers/sandbox/sandbox-test-support.js";
 import { ComputerBrowserProvider } from "../../../computers/screens/computer-browser.js";
 import { AppleContainerSandboxProvider, localVmFirewall } from "./apple-container-sandbox.js";
+import type { FakeExecReply } from "./apple-container-sandbox.test-support.js";
 import { fakeCli, removeFakeClis } from "./apple-container-sandbox.test-support.js";
 
 const context: AdapterContext = {
@@ -25,7 +26,9 @@ const context: AdapterContext = {
   signal: new AbortController().signal,
 };
 
-afterEach(removeFakeClis);
+afterEach(() => {
+  removeFakeClis();
+});
 
 const ref = (name: string, botId = "bot-a"): ComputerRef => ({
   id: name,
@@ -42,6 +45,21 @@ async function collect(events: AsyncIterable<ProcessEvent>) {
   const out: ProcessEvent[] = [];
   for await (const event of events) out.push(event);
   return out;
+}
+
+/** A fake CLI whose setup exec and workspace probe answer deterministically. */
+function prepareFailureCli(prepare: FakeExecReply, probe: FakeExecReply) {
+  return fakeCli(
+    {},
+    false,
+    {},
+    {
+      execReplies: [
+        { match: "mkdir -p --", reply: prepare },
+        { match: "test -w .", reply: probe },
+      ],
+    },
+  );
 }
 
 describe("AppleContainerSandboxProvider", () => {
@@ -333,6 +351,88 @@ describe("AppleContainerSandboxProvider", () => {
     expect(option(runs[0]!.argv, "--memory")).toBe("6g");
     expect(option(runs[1]!.argv, "--cpus")).toBe("3");
     expect(option(runs[1]!.argv, "--memory")).toBe("3g");
+  });
+
+  it("keeps the superclass descriptor and exposes the environment's default sizing", () => {
+    const defaultProvider = new AppleContainerSandboxProvider();
+    expect(defaultProvider.describe().capabilities.localSizing).toEqual({ memoryGb: 2, cpus: 2 });
+
+    const configured = new AppleContainerSandboxProvider({ memory: "6g", cpus: "4" });
+    expect(configured.describe().capabilities.localSizing).toEqual({ memoryGb: 6, cpus: 4 });
+  });
+
+  it("reports a failed setup as damage only when the workspace probe says it is unwritable", async () => {
+    const fake = prepareFailureCli(
+      {
+        code: 1,
+        stderr: "mkdir: cannot create directory '/home/rakazo': Permission denied\n",
+      },
+      { code: 0, stdout: "unwritable\n" },
+    );
+
+    const failure = await fake.provider
+      .prepare(ref("rakazo-1"), context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SandboxDamagedError);
+    expect(failure).toMatchObject({
+      cause: { message: expect.stringContaining("Permission denied") },
+    });
+    const calls = fake.calls();
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.argv).toEqual(
+      expect.arrayContaining(["--uid", "1000", "--workdir", "/home/rakazo"]),
+    );
+  });
+
+  it.each([
+    [
+      "the workspace is writable",
+      { code: 1, stderr: "computer image is missing required desktop tools: scrot\n" },
+      { code: 0, stdout: "" },
+    ],
+    [
+      "the probe cannot run",
+      { code: 1, stderr: "exec failed: container is not running\n" },
+      { code: 1, stderr: "container is not running" },
+    ],
+    [
+      "the probe times out after printing unwritable",
+      { code: 1, stderr: "setup interrupted\n" },
+      { code: 124, stdout: "unwritable\n", stderr: "command timed out\n" },
+    ],
+  ])("keeps a failed setup ordinary when %s", async (_name, prepareReply, probeReply) => {
+    const fake = prepareFailureCli(prepareReply, probeReply);
+
+    const failure = await fake.provider
+      .prepare(ref("rakazo-1"), context)
+      .catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(SandboxDamagedError);
+    expect(failure).toMatchObject({ message: prepareReply.stderr });
+  });
+
+  it("does not probe the workspace when setup succeeds", async () => {
+    const fake = prepareFailureCli({ code: 0 }, { code: 0, stdout: "unwritable\n" });
+
+    await expect(fake.provider.prepare(ref("rakazo-1"), context)).resolves.toBeUndefined();
+    expect(fake.calls()).toHaveLength(1);
+  });
+
+  it("preserves caller cancellation during setup without reporting damage", async () => {
+    const fake = prepareFailureCli({ code: 0, hang: true }, { code: 0, stdout: "unwritable\n" });
+    const controller = new AbortController();
+    const stopped = new Error("stopped");
+    const preparing = fake.provider.prepare(ref("rakazo-1"), {
+      ...context,
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(fake.calls()).toHaveLength(1));
+    controller.abort(stopped);
+
+    await expect(preparing).rejects.toBe(stopped);
+    expect(fake.calls()).toHaveLength(1);
   });
 
   it("keeps a running VM unchanged when its local sizing changes", async () => {

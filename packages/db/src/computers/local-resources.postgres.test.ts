@@ -86,8 +86,15 @@ describePostgres("local computer resources (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let previousSettings: { localResources: Prisma.JsonValue | null } | null = null;
 
-  const read = (tenant: typeof tenantA, computerId: string, scope: string) =>
-    runAsTenant(tenant, () => readLocalComputerResources(prisma, { id: computerId, scope }));
+  const read = (
+    tenant: typeof tenantA,
+    computerId: string,
+    scope: string,
+    sizing?: Pick<LocalComputerResources, "memoryGb" | "cpus">,
+  ) =>
+    runAsTenant(tenant, () =>
+      readLocalComputerResources(prisma, { id: computerId, scope }, sizing),
+    );
   const computer = (
     name: string,
     spaceId: string,
@@ -143,18 +150,29 @@ describePostgres("local computer resources (PostgreSQL)", () => {
       where: { id: { in: memoryFixtures } },
       data: { state: "stopped", localMemoryGb: null, kind: "local-vm" },
     });
-  const assertMemory = (computerId: string, memoryGb: number, hostMemoryBytes: number) =>
+  const assertMemory = (
+    computerId: string,
+    memoryGb: number,
+    hostMemoryBytes: number,
+    legacyMemoryGb?: number,
+  ) =>
     runAsTenant(tenantA, () =>
       assertLocalComputerMemoryAvailable(prisma, {
         computerId,
         memoryGb,
+        ...(legacyMemoryGb === undefined ? {} : { legacyMemoryGb }),
         localKinds: ["local-vm"],
         hostMemoryBytes,
       }),
     );
-  const memoryRefusal = async (computerId: string, memoryGb: number, hostMemoryBytes: number) => {
+  const memoryRefusal = async (
+    computerId: string,
+    memoryGb: number,
+    hostMemoryBytes: number,
+    legacyMemoryGb?: number,
+  ) => {
     try {
-      await assertMemory(computerId, memoryGb, hostMemoryBytes);
+      await assertMemory(computerId, memoryGb, hostMemoryBytes, legacyMemoryGb);
     } catch (error) {
       expect(error).toBeInstanceOf(ClientError);
       return (error as ClientError).message;
@@ -320,6 +338,79 @@ describePostgres("local computer resources (PostgreSQL)", () => {
     }
   });
 
+  it("uses provider sizing over built-in defaults when no stored resources are valid", async () => {
+    const sizing = { memoryGb: 3, cpus: 3 };
+    const envDefaults = { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing };
+    await system.deploymentSettings.deleteMany({ where: { id: "default" } });
+    await system.bot.update({
+      where: { id: dedicatedBot },
+      data: { localResources: Prisma.DbNull },
+    });
+    try {
+      await expect(read(tenantA, dedicatedComputer, "dedicated", sizing)).resolves.toEqual({
+        defaults: envDefaults,
+        override: null,
+        effective: envDefaults,
+        configured: false,
+      });
+    } finally {
+      await system.deploymentSettings.create({
+        data: { id: "default", localResources: globalDefaults },
+      });
+      await system.bot.update({
+        where: { id: dedicatedBot },
+        data: { localResources: dedicatedOverride },
+      });
+    }
+  });
+
+  it("permits a non-preset size only when each field matches the provider sizing", async () => {
+    const custom: LocalComputerResources = { ...globalDefaults, memoryGb: 3, cpus: 3 };
+    const sizing = { memoryGb: 3, cpus: 3 };
+    const store = async (value: LocalComputerResources) => {
+      await system.deploymentSettings.update({
+        where: { id: "default" },
+        data: { localResources: value },
+      });
+      await system.bot.update({
+        where: { id: dedicatedBot },
+        data: { localResources: value },
+      });
+    };
+    await store(custom);
+    try {
+      await expect(read(tenantA, dedicatedComputer, "dedicated", sizing)).resolves.toEqual({
+        defaults: custom,
+        override: custom,
+        effective: custom,
+        configured: true,
+      });
+      const mismatched = { memoryGb: 4, cpus: 4 };
+      const fallback = { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...mismatched };
+      await expect(read(tenantA, dedicatedComputer, "dedicated", mismatched)).resolves.toEqual({
+        defaults: fallback,
+        override: null,
+        effective: fallback,
+        configured: false,
+      });
+      await expect(
+        read(tenantA, dedicatedComputer, "dedicated", { memoryGb: 3, cpus: 4 }),
+      ).resolves.toEqual({
+        defaults: { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, memoryGb: 3, cpus: 4 },
+        override: null,
+        effective: { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, memoryGb: 3, cpus: 4 },
+        configured: false,
+      });
+      await expect(read(tenantA, dedicatedComputer, "dedicated")).resolves.toEqual(builtIn);
+    } finally {
+      await store(globalDefaults);
+      await system.bot.update({
+        where: { id: dedicatedBot },
+        data: { localResources: dedicatedOverride },
+      });
+    }
+  });
+
   it("ignores malformed stored defaults and bot overrides", async () => {
     const setStored = async (
       table: "deployment_settings" | "bots",
@@ -409,6 +500,21 @@ describePostgres("local computer resources (PostgreSQL)", () => {
       await assertMemory(teamComputer, 2, host);
       await setMemory(foreignComputer, "suspending");
       await memoryRefusal(teamComputer, 2, host);
+    } finally {
+      await resetMemoryFixtures();
+    }
+  });
+
+  it("charges the legacy memory for an active local computer with no memory snapshot", async () => {
+    const host = 16 * 1024 ** 3;
+    try {
+      await resetMemoryFixtures();
+      await setMemory(dedicatedComputer, "running");
+      const refusal = await memoryRefusal(teamComputer, 8, host, 8);
+      expect(refusal).not.toContain(suffix);
+      await expect(assertMemory(teamComputer, 7, host, 8)).resolves.toBeUndefined();
+      await memoryRefusal(teamComputer, 8, host, 7.5);
+      await memoryRefusal(teamComputer, 7.5, host, 8);
     } finally {
       await resetMemoryFixtures();
     }

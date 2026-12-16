@@ -94,6 +94,18 @@ function harness() {
   let nextPort = 40000;
   const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
   const fail = (code = 1, stderr = "failed") => ({ code, stdout: "", stderr });
+  const paused = (gate: Promise<void> | undefined, signal?: AbortSignal) => {
+    if (gate === undefined) return Promise.resolve(true);
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const abort = () => resolve(false);
+      signal?.addEventListener("abort", abort, { once: true });
+      void gate.then(() => {
+        signal?.removeEventListener("abort", abort);
+        resolve(true);
+      });
+    });
+  };
   const runtime = {
     running: false,
     installRoot: ownInstallRoot,
@@ -107,6 +119,7 @@ function harness() {
     failSystemStop: false,
     probeFails: false,
     fetchFails: false,
+    startGate: undefined as Promise<void> | undefined,
     stopGate: undefined as Promise<void> | undefined,
     onDatabaseStop: undefined as (() => void) | undefined,
     calls: [] as {
@@ -125,7 +138,7 @@ function harness() {
     file === realOwnCli ||
     file === path.join(runtime.installRoot, "bin", "container") ||
     file === path.join(vmDir, "kernels", "default.kernel-arm64");
-  const run: RunDocker = async (binary, args) => {
+  const run: RunDocker = async (binary, args, options) => {
     if (binary === "/bin/launchctl") {
       runtime.calls.push({ binary, args, databaseRunning: runtime.database?.running });
       return runtime.running
@@ -135,6 +148,7 @@ function harness() {
     if (binary === "/bin/ps") return fail(1);
     if (!runtimeCli(binary)) return ok();
     runtime.calls.push({ binary, args, databaseRunning: runtime.database?.running });
+    if (options.signal?.aborted) return fail(130);
     const command = args.join(" ");
     if (command === "system status --format json") {
       if (runtime.statusOutput !== undefined) return ok(runtime.statusOutput);
@@ -147,11 +161,12 @@ function harness() {
       );
     }
     if (args[0] === "system" && args[1] === "start") {
+      if (!(await paused(runtime.startGate, options.signal))) return fail(130);
       runtime.running = true;
       return ok();
     }
     if (args[0] === "system" && args[1] === "stop") {
-      if (runtime.stopGate) await runtime.stopGate;
+      if (!(await paused(runtime.stopGate, options.signal))) return fail(130);
       if (runtime.failSystemStop) return fail(1, "stop failed");
       runtime.running = false;
       return ok();
@@ -511,16 +526,43 @@ describe("NativeStackController.restartLocalRuntime", () => {
     const first = controller.restartLocalRuntime();
     const second = controller.restartLocalRuntime();
     expect(second).toBe(first);
-    const stopping = controller.stop();
     await vi.waitFor(() =>
       expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(1),
     );
-    gate.resolve();
-    await first;
+    const stopping = controller.stop();
     await stopping;
+    await first;
+
+    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(1);
+    expect(system({ calls: runtime.calls.slice(callsBefore) }, "start")).toHaveLength(0);
+    expect(controller.state().phase).toBe("idle");
+    expect(controller.hasProcesses()).toBe(false);
+  });
+
+  it.each(["stop", "quit"])("cancels blocked startup and queued starts on %s", async (action) => {
+    const { deps, runtime } = harness();
+    const controller = new NativeStackController(deps);
+    await controller.start();
+    const callsBefore = runtime.calls.length;
+    const gate = deferred();
+    runtime.startGate = gate.promise;
+
+    const restart = controller.restartLocalRuntime();
+    await vi.waitFor(() =>
+      expect(system({ calls: runtime.calls.slice(callsBefore) }, "start")).toHaveLength(1),
+    );
+    const queued = controller.start();
+    const stopping = action === "quit" ? controller.stopBeforeQuit() : controller.stop();
+    expect(stopping).not.toBeNull();
+    await stopping;
+    await Promise.all([restart, queued]);
 
     expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(1);
     expect(system({ calls: runtime.calls.slice(callsBefore) }, "start")).toHaveLength(1);
+    expect(controller.state().phase).toBe("idle");
+    expect(controller.hasProcesses()).toBe(false);
+    gate.resolve();
+    await Promise.resolve();
     expect(controller.state().phase).toBe("idle");
     expect(controller.hasProcesses()).toBe(false);
   });

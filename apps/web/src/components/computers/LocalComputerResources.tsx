@@ -30,6 +30,12 @@ const GLOBAL_KEY = [LOCAL_RESOURCES_KEY, "global"] as const;
 /** Warn once running computers on inherited defaults would use this much of host memory. */
 const CAPACITY_WARNING_RATIO = 0.8;
 
+/** Preset values, plus the active value when a provider supplies one the presets do not offer. */
+function resourceValues(presets: readonly number[], selected: number): readonly number[] {
+  if (presets.includes(selected)) return presets;
+  return [...presets, selected].sort((left, right) => left - right);
+}
+
 export function globalLocalResourcesQuery() {
   const computer = desktopBridge()?.computer;
   return queryOptions({
@@ -376,10 +382,10 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                 onChange={(value) =>
                   setDraft({
                     ...draft,
-                    memoryGb: Number(value) as LocalComputerResources["memoryGb"],
+                    memoryGb: Number(value),
                   })
                 }
-                options={LOCAL_MEMORY_GB.map((gb) => ({
+                options={resourceValues(LOCAL_MEMORY_GB, saved.memoryGb).map((gb) => ({
                   value: String(gb),
                   label: t`${gb} GB`,
                 }))}
@@ -391,10 +397,10 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                 onChange={(value) =>
                   setDraft({
                     ...draft,
-                    cpus: Number(value) as LocalComputerResources["cpus"],
+                    cpus: Number(value),
                   })
                 }
-                options={LOCAL_CPU_COUNTS.map((cpus) => ({
+                options={resourceValues(LOCAL_CPU_COUNTS, saved.cpus).map((cpus) => ({
                   value: String(cpus),
                   label: cpus === 1 ? t`1 CPU` : t`${cpus} CPUs`,
                 }))}

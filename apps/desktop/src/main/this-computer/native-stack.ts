@@ -233,42 +233,44 @@ export class NativeStackController extends StackLifecycle {
   private prefetch: { done: Promise<void>; abort: AbortController } | null = null;
   private pruning: Promise<void> = Promise.resolve();
   private appliedPhoneAccess: string | null = null;
-  private restarting: Promise<void> | null = null;
+  private restarting: { promise: Promise<void>; cancel: AbortController } | null = null;
 
   constructor(private readonly deps: NativeStackDeps) {
     super(deps.imageTag, deps.localWebUrl, deps.onState, deps);
   }
 
   override start(): Promise<DesktopLocalStackState> {
-    return this.afterRestart(() => super.start());
+    if (this.restarting === null) return super.start();
+    const { promise, cancel } = this.restarting;
+    const start = () => (cancel.signal.aborted ? this.state() : super.start());
+    return promise.then(start, start);
   }
 
   override stop(): Promise<DesktopLocalStackState> {
-    return this.afterRestart(() => super.stop());
-  }
-
-  private afterRestart<T>(run: () => Promise<T>): Promise<T> {
-    return this.restarting === null ? run() : this.restarting.then(run, run);
+    this.restarting?.cancel.abort();
+    this.restarting = null;
+    return super.stop();
   }
 
   /** Manual native restart of the app's services and its own VM runtime, serialized as one step. */
   restartLocalRuntime(): Promise<void> {
-    if (this.restarting !== null) return this.restarting;
+    if (this.restarting !== null) return this.restarting.promise;
     if (this.current.phase !== "ready" || !this.managedStackRunning() || this.stopInFlight()) {
       return Promise.reject(
         new Error("Local runtime restart requires an active app-managed local instance."),
       );
     }
+    const cancel = new AbortController();
     const restart = restartOwnedRuntime({
-      deps: this.resolveRuntimeDeps(new AbortController().signal),
+      deps: this.resolveRuntimeDeps(cancel.signal),
       databaseContainer: DATABASE_CONTAINER,
       ownsDatabase: async () => (await this.ports()).database === "ours",
       stopStack: () => super.stop(),
       startStack: async () => super.start(),
     }).finally(() => {
-      if (this.restarting === restart) this.restarting = null;
+      if (this.restarting?.promise === restart) this.restarting = null;
     });
-    this.restarting = restart;
+    this.restarting = { promise: restart, cancel };
     return restart;
   }
 
@@ -286,9 +288,8 @@ export class NativeStackController extends StackLifecycle {
   }
 
   stopBeforeQuit(): Promise<void> | null {
-    if (this.quitStop === "done") return null;
-    if (this.quitStop !== null) return this.quitStop;
-    if (!this.reclaimed && !this.hasProcesses()) return null;
+    if (this.quitStop !== null) return this.quitStop === "done" ? null : this.quitStop;
+    if (!this.reclaimed && !this.hasProcesses() && this.restarting === null) return null;
     // Let the app finish quitting after this stop attempt.
     this.quitStop = bestEffort("stop native stack before quitting", this.stop()).then(() => {
       this.quitStop = "done";

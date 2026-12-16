@@ -190,4 +190,59 @@ describe("BotLocalComputerResources", () => {
     expect(writes.at(-1)).toEqual({ botId: "bot-1", resources: null });
     expect(summary("bot")).toBe(usingDefaults);
   });
+
+  it("shows nonpreset values and keeps them when changing only timeout or recovery", async () => {
+    const providerDefaults: LocalComputerResources = {
+      memoryGb: 3.5,
+      cpus: 3,
+      screenTimeoutSeconds: 30,
+      autoRecovery: true,
+    };
+    const writes = installBotServer(
+      new Map([["bot-provider", { defaults: providerDefaults, override: null }]]),
+    );
+    await render(<BotLocalComputerResources botId="bot-provider" />);
+    expect(summary("bot")).toBe(
+      "Using defaults: 3.5 GB memory, 3 CPUs, 30s screen timeout, Auto-recovery on",
+    );
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    expect(select("Memory")?.textContent).toContain("3.5 GB");
+    expect(select("CPUs")?.textContent).toContain("3 CPUs");
+    expect(select("Screen timeout")?.textContent).toContain("30 seconds");
+
+    await choose("Screen timeout", "60 seconds");
+    await click(buttonByText("Save"));
+    expect(writes).toEqual([
+      {
+        botId: "bot-provider",
+        resources: {
+          memoryGb: 3.5,
+          cpus: 3,
+          screenTimeoutSeconds: 60,
+          autoRecovery: true,
+        },
+      },
+    ]);
+    expect(summary("bot")).toBe(
+      "Custom: 3.5 GB memory, 3 CPUs, 60s screen timeout, Auto-recovery on",
+    );
+
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    expect(select("Memory")?.textContent).toContain("3.5 GB");
+    expect(select("CPUs")?.textContent).toContain("3 CPUs");
+    await click(host.querySelector('[data-testid="local-resources-form"] [role="switch"]'));
+    await click(buttonByText("Save"));
+    expect(writes.at(-1)).toEqual({
+      botId: "bot-provider",
+      resources: {
+        memoryGb: 3.5,
+        cpus: 3,
+        screenTimeoutSeconds: 60,
+        autoRecovery: false,
+      },
+    });
+    expect(summary("bot")).toBe(
+      "Custom: 3.5 GB memory, 3 CPUs, 60s screen timeout, Auto-recovery off",
+    );
+  });
 });

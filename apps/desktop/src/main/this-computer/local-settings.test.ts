@@ -78,6 +78,30 @@ describe("native local computer resources transport", () => {
     expect(vi.mocked(request).mock.calls.at(-1)?.[1]?.body).toBe("{}");
   });
 
+  it("round-trips nonpreset provider values through the renderer bridge", async () => {
+    const providerDefaults = {
+      memoryGb: 3.5,
+      cpus: 3,
+      screenTimeoutSeconds: 30,
+      autoRecovery: true,
+    } as const;
+    const providerState = {
+      ...state,
+      defaults: providerDefaults,
+      overriddenMemoryGb: 3.5,
+    };
+    const request = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(providerState)));
+    await expect(requestLocalComputerResources(target, {}, request)).resolves.toEqual(
+      providerState,
+    );
+    await expect(
+      requestLocalComputerResources(target, { resources: providerDefaults }, request),
+    ).resolves.toEqual(providerState);
+    expect(JSON.parse(vi.mocked(request).mock.calls.at(-1)?.[1]?.body as string)).toEqual({
+      resources: providerDefaults,
+    });
+  });
+
   it("never sends the token to a non-loopback address or accepts malformed settings", async () => {
     const request = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(state)));
     for (const origin of [
@@ -94,8 +118,12 @@ describe("native local computer resources transport", () => {
       null,
       "write",
       [],
-      { resources: { ...resources, memoryGb: 3 } },
-      { resources: { ...resources, cpus: 3 } },
+      { resources: { ...resources, memoryGb: 0 } },
+      { resources: { ...resources, memoryGb: -1 } },
+      { resources: { ...resources, cpus: 0 } },
+      { resources: { ...resources, cpus: -1 } },
+      { resources: { ...resources, cpus: 1.5 } },
+      { resources: { ...resources, screenTimeoutSeconds: 0 } },
       { resources: { ...resources, screenTimeoutSeconds: 10 } },
       { resources: { ...resources, extra: true } },
       { resources: {}, extra: true },
@@ -126,7 +154,8 @@ describe("native local computer resources transport", () => {
       expect((error as Error).message).not.toContain(target.token);
     }
     for (const payload of [
-      { ...state, defaults: { ...resources, memoryGb: 3 } },
+      { ...state, defaults: { ...resources, memoryGb: 0 } },
+      { ...state, defaults: { ...resources, cpus: 1.5 } },
       { ...state, defaults: { ...resources, token: target.token } },
       { ...state, inheritedCount: -1 },
       { ...state, inheritedCount: 1.5 },
