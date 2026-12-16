@@ -1,66 +1,26 @@
-import type { ChildProcess } from "node:child_process";
-import { EventEmitter } from "node:events";
 import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PassThrough } from "node:stream";
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunDocker } from "./docker-cli.js";
 import { STACK_ENV_TEMPLATE } from "./local-stack.js";
-import { CONTAINER_RUNTIME_VERSION, resolveContainerRuntime } from "./mac-runtime.js";
-import type { NativeStackDeps } from "./native-stack.js";
-import { DATABASE_CONTAINER, NativeStackController, POSTGRES_IMAGE } from "./native-stack.js";
-import type { SpawnProcess } from "./native-stack-processes.js";
-
-const TEMPLATE = `POSTGRES_USER=rakazo
-POSTGRES_PASSWORD=
-POSTGRES_DB=rakazo
-POSTGRES_APP_PASSWORD=
-BETTER_AUTH_SECRET=
-ENCRYPTION_KEY=
-SCREEN_PROXY_SECRET=
-SANDBOX_SUPERVISOR_TOKEN=
-SANDBOX_PROVIDER=docker
-`;
-
-class FakeChild extends EventEmitter {
-  stdout = new PassThrough();
-  stderr = new PassThrough();
-  exitCode: number | null = null;
-  signalCode: string | null = null;
-  readonly signals: string[] = [];
-  killFailure: Error | null = null;
-  exitGate: Promise<void> | null = null;
-  constructor(
-    readonly pid: number | undefined,
-    readonly args: string[],
-    readonly env: Record<string, string>,
-  ) {
-    super();
-  }
-  kill(signal = "SIGTERM") {
-    this.signals.push(signal);
-    if (this.killFailure !== null) {
-      const failure = this.killFailure;
-      this.killFailure = null;
-      throw failure;
-    }
-    this.exit();
-    return true;
-  }
-  exit() {
-    if (this.exitCode !== null) return;
-    if (this.exitGate !== null) {
-      void this.exitGate.then(() => this.exit());
-      this.exitGate = null;
-      return;
-    }
-    this.exitCode = 0;
-    queueMicrotask(() => this.emit("exit", 0, null));
-  }
-}
+import {
+  CONTAINER_RUNTIME_VERSION,
+  resolveContainerRuntime,
+  USER_CONTAINER_CLI,
+} from "./mac-runtime.js";
+import { DATABASE_CONTAINER, NativeStackController } from "./native-stack.js";
+import {
+  dockerFail,
+  dockerOk,
+  fakeProcesses,
+  fakeRuntime,
+  fakeRuntimeCli,
+  nativeStackTestDeps,
+  STACK_ENV,
+} from "./native-stack.test-support.js";
 
 let stackDir: string;
 let resourceDir: string;
@@ -72,28 +32,20 @@ beforeEach(async () => {
     recursive: true,
   });
   await mkdir(resourceDir, { recursive: true });
-  await writeFile(path.join(resourceDir, STACK_ENV_TEMPLATE), TEMPLATE);
+  await writeFile(path.join(resourceDir, STACK_ENV_TEMPLATE), STACK_ENV);
 });
 afterEach(async () => {
   await rm(path.dirname(stackDir), { recursive: true, force: true });
 });
-
-interface FakeContainer {
-  id: string;
-  state: string;
-  labels?: Record<string, string>;
-}
 
 function harness() {
   const ownInstallRoot = path.join(stackDir, "runtime", `container-${CONTAINER_RUNTIME_VERSION}`);
   const ownCli = path.join(ownInstallRoot, "bin", "container");
   const realOwnCli = path.join(realpathSync(ownInstallRoot), "bin", "container");
   const vmDir = path.join(stackDir, "vm");
-  const children: FakeChild[] = [];
-  let nextPid = 1000;
+  const runtime = { ...fakeRuntime(), installRoot: ownInstallRoot, appRoot: vmDir };
+  const { children, spawn } = fakeProcesses(runtime);
   let nextPort = 40000;
-  const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
-  const fail = (code = 1, stderr = "failed") => ({ code, stdout: "", stderr });
   const paused = (gate: Promise<void> | undefined, signal?: AbortSignal) => {
     if (gate === undefined) return Promise.resolve(true);
     if (signal?.aborted) return Promise.resolve(false);
@@ -106,33 +58,11 @@ function harness() {
       });
     });
   };
-  const runtime = {
-    running: false,
-    installRoot: ownInstallRoot,
-    appRoot: vmDir,
-    statusOutput: undefined as string | undefined,
-    image: false,
-    database: null as { running: boolean; port: number; fresh: boolean } | null,
-    databaseLabels: {} as Record<string, string>,
-    listening: false,
-    containers: [] as FakeContainer[],
-    failSystemStop: false,
-    probeFails: false,
-    fetchFails: false,
-    startGate: undefined as Promise<void> | undefined,
-    stopGate: undefined as Promise<void> | undefined,
-    onDatabaseStop: undefined as (() => void) | undefined,
-    calls: [] as {
-      binary: string;
-      args: string[];
-      databaseRunning: boolean | undefined;
-    }[],
-  };
   const runtimeCli = (binary: string) =>
     binary === ownCli ||
     binary === realOwnCli ||
     binary === path.join(runtime.installRoot, "bin", "container") ||
-    binary === "/usr/local/bin/container";
+    binary === USER_CONTAINER_CLI;
   const exists = (file: string) =>
     file === ownCli ||
     file === realOwnCli ||
@@ -142,17 +72,17 @@ function harness() {
     if (binary === "/bin/launchctl") {
       runtime.calls.push({ binary, args, databaseRunning: runtime.database?.running });
       return runtime.running
-        ? ok(`\tenvironment = {\n\t\tCONTAINER_INSTALL_ROOT => ${runtime.installRoot}\n\t}`)
-        : fail(113);
+        ? dockerOk(`\tenvironment = {\n\t\tCONTAINER_INSTALL_ROOT => ${runtime.installRoot}\n\t}`)
+        : dockerFail(113);
     }
-    if (binary === "/bin/ps") return fail(1);
-    if (!runtimeCli(binary)) return ok();
+    if (binary === "/bin/ps") return dockerFail(1);
+    if (!runtimeCli(binary)) return dockerOk();
     runtime.calls.push({ binary, args, databaseRunning: runtime.database?.running });
-    if (options.signal?.aborted) return fail(130);
+    if (options.signal?.aborted) return dockerFail(130);
     const command = args.join(" ");
     if (command === "system status --format json") {
-      if (runtime.statusOutput !== undefined) return ok(runtime.statusOutput);
-      return ok(
+      if (runtime.statusOutput !== undefined) return dockerOk(runtime.statusOutput);
+      return dockerOk(
         JSON.stringify({
           status: runtime.running ? "running" : "stopped",
           server: { version: "1.7.1" },
@@ -161,30 +91,17 @@ function harness() {
       );
     }
     if (args[0] === "system" && args[1] === "start") {
-      if (!(await paused(runtime.startGate, options.signal))) return fail(130);
+      if (!(await paused(runtime.startGate, options.signal))) return dockerFail(130);
       runtime.running = true;
-      return ok();
+      return dockerOk();
     }
     if (args[0] === "system" && args[1] === "stop") {
-      if (!(await paused(runtime.stopGate, options.signal))) return fail(130);
-      if (runtime.failSystemStop) return fail(1, "stop failed");
+      if (!(await paused(runtime.stopGate, options.signal))) return dockerFail(130);
+      if (runtime.failSystemStop) return dockerFail(1, "stop failed");
       runtime.running = false;
-      return ok();
+      return dockerOk();
     }
-    if (args[0] === "system" && args[1] === "kernel") return ok();
-    if (command === `inspect ${DATABASE_CONTAINER}`) {
-      if (!runtime.database) return fail(1, `Error: container not found: ${DATABASE_CONTAINER}`);
-      return ok(
-        JSON.stringify([
-          {
-            configuration: {
-              publishedPorts: [{ containerPort: 5432, hostPort: runtime.database.port }],
-            },
-            status: { state: runtime.database.running ? "running" : "stopped" },
-          },
-        ]),
-      );
-    }
+    if (args[0] === "system" && args[1] === "kernel") return dockerOk();
     if (args[0] === "ls") {
       const records = [
         ...(runtime.database
@@ -200,96 +117,51 @@ function harness() {
           status: { state: container.state },
         })),
       ];
-      return ok(JSON.stringify(records));
+      return dockerOk(JSON.stringify(records));
     }
-    if (command === `image inspect ${POSTGRES_IMAGE}`)
-      return runtime.image ? ok() : fail(1, "not found");
-    if (args[0] === "image" && args[1] === "pull") {
-      if (args.at(-1) === POSTGRES_IMAGE) runtime.image = true;
-      return ok();
-    }
-    if (args[0] === "create") {
-      const publish = args[args.indexOf("--publish") + 1] ?? "";
-      runtime.database = { running: false, port: Number(publish.split(":")[1]), fresh: true };
-      return ok();
-    }
-    if (args[0] === "rm") {
-      if (args.at(-1) === DATABASE_CONTAINER) runtime.database = null;
-      return ok();
-    }
-    if (args[0] === "stop" && runtime.database) runtime.database.running = false;
-    return ok();
+    return fakeRuntimeCli(runtime, args) ?? dockerOk();
   };
-  const spawn: SpawnProcess = (_command, args, options) => {
-    const child = new FakeChild(nextPid++, args, options.env);
-    children.push(child);
-    if (args.join(" ") === `start --attach ${DATABASE_CONTAINER}`) {
-      if (runtime.database) runtime.database.running = true;
-      child.once("exit", () => {
-        if (runtime.database) runtime.database.running = false;
-        runtime.listening = false;
-        runtime.onDatabaseStop?.();
-      });
-      setImmediate(() => {
-        if (runtime.database?.fresh)
-          child.stdout.write("LOG:  database system is ready to accept connections\n");
-        setImmediate(() => {
-          if (runtime.database) runtime.database.fresh = false;
-          runtime.listening = true;
-          child.stdout.write('LOG:  listening on IPv4 address "0.0.0.0", port 5432\n');
-          child.stdout.write("LOG:  database system is ready to accept connections\n");
-        });
-      });
-    }
-    return child as unknown as ChildProcess;
-  };
-  const deps: NativeStackDeps = {
-    stackDir,
-    resourceDir,
-    localWebUrl: "http://127.0.0.1:5173",
-    imageTag: "v1.0.0",
-    serverBundle: { version: "1.0.0", file: "/bundle.tar.xz" },
-    nodeBinary: "/Applications/Rakazo.app/Contents/MacOS/Rakazo",
-    env: { HOME: "/Users/someone" },
-    uid: 501,
-    run,
-    fetch: async () => new Response("{}", { status: runtime.fetchFails ? 503 : 200 }),
-    exists,
-    probe: async () => (runtime.probeFails ? null : "v1.0.0"),
-    randomHex: (bytes) => "cd".repeat(bytes),
-    spawn,
-    sleep: async () => undefined,
-    databaseAnswers: async () => undefined,
-    portFree: async () => true,
-    allocatePort: async () => nextPort++,
-    healthTimeoutMs: 25,
-    installers: {
-      server: async () => ({
-        dir: "/runtime/server-1.0.0/rakazo-server",
-        manifest: {
-          version: "1.0.0",
-          entrypoints: {
-            api: "apps/api/dist/index.js",
-            worker: "apps/worker/dist/index.js",
-            web: "apps/web/dist-server/index.js",
-            migrate: "apps/api/dist/cli/migrate-database.js",
-          },
-        },
-      }),
+  const deps = nativeStackTestDeps(
+    {
+      stackDir,
+      resourceDir,
+      runtime,
+      run,
+      spawn,
+      allocatePort: async () => nextPort++,
       containerRuntime: (input) => resolveContainerRuntime(input, async () => ownCli),
     },
-  };
-  return { deps, runtime, ownInstallRoot, ownCli, children };
+    { exists, healthTimeoutMs: 25 },
+  );
+  return { deps, runtime, ownCli, children };
 }
 
 const system = <T extends { args: string[] }>(runtime: { calls: T[] }, verb: string): T[] =>
   runtime.calls.filter((call) => call.args[0] === "system" && call.args[1] === verb);
 
 describe("NativeStackController.restartLocalRuntime", () => {
-  async function stopFailureDuringRestart(options: { restoreFails?: boolean } = {}) {
-    const { deps, runtime, children } = harness();
+  async function started() {
+    const { deps, runtime, ownCli, children } = harness();
     const controller = new NativeStackController(deps);
-    await controller.start();
+    const state = await controller.start();
+    return { controller, runtime, ownCli, children, callsBefore: runtime.calls.length, state };
+  }
+
+  async function expectRestartRefused(
+    error: RegExp,
+    mutate: (runtime: ReturnType<typeof fakeRuntime>) => void,
+  ) {
+    const { controller, runtime, callsBefore } = await started();
+    mutate(runtime);
+    await expect(controller.restartLocalRuntime()).rejects.toThrow(error);
+    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
+    expect(runtime.database?.running).toBe(true);
+    expect(controller.hasProcesses()).toBe(true);
+    return { controller, runtime };
+  }
+
+  async function stopFailureDuringRestart(options: { restoreFails?: boolean } = {}) {
+    const { controller, runtime, children, callsBefore } = await started();
     const previous = [...children];
     const api = previous.find((child) => child.args.at(-1)?.endsWith("/apps/api/dist/index.js"));
     const worker = previous.find((child) =>
@@ -301,7 +173,6 @@ describe("NativeStackController.restartLocalRuntime", () => {
     api.killFailure = new Error("api could not be stopped");
     worker.exitGate = gate.promise;
     runtime.fetchFails = options.restoreFails ?? false;
-    const callsBefore = runtime.calls.length;
     let databaseStopSaw: { siblingExited: boolean; childCount: number } | undefined;
     runtime.onDatabaseStop = () => {
       databaseStopSaw ??= { siblingExited: worker.exitCode !== null, childCount: children.length };
@@ -330,11 +201,9 @@ describe("NativeStackController.restartLocalRuntime", () => {
   }
 
   it("stops managed services and the database, restarts Rakazo's own runtime, then starts services", async () => {
-    const { deps, runtime, ownCli, children } = harness();
-    const controller = new NativeStackController(deps);
-    expect((await controller.start()).phase).toBe("ready");
+    const { controller, runtime, ownCli, children, callsBefore, state } = await started();
+    expect(state.phase).toBe("ready");
     const initialChildren = [...children];
-    const callsBefore = runtime.calls.length;
 
     await controller.restartLocalRuntime();
 
@@ -359,63 +228,36 @@ describe("NativeStackController.restartLocalRuntime", () => {
   });
 
   it("refuses to stop a running runtime that is not Rakazo's own", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
-    runtime.installRoot = "/opt/someone-else/container";
-    runtime.appRoot = "/opt/someone-else/data";
-
-    await expect(controller.restartLocalRuntime()).rejects.toThrow(/not Rakazo's own/);
-
-    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
-    expect(runtime.database?.running).toBe(true);
-    expect(controller.hasProcesses()).toBe(true);
+    const { controller } = await expectRestartRefused(/not Rakazo's own/, (runtime) => {
+      runtime.installRoot = "/opt/someone-else/container";
+      runtime.appRoot = "/opt/someone-else/data";
+    });
     expect(controller.state().phase).toBe("ready");
     await controller.stop();
   });
 
   it("refuses a runtime that uses another app data directory", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
-    runtime.appRoot = path.join(stackDir, "other-vm");
-
-    await expect(controller.restartLocalRuntime()).rejects.toThrow(/own computer data/);
-
-    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
-    expect(runtime.database?.running).toBe(true);
-    expect(controller.hasProcesses()).toBe(true);
+    const { controller } = await expectRestartRefused(/own computer data/, (runtime) => {
+      runtime.appRoot = path.join(stackDir, "other-vm");
+    });
     await controller.stop();
   });
 
   it("refuses while an active guest computer is running", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
-    runtime.containers.push({
-      id: "rakazo-guest",
-      state: "running",
-      labels: { "rakazo.bot-id": "bot-a" },
+    const { controller, runtime } = await expectRestartRefused(/active computers/, (runtime) => {
+      runtime.containers.push({
+        id: "rakazo-guest",
+        state: "running",
+        labels: { "rakazo.bot-id": "bot-a" },
+      });
     });
-
-    await expect(controller.restartLocalRuntime()).rejects.toThrow(/active computers/);
-
-    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
-    expect(runtime.database?.running).toBe(true);
-    expect(controller.hasProcesses()).toBe(true);
     expect(controller.state().phase).toBe("ready");
     expect(runtime.containers).toHaveLength(1);
     await controller.stop();
   });
 
   it("refuses unrelated containers and a database VM with another owner", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
+    const { controller, runtime, callsBefore } = await started();
     runtime.containers.push({ id: "unrelated", state: "running" });
 
     await expect(controller.restartLocalRuntime()).rejects.toThrow(/Other containers/);
@@ -442,50 +284,32 @@ describe("NativeStackController.restartLocalRuntime", () => {
       }),
     ],
   ])("refuses an unknown or %s runtime state", async (_, statusOutput) => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
-    runtime.statusOutput = statusOutput;
-
-    await expect(controller.restartLocalRuntime()).rejects.toThrow(/computer runtime/);
-
-    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
-    expect(runtime.database?.running).toBe(true);
-    expect(controller.hasProcesses()).toBe(true);
+    const { controller } = await expectRestartRefused(/computer runtime/, (runtime) => {
+      runtime.statusOutput = statusOutput;
+    });
     await controller.stop();
   });
 
   it("revalidates before stopping the runtime and restores services when a guest appears", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
-    runtime.onDatabaseStop = () => {
-      runtime.onDatabaseStop = undefined;
-      runtime.containers.push({
-        id: "rakazo-late",
-        state: "running",
-        labels: { "rakazo.bot-id": "bot-late" },
-      });
-    };
-
-    await expect(controller.restartLocalRuntime()).rejects.toThrow(
+    const { controller } = await expectRestartRefused(
       /active computers.*restarted its local services/,
+      (runtime) => {
+        runtime.onDatabaseStop = () => {
+          runtime.onDatabaseStop = undefined;
+          runtime.containers.push({
+            id: "rakazo-late",
+            state: "running",
+            labels: { "rakazo.bot-id": "bot-late" },
+          });
+        };
+      },
     );
-
-    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
     expect(controller.state().phase).toBe("ready");
-    expect(runtime.database?.running).toBe(true);
-    expect(controller.hasProcesses()).toBe(true);
     await controller.stop();
   });
 
   it("restores services through normal start when stopping the runtime fails", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
+    const { controller, runtime, callsBefore } = await started();
     runtime.failSystemStop = true;
 
     await expect(controller.restartLocalRuntime()).rejects.toThrow(
@@ -500,9 +324,7 @@ describe("NativeStackController.restartLocalRuntime", () => {
   });
 
   it("fails clearly when services cannot be restored after the runtime stop fails", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
+    const { controller, runtime } = await started();
     runtime.failSystemStop = true;
     runtime.fetchFails = true;
 
@@ -516,10 +338,7 @@ describe("NativeStackController.restartLocalRuntime", () => {
   });
 
   it("serializes concurrent restarts and a stop requested during one", async () => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
+    const { controller, runtime, callsBefore } = await started();
     const gate = deferred();
     runtime.stopGate = gate.promise;
 
@@ -540,10 +359,7 @@ describe("NativeStackController.restartLocalRuntime", () => {
   });
 
   it.each(["stop", "quit"])("cancels blocked startup and queued starts on %s", async (action) => {
-    const { deps, runtime } = harness();
-    const controller = new NativeStackController(deps);
-    await controller.start();
-    const callsBefore = runtime.calls.length;
+    const { controller, runtime, callsBefore } = await started();
     const gate = deferred();
     runtime.startGate = gate.promise;
 

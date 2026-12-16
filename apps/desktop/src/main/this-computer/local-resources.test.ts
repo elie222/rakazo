@@ -35,6 +35,7 @@ const RESOURCES_STATE = {
   inheritedCount: 2,
   overriddenMemoryGb: 8,
   hostMemoryGb: 16,
+  reservedMemoryGb: 4,
 };
 
 function fakeWindow(url: string) {
@@ -232,12 +233,10 @@ describe("restart local runtime IPC", () => {
   });
 
   it("restarts only after confirmation and does nothing when canceled", async () => {
-    const { app } = openLocal();
+    const { app, stack } = openLocal();
     const restart = vi.fn(async () => undefined);
-    const handler = createRestartLocalRuntimeHandler({
-      isSwitching: () => false,
-      restart,
-    });
+    stack.restartLocalRuntime = restart;
+    const handler = createRestartLocalRuntimeHandler({ isSwitching: () => false });
 
     mocks.showMessageBox.mockResolvedValueOnce({ response: 0 });
     await expect(handler(app.event)).resolves.toBeUndefined();
@@ -252,13 +251,13 @@ describe("restart local runtime IPC", () => {
   it("refuses remote, non-native, inactive or unverified callers before any dialog", async () => {
     const restart = vi.fn(async () => undefined);
     const confirm = vi.fn(async () => true);
+    const { app, stack } = openLocal();
+    stack.restartLocalRuntime = restart;
     const handler = createRestartLocalRuntimeHandler({
       isSwitching: () => false,
-      restart,
       confirm,
     });
 
-    const { app, stack } = openLocal();
     const remote = fakeWindow(`${REMOTE_URL}/app/bot`);
     desktop.mainWindow = remote.win;
     appWindowTargets.set(remote.win, REMOTE_URL);
@@ -290,7 +289,6 @@ describe("restart local runtime IPC", () => {
     stack.matchesDesiredStack = vi.fn(async () => true);
     const switching = createRestartLocalRuntimeHandler({
       isSwitching: () => true,
-      restart,
       confirm,
     });
     await expect(switching(app.event)).rejects.toThrow("active app-managed local instance");
@@ -308,6 +306,7 @@ describe("restart local runtime IPC", () => {
   it("revalidates the active native stack and window after the dialog", async () => {
     const { app, stack } = openLocal();
     const restart = vi.fn(async () => undefined);
+    stack.restartLocalRuntime = restart;
     const confirm = vi.fn(async () => true);
     stack.matchesDesiredStack = vi
       .fn<() => Promise<boolean>>()
@@ -315,7 +314,6 @@ describe("restart local runtime IPC", () => {
       .mockResolvedValueOnce(false);
     const handler = createRestartLocalRuntimeHandler({
       isSwitching: () => false,
-      restart,
       confirm,
     });
     await expect(handler(app.event)).rejects.toThrow("active app-managed local instance");
@@ -327,7 +325,6 @@ describe("restart local runtime IPC", () => {
     const slowConfirm = vi.fn(async () => pendingConfirm.promise);
     const slowHandler = createRestartLocalRuntimeHandler({
       isSwitching: () => false,
-      restart,
       confirm: slowConfirm,
     });
     const switching = slowHandler(app.event);
@@ -340,13 +337,13 @@ describe("restart local runtime IPC", () => {
   });
 
   it("revalidates after the dialog when the stack or window is switched", async () => {
-    const { app } = openLocal();
+    const { app, stack } = openLocal();
     const restart = vi.fn(async () => undefined);
+    stack.restartLocalRuntime = restart;
     const pendingConfirm = deferred<boolean>();
     const confirm = vi.fn(async () => pendingConfirm.promise);
     const handler = createRestartLocalRuntimeHandler({
       isSwitching: () => false,
-      restart,
       confirm,
     });
     const running = handler(app.event);
@@ -358,13 +355,13 @@ describe("restart local runtime IPC", () => {
   });
 
   it("joins a restart already in progress instead of asking or restarting twice", async () => {
-    const { app } = openLocal();
+    const { app, stack } = openLocal();
     const pendingRestart = deferred<void>();
     const restart = vi.fn(async () => pendingRestart.promise);
+    stack.restartLocalRuntime = restart;
     const confirm = vi.fn(async () => true);
     const handler = createRestartLocalRuntimeHandler({
       isSwitching: () => false,
-      restart,
       confirm,
     });
     const first = handler(app.event);

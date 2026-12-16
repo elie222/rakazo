@@ -11,6 +11,21 @@ import { mountLocalComputerHost } from "./local-settings.js";
 
 const token = "ab".repeat(32);
 const hostMemoryGb = () => Math.round(totalmem() / 1024 ** 3);
+const expectedState = (
+  defaults: LocalComputerResources,
+  counts: {
+    inheritedCount?: number;
+    overriddenMemoryGb?: number;
+    reservedMemoryGb?: number;
+  } = {},
+) => ({
+  defaults,
+  inheritedCount: 0,
+  overriddenMemoryGb: 0,
+  reservedMemoryGb: 0,
+  hostMemoryGb: hostMemoryGb(),
+  ...counts,
+});
 
 const savedDefaults: LocalComputerResources = {
   memoryGb: 4,
@@ -29,6 +44,7 @@ type ComputerRow = {
   scope: string;
   state: string;
   kind: string;
+  localMemoryGb?: number | null;
   bot?: { id?: string; localResources?: unknown };
 };
 
@@ -53,15 +69,30 @@ function fixture(options: FixtureOptions = {}) {
     return { id: "default" };
   });
   const computerFindMany = vi.fn(
-    async (args: { where: { state: { in: string[] }; kind: { in: string[] } } }) =>
+    async (args: {
+      where: {
+        state: { in: string[] };
+        OR: Array<{
+          kind?: { in: string[] };
+          state?: string;
+          localMemoryGb?: { not: null };
+        }>;
+      };
+    }) =>
       (options.computers ?? [])
         .filter(
           (computer) =>
             args.where.state.in.includes(computer.state) &&
-            args.where.kind.in.includes(computer.kind),
+            args.where.OR.some((branch) =>
+              branch.kind
+                ? branch.kind.in.includes(computer.kind)
+                : branch.state === computer.state && computer.localMemoryGb != null,
+            ),
         )
-        .map(({ scope, bot }) => ({
+        .map(({ scope, state, localMemoryGb, bot }) => ({
           scope,
+          state,
+          localMemoryGb: localMemoryGb ?? null,
           bots: bot ? [{ id: bot.id ?? "bot-1", localResources: bot.localResources ?? null }] : [],
         })),
   );
@@ -130,90 +161,43 @@ describe("native local computer resource defaults", () => {
   });
 
   it("reads defaults, saves deployment defaults and resets them to inherit", async () => {
-    const f = fixture();
-    expect(await (await f.request("{}")).json()).toEqual({
-      defaults: DEFAULT_LOCAL_COMPUTER_RESOURCES,
-      inheritedCount: 0,
-      overriddenMemoryGb: 0,
-      hostMemoryGb: hostMemoryGb(),
-    });
+    const scenarios: { sizing?: LocalComputerSizing; saved: LocalComputerResources }[] = [
+      { saved: savedDefaults },
+      {
+        sizing: { cpus: 3, memoryGb: 8 },
+        saved: {
+          ...DEFAULT_LOCAL_COMPUTER_RESOURCES,
+          cpus: 3,
+          memoryGb: 8,
+          screenTimeoutSeconds: 60,
+          autoRecovery: false,
+        },
+      },
+    ];
+    for (const { sizing, saved: next } of scenarios) {
+      const f = fixture({ sizing });
+      const builtIn = { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing };
+      expect(await (await f.request("{}")).json()).toEqual(expectedState(builtIn));
 
-    const saved = await f.request(JSON.stringify({ resources: savedDefaults }));
-    expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual({
-      defaults: savedDefaults,
-      inheritedCount: 0,
-      overriddenMemoryGb: 0,
-      hostMemoryGb: hostMemoryGb(),
-    });
-    expect(f.upsert).toHaveBeenLastCalledWith({
-      where: { id: "default" },
-      create: { id: "default", localResources: savedDefaults },
-      update: { localResources: savedDefaults },
-    });
+      const saved = await f.request(JSON.stringify({ resources: next }));
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toEqual(expectedState(next));
+      expect(f.upsert).toHaveBeenLastCalledWith({
+        where: { id: "default" },
+        create: { id: "default", localResources: next },
+        update: { localResources: next },
+      });
+      expect(await (await f.request("{}")).json()).toMatchObject({ defaults: next });
 
-    const reset = await f.request(JSON.stringify({ resources: null }));
-    expect(reset.status).toBe(200);
-    expect(await reset.json()).toEqual({
-      defaults: DEFAULT_LOCAL_COMPUTER_RESOURCES,
-      inheritedCount: 0,
-      overriddenMemoryGb: 0,
-      hostMemoryGb: hostMemoryGb(),
-    });
-    expect(f.upsert).toHaveBeenLastCalledWith({
-      where: { id: "default" },
-      create: { id: "default", localResources: Prisma.DbNull },
-      update: { localResources: Prisma.DbNull },
-    });
-  });
-
-  it("uses the provider sizing for defaults, saves another setting with it, and resets to it", async () => {
-    const sizing = { cpus: 3, memoryGb: 8 };
-    const providerDefaults: LocalComputerResources = {
-      ...DEFAULT_LOCAL_COMPUTER_RESOURCES,
-      ...sizing,
-    };
-    const changed: LocalComputerResources = {
-      ...providerDefaults,
-      screenTimeoutSeconds: 60,
-      autoRecovery: false,
-    };
-    const f = fixture({ sizing });
-    expect(await (await f.request("{}")).json()).toEqual({
-      defaults: providerDefaults,
-      inheritedCount: 0,
-      overriddenMemoryGb: 0,
-      hostMemoryGb: hostMemoryGb(),
-    });
-
-    const saved = await f.request(JSON.stringify({ resources: changed }));
-    expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual({
-      defaults: changed,
-      inheritedCount: 0,
-      overriddenMemoryGb: 0,
-      hostMemoryGb: hostMemoryGb(),
-    });
-    expect(f.upsert).toHaveBeenLastCalledWith({
-      where: { id: "default" },
-      create: { id: "default", localResources: changed },
-      update: { localResources: changed },
-    });
-    expect(await (await f.request("{}")).json()).toMatchObject({ defaults: changed });
-
-    const reset = await f.request(JSON.stringify({ resources: null }));
-    expect(reset.status).toBe(200);
-    expect(await reset.json()).toEqual({
-      defaults: providerDefaults,
-      inheritedCount: 0,
-      overriddenMemoryGb: 0,
-      hostMemoryGb: hostMemoryGb(),
-    });
-    expect(f.upsert).toHaveBeenLastCalledWith({
-      where: { id: "default" },
-      create: { id: "default", localResources: Prisma.DbNull },
-      update: { localResources: Prisma.DbNull },
-    });
+      const reset = await f.request(JSON.stringify({ resources: null }));
+      expect(reset.status).toBe(200);
+      expect(await reset.json()).toEqual(expectedState(builtIn));
+      expect(f.upsert).toHaveBeenLastCalledWith({
+        where: { id: "default" },
+        create: { id: "default", localResources: Prisma.DbNull },
+        update: { localResources: Prisma.DbNull },
+      });
+    }
   });
 
   it("refuses resources that are neither presets nor the provider defaults", async () => {
@@ -255,19 +239,19 @@ describe("native local computer resource defaults", () => {
         },
       ],
     });
-    expect(await (await f.request("{}")).json()).toEqual({
-      defaults: { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing },
-      inheritedCount: 1,
-      overriddenMemoryGb: 8,
-      hostMemoryGb: hostMemoryGb(),
-    });
+    expect(await (await f.request("{}")).json()).toEqual(
+      expectedState(
+        { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing },
+        { inheritedCount: 1, overriddenMemoryGb: 8, reservedMemoryGb: 16 },
+      ),
+    );
   });
 
   it("falls back to the built-in defaults when the stored value is invalid", async () => {
     const f = fixture({ storedDefaults: { ...savedDefaults, memoryGb: 3 } });
-    expect(await (await f.request("{}")).json()).toMatchObject({
-      defaults: DEFAULT_LOCAL_COMPUTER_RESOURCES,
-    });
+    expect(await (await f.request("{}")).json()).toEqual(
+      expectedState(DEFAULT_LOCAL_COMPUTER_RESOURCES),
+    );
   });
 
   it("counts active VMs and applies only valid dedicated bot overrides", async () => {
@@ -333,21 +317,19 @@ describe("native local computer resource defaults", () => {
         },
       ],
     });
-    expect(await (await f.request("{}")).json()).toEqual({
-      defaults: savedDefaults,
-      inheritedCount: 4,
-      overriddenMemoryGb: 14,
-      hostMemoryGb: hostMemoryGb(),
-    });
+    const counts = { inheritedCount: 4, overriddenMemoryGb: 14, reservedMemoryGb: 12 };
+    expect(await (await f.request("{}")).json()).toEqual(expectedState(savedDefaults, counts));
     expect(f.computerFindMany).toHaveBeenCalledOnce();
     expect(f.findUnique).toHaveBeenCalledOnce();
     expect(f.computerFindMany).toHaveBeenCalledWith({
       where: {
-        state: { in: ["running", "booting"] },
-        kind: { in: ["local-vm"] },
+        state: { in: ["running", "booting", "suspending"] },
+        OR: [{ kind: { in: ["local-vm"] } }, { state: "booting", localMemoryGb: { not: null } }],
       },
       select: {
         scope: true,
+        state: true,
+        localMemoryGb: true,
         bots: {
           where: { archivedAt: null, computer: { scope: "dedicated" } },
           select: { id: true, localResources: true },
@@ -357,10 +339,46 @@ describe("native local computer resource defaults", () => {
     });
 
     const saved = await f.request(JSON.stringify({ resources: otherDefaults }));
-    expect(await saved.json()).toMatchObject({
-      defaults: otherDefaults,
-      inheritedCount: 4,
-      overriddenMemoryGb: 14,
+    expect(await saved.json()).toEqual(expectedState(otherDefaults, counts));
+  });
+
+  it("reserves actual snapshots across suspending and kind-changing boots despite settings changes", async () => {
+    const sizing = { cpus: 3, memoryGb: 2.5 };
+    const customOverride: LocalComputerResources = { ...otherDefaults, memoryGb: 2.5 };
+    const f = fixture({
+      sizing,
+      storedDefaults: savedDefaults,
+      computers: [
+        { scope: "team", state: "running", kind: "local-vm", localMemoryGb: 6 },
+        {
+          scope: "team",
+          state: "running",
+          kind: "local-vm",
+          bot: { id: "bot-legacy" },
+        },
+        { scope: "team", state: "booting", kind: "docker", localMemoryGb: 2.5 },
+        {
+          scope: "dedicated",
+          state: "suspending",
+          kind: "local-vm",
+          localMemoryGb: 8,
+          bot: { id: "bot-suspending", localResources: customOverride },
+        },
+        {
+          scope: "dedicated",
+          state: "running",
+          kind: "local-vm",
+          localMemoryGb: 6,
+          bot: { id: "bot-running", localResources: customOverride },
+        },
+        { scope: "team", state: "suspended", kind: "local-vm", localMemoryGb: 8 },
+        { scope: "team", state: "running", kind: "docker", localMemoryGb: 8 },
+      ],
     });
+    const counts = { inheritedCount: 3, overriddenMemoryGb: 3, reservedMemoryGb: 26 };
+    expect(await (await f.request("{}")).json()).toEqual(expectedState(savedDefaults, counts));
+    const saved = await f.request(JSON.stringify({ resources: otherDefaults }));
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual(expectedState(otherDefaults, counts));
   });
 });

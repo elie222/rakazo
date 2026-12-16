@@ -5,7 +5,7 @@ import {
   localSizingAllowed,
 } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
 import { runAsSystem } from "../database/row-security.js";
 
@@ -14,6 +14,28 @@ type LocalMemoryDb = Pick<PrismaClient, "computer">;
 type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
 const ACTIVE_COMPUTER_STATES = ["running", "booting", "suspending"] as const;
+
+/** Active local rows, including suspending guests and booting rows whose kind has not caught up. */
+export function activeLocalComputerMemoryWhere(
+  localKinds: readonly string[],
+): Prisma.ComputerWhereInput {
+  return {
+    state: { in: [...ACTIVE_COMPUTER_STATES] },
+    OR: [
+      { kind: { in: [...localKinds] } },
+      // A booting row may still carry its old kind while its claim reserves local memory.
+      { state: "booting", localMemoryGb: { not: null } },
+    ],
+  };
+}
+
+/** One local VM's reservation in GB, rounded up from its snapshot or the legacy fallback. */
+export function localComputerMemoryChargeGb(
+  localMemoryGb: number | null,
+  legacyMemoryGb?: number,
+): number {
+  return Math.ceil(localMemoryGb ?? legacyMemoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb);
+}
 
 /**
  * Refuses a local VM whose memory would meet or exceed the host's physical RAM together with
@@ -35,19 +57,14 @@ export async function assertLocalComputerMemoryAvailable(
     prisma.computer.findMany({
       where: {
         id: { not: computerId },
-        state: { in: [...ACTIVE_COMPUTER_STATES] },
-        OR: [
-          { kind: { in: [...localKinds] } },
-          // A booting row may still carry its old kind while its claim reserves local memory.
-          { state: "booting", localMemoryGb: { not: null } },
-        ],
+        ...activeLocalComputerMemoryWhere(localKinds),
       },
       select: { localMemoryGb: true },
     }),
   );
-  const legacyGb = Math.ceil(legacyMemoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb);
   const allocatedGb = active.reduce(
-    (total, computer) => total + Math.ceil(computer.localMemoryGb ?? legacyGb),
+    (total, computer) =>
+      total + localComputerMemoryChargeGb(computer.localMemoryGb, legacyMemoryGb),
     0,
   );
   const hostMemoryGb = hostMemoryBytes / 1024 ** 3;
@@ -60,7 +77,7 @@ export async function assertLocalComputerMemoryAvailable(
 
 const StoredLocalResources = LocalComputerResourcesSchema.nullable();
 
-export function readStoredLocalResources(
+function readStoredLocalResources(
   value: unknown,
   row: { table: string; column: string; id: string },
   sizing?: LocalComputerSizing,
@@ -69,13 +86,47 @@ export function readStoredLocalResources(
   return resources !== null && localSizingAllowed(resources, sizing) ? resources : null;
 }
 
+/** Deployment defaults, or built-in defaults with the provider's configured sizing. */
+export function resolveLocalComputerDefaults(
+  settings: { localResources: unknown } | null | undefined,
+  sizing?: LocalComputerSizing,
+): { defaults: LocalComputerResources; stored: LocalComputerResources | null } {
+  const stored = readStoredLocalResources(
+    settings?.localResources ?? null,
+    {
+      table: "deployment_settings",
+      column: "localResources",
+      id: "default",
+    },
+    sizing,
+  );
+  return { defaults: stored ?? { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing }, stored };
+}
+
+/** Only a bot's own computer (scope "dedicated") keeps a valid stored override. */
+export function resolveLocalComputerOverride(
+  scope: string,
+  bot: { id: string; localResources: unknown } | null | undefined,
+  sizing?: LocalComputerSizing,
+): LocalComputerResources | null {
+  return scope === "dedicated" && bot
+    ? readStoredLocalResources(
+        bot.localResources,
+        {
+          table: "bots",
+          column: "localResources",
+          id: bot.id,
+        },
+        sizing,
+      )
+    : null;
+}
+
 /**
  * The local computer resource settings that apply to a computer: the deployment defaults,
  * a dedicated bot's override, and the effective values. `configured` is false when neither
  * stored value is valid, so local environments keep their existing CPU and memory defaults.
- * Without stored values, the fallback defaults use the provider's configured sizing. Only a
- * bot's own computer (scope "dedicated") keeps an override; Team and member computers inherit
- * the deployment defaults.
+ * Without stored values, the fallback defaults use the provider's configured sizing.
  */
 export async function readLocalComputerResources(
   prisma: LocalResourcesDb,
@@ -103,31 +154,12 @@ export async function readLocalComputerResources(
         })
       : Promise.resolve(null),
   ]);
-  const storedDefaults = readStoredLocalResources(
-    settings?.localResources ?? null,
-    {
-      table: "deployment_settings",
-      column: "localResources",
-      id: "default",
-    },
-    sizing,
-  );
-  const defaults = storedDefaults ?? { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing };
-  const override = bot
-    ? readStoredLocalResources(
-        bot.localResources,
-        {
-          table: "bots",
-          column: "localResources",
-          id: bot.id,
-        },
-        sizing,
-      )
-    : null;
+  const { defaults, stored } = resolveLocalComputerDefaults(settings, sizing);
+  const override = resolveLocalComputerOverride(computer.scope, bot, sizing);
   return {
     defaults,
     override,
     effective: override ?? defaults,
-    configured: storedDefaults !== null || override !== null,
+    configured: stored !== null || override !== null,
   };
 }

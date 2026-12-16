@@ -64,7 +64,6 @@ export function createLocalComputerResourcesHandler(deps: {
  */
 export function createRestartLocalRuntimeHandler(deps: {
   isSwitching: () => boolean;
-  restart: () => Promise<void>;
   confirm?: () => Promise<boolean>;
 }): IpcHandler<"desktop.computer.restartLocalRuntime"> {
   let operation: Promise<void> | null = null;
@@ -89,7 +88,7 @@ export function createRestartLocalRuntimeHandler(deps: {
       if (!(await stack.matchesDesiredStack()) || activeStack(event) !== stack) {
         throw restartUnavailable();
       }
-      await deps.restart();
+      await stack.restartLocalRuntime();
     })().finally(() => {
       if (operation === running) operation = null;
     });

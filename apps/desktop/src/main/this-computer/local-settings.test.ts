@@ -44,6 +44,7 @@ describe("native local computer resources transport", () => {
     inheritedCount: 2,
     overriddenMemoryGb: 8,
     hostMemoryGb: 16,
+    reservedMemoryGb: 4,
   };
 
   it("reads, writes and resets through the loopback local capability with the OS token", async () => {
@@ -161,6 +162,11 @@ describe("native local computer resources transport", () => {
       { ...state, inheritedCount: 1.5 },
       { ...state, overriddenMemoryGb: -1 },
       { ...state, hostMemoryGb: "16" },
+      { ...state, reservedMemoryGb: -1 },
+      { ...state, reservedMemoryGb: 1.5 },
+      { ...state, reservedMemoryGb: Number.MAX_SAFE_INTEGER + 1 },
+      { ...state, reservedMemoryGb: "4" },
+      { ...state, reservedMemoryGb: undefined },
       {},
     ]) {
       await expect(
@@ -185,6 +191,7 @@ describe("native local computer resources transport", () => {
       "inheritedCount",
       "overriddenMemoryGb",
       "hostMemoryGb",
+      "reservedMemoryGb",
     ]);
   });
 });

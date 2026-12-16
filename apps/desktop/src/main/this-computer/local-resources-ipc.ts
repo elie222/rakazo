@@ -30,15 +30,6 @@ export function registerLocalComputerIpc(deps: { isSwitching: () => boolean; sta
   );
   handleIpc(
     "desktop.computer.restartLocalRuntime",
-    createRestartLocalRuntimeHandler({
-      isSwitching: deps.isSwitching,
-      restart: async () => {
-        const stack = desktop.localStack;
-        if (!(stack instanceof NativeStackController)) {
-          throw new Error("Local runtime restart requires an active app-managed local instance.");
-        }
-        await stack.restartLocalRuntime();
-      },
-    }),
+    createRestartLocalRuntimeHandler({ isSwitching: deps.isSwitching }),
   );
 }

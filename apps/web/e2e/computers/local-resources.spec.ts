@@ -17,6 +17,8 @@ const HOST_MEMORY_GB = 32;
 type LocalResourcesFixture = {
   defaults: LocalComputerResources;
   overrides: Map<string, LocalComputerResources>;
+  /** Memory charged for the two inherited computers until they are stopped and started. */
+  runningDefaultsMemoryGb: number;
   globalWrites: Array<LocalComputerResources | null>;
   botWrites: Array<{ botId: string; resources: LocalComputerResources | null }>;
   restarts: number;
@@ -26,6 +28,7 @@ function createFixture(): LocalResourcesFixture {
   return {
     defaults: { ...DEFAULT_LOCAL_COMPUTER_RESOURCES },
     overrides: new Map(),
+    runningDefaultsMemoryGb: Math.ceil(DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb),
     globalWrites: [],
     botWrites: [],
     restarts: 0,
@@ -33,14 +36,18 @@ function createFixture(): LocalResourcesFixture {
 }
 
 function globalState(fixture: LocalResourcesFixture) {
+  const overrides = [...fixture.overrides.values()];
+  const inheritedCount = 2 - fixture.overrides.size;
+  const overriddenMemoryGb = overrides.reduce(
+    (total, resources) => total + Math.ceil(resources.memoryGb),
+    0,
+  );
   return {
     defaults: { ...fixture.defaults },
-    inheritedCount: 2 - fixture.overrides.size,
-    overriddenMemoryGb: [...fixture.overrides.values()].reduce(
-      (total, resources) => total + resources.memoryGb,
-      0,
-    ),
+    inheritedCount,
+    overriddenMemoryGb,
     hostMemoryGb: HOST_MEMORY_GB,
+    reservedMemoryGb: inheritedCount * fixture.runningDefaultsMemoryGb + overriddenMemoryGb,
   };
 }
 
@@ -143,9 +150,10 @@ test("local desktop edits CPU and memory defaults in Settings > Computers", asyn
   await expect(summary).toHaveText(
     "Defaults: 2 GB memory, 2 CPUs, 30s screen timeout, Auto-recovery on",
   );
-  await expect(editor.getByTestId("local-resources-projected")).toHaveText(
-    "Running computers: 4 GB of 32 GB memory",
+  await expect(editor.getByTestId("local-resources-reserved")).toHaveText(
+    "Reserved: 4 GB of 32 GB memory",
   );
+  await expect(editor.getByTestId("local-resources-projected")).toHaveCount(0);
   await editor.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "settings-local-resources");
 
@@ -159,8 +167,11 @@ test("local desktop edits CPU and memory defaults in Settings > Computers", asyn
   await expect(recovery).toBeChecked();
   await recovery.click();
   await expect(recovery).not.toBeChecked();
+  await expect(editor.getByTestId("local-resources-reserved")).toHaveText(
+    "Reserved: 4 GB of 32 GB memory",
+  );
   await expect(editor.getByTestId("local-resources-projected")).toHaveText(
-    "Running computers: 16 GB of 32 GB memory",
+    "After restart: 16 GB of 32 GB memory",
   );
   await form.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "settings-local-resources-edit");
@@ -173,6 +184,12 @@ test("local desktop edits CPU and memory defaults in Settings > Computers", asyn
   expect(fixture.globalWrites).toEqual([
     { memoryGb: 8, cpus: 4, screenTimeoutSeconds: 60, autoRecovery: false },
   ]);
+  await expect(editor.getByTestId("local-resources-reserved")).toHaveText(
+    "Reserved: 4 GB of 32 GB memory",
+  );
+  await expect(editor.getByTestId("local-resources-projected")).toHaveText(
+    "After restart: 16 GB of 32 GB memory",
+  );
   await expect(
     editor.getByText(/Restart to apply changes\. Stop then start the affected computers\./),
   ).toBeVisible();
@@ -182,11 +199,18 @@ test("local desktop edits CPU and memory defaults in Settings > Computers", asyn
   await expect.poll(() => fixture.restarts).toBe(1);
   await expect(editor.getByRole("button", { name: "Restart local runtime" })).toBeEnabled();
 
+  // Model the affected computers starting again with their new defaults.
+  fixture.runningDefaultsMemoryGb = Math.ceil(fixture.defaults.memoryGb);
   await page.reload();
   const reloaded = await openUserSettings(page, "computer");
-  await expect(
-    reloaded.getByTestId("local-resources-global").getByTestId("local-resources-summary"),
-  ).toHaveText("Defaults: 8 GB memory, 4 CPUs, 60s screen timeout, Auto-recovery off");
+  const reloadedEditor = reloaded.getByTestId("local-resources-global");
+  await expect(reloadedEditor.getByTestId("local-resources-summary")).toHaveText(
+    "Defaults: 8 GB memory, 4 CPUs, 60s screen timeout, Auto-recovery off",
+  );
+  await expect(reloadedEditor.getByTestId("local-resources-reserved")).toHaveText(
+    "Reserved: 16 GB of 32 GB memory",
+  );
+  await expect(reloadedEditor.getByTestId("local-resources-projected")).toHaveCount(0);
 });
 
 test("a dedicated bot overrides and resets its local resources in Own computer settings", async ({

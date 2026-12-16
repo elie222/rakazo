@@ -1,5 +1,8 @@
-import type { LocalComputerResources } from "@rakazo/contracts";
-import { LocalComputerResourcesSchema } from "@rakazo/contracts";
+import type { LocalComputerResourcesState } from "@rakazo/contracts";
+import {
+  LocalComputerResourcesRequestSchema,
+  LocalComputerResourcesStateSchema,
+} from "@rakazo/contracts";
 import {
   LOCAL_COMPUTER_HOST_PATH,
   LOCAL_COMPUTER_RESOURCES_PATH,
@@ -37,52 +40,6 @@ export async function saveLocalComputerHost(
   if (!response.ok) throw new Error("Could not save local computer choice");
 }
 
-type LocalComputerResourcesState = {
-  defaults: LocalComputerResources;
-  inheritedCount: number;
-  overriddenMemoryGb: number;
-  hostMemoryGb: number;
-};
-
-function localResourcesRequestBody(input: unknown): { body: object; save: boolean } {
-  if (input === undefined) return { body: {}, save: false };
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
-    throw new Error("Invalid local computer resources");
-  }
-  const record = input as Record<string, unknown>;
-  if (Object.keys(record).some((key) => key !== "resources")) {
-    throw new Error("Invalid local computer resources");
-  }
-  if (record.resources === undefined) return { body: {}, save: false };
-  if (record.resources === null) return { body: { resources: null }, save: true };
-  const resources = LocalComputerResourcesSchema.safeParse(record.resources);
-  if (!resources.success) throw new Error("Invalid local computer resources");
-  return { body: { resources: resources.data }, save: true };
-}
-
-function parseLocalComputerResourcesState(value: unknown): LocalComputerResourcesState | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
-  const record = value as Record<string, unknown>;
-  const defaults = LocalComputerResourcesSchema.safeParse(record.defaults);
-  const { inheritedCount, overriddenMemoryGb, hostMemoryGb } = record;
-  if (
-    !defaults.success ||
-    typeof inheritedCount !== "number" ||
-    !Number.isSafeInteger(inheritedCount) ||
-    inheritedCount < 0 ||
-    typeof overriddenMemoryGb !== "number" ||
-    !Number.isFinite(overriddenMemoryGb) ||
-    overriddenMemoryGb < 0 ||
-    typeof hostMemoryGb !== "number" ||
-    !Number.isFinite(hostMemoryGb) ||
-    hostMemoryGb < 0
-  ) {
-    return null;
-  }
-  // Only these fields leave main: a server response can never carry the token to the page.
-  return { defaults: defaults.data, inheritedCount, overriddenMemoryGb, hostMemoryGb };
-}
-
 /**
  * Native main's private bridge to the local instance's resource defaults. `{}` reads,
  * `{ resources }` saves and `{ resources: null }` resets. Null means the local instance does not
@@ -94,11 +51,13 @@ export async function requestLocalComputerResources(
   request: typeof fetch,
 ): Promise<LocalComputerResourcesState | null> {
   const origin = localSettingsOrigin(target.origin);
-  const { body, save } = localResourcesRequestBody(input);
+  const parsed = LocalComputerResourcesRequestSchema.safeParse(input === undefined ? {} : input);
+  if (!parsed.success) throw new Error("Invalid local computer resources");
+  const save = parsed.data.resources !== undefined;
   const response = await request(`${origin}${LOCAL_COMPUTER_RESOURCES_PATH}`, {
     method: "POST",
     headers: { "content-type": "application/json", [LOCAL_SETTINGS_TOKEN_HEADER]: target.token },
-    body: JSON.stringify(body),
+    body: JSON.stringify(parsed.data),
     credentials: "omit",
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
@@ -122,9 +81,9 @@ export async function requestLocalComputerResources(
   } catch {
     throw new Error("Invalid local computer resources response");
   }
-  const state = parseLocalComputerResourcesState(payload);
-  if (state === null) throw new Error("Invalid local computer resources response");
-  return state;
+  const state = LocalComputerResourcesStateSchema.safeParse(payload);
+  if (!state.success) throw new Error("Invalid local computer resources response");
+  return state.data;
 }
 
 type ComputerHost = "docker" | "this-mac";

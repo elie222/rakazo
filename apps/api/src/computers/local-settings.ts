@@ -2,10 +2,10 @@ import { timingSafeEqual } from "node:crypto";
 import { totalmem } from "node:os";
 import type { LocalComputerSizing } from "@rakazo/adapter-kit";
 import { sandboxKindCapabilities, sandboxKindsWhere } from "@rakazo/adapters";
+import type { LocalComputerResourcesState } from "@rakazo/contracts";
 import {
-  DEFAULT_LOCAL_COMPUTER_RESOURCES,
   LOCAL_SETTINGS_TOKEN_HEADER,
-  LocalComputerResourcesSchema,
+  LocalComputerResourcesRequestSchema,
   localSizingAllowed,
 } from "@rakazo/contracts";
 import {
@@ -14,17 +14,18 @@ import {
 } from "@rakazo/contracts/local-settings";
 import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-signup";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma, readStoredLocalResources, runAsSystem } from "@rakazo/db";
+import {
+  activeLocalComputerMemoryWhere,
+  localComputerMemoryChargeGb,
+  Prisma,
+  resolveLocalComputerDefaults,
+  resolveLocalComputerOverride,
+  runAsSystem,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { Hono } from "hono";
 import { parse } from "hono/utils/cookie";
-import * as z from "zod";
 import { parseJson, readBoundedBody } from "../http/http-body.js";
-
-const LOCAL_RESOURCES_ACTIVE_STATES = ["running", "booting"];
-const LocalResourcesRequestSchema = z.strictObject({
-  resources: LocalComputerResourcesSchema.nullable().optional(),
-});
 
 export function validLocalSettingsToken(
   expected: string | undefined,
@@ -50,7 +51,10 @@ export function localSignupAdmitter(stackToken: string) {
 }
 
 /** Aggregates only: no computer or bot identity leaves the server. */
-async function localResourceState(prisma: PrismaClient, sizing?: LocalComputerSizing) {
+async function localResourceState(
+  prisma: PrismaClient,
+  sizing?: LocalComputerSizing,
+): Promise<LocalComputerResourcesState> {
   return runAsSystem("read local computer resources", async () => {
     const [settings, computers] = await Promise.all([
       prisma.deploymentSettings.findUnique({
@@ -58,14 +62,13 @@ async function localResourceState(prisma: PrismaClient, sizing?: LocalComputerSi
         select: { localResources: true },
       }),
       prisma.computer.findMany({
-        where: {
-          state: { in: LOCAL_RESOURCES_ACTIVE_STATES },
-          kind: {
-            in: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
-          },
-        },
+        where: activeLocalComputerMemoryWhere(
+          sandboxKindsWhere((capabilities) => capabilities.localResources === true),
+        ),
         select: {
           scope: true,
+          state: true,
+          localMemoryGb: true,
           bots: {
             where: { archivedAt: null, computer: { scope: "dedicated" } },
             select: { id: true, localResources: true },
@@ -74,37 +77,22 @@ async function localResourceState(prisma: PrismaClient, sizing?: LocalComputerSi
         },
       }),
     ]);
-    const defaults = readStoredLocalResources(
-      settings?.localResources ?? null,
-      {
-        table: "deployment_settings",
-        column: "localResources",
-        id: "default",
-      },
-      sizing,
-    ) ?? { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing };
+    const { defaults } = resolveLocalComputerDefaults(settings, sizing);
     let inheritedCount = 0;
     let overriddenMemoryGb = 0;
+    let reservedMemoryGb = 0;
     for (const computer of computers) {
-      const bot = computer.scope === "dedicated" ? computer.bots[0] : undefined;
-      const override = bot
-        ? readStoredLocalResources(
-            bot.localResources ?? null,
-            {
-              table: "bots",
-              column: "localResources",
-              id: bot.id,
-            },
-            sizing,
-          )
-        : null;
-      if (override) overriddenMemoryGb += override.memoryGb;
+      reservedMemoryGb += localComputerMemoryChargeGb(computer.localMemoryGb, sizing?.memoryGb);
+      if (computer.state !== "running" && computer.state !== "booting") continue;
+      const override = resolveLocalComputerOverride(computer.scope, computer.bots[0], sizing);
+      if (override) overriddenMemoryGb += localComputerMemoryChargeGb(override.memoryGb);
       else inheritedCount += 1;
     }
     return {
       defaults,
       inheritedCount,
       overriddenMemoryGb,
+      reservedMemoryGb,
       hostMemoryGb: Math.round(totalmem() / 1024 ** 3),
     };
   });
@@ -171,7 +159,7 @@ export function mountLocalComputerHost(
     if (!offersLocalResources) return c.json({ error: "Unavailable" }, 403);
     const body = await readBoundedBody(c.req.raw, 1024);
     if (body === null) return c.json({ error: "Request too large" }, 413);
-    const request = LocalResourcesRequestSchema.safeParse(parseJson(body));
+    const request = LocalComputerResourcesRequestSchema.safeParse(parseJson(body));
     if (!request.success) return c.json({ error: "Invalid local resources" }, 400);
     if (request.data.resources !== undefined) {
       const resources = request.data.resources;

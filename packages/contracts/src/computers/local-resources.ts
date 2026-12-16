@@ -23,6 +23,22 @@ export const LocalComputerResourcesSchema = z.strictObject({
 });
 export type LocalComputerResources = z.infer<typeof LocalComputerResourcesSchema>;
 
+/** Native main's local resources request: omit `resources` to read and pass null to reset. */
+export const LocalComputerResourcesRequestSchema = z.strictObject({
+  resources: LocalComputerResourcesSchema.nullable().optional(),
+});
+export type LocalComputerResourcesRequest = z.infer<typeof LocalComputerResourcesRequestSchema>;
+
+/** Local defaults and capacity reported to native main; outer unknown fields are stripped. */
+export const LocalComputerResourcesStateSchema = z.object({
+  defaults: LocalComputerResourcesSchema,
+  inheritedCount: z.number().int().nonnegative(),
+  overriddenMemoryGb: z.number().nonnegative(),
+  hostMemoryGb: z.number().nonnegative(),
+  reservedMemoryGb: z.number().int().nonnegative(),
+});
+export type LocalComputerResourcesState = z.infer<typeof LocalComputerResourcesStateSchema>;
+
 export const DEFAULT_LOCAL_COMPUTER_RESOURCES: LocalComputerResources = {
   memoryGb: LOCAL_MEMORY_GB[0],
   cpus: LOCAL_CPU_COUNTS[1],

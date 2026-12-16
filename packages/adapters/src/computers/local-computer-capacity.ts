@@ -16,12 +16,13 @@ interface ComputerStartCapacityTarget {
 
 interface ResolvedComputerStartCapacity {
   provisionKind: string;
-  localKind: boolean;
-  localResources?: Awaited<ReturnType<typeof readLocalComputerResources>>;
-  configuredSizing?: LocalComputerSizing;
-  requestedMemoryGb?: number;
-  legacyMemoryGb?: number;
-  assertMemory: () => Promise<void>;
+  local?: {
+    autoRecovery: boolean;
+    configuredSizing?: LocalComputerSizing;
+    requestedMemoryGb: number;
+    legacyMemoryGb: number;
+    assertMemory: () => Promise<void>;
+  };
 }
 
 /**
@@ -32,16 +33,11 @@ interface ResolvedComputerStartCapacity {
 export async function resolveComputerStartCapacity(
   deps: CapacityDeps,
   computer: ComputerStartCapacityTarget,
-  options: { offeredKind?: string } = {},
+  offeredKind: string | undefined,
 ): Promise<ResolvedComputerStartCapacity> {
-  const offeredKind =
-    "offeredKind" in options
-      ? options.offeredKind
-      : await deps.sandbox.provisionKind?.(computer.homeKey);
   const descriptor = deps.sandbox.describe?.();
   const provisionKind = offeredKind ?? descriptor?.id ?? computer.kind;
-  const localKind = sandboxKindCapabilities(provisionKind).localResources === true;
-  if (!localKind) return { provisionKind, localKind: false, assertMemory: async () => undefined };
+  if (sandboxKindCapabilities(provisionKind).localResources !== true) return { provisionKind };
   // Only a local provider declares the sizing its own environment defaults to.
   const providerSizing = descriptor?.capabilities?.localSizing;
   const localResources = await readLocalComputerResources(deps.prisma, computer, providerSizing);
@@ -54,23 +50,22 @@ export async function resolveComputerStartCapacity(
   const legacyMemoryGb = Math.ceil(
     providerSizing?.memoryGb ?? DEFAULT_LOCAL_COMPUTER_RESOURCES.memoryGb,
   );
-  const assertMemory = async () => {
-    await assertLocalComputerMemoryAvailable(deps.prisma, {
-      computerId: computer.id,
-      memoryGb: requestedMemoryGb,
-      legacyMemoryGb,
-      localKinds: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
-      hostMemoryBytes: deps.hostMemoryBytes ?? totalmem(),
-    });
-  };
   return {
     provisionKind,
-    localKind,
-    localResources,
-    configuredSizing,
-    requestedMemoryGb,
-    legacyMemoryGb,
-    assertMemory,
+    local: {
+      autoRecovery: localResources.effective.autoRecovery,
+      configuredSizing,
+      requestedMemoryGb,
+      legacyMemoryGb,
+      assertMemory: () =>
+        assertLocalComputerMemoryAvailable(deps.prisma, {
+          computerId: computer.id,
+          memoryGb: requestedMemoryGb,
+          legacyMemoryGb,
+          localKinds: sandboxKindsWhere((capabilities) => capabilities.localResources === true),
+          hostMemoryBytes: deps.hostMemoryBytes ?? totalmem(),
+        }),
+    },
   };
 }
 
@@ -82,6 +77,10 @@ export async function assertComputerStartCapacity(
   deps: CapacityDeps,
   computer: ComputerStartCapacityTarget,
 ): Promise<void> {
-  const { assertMemory } = await resolveComputerStartCapacity(deps, computer);
-  await assertMemory();
+  const { local } = await resolveComputerStartCapacity(
+    deps,
+    computer,
+    await deps.sandbox.provisionKind?.(computer.homeKey),
+  );
+  await local?.assertMemory();
 }
