@@ -10,16 +10,18 @@ import type {
   Space,
   ThreadSnapshot,
 } from "@rakazo/contracts";
+import { WORKSPACE_APPS } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
 import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { matchPath, useLocation } from "react-router-dom";
 import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
 import {
   applyAccountCapabilities,
+  getLabs,
   peekBootstrapSeed,
   takeInitialBootstrap,
 } from "../../../lib/bootstrap";
@@ -149,6 +151,9 @@ export function useSpaceRoster({
   /** The chat the URL names now, not at the shell's last render; null on another page's URL. */
   const liveRoute = useCallback((): ChatRoute | null => {
     const { pathname } = window.location;
+    // Bootstrap can enable a workspace route before the router replaces the chat shell.
+    const app = WORKSPACE_APPS.find((app) => matchPath(app.webPath, pathname));
+    if (app && getLabs().includes(app.id)) return null;
     const route = initialBootstrapTarget(pathname, false);
     if (!route || route.botId || route.groupId) return route;
     // Only the router knows which chatless paths under /app are the shell's: those it rendered.

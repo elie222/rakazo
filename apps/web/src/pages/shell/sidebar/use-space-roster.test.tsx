@@ -21,11 +21,13 @@ const state = vi.hoisted(() => ({
   space: "personal",
   /** Whether the browser's storage accepts a newly selected space. */
   storageWritable: true,
+  labs: [] as string[],
   take: vi.fn(),
   prime: vi.fn(),
   applyAccount: vi.fn(),
 }));
 vi.mock("../../../lib/bootstrap", () => ({
+  getLabs: () => state.labs,
   takeInitialBootstrap: state.take,
   applyAccountCapabilities: state.applyAccount,
   primeSpaceBootstrap: state.prime,
@@ -293,6 +295,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   state.space = "personal";
   state.storageWritable = true;
+  state.labs = [];
   server = {
     personal: { bots: ["home", "errands"], groups: [] },
     work: { bots: ["sales", "support"], groups: ["standup"] },
@@ -556,6 +559,42 @@ describe("another page under /app whose code is still loading", () => {
     expect(window.location.pathname).toBe("/app/board");
     await rosterSignal();
     expect(window.location.pathname).toBe("/app/home");
+  });
+});
+
+describe("an enabled workspace app whose page is opening", () => {
+  async function openCalendarHoldingFirstLoad() {
+    const firstLoad = deferred<AppBootstrap>();
+    state.take.mockReturnValueOnce(firstLoad.promise);
+    // While Labs loads, /app/calendar matches /app/:botId and opens the shell on a bot named calendar.
+    await open("/app/calendar");
+    expect(state.take).toHaveBeenCalledWith("calendar", undefined);
+    // Bootstrap applies the account's Labs before its promise resolves.
+    state.labs = ["calendar"];
+    return () =>
+      act(async () => {
+        firstLoad.resolve(bootstrapOf("personal", "calendar"));
+        await vi.advanceTimersByTimeAsync(50);
+      });
+  }
+
+  it("stays on Calendar when the first load resolves as Calendar opens", async () => {
+    const answerFirstLoad = await openCalendarHoldingFirstLoad();
+    await answerFirstLoad();
+    expect(window.location.pathname).toBe("/app/calendar");
+  });
+
+  it("stays on Calendar when a roster re-read answers before the first load", async () => {
+    const answerFirstLoad = await openCalendarHoldingFirstLoad();
+    const answerRoster = holdRoster();
+    const refresh = shell.refreshBots();
+    await act(async () => {
+      answerRoster();
+      await refresh;
+    });
+    expect(window.location.pathname).toBe("/app/calendar");
+    await answerFirstLoad();
+    expect(window.location.pathname).toBe("/app/calendar");
   });
 });
 
