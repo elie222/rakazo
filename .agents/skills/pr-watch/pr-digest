@@ -213,10 +213,16 @@ pending_reviewer() {
     review:cr) name=CodeRabbit; app=coderabbitai ;;
     review:greptile) name="Greptile Review"; app=greptile-apps ;;
     *)
-      if [ "$QODO_ACTIVE" = true ] && { [ -z "$QODO_SHA" ] || [[ $head != "$QODO_SHA"* && $QODO_SHA != "$head"* ]]; }; then
-        echo "Qodo review"
+      if [ "$QODO_ACTIVE" = true ]; then
+        if [ -z "$QODO_SHA" ] || [[ $head != "$QODO_SHA"* && $QODO_SHA != "$head"* ]]; then
+          echo "Qodo review"
+        fi
+        return 0
       fi
-      return 0
+      if ! jq -e 'any(.[]; .user.login == "greptile-apps[bot]" and (.body | startswith("<!-- greptile_summary -->") or startswith("<h3>Greptile Summary</h3>")))' <<<"$CONVO" >/dev/null; then
+        return 0
+      fi
+      name="Greptile Review"; app=greptile-apps
       ;;
   esac
 
