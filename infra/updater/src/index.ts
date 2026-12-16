@@ -159,7 +159,7 @@ export function createUpdaterApp(
           };
         }
         if (request.channel === "main") {
-          const commit = await resolveRemoteHead(request);
+          const commit = await resolvePublishedBuild(request);
           const imageTag = commitImageTag(commit);
           const computer = await readManualComputer(config, envContents, imageTag, run);
           return {
@@ -421,6 +421,31 @@ export function createUpdaterApp(
     };
   }
 
+  /** Main images publish on a separate cadence. Pin the snapshot instead of pulling a moving tag. */
+  async function resolvePublishedBuild(request: UpdateRequest) {
+    if (request.branch !== "main") return resolveRemoteHead(request);
+    const inspected = await run(
+      "docker",
+      [
+        "buildx",
+        "imagetools",
+        "inspect",
+        imageRef(config.image, "edge"),
+        "--format",
+        '{{range .Image}}{{or (index .Config.Labels "org.opencontainers.image.revision") "missing"}}{{println}}{{end}}',
+      ],
+      { cwd: config.deployDir, timeoutMs: STEP_TIMEOUT_MS.remote ?? DEFAULT_TIMEOUT_MS },
+    );
+    const revisions = new Set(inspected.stdout.trim().split(/\s+/));
+    const [commit] = revisions;
+    if (!inspected.ok || revisions.size !== 1 || !commit || !isGitCommit(commit)) {
+      throw new UpdateRefused(
+        "Could not verify the published main snapshot. Check the edge image in the registry.",
+      );
+    }
+    return commit.toLowerCase();
+  }
+
   /** The branch head on the remote, read without fetching, so a plan does not mutate the checkout. */
   async function resolveRemoteHead(request: { repoUrl: string; branch: string }) {
     const ref = `refs/heads/${request.branch}`;
@@ -489,7 +514,7 @@ export function createUpdaterApp(
     let releaseTag: string | null = null;
     if (decision.strategy === "pull") {
       if (!scheduled && request.channel === "main") {
-        const commit = await resolveRemoteHead(request);
+        const commit = await resolvePublishedBuild(request);
         const imageTag = commitImageTag(commit);
         const computer = await readManualComputer(config, envContents, imageTag, run);
         computerTags = computer?.tags;
@@ -767,7 +792,7 @@ export function createUpdaterApp(
               record.steps.at(-1)?.output ?? "",
             );
           const primaryError = missingMainImage
-            ? "An image for the latest main commit is unavailable. It may still be publishing."
+            ? "An image for the selected main build is unavailable. It may still be publishing."
             : (record.error ?? `${step.label} failed.`);
           // The failed revision may have changed Compose or files it references. The old image
           // must be recreated from the old checkout, using the same configured Compose target.
