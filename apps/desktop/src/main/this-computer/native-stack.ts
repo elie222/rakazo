@@ -20,15 +20,14 @@ import {
   ensureStackEnv,
   ensureStackToken,
   initialStackState,
-  parseStackEnv,
   portFreeOnLoopback,
   readStackToken,
-  STACK_ENV_FILE,
   STACK_ENV_TEMPLATE,
   STACK_HEALTH_TIMEOUT_MS,
   STACK_OUTPUT_LINES,
   STACK_WEB_URL_FILE,
   StackLifecycle,
+  StartFailure,
   startInterrupted,
 } from "./local-stack.js";
 import type {
@@ -51,6 +50,7 @@ import {
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
 import { Service, spawnProcess } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
+import { desktopServerEnv } from "./stack-config.js";
 
 /** Phases between `up-start` and a stop or failure, while the stack runs or restarts. */
 const ACTIVE_PHASES = new Set<DesktopLocalStackPhase>(["starting", "waiting-healthy", "ready"]);
@@ -216,15 +216,6 @@ export async function choosePort(
   return port;
 }
 
-class StartFailure extends Error {
-  constructor(
-    readonly userMessage: string,
-    readonly output: string[] = [],
-  ) {
-    super(userMessage);
-  }
-}
-
 const downloadFailed = () =>
   t("Downloading Rakazo failed. Check the internet connection, then retry.");
 const servicesFailed = () =>
@@ -368,9 +359,8 @@ export class NativeStackController extends StackLifecycle {
     }
     this.push({ type: "prepare" });
     const template = await readFile(path.join(this.deps.resourceDir, STACK_ENV_TEMPLATE), "utf8");
-    await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
+    const stackEnv = await ensureStackEnv(this.deps.stackDir, template, this.deps.randomHex);
     const stackToken = await ensureStackToken(this.deps.stackDir, this.deps.randomHex);
-    const stackEnv = parseStackEnv(await readFile(this.dir(STACK_ENV_FILE), "utf8"));
     await this.stopOrphans(signal);
     this.reclaimed = false;
     await this.rotateLogs();
@@ -578,6 +568,7 @@ export class NativeStackController extends StackLifecycle {
     const deadline = Date.now() + (this.deps.healthTimeoutMs ?? STACK_HEALTH_TIMEOUT_MS);
     const crashed = () => this.services.find((service) => !service.alive);
     let apiHealthy = false;
+    let pollMs = 100;
     const runtimeRoot = await this.runtimeRoot(runtime.cli);
     while (!signal.aborted) {
       const down = crashed();
@@ -612,7 +603,8 @@ export class NativeStackController extends StackLifecycle {
         return;
       }
       if (Date.now() >= deadline) break;
-      await sleep(HEALTH_POLL_INTERVAL_MS, signal);
+      await sleep(pollMs, signal);
+      pollMs = Math.min(pollMs * 2, HEALTH_POLL_INTERVAL_MS);
     }
     if (signal.aborted) throw new Error("aborted");
     throw new StartFailure(
@@ -954,6 +946,7 @@ export class NativeStackController extends StackLifecycle {
     return {
       ...this.baseEnv(),
       ELECTRON_RUN_AS_NODE: "1",
+      NODE_COMPILE_CACHE: this.dir("node-compile-cache"),
       RAKAZO_ENV_FILE: "none",
       NODE_ENV: "production",
     };
@@ -978,10 +971,7 @@ export class NativeStackController extends StackLifecycle {
       SANDBOX_PROVIDER: "local-vm",
       SANDBOX_HOST_URL: this.deps.hostComputer?.url ?? "",
       SANDBOX_HOST_TOKEN: this.deps.hostComputer?.token ?? "",
-      // As on Docker: content stays on this computer, under its own disk encryption.
-      CONTENT_ENCRYPTION: "off",
-      // Only this computer can reach the stack, so its own model and tool servers are fair game.
-      MCP_ALLOW_PRIVATE_ENDPOINT: "true",
+      ...desktopServerEnv(stackEnv, "native"),
       BETTER_AUTH_URL: this.currentWebUrl,
       WEB_ORIGIN: this.currentWebUrl,
       API_URL: this.currentWebUrl,

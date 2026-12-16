@@ -3,10 +3,14 @@ import { t } from "@lingui/core/macro";
 import type { OrganizationList } from "@rakazo/contracts";
 import {
   activeOrganizationForSpace,
+  errorStatus,
   organizationLandingSpaceId,
   organizationOfSpace,
+  refreshQueriesAfterSignal,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { tokens } from "@rakazo/ui-tokens";
+import type { QueryFilters } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { selectedSpaceId } from "../api/api";
@@ -16,6 +20,7 @@ import {
   rememberOrganizationSpace,
   selectSpace,
 } from "../api/api-server";
+import { currentSessionAccountGeneration } from "../api/session";
 import { navigatorMounted } from "../navigation/navigator-mounted";
 import { queryClient, removeSpaceQueries, rpcQuery } from "../query/query";
 
@@ -79,8 +84,13 @@ export function refreshOrganizations(): Promise<void> {
  * After the server says organizations may have changed: their list, any members list shown, and
  * what their plan or computer sizes decide.
  */
-export function refreshOrganizationReads(): Promise<void> {
-  return queryClient.invalidateQueries({
+export async function refreshOrganizationReads(): Promise<void> {
+  // An inbox prefetch has no observer and could otherwise overwrite the invalidation.
+  await queryClient.cancelQueries({
+    type: "inactive",
+    predicate: ({ queryKey }) => queryKey.includes("organizations/list"),
+  });
+  return refreshQueriesAfterSignal<QueryFilters>(queryClient, {
     predicate: ({ queryKey }) =>
       queryKey.includes("organizations/list") ||
       queryKey.includes("organizations/members/list") ||
@@ -88,16 +98,6 @@ export function refreshOrganizationReads(): Promise<void> {
       queryKey.includes("cloudComputers/size/get") ||
       queryKey.includes("models/organizationConnections/available"),
   });
-}
-
-/** Another organization has an unread chat. */
-export function otherOrganizationHasUnread(list: OrganizationList | undefined): boolean {
-  const active = activeOrganization(list);
-  return (
-    list?.organizations.some(
-      (organization) => organization.id !== active?.id && organization.hasUnread === true,
-    ) ?? false
-  );
 }
 
 /** On a roster signal, someone in several organizations re-reads which ones have unread chats. */
@@ -147,10 +147,20 @@ function returnHome(): void {
   router.replace("/");
 }
 
-async function enterSpace(spaceId: string, leaving: Organization | undefined): Promise<boolean> {
+async function enterSpace(
+  spaceId: string,
+  leaving: Organization | undefined,
+  select = selectSpace,
+): Promise<boolean> {
+  const account = currentSessionAccountGeneration();
   const current = selectedSpaceId();
   if (leaving && current) await rememberOrganizationSpace(leaving.id, current);
-  if (!(await selectSpace(spaceId).catch(() => false))) return false;
+  if (
+    account !== currentSessionAccountGeneration() ||
+    !(await select(spaceId).catch(() => false)) ||
+    account !== currentSessionAccountGeneration()
+  )
+    return false;
   if (leaving) removeSpaceQueries(leaving.spaceIds);
   void refreshOrganizations();
   noteOrganizationSwitch();
@@ -158,6 +168,31 @@ async function enterSpace(spaceId: string, leaving: Organization | undefined): P
 }
 
 let switching: Promise<boolean> | null = null;
+
+// A manual organization pick supersedes an inbox tap as soon as it is queued.
+let latestOpen = 0;
+
+export async function openInboxChat(
+  spaceId: string | undefined,
+  open: () => void,
+  onFailure: () => void,
+) {
+  const request = ++latestOpen;
+  const account = currentSessionAccountGeneration();
+  const current = () => request === latestOpen && account === currentSessionAccountGeneration();
+  const selected =
+    !spaceId ||
+    (await bestEffort(
+      "select chat Space",
+      selectSpaceAcrossOrganizations(
+        spaceId,
+        async (id) => current() && (selectedSpaceId() === id || selectSpace(id, current)),
+      ),
+    ));
+  if (!current()) return;
+  if (selected) open();
+  else onFailure();
+}
 
 /**
  * Opens `target` where this device last left it, and returns to its inbox. A pick made while a
@@ -167,14 +202,16 @@ export function switchOrganization(
   target: Organization,
   organizations: readonly Organization[],
 ): Promise<boolean> {
+  latestOpen++;
   return afterPendingSwitch(() => switchNow(target, organizations));
 }
 
 async function afterPendingSwitch(run: () => Promise<boolean>): Promise<boolean> {
+  const account = currentSessionAccountGeneration();
   const previous = switching;
   const next = (async () => {
     await previous?.catch(() => false);
-    return run();
+    return account === currentSessionAccountGeneration() && run();
   })();
   switching = next;
   try {
@@ -190,8 +227,10 @@ async function switchNow(
 ): Promise<boolean> {
   const leaving = organizationOfSpace(organizations, selectedSpaceId());
   if (leaving?.id === target.id) return true;
+  const account = currentSessionAccountGeneration();
   const landing = organizationLandingSpaceId(target, await loadOrganizationSpaces());
-  if (!(await enterSpace(landing, leaving))) return false;
+  if (account !== currentSessionAccountGeneration() || !(await enterSpace(landing, leaving)))
+    return false;
   returnHome();
   return true;
 }
@@ -201,15 +240,30 @@ async function switchNow(
  * remembering where this one was left; the opened chat stays on top. A failed list read falls
  * back to the last one this session had, so the Space being left is still remembered.
  */
-export async function selectSpaceAcrossOrganizations(spaceId: string): Promise<boolean> {
-  const query = organizationsQuery();
-  const list =
-    (await queryClient.fetchQuery({ ...query, retry: false }).catch(() => undefined)) ??
-    queryClient.getQueryData(query.queryKey);
+export async function selectSpaceAcrossOrganizations(
+  spaceId: string,
+  select?: typeof selectSpace,
+): Promise<boolean> {
   return afterPendingSwitch(async () => {
+    if (selectedSpaceId() === spaceId) return select ? select(spaceId) : true;
+    const account = currentSessionAccountGeneration();
+    const query = organizationsQuery();
+    const list = await queryClient
+      .fetchQuery({ ...query, retry: false })
+      .catch((error: unknown) => {
+        const cached = queryClient.getQueryData(query.queryKey);
+        const status = errorStatus(error);
+        // On a cold link the space being left may be paused or inaccessible.
+        if (cached || (status !== 403 && status !== 401) || spaceId === selectedSpaceId())
+          return cached;
+        return queryClient
+          .fetchQuery({ ...rpcQuery("organizations/list", {}, spaceId), retry: false })
+          .catch(() => undefined);
+      });
+    if (account !== currentSessionAccountGeneration()) return false;
     const leaving = organizationOfSpace(list?.organizations ?? [], selectedSpaceId());
-    if (!leaving || leaving.spaceIds.includes(spaceId)) return selectSpace(spaceId);
-    return enterSpace(spaceId, leaving);
+    if (!leaving || leaving.spaceIds.includes(spaceId)) return (select ?? selectSpace)(spaceId);
+    return enterSpace(spaceId, leaving, select);
   });
 }
 

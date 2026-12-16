@@ -1,6 +1,8 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import type { OrganizationPolicy } from "@rakazo/contracts";
 import { canDeleteOrganization, canManageOrganizationMembers } from "@rakazo/core";
+import { organizationPolicyRows } from "@rakazo/i18n/organization-policy";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
@@ -9,6 +11,7 @@ import {
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
+  SettingsSwitch,
 } from "../../../components/settings/settings-group";
 import { LoadFailure } from "../../../components/ui/load-failure";
 import { useLiveStream } from "../../../lib/api/roster-signals";
@@ -57,8 +60,17 @@ export default function OrganizationSettings() {
     },
     closesScreen: true,
   });
-  const pending = renaming.pending || removal.pending;
-  const failure = removal.error ?? renaming.error;
+  const policySave = useSave({
+    save: async (
+      input: { organizationId: string; key: keyof OrganizationPolicy; allowed: boolean },
+      send,
+    ) => {
+      await send("organizations/setPolicy", input);
+      await refreshOrganizations();
+    },
+  });
+  const pending = renaming.pending || removal.pending || policySave.pending;
+  const failure = removal.error ?? renaming.error ?? policySave.error;
   const error = failure ? errorText(failure) : null;
 
   if (!organization) {
@@ -151,7 +163,36 @@ export default function OrganizationSettings() {
               }
             />
           ) : null}
+          {canManageOrganizationMembers(current) ? (
+            <SettingsRow
+              key="integrations"
+              title={t`Integrations`}
+              accessibilityRole="button"
+              chevron="right"
+              onPress={() =>
+                router.push({
+                  pathname: "/organization/integrations",
+                  params: { organizationId: current.id },
+                })
+              }
+            />
+          ) : null}
         </SettingsGroup>
+        {current.policy && canManageOrganizationMembers(current) ? (
+          <SettingsGroup label={t`Policies`}>
+            {organizationPolicyRows(current.policy).map(({ key, label, allowed }) => (
+              <SettingsSwitch
+                key={key}
+                label={label}
+                value={allowed}
+                disabled={pending}
+                onChange={(next) =>
+                  policySave.run({ organizationId: current.id, key, allowed: next })
+                }
+              />
+            ))}
+          </SettingsGroup>
+        ) : null}
         {canDelete ? (
           <SettingsGroup>
             <SettingsRow

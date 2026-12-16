@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { Me } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { expect, it } from "vitest";

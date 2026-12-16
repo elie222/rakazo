@@ -3,8 +3,10 @@ export const SITE_URL = "https://rakazo.com";
 export const SITE_DESCRIPTION =
   "Rakazo is the open source Grok Bot alternative. Give each AI bot a job. It works on its own computer, remembers what it learns, and runs on the model you choose.";
 
+export const STATUS_URL = "https://rakazo.openstatus.dev/";
 export const APP_URL = "https://app.rakazo.com";
 export const PLUGIN_SUBMISSIONS_URL = `${APP_URL}/api/v1/plugin-submissions`;
+export const APPROVED_PLUGINS_URL = `${APP_URL}/api/v1/plugin-submissions/approved`;
 export const INTEGRATION_CLAIMS_URL = `${APP_URL}/api/v1/integration-claims`;
 export const CATALOG_URL =
   "https://rakazo-public.fsn1.your-objectstorage.com/integrations/catalog.json";

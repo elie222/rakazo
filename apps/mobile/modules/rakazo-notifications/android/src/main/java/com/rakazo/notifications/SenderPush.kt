@@ -147,7 +147,9 @@ internal object SenderPush {
   private fun openThread(context: Context, data: JSONObject, botId: String, threadId: String): PendingIntent {
     val groupId = data.optString("groupId")
     val owner = if (groupId.isNotBlank()) "group-thread?groupId=${Uri.encode(groupId)}" else "thread?botId=${Uri.encode(botId)}"
-    val link = "rakazo://$owner&spaceId=${Uri.encode(data.optString("spaceId"))}&threadId=${Uri.encode(threadId)}"
+    val messageId = data.optString("messageId")
+    val messageParam = if (messageId.isNotBlank()) "&messageId=${Uri.encode(messageId)}" else ""
+    val link = "rakazo://$owner&spaceId=${Uri.encode(data.optString("spaceId"))}&threadId=${Uri.encode(threadId)}$messageParam"
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(context.packageName).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }

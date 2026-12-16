@@ -70,6 +70,7 @@ vi.mock("@rakazo/ui-web", () => ({
   DialogContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
   DialogDescription: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
+  DialogFooter: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 
 const listPairedPhones = vi.hoisted(() => vi.fn());

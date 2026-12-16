@@ -1,6 +1,12 @@
 import type { SpaceChangeKind } from "@rakazo/contracts";
-import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
-import { abortableDelay, isRetryableError, reconnectDelayMs, retryDelayMs } from "@rakazo/core";
+import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
+import {
+  abortableDelay,
+  isRetryableError,
+  reconnectDelayMs,
+  retryDelayMs,
+  signalSpaceAvailabilityChange,
+} from "@rakazo/core";
 import { useEffect, useRef } from "react";
 import { computerUpdates } from "../computers/computer-updates";
 import { invalidateWatchChat } from "../notifications/watch-chat";
@@ -42,10 +48,11 @@ async function follow(signal: AbortSignal) {
     const unfollowIdentity = followIdentity(abort);
     try {
       await subscribeRosterSignals(
-        () => {
+        (chatOnly) => {
           if (connection.signal.aborted) return;
           opened = true;
           void refreshOrganizationUnread();
+          if (!chatOnly) void refreshRpcQueriesAfterInFlight("spaces/members/list");
           invalidateWatchChat("roster");
           // Each connection opens with a signal, so a reconnect catches up on what it missed.
           for (const listener of rosterListeners) listener();
@@ -53,7 +60,10 @@ async function follow(signal: AbortSignal) {
         connection.signal,
         (kind) => {
           if (connection.signal.aborted) return;
+          if (affectsAvatarGeneration(kind))
+            void refreshRpcQueriesAfterInFlight("botAvatars/generation");
           if (kind === "capabilities") refreshCapabilities();
+          if (kind === "browserRouting") void refreshRpcQueries("spaceSettings/browser");
           if (kind === "runs") {
             invalidateWatchChat();
             void refreshRpcQueries("mail/threads");
@@ -73,6 +83,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("models/credentials");
             void refreshRpcQueries("models/list");
           }
+          if (kind === "integrationInventory") void refreshRpcQueries("organizations/integrations");
           if (kind === "integrations") {
             void refreshRpcQueries("connections/catalog");
             void refreshRpcQueries("connections/list");
@@ -115,7 +126,10 @@ async function follow(signal: AbortSignal) {
         },
         () => {
           if (connection.signal.aborted) return;
+          signalSpaceAvailabilityChange();
+          for (const listener of rosterListeners) listener();
           void refreshOrganizationReads();
+          void refreshRpcQueriesAfterInFlight("spaces/members/list");
           refreshCapabilities();
         },
       );
@@ -197,7 +211,9 @@ export function useSpaceChanges(
   kind: Exclude<SpaceChangeKind, "computerUpdates">,
   onChange: () => unknown,
   enabled: boolean,
+  options?: { onForeground?: boolean },
 ): void {
+  const onForeground = options?.onForeground ?? true;
   useLiveStream(enabled);
   const foreground = useAppForeground();
   const onChangeRef = useRef(onChange);
@@ -215,7 +231,7 @@ export function useSpaceChanges(
   const wasForeground = useRef(foreground);
   useEffect(() => {
     // A server that sends no signals for this kind still gets read when the app comes back.
-    if (enabled && foreground && !wasForeground.current) void onChangeRef.current();
+    if (enabled && onForeground && foreground && !wasForeground.current) void onChangeRef.current();
     wasForeground.current = foreground;
-  }, [enabled, foreground]);
+  }, [enabled, onForeground, foreground]);
 }

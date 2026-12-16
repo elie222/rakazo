@@ -56,7 +56,12 @@ import { publishSpaceChange } from "../spaces/space-changes.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
-import { changeMessageBlocks, readMessageBlocks } from "./message-blocks.js";
+import {
+  changeMessageBlocks,
+  isRecordingTurn,
+  isRunStatusEcho,
+  readMessageBlocks,
+} from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
@@ -818,7 +823,6 @@ export async function eligibleWaitingTextAnswer(
     answeredByUserId: string;
     answer: string;
     beforeMessageSeq?: number;
-    /** A user message accepted by the composer in the same transaction. */
     answerMessageId?: string;
     /** Strict reaction target, which must identify this run's pending question. */
     messageId?: string;
@@ -826,16 +830,14 @@ export async function eligibleWaitingTextAnswer(
     replyToMessageId?: string;
   },
 ): Promise<string | null> {
-  const answer = input.answer.trim();
-  if (!answer) return null;
+  if (!input.answer.trim()) return null;
   const found = await findTextAnswerableAsk(tx, input);
   if (!found) return null;
   if (input.messageId !== undefined) {
     if (input.messageId !== found.messageId) return null;
   } else if (input.replyToMessageId !== found.messageId) {
-    // Reactions are projected beneath their target, not new transcript messages, and an unquoted
-    // message also passes over newer questions that wait on other members.
     let beforeSeq = input.beforeMessageSeq;
+    let canSkipWaitNotice = input.replyToMessageId === undefined;
     while (true) {
       const latest = await tx.message.findFirst({
         where: {
@@ -850,17 +852,23 @@ export async function eligibleWaitingTextAnswer(
           runId: true,
           blocks: true,
           replyToMessageId: true,
+          replyQuotes: true,
         },
       });
       if (!latest) return null;
-      // A row that lost entries held more than the one emoji a reaction is.
-      const { blocks, intact } = readMessageBlocks(latest);
       if (latest.id === found.messageId) break;
+      const { blocks, intact } = readMessageBlocks(latest);
+      if (!intact) return null;
+      if (canSkipWaitNotice && isRunStatusEcho(latest, blocks, input.runId)) {
+        canSkipWaitNotice = false;
+        beforeSeq = latest.seq;
+        continue;
+      }
       const passedOver =
-        intact &&
-        (messageReaction({ ...latest, blocks }) ||
-          (input.replyToMessageId === undefined &&
-            (await waitsOnAnotherMember(tx, input, latest, blocks))));
+        (await isRecordingTurn(tx, latest, blocks, input.runId)) ||
+        messageReaction({ ...latest, blocks }) ||
+        (input.replyToMessageId === undefined &&
+          (await waitsOnAnotherMember(tx, input, latest, blocks)));
       if (!passedOver) return null;
       beforeSeq = latest.seq;
     }

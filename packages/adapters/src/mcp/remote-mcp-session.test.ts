@@ -1,11 +1,12 @@
 import type { Deferred } from "@rakazo/core/test-async";
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import {
   callRemoteMcpTool,
   MCP_TOOL_MAX_TOTAL_MS,
   MCP_TOOL_TIMEOUT_MS,
   RemoteMcpSessionCache,
+  readRemoteMcpResource,
 } from "./remote-mcp.js";
 
 const publicResolver = async () => [{ address: "203.0.113.10", family: 4 as const }];
@@ -111,6 +112,93 @@ function scopedCall(
 }
 
 describe("run-scoped remote MCP sessions", () => {
+  it("binds a session to the headers supplied before credential rotation", async () => {
+    const pool = new RemoteMcpSessionCache();
+    const server = statefulServer();
+    const headers = { Authorization: "Bearer first" };
+    const call = () =>
+      callRemoteMcpTool(
+        {
+          endpoint: ENDPOINT,
+          fetch: server.fetch as unknown as typeof globalThis.fetch,
+          resolveHostname: publicResolver,
+          sessionScope: "run-1 srv",
+          sessionPool: pool,
+          headers,
+        },
+        "do_work",
+        {},
+      );
+    try {
+      const first = call();
+      headers.Authorization = "Bearer second";
+      await first;
+      expect(new Headers(server.fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(
+        "Bearer first",
+      );
+      await call();
+      await call();
+      expect(server.toolCalls.map((call) => call.session)).toEqual([
+        "session-1",
+        "session-2",
+        "session-2",
+      ]);
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it.each(["signing", "connecting"])(
+    "drops a lookup when its run ends during %s",
+    async (phase) => {
+      const server = statefulServer();
+      const pool = new RemoteMcpSessionCache();
+      const connected = deferred();
+      const resume = deferred();
+      try {
+        const pending = callRemoteMcpTool(
+          {
+            endpoint: ENDPOINT,
+            fetch: (async (input, init) => {
+              const response = await server.fetch(input, init);
+              if (response.headers.has("mcp-session-id")) {
+                connected.resolve();
+                await resume.promise;
+              }
+              return response;
+            }) as typeof globalThis.fetch,
+            resolveHostname: publicResolver,
+            headers: { Authorization: "Bearer synthetic" },
+            sessionScope: "run-1 srv",
+            sessionRunId: "run-1",
+            sessionPool: pool,
+          },
+          "do_work",
+          {},
+        );
+        if (phase === "connecting") await connected.promise;
+        pool.endRun("run-1");
+        resume.resolve();
+        await expect(pending).rejects.toThrow(/ended/);
+        expect(server.toolCalls).toHaveLength(0);
+        if (phase === "connecting")
+          await vi.waitFor(() => expect(server.deletes).toEqual(["session-1"]));
+        else expect(server.initializations()).toBe(0);
+      } finally {
+        resume.resolve();
+        await pool.close();
+      }
+    },
+  );
+
+  it("does not open a new session if shutdown starts during lookup", async () => {
+    const pool = new RemoteMcpSessionCache();
+    const server = statefulServer();
+    const pending = scopedCall(pool, "run-1 srv", server);
+    await Promise.all([pool.close(), expect(pending).rejects.toThrow(/closed/)]);
+    expect(server.initializations()).toBe(0);
+  });
+
   it("bounds each operation with a fresh timeout and closes the session it timed out on", async () => {
     let hangNext = true;
     const server = mcpServer(({ message, respond }) => {
@@ -270,6 +358,34 @@ describe("run-scoped remote MCP sessions", () => {
     });
     expect(server.initializations()).toBe(2);
     await pool.close();
+  });
+
+  it("joins a terminating request already started by endRun during shutdown", async () => {
+    const server = statefulServer();
+    const pool = new RemoteMcpSessionCache();
+    const entered = deferred();
+    const release = deferred();
+    const fetch = server.fetch.getMockImplementation()!;
+    server.fetch.mockImplementation(async (input, init) => {
+      if (new Request(input, init).method === "DELETE") {
+        entered.resolve();
+        await release.promise;
+      }
+      return fetch(input, init);
+    });
+    await scopedCall(pool, "run-1 srv", server, undefined, "run-1");
+    pool.endRun("run-1");
+    await entered.promise;
+    const finished = vi.fn();
+    const shutdown = pool.close().then(finished);
+    try {
+      await flush();
+      expect(finished).not.toHaveBeenCalled();
+    } finally {
+      release.resolve();
+      await shutdown;
+    }
+    expect(server.deletes).toEqual(["session-1"]);
   });
 
   it("closes one run's sessions on endRun and leaves other runs open", async () => {
@@ -596,6 +712,66 @@ describe("run-scoped remote MCP sessions", () => {
       content: [{ text: "ok:session-3" }],
     });
     expect(server.initializations()).toBe(3);
+    await pool.close();
+  });
+
+  it("does not replay a request-mode tool 404 on a fresh session", async () => {
+    const server = mcpServer(({ message, respond }) => {
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      return respond({ result: {} });
+    });
+    const requestModeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const message = JSON.parse(await request.clone().text()) as JsonRpc;
+      if (message.method === "server/discover")
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { supportedVersions: ["2026-07-28"] },
+        });
+      return server.fetch(input, init);
+    }) as unknown as typeof globalThis.fetch;
+    const pool = new RemoteMcpSessionCache();
+
+    await expect(
+      scopedCall(pool, "run-1 srv", { ...server, fetch: requestModeFetch } as typeof server),
+    ).rejects.toThrow(/404|Error POSTing/);
+
+    expect(server.toolCalls).toHaveLength(1);
+    expect(server.initializations()).toBe(1);
+    await pool.close();
+  });
+
+  it("replays a resource read, which keeps its session id in request mode", async () => {
+    const server = mcpServer(({ message, respond }) =>
+      message.method === "resources/read" ? respond({ result: { contents: [] } }) : undefined,
+    );
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const message = init?.method === "POST" ? await new Response(init.body).json() : undefined;
+      if (message?.method === "server/discover")
+        return Response.json({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { supportedVersions: ["2026-07-28"] },
+        });
+      return server.fetch(input, init);
+    }) as unknown as typeof globalThis.fetch;
+    const pool = new RemoteMcpSessionCache();
+    const options = {
+      endpoint: ENDPOINT,
+      fetch,
+      resolveHostname: publicResolver,
+      sessionScope: "run-1 srv",
+      sessionPool: pool,
+    };
+
+    await readRemoteMcpResource(options, "ui://demo/view");
+    server.sessions.clear();
+    await expect(readRemoteMcpResource(options, "ui://demo/view")).resolves.toEqual({
+      contents: [],
+    });
+
+    expect(server.initializations()).toBe(2);
     await pool.close();
   });
 });

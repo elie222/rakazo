@@ -1,0 +1,292 @@
+import type {
+  AdapterContext,
+  RealtimeAudioFormat,
+  RealtimeVoiceEvent,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
+} from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
+import { openRealtimeSocket } from "../../../voice/realtime-ws.js";
+import { pcm16ToUlaw, resamplePcm16, ulawToPcm16 } from "./google-audio.js";
+
+export const GOOGLE_REALTIME_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025";
+const REALTIME_URL =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const DEFAULT_VOICE = "Aoede";
+const GEMINI_INPUT_RATE = 16_000;
+const GEMINI_OUTPUT_RATE = 24_000;
+
+interface GeminiLiveServerMessage {
+  setupComplete?: Record<string, unknown>;
+  serverContent?: {
+    interrupted?: boolean;
+    turnComplete?: boolean;
+    generationComplete?: boolean;
+    inputTranscription?: { text?: string };
+    outputTranscription?: { text?: string };
+    modelTurn?: {
+      parts?: {
+        inlineData?: { mimeType?: string; data?: string };
+        text?: string;
+      }[];
+    };
+  };
+  toolCallCancellation?: { ids?: string[] };
+  toolCall?: {
+    functionCalls?: {
+      id?: string;
+      name?: string;
+      args?: Record<string, unknown>;
+    }[];
+  };
+  error?: { code?: number; message?: string; status?: string };
+}
+
+function encodeInboundForGemini(payload: string, format: RealtimeAudioFormat): string {
+  const bytes = Buffer.from(payload, "base64");
+  const pcm16k =
+    format === "pcm16_24k"
+      ? resamplePcm16(bytes, GEMINI_OUTPUT_RATE, GEMINI_INPUT_RATE)
+      : resamplePcm16(ulawToPcm16(bytes), 8_000, GEMINI_INPUT_RATE);
+  return Buffer.from(pcm16k.buffer, pcm16k.byteOffset, pcm16k.byteLength).toString("base64");
+}
+
+function encodeOutboundFromGemini(payload: string, format: RealtimeAudioFormat): string {
+  if (format === "pcm16_24k") return payload;
+  const bytes = Buffer.from(payload, "base64");
+  const ulaw = pcm16ToUlaw(resamplePcm16(bytes, GEMINI_OUTPUT_RATE, 8_000));
+  return Buffer.from(ulaw.buffer, ulaw.byteOffset, ulaw.byteLength).toString("base64");
+}
+
+function normalizeModelName(model: string): string {
+  return model.startsWith("models/") ? model : `models/${model}`;
+}
+
+/** Opens a Google Gemini Live (`BidiGenerateContent`) bidirectional audio session. */
+export function openGoogleRealtimeSession(
+  request: RealtimeVoiceSessionRequest,
+  context: AdapterContext,
+  /** Tests point this at a local server. */
+  options: { url?: string } = {},
+): Promise<RealtimeVoiceSession> {
+  const model = normalizeModelName(request.model || GOOGLE_REALTIME_MODEL);
+  const url = new URL(options.url ?? REALTIME_URL);
+  const format: RealtimeAudioFormat = request.audioFormat ?? "pcmu_8k";
+  const log = getLogger();
+  const voiceName = request.voiceId?.trim() || DEFAULT_VOICE;
+  const calls = new Map<string, { name: string; controller?: AbortController }>();
+  let partyTranscript = "";
+  let interrupted = false;
+  let awaitingCorrection = false;
+  let agentTranscript = "";
+  let turn = 0;
+
+  const screen = request.tools.some((tool) => tool.name === "screen");
+  const emit = (event: RealtimeVoiceEvent) => request.onEvent(event);
+  const flushTranscript = (speaker: "party" | "agent") => {
+    const text = (speaker === "party" ? partyTranscript : agentTranscript).trim();
+    if (speaker === "party") {
+      partyTranscript = "";
+      interrupted = false;
+    } else agentTranscript = "";
+    // Input transcription has no turn ID and may arrive independently of model output.
+    // Flushing for display cannot authorize a click on the current screen.
+    if (text)
+      emit({
+        type: "transcript",
+        speaker,
+        text,
+        ...(speaker === "agent" ? { itemId: String(turn) } : {}),
+      });
+  };
+
+  return openRealtimeSocket<RealtimeVoiceSession>(
+    {
+      providerName: "Google Gemini",
+      url,
+      headers: { "x-goog-api-key": request.apiKey },
+      signal: request.signal,
+      acceptBinaryJson: true,
+      onOpen: (handle) => {
+        const setup: Record<string, unknown> = {
+          model,
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
+          },
+          systemInstruction: {
+            parts: [{ text: request.instructions }],
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+        };
+        if (request.tools.length > 0) {
+          setup.tools = [
+            {
+              functionDeclarations: request.tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                parameters: tool.parameters,
+              })),
+            },
+          ];
+        }
+        handle.send({ setup });
+      },
+      onMessage: (raw, handle) => {
+        let msg: GeminiLiveServerMessage;
+        try {
+          msg = JSON.parse(raw) as GeminiLiveServerMessage;
+        } catch {
+          log.warn("Google Gemini realtime sent an unreadable event");
+          return;
+        }
+
+        if (msg.setupComplete !== undefined) {
+          handle.markOpened();
+          return;
+        }
+
+        if (msg.error) {
+          log.warn("Google Gemini realtime error", {
+            code: msg.error.code,
+            status: msg.error.status,
+          });
+          handle.failBeforeOpen(
+            msg.error.message || msg.error.status || "The voice service refused the call.",
+          );
+          return;
+        }
+
+        for (const id of msg.toolCallCancellation?.ids ?? []) {
+          calls.get(id)?.controller?.abort();
+          calls.delete(id);
+        }
+        if (!awaitingCorrection && msg.toolCall?.functionCalls) {
+          flushTranscript("party");
+          for (const call of msg.toolCall.functionCalls) {
+            if (!call.id || !call.name) continue;
+            const controller = screen && call.name === "screen" ? new AbortController() : undefined;
+            calls.set(call.id, { name: call.name, controller });
+            emit({
+              type: "tool_call",
+              ...(screen ? { currentResponse: true } : {}),
+              ...(controller ? { signal: controller.signal } : {}),
+              callId: call.id,
+              name: call.name,
+              arguments: JSON.stringify(call.args ?? {}),
+            });
+          }
+        }
+
+        const content = msg.serverContent;
+        if (!content) return;
+
+        if (content.interrupted) {
+          interrupted = true;
+          emit({ type: "speech_started" });
+          flushTranscript("agent");
+          turn++;
+        }
+        if (content.inputTranscription?.text) {
+          if (screen && !partyTranscript && !interrupted) emit({ type: "speech_started" });
+          if (screen) emit({ type: "speech_partial", delta: content.inputTranscription.text });
+          partyTranscript += content.inputTranscription.text;
+        }
+        // A typed correction fetches its window before sending the replacement turn.
+        // Keep accepting microphone input, but discard playback from the superseded reply.
+        if (awaitingCorrection && !content.inputTranscription?.text) return;
+        awaitingCorrection = false;
+        if (content.outputTranscription?.text) {
+          flushTranscript("party");
+          agentTranscript += content.outputTranscription.text;
+        }
+        for (const part of content.modelTurn?.parts ?? []) {
+          if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/")) {
+            flushTranscript("party");
+            emit({
+              type: "audio",
+              itemId: String(turn),
+              payload: encodeOutboundFromGemini(part.inlineData.data, format),
+            });
+          }
+        }
+        if (content.turnComplete || content.generationComplete) {
+          flushTranscript("party");
+          flushTranscript("agent");
+          if (content.turnComplete) turn++;
+        }
+      },
+      onClose: (closedOnPurpose, error) => {
+        flushTranscript("party");
+        flushTranscript("agent");
+        emit(closedOnPurpose ? { type: "closed" } : { type: "closed", error });
+      },
+    },
+    context,
+    (handle) => ({
+      appendAudio: (payload, boundedReplay) => {
+        return handle.send(
+          {
+            realtimeInput: {
+              mediaChunks: [
+                {
+                  mimeType: `audio/pcm;rate=${GEMINI_INPUT_RATE}`,
+                  data: encodeInboundForGemini(payload, format),
+                },
+              ],
+            },
+          },
+          { dropIfBackedUp: !boundedReplay },
+        );
+      },
+      finishInput: () => handle.finishInput({ realtimeInput: { audioStreamEnd: true } }),
+      appendImage: (data) =>
+        handle.send(
+          { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
+          { dropIfBackedUp: true },
+        ),
+      interrupt: () => {
+        awaitingCorrection = true;
+        agentTranscript = "";
+      },
+      appendText: (text, respond) => {
+        if (respond) awaitingCorrection = false;
+        return handle.send({
+          clientContent: { turns: [{ role: "user", parts: [{ text }] }], turnComplete: respond },
+        });
+      },
+      instruct: (text) => {
+        handle.send({
+          clientContent: {
+            turns: [{ role: "user", parts: [{ text }] }],
+            turnComplete: true,
+          },
+        });
+      },
+      toolResult: (callId, output, respond) => {
+        const call = calls.get(callId);
+        if (!call) return;
+        const { name } = call;
+        calls.delete(callId);
+        handle.send({
+          toolResponse: {
+            functionResponses: [
+              {
+                id: callId,
+                name,
+                response: { output },
+                ...(respond ? {} : { scheduling: "SILENT" }),
+              },
+            ],
+          },
+        });
+      },
+      close: () => handle.close(),
+    }),
+  );
+}

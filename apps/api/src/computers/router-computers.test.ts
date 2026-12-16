@@ -1008,6 +1008,7 @@ describe("quarantined computer stop", () => {
         .spyOn(adapters, "checkpointAndStopComputer")
         .mockImplementation(async () => {
           if (race === "during-stop") row.state = "quarantined";
+          return "stopped" as const;
         });
       const deps = {
         prisma,
@@ -1076,6 +1077,7 @@ describe("bot restore computer quota", () => {
       bot: botApi,
       computer,
       routine: { findMany: vi.fn(async () => []) },
+      botTemplateShare: { findFirst: vi.fn(async () => null) },
       $queryRaw,
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({ $queryRaw, computer, bot: botApi }),

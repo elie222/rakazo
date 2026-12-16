@@ -171,6 +171,7 @@ export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cach
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
 export interface AgentRunRequest {
+  routineScript?: { code?: string; save: (code: string) => void };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
@@ -315,14 +316,14 @@ export interface ToolSearchResult {
 
 /**
  * One thing find_tool found. `next` is the tool the model calls for it: use_tool runs it with
- * `id` as the name, connect_app shows the card that connects app `id`, and service_call runs
- * paid service `id`.
+ * `id` as the name, connect_app shows the card that connects app `id`, service_call runs paid
+ * service `id`, and add_mcp_server proposes adding a first-party remote MCP server at `id`.
  */
 export interface ToolSearchHit {
   id: string;
   name: string;
   description: string;
-  next: "use_tool" | "connect_app" | "service_call";
+  next: "use_tool" | "connect_app" | "service_call" | "add_mcp_server";
   /** The requested name, when a catalog resolved it to a different canonical ID. */
   matchedName?: string;
   /** Its arguments, for a hit use_tool runs. */
@@ -401,6 +402,8 @@ export type AgentRuntimeEvent =
   | { type: "text"; text: string }
   /** Explicit provider reasoning lifecycle only; never contains reasoning text. */
   | { type: "thinking"; active: boolean }
+  /** Streamed provider reasoning text for live display; never persisted. */
+  | { type: "thinking_delta"; text: string }
   /** A new assistant message starts; its text does not continue the previous text. */
   | { type: "turn" }
   /** Messages sent while the bot worked were handed to the model before this turn. */
@@ -414,6 +417,7 @@ export type AgentRuntimeEvent =
       text: string;
       /** Provider-generated tool status rather than assistant-authored narration. */
       activity?: true;
+      modelRetry?: true;
     }
   | {
       type: "tool";

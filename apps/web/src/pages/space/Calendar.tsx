@@ -2,23 +2,16 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
 import { ClientError, followStream } from "@rakazo/core";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   Badge,
   Button,
   buttonVariants,
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   Empty,
-  EmptyDescription,
+  EmptyContent,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -47,11 +40,14 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { IconTooltip } from "../../components/IconTooltip";
 import { Notice } from "../../components/Notice";
+import { AskBotButton } from "../../components/spaces/AskBotButton";
 import {
   addDaysLocal,
   entryDayKeys,
+  entryLastDay,
   localDateKey,
   monthGridDays,
   startOfDayLocal,
@@ -65,8 +61,6 @@ import { useWorkspaceApps } from "../../lib/use-lab";
 import { useAppRail } from "../shell/app-rail";
 
 type CalendarMode = "month" | "agenda";
-
-const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 function toLocalDateTimeInput(iso: string): string {
   const date = new Date(iso);
@@ -88,8 +82,14 @@ function parseLocalInputToIso(value: string, allDay: boolean): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function formatEntryTime(entry: CalendarEntry): string {
-  if (entry.allDay) return "All day";
+/** The end field names the last day of an all-day entry; the saved end is the midnight after it. */
+function parseEndInputToIso(value: string, allDay: boolean): string | null {
+  const iso = parseLocalInputToIso(value, allDay);
+  return iso && allDay ? addDaysLocal(new Date(iso), 1).toISOString() : iso;
+}
+
+function formatEntryTime(entry: CalendarEntry, allDayLabel: string): string {
+  if (entry.allDay) return allDayLabel;
   const start = new Date(entry.startsAt);
   const startLabel = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   if (!entry.endsAt) return startLabel;
@@ -127,7 +127,7 @@ function entryDotClasses(entry: CalendarEntry): string {
 }
 
 export function CalendarPage() {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const rail = useAppRail();
   const workspaceApps = useWorkspaceApps();
   const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
@@ -157,6 +157,8 @@ export function CalendarPage() {
     }),
     refetchOnWindowFocus: "always",
   });
+  const botsQuery = useQuery(queries.bots.list.queryOptions());
+  const bots = botsQuery.data ?? [];
 
   useEffect(
     () =>
@@ -206,7 +208,7 @@ export function CalendarPage() {
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+        {desktopBridge() ? <WindowChrome besideRail={rail} /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
           <IconTooltip label={t`Back`}>
             <Link
@@ -272,10 +274,17 @@ export function CalendarPage() {
             </ToggleGroupItem>
           </ToggleGroup>
 
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus data-icon="inline-start" aria-hidden="true" />
-            <Trans>New</Trans>
-          </Button>
+          {!(
+            mode === "agenda" &&
+            !rangeQuery.error &&
+            !rangeQuery.isPending &&
+            entries.length === 0
+          ) ? (
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus data-icon="inline-start" aria-hidden="true" />
+              <Trans>New</Trans>
+            </Button>
+          ) : null}
         </div>
       </header>
 
@@ -297,9 +306,12 @@ export function CalendarPage() {
         ) : mode === "month" ? (
           <div className="flex min-h-0 flex-1 flex-col bg-background">
             <div className="grid shrink-0 grid-cols-7 border-b border-border bg-muted/30">
-              {WEEKDAY_LABELS.map((day) => (
-                <div key={day} className="px-2.5 py-2 text-label font-medium text-muted-foreground">
-                  {day}
+              {range.days.slice(0, 7).map((day) => (
+                <div
+                  key={day.getDay()}
+                  className="px-2.5 py-2 text-label font-medium text-muted-foreground"
+                >
+                  {i18n.date(day, { weekday: "short" })}
                 </div>
               ))}
             </div>
@@ -356,12 +368,14 @@ export function CalendarPage() {
               <EmptyTitle>
                 <Trans>Nothing scheduled</Trans>
               </EmptyTitle>
-              <EmptyDescription>
-                <Trans>
-                  Entries, daily routines, and meetings for these two weeks appear here.
-                </Trans>
-              </EmptyDescription>
             </EmptyHeader>
+            <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+              <Button onClick={() => setCreating(true)}>
+                <Plus data-icon="inline-start" aria-hidden="true" />
+                <Trans>New event</Trans>
+              </Button>
+              <AskBotButton bots={bots} prompt={t`Schedule an event on my calendar for `} />
+            </EmptyContent>
           </Empty>
         ) : (
           <div className="mx-auto flex max-w-2xl flex-col gap-6">
@@ -411,7 +425,7 @@ export function CalendarPage() {
                                 : t`Entry`}
                           </Badge>
                           <span className="text-body-sm tabular-nums text-muted-foreground">
-                            {formatEntryTime(entry)}
+                            {formatEntryTime(entry, t`All day`)}
                           </span>
                         </div>
                       </button>
@@ -461,11 +475,20 @@ function CreateCalendarEntryDialog({
   const [endsAt, setEndsAt] = useState("");
   const [notes, setNotes] = useState("");
 
+  useEffect(() => {
+    if (!open) return;
+    setTitle("");
+    setAllDay(false);
+    setStartsAt(toLocalDateTimeInput(new Date().toISOString()));
+    setEndsAt("");
+    setNotes("");
+  }, [open]);
+
   const create = useSave({
     save: async (_: undefined, client) => {
       const startIso = parseLocalInputToIso(startsAt, allDay);
       if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
-      const endIso = endsAt ? parseLocalInputToIso(endsAt, allDay) : null;
+      const endIso = endsAt ? parseEndInputToIso(endsAt, allDay) : null;
       if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
       await client.calendar.createEntry({
         title: title.trim(),
@@ -479,8 +502,6 @@ function CreateCalendarEntryDialog({
     failed: t`Could not create entry`,
     onSaved: () => {
       toast.success(t`Saved`);
-      setTitle("");
-      setNotes("");
       onOpenChange(false);
       onSaved();
     },
@@ -551,6 +572,7 @@ function CreateCalendarEntryDialog({
               <Input
                 id="cal-new-end"
                 type={allDay ? "date" : "datetime-local"}
+                min={startsAt}
                 value={endsAt}
                 onChange={(e) => setEndsAt(e.target.value)}
               />
@@ -566,14 +588,14 @@ function CreateCalendarEntryDialog({
                 rows={3}
               />
             </Field>
-            <div className="flex justify-end gap-2 pt-2">
+            <DialogFooter>
               <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
                 <Trans>Cancel</Trans>
               </Button>
               <Button type="submit" disabled={create.pending || !title.trim()}>
                 <Trans>Save</Trans>
               </Button>
-            </div>
+            </DialogFooter>
           </FieldGroup>
         </form>
       </DialogContent>
@@ -593,6 +615,11 @@ function CalendarEntryDetailDialog({
   onChanged: () => void;
 }) {
   const { t } = useLingui();
+  const statusLabels: Record<CalendarEntryStatus, string> = {
+    planned: t`Planned`,
+    done: t`Done`,
+    cancelled: t`Cancelled`,
+  };
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [title, setTitle] = useState(entry.title);
@@ -603,7 +630,7 @@ function CalendarEntryDetailDialog({
   const [endsAt, setEndsAt] = useState(() =>
     entry.endsAt
       ? entry.allDay
-        ? toLocalDateInput(entry.endsAt)
+        ? localDateKey(entryLastDay(entry.startsAt, entry.endsAt))
         : toLocalDateTimeInput(entry.endsAt)
       : "",
   );
@@ -615,7 +642,7 @@ function CalendarEntryDetailDialog({
       if (!entry.recordId) return;
       const startIso = parseLocalInputToIso(startsAt, allDay);
       if (!startIso) throw new ClientError("BAD_REQUEST", t`Choose a valid start date`);
-      const endIso = endsAt ? parseLocalInputToIso(endsAt, allDay) : null;
+      const endIso = endsAt ? parseEndInputToIso(endsAt, allDay) : null;
       if (endsAt && !endIso) throw new ClientError("BAD_REQUEST", t`Choose a valid end date`);
       await client.calendar.updateEntry({
         recordId: entry.recordId,
@@ -665,8 +692,10 @@ function CalendarEntryDetailDialog({
                     year: "numeric",
                   })}
                 </span>
-                <span>{formatEntryTime(entry)}</span>
-                {entry.status ? <Badge variant="secondary">{entry.status}</Badge> : null}
+                <span>{formatEntryTime(entry, t`All day`)}</span>
+                {entry.status ? (
+                  <Badge variant="secondary">{statusLabels[entry.status]}</Badge>
+                ) : null}
               </div>
 
               {entry.notes ? (
@@ -733,11 +762,10 @@ function CalendarEntryDetailDialog({
                     id="cal-edit-status"
                     value={status}
                     onValueChange={(value) => value && setStatus(value)}
-                    options={[
-                      { value: "planned", label: t`Planned` },
-                      { value: "done", label: t`Done` },
-                      { value: "cancelled", label: t`Cancelled` },
-                    ]}
+                    options={Object.entries(statusLabels).map(([value, label]) => ({
+                      value: value as CalendarEntryStatus,
+                      label,
+                    }))}
                   />
                 </Field>
                 <Field orientation="horizontal">
@@ -776,6 +804,7 @@ function CalendarEntryDetailDialog({
                   <Input
                     id="cal-edit-end"
                     type={allDay ? "date" : "datetime-local"}
+                    min={startsAt}
                     value={endsAt}
                     onChange={(e) => setEndsAt(e.target.value)}
                   />
@@ -816,26 +845,14 @@ function CalendarEntryDetailDialog({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              <Trans>Delete calendar entry?</Trans>
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <Trans>This removes the entry from your calendar.</Trans>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>
-              <Trans>Cancel</Trans>
-            </AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => remove.run(undefined)}>
-              <Trans>Delete</Trans>
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={confirmDelete}
+        onCancel={() => setConfirmDelete(false)}
+        title={<Trans>Delete calendar entry?</Trans>}
+        description={<Trans>This removes the entry from your calendar.</Trans>}
+        confirmLabel={<Trans>Delete</Trans>}
+        onConfirm={() => remove.run(undefined)}
+      />
     </>
   );
 }

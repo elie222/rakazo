@@ -6,11 +6,15 @@ import {
   changeMessageBlocks,
   HOLDS_CHAT,
   IsolationError,
+  lockApprovalMessages,
+  lockApprovalThreads,
+  lockOwner,
   otherMembersRuns,
+  otherMembersRunsInThreads,
   personalOrOrganizationItemIn,
   readMessageBlocks,
   storedMessageBlocks,
-  withTransactionRetry,
+  withMcpApprovalTransaction,
 } from "@rakazo/db";
 import { requireBotThread } from "../bots/bot-thread.js";
 import { mcpConnectedPrompt } from "../bots/hidden-turns.prompt.js";
@@ -38,7 +42,7 @@ export type McpApprovalDecision = {
   resolved: boolean;
 };
 
-export type ThreadSeq = {
+type ThreadSeq = {
   threadId: string;
   seq: number;
 };
@@ -110,10 +114,22 @@ async function threadsForBot(
   db: Prisma.TransactionClient | PrismaClient,
   actor: Actor,
   botId: string,
+  connectedServerId?: string,
 ): Promise<ApprovalThread[]> {
   return db.thread.findMany({
     where: {
       spaceId: actor.spaceId,
+      ...(connectedServerId && {
+        messages: {
+          some: {
+            blocks: {
+              array_contains: [
+                { kind: "mcp_approval", serverId: connectedServerId, status: "connected" },
+              ],
+            },
+          },
+        },
+      }),
       OR: [
         { botId },
         { memberBotId: botId, memberUserId: actor.userId },
@@ -121,14 +137,134 @@ async function threadsForBot(
       ],
     },
     select: { id: true, botId: true },
+    orderBy: { id: "asc" },
   });
+}
+
+const APPROVAL_THREAD_BATCH_SIZE = 100;
+const APPROVAL_MESSAGE_PAGE_SIZE = 100;
+
+const approvalRead = {
+  select: {
+    id: true,
+    threadId: true,
+    createdAt: true,
+    botId: true,
+    runId: true,
+    blocks: true,
+  },
+  orderBy: [{ threadId: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+} satisfies Prisma.MessageFindManyArgs;
+
+type ApprovalMessage = Prisma.MessageGetPayload<typeof approvalRead>;
+type ApprovalTarget = Pick<ApprovalMessage, "id" | "threadId" | "runId" | "botId"> & {
+  thread: ApprovalThread;
+};
+
+function inspectCard(message: ApprovalMessage, thread: ApprovalThread, serverId: string) {
+  const { blocks, intact } = readMessageBlocks(message);
+  const matching = blocks.filter((block) => isApproval(block, serverId));
+  return { message, matching, intact, thread };
+}
+
+type ApprovalPage = {
+  decisions: (ReturnType<typeof inspectCard> & { otherMember: boolean })[];
+  writes: ApprovalTarget[];
+};
+
+async function* approvalPages(
+  tx: Prisma.TransactionClient,
+  threads: ApprovalThread[],
+  userId: string,
+  input: { botId?: string; serverId: string; status: ApprovalBlock["status"] },
+  selectable: (block: ApprovalBlock) => boolean,
+) {
+  for (let offset = 0; offset < threads.length; offset += APPROVAL_THREAD_BATCH_SIZE) {
+    const batch = threads.slice(offset, offset + APPROVAL_THREAD_BATCH_SIZE);
+    const byId = new Map(batch.map((thread) => [thread.id, thread]));
+    const threadIds = [...byId.keys()];
+    let after: Prisma.MessageWhereInput | undefined;
+    do {
+      const messages = await tx.message.findMany({
+        where: {
+          threadId: { in: threadIds },
+          blocks: { array_contains: [{ kind: "mcp_approval" }] },
+          ...after,
+        },
+        ...approvalRead,
+        take: APPROVAL_MESSAGE_PAGE_SIZE + 1,
+      });
+      after = undefined;
+      if (messages.length > APPROVAL_MESSAGE_PAGE_SIZE) {
+        messages.pop();
+        // Retention may delete the boundary message between reads in an assignment transaction.
+        const { threadId, createdAt, id } = messages.at(-1)!;
+        after = {
+          OR: [
+            { threadId: { gt: threadId } },
+            { threadId, createdAt: { lt: createdAt } },
+            { threadId, createdAt, id: { lt: id } },
+          ],
+        };
+      }
+      const candidates = messages
+        .filter((message) => !message.botId || message.botId === input.botId)
+        .map((message) => inspectCard(message, byId.get(message.threadId)!, input.serverId))
+        .filter(({ matching, intact }) =>
+          input.status === "pending" ? matching.some(selectable) : !intact || matching.length > 0,
+        );
+      if (!candidates.length) continue;
+
+      const runs = await otherMembersRunsInThreads(
+        tx,
+        threadIds,
+        userId,
+        candidates.map((card) => card.message),
+      );
+      const otherRunThreads = new Map(runs.map((run) => [run.id, run.threadId]));
+      const page: ApprovalPage = { decisions: [], writes: [] };
+      for (const card of candidates) {
+        const { id, threadId, botId, runId } = card.message;
+        const otherMember = !!runId && otherRunThreads.get(runId) === threadId;
+        if (otherMember || !card.matching.some(selectable))
+          page.decisions.push({ ...card, otherMember });
+        else page.writes.push({ id, threadId, botId, runId, thread: card.thread });
+      }
+      yield page;
+    } while (after);
+  }
+}
+
+async function* approvalMessages(
+  tx: Prisma.TransactionClient,
+  pages: AsyncIterable<ApprovalPage> | ApprovalPage[],
+  serverId: string,
+) {
+  for await (const { decisions, writes } of pages) {
+    yield* decisions;
+    if (!writes.length) continue;
+    const byId = new Map(writes.map((target) => [target.id, target]));
+    const where = await lockApprovalMessages(tx, writes);
+    const current = await tx.message.findMany({ where, ...approvalRead });
+    for (const message of current) {
+      const original = byId.get(message.id);
+      if (
+        !original ||
+        message.threadId !== original.threadId ||
+        message.runId !== original.runId ||
+        message.botId !== original.botId
+      )
+        continue;
+      yield { ...inspectCard(message, original.thread, serverId), otherMember: false };
+    }
+  }
 }
 
 async function rewriteCards(
   tx: Prisma.TransactionClient,
   actor: Actor,
-  threads: ApprovalThread[],
-  input: { botId?: string; serverId: string; status: ApprovalBlock["status"] },
+  pages: AsyncIterable<ApprovalPage> | ApprovalPage[],
+  input: { botId?: string; serverId: string; status: ApprovalBlock["status"]; messageId?: string },
   selectable: (block: ApprovalBlock) => boolean,
 ): Promise<{
   seqs: ThreadSeq[];
@@ -139,56 +275,50 @@ async function rewriteCards(
 }> {
   const seqs: ThreadSeq[] = [];
   let flipped = 0;
+  let clickedUpdated = false;
   let othersOpenCards = false;
   let dismissed = false;
   let connected = false;
-  for (const thread of threads) {
-    const messages = await tx.message.findMany({
-      where: { threadId: thread.id, blocks: { array_contains: [{ kind: "mcp_approval" }] } },
-      select: { id: true, threadId: true, botId: true, runId: true, blocks: true },
-      orderBy: { createdAt: "desc" },
-    });
-    const others = await otherMembersRuns(tx, thread.id, actor.userId, messages);
-    for (const message of messages) {
-      if (message.botId && message.botId !== input.botId) continue;
-      const { blocks, intact } = readMessageBlocks(message);
-      if (message.runId && others.has(message.runId)) {
-        if (
-          !intact ||
-          blocks.some((block) => isApproval(block, input.serverId) && selectable(block))
-        )
-          othersOpenCards = true;
-        continue;
-      }
-      const matching = blocks.filter((block): block is ApprovalBlock =>
-        isApproval(block, input.serverId),
-      );
-      if (matching.length === 0) continue;
-      for (const block of matching) {
-        if (block.status === "dismissed") dismissed = true;
-        else if (block.status === "connected") connected = true;
-      }
-      if (!matching.some(selectable)) continue;
-      const next = changeMessageBlocks(message, (block) =>
-        isApproval(block, input.serverId) && selectable(block)
-          ? { ...block, status: input.status }
-          : block,
-      );
-      if (!next) continue;
-      await tx.message.update({ where: { id: message.id }, data: { blocks: next.stored } });
-      flipped += 1;
-      const eventBotId = message.botId ?? thread.botId ?? input.botId;
-      if (!eventBotId) continue;
-      const event = await appendEventInTransaction(tx, {
-        spaceId: actor.spaceId,
-        threadId: thread.id,
-        botId: eventBotId,
-        type: "thread.message.updated",
-        payload: { messageId: message.id, role: "bot", blocks: next.blocks },
-      });
-      seqs.push({ threadId: thread.id, seq: event.seq });
+  for await (const { thread, message, matching, intact, otherMember } of approvalMessages(
+    tx,
+    pages,
+    input.serverId,
+  )) {
+    if (otherMember) {
+      if (!intact || matching.some(selectable)) othersOpenCards = true;
+      continue;
     }
+    for (const block of matching) {
+      if (block.status === "dismissed") dismissed = true;
+      else if (block.status === "connected") connected = true;
+    }
+    if (!matching.some(selectable)) continue;
+    const next = changeMessageBlocks(message, (block) =>
+      isApproval(block, input.serverId) && selectable(block)
+        ? { ...block, status: input.status }
+        : block,
+    );
+    if (!next) continue;
+    await tx.message.update({
+      where: { id: message.id },
+      data: { blocks: next.stored },
+    });
+    if (message.id === input.messageId) clickedUpdated = true;
+    flipped += 1;
+    const eventBotId = message.botId ?? thread.botId ?? input.botId;
+    if (!eventBotId) continue;
+    const event = await appendEventInTransaction(tx, {
+      spaceId: actor.spaceId,
+      threadId: thread.id,
+      botId: eventBotId,
+      type: "thread.message.updated",
+      payload: { messageId: message.id, role: "bot", blocks: next.blocks },
+    });
+    seqs.push({ threadId: thread.id, seq: event.seq });
   }
+  // Retention may prune the clicked card between validation and the locked read.
+  // A surviving copy cannot authorize this click. Roll its changes back too.
+  if (input.messageId !== undefined && !clickedUpdated) throw new IsolationError();
   return { seqs, flipped, dismissed, connected, othersOpenCards };
 }
 
@@ -226,8 +356,26 @@ export async function checkMcpSignInCard(
   await clickedCard(deps.prisma, actor, threads, input);
 }
 
+// Lock before reading the previous selection. A concurrent approval can create
+// an assignment with no existing row to lock.
+export function lockMcpAssignments(tx: Prisma.TransactionClient, actor: Actor) {
+  return lockOwner(tx, actor.userId, `mcp-assignments:${actor.spaceId}`);
+}
+
+// Lock visible connectors before chats, in the same order as connector deletion.
+export async function lockApprovalServers(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  serverIds: string[],
+) {
+  if (serverIds.length)
+    await tx.$queryRaw`SELECT id FROM mcp_servers WHERE id = ANY(${serverIds}::text[])
+      AND ("userId" = ${actor.userId} OR "organizationId" IN (SELECT "organizationId" FROM spaces WHERE id = ${actor.spaceId}))
+      ORDER BY id FOR SHARE`;
+}
+
 /** Flip every open mcp_approval card for this server. The read, the writes,
-    and `effect` share one serializable transaction. A card decision (one that
+    and `effect` share one transaction. A card decision (one that
     passes threadId) sees `assign: false` when a dismissal already won, so that
     race does not create an assignment. Settings approval omits threadId and
     still assigns. A card decision leaves cards another member's run posted as
@@ -244,74 +392,85 @@ export async function resolveMcpApprovalCards<T>(
   const settingsApproval =
     input.status === "connected" && input.threadId === undefined && input.messageId === undefined;
   const threads = await threadsForDecision(deps, actor, input);
-  const committed = await withTransactionRetry(() =>
-    deps.prisma.$transaction(
-      async (tx) => {
-        const selectable = settingsApproval
-          ? (block: ApprovalBlock) => block.status !== "connected"
-          : isOpen;
-        const clicked =
-          input.messageId !== undefined
-            ? await clickedCard(tx, actor, threads, { ...input, messageId: input.messageId })
-            : undefined;
-        // A repeat on an answered card changes nothing, even if other copies are still open.
-        const painted =
-          clicked && !clicked.open
-            ? {
-                seqs: [],
-                flipped: 0,
-                dismissed: clicked.status === "dismissed",
-                connected: clicked.status === "connected",
-                othersOpenCards: false,
-              }
-            : await rewriteCards(tx, actor, threads, input, selectable);
-        const dismissalWon =
-          !settingsApproval && painted.flipped === 0 && !painted.connected && painted.dismissed;
-        // The open card here is another member's: answering it is theirs, so nothing is saved
-        // and the card stays open rather than looking answered to this member. An answered
-        // card of their own makes this a repeat, which still succeeds.
-        if (
-          !settingsApproval &&
-          painted.othersOpenCards &&
-          painted.flipped === 0 &&
-          !painted.dismissed &&
-          !painted.connected
-        )
-          throw new McpCardOfAnotherMemberError();
-        const assign = !dismissalWon;
-        const resolved = painted.flipped > 0;
-        const value = effect ? await effect(tx, { assign, resolved }) : undefined;
-        return { seqs: painted.seqs, value };
-      },
-      { isolationLevel: "Serializable" },
-    ),
-  );
+  const committed = await withMcpApprovalTransaction(deps.prisma, async (tx) => {
+    await lockMcpAssignments(tx, actor);
+    await lockApprovalServers(tx, actor, [input.serverId]);
+    const selectable = settingsApproval
+      ? (block: ApprovalBlock) => block.status !== "connected"
+      : isOpen;
+    const clicked =
+      input.messageId !== undefined
+        ? await clickedCard(tx, actor, threads, { ...input, messageId: input.messageId })
+        : undefined;
+    // A repeat on an answered card changes nothing, even if other copies are still open.
+    const painted =
+      clicked && !clicked.open
+        ? {
+            seqs: [],
+            flipped: 0,
+            dismissed: clicked.status === "dismissed",
+            connected: clicked.status === "connected",
+            othersOpenCards: false,
+          }
+        : await rewriteCards(
+            tx,
+            actor,
+            approvalPages(tx, threads, actor.userId, input, selectable),
+            input,
+            selectable,
+          );
+    const dismissalWon =
+      !settingsApproval && painted.flipped === 0 && !painted.connected && painted.dismissed;
+    // The open card here is another member's: answering it is theirs, so nothing is saved
+    // and the card stays open rather than looking answered to this member. An answered
+    // card of their own makes this a repeat, which still succeeds.
+    if (
+      !settingsApproval &&
+      painted.othersOpenCards &&
+      painted.flipped === 0 &&
+      !painted.dismissed &&
+      !painted.connected
+    )
+      throw new McpCardOfAnotherMemberError();
+    const assign = !dismissalWon;
+    const resolved = painted.flipped > 0;
+    const value = effect ? await effect(tx, { assign, resolved }) : undefined;
+    return { seqs: painted.seqs, value };
+  });
   for (const event of committed.seqs) await deps.events.notify(event.threadId, event.seq);
   return committed.value;
 }
 
-/** A removed assignment must not leave its card saying the server is connected.
-    Pass `tx` to commit the repaint with the assignment change; otherwise this
-    notifies after its own transaction. */
 export async function revertConnectedMcpApprovals(
-  deps: McpApprovalDeps,
+  tx: Prisma.TransactionClient,
   actor: Actor,
-  input: { botId: string; serverId: string; status: "pending" | "dismissed" },
-  tx?: Prisma.TransactionClient,
+  removed: { botId: string; serverId: string }[],
 ): Promise<ThreadSeq[]> {
-  const selectable = (block: ApprovalBlock) =>
-    input.status === "dismissed" ? block.status !== "dismissed" : block.status === "connected";
-  const paint = (client: Prisma.TransactionClient, threads: ApprovalThread[]) =>
-    rewriteCards(client, actor, threads, input, selectable).then((painted) => painted.seqs);
-  if (tx) return paint(tx, await threadsForBot(tx, actor, input.botId));
-  const threads = await threadsForBot(deps.prisma, actor, input.botId);
-  const seqs = await withTransactionRetry(() =>
-    deps.prisma.$transaction((client) => paint(client, threads), {
-      isolationLevel: "Serializable",
-    }),
-  );
-  for (const event of seqs) await deps.events.notify(event.threadId, event.seq);
-  return seqs;
+  const connected = (block: ApprovalBlock) => block.status === "connected";
+  const changes = [];
+  const ids = new Set<string>();
+  for (const assignment of removed) {
+    const threads = await threadsForBot(tx, actor, assignment.botId, assignment.serverId);
+    const input = { ...assignment, status: "pending" as const };
+    const scan = approvalPages(tx, threads, actor.userId, input, connected);
+    if (removed.length === 1) return (await rewriteCards(tx, actor, scan, input, connected)).seqs;
+    // Retain only writable IDs across pages, never the message bodies.
+    const pages: ApprovalPage[] = [];
+    for await (const { writes } of scan) {
+      if (!writes.length) continue;
+      for (const target of writes) ids.add(target.threadId);
+      pages.push({ writes, decisions: [] });
+    }
+    changes.push({ input, pages });
+  }
+  // Take the union before two servers can visit shared chats in opposite orders.
+  await lockApprovalThreads(tx, [...ids]);
+  const updates: ThreadSeq[][] = [];
+  for (const { input, pages } of changes) {
+    const result = await rewriteCards(tx, actor, pages, input, connected);
+    updates.push(result.seqs);
+  }
+  return updates.flat();
 }
 
 /** Approving a card in a chat is the user's turn: queue a hidden-prompt run (like

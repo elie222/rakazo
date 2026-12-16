@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { majorityDirection } from "@rakazo/chat-ui/text-direction";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import type { AskReceipt, LoginFieldInput, ThreadMessage } from "@rakazo/contracts";
 import {
@@ -11,17 +12,23 @@ import {
   approvalMenuAnswers,
   askOptionLetter,
   inlineCustomAskAnswer,
+  isApprovalAccepted,
   isApprovalAskBlock,
   isQuestionAskBlock,
   isSecretAskBlock,
+  isSettledApprovalBlock,
   receiptItems,
   resolveAskChoice,
   selectedAskActionLabel,
+  settledApprovalTitle,
 } from "@rakazo/core";
 import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -30,12 +37,14 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
-import { ArrowUp, Check, MoreHorizontal } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
+import { ChatCard } from "./ChatCard";
+import { ChatCardStatus } from "./ChatCardStatus";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 import { SecretAskCard } from "./SecretAskCard";
@@ -304,13 +313,95 @@ function PromptAskCard({
           >
             {undone ? <Trans>Restored</Trans> : <Trans>Undo</Trans>}
           </Button>
-          {error ? <span className="text-destructive">{error}</span> : null}
+          {error ? (
+            <span role="alert" className="text-destructive">
+              {error}
+            </span>
+          ) : null}
         </div>
       </BuiCard>
     );
 
+  const detailDirection =
+    block.detailFormat === "code" ? "ltr" : majorityDirection(block.detail ?? "");
+  if (isSettledApprovalBlock(block, answered)) {
+    const accepted = isApprovalAccepted(block, displayedAnswer);
+    const statusLabel = block.expired
+      ? t`Expired`
+      : formatAnsweredState(
+          displayedAnswer,
+          true,
+          approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
+          askActions,
+        );
+    const title = settledApprovalTitle(block.text);
+    const icon = accepted ? (
+      <Check aria-hidden className="size-3.5 shrink-0" />
+    ) : (
+      <X aria-hidden className="size-3.5 shrink-0" />
+    );
+    if (!block.detail) {
+      return (
+        <div
+          data-testid="settled-approval"
+          className="flex min-h-7 max-w-lg flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5 text-body-sm text-muted-foreground"
+        >
+          {icon}
+          <span className="min-w-0 break-words font-medium text-muted-foreground">{title}</span>
+          <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
+        </div>
+      );
+    }
+    return (
+      <Collapsible data-testid="settled-approval" className="max-w-lg">
+        <CollapsibleTrigger className="group flex min-h-7 max-w-full cursor-pointer items-center gap-2 rounded-md py-0.5 pe-1.5 text-start text-body-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+          <ChevronRight
+            aria-hidden
+            size={14}
+            strokeWidth={1.8}
+            className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+          />
+          {icon}
+          <span className="min-w-0 truncate font-medium group-data-panel-open:overflow-visible group-data-panel-open:whitespace-normal">
+            {title}
+          </span>
+          <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <pre
+            data-testid="ask-detail"
+            dir={detailDirection}
+            className={
+              block.detailFormat === "text"
+                ? "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-sans text-body-sm leading-[1.5] text-muted-foreground"
+                : "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground"
+            }
+          >
+            {block.detail}
+          </pre>
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
+
+  const detailLines =
+    block.detail && block.site && !block.detailFormat && !block.instructionUpdate
+      ? block.detail.split("\n")
+      : undefined;
+  const collapsibleDetail =
+    detailLines && detailLines.length > 1 && /^(?:[A-Z]+\s+)?https?:\/\//.test(detailLines[0]!)
+      ? { lead: detailLines[0]!, rest: detailLines.slice(1).join("\n") }
+      : undefined;
+  const compactDetail =
+    Boolean(block.detail) &&
+    !collapsibleDetail &&
+    block.detailFormat !== "text" &&
+    !block.instructionUpdate &&
+    !block.detail!.includes("\n") &&
+    block.detail!.length <= 240;
+
   return (
-    <BuiCard
+    <ChatCard
       data-testid={
         routineUpdate
           ? "routine-approval-card"
@@ -320,9 +411,9 @@ function PromptAskCard({
               ? "question-card"
               : undefined
       }
+      size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className={cn(
-        "@container w-full min-w-0 px-5 py-4",
-        routineUpdate ? "max-w-md" : "max-w-xl",
+        "@container",
         answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
       )}
     >
@@ -379,13 +470,41 @@ function PromptAskCard({
         <RoutineApprovalDetail review={routineUpdate} />
       ) : block.receipt ? (
         <AskReceiptView receipt={block.receipt} />
+      ) : collapsibleDetail ? (
+        <div data-testid="ask-detail" className="mt-1.5 space-y-1.5">
+          <div className="break-all font-mono text-body-sm leading-[1.5] text-muted-foreground">
+            {collapsibleDetail.lead}
+          </div>
+          <Collapsible>
+            <CollapsibleTrigger className="group flex min-h-6 w-fit cursor-pointer items-center gap-1 rounded-md py-0.5 pe-1.5 text-label font-medium text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+              <ChevronRight
+                aria-hidden
+                size={13}
+                strokeWidth={1.8}
+                className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+              />
+              <Trans>Details</Trans>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre
+                dir={majorityDirection(collapsibleDetail.rest)}
+                className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground"
+              >
+                {collapsibleDetail.rest}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
       ) : block.detail ? (
         <pre
           data-testid="ask-detail"
+          dir={detailDirection}
           className={
             block.detailFormat === "text"
               ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
-              : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background px-3 py-2 font-mono text-body-sm leading-[1.6] text-foreground"
+              : compactDetail
+                ? "mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-body-sm leading-[1.5] text-muted-foreground"
+                : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/50 px-3 py-2 font-mono text-body-sm leading-[1.55] text-foreground/90"
           }
         >
           {block.detail}
@@ -514,18 +633,20 @@ function PromptAskCard({
         answerIsSeparate ? null : (
           <blockquote
             data-testid="ask-answer"
+            dir={majorityDirection(typedAnswer)}
             className="mt-3 whitespace-pre-wrap break-words border-s-2 border-border ps-3 text-body-lg leading-[1.5] text-muted-foreground"
           >
             {typedAnswer}
           </blockquote>
         )
       ) : answered ? (
-        <div className="mt-3.5 flex items-center gap-1.5 text-body font-medium text-muted-foreground">
-          {displayedAnswer === "deny" ||
-          approvalActions?.find((action) => action.id === displayedAnswer)?.outcome ===
-            "cancelled" ? null : (
-            <Check aria-hidden className="size-4" />
-          )}
+        <ChatCardStatus
+          checked={
+            displayedAnswer !== "deny" &&
+            approvalActions?.find((action) => action.id === displayedAnswer)?.outcome !==
+              "cancelled"
+          }
+        >
           {block.expired
             ? t`Expired`
             : block.instructionUpdate
@@ -538,11 +659,11 @@ function PromptAskCard({
                   approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
                   askActions,
                 )}
-        </div>
+        </ChatCardStatus>
       ) : !canAnswer ? (
-        <div className="mt-3.5 text-body font-medium text-muted-foreground">
+        <ChatCardStatus>
           <Trans>No longer active</Trans>
-        </div>
+        </ChatCardStatus>
       ) : inlineActions?.length ? (
         <div
           className={cn(
@@ -590,7 +711,11 @@ function PromptAskCard({
         </div>
       ) : null}
 
-      {error ? <p className="mt-3 text-body-sm text-destructive">{error}</p> : null}
-    </BuiCard>
+      {error ? (
+        <p role="alert" className="mt-3 text-body-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </ChatCard>
   );
 }

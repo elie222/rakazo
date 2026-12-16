@@ -51,6 +51,8 @@ export const MeSchema = z.object({
   sandboxProvider: z.string(),
   /** Whether Settings may choose where computers run. Absent from older servers. */
   computerSettingsEnabled: z.boolean().optional(),
+  /** Whether a bot can be shared as a template: this server has admins to review it. */
+  templateSharingEnabled: z.boolean().optional(),
   /** Whether this account can add stdio MCP servers here. Absent from older servers. */
   mcpStdioEnabled: z.boolean().default(false),
   avatarStyle: AvatarStyleSchema,
@@ -72,8 +74,14 @@ export const MeSchema = z.object({
   /** True until a user of a billing deployment answers or skips the signup survey. Absent from older servers. */
   needsSignupSurvey: z.boolean().optional(),
   signupSurveyBeforePayment: z.boolean().optional(),
+  /** True when the user is in the walkthrough variant of the onboarding-walkthrough A/B test. */
+  onboardingWalkthrough: z.boolean().optional(),
   /** The wallet bots can spend from, when this deployment offers one. Absent from older servers. */
   paymentWalletProvider: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
+  /** When this account was created; used to skip product changelog items older than signup. */
+  accountCreatedAt: z.string().optional(),
+  /** Product changelog entry ids this user has dismissed. Absent from older servers. */
+  dismissedChangelogIds: z.array(z.string()).optional(),
 });
 export type Me = z.infer<typeof MeSchema>;
 

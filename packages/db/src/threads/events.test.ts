@@ -256,6 +256,66 @@ describe("finalizeRun", () => {
     );
   });
 
+  it("returns the saved reply ID when a run completes", async () => {
+    const tx = {
+      space: { findUnique: vi.fn(async () => null) },
+      $executeRaw: vi.fn(async () => 0),
+      externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      $queryRaw: vi.fn(async () => []),
+      run: {
+        findUnique: vi.fn(async () => ({ status: "running", startedAt: null })),
+        findUniqueOrThrow: vi.fn(async () => ({ sourceMessage: null })),
+        findFirst: vi.fn(async () => null),
+        updateMany: vi.fn(async () => ({ count: 1 })),
+      },
+      attempt: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      task: { updateMany: vi.fn(async () => ({ count: 1 })) },
+      thread: { update: vi.fn(async () => ({ nextEventSeq: 1, nextMessageSeq: 5 })) },
+      secret: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      event: {
+        create: vi.fn(async ({ data }: { data: { type: string } }) => ({
+          ...data,
+          threadId: "thread-1",
+          seq: 0,
+          createdAt: new Date(),
+        })),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        findMany: vi.fn(async () => []),
+      },
+      steeringMessage: {
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        findMany: vi.fn(async () => []),
+        updateMany: vi.fn(async () => ({ count: 0 })),
+      },
+      message: {
+        findFirst: vi.fn(async () => null),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+          ...data,
+          id: "message-reply",
+        })),
+      },
+      bot: { update: vi.fn(async () => ({})) },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    } as unknown as PrismaClient;
+    await expect(
+      finalizeRun(prisma, {
+        spaceId: "space-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+        runId: "run-1",
+        taskId: "task-1",
+        attemptId: "attempt-1",
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        outcome: "completed",
+        blocks: [{ kind: "text", text: "A reply" }],
+      }),
+    ).resolves.toEqual({ continuationRunId: null, messageId: "message-reply" });
+    expect(tx.message.create).toHaveBeenCalledOnce();
+  });
+
   it("saves no message for a failure without a partial reply", async () => {
     const create = vi.fn();
     const tx = {
@@ -1276,6 +1336,7 @@ describe("pauseRunForInput", () => {
           findUnique: vi.fn().mockResolvedValue({
             status: "running",
             userId: owner,
+            trigger: "user",
             createdAt: new Date("2026-08-16T12:00:00.000Z"),
             threadId: "thread-1",
           }),
@@ -1393,7 +1454,11 @@ describe("pauseRunForInput", () => {
         data: expect.objectContaining({
           runId: "run-1",
           type: "run.waiting_input",
-          payload: owner ? { userId: owner } : {},
+          payload: {
+            runCreatedAt: "2026-08-16T12:00:00.000Z",
+            trigger: "user",
+            ...(owner ? { userId: owner } : {}),
+          },
         }),
       });
       expect(publish).toHaveBeenCalledWith("thread:thread-1", JSON.stringify({ cursor: 8 }));
@@ -1557,10 +1622,12 @@ describe("pauseRunForTakeover", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           type: "computer.takeover.requested",
+          // Clients learn whose answer the request waits on without a run.started event.
           payload: {
             reason: "Sign in",
             takeoverRequested: true,
             retainedControl: true,
+            userId: "user-1",
           },
         }),
       }),
@@ -2634,6 +2701,8 @@ describe("eligibleWaitingTextAnswer in a shared group", () => {
         ),
       },
       run: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          where.id === "run-2" && newerRun ? { task: { prompt: "Say hello" } } : null,
         findFirst: vi.fn(
           async ({
             where,
@@ -3099,6 +3168,9 @@ describe("answerRunInput approvals", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           update: vi.fn().mockResolvedValue({ id: "effect-1" }),
         },
+        space: {
+          findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+        },
         spaceSettingOverride: {
           findUnique: vi
             .fn()
@@ -3267,6 +3339,9 @@ describe("answerRunInput approvals", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
+      space: {
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+      },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -3358,6 +3433,9 @@ describe("answerRunInput approvals", () => {
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
+      },
+      space: {
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userActionApprovalRule: {

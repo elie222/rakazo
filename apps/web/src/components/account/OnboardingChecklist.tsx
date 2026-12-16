@@ -1,10 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { OnboardingChecklistStepId } from "@rakazo/contracts";
+import { summarizeOnboardingChecklist } from "@rakazo/contracts";
 import { Button, cn } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryUserId, useSpaceQueries } from "../../lib/query/query";
+import { isOnboardingChecklistIncomplete } from "../../lib/query/space-changes";
 
 const DISMISSED_PREFIX = "rakazo:onboarding-checklist-dismissed:";
 const COLLAPSED_PREFIX = "rakazo:onboarding-checklist-collapsed:";
@@ -38,11 +40,13 @@ export function OnboardingChecklist({
   onOpenIntegrations,
   onOpenRoutines,
   onCreateBot,
+  onVisibleChange,
 }: {
   onWriteMessage: () => void;
   onOpenIntegrations: () => void;
   onOpenRoutines: () => void;
   onCreateBot: () => void;
+  onVisibleChange?: (visible: boolean) => void;
 }) {
   const { t } = useLingui();
   const userId = useQueryUserId();
@@ -56,17 +60,23 @@ export function OnboardingChecklist({
     ...queries.onboarding.checklist.queryOptions(),
     enabled: !dismissed,
     staleTime: 30_000,
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+    refetchOnWindowFocus: (query) =>
+      isOnboardingChecklistIncomplete(query.state.data) ? "always" : false,
+    refetchOnReconnect: (query) =>
+      isOnboardingChecklistIncomplete(query.state.data) ? "always" : false,
   });
 
   const data = checklist.data;
-  if (dismissed || !data?.eligible || !data.steps.length) return null;
+  const visible = Boolean(!dismissed && data?.eligible && data.steps.length);
+  const loadingOrVisible = !dismissed && (checklist.isPending || visible);
+  useEffect(() => {
+    onVisibleChange?.(loadingOrVisible);
+  }, [onVisibleChange, loadingOrVisible]);
+  if (!visible || !data) return null;
 
-  const completedCount = data.steps.filter((step) => step.completed).length;
-  const totalCount = data.steps.length;
-  const allDone = completedCount === totalCount;
-  const progressPercent = Math.round((completedCount / totalCount) * 100);
+  const { completedCount, totalCount, allDone, progressPercent } = summarizeOnboardingChecklist(
+    data.steps,
+  );
 
   function dismiss() {
     if (dismissedKey) writeFlag(dismissedKey, true);
@@ -98,7 +108,7 @@ export function OnboardingChecklist({
   return (
     <section
       data-testid="onboarding-checklist"
-      className="mx-3 mb-2 rounded-xl border border-border bg-card px-3 py-2.5 text-card-foreground"
+      className="mx-2.5 rounded-xl border border-border bg-card px-2.5 py-2.5 text-card-foreground"
     >
       <div className="flex items-center gap-1.5">
         <button
@@ -119,7 +129,13 @@ export function OnboardingChecklist({
             <ChevronDown aria-hidden className="ms-auto size-3.5 shrink-0 text-muted-foreground" />
           )}
         </button>
-        <Button variant="ghost" size="icon-xs" aria-label={t`Dismiss`} onClick={dismiss}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="-me-1"
+          aria-label={t`Dismiss`}
+          onClick={dismiss}
+        >
           <X className="size-3.5" />
         </Button>
       </div>

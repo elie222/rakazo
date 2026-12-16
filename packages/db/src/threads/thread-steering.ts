@@ -19,7 +19,7 @@ import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
 import { spacePaused } from "../spaces/space-pause.js";
 import { appendEventInTransaction } from "./events.js";
 import { mayBeChannelMessage, readMessageBlocks, storedMessageBlocks } from "./message-blocks.js";
-import { createThreadMessageInTransaction } from "./messages.js";
+import { createThreadMessageInTransaction, findNewerReplyInput } from "./messages.js";
 
 export interface ClaimSteeringInput {
   threadId: string;
@@ -304,9 +304,9 @@ export async function settleFailedRunSteering(
   ) {
     return false;
   }
-  const newer = await tx.message.findFirst({
-    where: { threadId: input.threadId, role: "user", seq: { gt: sourceMessage.seq } },
-    select: { id: true },
+  const newer = await findNewerReplyInput(tx, {
+    threadId: input.threadId,
+    afterSeq: sourceMessage.seq,
   });
   return !newer;
 }

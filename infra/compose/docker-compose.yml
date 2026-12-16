@@ -122,6 +122,7 @@ x-app-environment: &app-environment # Runtime
   ANTHROPIC_API_KEY:
   TYPESAFE_API_KEY:
   MAX_TOOL_CALLS_PER_TURN:
+  CODE_MODE_DENO:
   MODEL_STREAM_MAX_RETRIES:
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
@@ -173,6 +174,7 @@ x-app-environment: &app-environment # Runtime
   MEETING_SIGNING_KEY:
   MEETING_PUBLIC_ORIGIN:
   MEETING_LIVE_VOICE:
+  MEETING_CALENDAR_PROVIDER:
   MEETING_CALENDAR_CLIENT_ID:
   MEETING_CALENDAR_CLIENT_SECRET:
   MEETING_CALENDAR_WEBHOOK_SECRET:
@@ -189,6 +191,7 @@ x-app-environment: &app-environment # Runtime
   PAID_SERVICES_API_KEY: ${PAID_SERVICES_API_KEY:-}
   PAID_SERVICES_BASE_URL: ${PAID_SERVICES_BASE_URL:-}
   CREDENTIAL_PROXY_PROVIDER: ${CREDENTIAL_PROXY_PROVIDER:-disabled}
+  CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP: ${CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP:-false}
   CREDENTIAL_PROXY_BASE_URL: ${CREDENTIAL_PROXY_BASE_URL:-}
   # Provider keys Pi reads itself when a model has no stored credential
   AI_GATEWAY_API_KEY:
@@ -280,6 +283,7 @@ x-app-environment: &app-environment # Runtime
   BOXD_API_KEY:
   BOXD_ORG:
   INSTABOX_API_KEY:
+  INTEGRATIONS_CATALOG_URL:
   DIGITALOCEAN_TOKEN:
   RAILWAY_API_TOKEN:
   RAILWAY_ENVIRONMENT_ID:
@@ -395,6 +399,7 @@ x-app-environment: &app-environment # Runtime
 
 services:
   postgres:
+    restart: unless-stopped
     image: ${POSTGRES_IMAGE:-postgres:18}
     # A Postgres 16 POSTGRES_IMAGE would ignore these mounts and open an empty database.
     entrypoint:
@@ -429,6 +434,7 @@ services:
       retries: 20
 
   supervisor:
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: infra/sandboxes/supervisor/Dockerfile
@@ -522,6 +528,7 @@ services:
         condition: service_healthy
 
   api:
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -552,6 +559,7 @@ services:
       TRUSTED_PROXIES:
       CLIENT_IP_HEADER:
       OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_DISCOVERY_URL: ${OIDC_DISCOVERY_URL:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       OIDC_NAME: ${OIDC_NAME:-SSO}
@@ -566,6 +574,7 @@ services:
       APPLE_KEY_ID: ${APPLE_KEY_ID:-}
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
+      AUTH_ENROLLMENT_ORGANIZATION_ID: ${AUTH_ENROLLMENT_ORGANIZATION_ID:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
       RAKAZO_FIRST_ACCOUNT_SETUP:
@@ -582,7 +591,7 @@ services:
       STRIPE_PRICE_ID:
       DUB_API_KEY:
       CRISP_WEBSITE_ID:
-      INTEGRATIONS_CATALOG_URL:
+      PLUGIN_SHARE_CARDS_URL:
       TEAM_CHAT_BOT_ID:
       SLACK_RAKAZO_BOT_ID:
       SPACE_TEARDOWN_TIMEOUT_MS:
@@ -594,6 +603,8 @@ services:
       VOICE_SUMMARY_MIN_CHARS:
       MAX_API_KEYS_PER_ACCOUNT:
       API_KEY_REQUESTS_PER_MINUTE:
+      RAKAZO_UPDATER_URL:
+      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_URL:+${RAKAZO_UPDATER_TOKEN:-}}
     healthcheck:
       test:
         - CMD
@@ -617,6 +628,7 @@ services:
         condition: service_completed_successfully
 
   worker:
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile
@@ -653,6 +665,7 @@ services:
         condition: service_healthy
 
   web:
+    restart: unless-stopped
     build:
       context: ../..
       dockerfile: infra/compose/Dockerfile

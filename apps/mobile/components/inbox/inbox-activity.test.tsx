@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { ReactNode } from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

@@ -35,7 +35,8 @@ vi.mock("@rakazo/core", async (importOriginal) => ({
 }));
 vi.mock("../calls/call-pickup.js", () => ({ pickUp: vi.fn(async () => undefined) }));
 vi.mock("../calls/dictation.js", () => ({
-  dictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
+  dictation: { state: { status: "idle" }, stop: vi.fn() },
+  callDictation: { listen: mocks.listen, stop: mocks.stop, subscribe: () => () => undefined },
   usesServerDictation: () => false,
 }));
 vi.mock("../calls/tts.js", () => ({
@@ -261,7 +262,7 @@ it.each([
     const container = document.createElement("div");
     const root = createRoot(container);
     try {
-      act(() => root.render(<IncomingCall bots={[bot]} onAnswered={() => undefined} />));
+      act(() => root.render(<IncomingCall ready bots={[bot]} onAnswered={() => undefined} />));
       act(() =>
         [...container.querySelectorAll("button")]
           .find((button) => button.textContent === "Answer")!

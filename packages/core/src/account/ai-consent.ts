@@ -38,6 +38,7 @@ export function aiDataUsesForProcedure(procedure: string, input?: unknown): AiDa
       "routines/create",
       "routines/update",
       "routines/testRun",
+      "routines/runFromPage",
     ].includes(path)
   )
     return ["model", "memory"];
