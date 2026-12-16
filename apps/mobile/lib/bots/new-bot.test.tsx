@@ -195,8 +195,25 @@ it("offers the account's spaces and creates in the chosen one", async () => {
   expect(createInboxBot.mock.calls[0]?.[0]).toMatchObject({ spaceId: "space-b" });
 });
 
+it("does not substitute the active Space when an explicit creation target disappears", async () => {
+  params.current = { spaceId: "removed" };
+  rpc.mockImplementation(async (path) =>
+    path === "spaces/list"
+      ? { current: { id: "space-1" }, spaces: [{ id: "space-1", name: "Home" }] }
+      : answer(path),
+  );
+  await start();
+  expect(button("Create")?.disabled).toBe(true);
+  expect(askForModelBeforeFirstBot).not.toHaveBeenCalled();
+});
+
 it("creates once on a double tap, through the save's send, and holds the form meanwhile", async () => {
   params.current = { spaceId: "space-work" };
+  rpc.mockImplementation(async (path, _input, options) => {
+    if (path !== "spaces/list") return answer(path);
+    const id = options.requestContext.headers["x-rakazo-space-id"];
+    return { current: { id }, spaces: [{ id, name: "Work" }] };
+  });
   await start();
   await act(async () => {
     button("Create")!.click();

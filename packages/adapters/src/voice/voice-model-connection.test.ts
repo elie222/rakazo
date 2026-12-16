@@ -61,9 +61,9 @@ describe("resolveVoiceKey", () => {
 
   it("treats the marker as a pasted key for a provider that cannot use the model connection", async () => {
     const { prisma, deps: d } = deps({});
-    await expect(resolveVoiceKey(d, scope, "openai", modelConnectionVoiceSecret())).resolves.toBe(
-      modelConnectionVoiceSecret(),
-    );
+    await expect(
+      resolveVoiceKey(d, scope, "elevenlabs", modelConnectionVoiceSecret()),
+    ).resolves.toBe(modelConnectionVoiceSecret());
     expect(prisma.userModelCredential.findMany).not.toHaveBeenCalled();
   });
 

@@ -1,8 +1,16 @@
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
-import { ciphertextKeyId, isCiphertext, jsonKeyIds, jsonNeedsSealing } from "./content-crypto.js";
+import {
+  ContentDecryptionError,
+  ciphertextKeyId,
+  decryptText,
+  isCiphertext,
+  jsonKeyIds,
+  jsonNeedsSealing,
+} from "./content-crypto.js";
 import { contentEncryptionOf, ENCRYPTED_MODELS } from "./content-encryption.js";
 import type { ContentKeyRing } from "./content-keys.js";
+import { OUTBOUND_KEY_SCOPE, OUTBOUND_OWNER_SQL } from "./content-keys.js";
 
 /**
  * - encrypt: seal plaintext rows (the rollout migration).
@@ -29,7 +37,9 @@ interface TableSpec {
     | "routineItem"
     | "pageReaderState"
     | "collectionRecord"
-    | "task";
+    | "messagingOutbound"
+    | "task"
+    | "externalMessage";
   /** Scans return them in this order as `values`. */
   columns: string[];
   json: boolean;
@@ -48,6 +58,19 @@ interface ScannedRow {
 }
 
 const TABLES: TableSpec[] = [
+  {
+    model: "MessagingOutbound",
+    delegate: "messagingOutbound",
+    columns: ["body"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(body) AS values, ${OUTBOUND_KEY_SCOPE}::text AS "spaceId",
+        ${Prisma.raw(OUTBOUND_OWNER_SQL)} AS owner
+      FROM messaging_outbound WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE messaging_outbound SET body = ${row.body as string} WHERE id = ${id}`,
+  },
   {
     model: "RoutineItem",
     delegate: "routineItem",
@@ -254,14 +277,45 @@ const TABLES: TableSpec[] = [
   {
     model: "Task",
     delegate: "task",
-    columns: ["prompt"],
+    columns: ["prompt", "routineScript"],
     json: false,
     updatedAt: true,
     scan: (cursor, limit) => Prisma.sql`
-      SELECT id, jsonb_build_array(prompt) AS values, "spaceId", "threadId" AS owner FROM tasks
+      SELECT id, jsonb_build_array(prompt, "routineScript") AS values, "spaceId", "threadId" AS owner FROM tasks
       WHERE id > ${cursor} ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
-      Prisma.sql`UPDATE tasks SET prompt = ${row.prompt as string} WHERE id = ${id}`,
+      Prisma.sql`UPDATE tasks SET prompt = ${row.prompt as string}, "routineScript" = ${row.routineScript as string | null} WHERE id = ${id}`,
+  },
+  {
+    model: "ExternalMessage",
+    delegate: "externalMessage",
+    columns: ["content", "batchContext", "engagementReason"],
+    json: false,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT m.id, jsonb_build_array(m.content, m."batchContext", m."engagementReason") AS values,
+        c."spaceId", m."externalConversationId" AS owner
+      FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId"
+      WHERE m.id > ${cursor} ORDER BY m.id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE external_messages SET content = ${row.content as string},
+        "batchContext" = ${row.batchContext as string | null},
+        "engagementReason" = ${row.engagementReason as string | null} WHERE id = ${id}`,
+  },
+  {
+    model: "ExternalMessage",
+    delegate: "externalMessage",
+    updatedAt: true,
+    columns: ["voiceTranscripts"],
+    json: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT m.id, jsonb_build_array(m."voiceTranscripts") AS values, c."spaceId",
+        m."externalConversationId" AS owner
+      FROM external_messages m JOIN external_conversations c ON c.id = m."externalConversationId"
+      WHERE m.id > ${cursor} AND m."voiceTranscripts" IS NOT NULL ORDER BY m.id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE external_messages SET "voiceTranscripts" = ${JSON.stringify(row.voiceTranscripts)}::jsonb
+      WHERE id = ${id}`,
   },
   {
     model: "BotEmailMessage",
@@ -287,6 +341,10 @@ function keyIds(table: TableSpec, values: unknown[]): string[] {
   });
 }
 
+function isMessagingText(table: TableSpec): boolean {
+  return table.model === "MessagingOutbound" || (table.model === "ExternalMessage" && !table.json);
+}
+
 async function needsWork(
   table: TableSpec,
   row: ScannedRow,
@@ -294,6 +352,25 @@ async function needsWork(
   ring: ContentKeyRing,
 ): Promise<boolean> {
   const ids = keyIds(table, row.values);
+  // Authenticate every sealed messaging field, even in a mixed plaintext row.
+  if (isMessagingText(table)) {
+    for (const [index, value] of row.values.entries()) {
+      const id = ciphertextKeyId(value);
+      if (!id) continue;
+      const key = await ring.byId(id);
+      if (key.spaceId !== row.spaceId) throw new ContentDecryptionError();
+      decryptText(
+        key,
+        {
+          table: ENCRYPTED_MODELS[table.model]!.table,
+          column: table.columns[index]!,
+          rowId: row.id,
+          owner: row.owner,
+        },
+        value as string,
+      );
+    }
+  }
   if (mode === "decrypt") return ids.length > 0 || row.tokens === true;
   // An empty column has nothing to seal; rewrite() skips it as well.
   const plaintext = row.values.some(
@@ -332,6 +409,12 @@ export async function migrateContent(
   const batchSize = options.batchSize ?? 200;
   const results: ContentMigrationProgress[] = [];
   for (const table of TABLES) {
+    if (isMessagingText(table)) {
+      if (options.mode === "encrypt" && !options.dryRun)
+        await encryption.ring.current(OUTBOUND_KEY_SCOPE, options.signal);
+      if (options.mode === "reencrypt" && !(await encryption.ring.all(OUTBOUND_KEY_SCOPE)).length)
+        continue;
+    }
     const progress = { table: ENCRYPTED_MODELS[table.model]!.table, scanned: 0, updated: 0 };
     let cursor = "";
     while (true) {
@@ -379,6 +462,10 @@ async function rewrite(
             id: true,
             ...Object.fromEntries(table.columns.map((column) => [column, true])),
             ...(table.updatedAt ? { updatedAt: true } : {}),
+            // Load the owning spaces together when opening a batch across conversations.
+            ...(table.model === "ExternalMessage"
+              ? { externalConversation: { select: { id: true } } }
+              : {}),
           },
         },
       ])) as Array<Record<string, unknown> & { id: string }>;
@@ -464,6 +551,8 @@ export async function rotateSpaceDataKeys(
 ): Promise<number> {
   let cursor = "";
   let rotated = 0;
+  if ((await ring.all(OUTBOUND_KEY_SCOPE)).length)
+    await ring.rotate(OUTBOUND_KEY_SCOPE, options.signal);
   while (true) {
     options.signal?.throwIfAborted();
     const spaces = await prisma.space.findMany({
@@ -523,7 +612,18 @@ export async function contentEncryptionStatus(
     SELECT 'threads', count(*) FILTER (WHERE "historyCompactionSummary" IS NOT NULL),
       count(*) FILTER (WHERE "historyCompactionSummary" NOT LIKE 'rkz1:%') FROM threads
     UNION ALL
-    SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%') FROM tasks
+    SELECT 'messaging_outbound', count(*), count(*) FILTER (WHERE body !~ '^rkz1:[^:]+:') FROM messaging_outbound
+    UNION ALL
+    SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%' OR "routineScript" NOT LIKE 'rkz1:%') FROM tasks
+    UNION ALL
+    SELECT 'external_messages.content', count(*), count(*) FILTER (WHERE content !~ '^rkz1:[^:]+:'
+      OR "batchContext" !~ '^rkz1:[^:]+:' OR "engagementReason" !~ '^rkz1:[^:]+:' ) FROM external_messages
+    UNION ALL
+    SELECT 'external_messages.voiceTranscripts', count(*) FILTER (WHERE "voiceTranscripts" IS NOT NULL),
+      count(*) FILTER (WHERE jsonb_typeof("voiceTranscripts") = 'array'
+        AND jsonb_array_length("voiceTranscripts") > 0
+        AND NOT jsonb_exists("voiceTranscripts"->0, '$sealed'))
+      FROM external_messages
     UNION ALL
     SELECT 'bot_email_messages', count(*), count(*) FILTER (WHERE NOT (text LIKE 'rkz1:%'
       AND subject LIKE 'rkz1:%' AND "fromAddress" LIKE 'rkz1:%' AND "fromName" LIKE 'rkz1:%'))

@@ -2,6 +2,7 @@ import type { SecretStore } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { findModelCredential, findModelCredentialById } from "@rakazo/db";
+import { readModelCredential } from "../models/model-credential-read.js";
 import {
   resolveStoredModelAuth,
   withModelCredentialLock,
@@ -83,17 +84,16 @@ export async function resolveVoiceKey(
       undefined,
       `Connect ${voiceCatalogEntry(provider)?.name ?? provider} in Models settings.`,
     );
-  const owner = { userId: scope.userId };
   const credential = link.credentialId
-    ? await findModelCredentialById(deps.prisma, owner, link.credentialId, provider)
-    : await findModelCredential(deps.prisma, owner, provider);
+    ? await findModelCredentialById(deps.prisma, scope, link.credentialId, provider)
+    : await findModelCredential(deps.prisma, scope, provider);
   if (!credential) throw missing();
   return withModelCredentialLock(credential.secretId, async () => {
     const row = await deps.prisma.secret.findFirst({
       where: { id: credential.secretId, userId: scope.userId, spaceId: null },
     });
     if (!row) throw missing();
-    const stored = await deps.secretStore.load(row.ciphertext, row.id);
+    const stored = await readModelCredential(deps.secretStore, row.ciphertext, row.id, "voice");
     try {
       const { secret, apiKey } = await resolveStoredModelAuth(
         deps.prisma,

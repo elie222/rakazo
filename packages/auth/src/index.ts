@@ -14,6 +14,7 @@ import {
 } from "@rakazo/contracts";
 import {
   analyticsVisitorIdFromHeaders,
+  ClientError,
   displayName,
   emailAllowed,
   isMessagingEmail,
@@ -25,14 +26,7 @@ import {
   signupPolicyFromEnv,
 } from "@rakazo/core";
 import type { PrismaClient, SecurityEventType } from "@rakazo/db";
-import {
-  bootstrapUserSpace,
-  clearAccountIdentity,
-  OwnedOrganizationHasMembersError,
-  recordSecurityEvent,
-  runAsSystem,
-  SpaceDeletionInProgressError,
-} from "@rakazo/db";
+import { clearAccountIdentity, recordSecurityEvent, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 import { betterAuth } from "better-auth";
@@ -63,7 +57,8 @@ import { accountSwitching } from "./account-switching.js";
 import { API_KEY_RATE_LIMIT, apiKeyMethods, apiKeys, syncApiKeyRateLimit } from "./api-keys.js";
 import { createAppleClientSecretCache } from "./apple-client-secret.js";
 import { breachedPasswordCheck } from "./breached-password.js";
-import { DEACTIVATED_AT_FIELD } from "./directory.js";
+import type { DirectoryEnrollment } from "./directory.js";
+import { DEACTIVATED_AT_FIELD, directoryAdmission } from "./directory.js";
 import type { EmailLocaleOf } from "./email.js";
 import { emailLocale, passwordResetEmail, signInCodeEmail, verificationEmail } from "./email.js";
 import { EXACT_SIGN_IN_CODE_PREFIX, exactSignIn } from "./exact-sign-in.js";
@@ -158,6 +153,7 @@ export interface AuthEnv {
   afterSignIn?: (userId: string, headers?: Headers) => Promise<void>;
   /** The operator provisions accounts from a directory over SCIM (see `createDirectory`). */
   directoryProvisioning?: boolean;
+  enrollMember?: DirectoryEnrollment;
   /** Requests one API key may make per minute; defaults to `API_KEY_RATE_LIMIT.maxRequests`. */
   apiKeyRequestsPerMinute?: number;
 }
@@ -278,27 +274,10 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
     const policy = signupPolicyFromEnv(env);
     return env.admitsSignup && !env.admitsSignup(headers) ? { ...policy, enabled: false } : policy;
   };
-  /** The directory provisioned this account, so it is admitted whatever the signup policy. */
-  const provisioned = async (userId: string) =>
-    Boolean(env.directoryProvisioning) &&
-    Boolean(
-      await prisma.scimUser.findFirst({ where: { userId, active: true }, select: { id: true } }),
-    );
-  /**
-   * The directory created this account and nobody has signed in to it yet. Every first
-   * sign-in, by any method, gives the account its workspace, so one without a workspace has
-   * never been used. Its first SSO sign-in with the same verified email claims it.
-   */
-  const claimable = async (userId: string) => {
-    if (!env.directoryProvisioning) return false;
-    const [subject, membership, user] = await Promise.all([
-      prisma.scimSubject.findUnique({ where: { userId }, select: { profileSourceId: true } }),
-      prisma.spaceMember.findFirst({ where: { userId }, select: { userId: true } }),
-      prisma.user.findUnique({ where: { id: userId }, select: { deactivatedAt: true } }),
-    ]);
-    // A deactivated account takes no new login, so nothing is linked while it is off.
-    return Boolean(subject?.profileSourceId) && !membership && !user?.deactivatedAt;
-  };
+  const { provisioned, claimable, setupWorkspace } = directoryAdmission(
+    prisma,
+    env.directoryProvisioning,
+  );
   // SSO-only deployments keep every email credential closed, codes included.
   const emailCodeSignIn = Boolean(env.email) && env.passwordAuth !== false;
   // SSO-only deployments keep the identity provider as the only way in.
@@ -530,10 +509,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
           try {
             await env.beforeDeleteUser?.(user.id);
           } catch (error) {
-            if (
-              error instanceof SpaceDeletionInProgressError ||
-              error instanceof OwnedOrganizationHasMembersError
-            )
+            if (error instanceof ClientError && error.kind === "CONFLICT")
               throw new APIError("CONFLICT", { message: error.message });
             throw error;
           }
@@ -891,7 +867,7 @@ export function createAuth(prisma: PrismaClient, env: AuthEnv) {
                   message: "Registration is closed",
                 });
               }
-              await bootstrapUserSpace(prisma, user);
+              await setupWorkspace(user, oidcSignIn && Boolean(env.oidc), env.enrollMember);
             }
           },
           after: async (session, ctx) => {

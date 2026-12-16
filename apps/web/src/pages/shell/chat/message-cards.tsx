@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useAppConnectAccount } from "@rakazo/chat-ui/hooks";
 import { useLinkPrompt } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
@@ -12,9 +13,10 @@ import {
   waitForSignIn,
 } from "@rakazo/core";
 import { Button, Dialog, DialogClose, DialogContent, DialogTitle, Input } from "@rakazo/ui-web";
+import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { BuiCard, SuccessPop } from "../../../components/ai/primitives";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { AppLogo } from "../../../components/integrations/AppLogo";
@@ -32,6 +34,12 @@ import { errorDetails, errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { useNearViewport } from "../../../lib/use-near-viewport";
 import { galleryImageKey, ImageLightbox, useOpenImage } from "./image-gallery";
+
+const LazyMcpOAuthClientSetup = lazy(() =>
+  importChunk(() => import("../../../components/integrations/McpOAuthClientSetup")).then((mod) => ({
+    default: mod.McpOAuthClientSetup,
+  })),
+);
 
 export function ChoiceCard({
   botId,
@@ -178,13 +186,38 @@ export function AppConnectCard({
     userCode: string;
     verificationUri: string;
   } | null>(null);
+  const queries = useSpaceQueries();
+  const accountServers = useQuery(
+    queries.mcp.servers.list.queryOptions({
+      enabled: Boolean(block.accountServerId || block.accountParentId),
+    }),
+    queryClient,
+  );
+  const {
+    appCard,
+    accountName,
+    setAccountName,
+    accountId,
+    loadingParent,
+    retryParent,
+    existing,
+    connected,
+    accountTitle,
+    adding,
+    canEdit,
+    showAccountActions,
+    missingName,
+    toggleAccount,
+    oauthSetupServer,
+    setOauthSetupServer,
+    accountRequest,
+  } = useAppConnectAccount(block, endpoint, threadId, messageId, accountServers, botId);
   const [copiedCode, copyCode] = useCopyText();
   const [error, setError] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
   const readOnReturn = useRef<(() => void) | null>(null);
   const rpc = useSpaceRpc();
   const spaceId = useBoundSpaceId();
-  const queries = useSpaceQueries();
   const connections = useQuery(
     queries.connections.list.queryOptions({ enabled: Boolean(block.organizationConnectionId) }),
     queryClient,
@@ -197,12 +230,14 @@ export function AppConnectCard({
     setLocalStatus("connected");
     setToken("");
     setDevicePrompt(null);
+    setOauthSetupServer(null);
+    if (appCard) return;
     await rpc.onboarding
       .appConnected(appConnectedInput(botId, threadId, block, messageId))
       .catch(() => undefined);
   }
 
-  async function authorize() {
+  async function authorize(editClient = false, useExisting = false) {
     if (!canAuthorize) return;
     if (preset && !canSubmit) return;
     connectionAttempt.current?.abort();
@@ -257,13 +292,13 @@ export function AppConnectCard({
             spaceId,
             signal: controller.signal,
             onSlow: () => setBusy(false),
+            ...accountRequest(editClient, controller.signal, useExisting),
           });
           if (controller.signal.aborted) return;
-          if (result === "connected" || result === "already_connected") {
-            await finishConnect();
-          } else if (result === "authorization_not_requested") {
+          if (result === "connected" || result === "already_connected") await finishConnect();
+          else if (result === "authorization_not_requested")
             setError(t`This server did not request browser authorization.`);
-          }
+
           return;
         }
         await rpc.capabilities.install(
@@ -318,16 +353,30 @@ export function AppConnectCard({
       <div className="flex items-center gap-3.5">
         <AppLogo name={block.name} logo={block.logo} site={preset?.site} />
         <span className="min-w-0 flex-1">
-          <span className="block text-body-lg font-medium text-foreground">{block.name}</span>
+          <span className="block text-body-lg font-medium text-foreground">
+            {accountTitle ?? block.name}
+          </span>
           <span className="block truncate text-body-sm text-muted-foreground">
             {block.organizationConnectionId ? <Trans>Organization</Trans> : block.description}
           </span>
         </span>
         {status === "connected" ? (
           <SuccessPop label={t`Connected`} />
-        ) : needsForm ? null : canAuthorize ? (
-          <Button disabled={busy} onClick={() => void authorize()}>
-            {busy ? t`Waiting…` : block.organizationConnectionId ? t`Reconnect` : t`Connect`}
+        ) : needsForm || oauthSetupServer || existing ? null : canAuthorize && retryParent ? (
+          <Button onClick={retryParent}>
+            <Trans>Retry loading accounts</Trans>
+          </Button>
+        ) : canAuthorize ? (
+          <Button disabled={busy || loadingParent || missingName} onClick={() => void authorize()}>
+            {busy
+              ? t`Waiting…`
+              : adding
+                ? t`Add account`
+                : block.organizationConnectionId
+                  ? t`Reconnect`
+                  : block.accountParentId
+                    ? t`Sign in`
+                    : t`Connect`}
           </Button>
         ) : (
           <span className="text-body-sm text-muted-foreground">
@@ -335,6 +384,74 @@ export function AppConnectCard({
           </span>
         )}
       </div>
+      {status !== "connected" && !loadingParent && showAccountActions ? (
+        <div className="mt-3 space-y-2">
+          {connected.map((row) => (
+            <div key={row.id} className="flex items-center justify-between gap-2 text-body-sm">
+              <span className="truncate">{row.name}</span>
+              {row === existing ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void authorize(false, true)}
+                >
+                  <Trans>Use existing</Trans>
+                </Button>
+              ) : (
+                <SuccessPop label={t`Connected`} />
+              )}
+            </div>
+          ))}
+          {canEdit && !existing ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => void authorize(true)}
+            >
+              <Trans>Edit OAuth client</Trans>
+            </Button>
+          ) : null}
+          {adding ? (
+            <Input
+              aria-label={t`Account name`}
+              placeholder={existing ? t`Account name (optional)` : t`Account name`}
+              maxLength={60}
+              value={accountName ?? ""}
+              disabled={busy}
+              onChange={(event) => setAccountName(event.target.value)}
+            />
+          ) : null}
+          {existing ? (
+            <>
+              <Button className="w-full" disabled={busy} onClick={() => void authorize()}>
+                {busy ? t`Waiting…` : t`Add another account`}
+              </Button>
+              {canEdit ? (
+                <Disclosure
+                  summary={<Trans>Advanced</Trans>}
+                  summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
+                >
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void authorize(true)}
+                  >
+                    <Trans>Edit OAuth client</Trans>
+                  </Button>
+                </Disclosure>
+              ) : null}
+            </>
+          ) : null}
+          {!accountId && !existing ? (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={toggleAccount}>
+              {accountName === null ? t`Add another` : t`Cancel`}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {status !== "connected" && devicePrompt ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
           <code className="font-mono text-body-lg font-medium tracking-wider text-foreground">
@@ -362,7 +479,18 @@ export function AppConnectCard({
           </div>
         </div>
       ) : null}
-      {status !== "connected" && needsForm && canAuthorize ? (
+      {status !== "connected" && oauthSetupServer && canAuthorize ? (
+        <Suspense fallback={null}>
+          <LazyMcpOAuthClientSetup
+            server={oauthSetupServer}
+            botId={botId}
+            card={appCard}
+            onSaved={finishConnect}
+            onCancel={() => setOauthSetupServer(null)}
+          />
+        </Suspense>
+      ) : null}
+      {status !== "connected" && needsForm && !oauthSetupServer && canAuthorize ? (
         <form
           className="mt-3 space-y-2.5"
           onSubmit={(event) => {
@@ -665,7 +793,7 @@ export function ChartBlockView({
       <Dialog open={expanded} onOpenChange={setExpanded}>
         <DialogContent
           showCloseButton={false}
-          className="max-h-[92vh] w-[min(1320px,94vw)] max-w-none overflow-auto p-8 sm:max-w-none"
+          className="max-h-[92vh] w-[min(1320px,94vw)] max-w-none overflow-auto p-8 pointer-fine:max-h-[calc(100%-5rem)] sm:max-w-none"
         >
           <div className="flex items-center justify-between">
             <DialogTitle className="text-body-sm font-normal text-muted-foreground">

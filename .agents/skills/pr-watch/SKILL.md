@@ -6,7 +6,8 @@ description: Take an open pull request to green — wait for CI, triage failing 
 # Watch a PR to green
 
 Take the PR on the current branch (or the number you were given) to a clean
-state: every check terminal and passing, every review comment answered.
+state: every check terminal and passing, every human review comment answered
+and every bot finding triaged.
 
 `pr-digest`, shipped next to this file, does the observing. Use it instead of
 hand-rolling `gh api` calls — it collapses check runs, statuses, and review
@@ -27,10 +28,8 @@ PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
 - Keep replies public-safe: no account IDs, tokens, or non-public data.
 - Do not stop because wall-clock time passed. CI waits, pauses, and event-driven
   wakeups do not count as fix rounds.
-- After 10 fix-and-push rounds, reassess the approach. This is a checkpoint,
-  not a hard limit: continue when each round addresses a distinct, justified
-  finding and validation shows progress. Briefly state why continuing is useful.
-  Reassess again every 10 rounds.
+- Allow unlimited follow-up reviews. Apply the same triage on every head.
+  Continue while new evidence or a distinct, verified issue warrants work.
 - If the same blocker returns without new evidence or measurable progress,
   change the approach instead of repeating it. Stop and ask when progress needs
   a maintainer decision or access you do not have. Report what was tried and
@@ -84,8 +83,10 @@ PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
    `VERDICT` line. Polling is cheap: unchanged reads are conditional requests that
    GitHub does not count against the rate limit, and if the limit runs out the
    watch waits for the reset by itself. Do not diagnose or work around either.
-   Handle findings as they arrive while CI is running. Assess all findings
-   on the current head before pushing the justified fixes together.
+   Investigate findings and prepare fixes as they arrive. Wait for the active
+   review and relevant CI on this head to finish before pushing. Recheck the
+   latest feedback, validate all justified fixes together and make one push
+   per round. Push earlier only if a fix is needed for CI or review to proceed.
 
    Never wait in the foreground. `sleep` is blocked and an `until` loop is
    killed at the execution tool's timeout, costing an error round-trip plus a
@@ -97,7 +98,7 @@ PRD="$(git rev-parse --show-toplevel)/.agents/skills/pr-watch/pr-digest"
    | --------------- | ----------------------------------------------------------------------------- |
    | `green`         | Check the completion gate below, then report.                                 |
    | `failures`      | Triage below.                                                                 |
-   | `open-comments` | Answer them below.                                                            |
+   | `open-comments` | Triage them below.                                                            |
    | `pending`       | Checks are still running (you woke early, or one registered late). Back to 1. |
    | `out-of-sync`   | Push or reconcile, then back to 1.                                            |
 
@@ -128,8 +129,19 @@ do not mutate external checks without authorization.
 
 ## Comments
 
-Judge each on merits. Review bots are confidently wrong often enough to check,
-and a wrong fix is worse than a declined comment.
+### Triage bot feedback across rounds
+
+- Compare each claim with the current code and prior decisions. Match the
+  affected behavior, location and evidence even when Qodo changes the title,
+  order or comment ID. An edited summary or a “new” badge alone changes nothing.
+- Skip duplicates, stale findings and minor preferences such as optional
+  wording or style tweaks. Revisit a decision when the relevant code changes
+  or new evidence challenges it. Verify concrete failures regardless of severity.
+- Skip noise without a push, repeat reply or user update. When a review mixes
+  old and new items, handle only the new actionable ones. Human requests,
+  required checks and formal requests for changes still need attention.
+
+### Respond to actionable feedback
 
 - The flagged code should not exist (unrun harness, speculative path, scope the
   PR does not need) → remove it, validate, and reply that it was removed.
@@ -145,8 +157,7 @@ Do not add a "just in case" guard for a finding you have shown to be wrong;
 reply instead (AGENTS.md). Every push reruns CI, so handle every finding on the
 current head first and push the real fixes together.
 
-Mark a comment handled only after the change, the validation, and the reply have
-all succeeded.
+For a fix, confirm both validation and the reply succeeded before marking it handled.
 
 ```bash
 "$PRD" --reply <comment-id> "<public-safe reply>"
@@ -165,15 +176,20 @@ URL as a Markdown link or on its own; sentence-ending punctuation is accepted.
 An edit to an inline or conversation root after your reply reopens the finding
 (`updated_at` moves past the reply).
 
-Qodo keeps its findings in one "Code Review by Qodo" comment that it edits on
-every new head, so the digest reads that comment's latest review and lists each
-finding Qodo has not marked resolved or outdated as `(qodo N)`, with its
-category and whether it is new. Each blocks until Qodo resolves it or you post a
-conversation comment that quotes the comment's permalink and the finding's
-title; one comment can answer several. An answered finding stays listed as
-answered and does not reopen when Qodo re-reviews a new head; a finding with a
-new title is a new finding, and an edit that adds one wakes `--watch`. The
-`qodo reviewed` line names the commit Qodo last covered; if it is not the head,
+The digest shows low and medium severity Qodo summary findings and
+maintainability rule suggestions as advisory. Explicit high, critical and
+security tags take priority. Untagged bugs and unknown tags still require
+triage. Check advisory titles even on a green verdict and read the source
+comment if the impact is unclear. Apply the same judgment to T3 notifications.
+Only actionable findings need a reply or another push.
+
+Qodo edits one review comment across pushes. For findings that need a reply,
+post one combined response per round. Link the full review comment permalink
+and quote each exact finding title alongside its disposition. The digest uses
+both to recognize answers across edits. It can surface a renamed duplicate as
+a new `(qodo N)` item. Apply the triage above even then.
+
+The `qodo reviewed` line names the commit Qodo last covered; if it is not the head,
 Qodo has not produced a signal on that SHA yet. A Qodo summary, in-progress
 review, or blocked notice keeps the watch active. If the PR is routed to
 CodeRabbit or Greptile, the watch waits for that reviewer's result on the head.
@@ -183,7 +199,7 @@ Review summaries block only while that reviewer has an active change request;
 a later approval or dismissal clears it. A general comment does not override
 a change request.
 
-The digest prints each finding in full once, then lists it as a one-liner while
+The digest prints each blocking finding in full once, then lists it as a one-liner while
 it stays open, so nothing is hidden and re-observing is cheap. `--all` reprints
 everything. Fetch a raw body only when the excerpt genuinely isn't enough.
 
@@ -219,14 +235,16 @@ gh api graphql -f query='mutation($id:ID!){
 
 Finish only when one observation of a single SHA proves all of:
 
-1. `VERDICT green` — local, upstream, and PR head agree; no failing check or
-   status, and every required check finished (every check, when the base names
-   none).
+1. Local, upstream and PR head agree. No check or status failed and every
+   required check finished (every check when the base names none). Expect
+   `VERDICT green`. If only skipped bot noise causes `VERDICT open-comments`,
+   independently verify checks and reviewer completion on this SHA before
+   proceeding. That verdict can mask pending checks or an active review.
 2. Every review bot has produced a signal on that SHA. If none has ever
    appeared, require two consecutive observations separated by a full wait
    before concluding none is configured.
-3. Every root comment is answered — inline review threads and conversation
-   comments alike — and no new one appeared.
+3. Every human comment and actionable bot finding is answered. No new
+   actionable feedback or outstanding change request remains.
 4. At least one full wait happened after your last push or reply.
 
 For a UI change, once the screenshot gallery for that SHA is published, put the

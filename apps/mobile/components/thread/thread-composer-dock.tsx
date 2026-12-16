@@ -269,6 +269,8 @@ function PendingAttachmentChip({
     );
   }
 
+  const isImage = attachment.mimeType.startsWith("image/");
+
   return (
     <View
       style={{
@@ -283,9 +285,14 @@ function PendingAttachmentChip({
         paddingVertical: 8,
       }}
     >
-      <NativeSymbol ios="paperclip" android="attach" size={16} color={tokens.mutedForeground} />
+      <NativeSymbol
+        ios={isImage ? "photo" : "paperclip"}
+        android={isImage ? "image-outline" : "attach"}
+        size={16}
+        color={tokens.mutedForeground}
+      />
       <Text style={{ color: tokens.foreground, maxWidth: 140 }} numberOfLines={1}>
-        {attachment.name}
+        {isImage ? t`Image` : attachment.name}
       </Text>
       <Pressable
         accessibilityRole="button"

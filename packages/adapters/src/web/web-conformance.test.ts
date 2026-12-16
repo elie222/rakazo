@@ -10,6 +10,7 @@ import {
 import { ParallelWebProvider } from "../providers/web/parallel/parallel-web.js";
 import { parallelMcpFixture } from "../providers/web/parallel/parallel-web.test-support.js";
 
+import { webWithJsonSearch } from "./json-web-search.js";
 import { createWebProvider } from "./web-provider-factory.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -192,5 +193,24 @@ describe("web provider conformance", () => {
       },
     });
     await assertWebConformance(provider);
+  });
+
+  it("retries lazy json search loader after a transient load failure", async () => {
+    let attempts = 0;
+    const provider = webWithJsonSearch(
+      { id: "test-json", keyless: false },
+      new FakeWebProvider(),
+      async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("loader failed");
+        return async () => [{ url: "https://example.test/ok", title: "OK", snippet: "ok" }];
+      },
+    );
+
+    await expect(provider.search({ query: "q" }, ctx)).rejects.toThrow("loader failed");
+    await expect(provider.search({ query: "q" }, ctx)).resolves.toEqual([
+      { url: "https://example.test/ok", title: "OK", snippet: "ok" },
+    ]);
+    expect(attempts).toBe(2);
   });
 });

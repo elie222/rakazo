@@ -44,6 +44,8 @@ export async function afterSpaceDeparture(
       deps.meetings.stopForDepartedMember({ spaceId: actor.spaceId, userId: departedUserId }),
     );
   await Promise.all(departure.events.map(({ threadId, seq }) => deps.events.notify(threadId, seq)));
+  // A remaining member may have inherited owner permissions.
+  await deps.events.publishSpaceChange?.(actor.spaceId, "capabilities");
   // Their routines pass to the owner, paused.
   await deps.events.publishSpaceChange?.(actor.spaceId, "routines");
   await stopCancelledGroupRuns(deps, actor, departure).catch((error) => {

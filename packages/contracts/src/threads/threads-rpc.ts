@@ -267,7 +267,7 @@ export const threadsRpc = {
      * may have, and `organizations` that `organizations.list` and `organizations.members.list`
      * may have; each is sent once when the stream opens.
      */
-    subscribe: oc.output(
+    subscribe: oc.input(z.object({ desktopAlerts: z.literal(true).optional() }).optional()).output(
       eventIterator(
         z.object({
           type: z.enum([
@@ -278,6 +278,8 @@ export const threadsRpc = {
             "heartbeat",
           ]),
           alert: ChatAlertSchema.optional(),
+          /** Only chat events contributed to this roster signal. */
+          chatOnly: z.literal(true).optional(),
         }),
       ),
     ),
@@ -334,6 +336,11 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ following: z.boolean() })),
+    /** The desktop app's token for notifications while it is closed. NOT_FOUND when the server
+     * cannot send them. */
+    registerDesktopPush: oc
+      .input(z.object({ token: z.string().regex(/^[a-fA-F0-9]{64,200}$/) }))
+      .output(z.object({ ok: z.literal(true) })),
     /**
      * Lets the server start this phone's live status card when the user's bots get to work from
      * another device. `token` is the phone's token for starting cards, again whenever it changes.

@@ -1,9 +1,12 @@
 import type { IpcMainInvokeEvent } from "electron";
 import { ipcMain } from "electron";
-import { desktop, permissionTarget, replacedAppTarget } from "../desktop-state.js";
+import { desktop, permissionTarget, pointAskTarget, replacedAppTarget } from "../desktop-state.js";
 import { fromPageAppShell } from "../page-apps/app/page-app-shell.js";
+import { fromPointOverlay } from "../point-ask/point-overlays.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { fromAppFrame } from "../windows/app-frame.js";
+import { fromOfflineFrame } from "../windows/offline-recovery.js";
+import { serverWindowTarget } from "../windows/server-windows.js";
 import type {
   IpcArgs,
   IpcChannel,
@@ -33,9 +36,18 @@ export type IpcHandler<Name extends IpcChannelName> = (
 export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
   try {
     if (window === "pageApp") return fromPageAppShell(desktop.pageAppWindow, event);
+    if (window === "pointOverlay") return fromPointOverlay(event);
+    if (window === "offline") return fromOfflineFrame(event);
+    if (window === "pointAsk") return fromAppFrame(pointAskTarget(), event);
+    if (window === "appOrPoint" || window === "backgroundOrPoint")
+      return (
+        fromAppFrame(pointAskTarget(), event) ||
+        sentFrom(window === "appOrPoint" ? "app" : "appOrBackground", event)
+      );
     if (window !== "setup")
       return (
         fromAppFrame(permissionTarget(), event) ||
+        (window !== "app" && fromAppFrame(serverWindowTarget(event.sender), event)) ||
         (window === "appOrReplaced" && fromAppFrame(replacedAppTarget(), event))
       );
     const setup = desktop.setupWindow;
@@ -60,7 +72,12 @@ export function sentFrom(window: IpcWindow, event: IpcCaller): boolean {
  * window is still reported.
  */
 function expected(window: IpcWindow, event: IpcCaller): boolean {
-  return window === "app" && fromAppFrame(replacedAppTarget(), event);
+  if (fromAppFrame(pointAskTarget(), event)) return true;
+  return (
+    ["app", "appOrBackground", "appOrPoint", "backgroundOrPoint"].includes(window) &&
+    (fromAppFrame(replacedAppTarget(), event) ||
+      fromAppFrame(serverWindowTarget(event.sender), event))
+  );
 }
 
 /** A page that keeps calling cannot flood the reports, and one early report cannot hide a later caller. */

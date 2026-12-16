@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
-import { listVaultItems } from "@rakazo/adapters";
+import { FakeSandboxProvider, listVaultItems } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -131,6 +131,7 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     installAuditEventStore(prisma);
     const deps = {
       prisma,
+      sandbox: new FakeSandboxProvider(),
       billing: { syncSeats },
       jobs: { cancel: cancelJob, enqueue: enqueueJob, enqueueManyIn: vi.fn(async () => undefined) },
       events: { ...createThreadEvents(prisma), notify },
@@ -244,6 +245,18 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         },
       }),
     ).resolves.toMatchObject({ role: "guest" });
+    const inbox = await call(invitee.actor, "spaces/list", { inbox: true });
+    expect(inbox.json.spaces).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: invitee.spaceId,
+          inboxOrganizationId: invitee.organizationId,
+        }),
+      ]),
+    );
+    const guest = (inbox.json.spaces as { id: string }[]).find((space) => space.id === home);
+    expect(guest).toBeDefined();
+    expect(guest).not.toHaveProperty("inboxOrganizationId");
     // Joining one Space never opens the owner's personal default Space.
     await expect(
       system.spaceMember.findUnique({
@@ -407,7 +420,13 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
         name: "Groceries",
         prompt: "List groceries",
         computerPromptHash: "invitee-approved",
-        crons: ["0 9 * * 1"],
+        crons: [],
+        watch: {
+          kind: "tool",
+          tool: "list_items",
+          installId: "invitee-install",
+          args: { list: "groceries" },
+        },
         watchState: { fingerprint: "invitee-account" },
         accountFailures: 3,
       },
@@ -494,9 +513,8 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     await expect(
       system.chatGroup.findUniqueOrThrow({ where: { id: group.id } }),
     ).resolves.toMatchObject({ userId: owner.id, sectionId: movedSection.id });
-    await expect(
-      system.routine.findUniqueOrThrow({ where: { id: routine.id } }),
-    ).resolves.toMatchObject({
+    const transferred = await system.routine.findUniqueOrThrow({ where: { id: routine.id } });
+    expect(transferred).toMatchObject({
       userId: owner.id,
       // The member approved it for their own computer, not the owner's.
       computerPromptHash: null,
@@ -504,6 +522,21 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
       nextRunAt: null,
       watchState: null,
       accountFailures: 0,
+    });
+    const resume = (tool?: string) =>
+      call(inSpace(owner.actor, home), "routines/update", {
+        routineId: routine.id,
+        active: true,
+        ...(tool ? { watch: { kind: "tool", tool, args: {} } } : {}),
+      });
+    expect((await resume()).status).toBe(400);
+    expect((await resume("list_items")).status).toBe(400);
+    expect((await resume("list_orders")).status).toBe(200);
+    expect(transferred.watch).toEqual({
+      routeKey: "transferred",
+      kind: "tool",
+      tool: "list_items",
+      args: { list: "groceries" },
     });
     await expect(
       system.botSection.findUnique({ where: { id: mergedSection.id } }),
@@ -735,12 +768,14 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     const spaces = listed.json.spaces as Array<Record<string, unknown>>;
     expect(spaces.find((space) => space.id === invitee.spaceId)).toMatchObject({
       shared: false,
+      inHomeOrganization: true,
       isDefault: true,
       canRename: true,
     });
     expect(spaces.find((space) => space.id === home)).toMatchObject({
       name: "Home",
       shared: true,
+      inHomeOrganization: false,
       isDefault: false,
       canRename: false,
       canDelete: false,

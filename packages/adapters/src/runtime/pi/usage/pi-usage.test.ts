@@ -1212,14 +1212,17 @@ describe("Pi usage accounting", () => {
   it.each([
     ["google-generative-ai", 1200, 0.0010125],
     ["google-vertex", 1200, 0.0010125],
+    ["mistral-conversations", 1200, 0.0010125],
     ["google-generative-ai", 0, null],
+    ["mistral-conversations", 0, null],
   ] as const)(
     "prices a %s call by its prompt count unless it reported no usage (input %i)",
     async (api, input, costUsd) => {
+      const mistral = api === "mistral-conversations";
       const googleModel: Model<Api> = {
         ...model,
-        provider: "google",
-        id: "gemini-fixture",
+        provider: mistral ? "mistral" : "google",
+        id: mistral ? "mistral-fixture" : "gemini-fixture",
         api,
         cost: { input: 0.75, output: 3.75, cacheRead: 0.075, cacheWrite: 0 },
       };
@@ -1230,7 +1233,7 @@ describe("Pi usage accounting", () => {
         api,
         provider: googleModel.provider,
         model: googleModel.id,
-        // Pi's Google usage: the whole prompt as input, cache reads zero unless reported.
+        // Pi's Google and Mistral usage: uncached prompt as input, cache reads zero unless reported.
         usage: {
           input,
           output,

@@ -5,6 +5,7 @@ import type { Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { MediaModelsView, ModelCredential, ModelRoleSettings } from "@rakazo/contracts";
 import {
+  activeBotId,
   captureScreenshot,
   chooseOption,
   completeOnboarding,
@@ -627,6 +628,32 @@ test("model funding connections", async ({ page }, testInfo) => {
   });
 });
 
+test("Bot models shows a bot and the routine that inherits its model", async ({
+  page,
+}, testInfo) => {
+  await signup(page, `models-in-use-${Date.now()}@rakazo.test`, "password12", "Bot models");
+  await completeOnboarding(page);
+  const botId = activeBotId(page);
+  await rpc(page, "routines/create", {
+    botId,
+    name: "Morning digest",
+    prompt: "Summarize today",
+    crons: ["0 9 * * *"],
+    timezone: "UTC",
+    active: false,
+  });
+  await openUserSettings(page, "models");
+  const section = page.getByTestId("models-in-use");
+  await section.getByRole("button", { name: "Bot models" }).click();
+  const group = section.getByTestId(`models-in-use-bot-${botId}`);
+  const bot = group.getByRole("button", { name: "Change model for Chief" });
+  const routine = group.getByRole("button", { name: "Change model for Morning digest" });
+  await expect(bot).toContainText("Follows main model");
+  await expect(routine).toContainText("Follows bot");
+  await section.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "models-in-use");
+});
+
 test("image and video models are chosen from the connections that make them", async ({
   page,
 }, testInfo) => {
@@ -689,6 +716,7 @@ test("image and video models are chosen from the connections that make them", as
   });
   await page.reload();
   await openUserSettings(page, "models");
+  await page.getByRole("button", { name: /More models/ }).click();
   const image = page.getByRole("button", { name: "Change Image model" });
   await expect(image).toHaveText("OpenAI: GPT Image 2OpenRouter");
   await expect(page.getByRole("button", { name: "Change Video model" })).toHaveText(

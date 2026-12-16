@@ -10,13 +10,14 @@ import type {
   Space,
   ThreadSnapshot,
 } from "@rakazo/contracts";
+import { WORKSPACE_APPS } from "@rakazo/contracts";
 import { reorderBotTo } from "@rakazo/core";
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
 import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { matchPath, useLocation } from "react-router-dom";
 import { linkedPlanSearch } from "../../../lib/billing/plan-selection";
 import {
   applyAccountCapabilities,
@@ -40,6 +41,7 @@ import {
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { readLabSnapshot } from "../../../lib/use-lab";
 import type { ThreadState } from "../chat/use-thread-state";
 import type { useShellNavigation } from "../use-shell-navigation";
 import { firstThreadRoute } from "../use-shell-navigation";
@@ -52,6 +54,10 @@ function routeChatListed(route: ChatRoute, bots: readonly Bot[], groups: readonl
   return route.groupId
     ? groups.some((group) => group.id === route.groupId)
     : bots.some((bot) => bot.id === route.botId);
+}
+
+function workspaceAppAt(pathname: string) {
+  return WORKSPACE_APPS.find((app) => matchPath({ path: app.webPath, end: false }, pathname));
 }
 
 /** Start a revisited Space with its last roster while fresh bootstrap data loads. */
@@ -114,21 +120,35 @@ export function useSpaceRoster({
   // A failed first load falls back to the shell, whose re-reads and footer can still recover.
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [bootstrapMe, setBootstrapMe] = useState<Me | null | undefined>(seed?.me);
+  const openSpaceId = useRef(bootstrapMe?.spaceId);
+  openSpaceId.current = bootstrapMe?.spaceId;
   // Set when the first load failed without a seed: roster re-reads then fetch the account too,
   // or what it decides (Labs, Billing, ...) would stay hidden until a reload.
   const meMissingRef = useRef(false);
+  const pendingRouteDecisionRef = useRef<(() => void) | null>(null);
   const accountLoadFailed = useCallback(() => {
     meMissingRef.current = true;
     setBootstrapMe(null);
   }, []);
+  // A missing account recovers from whichever arrives first: the re-read or a settings save.
+  const recoverAccount = useCallback((me: Me) => {
+    if (!meMissingRef.current) return false;
+    meMissingRef.current = false;
+    applyAccountCapabilities(me);
+    const decide = pendingRouteDecisionRef.current;
+    pendingRouteDecisionRef.current = null;
+    decide?.();
+    return true;
+  }, []);
   // An account arriving another way (a settings save) is newer than a pending re-read, and a
   // shell that is gone must not apply its account over the next one's.
   useEffect(() => {
-    if (bootstrapMe) meMissingRef.current = false;
-  }, [bootstrapMe]);
+    if (bootstrapMe) recoverAccount(bootstrapMe);
+  }, [bootstrapMe, recoverAccount]);
   useEffect(
     () => () => {
       meMissingRef.current = false;
+      pendingRouteDecisionRef.current = null;
     },
     [],
   );
@@ -147,6 +167,9 @@ export function useSpaceRoster({
   /** The chat the URL names now, not at the shell's last render; null on another page's URL. */
   const liveRoute = useCallback((): ChatRoute | null => {
     const { pathname } = window.location;
+    // Bootstrap can enable a workspace route before the router replaces the chat shell.
+    const app = workspaceAppAt(pathname);
+    if (app && readLabSnapshot(app.id)) return null;
     const route = initialBootstrapTarget(pathname, false);
     if (!route || route.botId || route.groupId) return route;
     // Only the router knows which chatless paths under /app are the shell's: those it rendered.
@@ -166,18 +189,17 @@ export function useSpaceRoster({
         // re-read tries again.
         void rpc.me().then(
           (me) => {
-            if (!meMissingRef.current) return;
-            meMissingRef.current = false;
-            applyAccountCapabilities(me);
-            setBootstrapMe((previous) => previous ?? me);
+            if (recoverAccount(me)) setBootstrapMe((previous) => previous ?? me);
           },
           () => {},
         );
       }
+      // An implicit landing Space can change during a pause. Keep this chat's roster.
+      const options = { context: { spaceId: openSpaceId.current } };
       const [navigation, archived, archivedGroupList] = await Promise.all([
-        rpc.spaces.list({ avatarFiles: true }),
-        includeArchived ? rpc.bots.listArchived() : Promise.resolve(null),
-        includeArchived ? rpc.groups.listArchived() : Promise.resolve(null),
+        rpc.spaces.list({ avatarFiles: true, inbox: true }, options),
+        includeArchived ? rpc.bots.listArchived(undefined, options) : Promise.resolve(null),
+        includeArchived ? rpc.groups.listArchived(undefined, options) : Promise.resolve(null),
       ]);
       const { bots: list, botSections: sections, groups: groupList } = navigation.current;
       markOnce("rk:renderer:bots-response");
@@ -206,31 +228,45 @@ export function useSpaceRoster({
       setFirstBotDue(navigation.firstBotDue !== false);
       setInitialBotsLoaded(true);
       botsRefreshApplied.current = request;
-      const route = liveRoute();
-      if (!route) return;
-      if (
-        includeArchived &&
-        list.length === 0 &&
-        archived?.length === 0 &&
-        groupList.length === 0 &&
-        archivedGroupList?.length === 0 &&
-        !navigation.spaces.some((space) => space.hasContent) &&
-        navigation.firstBotDue !== false
-      ) {
-        // Only the very first bot everywhere needs onboarding, which the server
-        // says: an empty space beside used ones, or in a new organization of
-        // someone who has chatted before, stays in the app so it can be
-        // switched from, filled or deleted instead of trapping the user.
-        navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
+      pendingRouteDecisionRef.current = null;
+      const decideRoute = (route: ChatRoute) => {
+        if (
+          includeArchived &&
+          list.length === 0 &&
+          archived?.length === 0 &&
+          groupList.length === 0 &&
+          archivedGroupList?.length === 0 &&
+          !navigation.spaces.some((space) => space.hasContent) &&
+          navigation.firstBotDue !== false
+        ) {
+          // Only the very first bot everywhere needs onboarding, which the server
+          // says: an empty space beside used ones, or in a new organization of
+          // someone who has chatted before, stays in the app so it can be
+          // switched from, filled or deleted instead of trapping the user.
+          navigate(`/onboarding${linkedPlanSearch(window.location.search)}`, { replace: true });
+          return;
+        }
+        // The chat a switch is opening is in the other space's roster, and moving the route cancels it.
+        if (switchingSpace.current?.()) return;
+        if (!routeChatListed(route, list, groupList)) {
+          redirectKeepingOverlay(firstThreadRoute(list, groupList));
+        }
+      };
+      const pathname = window.location.pathname;
+      if (meMissingRef.current && workspaceAppAt(pathname)) {
+        // The account read may enable this workspace app, so wait for it before moving off.
+        pendingRouteDecisionRef.current = () => {
+          if (window.location.pathname !== pathname) return;
+          const route = liveRoute();
+          if (route) decideRoute(route);
+        };
         return;
       }
-      // The chat a switch is opening is in the other space's roster, and moving the route cancels it.
-      if (switchingSpace.current?.()) return;
-      if (!routeChatListed(route, list, groupList)) {
-        redirectKeepingOverlay(firstThreadRoute(list, groupList));
-      }
+      const route = liveRoute();
+      if (!route) return;
+      decideRoute(route);
     },
-    [navigate, liveRoute],
+    [navigate, liveRoute, recoverAccount],
   );
 
   /**
@@ -367,6 +403,9 @@ export function useSpaceRoster({
     refreshBots,
     reorderRosterBot,
     addCreatedBot,
+    botOrderEpochRef,
+    savingBotOrderRef,
+    pendingBotOrderRef,
   };
 }
 
@@ -474,13 +513,24 @@ export function useSpaceBootstrap({
       const { me, chat, ...lists } = state;
       const previous = queryClient.getQueryData(spaceSeedKey(userId ?? null, me.spaceId));
       if (!previous) return;
-      saveSeed(seedOnLeave(previous, { ...lists, me }, chat, snapshotRef.current), chat);
+      // A pinned search page can have the latest cursor while omitting recent messages.
+      saveSeed(
+        seedOnLeave(
+          previous,
+          { ...lists, me },
+          chat,
+          snapshotRef.current,
+          thread.pinnedAroundRef.current?.threadId,
+        ),
+        chat,
+      );
     };
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     const appliedAtStart = botsRefreshApplied.current;
+    const botOrderEpochAtStart = roster.botOrderEpochRef.current;
     void takeInitialBootstrap(botId ?? startChat?.botId, groupId)
       .then((bootstrap) => {
         // Kept for the space it belongs to, so switching back to it can paint at once.
@@ -492,7 +542,15 @@ export function useSpaceBootstrap({
         // committed (failed refreshes bump epoch but not botsRefreshApplied).
         const applyBotLists = appliedAtStart === botsRefreshApplied.current;
         if (applyBotLists) {
-          setBots(bootstrap.bots);
+          // A seeded shell shows its roster before this load answers, so the user may already
+          // have reordered it. This load was requested before that and would put the old order back.
+          if (
+            botOrderEpochAtStart === roster.botOrderEpochRef.current &&
+            !roster.savingBotOrderRef.current &&
+            roster.pendingBotOrderRef.current === null
+          ) {
+            setBots(bootstrap.bots);
+          }
           setBotSections(bootstrap.botSections);
           setArchivedBots(bootstrap.archivedBots);
           setArchivedGroups(bootstrap.archivedGroups);

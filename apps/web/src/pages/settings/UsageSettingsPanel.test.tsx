@@ -335,15 +335,31 @@ it("does not show the previous selection's numbers while the next one loads", as
   }
 });
 
-it("marks a token total that leaves out calls with no count", async () => {
+it("marks every figure that leaves out calls which did not report it", async () => {
   const panel = await renderPanel();
   try {
-    breakdown.fetch.mockImplementation(async (input: Input) => {
+    const caption = "+ means some calls did not report this figure.";
+    expect(panel.container.textContent).not.toContain(caption);
+    breakdown.fetch.mockImplementation(async (input: Input): Promise<UsageBreakdown> => {
       const usage = usageFor(input);
-      return { ...usage, totals: { ...usage.totals, tokensPartial: true } };
+      return {
+        ...usage,
+        totals: { ...usage.totals, partial: ["totalTokens", "costUsd"] },
+        models: usage.models.map((row) => ({ ...row, partial: ["inputTokens", "cachedTokens"] })),
+        overTime: usage.overTime.map((row) => ({ ...row, partial: ["totalTokens"] })),
+      };
     });
     await panel.pick("Today");
-    expect(panel.totals()).toEqual(["3", "467+", "$0.04"]);
+    expect(panel.totals()).toEqual(["3", "467+", "$0.04+"]);
+    expect(
+      [...panel.container.querySelectorAll("tbody td")].slice(1).map((cell) => cell.textContent),
+    ).toEqual(["3", "399+", "250+", "1", "$0.04"]);
+    expect(
+      panel.container
+        .querySelector('[data-testid="usage-bars"] button')
+        ?.getAttribute("aria-label"),
+    ).toBe("Nov 10: 400+ tokens, $0.04");
+    expect(panel.container.textContent).toContain(caption);
   } finally {
     await panel.unmount();
   }

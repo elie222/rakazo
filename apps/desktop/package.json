@@ -1,7 +1,7 @@
 {
   "name": "@rakazo/desktop",
   "productName": "Rakazo",
-  "version": "0.27.0",
+  "version": "0.31.0",
   "author": {
     "name": "Rakazo"
   },
@@ -10,7 +10,7 @@
   "main": "dist/launch.js",
   "scripts": {
     "dev": "pnpm build && electron .",
-    "build": "node scripts/build.mjs && node scripts/copy-static.mjs && node scripts/build-speech.mjs",
+    "build": "node scripts/build.mjs && node scripts/copy-static.mjs && node scripts/build-speech.mjs && node scripts/build-speech.mjs point",
     "pack": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --mac --win --linux",
     "pack:dir": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --dir",
     "check": "tsrs --noEmit -p tsconfig.json && tsrs --noEmit -p tsconfig.jsdom.json && tsrs --noEmit -p e2e/tsconfig.json && tsrs --noEmit -p scripts/tsconfig.json",
@@ -19,22 +19,22 @@
     "release": "pnpm --filter @rakazo/web build && pnpm build && electron-builder --publish never"
   },
   "dependencies": {
-    "@sentry/electron": "8.3.0",
+    "@sentry/electron": "8.5.0",
     "electron-updater": "6.8.12",
     "koffi": "3.3.7"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
+    "@playwright/test": "1.66.0",
     "@rakazo/adapters": "workspace:*",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/logging": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",
-    "electron": "45.2.3",
+    "electron": "45.7.0",
     "electron-builder": "26.18.1",
     "esbuild": "0.28.2",
     "typescript": "7.0.2",
-    "vitest": "5.1.0",
+    "vitest": "5.1.2",
     "yaml": "2.9.1"
   },
   "build": {
@@ -93,6 +93,10 @@
           "to": "speech/rakazo-speech"
         },
         {
+          "from": "build/point/rakazo-point",
+          "to": "point/rakazo-point"
+        },
+        {
           "from": "assets/es.lproj",
           "to": "es.lproj"
         },
@@ -137,6 +141,12 @@
     },
     "win": {
       "icon": "assets/icon.ico",
+      "extraResources": [
+        {
+          "from": "native/point/point-windows.ps1",
+          "to": "point/point-windows.ps1"
+        }
+      ],
       "target": [
         "nsis"
       ],
@@ -144,6 +154,12 @@
     },
     "linux": {
       "executableName": "rakazo",
+      "extraResources": [
+        {
+          "from": "native/point/point-linux.py",
+          "to": "point/point-linux.py"
+        }
+      ],
       "icon": "assets/icon.png",
       "target": [
         "AppImage"

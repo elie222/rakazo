@@ -89,6 +89,13 @@ export default function SettingsLayout() {
       />
       <Stack.Screen name="archived-bots" options={{ title: t`Archived` }} />
       <Stack.Screen name="change-password" options={{ title: t`Change password` }} />
+      <Stack.Screen
+        name="feedback/index"
+        options={{
+          ...glassHeaderOptions(t`Send feedback`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       <Stack.Screen name="signup-survey" options={{ headerShown: false }} />
       <Stack.Screen name="language" options={glassHeaderOptions(t`Language`)} />
       <Stack.Screen name="app-icon" options={glassHeaderOptions(t`App icon`)} />
@@ -162,6 +169,13 @@ export default function SettingsLayout() {
         name="organization/models"
         options={{
           ...glassHeaderOptions(t`Models`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen
+        name="organization/integrations"
+        options={{
+          ...glassHeaderOptions(t`Integrations`),
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />

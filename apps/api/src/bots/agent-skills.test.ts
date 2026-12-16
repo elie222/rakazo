@@ -94,7 +94,14 @@ function setup(rows: SavedSkillRow[] = []) {
       return { hiddenBuiltinSkills };
     }),
   };
+  const space = {
+    findFirst: vi.fn(async () => ({
+      organizationId: "org",
+      organization: { allowPersonalPlugins: true, members: [] },
+    })),
+  };
   const tx = {
+    space,
     agentSkill,
     routine,
     user,
@@ -102,7 +109,6 @@ function setup(rows: SavedSkillRow[] = []) {
     $queryRaw: vi.fn(async () => []),
   };
   const $transaction = vi.fn(async (run: (client: typeof tx) => unknown) => run(tx));
-  const space = { findFirst: vi.fn(async () => null) };
   const prisma = { agentSkill, space, user, $transaction } as unknown as PrismaClient;
   const publishSpaceChange = vi.fn(async () => undefined);
   return {
@@ -221,7 +227,10 @@ describe("renaming a skill", () => {
       "Run @Weekly review.",
       "Run @Saved review.",
     ]);
-    expect(publishSpaceChange.mock.calls).toEqual([[actor.spaceId, "routines"]]);
+    expect(publishSpaceChange.mock.calls).toEqual([
+      [actor.spaceId, "routines"],
+      [actor.spaceId, "capabilities"],
+    ]);
   });
 
   it("reaches routines in every space a skill available everywhere is renamed from", async () => {
@@ -236,6 +245,7 @@ describe("renaming a skill", () => {
     expect(publishSpaceChange.mock.calls).toEqual([
       [actor.spaceId, "routines"],
       ["space-9", "routines"],
+      [actor.spaceId, "capabilities"],
     ]);
     // The other space's routines are read by owner, outside this request's Space.
     expect(queryRaw).toHaveBeenCalled();
@@ -256,11 +266,11 @@ describe("renaming a skill", () => {
     expect(publishSpaceChange).not.toHaveBeenCalled();
   });
 
-  it("leaves routines alone when the name is unchanged", async () => {
+  it("leaves routines alone when the name is unchanged and still signals capabilities", async () => {
     const { service, routines, publishSpaceChange } = setup([savedSkill("Saved review")]);
     await service.update(actor, { skillId: "saved-1", description: "Changed" });
     expect(routines.map((row) => row.prompt)).toEqual(["Run @Saved review.", "Run @Saved review."]);
-    expect(publishSpaceChange).not.toHaveBeenCalled();
+    expect(publishSpaceChange.mock.calls).toEqual([[actor.spaceId, "capabilities"]]);
   });
 });
 

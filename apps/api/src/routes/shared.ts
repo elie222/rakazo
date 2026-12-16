@@ -23,6 +23,8 @@ import {
   resolveBotAvatarSet,
   resolveLabs,
 } from "@rakazo/contracts";
+import { abortableDelay, HIDDEN_PRODUCT_CHANGELOG_IDS } from "@rakazo/core";
+import type { ThreadEvents } from "@rakazo/db";
 import { chatPreferencesSelect } from "@rakazo/db";
 import { isAdmin } from "../auth/admins.js";
 import { effectiveSandboxProvider } from "../computers/computer-provider-config.js";
@@ -48,7 +50,10 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
         botAvatarSet: true,
         ...chatPreferencesSelect,
         notificationSounds: true,
+        unifiedInbox: true,
         labs: true,
+        createdAt: true,
+        dismissedChangelogIds: true,
         signupSurvey: { select: { userId: true } },
         signupSurface: true,
         billingTrialUsedAt: true,
@@ -125,6 +130,10 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     paymentWalletProvider: deps.paymentWallet
       ? { id: deps.paymentWallet.describe().id, name: deps.paymentWallet.displayName }
       : null,
+    accountCreatedAt: user.createdAt ? user.createdAt.toISOString() : undefined,
+    dismissedChangelogIds: [
+      ...new Set([...(user.dismissedChangelogIds ?? []), ...HIDDEN_PRODUCT_CHANGELOG_IDS]),
+    ],
   };
 }
 
@@ -201,8 +210,15 @@ export async function botsRunOwnModels(deps: RouterDeps, actor: Actor, botIds: s
     where: { id: { in: botIds }, spaceId: actor.spaceId },
     select: { modelProvider: true, modelId: true, modelCredentialId: true, thinkingLevel: true },
   });
+  const choices = new Map(
+    bots.map((bot) => [
+      JSON.stringify([bot.modelProvider, bot.modelId, bot.modelCredentialId]),
+      bot,
+    ]),
+  );
+  const reads = new Map<string, Promise<unknown>>();
   const credentials = await Promise.all(
-    bots.map(async (bot) => {
+    [...choices.values()].map(async (bot) => {
       const overrideCredential = bot.modelProvider
         ? await findConnectedModelCredential(
             deps.prisma,
@@ -210,7 +226,7 @@ export async function botsRunOwnModels(deps: RouterDeps, actor: Actor, botIds: s
             actor,
             bot.modelProvider,
             bot.modelId,
-            { preferredCredentialId: bot.modelCredentialId },
+            { preferredCredentialId: bot.modelCredentialId, reads },
           )
         : null;
       return selectConfiguredModel({ override: bot, overrideCredential, main: null, defaults: {} })
@@ -356,5 +372,21 @@ export async function* mergeStreams<T extends unknown[]>(
     remaining = 0;
     ready.length = 0;
     for (const stream of streams) void stream.return(undefined).catch(() => {});
+  }
+}
+
+export const SIGNAL_FAILURE_HOLD_MS = 30_000;
+export async function* userChanges(
+  userId: string,
+  follow: ThreadEvents["followRosterChanges"],
+  change: "roster" | "organizations",
+  signal: AbortSignal,
+) {
+  if (!follow) return;
+  try {
+    for await (const source of follow(userId, signal)) yield source ?? change;
+  } catch (error) {
+    await abortableDelay(SIGNAL_FAILURE_HOLD_MS, signal);
+    throw error;
   }
 }

@@ -1,6 +1,7 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
 import { readUsageTool } from "../billing/read-usage.tool-definition.js";
+import { devSandboxToolDefinition } from "../computers/dev-sandboxes/dev-sandbox.tool-definition.js";
 import { connectCredentialProxyTool } from "../credential-proxy/credential-proxy.tool-definition.js";
 import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
@@ -26,6 +27,7 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
 
 export const builtinAgentTools: ConnectorTool[] = [
   ...computerTools,
+  devSandboxToolDefinition,
   ...conversationTools,
   meetingTranscriptTool,
   ...teamChatTools,
@@ -71,7 +73,7 @@ export function bridgeToolDefinitions(
     },
     {
       name: USE_TOOL,
-      description: "Run a tool returned by find_tool this turn.",
+      description: "Run a tool loaded by find_tool. Reload it each turn, even if used before.",
       inputSchema: {
         type: "object",
         properties: {

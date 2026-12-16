@@ -279,9 +279,11 @@ export function mountPageAppRoutes(
     withApp(c, async (access, stillAuthorized) => {
       const follow = deps.events.followSpaceChanges;
       if (!follow) return c.json({ error: "Not found" }, 404, PAGE_APP_HEADERS);
-      const stop = new AbortController();
       const ended = c.req.raw.signal;
-      ended.addEventListener("abort", () => stop.abort(), { once: true });
+      if (ended.aborted) return new Response(null, { status: 499, headers: PAGE_APP_HEADERS });
+      const stop = new AbortController();
+      const onEnded = () => stop.abort();
+      ended.addEventListener("abort", onEnded, { once: true });
       const encoder = new TextEncoder();
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -289,6 +291,7 @@ export function mountPageAppRoutes(
             if (!stop.signal.aborted) controller.enqueue(encoder.encode(text));
           };
           const close = () => {
+            ended.removeEventListener("abort", onEnded);
             if (stop.signal.aborted) return;
             stop.abort();
             controller.close();
@@ -332,6 +335,7 @@ export function mountPageAppRoutes(
           );
         },
         cancel() {
+          ended.removeEventListener("abort", onEnded);
           stop.abort();
         },
       });

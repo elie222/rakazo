@@ -47,13 +47,17 @@ describe("followRosterChanges", () => {
     await flush();
     scope = { spaceIds: ["space-1"], threadIds: ["thread-1", "thread-2"] };
     await fanout.publish("thread:thread-1", JSON.stringify({ cursor: 4 }));
-    expect((await next).done).toBe(false);
+    expect(await next).toEqual({ done: false, value: "chat" });
     expect(fanout.topics()).toContain("thread:thread-2");
 
     next = iterator.next();
     await flush();
-    await publishRosterChange(fanout as never, { spaceIds: ["space-1"] });
-    expect((await next).done).toBe(false);
+    // A chat signal must not hide a membership change in the same burst.
+    await Promise.all([
+      publishRosterChange(fanout as never, { spaceIds: ["space-1"] }),
+      fanout.publish("thread:thread-1", ""),
+    ]);
+    expect(await next).toEqual({ done: false, value: undefined });
 
     next = iterator.next();
     await flush();
@@ -171,9 +175,8 @@ describe("publishRosterChange", () => {
     await publishRosterChange(
       fanout as never,
       { spaceIds: ["space-1"], userIds: ["user-1"] },
-      { sleep: async () => {} },
+      { sleep: async () => {}, waitForDelivery: true },
     );
-    await flush();
     expect(calls).toEqual(["roster-space:space-1", "roster-user:user-1", "roster-space:space-1"]);
   });
 });

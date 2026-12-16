@@ -193,13 +193,19 @@ describe("retrying a run whose setup failed", () => {
 
   async function retry(
     setupError: unknown,
-    options: { leaseValid?: boolean; findBot?: () => Promise<{ name: string }> } = {},
+    options: {
+      leaseValid?: boolean;
+      findBot?: () => Promise<{ name: string }>;
+      run?: Partial<typeof run> & { routineId?: string };
+      findRoutine?: () => Promise<unknown>;
+    } = {},
   ) {
     const requeueRun = vi.fn(async (_: { data: { error: string | null } }) => ({ count: 1 }));
     const recordAttempt = vi.fn(async (_: { data: { status: string; error: string | null } }) => ({
       id: "attempt-1",
     }));
     const priorAttempts = vi.fn(async () => []);
+    const findRoutine = vi.fn(options.findRoutine ?? (async () => null));
     const finalizeRun = vi.fn(async (_: { outcome: string; error: string }) => ({
       continuationRunId: null,
     }));
@@ -208,13 +214,14 @@ describe("retrying a run whose setup failed", () => {
         run: { updateMany: requeueRun },
         attempt: { update: recordAttempt, findMany: priorAttempts },
         bot: { findUnique: vi.fn(options.findBot ?? (async () => ({ name: "Chief" }))) },
+        routine: { findUnique: findRoutine },
       },
       jobs: { enqueue: vi.fn(async () => undefined) },
       events: { finalizeRun },
     } as unknown as ExecutorDeps;
     await retryRunSetup(
       deps,
-      run,
+      { ...run, ...options.run },
       { id: "attempt-1", workerId: "worker", fence: 2 },
       {
         resumeCheckpoint: null,
@@ -231,6 +238,7 @@ describe("retrying a run whose setup failed", () => {
       failedWith: finalizeRun.mock.calls[0]?.[0].error,
       requeueRun,
       priorAttempts,
+      findRoutine,
       ended: finalizeRun.mock.calls[0]?.[0],
       logged: sink.events.filter((event) => event.message === "run.setup_failed"),
     };
@@ -323,6 +331,18 @@ describe("retrying a run whose setup failed", () => {
     expect(ended.ended).toMatchObject({ outcome: "failed", error: failure.message });
     expect(ended.runError).toBeUndefined();
     expect(ended.logged).toEqual([expect.objectContaining({ level: "warn" })]);
+    expect(ended.findRoutine).not.toHaveBeenCalled();
+  });
+
+  it("checks the routine failure streak when a routine run fails setup with an oversized disk", async () => {
+    const ended = await retry(new SandboxDiskTooLargeError(), {
+      run: { trigger: "routine", routineId: "routine-1" },
+    });
+
+    expect(ended.ended).toMatchObject({ outcome: "failed" });
+    expect(ended.findRoutine).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "routine-1" } }),
+    );
   });
 
   it("waits out a database outage while ending the run", async () => {

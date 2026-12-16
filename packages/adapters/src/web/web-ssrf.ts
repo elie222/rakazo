@@ -15,7 +15,7 @@ import {
 } from "@rakazo/core";
 import type { Dispatcher } from "undici";
 import type { ResolvedAddress, ResolveHostname } from "../network/network-address.js";
-import { egressRefused } from "../network/network-address.js";
+import { egressRefused, privateAddressReason } from "../network/network-address.js";
 import { createCheckedProxyDispatcher } from "../network/proxy-dispatcher.js";
 import { dispatcherFetch, fetchPairedWithDispatcher } from "../network/undici-fetch.js";
 
@@ -439,7 +439,7 @@ async function readBodyPrefix(
 
 function assertPublicAddresses(addresses: ResolvedAddress[]): void {
   if (addresses.length === 0 || addresses.some((entry) => isNonPublicAddress(entry.address))) {
-    throw new Error("URL resolves to a private address");
+    throw new Error(`URL ${privateAddressReason(addresses)}`);
   }
 }
 

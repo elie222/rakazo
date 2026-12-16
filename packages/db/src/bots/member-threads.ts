@@ -177,35 +177,78 @@ export async function canManageBotConversationMode(
   return isSpaceOwner(prisma, actor);
 }
 
-/** Only the bot's creator or a Space owner switches who sees its chats. */
-async function assertCanChangeConversationMode(
-  prisma: Pick<PrismaClient, "spaceMember">,
-  actor: Pick<Actor, "spaceId" | "userId">,
-  bot: { userId: string },
-): Promise<void> {
-  if (!(await canManageBotConversationMode(prisma, actor, bot)))
-    throw new ClientError(
-      "FORBIDDEN",
-      "Only this bot's creator or a Space owner can change who sees its chats.",
-    );
-}
-
 /**
- * A private bot's instructions and settings shape every member's private chats, so only its
- * creator or a Space owner changes them; anyone in the Space still changes a shared bot.
+ * Checks whether `actor` can change this bot:
+ * - `modeChange` / `manageAccess`: bot owner or Space owner only.
+ * - `conversationMode === "private"`: bot owner or Space owner only (private-mode invariant).
+ * - Otherwise: bot owner, Space owner, or an `editor` (`access = "space"` with `spaceRole = "editor"`,
+ *   or `access = "selected"` with a `bot_members` row of role `"editor"`).
+ * If `access === "selected"` and `actor` has no visibility at all, throws `IsolationError` (NOT_FOUND).
  */
 export async function assertCanChangeBot(
-  prisma: Pick<PrismaClient, "spaceMember">,
+  prisma: Pick<PrismaClient, "spaceMember"> & Partial<Pick<PrismaClient, "botMember">>,
   actor: Pick<Actor, "spaceId" | "userId">,
-  bot: { userId: string; conversationMode?: string | null },
-  { modeChange = false }: { modeChange?: boolean } = {},
+  bot: {
+    id?: string;
+    userId: string;
+    conversationMode?: string | null;
+    access?: string | null;
+    spaceRole?: string | null;
+  },
+  {
+    modeChange = false,
+    manageAccess = false,
+    ignorePrivateMode = false,
+  }: { modeChange?: boolean; manageAccess?: boolean; ignorePrivateMode?: boolean } = {},
 ): Promise<void> {
-  if (modeChange) return assertCanChangeConversationMode(prisma, actor, bot);
-  if (isPrivateBot(bot) && !(await canManageBotConversationMode(prisma, actor, bot)))
+  const isOwner =
+    bot.userId === actor.userId ||
+    (typeof prisma.spaceMember?.findUnique === "function" && (await isSpaceOwner(prisma, actor)));
+  const selected = bot.access === "selected";
+  let memberRole: string | null = null;
+  if (selected && !isOwner) {
+    if (bot.id && prisma.botMember) {
+      const member = await prisma.botMember.findFirst({
+        where: { botId: bot.id, spaceId: actor.spaceId, userId: actor.userId },
+        select: { role: true },
+      });
+      if (!member) throw new IsolationError();
+      memberRole = member.role;
+    } else {
+      throw new IsolationError();
+    }
+  }
+  if (modeChange) {
+    if (!isOwner) {
+      throw new ClientError(
+        "FORBIDDEN",
+        "Only this bot's creator or a Space owner can change who sees its chats.",
+      );
+    }
+    return;
+  }
+  if (manageAccess) {
+    if (!isOwner) {
+      throw new ClientError(
+        "FORBIDDEN",
+        isPrivateBot(bot)
+          ? "Only this bot's creator or a Space owner can change this bot's settings."
+          : "Only this bot's owner or a Space owner can perform this action.",
+      );
+    }
+    return;
+  }
+  if (isOwner) return;
+  if (!ignorePrivateMode && isPrivateBot(bot)) {
     throw new ClientError(
       "FORBIDDEN",
       "Only this bot's creator or a Space owner can change this bot's settings.",
     );
+  }
+  const canEdit = selected ? memberRole === "editor" : bot.spaceRole !== "user";
+  if (!canEdit) {
+    throw new ClientError("FORBIDDEN", "You don't have permission to edit this bot.");
+  }
 }
 
 export async function lockBotForSettings(
@@ -213,8 +256,18 @@ export async function lockBotForSettings(
   actor: Pick<Actor, "spaceId" | "userId">,
   botId: string,
 ) {
-  const [bot] = await tx.$queryRaw<Array<{ userId: string; conversationMode: string }>>`
-    SELECT "userId", "conversationMode" FROM bots
+  const [bot] = await tx.$queryRaw<
+    Array<{
+      userId: string;
+      conversationMode: string;
+      access: string;
+      spaceRole: string;
+      computerId: string | null;
+      computerSwitching: boolean;
+      updatedAt: Date;
+    }>
+  >`
+    SELECT "userId", "conversationMode", "access", "spaceRole", "computerId", "computerSwitching", "updatedAt" FROM bots
     WHERE id = ${botId} AND "spaceId" = ${actor.spaceId} FOR UPDATE`;
   if (!bot) throw new IsolationError();
   return bot;
@@ -225,9 +278,11 @@ export async function assertCanChangeLockedBot(
   actor: Pick<Actor, "spaceId" | "userId">,
   botId: string,
   modeChange = false,
+  manageAccess = false,
 ) {
   const bot = await lockBotForSettings(tx, actor, botId);
-  await assertCanChangeBot(tx, actor, bot, { modeChange });
+  await assertCanChangeBot(tx, actor, { id: botId, ...bot }, { modeChange, manageAccess });
+  return bot;
 }
 
 /**
