@@ -6,7 +6,7 @@ import {
   runContinueJob,
   TransientModelError,
 } from "@rakazo/adapter-kit";
-import { ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
+import { providerRateLimitResetAt, ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   displayName,
@@ -91,7 +91,11 @@ export async function scheduleRoutineRetry(
     return false;
   }
   try {
-    const retryAt = Date.now() + ROUTINE_RETRY_DELAY_MS;
+    const now = Date.now();
+    const retryAt = Math.max(
+      now + ROUTINE_RETRY_DELAY_MS,
+      providerRateLimitResetAt(error.message, now) ?? now,
+    );
     const [routine, toolCalls, botMessages] = await Promise.all([
       deps.prisma.routine.findUnique({
         where: { id: run.routineId },
