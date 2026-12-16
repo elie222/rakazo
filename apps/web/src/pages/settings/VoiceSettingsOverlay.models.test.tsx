@@ -12,6 +12,7 @@ const voice = vi.hoisted(() => ({
   credentials: vi.fn(),
   status: vi.fn(),
   voices: vi.fn(),
+  lookupVoice: vi.fn(),
   models: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -136,14 +137,14 @@ it("offers the speech models a provider lists and follows the new model's voices
       );
     });
     const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
-    // Provider, voice and speech model, once the model list has loaded.
+    // Provider, speech model and voice, once the model list has loaded.
     await vi.waitFor(() => expect(selects()).toHaveLength(3));
-    expect(selects()[1]?.textContent).toContain("alloy");
+    expect(selects()[2]?.textContent).toContain("alloy");
     expect(speechModelInput(container)).toBeUndefined();
     const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
 
     // A voice picked earlier must not keep the form from following the next model change.
-    await act(async () => selects()[1]!.click());
+    await act(async () => selects()[2]!.click());
     await act(async () =>
       options()
         .find((option) => option.textContent === "nova")!
@@ -155,7 +156,7 @@ it("offers the speech models a provider lists and follows the new model's voices
       provider: "openrouter",
     });
 
-    await act(async () => selects()[2]!.click());
+    await act(async () => selects()[1]!.click());
     expect(options().map((option) => option.textContent)).toEqual([
       "Default",
       "Mistral: Voxtral",
@@ -172,8 +173,97 @@ it("offers the speech models a provider lists and follows the new model's voices
       provider: "openrouter",
       speechModel: "mistralai/voxtral-mini-tts-2603",
     });
-    await vi.waitFor(() => expect(selects()[1]?.textContent).toContain("en_paul"));
+    await vi.waitFor(() => expect(selects()[2]?.textContent).toContain("en_paul"));
     expect(voice.setVoice).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("names the default speech model and lets a voice ID be checked and confirmed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  voice.catalog.mockReset().mockResolvedValue([
+    {
+      id: "fish-audio",
+      name: "Fish Audio",
+      description: "",
+      transcribe: true,
+      speechModel: true,
+      speechModels: true,
+      defaultSpeechModel: "model-default",
+      voiceLookup: true,
+    },
+  ]);
+  let savedVoiceId = fish.voiceId;
+  voice.credentials
+    .mockReset()
+    .mockImplementation(async () => [{ ...fish, voiceId: savedVoiceId }]);
+  voice.status.mockReset().mockResolvedValue({ ready: true, provider: "fish-audio" });
+  voice.voices.mockReset().mockResolvedValue([{ id: "voice-1", label: "Starter" }]);
+  voice.models.mockReset().mockResolvedValue([
+    { id: "model-default", label: "Starter TTS" },
+    { id: "model-pro", label: "Pro TTS" },
+  ]);
+  voice.lookupVoice.mockReset().mockResolvedValue({
+    id: "custom-voice-42",
+    label: "Morgan",
+    description: "Warm · en",
+  });
+  voice.setVoice.mockReset().mockImplementation(async (input: { voiceId: string }) => {
+    savedVoiceId = input.voiceId;
+    return { ready: true, provider: "fish-audio", voiceId: input.voiceId };
+  });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        withQueries(<VoiceSettingsOverlay embedded scope="account" onClose={() => undefined} />),
+      );
+    });
+    const selects = () => [...container.querySelectorAll<HTMLElement>('[role="combobox"]')];
+    await vi.waitFor(() => expect(selects()).toHaveLength(3));
+    expect(selects()[1]?.textContent).toContain("Default (Starter TTS)");
+
+    // Voice ID lookup stays folded until asked for.
+    expect(container.querySelector('input[aria-label="Voice ID"]')).toBeNull();
+    const revealLookup = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Or use a voice ID",
+    );
+    await act(async () => revealLookup!.click());
+
+    const voiceIdField = container.querySelector<HTMLInputElement>('input[aria-label="Voice ID"]');
+    expect(voiceIdField).not.toBeNull();
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setValue?.call(voiceIdField, "custom-voice-42");
+      voiceIdField!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const checkButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Check",
+    );
+    await act(async () => checkButton!.click());
+    expect(voice.lookupVoice).toHaveBeenCalledWith({
+      scope: "account",
+      provider: "fish-audio",
+      voiceId: "custom-voice-42",
+    });
+    expect(container.textContent).toContain("Morgan");
+
+    const confirmButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Use voice",
+    );
+    await act(async () => confirmButton!.click());
+    expect(voice.setVoice).toHaveBeenCalledWith({
+      scope: "account",
+      voiceId: "custom-voice-42",
+      provider: "fish-audio",
+    });
+    await vi.waitFor(() => expect(selects()[2]?.textContent).toContain("Morgan"));
+    expect(container.querySelector('input[aria-label="Voice ID"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -6,6 +6,7 @@ import type {
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceModelInfo,
   VoiceProvider,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -30,6 +31,8 @@ const API = "https://generativelanguage.googleapis.com/v1beta";
 const TTS_MODEL = "gemini-3.1-flash-tts-preview";
 const STT_MODEL = "gemini-3.5-flash-lite";
 const PROVIDER = "Google Gemini";
+const MODEL_LIST_PAGES = 5;
+const TTS_MODEL_NAME = /(?:^|[-_/])tts(?:$|[-_/])/i;
 
 const GOOGLE_VOICES: VoiceInfo[] = [
   { id: "Aoede", label: "Aoede", description: "Breezy" },
@@ -85,6 +88,52 @@ export class GoogleVoiceProvider implements VoiceProvider {
       signal: context.signal,
       provider: PROVIDER,
     });
+  }
+
+  async listModels(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]> {
+    const signal = deadlineSignal(20_000, context.signal);
+    const seen = new Set<string>();
+    const models: VoiceModelInfo[] = [];
+    let pageToken: string | undefined;
+    for (let page = 0; page < MODEL_LIST_PAGES; page++) {
+      const params = new URLSearchParams({ pageSize: "1000" });
+      if (pageToken) params.set("pageToken", pageToken);
+      const res = await fetch(`${API}/models?${params}`, {
+        headers: { "x-goog-api-key": apiKey },
+        signal,
+      });
+      const body = await readVoiceJson(res, { requireValid: res.ok });
+      if (!res.ok) throw voiceRequestError(res.status, PROVIDER, "listing models", body);
+      const listed = (body as { models?: unknown } | null)?.models;
+      if (Array.isArray(listed)) {
+        for (const entry of listed) {
+          if (!entry || typeof entry !== "object") continue;
+          const { name, displayName, supportedGenerationMethods } = entry as Record<
+            string,
+            unknown
+          >;
+          if (typeof name !== "string" || !name.trim()) continue;
+          if (
+            Array.isArray(supportedGenerationMethods) &&
+            !supportedGenerationMethods.includes("generateContent")
+          ) {
+            continue;
+          }
+          const trimmed = name.trim();
+          const id = trimmed.startsWith("models/") ? trimmed.slice("models/".length) : trimmed;
+          if (!id || !TTS_MODEL_NAME.test(id) || seen.has(id)) continue;
+          seen.add(id);
+          models.push({
+            id,
+            label: typeof displayName === "string" && displayName.trim() ? displayName.trim() : id,
+          });
+        }
+      }
+      const next = (body as { nextPageToken?: unknown } | null)?.nextPageToken;
+      if (typeof next !== "string" || !next) break;
+      pageToken = next;
+    }
+    return models.sort((a, b) => a.label.localeCompare(b.label));
   }
 
   async listVoices(_apiKey: string, _context: AdapterContext): Promise<VoiceInfo[]> {
@@ -183,6 +232,9 @@ export const googleVoice: VoiceProviderDefinition = {
     name: "Google Gemini",
     description: "Gemini Live voice, TTS, and transcription. Reuse a Google connection or key.",
     transcribe: true,
+    speechModel: true,
+    speechModels: true,
+    defaultSpeechModel: TTS_MODEL,
     modelConnection: true,
     realtime: true,
   },
