@@ -10,6 +10,7 @@ import {
 
 const DEFAULT_SCREEN = { width: 1280, height: 800 };
 const LARGE_SCREEN = { width: 1920, height: 1080 };
+const LOCAL_RESOURCES: string[] = ["local-vm"];
 
 type Row = [
   terminal: boolean,
@@ -88,7 +89,6 @@ const IN_GUEST_REMOTE_DISK: string[] = [
 const UNAVAILABLE: string[] = ["none"];
 const SYSTEMD_ON_RESUME: string[] = ["boat"];
 const DEV_SANDBOXES: string[] = ["boat", "fake"];
-const LOCAL_RESOURCES: string[] = ["local-vm"];
 const UNDECLARED: Row = [false, true, false, false, DEFAULT_SCREEN, "never", false, false];
 
 function capabilities([
