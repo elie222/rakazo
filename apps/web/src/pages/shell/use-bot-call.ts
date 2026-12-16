@@ -34,6 +34,7 @@ export function useBotCall({
       botAvatarSet: bot.avatarSet,
       deviceVoice: voice.deviceVoice,
       transcribe: Boolean(voiceStatus?.transcribe),
+      liveFallbacks: voiceStatus?.liveFallbacks,
       realtime: Boolean(voiceStatus?.realtime && !voice.deviceVoice),
       threadId: bot.threadId,
     });
@@ -43,6 +44,7 @@ export function useBotCall({
     voice.ready,
     voice.deviceVoice,
     voiceStatus?.transcribe,
+    voiceStatus?.liveFallbacks,
     voiceStatus?.realtime,
   ]);
   const active = call?.botId === bot?.id;

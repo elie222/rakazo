@@ -1,9 +1,13 @@
 import {
+  isModelConnectionVoiceSecret,
+  isSpeechModelId,
   isVoiceProviderId,
+  voiceCatalogEntry,
   voiceDeploymentConnectionSupported,
   voiceDeploymentModelSupported,
   voiceTranscriptionUsageUnit,
 } from "@rakazo/adapters";
+import { MIN_VOICE_API_KEY_LENGTH } from "@rakazo/contracts";
 import { z } from "zod";
 
 const price = z
@@ -20,6 +24,15 @@ const price = z
 
 const httpEndpoint = z.url({ protocol: /^https?$/ });
 
+const liveFallback = z
+  .object({
+    provider: z.string().min(1),
+    connection: z.object({ plaintext: z.string().trim().min(MIN_VOICE_API_KEY_LENGTH) }).strict(),
+    voiceId: z.string().trim().min(1),
+    pricing: price.extend({ unit: z.literal("seconds") }),
+  })
+  .strict();
+
 const deploymentVoiceSchema = z
   .object({
     provider: z.string().min(1),
@@ -34,6 +47,7 @@ const deploymentVoiceSchema = z
       })
       .strict(),
     voiceId: z.string().min(1),
+    liveFallbacks: z.array(liveFallback).optional(),
     allowUnmeteredUsage: z.boolean().optional(),
     pricing: z.object({ synthesize: price, transcribe: price }).strict(),
   })
@@ -57,6 +71,7 @@ export function deploymentVoiceStatus<
 ): T {
   return {
     ...status,
+    ...(included.deployment.liveFallbacks?.length ? { liveFallbacks: true } : {}),
     ready: status.ready && included.synthesize,
     transcribe: status.transcribe && included.transcribe,
     realtime: Boolean(
@@ -95,6 +110,24 @@ export function deploymentVoiceFromEnv(
       (config.connection.sttModel && config.connection.sttModel !== config.pricing.transcribe.model)
     ) {
       throw new Error("Invalid deployment speech configuration");
+    }
+    if (config.liveFallbacks?.length) {
+      if (!deploymentSupportsRealtime(config) || !voiceCatalogEntry(config.provider)?.realtime)
+        throw new Error("Live fallbacks require live voice");
+      const seen = new Set<string>([config.provider]);
+      for (const { provider, connection, pricing } of config.liveFallbacks) {
+        if (
+          seen.has(provider) ||
+          !isVoiceProviderId(provider) ||
+          !voiceCatalogEntry(provider)?.realtime ||
+          !voiceDeploymentConnectionSupported(provider, connection) ||
+          isModelConnectionVoiceSecret(connection.plaintext) ||
+          !isSpeechModelId(pricing.model) ||
+          pricing.microsPerUnit > pricing.maxRequestMicros
+        )
+          throw new Error("Invalid live fallback");
+        seen.add(provider);
+      }
     }
     const { synthesize, transcribe } = config.pricing;
     const reported = voiceTranscriptionUsageUnit(config.provider, transcribe.model);
