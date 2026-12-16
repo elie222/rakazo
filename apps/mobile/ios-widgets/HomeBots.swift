@@ -1,5 +1,6 @@
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct HomeBots: Widget {
@@ -68,6 +69,7 @@ struct HomeBot: Decodable, Identifiable {
   var spaceName: String?
   let name: String
   let color: String?
+  var avatarKey: String? = nil
   let unread: Bool
   let working: Bool
   let waiting: Bool
@@ -82,13 +84,28 @@ struct HomeBot: Decodable, Identifiable {
     chatLink(spaceId: spaceId, botId: id)?.appending(queryItems: [URLQueryItem(name: "widget", value: "1")])
   }
 
+  private static var appGroup: String? {
+    guard let bundle = Bundle.main.bundleIdentifier, bundle.hasSuffix(".widgets") else { return nil }
+    return "group.\(bundle.dropLast(".widgets".count))"
+  }
+
   static func load() -> [HomeBot]? {
-    guard let bundle = Bundle.main.bundleIdentifier,
-      let defaults = UserDefaults(suiteName: "group.\(bundle.dropLast(".widgets".count))"),
+    guard let group = appGroup,
+      let defaults = UserDefaults(suiteName: group),
       let json = defaults.string(forKey: "homeBots"),
       let bots = try? JSONDecoder().decode([HomeBot].self, from: Data(json.utf8))
     else { return nil }
     return bots
+  }
+
+  static func avatarImage(id: String, key: String?) -> UIImage? {
+    guard let key, !id.isEmpty, !key.isEmpty,
+      (id + key).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }),
+      let group = appGroup,
+      let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)?
+        .appendingPathComponent("home-bot-avatars", isDirectory: true)
+    else { return nil }
+    return UIImage(contentsOfFile: folder.appendingPathComponent("\(id)-\(key).png").path)
   }
 
   static let examples = [
@@ -168,11 +185,11 @@ struct HomeBotsView: View {
   var body: some View {
     if let first = bots.compactMap({ $0 }).first {
       if family == .systemSmall {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
           avatar(first, size: 54)
           Spacer(minLength: 2)
           Text(first.name).font(.headline).lineLimit(1)
-          detail(first).lineLimit(2)
+          detail(first)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .widgetURL(first.link)
@@ -207,24 +224,26 @@ struct HomeBotsView: View {
   }
 
   private func row(_ bots: ArraySlice<HomeBot?>) -> some View {
-    HStack(spacing: 6) {
+    let avatarSize: CGFloat = family == .systemLarge ? 48 : 54
+    return HStack(spacing: 8) {
       ForEach(bots.indices, id: \.self) { index in
         if let bot = bots[index], let link = bot.link {
           Link(destination: link) {
-            VStack(spacing: 4) {
-              detail(bot)
-                .lineLimit(2, reservesSpace: true)
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.85)
-              avatar(bot, size: 48)
+            VStack(spacing: 3) {
+              avatar(bot, size: avatarSize)
+                .padding(.bottom, 3)
               Text(bot.name)
                 .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85)
+              detail(bot)
                 .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
           }
+          .tint(.primary)
         } else {
           VStack(spacing: 6) {
             Image(systemName: "person.crop.circle.badge.questionmark").font(.title)
@@ -241,22 +260,31 @@ struct HomeBotsView: View {
   private func detail(_ bot: HomeBot) -> some View {
     Group {
       if bot.snoozed(at: date) { Text("Snoozed") }
-      else if bot.waiting { Text("Needs attention") }
+      else if bot.waiting { Text("Needs you") }
       else if bot.working { Text("Working…") }
       else if bot.unread { Text("Unread") }
       else { Text("Open chat") }
     }
-    .font(.footnote)
+    .font(.caption)
     .foregroundStyle(.secondary)
+    .lineLimit(1)
   }
 
   private func avatar(_ bot: HomeBot, size: CGFloat) -> some View {
+    let image = HomeBot.avatarImage(id: bot.id, key: bot.avatarKey)
     let rgb = UInt32((bot.color ?? "").dropFirst(), radix: 16)
     let color = rgb.map {
       Color(red: Double($0 >> 16) / 255, green: Double(($0 >> 8) & 255) / 255, blue: Double($0 & 255) / 255)
     } ?? .secondary
     return ZStack {
-      if rgb != nil {
+      if let image {
+        if rgb != nil {
+          Circle().fill(color.opacity(0.14))
+        }
+        Image(uiImage: image)
+          .resizable()
+          .scaledToFill()
+      } else if rgb != nil {
         Circle().fill(color.opacity(0.18))
         Capsule().fill(color).frame(width: size * 0.86, height: size * 1.20)
           .offset(y: size * 0.23)
@@ -272,14 +300,35 @@ struct HomeBotsView: View {
     }
       .frame(width: size, height: size)
       .clipShape(Circle())
-      .accessibilityHidden(true)
       .overlay(alignment: .bottomTrailing) {
-        if !bot.snoozed(at: date) && (bot.waiting || bot.unread || bot.working) {
-          Image(systemName: bot.waiting ? "exclamationmark.circle.fill" : bot.working ? "ellipsis.circle.fill" : "circle.fill")
-            .font(.system(size: bot.waiting || bot.working ? 14 : 9))
-            .foregroundStyle(bot.waiting ? Color.orange : Color.blue)
-            .background(.background, in: Circle())
+        statusBadge(bot)
+      }
+      .accessibilityHidden(true)
+  }
+
+  @ViewBuilder
+  private func statusBadge(_ bot: HomeBot) -> some View {
+    if !bot.snoozed(at: date) && (bot.waiting || bot.working || bot.unread) {
+      Group {
+        if bot.waiting {
+          Image(systemName: "message.circle.fill")
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, Color.blue)
+            .font(.system(size: 16))
+        } else if bot.working {
+          Image(systemName: "ellipsis.circle.fill")
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.white, Color.blue)
+            .font(.system(size: 16))
+        } else {
+          Circle()
+            .fill(Color.blue)
+            .frame(width: 10, height: 10)
+            .padding(2)
         }
       }
+      .padding(1.5)
+      .background(.background, in: Circle())
+    }
   }
 }
