@@ -116,7 +116,11 @@ jobs:
 
   report:
     needs: [identify, pending, check]
-    if: ${{ always() && (needs.identify.result == 'failure' || (needs.identify.outputs.number != '' && (github.run_attempt == 1 || needs.check.outputs.digest != ''))) }}
+    # A rerun can only report a checked digest. Failed lookups have no freshness proof.
+    if: >-
+      always() &&
+      (github.run_attempt == 1 || needs.check.outputs.digest != '') &&
+      (needs.identify.result == 'failure' || needs.identify.outputs.number != '')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
