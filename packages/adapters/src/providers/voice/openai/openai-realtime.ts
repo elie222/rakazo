@@ -3,6 +3,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { OPENAI_REALTIME_VOICES, openAIVoice } from "../../../voice/openai-voices.js";
 import {
   openOpenAiStyleRealtimeSession,
   realtimeAudioFormatSpec,
@@ -12,20 +13,6 @@ import { voiceLanguageHint } from "../../../voice/voice-http.js";
 export const OPENAI_REALTIME_MODEL = "gpt-realtime-2.1";
 const REALTIME_URL = "wss://api.openai.com/v1/realtime";
 const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
-const DEFAULT_VOICE = "marin";
-/** Voices the realtime models speak; the speech endpoint has a few more. */
-export const REALTIME_VOICES = new Set([
-  "alloy",
-  "ash",
-  "ballad",
-  "cedar",
-  "coral",
-  "echo",
-  "marin",
-  "sage",
-  "shimmer",
-  "verse",
-]);
 
 /** Opens an OpenAI Realtime session (G.711 μ-law 8 kHz for phone lines, or PCM16 24 kHz in-app). */
 export function openOpenAIRealtimeSession(
@@ -38,8 +25,7 @@ export function openOpenAIRealtimeSession(
   const url = new URL(options.url ?? REALTIME_URL);
   url.searchParams.set("model", model);
   const language = voiceLanguageHint(request.language);
-  const voice =
-    request.voiceId && REALTIME_VOICES.has(request.voiceId) ? request.voiceId : DEFAULT_VOICE;
+  const voice = openAIVoice(request.voiceId, OPENAI_REALTIME_VOICES);
   const screen = request.tools.some((tool) => tool.name === "screen");
   const fastScreen =
     screen && (model === OPENAI_REALTIME_MODEL || model === "gpt-realtime-2.1-mini");

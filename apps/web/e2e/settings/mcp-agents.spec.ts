@@ -7,31 +7,7 @@ import {
   rpc,
   signup,
 } from "../helpers/helpers";
-
-const server: McpServer = {
-  id: "mcp-agents-server",
-  spaceId: "mcp-agents-workspace",
-  slug: "search-console",
-  name: "Search Console",
-  description: "",
-  transport: "streamable_http",
-  endpoint: "https://mcp.search-console.test/mcp",
-  command: null,
-  hasArgs: false,
-  envKeys: [],
-  fileKeys: [],
-  headerKeys: [],
-  hasSecret: false,
-  oauthStatus: "none",
-  oauthClientId: null,
-  health: { status: "ok", message: null, toolCount: 7, checkedAt: "2026-10-30T00:00:00.000Z" },
-  enabled: true,
-  verbatimResults: false,
-  allBots: true,
-  revision: 1,
-  createdAt: "2026-10-30T00:00:00.000Z",
-  updatedAt: "2026-10-30T00:00:00.000Z",
-};
+import { searchConsoleServer as server } from "./mcp-server-fixture";
 
 test("a server the user adds reaches every bot until they pick some", async ({
   page,

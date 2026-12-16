@@ -896,6 +896,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["voice/models", { provider: "openrouter" }],
       ["voice/prepare", { text: "Nope" }],
       ["voice/setSpeechModel"],
+      ["voice/setRealtimeModel"],
       ["analytics/screen"],
       ["analytics/changelog"],
       ["analytics/modelSignInStep"],

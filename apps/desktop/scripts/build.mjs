@@ -27,6 +27,7 @@ const result = await build({
   format: "esm",
   target: "node24",
   sourcemap: true,
+  minifySyntax: true,
   metafile: true,
   plugins: [zodEnglishLocaleOnly, desktopLocaleCatalogFiles(localeTags)],
   banner: {

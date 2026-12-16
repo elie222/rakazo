@@ -169,6 +169,27 @@ describe("Pi OpenTelemetry", () => {
     );
   });
 
+  it("keeps location-capable runs out of content capture without losing spans", async () => {
+    const { output, provider } = setup(true);
+    vi.stubEnv("OTEL_CAPTURE_CONTENT", "true");
+    await withPiTelemetry({ ...ids, tools: [{ name: "get_current_location" }] }, async () => {
+      for (const key of [
+        "pi.agent.tool.result",
+        "pi.ai.prompt",
+        "pi.ai.response",
+        "pi.agent.tool.arguments",
+      ]) {
+        await withPiTelemetrySpan("fixture", {}, async (span) => {
+          recordPiTelemetryContent(span, key, { latitude: "45.500" });
+        });
+      }
+    });
+    await provider.forceFlush();
+    const spans = output.getFinishedSpans();
+    expect(spans).toHaveLength(5);
+    expect(JSON.stringify(spans.map((span) => span.attributes))).not.toContain("45.500");
+  });
+
   it("marks failures without exporting exception content and preserves the exception", async () => {
     const { output, provider } = setup();
     const error = new Error("private error with fake credential");
