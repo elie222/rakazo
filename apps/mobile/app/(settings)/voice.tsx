@@ -907,7 +907,7 @@ export default function VoiceSettings() {
               )}
             </>
           ) : null}
-          {voiceChoices.length ? (
+          {voices.length || (voiceChoices.length && !selected.freeformVoice) ? (
             <View style={styles.group}>
               <MenuPicker
                 label={t`Voice`}

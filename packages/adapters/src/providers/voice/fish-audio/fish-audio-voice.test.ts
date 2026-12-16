@@ -1,6 +1,6 @@
 import type { AdapterContext } from "@rakazo/adapter-kit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FishAudioVoiceProvider } from "./fish-audio-voice.js";
+import { FishAudioVoiceProvider, fishAudioVoice } from "./fish-audio-voice.js";
 
 const context: AdapterContext = {
   operationId: "test-operation",
@@ -385,5 +385,12 @@ describe("Fish Audio voice lookup", () => {
     await expect(
       new FishAudioVoiceProvider().lookupVoice("fake-fish-key", "taken-down", context),
     ).rejects.toThrow("That voice is not available.");
+  });
+
+  it("advertises FISH_TTS_MODEL as the default speech model when configured", () => {
+    vi.stubEnv("FISH_TTS_MODEL", "s1");
+    expect({ ...fishAudioVoice.catalog }.defaultSpeechModel).toBe("s1");
+    vi.unstubAllEnvs();
+    expect({ ...fishAudioVoice.catalog }.defaultSpeechModel).toBe("s2.1-pro");
   });
 });

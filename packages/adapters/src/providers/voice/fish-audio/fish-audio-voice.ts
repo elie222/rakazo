@@ -413,7 +413,9 @@ export const fishAudioVoice: VoiceProviderDefinition = {
     description: "Voice models, cloning, and expressive speech with optional transcription.",
     transcribe: true,
     speechModel: true,
-    defaultSpeechModel: DEFAULT_TTS_MODEL,
+    get defaultSpeechModel() {
+      return deploymentFishSpeechModel();
+    },
     languages: true,
     voiceLookup: true,
   },
