@@ -953,7 +953,10 @@ it("offers zero data retention only where the provider supports it and saves it 
   const view = await renderSettings();
   try {
     await manage();
-    const toggle = () => view.container.querySelector("[role='switch']");
+    const toggle = () =>
+      view.container.querySelector(
+        "[role='switch']:not([aria-labelledby='model-resume-on-quota-label'])",
+      );
     expect(toggle()?.getAttribute("aria-checked")).toBe("false");
     expect(() => buttons(view.container, "Save")).toThrow("Missing button");
     await click(toggle());
@@ -975,7 +978,9 @@ it("offers zero data retention only where the provider supports it and saves it 
   const saved = await renderSettings();
   try {
     await manage();
-    const toggle = saved.container.querySelector("[role='switch']");
+    const toggle = saved.container.querySelector(
+      "[role='switch']:not([aria-labelledby='model-resume-on-quota-label'])",
+    );
     expect(toggle?.getAttribute("aria-checked")).toBe("true");
     await click(toggle);
     await click(buttons(saved.container, "Save")[0]);
@@ -991,7 +996,11 @@ it("offers zero data retention only where the provider supports it and saves it 
   const unsupported = await renderSettings();
   try {
     await manage();
-    expect(unsupported.container.querySelector("[role='switch']")).toBeNull();
+    expect(
+      unsupported.container.querySelector(
+        "[role='switch']:not([aria-labelledby='model-resume-on-quota-label'])",
+      ),
+    ).toBeNull();
   } finally {
     await unsupported.unmount();
   }

@@ -9,6 +9,7 @@ import {
 } from "../../runtime/context/tool-result-recovery.prompt.js";
 import { READ_TOOL_RESULT } from "../../runtime/context/tool-result-recovery.tool-definition.js";
 import { withoutThinkingFrom } from "../../runtime/thinking-signatures.js";
+import { QUOTA_REPLY_CONTINUATION_PROMPT } from "../assembly/continuation.prompt.js";
 
 export interface TurnModelSelection {
   provider: string;
@@ -33,6 +34,8 @@ export interface TurnCheckpoint {
   computerMode?: ComputerModeCheckpoint;
   /** Active backup account for a turn saved outside computer mode. */
   backupModel?: TurnModelSelection;
+  /** The active model was suspended until its provider quota replenishes. */
+  quotaWait?: true;
   provider: string;
   model: string;
   systemPrompt: string;
@@ -49,6 +52,8 @@ export interface TurnCheckpoint {
   toolCallCount?: number;
   /** The reply so far, saved only when the turn was handed back between steps. */
   reply?: unknown;
+  /** Visible assistant text interrupted by a replenishable provider quota. */
+  quotaContinuation?: { tail: string };
   routineItemsEnabled?: true;
   routineItemNotes?: unknown;
   /** Only explicit sequential checkpoints guarantee an unstarted tail. */
@@ -113,11 +118,46 @@ export function restoreTurnCheckpoint(
     throw new Error("Unsupported turn checkpoint");
   }
   const messages = checkpoint.messages.map(withoutSavedToolEvidence);
+  const interrupted = messages.at(-1);
   while (messages.at(-1)?.role === "assistant") {
     const tail = messages.at(-1)!;
     if (tail.role !== "assistant" || (tail.stopReason !== "aborted" && tail.stopReason !== "error"))
       break;
     messages.pop();
+  }
+  if (
+    checkpoint.quotaContinuation?.tail &&
+    interrupted?.role === "assistant" &&
+    (interrupted.stopReason === "error" || interrupted.stopReason === "aborted")
+  ) {
+    // Consecutive quota suspensions carry the accumulated visible reply.
+    // Replace the previous synthetic continuation instead of repeating it.
+    // Never cross intervening user messages or completed tool results.
+    const previousNote = messages.at(-1);
+    const previousReply = messages.at(-2);
+    if (
+      previousNote?.role === "user" &&
+      previousNote.content === QUOTA_REPLY_CONTINUATION_PROMPT &&
+      previousReply?.role === "assistant" &&
+      previousReply.content.length === 1 &&
+      previousReply.content[0]?.type === "text" &&
+      checkpoint.quotaContinuation.tail.startsWith(previousReply.content[0].text)
+    ) {
+      messages.splice(-2, 2);
+    }
+    messages.push(
+      {
+        ...interrupted,
+        stopReason: "stop",
+        errorMessage: undefined,
+        content: [{ type: "text", text: checkpoint.quotaContinuation.tail }],
+      },
+      {
+        role: "user",
+        content: QUOTA_REPLY_CONTINUATION_PROMPT,
+        timestamp: interrupted.timestamp + 1,
+      },
+    );
   }
   return {
     ...checkpoint,

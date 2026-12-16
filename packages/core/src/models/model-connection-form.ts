@@ -44,6 +44,7 @@ export type ConnectionFormFields = {
   region?: string;
   /** Present only for a provider that can restrict data retention. */
   zeroDataRetention?: boolean;
+  resumeOnQuotaExhaustion?: boolean;
 };
 
 /** Model to keep selected after a personal CLI probe returns the models it offers. */
@@ -107,6 +108,7 @@ export function connectionFormFields(input: {
     | "projectId"
     | "region"
     | "zeroDataRetention"
+    | "resumeOnQuotaExhaustion"
   >;
   /** Prefills a new OpenAI-compatible connection, such as a hosted preset. */
   presetBaseUrl?: string;
@@ -131,6 +133,7 @@ export function connectionFormFields(input: {
           catalog.find((entry) => entry.provider === provider && entry.id === modelId)
             ?.thinkingLevels,
         ) as ThinkingLevel | null),
+    resumeOnQuotaExhaustion: credential?.resumeOnQuotaExhaustion === true,
     accountId: credential?.accountId ?? "",
     gatewayId: credential?.gatewayId ?? "",
     ...(catalog.some(
@@ -225,6 +228,10 @@ export function modelConnectRequest(input: {
   const baseUrl = form.baseUrl.trim();
   const modelId = form.modelId.trim();
   const label = selected.providerName ?? selected.provider;
+  const quotaSettings =
+    form.resumeOnQuotaExhaustion !== undefined
+      ? { resumeOnQuotaExhaustion: form.resumeOnQuotaExhaustion }
+      : {};
   if (selected.auth === "cli") {
     if (!modelId) return { status: "incomplete" };
     return {
@@ -234,6 +241,7 @@ export function modelConnectRequest(input: {
       input: {
         provider: selected.provider,
         cli: true,
+        ...quotaSettings,
         modelId,
         enabledModelIds: form.enabledModelIds.length ? [...form.enabledModelIds] : [modelId],
         ...makeDefault,
@@ -266,6 +274,7 @@ export function modelConnectRequest(input: {
       input: {
         provider: selected.provider,
         baseUrl,
+        ...quotaSettings,
         apiProtocol: form.apiProtocol,
         headers: modelHeadersInput(form.headerRows),
         modelId,
@@ -289,6 +298,7 @@ export function modelConnectRequest(input: {
       provider: selected.provider,
       ...(newKey ? { apiKey: newKey } : {}),
       ...modelRoutingInput(selected.routingFields, form, credential),
+      ...quotaSettings,
       // Always explicit, so turning it off clears the stored value.
       ...(selected.dataRetentionControl
         ? { zeroDataRetention: form.zeroDataRetention === true }

@@ -18,6 +18,7 @@ import {
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
+  appendEventInTransaction,
   databaseOutage,
   retryWhileDatabaseUnavailable,
   spaceTakesWork,
@@ -375,24 +376,56 @@ export async function requeueInterruptedRun(
   workerId: string,
   fence: number,
   wakeAt = new Date(),
+  quotaWait?: {
+    spaceId: string;
+    threadId: string;
+    botId: string;
+  },
 ): Promise<boolean> {
-  const released = await deps.prisma.run.updateMany({
-    where: {
-      id: runId,
-      status: "running",
-      leaseOwner: workerId,
-      leaseFence: fence,
-    },
-    data: {
-      status: "queued",
-      error: null,
-      leaseOwner: null,
-      leaseExpiresAt: null,
-      wakeAt,
-    },
-  });
-  if (released.count !== 1) return false;
-  await wakeRun(deps.jobs, runId, { at: wakeAt });
+  const release = (db: Prisma.TransactionClient) =>
+    db.run.updateMany({
+      where: {
+        id: runId,
+        status: "running",
+        leaseOwner: workerId,
+        leaseFence: fence,
+      },
+      data: {
+        status: "queued",
+        error: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        wakeAt,
+      },
+    });
+
+  if (quotaWait) {
+    const event = await deps.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${quotaWait.threadId} FOR UPDATE`;
+      const released = await release(tx);
+      if (released.count !== 1) return null;
+
+      return appendEventInTransaction(tx, {
+        ...quotaWait,
+        runId,
+        type: "thread.progress",
+        payload: {
+          text: "Waiting for model usage limit",
+          activity: true,
+          quotaRetryAt: wakeAt.getTime(),
+        },
+      });
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
+
+    if (!event) return false;
+
+    await bestEffort("run.quota_wait.notify", deps.events.notify(quotaWait.threadId, event.seq));
+  } else {
+    const released = await release(deps.prisma);
+    if (released.count !== 1) return false;
+  }
+
+  await bestEffort("run.hand_back.wake", wakeRun(deps.jobs, runId, { at: wakeAt }));
   return true;
 }
 

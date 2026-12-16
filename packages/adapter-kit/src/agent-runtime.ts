@@ -115,6 +115,8 @@ export interface AgentRunModel {
   connectionId?: string;
   /** The bot explicitly chose this personal connection, disabling account backups. */
   fixedPersonalConnection?: boolean;
+  /** Suspend and resume runs when the connection's replenishable usage quota is exhausted. */
+  resumeOnQuotaExhaustion?: boolean;
   apiKey?: string;
   /** Cloudflare account id stored with a gateway BYOK credential. */
   accountId?: string;
@@ -455,7 +457,13 @@ export type AgentRuntimeEvent =
    * The consumer calls `answer(true)` once it saved the turn and handed the run back, and the
    * turn ends; `answer(false)` keeps the turn going here.
    */
-  | { type: "yielded"; checkpoint: string; answer: (handedBack: boolean) => void }
+  | {
+      type: "yielded";
+      /** Earliest time the handed-back run may resume, in epoch milliseconds. */
+      retryAt?: number;
+      checkpoint: string;
+      answer: (handedBack: boolean) => void;
+    }
   | {
       type: "subagent";
       agentId: string;

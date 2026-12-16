@@ -13,6 +13,7 @@ import {
   isModelCredentialRejected,
   isRetryableProviderUnavailable,
   isTransientModelError,
+  modelQuotaRetryAt,
 } from "@rakazo/adapter-kit";
 import { providerRateLimitResetAt } from "@rakazo/contracts";
 import type { ModelBackupOutcome } from "@rakazo/core";
@@ -93,6 +94,8 @@ export interface FallbackStreamState {
   retriesEmptyReply?(): boolean;
   requiresImageInput(): boolean;
   onRetrying?(active: boolean): void;
+  /** Request durable suspension instead of falling back on a replenishable quota. */
+  onQuotaWait?(retryAt: number): void;
   onSwitch(target: RuntimeModelTarget): Promise<void>;
   onContextLimit(contextWindow: number): void;
   /**
@@ -106,6 +109,8 @@ export interface FallbackStreamState {
     outputTokens: number,
   ): { context: TranscriptContext; bounded: boolean };
   isProviderFailure(message: AssistantMessage): boolean;
+  /** A quota-suspended turn must resume on its original connection. */
+  quotaPinned?: boolean;
   /** Set once a provider rejected replayed thinking signatures; see thinking-signatures.ts. */
   dropThinkingBlocks?: boolean;
   /** Output reservations reduced by a rejected request, scoped to this run and connection. */
@@ -284,7 +289,24 @@ export function fallbackAwareModelStream(
       reason: sanitizeProviderError(target.config.provider, error),
     });
   };
+  const deferQuota = (error: unknown): boolean => {
+    if (!state.getActive().config.resumeOnQuotaExhaustion) return false;
+
+    if (!state.onQuotaWait || signalAborted()) return false;
+    const retryAt = modelQuotaRetryAt(error);
+    if (retryAt === undefined) return false;
+    state.onQuotaWait(retryAt);
+    getLogger().info("model.quota_wait", {
+      runId: state.request.runId,
+      provider: state.getActive().config.provider,
+      model: state.getActive().config.id,
+      retryAt,
+    });
+    return true;
+  };
+
   const finishWithThrownError = (target: RuntimeModelTarget, error: unknown) => {
+    deferQuota(error);
     const message = error instanceof Error ? error.message : String(error);
     recordFailure(target, message);
     const aborted = signalAborted() || isAbortError(error);
@@ -318,6 +340,7 @@ export function fallbackAwareModelStream(
   const nextBackup = createBackupSelector(state, signal, () => requestContext(true), options);
   /** Moves the run to the next usable backup; false when none is left. */
   const switchToNext = async (current: RuntimeModelTarget): Promise<boolean> => {
+    if (state.quotaPinned) return false;
     const next = await nextBackup(current);
     if (!next || signalAborted()) return false;
     state.messagesBeforeSwitch = context.messages.length;
@@ -429,8 +452,8 @@ export function fallbackAwareModelStream(
         stream = state.stream(
           sentTarget,
           requestContext(),
-          // With backups the switch replaces the SDK's retry, so a hung model is not waited on twice.
-          state.request.fallbackModels?.length
+          // Own retries when switching models or suspending for provider quota.
+          state.request.fallbackModels?.length || target.config.resumeOnQuotaExhaustion
             ? { ...attemptOptions, apiKey, reasoning, maxRetries: 0 }
             : thinkingOverride
               ? { ...attemptOptions, reasoning }
@@ -467,6 +490,19 @@ export function fallbackAwareModelStream(
               event.error.errorMessage ?? "",
             );
             const providerError = { error: event.error, status };
+            if (
+              event.reason === "error" &&
+              state.isProviderFailure(event.error) &&
+              deferQuota(providerError)
+            ) {
+              const terminal =
+                sawVisibleOutput && event.error.content.length === 0 && lastPartial
+                  ? { ...event, error: { ...event.error, content: lastPartial.content } }
+                  : event;
+              output.push(terminal);
+              output.end(terminal.error);
+              return;
+            }
             const requestTooLarge = requestLimit !== undefined;
             // A failed call runs none of its tool calls, so only text counts as shown.
             const hasTerminalVisibleOutput = isShownText(assistantText(event.error), blankIsEmpty);

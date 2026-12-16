@@ -188,6 +188,32 @@ describe("model credential persistence", () => {
     expect(deps.secrets.put).not.toHaveBeenCalled();
   });
 
+  it("forwards explicit quota resumption preferences through models/connect", async () => {
+    const { handler } = persistDeps();
+    const build = vi.spyOn(adapters, "buildModelConnectPlaintext").mockImplementation(() => {
+      throw new Error("stop after validation");
+    });
+
+    try {
+      for (const resumeOnQuotaExhaustion of [true, false]) {
+        await call(handler, "models/connect", {
+          provider: "anthropic",
+          apiKey: "fake-long-enough-key",
+          modelId: "claude-sonnet-4-5",
+          resumeOnQuotaExhaustion,
+        });
+
+        expect(build).toHaveBeenLastCalledWith(
+          expect.objectContaining({ resumeOnQuotaExhaustion }),
+          undefined,
+          expect.anything(),
+        );
+      }
+    } finally {
+      build.mockRestore();
+    }
+  });
+
   it("hands the zero data retention choice to the connection builder", async () => {
     const { handler } = persistDeps();
     const build = vi.spyOn(adapters, "buildModelConnectPlaintext").mockImplementation(() => {

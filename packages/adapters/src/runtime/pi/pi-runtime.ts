@@ -176,8 +176,9 @@ export class PiAgentRuntime implements AgentRuntime {
       let trackedBudget: ToolCallBudget | undefined;
       let yielded = false;
       let handBackFailed = false;
+      let quotaRetryAt: number | undefined;
       // Ends the turn only once the run's executor has saved it and handed the run back.
-      const handBack = (checkpoint: string) =>
+      const handBack = (checkpoint: string, retryAt?: number) =>
         new Promise<boolean>((resolve) => {
           if (signal.aborted) return resolve(false);
           const stop = () => resolve(false);
@@ -185,6 +186,7 @@ export class PiAgentRuntime implements AgentRuntime {
           queue.push({
             type: "yielded",
             checkpoint,
+            ...(retryAt === undefined ? {} : { retryAt }),
             answer: (handedBack) => {
               signal.removeEventListener("abort", stop);
               resolve(handedBack);
@@ -276,7 +278,7 @@ export class PiAgentRuntime implements AgentRuntime {
           steersBudgetWarning: true,
         };
         resumeHost = host;
-        const output = createTurnOutput(host);
+        const output = createTurnOutput(host, saved?.quotaContinuation);
         host.hasNarrated = output.hasNarrated;
         const allTools = toAgentTools(toolDefs, host);
         const prepared = await preparePiTurn(host, allTools, this.sessionRecorder);
@@ -344,13 +346,14 @@ export class PiAgentRuntime implements AgentRuntime {
         // failure records whether the provider had accepted that request before it failed.
         const providerFailures = new WeakMap<AssistantMessage["content"], boolean>();
         const rejectedRequests: RejectedProviderRequest[] = [];
-        const hasBackups = Boolean(request.fallbackModels?.length);
+        const hasBackups = saved?.quotaWait !== true && Boolean(request.fallbackModels?.length);
         let agent: Agent;
         let activeStreamTarget = host.activeModel;
         const budget = turnBudget(host.toolCallBudget, request.wrapUpAfterToolCalls);
         let fallbackState: FallbackStreamState = {
           request,
           getActive: () => activeStreamTarget,
+          quotaPinned: saved?.quotaWait === true,
           signal,
           isProviderFailure: (message) => providerFailures.has(message.content),
           attempted: new Set<string>(),
@@ -359,6 +362,9 @@ export class PiAgentRuntime implements AgentRuntime {
           cutReplies: new WeakMap(),
           retriesEmptyReply: output.wouldEndEmpty,
           onRetrying: output.onRetrying,
+          onQuotaWait: (retryAt) => {
+            quotaRetryAt = retryAt;
+          },
           requiresImageInput: () => prepared.hasCurrentImages,
           stream: (target, ctx, options) => {
             let accepted = false;
@@ -666,10 +672,13 @@ export class PiAgentRuntime implements AgentRuntime {
           const backup =
             !computerMode &&
             active.connectionId &&
-            (saved?.backupModel || !sameModelTarget(active, request.model))
+            (quotaRetryAt !== undefined ||
+              saved?.quotaWait ||
+              saved?.backupModel ||
+              !sameModelTarget(active, request.model))
               ? turnModelSelection(active)
               : undefined;
-          return buildTurnCheckpoint({
+          const checkpoint = buildTurnCheckpoint({
             sentContext,
             stateMessages: agent.state.messages,
             routineReplay: host.routineReplay,
@@ -686,6 +695,10 @@ export class PiAgentRuntime implements AgentRuntime {
             representedHistoryIds,
             foundConnectorTools: host.foundConnectorTools,
           });
+          if (saved?.quotaWait || quotaRetryAt !== undefined) {
+            checkpoint.quotaWait = true;
+          }
+          return checkpoint;
         };
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
@@ -724,6 +737,22 @@ export class PiAgentRuntime implements AgentRuntime {
         // A continuation that failed or stopped early still hands over what it wrote.
         output.releaseJoin();
         if (yielded) return;
+
+        if (
+          quotaRetryAt !== undefined &&
+          !signal.aborted &&
+          !host.pausePending &&
+          host.pendingShells.length === 0
+        ) {
+          const checkpoint = turnCheckpointAt("");
+          checkpoint.quotaWait = true;
+          const continuation = output.quotaContinuation();
+          if (continuation) checkpoint.quotaContinuation = continuation;
+          if (await handBack(serializeTurnCheckpoint(checkpoint), quotaRetryAt)) {
+            yielded = true;
+            return;
+          }
+        }
 
         const { streamed, budgetExceeded, terminalMessage } = await output.finish(agent, {
           ignoredWrapUp: budget.ignoredWrapUp,

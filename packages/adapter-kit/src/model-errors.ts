@@ -1,4 +1,4 @@
-import { providerQuotaResetAt } from "@rakazo/contracts";
+import { providerQuotaResetAt, providerRateLimitResetAt } from "@rakazo/contracts";
 
 /** A model call failed for a reason that should clear on its own, such as an overloaded provider. */
 export class TransientModelError extends Error {
@@ -46,6 +46,12 @@ function errorFacts(value: unknown) {
     for (const key of ["message", "errorMessage", "name", "code", "type"]) {
       if (typeof record[key] === "string") text.push(record[key] as string);
     }
+    for (const key of ["reset_at", "resets_at", "reset_after_seconds", "resets_in_seconds"]) {
+      const field = record[key];
+      if (typeof field === "number" || typeof field === "string") {
+        text.push(`${key}: ${field}`);
+      }
+    }
     for (const key of ["status", "statusCode", "httpStatus"]) {
       if (typeof record[key] === "number") statuses.add(record[key] as number);
     }
@@ -75,6 +81,117 @@ const EXHAUSTION_SIGNAL =
  */
 const NOT_EXHAUSTION =
   /not (?:yet )?(?:reached|hit)|unsupported parameter|invalid[ _](?:api[ _]key|parameter|param|input|argument|tool|schema|credential)|validation|must be|context[ _-](?:length|window)|too many tokens|model not found|bad request|unauthori[sz]ed|forbidden|access denied|permission (?:is )?(?:denied|refused|declined)|(?:expired|revoked|missing) (?:api )?(?:key|credential|token)|(?:api )?(?:key|credential|token) (?:expired|revoked|missing)|authentication (?:failed|failure|denied|expired|invalid)|abort|cancel|\bper[- ](?:second|minute)\b|\b(?:rpm|tpm)\b|concurrent/;
+
+/** Default delay when a replenishable quota has no reported reset time. */
+const QUOTA_RETRY_INTERVAL_MS = 60 * 60_000;
+
+/** Allow the provider's quota counters to settle after a reported reset. */
+const QUOTA_RESET_BUFFER_MS = 60_000;
+
+function validQuotaResetAt(timestamp: number, now: number): number | undefined {
+  return Number.isFinite(timestamp) &&
+    timestamp > now &&
+    Number.isFinite(new Date(timestamp + QUOTA_RESET_BUFFER_MS).getTime())
+    ? timestamp
+    : undefined;
+}
+
+function reportedQuotaResetAt(text: string, now: number): number | undefined {
+  const absolute = text.match(/\breset(?:s)?_at\\?"?\s*[:=]\s*\\?"?(\d{10,13})(?![\d.])/i)?.[1];
+
+  if (absolute !== undefined) {
+    const timestamp = Number(absolute) * (absolute.length > 10 ? 1 : 1000);
+    const valid = validQuotaResetAt(timestamp, now);
+    if (valid !== undefined) return valid;
+  }
+
+  const iso = text.match(
+    /\breset(?:s)?(?:_at|\s+(?:at|on))?\\?"?\s*[:=]?\s*\\?"?(\d{4}-\d{2}-\d{2}t\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:z|[+-]\d{2}:\d{2}))/i,
+  )?.[1];
+
+  if (iso !== undefined) {
+    const valid = validQuotaResetAt(Date.parse(iso), now);
+    if (valid !== undefined) return valid;
+  }
+
+  const seconds = text.match(
+    /\b(?:reset_after_seconds|resets_in_seconds)\\?"?\s*[:=]\s*\\?"?(\d+(?:\.\d+)?)(?![\d.])/i,
+  )?.[1];
+
+  if (seconds !== undefined) {
+    const valid = validQuotaResetAt(now + Number(seconds) * 1000, now);
+    if (valid !== undefined) return valid;
+  }
+
+  return providerRateLimitResetAt(text, now);
+}
+
+/**
+ * Return the next retry time for a replenishable provider quota.
+ *
+ * Unlike transient stream recovery, this may schedule a retry hours or
+ * days later. Financial exhaustion and rejected credentials do not qualify.
+ */
+export function modelQuotaRetryAt(error: unknown, now = Date.now()): number | undefined {
+  const { text, statuses } = errorFacts(error);
+
+  if (
+    isModelCredentialRejected(error) ||
+    NOT_EXHAUSTION.test(text) ||
+    [...statuses].some((status) => ![400, 403, 429].includes(status))
+  ) {
+    return undefined;
+  }
+
+  if (
+    /insufficient[ _](?:quota|balance|funds|credits)|credit_balance_exhausted|current quota|no credits remaining|out of (?:credits|budget)|credit balance|payment required|prepaid|top up/.test(
+      text,
+    )
+  ) {
+    return undefined;
+  }
+
+  const subscriptionWindow =
+    /(?:chatgpt|5-hour|weekly(?: \(7-day\))?|daily|monthly) usage limit|usage limit for this billing cycle|usage_limit_reached/.test(
+      text,
+    ) && EXHAUSTION_SIGNAL.test(text.replace(/_/g, " "));
+
+  const reportedReset = reportedQuotaResetAt(text, now);
+
+  const scheduledQuota =
+    statuses.has(429) &&
+    reportedReset !== undefined &&
+    reportedReset - now > QUOTA_RETRY_INTERVAL_MS &&
+    /rate.?limit|quota|usage limit/.test(text);
+
+  if (!subscriptionWindow && !scheduledQuota) {
+    return undefined;
+  }
+
+  if (reportedReset !== undefined) {
+    const valid = validQuotaResetAt(reportedReset, now);
+    if (valid !== undefined) return valid + QUOTA_RESET_BUFFER_MS;
+  }
+
+  const relative = text.match(
+    /\b(?:try again in|retry[- ]after|resets? in)\s*[:=]?\s*~?\s*(\d{1,9}(?:\.\d{1,3})?)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|[smhd])\b/i,
+  );
+
+  if (relative) {
+    const unit = relative[2]?.[0];
+    const multiplier =
+      unit === "d" ? 86_400_000 : unit === "h" ? 3_600_000 : unit === "m" ? 60_000 : 1000;
+
+    const delay = Number(relative[1]) * multiplier;
+
+    const valid = validQuotaResetAt(now + delay, now);
+    if (valid !== undefined) {
+      return valid + QUOTA_RESET_BUFFER_MS;
+    }
+  }
+
+  return now + QUOTA_RETRY_INTERVAL_MS;
+}
 
 /** OpenAI's explicit code and wording for an organization with no prepaid credits left. */
 const OPENAI_CREDITS_EXHAUSTED = /\bcredit_balance_exhausted\b|\byou have no credits remaining\b/;

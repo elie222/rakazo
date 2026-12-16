@@ -33,6 +33,7 @@ export type ModelEmulatorResponse =
       argumentChunks?: string[];
     }
   | { type: "error"; status: number; message: string }
+  | { type: "stream_error"; text: string; message: string }
   | { type: "disconnect"; text?: string }
   | { type: "hold"; text?: string; onOpen?: () => void; onClose?: () => void };
 
@@ -154,6 +155,14 @@ export async function startModelEmulator(options: {
         emit({}, "tool_calls");
       } else {
         if (reply.text) emit({ content: reply.text });
+        if (reply.type === "stream_error") {
+          response.end(
+            `data: ${JSON.stringify({
+              error: { message: reply.message, type: "fixture_error" },
+            })}\n\n`,
+          );
+          return;
+        }
         if (reply.type === "hold") {
           emitUsage();
           response.once("close", () => reply.onClose?.());

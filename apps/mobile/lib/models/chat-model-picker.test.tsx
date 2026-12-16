@@ -1224,10 +1224,20 @@ describe("provider connection settings saves", () => {
       }),
     );
     expect(buttonWithText("Save")?.disabled).toBe(true);
+    const keyField = container.querySelector('input[aria-label="API key"]');
+    const saveButton = buttonWithText("Save");
+    const feedback = [...container.querySelectorAll("*")].find(
+      (element) => element.childElementCount === 0 && element.textContent === "Saved.",
+    );
+    expect(keyField).not.toBeNull();
+    expect(saveButton).toBeDefined();
+    expect(feedback).toBeDefined();
     expect(
-      container.querySelector('input[aria-label="API key"]')?.parentElement?.nextElementSibling
-        ?.textContent,
-    ).toBe("Saved.");
+      keyField!.compareDocumentPosition(feedback!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      saveButton!.compareDocumentPosition(feedback!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     editField("Gateway ID", "gateway-updated");
     expect(container.textContent).not.toContain("Saved.");
     editField("Gateway ID", "gateway-fixture");

@@ -42,6 +42,9 @@ function fixture(
     routineId: null,
     leaseFence: 0,
     checkpoint: null,
+    wakeAt: null as Date | null,
+    leaseOwner: null as string | null,
+    leaseExpiresAt: null as Date | null,
     sourceMessageId: null as string | null,
   };
   const task = { id: run.taskId, prompt: "Read evidence then complete the fixture." };
@@ -210,8 +213,23 @@ function fixture(
             provider: model.provider,
             defaultModel: model.id,
             secretId: "fixture-key",
+            userPreferences: [],
           },
         ],
+        findFirst: async () => ({
+          id: "fixture-credential",
+          provider: model.provider,
+          defaultModel: model.id,
+          secretId: "fixture-key",
+          userPreferences: [],
+        }),
+        findUnique: async () => ({
+          id: "fixture-credential",
+          provider: model.provider,
+          defaultModel: model.id,
+          secretId: "fixture-key",
+          userPreferences: [],
+        }),
       },
       secret: {
         ...empty,
@@ -312,6 +330,7 @@ function fixture(
           apiKey: "local",
           baseUrl: model.baseUrl,
           allowPrivateEndpoint: true,
+          resumeOnQuotaExhaustion: model.resumeOnQuotaExhaustion,
           contextWindow: 160000,
           maxTokens: 1024,
           visionModelIds: supportsImages ? [model.id] : [],
@@ -1172,6 +1191,157 @@ describe("executor paused transcript", () => {
       expect(state.finalizeRun).toHaveBeenCalledWith(
         expect.objectContaining({ outcome: "completed" }),
       );
+    } finally {
+      await model.close();
+    }
+  });
+});
+
+describe("executor quota recovery", () => {
+  it("requeues a quota-limited run and resumes without repeating completed tools", async () => {
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect() {},
+          response: {
+            type: "tool",
+            id: "quota-evidence",
+            name: "read_file",
+            arguments: { path: "fixture.txt" },
+          },
+        },
+        {
+          expect(request) {
+            expect(JSON.stringify(request.messages)).toContain("unique-executor-evidence");
+          },
+          response: {
+            type: "error",
+            status: 429,
+            message: "You have reached your ChatGPT usage limit.",
+          },
+        },
+        {
+          expect(request) {
+            expect(
+              request.messages.filter((message) => message.tool_call_id === "quota-evidence"),
+            ).toHaveLength(1);
+            expect(JSON.stringify(request.messages)).toContain("unique-executor-evidence");
+          },
+          response: { type: "text", text: "Quota recovery completed." },
+        },
+      ],
+    });
+
+    try {
+      const state = fixture(
+        { ...model.model, resumeOnQuotaExhaustion: true },
+        false,
+        "fixture_write",
+        false,
+      );
+      state.run.trigger = "user";
+
+      const started = Date.now();
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+
+      expect(state.run.status).toBe("queued");
+      expect(state.run.leaseOwner).toBeNull();
+      expect(state.run.leaseExpiresAt).toBeNull();
+      expect(state.run.wakeAt).toBeInstanceOf(Date);
+      expect(state.run.wakeAt!.getTime()).toBeGreaterThanOrEqual(started + 60 * 60_000);
+      expect(state.finalizeRun).not.toHaveBeenCalled();
+      expect(state.reads).toHaveBeenCalledTimes(1);
+      expect(model.requests).toHaveLength(2);
+
+      const checkpoint = state.effects.find((effect) => effect.kind === "runtime_checkpoint");
+      expect(checkpoint).toBeDefined();
+      expect(JSON.parse(String(checkpoint!.result))).toMatchObject({
+        quotaWait: true,
+      });
+
+      // The persisted retry is now due. Resume under another worker.
+      state.run.wakeAt = new Date(0);
+
+      await state.executor.continueRun(state.run.id, "replacement-worker");
+
+      model.assertComplete();
+      expect(state.reads).toHaveBeenCalledTimes(1);
+      expect(state.finalizeRun).toHaveBeenCalledOnce();
+      expect(state.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(state.effects.some((effect) => effect.kind === "runtime_checkpoint")).toBe(false);
+    } finally {
+      await model.close();
+    }
+  });
+
+  it("preserves partial reply text across quota handback", async () => {
+    const partial = "The first section is complete. ";
+    const complete = `${partial}Here is the second section.`;
+
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect() {},
+          response: {
+            type: "stream_error",
+            text: partial,
+            message: "429: You have reached your ChatGPT usage limit.",
+          },
+        },
+        {
+          expect(request) {
+            expect(JSON.stringify(request.messages)).toContain(partial);
+          },
+          response: { type: "text", text: complete },
+        },
+      ],
+    });
+
+    try {
+      const state = fixture(
+        { ...model.model, resumeOnQuotaExhaustion: true },
+        false,
+        "fixture_write",
+        false,
+      );
+      state.run.trigger = "user";
+
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+
+      expect(state.run.status).toBe("queued");
+      expect(state.finalizeRun).not.toHaveBeenCalled();
+      expect(model.requests).toHaveLength(1);
+
+      const checkpoint = state.effects.find((effect) => effect.kind === "runtime_checkpoint");
+      expect(checkpoint).toBeDefined();
+
+      const saved = JSON.parse(String(checkpoint!.result));
+      expect(saved).toMatchObject({
+        quotaWait: true,
+        quotaContinuation: { tail: partial },
+      });
+
+      expect(saved.reply).toMatchObject({
+        assembled: partial,
+        currentTextSegment: partial,
+        discardedMidTurnNarration: false,
+      });
+
+      state.run.wakeAt = new Date(0);
+      await state.executor.continueRun(state.run.id, "replacement-worker");
+
+      model.assertComplete();
+      expect(state.finalizeRun).toHaveBeenCalledOnce();
+      expect(state.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          outcome: "completed",
+          blocks: [{ kind: "text", text: complete }],
+        }),
+      );
+
+      expect(state.effects.some((effect) => effect.kind === "runtime_checkpoint")).toBe(false);
     } finally {
       await model.close();
     }

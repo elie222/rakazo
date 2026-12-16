@@ -106,6 +106,7 @@ describe("connectionFormFields", () => {
       }),
     ).toEqual({
       enabledModelIds: [],
+      resumeOnQuotaExhaustion: false,
       baseUrl: "https://ollama.com/v1",
       apiProtocol: "chat-completions",
       thinkingLevel: null,

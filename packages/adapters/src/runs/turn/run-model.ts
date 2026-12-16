@@ -358,6 +358,7 @@ function storedModelRunFields(
     projectId: apiKeySecret?.projectId,
     region: apiKeySecret?.region,
     zeroDataRetention: apiKeySecret?.zeroDataRetention,
+    resumeOnQuotaExhaustion: secret.resumeOnQuotaExhaustion,
     cacheCapabilities: secret.kind !== "oauth" ? secret.cacheCapabilities : undefined,
     acceptsImages: settings.images,
     maxImagesPerPrompt: settings.maxImagesPerPrompt,
@@ -404,6 +405,7 @@ async function resolveModelKeyMaterial(
   projectId?: string;
   region?: string;
   zeroDataRetention?: boolean;
+  resumeOnQuotaExhaustion?: boolean;
   baseUrl?: string;
   apiProtocol?: AgentRunRequest["model"]["apiProtocol"];
   headers?: Record<string, string>;
@@ -587,6 +589,7 @@ export function resolvedModelRunFields(
     ...(resolved.projectId ? { projectId: resolved.projectId } : {}),
     ...(resolved.region ? { region: resolved.region } : {}),
     ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
+    ...(resolved.resumeOnQuotaExhaustion ? { resumeOnQuotaExhaustion: true } : {}),
     baseUrl: resolved.baseUrl,
     apiProtocol: resolved.apiProtocol,
     headers: resolved.headers,

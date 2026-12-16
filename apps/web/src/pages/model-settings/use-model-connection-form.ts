@@ -56,6 +56,7 @@ export function useModelConnectionForm({
   const [projectId, setProjectId] = useState("");
   const [region, setRegion] = useState("global");
   const [zeroDataRetention, setZeroDataRetention] = useState(false);
+  const [resumeOnQuotaExhaustion, setResumeOnQuotaExhaustion] = useState(false);
   const [baseUrl, setBaseUrl] = useState("");
   const [presetBaseUrl, setPresetBaseUrl] = useState<string>();
   const [apiProtocol, setApiProtocol] = useState<ModelApiProtocol>("chat-completions");
@@ -134,6 +135,7 @@ export function useModelConnectionForm({
     setProjectId(fields.projectId ?? "");
     setRegion(fields.region ?? "global");
     setZeroDataRetention(fields.zeroDataRetention ?? false);
+    setResumeOnQuotaExhaustion(fields.resumeOnQuotaExhaustion ?? false);
   }
 
   /** Points the form at another provider's connection, clearing the key and any results. */
@@ -265,5 +267,7 @@ export function useModelConnectionForm({
     updateApiProtocol,
     updateBaseUrl,
     zeroDataRetention,
+    resumeOnQuotaExhaustion,
+    setResumeOnQuotaExhaustion,
   };
 }

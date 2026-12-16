@@ -6,6 +6,10 @@ export const SILENT_TOOL_CONTINUATION_PROMPT = automated(
   "Your last turn ended right after a tool result, without a reply. Continue the original task from the latest tool result. If you need information or a decision from the user, ask them instead of guessing; otherwise use any remaining tools needed, then give the user the final answer.",
 );
 // Sent after a reply was cut off by a dropped connection; the cut text is the previous turn.
+export const QUOTA_REPLY_CONTINUATION_PROMPT = automated(
+  "Your previous reply was interrupted by a provider usage limit. Continue exactly where it stopped, mid-word if needed, without repeating anything. Continue the original task and use any remaining tools needed.",
+);
+
 export const CUT_REPLY_CONTINUATION_PROMPT = automated(
   "Your previous reply was cut off by a connection error. Continue exactly where it stopped, mid-word if needed, without repeating anything.",
 );

@@ -6,6 +6,20 @@ export function modelRetryLabel() {
   return t`Retrying the model request…`;
 }
 
+export function quotaRetryLabel(retryAt: number, now = Date.now()) {
+  const date = new Date(retryAt);
+  const today = new Date(now);
+  const sameDay =
+    date.getFullYear() === today.getFullYear() &&
+    date.getMonth() === today.getMonth() &&
+    date.getDate() === today.getDate();
+  const time = new Intl.DateTimeFormat(
+    i18n.locale || "en",
+    sameDay ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" },
+  ).format(date);
+  return t`Usage limit reached. Retrying at ${time}.`;
+}
+
 /** Static descriptors keep shared run-error messages in Lingui extraction. */
 export const translateRunError: RunErrorTranslator = (message, values) => {
   switch (message) {

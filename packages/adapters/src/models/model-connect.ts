@@ -88,6 +88,9 @@ export function buildModelConnectPlaintext(
   options?: BuildModelConnectOptions,
 ): string {
   const previous = tryParseModelSecret(previousPlaintext);
+  const resumeOnQuotaExhaustion =
+    input.resumeOnQuotaExhaustion ?? previous?.resumeOnQuotaExhaustion;
+  const quotaSettings = resumeOnQuotaExhaustion ? { resumeOnQuotaExhaustion: true as const } : {};
   const inherited = previous?.kind === "api_key" ? previous : undefined;
   const cacheCapabilities = input.cacheCapabilities ?? inherited?.cacheCapabilities;
   const contextWindow = input.contextWindow ?? inherited?.contextWindow;
@@ -154,6 +157,7 @@ export function buildModelConnectPlaintext(
       input.cacheCapabilities ?? compatiblePrevious?.cacheCapabilities;
     const secret: StoredModelSecret = {
       kind: "openai_compatible",
+      ...quotaSettings,
       baseUrl: prepared.baseUrl,
       ...(input.apiProtocol !== undefined || compatiblePrevious?.apiProtocol !== undefined
         ? { apiProtocol: input.apiProtocol ?? compatiblePrevious?.apiProtocol }
@@ -228,6 +232,7 @@ export function buildModelConnectPlaintext(
         : cliPrevious?.modelThinkingLevels;
     return serializeModelSecret({
       kind: "cli",
+      ...quotaSettings,
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(enabledModelIds !== undefined ? { enabledModelIds } : {}),
       ...(cliThinkingLevels && Object.keys(cliThinkingLevels).length > 0
@@ -257,6 +262,7 @@ export function buildModelConnectPlaintext(
     assertHeaderSafeApiKey(apiKey);
     return serializeModelSecret({
       kind: "api_key",
+      ...quotaSettings,
       key: apiKey,
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...limits,
@@ -271,6 +277,7 @@ export function buildModelConnectPlaintext(
     }
     return serializeModelSecret({
       kind: "api_key",
+      ...quotaSettings,
       key: previous.key,
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...limits,
@@ -291,10 +298,14 @@ export function buildModelConnectPlaintext(
       ...limits,
       ...models,
     };
-    return serializeModelSecret({ kind: "cli", ...limit });
+    return serializeModelSecret({ kind: "cli", ...limit, ...quotaSettings });
   }
   if (previous?.kind === "oauth") {
-    const limit = { ...(maxTokens !== undefined ? { maxTokens } : {}), ...models };
+    const limit = {
+      ...(maxTokens !== undefined ? { maxTokens } : {}),
+      ...models,
+      ...quotaSettings,
+    };
     return serializeModelSecret(
       previous.reconnectRequired
         ? { kind: "oauth", reconnectRequired: true, ...limit }
@@ -447,6 +458,7 @@ export function modelCredentialDto(
       ? { preserveModelOrder: true }
       : {}),
     hasKey: storedModelSecretHasApiKey(parsed),
+    ...(parsed?.resumeOnQuotaExhaustion === true ? { resumeOnQuotaExhaustion: true } : {}),
     isDefault: row.isDefault ?? false,
     ...(row.defaultModel ? { modelId: row.defaultModel } : {}),
     // Space-scoped effort stored beside the preference's modelId; the

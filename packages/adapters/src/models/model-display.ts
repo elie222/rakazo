@@ -18,7 +18,11 @@ const common = ModelCredentialSchema.pick({
   contextWindow: true,
   cacheCapabilities: true,
   maxTokens: true,
-}).extend({ version: z.string(), models: z.record(z.string(), ModelSettingsSchema).optional() });
+}).extend({
+  version: z.string(),
+  models: z.record(z.string(), ModelSettingsSchema).optional(),
+  resumeOnQuotaExhaustion: z.literal(true).optional(),
+});
 
 const displaySchema = z.discriminatedUnion("kind", [
   common.extend({

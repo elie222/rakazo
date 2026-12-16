@@ -9,6 +9,7 @@ import {
   appendEvent,
   appendEventInTransaction,
   asSystem,
+  cancelRunsInTransaction,
   createDb,
   createThreadEvents,
   finalizeRun,
@@ -577,6 +578,152 @@ describePostgres("direct run dispatch (PostgreSQL)", () => {
     } finally {
       await host.stop();
     }
+  });
+
+  it("preserves a scheduled handback across workers and refuses premature claims", async () => {
+    const run = await createRun();
+    const enqueue = vi.fn(async () => undefined);
+    const deps = {
+      prisma: system,
+      jobs: { enqueue },
+      events: { notify: vi.fn(async () => undefined) },
+    } as unknown as ExecutorDeps;
+    const due = new Date(Date.now() + 60 * 60_000);
+
+    try {
+      const first = await claimRun(deps, run, "original-worker");
+      expect(first).toBeDefined();
+
+      await expect(
+        requeueInterruptedRun(deps, run.id, "original-worker", first!.fence, due, {
+          spaceId: run.spaceId,
+          threadId: run.threadId,
+          botId: run.botId,
+        }),
+      ).resolves.toBe(true);
+
+      const queued = await system.run.findUniqueOrThrow({ where: { id: run.id } });
+      expect(queued).toMatchObject({
+        status: "queued",
+        wakeAt: due,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+        leaseFence: first!.fence,
+      });
+
+      await expect(claimRun(deps, queued, "early-worker")).resolves.toBeUndefined();
+
+      expect(await system.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
+        status: "queued",
+        wakeAt: due,
+        leaseFence: first!.fence,
+      });
+
+      const quotaEvents = await system.event.findMany({
+        where: {
+          runId: run.id,
+          type: "thread.progress",
+        },
+      });
+
+      expect(quotaEvents).toHaveLength(1);
+      expect(quotaEvents[0]?.payload).toMatchObject({
+        activity: true,
+        quotaRetryAt: due.getTime(),
+      });
+
+      const waiting = await system.run.findUniqueOrThrow({
+        where: { id: run.id },
+      });
+      expect(waiting.firstResponseAt).toBeNull();
+
+      const ready = await system.run.update({
+        where: { id: run.id },
+        data: { wakeAt: new Date(0) },
+      });
+
+      const resumed = await claimRun(deps, ready, "replacement-worker");
+      expect(resumed).toBeDefined();
+      expect(resumed!.fence).toBeGreaterThan(first!.fence);
+
+      expect(await system.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
+        status: "running",
+        leaseOwner: "replacement-worker",
+        wakeAt: null,
+      });
+    } finally {
+      await system.run.update({
+        where: { id: run.id },
+        data: { status: "cancelled" },
+      });
+    }
+  });
+
+  it("clears the checkpoint when cancelling a scheduled handback", async () => {
+    const run = await createRun();
+    const enqueue = vi.fn(async () => undefined);
+    const deps = { prisma: system, jobs: { enqueue } } as unknown as ExecutorDeps;
+    const due = new Date(Date.now() + 60 * 60_000);
+
+    const first = await claimRun(deps, run, "original-worker");
+    expect(first).toBeDefined();
+
+    await system.externalEffect.create({
+      data: {
+        spaceId: run.spaceId,
+        runId: run.id,
+        kind: "runtime_checkpoint",
+        status: "runtime_checkpoint",
+        idempotencyKey: `quota-cancellation-test:${run.id}`,
+        request: {},
+        result: JSON.stringify({ quotaWait: true }),
+      },
+    });
+
+    await expect(
+      requeueInterruptedRun(deps, run.id, "original-worker", first!.fence, due),
+    ).resolves.toBe(true);
+
+    const checkpointWhere = {
+      runId: run.id,
+      kind: "runtime_checkpoint",
+    };
+
+    expect(
+      await system.externalEffect.count({
+        where: checkpointWhere,
+      }),
+    ).toBe(1);
+
+    const queued = await system.run.findUniqueOrThrow({
+      where: { id: run.id },
+    });
+
+    const stopped = await system.$transaction((tx) =>
+      cancelRunsInTransaction(tx, [queued], new Date()),
+    );
+
+    expect(stopped.map((item) => item.id)).toEqual([run.id]);
+
+    expect(
+      await system.externalEffect.count({
+        where: checkpointWhere,
+      }),
+    ).toBe(0);
+
+    const cancelled = await system.run.update({
+      where: { id: run.id },
+      data: { wakeAt: new Date(0) },
+    });
+
+    await expect(claimRun(deps, cancelled, "scheduled-retry-worker")).resolves.toBeUndefined();
+
+    expect(await system.run.findUniqueOrThrow({ where: { id: run.id } })).toMatchObject({
+      status: "cancelled",
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      leaseFence: first!.fence,
+    });
   });
 
   it("refuses an interrupted attempt's requeue after the same worker has reclaimed the run", async () => {

@@ -5,6 +5,7 @@ import {
   isRetryableProviderUnavailable,
   isSignInRetryRequest,
   isTransientModelError,
+  modelQuotaRetryAt,
 } from "./model-errors.js";
 
 describe("transient model errors", () => {
@@ -590,5 +591,175 @@ describe("status codes in long messages", () => {
       isTransientModelError(`status${"\t".repeat(200_000)}x`);
       isModelCredentialRejected(`http status${"\t".repeat(200_000)}x`);
     });
+  });
+});
+
+describe("replenishable model quotas", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const hour = 3_600_000;
+  const minute = 60_000;
+
+  it.each([
+    [
+      "ChatGPT reported reset",
+      "You have hit your ChatGPT usage limit (plus plan). Try again in ~158 min.",
+      159 * minute,
+    ],
+    ["ChatGPT unknown reset", "You have hit your ChatGPT usage limit.", hour],
+    [
+      "Kimi five-hour quota",
+      { status: 403, message: "You've reached your 5-hour usage limit." },
+      hour,
+    ],
+    [
+      "Kimi weekly quota",
+      { status: 403, message: "You've reached your weekly (7-day) usage limit." },
+      hour,
+    ],
+    ["Monthly quota", { status: 429, message: "You've reached your monthly usage limit." }, hour],
+    [
+      "Billing-cycle quota",
+      { status: 403, message: "You've reached your usage limit for this billing cycle." },
+      hour,
+    ],
+    [
+      "Daily quota with reset header",
+      `429 Rate limit exceeded: free-models-per-day; x-ratelimit-reset: ${now + 10 * hour}`,
+      10 * hour + minute,
+    ],
+    [
+      "Weekly quota with ISO reset",
+      "403 You've reached your weekly usage limit. Resets at 2026-12-23T12:00:00Z.",
+      7 * 24 * hour + minute,
+    ],
+  ])("schedules %s", (_label, error, delay) => {
+    expect(modelQuotaRetryAt(error, now)).toBe(now + delay);
+  });
+
+  it.each([
+    "429 rate limit",
+    "429 tokens per minute",
+    "429 usage limit for requests per minute",
+    "429 insufficient_quota",
+    "429 credit_balance_exhausted",
+    "402 Payment required",
+    "403 insufficient balance",
+    "403 Your account is out of credits",
+    "401 You have hit your ChatGPT usage limit.",
+    "403 You have not reached your monthly usage limit",
+    "400 context_length_exceeded",
+    "400 unsupported parameter",
+    "503 overloaded",
+    "Request was aborted",
+    "Invalid API key",
+    "The model hit its output limit",
+  ])("does not schedule %s", (error) => {
+    expect(modelQuotaRetryAt(error, now)).toBeUndefined();
+  });
+
+  it("does not defer an ordinary short rate window", () => {
+    expect(
+      modelQuotaRetryAt(`429 rate limit; x-ratelimit-reset: ${now + 30_000}`, now),
+    ).toBeUndefined();
+  });
+});
+
+describe("structured quota reset times", () => {
+  const now = Date.parse("2026-12-16T12:00:00Z");
+  const reset = Date.parse("2026-12-16T17:00:00Z");
+  const buffer = 60_000;
+
+  it.each([
+    { resets_at: reset / 1000 },
+    { resets_at: reset },
+    { reset_at: reset / 1000 },
+    { resets_at: "2026-12-16T17:00:00Z" },
+    { resets_at: "2026-12-16T18:00:00+01:00" },
+    { resets_in_seconds: 18_000 },
+    { reset_after_seconds: 18_000 },
+  ])("honors a structured reset: %j", (fields) => {
+    expect(
+      modelQuotaRetryAt(
+        {
+          status: 429,
+          error: {
+            type: "usage_limit_reached",
+            message: "You have hit your ChatGPT usage limit",
+            ...fields,
+          },
+        },
+        now,
+      ),
+    ).toBe(reset + buffer);
+  });
+
+  it("honors a textual timestamp with a timezone offset", () => {
+    expect(
+      modelQuotaRetryAt(
+        "You have hit your ChatGPT usage limit. Resets at 2026-12-16T18:00:00+01:00",
+        now,
+      ),
+    ).toBe(reset + buffer);
+  });
+
+  it("honors reset metadata inside a serialized provider error", () => {
+    expect(
+      modelQuotaRetryAt(
+        JSON.stringify({
+          error: {
+            type: "usage_limit_reached",
+            message: "You have hit your ChatGPT usage limit",
+            resets_at: reset / 1000,
+          },
+        }),
+        now,
+      ),
+    ).toBe(reset + buffer);
+  });
+
+  it("falls back to hourly retries for an expired reset timestamp", () => {
+    expect(
+      modelQuotaRetryAt(
+        {
+          status: 429,
+          error: {
+            type: "usage_limit_reached",
+            resets_at: (now - 60_000) / 1000,
+          },
+        },
+        now,
+      ),
+    ).toBe(now + 3_600_000);
+  });
+
+  it("does not treat structured reset metadata as proof of subscription exhaustion", () => {
+    expect(
+      modelQuotaRetryAt(
+        {
+          status: 429,
+          error: {
+            type: "rate_limit_exceeded",
+            message: "Requests per minute exceeded",
+            resets_in_seconds: 60,
+          },
+        },
+        now,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("does not schedule retries for exhausted prepaid credits with reset metadata", () => {
+    expect(
+      modelQuotaRetryAt(
+        {
+          status: 429,
+          error: {
+            type: "insufficient_quota",
+            resets_at: reset / 1000,
+          },
+        },
+        now,
+      ),
+    ).toBeUndefined();
   });
 });

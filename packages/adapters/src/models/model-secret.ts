@@ -25,7 +25,10 @@ const CORRUPT_MODEL_SECRET_MESSAGE =
 export type StoredModelLimits = ModelContextLimits;
 
 /** Settings saved for individual models, keyed by model id. */
-type StoredModelSettings = { models?: Record<string, ModelSettings> };
+type StoredModelSettings = {
+  models?: Record<string, ModelSettings>;
+  resumeOnQuotaExhaustion?: true;
+};
 
 function parsedModelSettings(value: unknown): StoredModelSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -59,6 +62,7 @@ export function keptModelSettings(secret: StoredModelSecret | undefined): KeptMo
   return {
     ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
     ...serializedModelSettings(secret),
+    ...(secret.resumeOnQuotaExhaustion === true ? { resumeOnQuotaExhaustion: true } : {}),
   };
 }
 
@@ -168,6 +172,19 @@ function parsedModelThinkingLevels(value: unknown): Record<string, ThinkingLevel
 }
 
 export function parseModelSecret(plaintext: string): StoredModelSecret {
+  const secret = parseModelSecretValue(plaintext);
+  try {
+    const stored = JSON.parse(plaintext);
+    if (stored?.resumeOnQuotaExhaustion === true) {
+      return { ...secret, resumeOnQuotaExhaustion: true };
+    }
+  } catch {
+    // Legacy API keys are stored as plain strings.
+  }
+  return secret;
+}
+
+function parseModelSecretValue(plaintext: string): StoredModelSecret {
   const trimmed = plaintext.trim();
   if (!trimmed.startsWith("{")) return { kind: "api_key", key: plaintext };
   let parsed: Record<string, unknown>;
@@ -290,6 +307,25 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
 }
 
 export function serializeModelSecret(secret: StoredModelSecret): string {
+  const serialized = serializeModelSecretValue(secret);
+  if (secret.resumeOnQuotaExhaustion !== true) return serialized;
+
+  let stored: Record<string, unknown>;
+  try {
+    stored = JSON.parse(serialized);
+  } catch {
+    stored = { kind: "api_key", key: serialized };
+  }
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) {
+    stored = { kind: "api_key", key: serialized };
+  }
+  return JSON.stringify({
+    ...stored,
+    resumeOnQuotaExhaustion: true,
+  });
+}
+
+function serializeModelSecretValue(secret: StoredModelSecret): string {
   if (secret.kind === "oauth") {
     const models = serializedModelSettings(secret);
     if (secret.reconnectRequired)

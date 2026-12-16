@@ -887,3 +887,51 @@ test("a pasted-code sign-in opens its page from a click and then takes the code"
   await expect(next).toBeDisabled();
   await captureScreenshot(page, testInfo, "onboarding-paste-code-sign-in");
 });
+
+test("quota resume connection settings", async ({ page }, testInfo) => {
+  await signup(page, `quota-resume-${Date.now()}@rakazo.test`, "password12", "Model Settings");
+  await completeOnboarding(page);
+
+  await page.route("**/rpc/models/credentials", (route) =>
+    route.fulfill({
+      json: {
+        json: [
+          {
+            id: "quota-subscription",
+            provider: "anthropic",
+            label: "Anthropic",
+            hasKey: false,
+            isDefault: true,
+            authKind: "oauth",
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.reload();
+  await openUserSettings(page, "models");
+  await page.getByTestId("model-provider-quota-subscription").getByRole("button").click();
+
+  const connection = page.getByTestId("model-provider-page");
+  const resume = connection.getByRole("switch", {
+    name: "Automatically resume after usage limits",
+  });
+
+  await expect(resume).toBeVisible();
+  await expect(resume).not.toBeChecked();
+  await resume.scrollIntoViewIfNeeded();
+
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await captureScreenshot(page, testInfo, `quota-resume-disabled-${theme}`);
+  }
+
+  await resume.click();
+  await expect(resume).toBeChecked();
+
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await captureScreenshot(page, testInfo, `quota-resume-enabled-${theme}`);
+  }
+});

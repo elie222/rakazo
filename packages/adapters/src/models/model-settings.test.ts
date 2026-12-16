@@ -615,3 +615,141 @@ it("preserves operator-enabled image input when saving a model's limits", () => 
     vi.unstubAllEnvs();
   }
 });
+
+describe("quota resumption connection settings", () => {
+  it.each([
+    { kind: "api_key" as const, key: "fixture-key" },
+    { kind: "oauth" as const, reconnectRequired: true as const },
+    { kind: "openai_compatible" as const, baseUrl: "https://example.com/v1" },
+    { kind: "cli" as const },
+  ])("round-trips the setting for $kind credentials", (secret) => {
+    const configured = {
+      ...secret,
+      resumeOnQuotaExhaustion: true as const,
+    };
+
+    const restored = parseModelSecret(serializeModelSecret(configured));
+
+    expect(restored.resumeOnQuotaExhaustion).toBe(true);
+    expect(keptModelSettings(restored)).toMatchObject({
+      resumeOnQuotaExhaustion: true,
+    });
+  });
+
+  it("leaves legacy credentials disabled", () => {
+    const restored = parseModelSecret("fixture-key");
+
+    expect(restored.resumeOnQuotaExhaustion).toBeUndefined();
+    expect(keptModelSettings(restored)).not.toHaveProperty("resumeOnQuotaExhaustion");
+  });
+});
+
+describe("quota resumption connection editing", () => {
+  const apiKey = "fixture-api-key";
+
+  it("enables quota resumption on an API key connection", () => {
+    const saved = buildModelConnectPlaintext({
+      provider: "anthropic",
+      apiKey,
+      resumeOnQuotaExhaustion: true,
+    });
+
+    expect(parseModelSecret(saved)).toMatchObject({
+      kind: "api_key",
+      key: apiKey,
+      resumeOnQuotaExhaustion: true,
+    });
+  });
+
+  it("preserves the setting when an unrelated option is edited", () => {
+    const saved = buildModelConnectPlaintext({
+      provider: "anthropic",
+      apiKey,
+      resumeOnQuotaExhaustion: true,
+    });
+
+    const edited = buildModelConnectPlaintext({ provider: "anthropic", maxTokens: 4096 }, saved);
+
+    expect(parseModelSecret(edited)).toMatchObject({
+      maxTokens: 4096,
+      resumeOnQuotaExhaustion: true,
+    });
+  });
+
+  it("explicitly disables quota resumption", () => {
+    const saved = buildModelConnectPlaintext({
+      provider: "anthropic",
+      apiKey,
+      resumeOnQuotaExhaustion: true,
+    });
+
+    const edited = buildModelConnectPlaintext(
+      {
+        provider: "anthropic",
+        resumeOnQuotaExhaustion: false,
+      },
+      saved,
+    );
+
+    expect(parseModelSecret(edited)).not.toHaveProperty("resumeOnQuotaExhaustion");
+    expect(parseModelSecret(edited)).toMatchObject({
+      kind: "api_key",
+      key: apiKey,
+    });
+  });
+
+  it("preserves the setting when an API key is rotated", () => {
+    const saved = buildModelConnectPlaintext({
+      provider: "anthropic",
+      apiKey,
+      resumeOnQuotaExhaustion: true,
+    });
+
+    const edited = buildModelConnectPlaintext(
+      { provider: "anthropic", apiKey: "replacement-key" },
+      saved,
+    );
+
+    expect(parseModelSecret(edited)).toMatchObject({
+      key: "replacement-key",
+      resumeOnQuotaExhaustion: true,
+    });
+  });
+
+  it("preserves the setting across OAuth credential replacement", () => {
+    const original = parseModelSecret(
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "fixture-access",
+          refresh: "fixture-refresh",
+          expires: 2000000000000,
+        },
+        resumeOnQuotaExhaustion: true,
+      }),
+    );
+
+    const refreshed = parseModelSecret(
+      serializeModelSecret({
+        kind: "oauth",
+        credential: {
+          type: "oauth",
+          access: "replacement-access",
+          refresh: "replacement-refresh",
+          expires: 2000003600000,
+        },
+        ...keptModelSettings(original),
+      }),
+    );
+
+    expect(refreshed).toMatchObject({
+      kind: "oauth",
+      resumeOnQuotaExhaustion: true,
+      credential: {
+        access: "replacement-access",
+        refresh: "replacement-refresh",
+      },
+    });
+  });
+});

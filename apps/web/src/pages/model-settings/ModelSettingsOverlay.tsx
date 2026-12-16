@@ -15,7 +15,15 @@ import {
   popularModelProvidersFirst,
 } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
-import { Button, Disclosure, FormActions, SectionHeading, Spinner } from "@rakazo/ui-web";
+import {
+  Button,
+  Disclosure,
+  FormActions,
+  Label,
+  SectionHeading,
+  Spinner,
+  Switch,
+} from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Unplug, X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -302,10 +310,25 @@ export function ModelSettingsOverlay({
       </FormActions>
     ) : null;
 
+  const quotaControl = credential ? (
+    <div className="mt-4 flex items-center justify-between gap-3">
+      <Label htmlFor="model-resume-on-quota" className="text-body font-normal">
+        <Trans>Automatically resume after usage limits</Trans>
+      </Label>
+      <Switch
+        id="model-resume-on-quota"
+        checked={model.resumeOnQuotaExhaustion}
+        disabled={busy}
+        onCheckedChange={model.setResumeOnQuotaExhaustion}
+      />
+    </div>
+  ) : null;
+
   const connection = selected ? (
     isOpenAiCompatible ? (
       <>
         <CompatibleModelFields {...model} keyField={<CompatibleKeyInput {...model} />} />
+        {quotaControl}
         <FormActions className="mt-3">
           <Button
             type="button"
@@ -321,6 +344,7 @@ export function ModelSettingsOverlay({
     ) : credential ? (
       <>
         <ConnectionControls {...model} />
+        {quotaControl}
         {settingsDirty ? (
           <FormActions className="mt-4">
             <Button

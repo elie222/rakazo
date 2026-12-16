@@ -108,6 +108,7 @@ export default function ModelConnection() {
   const [projectId, setProjectId] = useState("");
   const [region, setRegion] = useState("global");
   const [zeroDataRetention, setZeroDataRetention] = useState(false);
+  const [resumeOnQuotaExhaustion, setResumeOnQuotaExhaustion] = useState(false);
   const [baseUrl, setBaseUrl] = useState("");
   const [apiProtocol, setApiProtocol] = useState<ModelApiProtocol>("chat-completions");
   const [headerRows, setHeaderRows] = useState<ModelHeaderRow[] | null>(null);
@@ -216,6 +217,7 @@ export default function ModelConnection() {
       setProjectId(fields.projectId ?? "");
       setRegion(fields.region ?? "global");
       setZeroDataRetention(fields.zeroDataRetention ?? false);
+      setResumeOnQuotaExhaustion(fields.resumeOnQuotaExhaustion ?? false);
       return nextMe;
     },
     [request, resetOpenAiCompatibleProbe, rpc, t],
@@ -344,11 +346,17 @@ export default function ModelConnection() {
     credential,
     keyRequired: compatibleKeyRequired,
   });
+  const quotaSettingsDirty =
+    Boolean(credential) &&
+    resumeOnQuotaExhaustion !== (credential?.resumeOnQuotaExhaustion === true);
   const retentionDirty =
     selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential);
   const gatewayDirty =
-    modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential) || retentionDirty;
-  const gatewayOnlySave = (needsRouting || retentionDirty) && Boolean(credential) && !apiKey.trim();
+    modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential) ||
+    retentionDirty ||
+    quotaSettingsDirty;
+  const gatewayOnlySave =
+    (needsRouting || retentionDirty || quotaSettingsDirty) && Boolean(credential) && !apiKey.trim();
   useScreenHeader({
     title: selectedProviderLabel || undefined,
     action:
@@ -439,6 +447,7 @@ export default function ModelConnection() {
         projectId,
         region,
         zeroDataRetention,
+        resumeOnQuotaExhaustion,
       },
       selected,
       credential,
@@ -485,7 +494,6 @@ export default function ModelConnection() {
     }
   }
 
-  /** A connect started from a picker continues in that slot's picker for this connection. */
   async function finishConnecting(
     connectedModelId: string,
     connectedCredentialId: string,
@@ -859,6 +867,33 @@ export default function ModelConnection() {
       </>
     ) : null;
 
+  const quotaControl = credential ? (
+    <>
+      <SettingsGroup>
+        <SettingsSwitch
+          label={t`Automatically resume after usage limits`}
+          value={resumeOnQuotaExhaustion}
+          disabled={busy}
+          onChange={(value) => {
+            setResumeOnQuotaExhaustion(value);
+            clearFeedback();
+          }}
+        />
+      </SettingsGroup>
+      {!isOpenAiCompatible &&
+      quotaSettingsDirty &&
+      !(gatewayOnlySave && (acceptsKey || needsRouting)) ? (
+        <NativeActionButton
+          disabled={busy}
+          label={pending === "connect" ? t`Saving…` : t`Save`}
+          onPress={() => void connectKey()}
+          prominence="secondary"
+          style={{ marginTop: 12 }}
+        />
+      ) : null}
+    </>
+  ) : null;
+
   const disconnectButton = credential ? (
     <View style={styles.statusRow}>
       <NativeActionButton
@@ -914,6 +949,7 @@ export default function ModelConnection() {
           isOpenAiCompatible ? (
             <>
               {compatConfig}
+              {quotaControl}
               {feedback}
               {modelList}
               {disconnectButton}
@@ -922,6 +958,7 @@ export default function ModelConnection() {
             <>
               {provider === me?.hostCredentialProvider ? serverCredentialsNote : null}
               {catalogConnectionControls}
+              {quotaControl}
               {feedbackAnchor === "connection" ? feedback : null}
               {modelList}
               {disconnectButton}

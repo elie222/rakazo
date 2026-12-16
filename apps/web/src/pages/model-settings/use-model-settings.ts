@@ -113,6 +113,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setThinkingLevel,
     thinkingLevel,
     zeroDataRetention,
+    resumeOnQuotaExhaustion,
   } = form;
   const [codeCopied, copyText] = useCopyText();
   const [loading, setLoading] = useState(
@@ -328,10 +329,15 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     probeModels,
   );
   // Saved-connection settings edited without a new key (gateway ids, data retention).
+  const quotaSettingsDirty =
+    Boolean(credential) &&
+    resumeOnQuotaExhaustion !== (credential?.resumeOnQuotaExhaustion === true);
   const settingsDirty =
     !isOpenAiCompatible &&
     Boolean(credential) &&
-    ((needsRouting && modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential)) ||
+    (quotaSettingsDirty ||
+      (needsRouting &&
+        modelRoutingDirty({ accountId, gatewayId, projectId, region }, credential)) ||
       (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)));
 
   /** Opens a connection (by id) or a new one (null) for the provider. */
@@ -387,6 +393,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
         projectId,
         region,
         zeroDataRetention,
+        resumeOnQuotaExhaustion,
       },
       selected,
       credential,

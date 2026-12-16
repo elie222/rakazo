@@ -188,7 +188,7 @@ export async function consumeRunEvents(
         if (await onToolCalled(ctx, event)) return true;
         resetHeldTurn(reply, heldTurn);
       } else if (event.type === "yielded") {
-        const ended = await handBackBetweenSteps(ctx, event.checkpoint);
+        const ended = await handBackBetweenSteps(ctx, event.checkpoint, event.retryAt);
         event.answer(ended);
         if (ended) return true;
       } else if (event.type === "subagent") {
@@ -485,18 +485,37 @@ async function onSteered(ctx: RunContext, event: RuntimeEvent<"steered">) {
  * Returns whether the turn ends here; when any part fails the turn goes on in this process, and
  * the shutdown path hands it back if it is still running at the drain limit.
  */
-async function handBackBetweenSteps(ctx: RunContext, checkpoint: string): Promise<boolean> {
+async function handBackBetweenSteps(
+  ctx: RunContext,
+  checkpoint: string,
+  retryAt?: number,
+): Promise<boolean> {
   const { deps, runId, workerId, fence } = ctx;
   const ended = await bestEffort(
     "run.hand_back",
     (async () => {
-      await publishMidTurnNarration(ctx);
+      // A quota interruption can occur inside the final answer, not just
+      // between tool steps. Preserve that unfinished answer in the snapshot.
+      if (retryAt === undefined) await publishMidTurnNarration(ctx);
       // Saved before the flush, so a shutdown that cuts the flush short still resumes after
       // this step.
       await saveTurnCheckpoint(ctx, checkpoint, snapshotReply(ctx.state.reply));
       await ctx.computer.checkpoint.flush();
-      ctx.state.lease.handedBack = await requeueInterruptedRun(deps, runId, workerId, fence);
-      return true;
+      ctx.state.lease.handedBack = await requeueInterruptedRun(
+        deps,
+        runId,
+        workerId,
+        fence,
+        retryAt === undefined ? undefined : new Date(retryAt),
+        retryAt === undefined
+          ? undefined
+          : {
+              spaceId: ctx.run.spaceId,
+              threadId: ctx.thread.id,
+              botId: ctx.bot.id,
+            },
+      );
+      return ctx.state.lease.handedBack;
     })(),
   );
   return ended ?? false;

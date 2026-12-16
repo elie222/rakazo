@@ -752,6 +752,30 @@ describe("threadSnapshot", () => {
           payload: { name: "SLACK_FIND_CHANNELS" },
           createdAt: new Date("2026-08-23T00:00:00.000Z"),
         },
+        {
+          id: "event-quota-wait",
+          threadId: "thread-1",
+          botId: "bot-1",
+          seq: 5,
+          type: "thread.progress",
+          runId: "run-1",
+          payload: {
+            text: "Waiting for model usage limit",
+            activity: true,
+            quotaRetryAt: Date.parse("2026-08-23T01:00:00.000Z"),
+          },
+          createdAt: new Date("2026-08-23T00:00:01.000Z"),
+        },
+        {
+          id: "event-resumed",
+          threadId: "thread-1",
+          botId: "bot-1",
+          seq: 6,
+          type: "run.started",
+          runId: "run-1",
+          payload: {},
+          createdAt: new Date("2026-08-23T01:00:00.000Z"),
+        },
       ]);
       const tx = {
         user: { findMany: vi.fn().mockResolvedValue([]) },
@@ -760,7 +784,7 @@ describe("threadSnapshot", () => {
         $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
         message: { findMany: vi.fn().mockResolvedValue([]) },
         event: {
-          findFirst: vi.fn().mockResolvedValue({ seq: 4 }),
+          findFirst: vi.fn().mockResolvedValue({ seq: 6 }),
           findMany: findManyEvents,
         },
         run: {
@@ -797,6 +821,7 @@ describe("threadSnapshot", () => {
               in: [
                 "thread.progress",
                 "thread.subagent",
+                "run.started",
                 "run.waiting_input",
                 "computer.takeover.requested",
                 "agent.tool.called",
