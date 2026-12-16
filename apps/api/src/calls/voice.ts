@@ -80,9 +80,10 @@ async function voiceMayUsePrivateEndpoint(deps: VoiceDeps, provider: string) {
 }
 
 /** The voice adapter for a credential, with the caller's private-endpoint decision. */
-export async function voiceProviderFor(deps: VoiceDeps, provider: string) {
+export async function voiceProviderFor(deps: VoiceDeps, provider: string, realtimeModel?: string) {
   return createVoiceProvider(provider, {
     allowPrivateEndpoint: await voiceMayUsePrivateEndpoint(deps, provider),
+    realtimeModel,
   });
 }
 
