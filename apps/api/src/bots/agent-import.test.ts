@@ -399,7 +399,14 @@ describe("importing several Grok Bots at once", () => {
       skillFiles: {},
       includeSecrets: false,
     });
-    expect(plan.mcpServers.map((server) => server.title)).toEqual(["Internal Docs"]);
+    expect(plan.mcpServers.map((server) => server.title)).toEqual([
+      "GitHub",
+      "Gmail",
+      "Gmail (Joanne)",
+      "Gmail (xai)",
+      "Google Calendar",
+      "Internal Docs",
+    ]);
     await createImportedBots(deps, actor, { agents: [{ importKey: "import-key-managed", files }] });
     expect(insertedServers).toEqual(["Internal Docs"]);
     expect(postedBlocks).toContainEqual([

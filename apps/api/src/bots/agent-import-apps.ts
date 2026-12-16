@@ -15,12 +15,12 @@ function hasImportedHeaderValue(config: McpServerConfigInput): boolean {
  * Splits imported MCP servers whose endpoint matches a built-in preset covered by a managed
  * connector catalog, deduplicating by managed app so multi-account exports produce one card.
  */
-export async function partitionManagedImportApps(
-  servers: readonly ImportedMcpServer[],
+export async function partitionManagedImportApps<T extends ImportedMcpServer>(
+  servers: readonly T[],
   loadCatalog?: () => Promise<ConnectionCatalogItem[]>,
 ): Promise<{
   managedApps: ConnectionCatalogItem[];
-  remainingServers: ImportedMcpServer[];
+  remainingServers: T[];
 }> {
   const candidatePresets = new Map<string, McpSourcePreset>();
   for (const server of servers) {
@@ -31,7 +31,7 @@ export async function partitionManagedImportApps(
   const catalog = candidatePresets.size > 0 && loadCatalog ? await loadCatalog() : [];
   const managedApps: ConnectionCatalogItem[] = [];
   const seen = new Set<string>();
-  const remainingServers: ImportedMcpServer[] = [];
+  const remainingServers: T[] = [];
   for (const server of servers) {
     const preset = candidatePresets.get(server.id);
     const managed = preset ? matchManagedCatalogPreset(catalog, preset) : undefined;

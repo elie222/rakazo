@@ -205,8 +205,6 @@ export type Built = {
   connectedKeyIds: Set<string>;
   /** Skills left out of the plan because the user has the same one, by the name theirs has. */
   reusedSkills?: ReadonlyMap<string, string>;
-  /** Managed connector entries replacing imported MCP servers with matching preset endpoints. */
-  managedApps?: ConnectionCatalogItem[];
 };
 
 /** Key values stay in `settings.keyValues` and never enter the plan. */
@@ -269,17 +267,12 @@ async function buildPlan(
     }
   }
 
-  const { managedApps, remainingServers } = await partitionManagedImportApps(
-    settings.mcpServers,
-    services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
-  );
-
   const slugs = new Set(taken.mcpSlugs);
   const allowServers =
-    !remainingServers.length ||
+    !settings.mcpServers.length ||
     (await organizationPolicyForSpace(services.prisma, actor.spaceId)).allowPersonalMcp;
   const mcpServers: AgentImportPlan["mcpServers"] = [];
-  for (const server of remainingServers) {
+  for (const server of settings.mcpServers) {
     if (!allowServers) {
       skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
       continue;
@@ -371,7 +364,6 @@ async function buildPlan(
     routineInputs,
     mcpConfigs,
     connectedKeyIds,
-    ...(managedApps.length ? { managedApps } : {}),
   };
 }
 
@@ -559,8 +551,12 @@ export async function writeImportedBot<PreparedKey>(
     input.selection.memory.map((choice) => choice.id),
   ).map((item) => item.id);
   const skillIds = selected(plan.skills, input.selection.skills).map((item) => item.id);
-  const servers = selected(plan.mcpServers, input.selection.mcpServers).map(
+  const selectedServers = selected(plan.mcpServers, input.selection.mcpServers).map(
     (item) => mcpConfigs.get(item.id)!,
+  );
+  const { managedApps, remainingServers: servers } = await partitionManagedImportApps(
+    selectedServers,
+    services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
   );
   const routines = selected(plan.routines, input.selection.routines).map(
     (item) => routineInputs.get(item.id)!,
@@ -827,9 +823,7 @@ export async function writeImportedBot<PreparedKey>(
         providerName: plan.model.providerName,
       });
     }
-    const managedCards = (built.managedApps ?? [])
-      .filter((entry) => !entry.connected)
-      .map(appConnectCard);
+    const managedCards = managedApps.filter((entry) => !entry.connected).map(appConnectCard);
     const cards = [...(input.cards ?? []), ...managedCards];
     if (cards.length) {
       const message = await createThreadMessageInTransaction(tx, {
