@@ -82,6 +82,7 @@ export const VoiceStatusSchema = z.object({
   transcribe: z.boolean(),
   /** True when the configured provider supports native live speech-to-speech sessions. */
   realtime: z.boolean().optional(),
+  liveFallbacks: z.boolean().optional(),
   provider: z.string().nullable(),
   voiceId: z.string(),
 });

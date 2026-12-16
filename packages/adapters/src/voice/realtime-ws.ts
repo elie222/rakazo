@@ -21,7 +21,7 @@ interface RealtimeSocketHandle {
   send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): boolean;
   finishInput(payload: Record<string, unknown>): Promise<void>;
   markOpened(): void;
-  failBeforeOpen(reason: string): void;
+  failBeforeOpen(reason: string, status?: number): void;
   close(): Promise<void>;
 }
 
@@ -83,6 +83,7 @@ export function openRealtimeSocket<T>(
       ws.terminate();
     }, OPEN_TIMEOUT_MS);
 
+    let setupError: Error | undefined;
     let session: T;
     const handle: RealtimeSocketHandle = {
       send: (payload, options) => {
@@ -98,15 +99,18 @@ export function openRealtimeSocket<T>(
         await settleWithTimeout(once(ws, "close"), 1_500);
       },
       markOpened: () => {
-        if (!opened) {
+        if (!opened && !setupError) {
           opened = true;
           clearTimeout(openTimer);
           resolve(session);
         }
       },
-      failBeforeOpen: (reason) => {
+      failBeforeOpen: (reason, status) => {
         if (!opened) {
-          lastError = reason;
+          setupError ??=
+            status && status >= 400 && status < 500
+              ? voiceRequestError(status, config.providerName, "starting a call", null)
+              : new VoiceProviderUnavailableError(undefined, { cause: new Error(reason) });
           ws.close(1000);
         }
       },
@@ -133,7 +137,7 @@ export function openRealtimeSocket<T>(
     ws.on("open", () => config.onOpen(handle));
 
     ws.on("message", (data, isBinary) => {
-      if (isBinary && !config.acceptBinaryJson) return;
+      if (setupError || (isBinary && !config.acceptBinaryJson)) return;
       config.onMessage(rawDataToUtf8(data), handle);
     });
 
@@ -147,9 +151,10 @@ export function openRealtimeSocket<T>(
       for (const signal of signals) signal.removeEventListener("abort", onAbort);
       if (!opened) {
         reject(
-          new VoiceProviderUnavailableError(undefined, {
-            cause: new Error(lastError ?? `closed ${code}`),
-          }),
+          setupError ??
+            new VoiceProviderUnavailableError(undefined, {
+              cause: new Error(lastError ?? `closed ${code}`),
+            }),
         );
         return;
       }
@@ -353,7 +358,17 @@ export function openOpenAiStyleRealtimeSession(
               });
               return;
             }
-            handle.failBeforeOpen(message || code || "The voice service refused the call.");
+            const status =
+              code === "rate_limit_exceeded"
+                ? 429
+                : code === "invalid_api_key"
+                  ? 401
+                  : code === "insufficient_quota"
+                    ? 402
+                    : type === "invalid_request_error"
+                      ? 400
+                      : undefined;
+            handle.failBeforeOpen(message || code || "The voice service refused the call.", status);
             return;
           }
         }

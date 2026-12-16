@@ -158,6 +158,7 @@ export function openGoogleRealtimeSession(
           });
           handle.failBeforeOpen(
             msg.error.message || msg.error.status || "The voice service refused the call.",
+            msg.error.code,
           );
           return;
         }

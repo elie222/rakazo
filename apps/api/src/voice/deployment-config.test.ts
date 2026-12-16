@@ -6,6 +6,7 @@ import type * as Database from "@rakazo/db";
 import { admitSpeech, remainingSpeechAllowance, settleSpeech } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openInAppRealtime } from "../calls/app-live-voice.js";
 import { includedBotVoice } from "../calls/bot-voice.js";
 import { selectVoice } from "../calls/select-voice.js";
 import type { VoiceDeps } from "../calls/voice.js";
@@ -639,4 +640,106 @@ describe("interactive included speech consent", () => {
       }
     },
   );
+});
+
+describe("included live calls", () => {
+  const backup = {
+    provider: "openai",
+    connection: { plaintext: "fake-backup-key" },
+    voiceId: "marin",
+    pricing: { ...price, model: "live-model", unit: "seconds", maxRequestMicros: 150 },
+  };
+  const primary = { ...config, provider: "google" };
+  const request = { instructions: "", tools: [], onEvent: vi.fn() };
+  afterEach(() => vi.restoreAllMocks());
+  function setup(approved = ["google", "openai", "xai"]) {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(
+      JSON.stringify({
+        ...primary,
+        liveFallbacks: [backup, { ...backup, provider: "xai", voiceId: "eve" }],
+      }),
+    );
+    Object.assign(d.prisma, {
+      aiDataConsent: {
+        findMany: async () =>
+          approved.map((provider) => ({
+            recipientKey: adapters.aiRecipient({ provider, use: "voice" })!.key,
+          })),
+      },
+    });
+    const open = vi.fn().mockResolvedValue({ close: vi.fn() });
+    const create = vi
+      .spyOn(adapters, "createVoiceProvider")
+      .mockReturnValue({ openRealtimeSession: open } as unknown as ReturnType<
+        typeof adapters.createVoiceProvider
+      >);
+    vi.mocked(admitSpeech).mockClear();
+    vi.mocked(settleSpeech).mockClear();
+    return { d, open, create };
+  }
+  it("rejects duplicate, unsupported or unmeterable backups without exposing keys", () => {
+    for (const invalid of [
+      { provider: "google" },
+      { provider: "elevenlabs" },
+      { connection: { plaintext: "" } },
+      { pricing: { ...backup.pricing, unit: "tokens" } },
+    ]) {
+      expect(() =>
+        deploymentVoiceFromEnv(
+          JSON.stringify({ ...primary, liveFallbacks: [{ ...backup, ...invalid }] }),
+        ),
+      ).toThrow(/^Invalid DEPLOYMENT_VOICE connection or pricing policy$/);
+    }
+  });
+  it("uses the next connection and its own duration and rate on provider throttling", async () => {
+    const { d, open, create } = setup();
+    open.mockRejectedValueOnce(new adapters.VoiceProviderRefusedError("busy", 429));
+    const result = await openInAppRealtime(d, actor, request);
+    expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "openai"]);
+    expect(open.mock.calls[1]?.[0]).toMatchObject({
+      apiKey: "fake-backup-key",
+      voiceId: "marin",
+      model: "live-model",
+    });
+    expect(result).toMatchObject({ provider: "openai", maxDurationSeconds: 10 });
+    expect(admitSpeech).toHaveBeenLastCalledWith(
+      d.prisma,
+      actor,
+      "openai",
+      "transcribe",
+      backup.pricing,
+    );
+    await result.session.close();
+    await result.session.close();
+    expect(settleSpeech).toHaveBeenCalledTimes(1);
+    expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "speech-call", {
+      model: "live-model",
+      unit: "seconds",
+      units: 1,
+    });
+  });
+  it("skips unapproved providers before connecting or reserving", async () => {
+    const { d, open, create } = setup(["google", "xai"]);
+    open.mockRejectedValueOnce(new adapters.VoiceProviderUnavailableError());
+    expect((await openInAppRealtime(d, actor, request)).provider).toBe("xai");
+    expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "xai"]);
+    expect(vi.mocked(admitSpeech).mock.calls.map((call) => call[2])).toEqual(["google", "xai"]);
+  });
+  it("stops on rejection, cancellation or a failed allowance check", async () => {
+    const { d, open } = setup();
+    open.mockRejectedValueOnce(new adapters.VoiceProviderRefusedError("invalid", 403));
+    await expect(openInAppRealtime(d, actor, request)).rejects.toThrow("invalid");
+    const controller = new AbortController();
+    open.mockImplementationOnce(async () => {
+      controller.abort();
+      throw new adapters.VoiceProviderUnavailableError();
+    });
+    await expect(
+      openInAppRealtime(d, actor, { ...request, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    vi.mocked(admitSpeech).mockRejectedValueOnce(new Error("allowance"));
+    await expect(openInAppRealtime(d, actor, request)).rejects.toThrow("allowance");
+    expect(open).toHaveBeenCalledTimes(2);
+  });
 });

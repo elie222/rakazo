@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { BotAvatarSet, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   CALL_ECHO_GUARD_MS,
   callClientNonce,
@@ -41,7 +41,7 @@ import { recheckSessionOnUnauthorized, rpc, selectedSpaceId } from "../query/rpc
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
-import type { CallState } from "./call-state.js";
+import type { CallState, StartCallOptions } from "./call-state.js";
 import {
   dictation as composerDictation,
   callDictation as dictation,
@@ -51,6 +51,7 @@ import {
 import type { LiveVoiceClient } from "./live-voice-client.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
 import { speaker } from "./tts.js";
+import { ensureVoiceConsent } from "./voice-consent";
 
 export type { CallState } from "./call-state.js";
 
@@ -165,21 +166,7 @@ function set(patch: Partial<CallState>) {
   emit();
 }
 
-export function startCall(call: {
-  botId: string;
-  botName: string;
-  botColor?: string;
-  botAvatarSet?: BotAvatarSet;
-  transcribe?: boolean;
-  /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
-  realtime?: boolean;
-  deviceVoice?: SpeechSynthesisVoice;
-  autoLanguage?: boolean;
-  /** The bot called and the user picked up: no ringing, and the bot speaks first. */
-  answered?: { callId: string; opening: string };
-  /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
-  threadId?: string;
-}): void {
+export function startCall(call: StartCallOptions): void {
   if (leaving) return;
   endCall();
   if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
@@ -293,32 +280,42 @@ export function startCall(call: {
         set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
         void listen();
       };
-      void import("./live-voice-client.js")
-        .then(({ startLiveVoiceSession }) => {
-          if (!active()) return;
-          liveClient = startLiveVoiceSession({
-            botId: call.botId,
-            callId: startedCallId,
-            spaceId: selectedSpaceId(),
-            language: autoLanguage ? undefined : recognitionLanguage(),
-            isActive: active,
-            isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
-            onUpdate: ({ exchange, ...patch }) => {
-              if (!state) return;
-              set({
-                ...patch,
-                ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
-              });
-            },
-            onFallback: fallback,
-            onEnd: () => {
-              liveMode = false;
-              liveClient = null;
-              endCall();
-            },
-          });
-        })
-        .catch(fallback);
+      const spaceId = selectedSpaceId();
+      const connect = () =>
+        import("./live-voice-client.js")
+          .then(({ startLiveVoiceSession }) => {
+            if (!active()) return;
+            liveClient = startLiveVoiceSession({
+              botId: call.botId,
+              callId: startedCallId,
+              spaceId,
+              language: autoLanguage ? undefined : recognitionLanguage(),
+              isActive: active,
+              isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
+              onUpdate: ({ exchange, ...patch }) => {
+                if (!state) return;
+                set({
+                  ...patch,
+                  ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
+                });
+              },
+              onFallback: fallback,
+              onEnd: () => {
+                liveMode = false;
+                liveClient = null;
+                endCall();
+              },
+            });
+          })
+          .catch(fallback);
+      if (call.liveFallbacks) {
+        void ensureVoiceConsent(spaceId, undefined, signal, identity ?? undefined, true).then(
+          connect,
+          () => {
+            if (active()) endCall();
+          },
+        );
+      } else void connect();
       return;
     }
 

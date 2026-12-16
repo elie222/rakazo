@@ -27,6 +27,7 @@ export function useBotCall({
       botAvatarSet: bot.avatarSet,
       deviceVoice: voice.deviceVoice,
       transcribe: Boolean(voiceStatus?.transcribe),
+      liveFallbacks: voiceStatus?.liveFallbacks,
       realtime: Boolean(voiceStatus?.realtime && !voice.deviceVoice),
       threadId: bot.threadId,
     });
