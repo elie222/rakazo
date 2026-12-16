@@ -221,6 +221,7 @@ const localComputerChoice = createLocalComputerChoice({
 const persistHostChoice = localComputerChoice.persist;
 const revokeLocalComputerAccess = localComputerChoice.revoke;
 const installApplicationMenu = applicationMenuInstaller({
+  activatePointAsk: () => deepLinks?.activatePointAsk(),
   revokeLocalComputerAccess,
   updaterEnvironment,
 });

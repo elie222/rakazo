@@ -264,6 +264,8 @@ export const UK_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} видалено.",
   "Move to Trash": "Перемістити в кошик",
   "Can't read this part of the screen.": "Не вдається прочитати цю частину екрана.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "Функція «Вказати й запитати» працює в інших програмах. Посуньте вікно Rakazo вбік.",
   "Can't tell which window is on top here.": "Не вдається визначити, яке вікно тут зверху.",
   "Password fields can't be picked.": "Поля паролів вибрати не можна.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":
