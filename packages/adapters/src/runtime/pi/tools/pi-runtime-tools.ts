@@ -515,7 +515,6 @@ function toAgentTool(
           // This makes the saved sequential tail safe to resolve on resume.
           if (host.pausePending)
             return { content: [], details: { skipped: true }, terminate: true };
-          // A script has no resumable VM state. Use approval continuation, never rerun earlier writes.
           if (!host.codeCallId || host.codeCallId !== toolCallId)
             await host.captureCheckpoint?.(toolCallId || rawCallId, executionId);
           if (host.pausePending)
@@ -873,6 +872,7 @@ export interface ToolHost {
   signal: AbortSignal;
   agentNamespace?: string;
   codeCallId?: string;
+  routineReplay?: import("../pi-runtime-checkpoint.js").RoutineReplay;
   pausePending: boolean;
   captureCheckpoint?: (toolCallId: string, executionId: string) => Promise<void>;
   /** Shell commands that returned output and are still running. */

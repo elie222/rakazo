@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@earendil-works/pi-ai";
 import { anySignal, deadlineSignal, isRecord, redactSecrets } from "@rakazo/core";
 import { z } from "zod";
 import { toolResultError } from "../../../../runs/turn/tool-result-error.js";
@@ -88,6 +89,7 @@ export function codeModeAgentTool(
       deadline.addEventListener("abort", stop, { once: true });
       child.on("error", () => child.stdout.destroy());
       child.stdin.on("error", stop);
+      const replay = host.routineReplay;
       let count = 0;
       let pending = "";
       try {
@@ -118,9 +120,13 @@ export function codeModeAgentTool(
           if (++count > 32) throw new Error(codeModeErrors.toolLimit);
           if (["ask_user", "request_takeover", "request_secret"].includes(data.call.name))
             throw new Error(codeModeErrors.interactiveTool);
-          // Only the parent exists in the model transcript. Each child gets a distinct effect key.
-          const id = JSON.stringify(["code", parentId, count]);
-          host.codeCallId = id;
+          const id = replay ? `${parentId}_${count}` : JSON.stringify(["code", parentId, count]);
+          if (replay)
+            replay.pending = {
+              name: data.call.name,
+              arguments: data.call.arguments as Record<string, JsonValue>,
+            };
+          else host.codeCallId = id;
           const response = await useTool.execute(id, data.call, deadline, update);
           host.codeCallId = undefined;
           if (
@@ -130,7 +136,9 @@ export function codeModeAgentTool(
           )
             return response;
           deadline.throwIfAborted();
-          if (toolResultError(response) !== undefined) reusable = false;
+          const failed = toolResultError(response) !== undefined;
+          if (failed) reusable = false;
+          if (replay) replay.completed.push({ name: data.call.name, failed });
           const text = response.content
             .filter((part) => part.type === "text")
             .map((part) => part.text)

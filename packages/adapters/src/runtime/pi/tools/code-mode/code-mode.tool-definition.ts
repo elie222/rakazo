@@ -39,3 +39,6 @@ export const codeModeErrors = {
   scriptFailed: (detail: string) =>
     `Script failed. Check completed actions before retrying. ${detail}`,
 };
+
+export const interruptedScript =
+  "Script stopped before the pending call below. Earlier calls are listed in order. Check their status before repeating any action. Continue the remaining work without restarting the script.";

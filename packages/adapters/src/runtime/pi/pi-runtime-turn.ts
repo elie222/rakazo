@@ -206,21 +206,6 @@ export async function preparePiTurn(
       script.code = undefined;
       const id = `routine_${request.runId}`;
       toolCallIds.used.add(id);
-      let result: AgentToolResult<unknown>;
-      let failed = false;
-      try {
-        result = await tool.execute(id, args, signal);
-      } catch {
-        signal.throwIfAborted();
-        failed = true;
-        result = { content: [{ type: "text", text: savedScriptFailure }], details: undefined };
-      }
-      if (host.pausePending) return;
-      signal.throwIfAborted();
-      if (result.terminate) {
-        output.endAtToolResult(terminatingReplyText(result));
-        return;
-      }
       // Keep connector data in a tool result, separate from the owner's instructions.
       const timestamp = Date.now();
       const messages: Message[] = [
@@ -233,15 +218,33 @@ export async function preparePiTurn(
           stopReason: "toolUse",
           timestamp,
         },
-        {
-          role: "toolResult",
-          toolCallId: id,
-          toolName: tool.name,
-          content: result.content,
-          isError: failed,
-          timestamp,
-        },
       ];
+      host.routineReplay = { id, start: messages, offered: offeredToolNames, completed: [] };
+      let result: AgentToolResult<unknown>;
+      let failed = false;
+      try {
+        result = await tool.execute(id, args, signal);
+      } catch {
+        signal.throwIfAborted();
+        failed = true;
+        result = { content: [{ type: "text", text: savedScriptFailure }], details: undefined };
+      } finally {
+        host.routineReplay = undefined;
+      }
+      if (host.pausePending) return;
+      signal.throwIfAborted();
+      if (result.terminate) {
+        output.endAtToolResult(terminatingReplyText(result));
+        return;
+      }
+      messages.push({
+        role: "toolResult",
+        toolCallId: id,
+        toolName: tool.name,
+        content: result.content,
+        isError: failed,
+        timestamp: Date.now(),
+      });
       for (const message of messages) {
         agent.state.messages.push(message);
         await piSession?.appendMessage(withoutSavedToolEvidence(message));

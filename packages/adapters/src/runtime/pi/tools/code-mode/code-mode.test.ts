@@ -5,6 +5,10 @@ import { approvalPausedToolResult } from "../../../../approvals/approval-effect.
 import { routineTimerNonce } from "../../../../routines/routine-coalescing.js";
 import { prepareRoutineScript } from "../../../../routines/routine-script.js";
 import type { RunContext } from "../../../../runs/assembly/run-context.js";
+import {
+  buildTurnCheckpoint,
+  serializeCapturedTurnCheckpoint,
+} from "../../pi-runtime-checkpoint.js";
 import { NO_USAGE } from "../../pi-runtime-history.js";
 import { createTurnOutput } from "../../pi-runtime-output.js";
 import { preparePiTurn } from "../../pi-runtime-turn.js";
@@ -13,7 +17,7 @@ import { toAgentTools } from "../pi-runtime-tools.js";
 import { hostFor } from "../tool-host.fixture.js";
 import { codeModeRuntime } from "./code-mode.js";
 
-function script(host: ToolHost) {
+function mailTools(host: ToolHost) {
   const tools = ["inbox", "save_draft"].map((name) => ({
     name,
     description: name,
@@ -24,7 +28,12 @@ function script(host: ToolHost) {
       required: name === "save_draft" ? ["body"] : [],
     },
   }));
-  return toAgentTools(tools, host).find((tool) => tool.name === "code_mode");
+  host.request.tools = tools;
+  return toAgentTools(tools, host);
+}
+
+function script(host: ToolHost) {
+  return mailTools(host).find((tool) => tool.name === "code_mode");
 }
 
 describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
@@ -182,27 +191,81 @@ describe.runIf(Boolean(codeModeRuntime()))("isolated code mode", () => {
     });
     expect(response.content).toEqual([{ type: "text", text: "false" }]);
   });
-  it("stops at an approval without checkpointing a replay of the script", async () => {
-    const execute = vi.fn(async () => approvalPausedToolResult());
-    const host = hostFor(execute);
-    host.captureCheckpoint = vi.fn();
+  it("resumes only the approved child and shows the earlier script actions to the model", async () => {
+    const calls: string[] = [];
+    const host = hostFor(async (name) => {
+      calls.push(name);
+      return name === "inbox" ? { subject: "Today" } : approvalPausedToolResult();
+    });
     const save = vi.fn();
     host.request.routineScript = {
       code: `
-      await tools.call({name:"save_draft",arguments:{body:"draft"}});
+      const row = await tools.call({name:"inbox"});
+      await tools.call({name:"save_draft",arguments:{body:row.subject}});
       return await tools.call({name:"inbox"});
     `,
       save,
     };
-    const tool = script(host)!;
-    const turn = await preparePiTurn(host, [tool]);
+    const tools = mailTools(host);
+    const turn = await preparePiTurn(host, tools);
     const streamFn = vi.fn();
-    await turn.start(new Agent({ streamFn }), createTurnOutput(host), () => [tool]);
+    const agent = new Agent({ streamFn });
+    let checkpoint: string | undefined;
+    let pendingExecution: string | undefined;
+    host.captureCheckpoint = async (id, executionId) => {
+      const saved = buildTurnCheckpoint({
+        stateMessages: agent.state.messages,
+        routineReplay: host.routineReplay,
+        restoringCalls: false,
+        tools,
+        pendingToolCallId: id,
+        toolCallCount: host.toolCallBudget.count,
+        mainModelConfig: host.request.model,
+        provider: "test",
+        modelId: "test",
+        systemPrompt: turn.systemPrompt,
+        representedHistoryIds: turn.representedHistoryIds,
+      });
+      checkpoint = serializeCapturedTurnCheckpoint(saved, id, new Map());
+      pendingExecution = executionId;
+    };
+    await turn.start(agent, createTurnOutput(host), () => tools);
     expect(streamFn).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
     expect(host.pausePending).toBe(true);
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(host.captureCheckpoint).not.toHaveBeenCalled();
+    expect(calls).toEqual(["inbox", "save_draft"]);
+    expect(checkpoint).toBeDefined();
+
+    const approved = vi.fn(async () => ({ saved: true }));
+    const next = hostFor(approved);
+    next.request.turnCheckpoint = checkpoint;
+    const resumedTools = mailTools(next);
+    const resumed = await preparePiTurn(next, resumedTools);
+    const resumedAgent = new Agent({ initialState: { messages: resumed.history }, streamFn });
+    const continuation = vi.spyOn(resumedAgent, "continue").mockResolvedValue(undefined);
+    await resumed.start(resumedAgent, createTurnOutput(next), () => resumedTools);
+    expect(approved).toHaveBeenCalledOnce();
+    expect(approved.mock.calls[0]?.slice(0, 3)).toEqual([
+      "save_draft",
+      { body: "Today" },
+      pendingExecution,
+    ]);
+    expect(continuation).toHaveBeenCalledOnce();
+    expect(resumedAgent.state.messages).toMatchObject([
+      { role: "user" },
+      { role: "assistant", content: [{ name: "code_mode" }] },
+      {
+        role: "toolResult",
+        toolName: "code_mode",
+        content: [{ text: expect.stringContaining("inbox") }],
+      },
+      { role: "assistant", content: [{ name: "save_draft" }] },
+      {
+        role: "toolResult",
+        toolName: "save_draft",
+        content: [{ text: expect.stringContaining("saved") }],
+      },
+    ]);
   });
 });
 
