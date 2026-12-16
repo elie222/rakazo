@@ -70,6 +70,7 @@ const { element, account } = vi.hoisted(() => ({
     push: vi.fn(),
     dismissTo: vi.fn(),
     focused: true,
+    params: {},
     saveApiBase: vi.fn(),
     approvals: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: true },
     rules: [] as { id: string }[],
@@ -179,7 +180,7 @@ vi.mock("expo-router", () => {
   return {
     useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
     useIsFocused: () => account.focused,
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => account.params,
     useNavigation: () => ({ isFocused: () => account.focused }),
     useRouter: () => router,
   };
@@ -237,6 +238,7 @@ vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: element("div"),
   SettingsLabel: element("span"),
   SettingsRow: ({
+    detail,
     title,
     value,
     accessibilityRole,
@@ -244,6 +246,7 @@ vi.mock("../../components/settings/settings-group", () => ({
     disabled,
     onPress,
   }: {
+    detail?: string;
     title: string;
     value?: string;
     accessibilityRole?: string;
@@ -259,6 +262,7 @@ vi.mock("../../components/settings/settings-group", () => ({
         "data-chevron": chevron,
         "data-value": value,
         "data-row": "",
+        "data-detail": detail,
         disabled,
         onClick: onPress,
       },
@@ -1190,6 +1194,51 @@ it("hides Messaging when no chat app is connected to the server", async () => {
   const titles = Array.from(view.screen.querySelectorAll("[data-row]"), (row) => row.textContent);
   expect(titles).toContain("Skills");
   expect(titles).not.toContain("Messaging");
+});
+
+it.each([true, false])("labels mobile Usage with catalog available: %s", async (available) => {
+  const fallback = vi.mocked(rpc).getMockImplementation()!;
+  account.params = { focus: "usage" };
+  vi.mocked(rpc).mockImplementation(async (...args) => {
+    const provider = "openai-compatible";
+    switch (args[0]) {
+      case "usage/summary":
+        return {
+          runs: 1,
+          models: [
+            { provider: "vendor", model: "slug" },
+            { provider, model: "custom" },
+            { provider, model: "retired" },
+          ].map((row) => ({ ...row, modelCalls: 1, totalTokens: 3, costUsd: 0 })),
+        } as never;
+      case "models/list":
+        if (!available) throw new Error("offline");
+        return [
+          { provider: "vendor", providerName: "Vendor AI", id: "slug", label: "Fast" },
+        ] as never;
+      case "models/media":
+        return { image: { options: [] }, video: { options: [] } } as never;
+      case "models/credentials":
+        return [{ provider, modelId: "custom", modelLabels: { custom: "Local Chat" } }] as never;
+      default:
+        return fallback(...args);
+    }
+  });
+  try {
+    const view = await renderAccount();
+    await act(flush);
+    expect(view.screen.textContent).toContain("Local Chat");
+    if (available) {
+      expect(view.button("Local Chat")?.dataset.detail).not.toContain("openai-compatible");
+      expect(view.button("Fast")?.dataset.detail).toContain("Vendor AI");
+      expect(view.button("Unlisted model")).toBeDefined();
+    } else {
+      expect(view.screen.textContent).toContain("Model name unavailable");
+    }
+  } finally {
+    account.params = {};
+    vi.mocked(rpc).mockImplementation(fallback);
+  }
 });
 
 it("shows the spending limit only once its read says so, and leaves it out when the read fails", async () => {
