@@ -17,6 +17,10 @@ export function voiceCatalogEntry(id: string): VoiceCatalogEntry | undefined {
   return provider && { id, ...provider.catalog };
 }
 
+export function voiceProviderHasModelScopedVoices(id: string): boolean {
+  return Boolean(knownVoiceProvider(id)?.modelScopedVoices);
+}
+
 export function isVoiceProviderId(value: string): value is VoiceProviderId {
   const provider = knownVoiceProvider(value);
   return !!provider && (provider.available?.() ?? true);
