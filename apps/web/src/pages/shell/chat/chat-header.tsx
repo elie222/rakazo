@@ -12,6 +12,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
 import { usePreloadRecoveryState } from "../../../lib/platform/preload-recovery";
+import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import { canRecordMeeting } from "../meetings/recording-support";
 import { InviteDialog } from "../organization-dialogs";
 import { MessagePinsMenu } from "./message-pins";
@@ -79,13 +80,15 @@ export function ChatHeader({
               size={26}
             />
           ) : active ? (
-            <BotAvatar
-              avatarSet={active.avatarSet}
-              color={active.color}
-              identity={active.id}
-              size={26}
-              status={active.status}
-            />
+            <AvatarDownloadMenu name={active.name}>
+              <BotAvatar
+                avatarSet={active.avatarSet}
+                color={active.color}
+                identity={active.id}
+                size={26}
+                status={active.status}
+              />
+            </AvatarDownloadMenu>
           ) : null}
           <span className="min-w-0">
             <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
