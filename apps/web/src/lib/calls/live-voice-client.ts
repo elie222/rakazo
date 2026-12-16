@@ -12,6 +12,10 @@ import { speechRate } from "./speech-rate-preference.js";
 const FAREWELL_DRAIN_MS = 4_000;
 const MAX_UPLOAD_BUFFERED_BYTES = 256 * 1024;
 const AUDIO_RESUME_TIMEOUT_MS = 500;
+/** Head start of speech after silence, so a chunk that arrives late leaves no gap. */
+const PLAYBACK_LEAD_S = 0.08;
+/** Audio waiting to play beyond this came faster than real time, so its speed can change. */
+const SPEED_BACKLOG_S = 0.25;
 
 export interface LiveVoiceClient {
   decide?(id: string, allow: boolean): void;
@@ -40,7 +44,8 @@ interface LiveVoiceSessionHost {
     microphoneError?: string;
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
-  onFallback: () => void;
+  /** Live voice did not start; `reason` is the server's explanation, when it gave one. */
+  onFallback: (reason?: string) => void;
   onEnd: (error?: string) => void;
 }
 
@@ -78,7 +83,7 @@ export function startLiveVoiceSession(host: LiveVoiceSessionHost): LiveVoiceClie
     onClosed: (reason) => {
       if (!host.isActive()) return;
       if (reason?.beforeReady && !host.screen) {
-        host.onFallback();
+        host.onFallback(reason.refusal);
         return;
       }
       if (reason?.error) host.onUpdate({ caption: reason.error });
@@ -100,7 +105,12 @@ interface LiveVoiceClientOptions {
   onReady: () => void;
   onPhase: (phase: "listening" | "thinking" | "speaking") => void;
   onTranscript: (speaker: "user" | "bot", text: string) => void;
-  onClosed: (reason?: { error?: string; farewell?: string; beforeReady: boolean }) => void;
+  onClosed: (reason?: {
+    error?: string;
+    refusal?: string;
+    farewell?: string;
+    beforeReady: boolean;
+  }) => void;
   onMicError: (message: string) => void;
 }
 
@@ -202,7 +212,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     nextPlayAt = 0;
   };
 
-  const teardown = (reason?: { error?: string; farewell?: string }) => {
+  const teardown = (reason?: { error?: string; refusal?: string; farewell?: string }) => {
     if (closed) return;
     closed = true;
     drainingReason = null;
@@ -247,11 +257,11 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
     }
     const node = audioCtx.createBufferSource();
     node.buffer = buffer;
-    const rate = speechRate.get();
+    const now = audioCtx.currentTime;
+    const startAt = nextPlayAt > now ? nextPlayAt : now + PLAYBACK_LEAD_S;
+    const rate = startAt - now > SPEED_BACKLOG_S ? speechRate.get() : 1;
     node.playbackRate.value = rate;
     node.connect(audioCtx.destination);
-    const now = audioCtx.currentTime;
-    const startAt = Math.max(now + 0.02, nextPlayAt);
     nextPlayAt = startAt + buffer.duration / rate;
     playingSources.add(node);
     options.onPhase("speaking");
@@ -400,7 +410,7 @@ function openLiveVoiceClient(options: LiveVoiceClientOptions): LiveVoiceClient {
           drainTimer = setTimeout(() => teardown(drainingReason ?? {}), FAREWELL_DRAIN_MS);
           return;
         }
-        teardown({ error: msg.error, farewell: msg.farewell });
+        teardown({ error: msg.error, refusal: msg.error, farewell: msg.farewell });
         return;
     }
   };
