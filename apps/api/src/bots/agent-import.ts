@@ -20,6 +20,7 @@ import type {
   AgentImportWarning,
   Bot,
   BotAvatarSet,
+  ConnectionCatalogItem,
   CreateRoutineInput as CreateRoutineInputType,
   Group,
   McpServerConfigInput,
@@ -38,6 +39,7 @@ import {
   agentImportLeftoverMessages,
   agentImportSelection,
   agentImportUncheckedByDefault,
+  appConnectCard,
   ClientError,
   importedInstructions,
   isAbortError,
@@ -67,6 +69,7 @@ import {
   organizationPolicyForSpace,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { importedServerNeedsOAuth, partitionManagedImportApps } from "./agent-import-apps.js";
 import { requestDigest } from "./agent-import-digest.js";
 import type { ImportRecord } from "./agent-import-setup.js";
 import { importedSkillNames, RENAMED_INSTRUCTIONS_TOO_LONG } from "./agent-import-skill-names.js";
@@ -154,6 +157,8 @@ export type AgentImportServices<PreparedKey = unknown> = {
   createGroup?: (actor: Actor, input: { name: string; botIds: string[] }) => Promise<Group>;
   /** Lists active groups in the actor's space so retried restores avoid duplicating groups. */
   listGroups?: (actor: Actor) => Promise<Group[]>;
+  /** Managed connector catalog, so known MCP endpoints route through it instead. */
+  managedAppCatalog?: (actor: Actor) => Promise<ConnectionCatalogItem[]>;
 };
 
 const BLOCKING: ReadonlySet<AgentImportWarning> = new Set(["unsupported_command"]);
@@ -200,6 +205,8 @@ export type Built = {
   connectedKeyIds: Set<string>;
   /** Skills left out of the plan because the user has the same one, by the name theirs has. */
   reusedSkills?: ReadonlyMap<string, string>;
+  /** Managed connector entries replacing imported MCP servers with matching preset endpoints. */
+  managedApps?: ConnectionCatalogItem[];
 };
 
 /** Key values stay in `settings.keyValues` and never enter the plan. */
@@ -262,12 +269,17 @@ async function buildPlan(
     }
   }
 
+  const { managedApps, remainingServers } = await partitionManagedImportApps(
+    settings.mcpServers,
+    services.managedAppCatalog ? () => services.managedAppCatalog!(actor) : undefined,
+  );
+
   const slugs = new Set(taken.mcpSlugs);
   const allowServers =
-    !settings.mcpServers.length ||
+    !remainingServers.length ||
     (await organizationPolicyForSpace(services.prisma, actor.spaceId)).allowPersonalMcp;
   const mcpServers: AgentImportPlan["mcpServers"] = [];
-  for (const server of settings.mcpServers) {
+  for (const server of remainingServers) {
     if (!allowServers) {
       skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
       continue;
@@ -359,6 +371,7 @@ async function buildPlan(
     routineInputs,
     mcpConfigs,
     connectedKeyIds,
+    ...(managedApps.length ? { managedApps } : {}),
   };
 }
 
@@ -760,7 +773,7 @@ export async function writeImportedBot<PreparedKey>(
           serverId: row.id,
           transport: config.transport,
           endpoint: row.endpoint,
-          needsOAuth: false,
+          needsOAuth: importedServerNeedsOAuth(config, row.endpoint),
           status: "pending",
         },
       ];
@@ -814,13 +827,17 @@ export async function writeImportedBot<PreparedKey>(
         providerName: plan.model.providerName,
       });
     }
-    if (input.cards?.length) {
+    const managedCards = (built.managedApps ?? [])
+      .filter((entry) => !entry.connected)
+      .map(appConnectCard);
+    const cards = [...(input.cards ?? []), ...managedCards];
+    if (cards.length) {
       const message = await createThreadMessageInTransaction(tx, {
         threadId: thread.id,
         role: "bot",
-        blocks: input.cards,
+        blocks: cards,
       });
-      await announceAdded(tx, botId, message, thread.id, input.cards);
+      await announceAdded(tx, botId, message, thread.id, cards);
     }
     if (setup.length) {
       const checklist: MessageBlock[] = [{ kind: "import_setup", items: setup }];
