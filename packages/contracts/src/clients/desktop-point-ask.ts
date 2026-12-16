@@ -62,6 +62,8 @@ export interface RakazoDesktopPointAskPrefs {
 }
 
 export interface RakazoDesktopPointAskSettings extends RakazoDesktopPointAskPrefs {
+  setup?: "dismissed" | "intro" | "permissions" | "done";
+  permissions?: { accessibility: boolean; screen: boolean };
   registered: boolean;
   command?: string;
 }

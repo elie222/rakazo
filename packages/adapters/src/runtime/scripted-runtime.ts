@@ -18,7 +18,7 @@ import {
 } from "@rakazo/core";
 
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
-import { REPLY_CONTEXT, RUNNING_SUBAGENTS } from "./scripted-prompt-blocks.js";
+import { REPLY_CONTEXT, withoutRunningSubagents } from "./scripted-prompt-blocks.js";
 
 const running = new Map<string, AbortController>();
 
@@ -40,7 +40,7 @@ export class ScriptedAgentRuntime implements AgentRuntime {
     sent: AgentRunRequest,
     context?: Partial<AdapterContext>,
   ): AsyncIterable<AgentRuntimeEvent> {
-    const request = { ...sent, prompt: sent.prompt.replace(RUNNING_SUBAGENTS, "") };
+    const request = { ...sent, prompt: withoutRunningSubagents(sent.prompt) };
     const controller = new AbortController();
     running.set(request.runId, controller);
     const signal = context?.signal ?? controller.signal;

@@ -570,6 +570,19 @@ describe("Pi runtime transient model retries", () => {
     expect(providerState.delay).toHaveBeenCalledOnce();
   });
 
+  it("skips the entire session log when a later answer could repeat a position", async () => {
+    const input = request();
+    input.tools[0]!.name = "get_current_location";
+    const start = vi
+      .spyOn(PiJsonlSessionRecorder.prototype, "start")
+      .mockResolvedValue({ appendMessage: vi.fn() });
+    providerState.stream.mockImplementation(() =>
+      stream(primary, message(primary, [{ type: "text", text: "45.500" }], "stop")),
+    );
+    await run(input, [], new PiAgentRuntime({ sessionRoot: "fixture-sessions" }));
+    expect(start).not.toHaveBeenCalled();
+  });
+
   it("does not recover idle after partial text", async () => {
     const content: AssistantMessage["content"] = [{ type: "text", text: "partial" }];
     providerState.stream.mockImplementation(() =>

@@ -271,6 +271,32 @@ afterEach(() => endCall());
 describe("mobile call session", () => {
   const waitForListening = () => vi.waitFor(() => expect(getSnapshot()?.phase).toBe("listening"));
 
+  it("opens a regular voice turn after silent live capture without replaying the greeting", async () => {
+    const fake = fakes({ onDevice: true });
+    const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+      close: vi.fn(),
+      setMuted: vi.fn(),
+    }));
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        realtime: true,
+        requestContext: { apiBase: "https://app.example.com", headers: {} },
+        greeting: "Hello",
+      },
+      { ...fake.deps, startLive },
+    );
+    expect(getSnapshot()?.phase).not.toBe("listening");
+    startLive.mock.calls[0]![0].onFallback("Repeat the request");
+    await waitForListening();
+    expect(fake.spoken).toEqual([]);
+    expect(getSnapshot()?.caption).toBeTruthy();
+    fake.hear("Repeat this");
+    await flush();
+    expect(fake.send).toHaveBeenCalledTimes(1);
+  });
+
   it("confirms connection and explicit hang-up once, without buzzing for an absent or aborted call", async () => {
     vi.mocked(hapticImpact).mockClear();
     vi.mocked(hapticSuccess).mockClear();
@@ -293,11 +319,12 @@ describe("mobile call session", () => {
   });
 
   it.each([
-    { realtimeOnly: true, goesOn: false },
-    { realtimeOnly: undefined, goesOn: true },
+    { realtimeOnly: true, goesOn: false, consentDenied: false },
+    { realtimeOnly: undefined, goesOn: true, consentDenied: false },
+    { realtimeOnly: true, goesOn: false, consentDenied: true },
   ])(
-    "goes on turn by turn after a refused live call only when its provider may be billed ($goesOn)",
-    async ({ realtimeOnly, goesOn }) => {
+    "allows turn-by-turn billing only for eligible calls ($realtimeOnly, $consentDenied)",
+    async ({ realtimeOnly, goesOn, consentDenied }) => {
       const fake = fakes();
       let live: MobileLiveVoiceHost | undefined;
       startCall(
@@ -317,14 +344,16 @@ describe("mobile call session", () => {
         },
       );
 
-      live?.onFallback("No voice time left.");
+      const reason = consentDenied ? "Consent denied." : "No voice time left.";
+      if (consentDenied) {
+        live?.onConsentBlocked(new AiConsentBlocked(reason));
+        toggleMute();
+      } else live?.onFallback(reason);
       await flush();
 
       expect(Boolean(getSnapshot())).toBe(goesOn);
       expect(fake.recordings).toHaveLength(goesOn ? 1 : 0);
-      expect(vi.mocked(fake.deps.showError).mock.calls).toEqual(
-        goesOn ? [] : [["No voice time left."]],
-      );
+      expect(vi.mocked(fake.deps.showError).mock.calls).toEqual(goesOn ? [] : [[reason]]);
     },
   );
 
