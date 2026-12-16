@@ -236,6 +236,7 @@ export function SettingsOverlays({
           onClearInitialModelProvider={() => setOverlay({ ...overlay, provider: null })}
           onSectionChange={(section) => setOverlay({ ...overlay, section, provider: null })}
           billingEnabled={bootstrapMe?.billingEnabled === true}
+          showServerAdmin={Boolean(bootstrapMe?.serverAdminSetup)}
           sandboxProvider={bootstrapMe?.sandboxProvider}
           computerSettingsEnabled={bootstrapMe?.computerSettingsEnabled === true}
           onSandboxProviderChange={(sandboxProvider) =>

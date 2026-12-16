@@ -16,7 +16,12 @@ test("a self-hosted member can find the server admin command without receiving a
   await signup(page, email, "password12", "Server setup");
   await completeOnboarding(page);
   const settings = await openUserSettings(page);
-  await settings.getByRole("button", { name: "Set up admin", exact: true }).click();
+  const search = settings.getByRole("searchbox");
+  await search.fill("Server admin");
+  await search.press("Enter");
+  const setup = settings.getByRole("button", { name: "Set up admin", exact: true });
+  await expect(setup).toBeFocused();
+  await setup.click();
   await expect(settings.locator("code").filter({ hasText: "server-admin grant" })).toContainText(
     email,
   );

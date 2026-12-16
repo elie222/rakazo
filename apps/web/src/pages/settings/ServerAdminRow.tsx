@@ -17,6 +17,7 @@ export function ServerAdminRow({
   const [open, setOpen] = useState(false);
   const [copied, copy] = useCopyText();
   const info = serverAdminCopy(setup, email);
+  const label = <span data-setting-label={t`Server admin`}>{info.title}</span>;
   const guide = (
     <a
       className="text-body-sm underline underline-offset-2"
@@ -30,7 +31,7 @@ export function ServerAdminRow({
   if (!info.command)
     return (
       <SettingsRow
-        label={info.title}
+        label={label}
         control={
           setup.role === "admin" ? (
             <Link className={buttonVariants({ size: "sm", variant: "secondary" })} to="/admin">
@@ -45,7 +46,7 @@ export function ServerAdminRow({
   const command = info.command;
   return (
     <SettingsRow
-      label={info.title}
+      label={label}
       description={info.detail}
       control={
         <Button size="sm" variant="secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
