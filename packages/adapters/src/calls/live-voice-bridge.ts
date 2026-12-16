@@ -432,7 +432,7 @@ export class LiveVoiceBridge {
             }),
           answer: (callId, text, speak) => providerSession?.toolResult(callId, text, speak),
           working: () => sendClient({ type: "phase", phase: "thinking" }),
-          hangUp: () => void cleanup(),
+          hangUp: (error) => void cleanup(error),
         },
         controller.signal,
       );
