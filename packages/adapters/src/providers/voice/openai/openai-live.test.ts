@@ -162,6 +162,11 @@ it.each([
   await expect(open()).rejects.toMatchObject({ name });
 });
 
+it("keeps raw provider diagnostics out of account errors", async () => {
+  startReply = { type: "error", error: { code: "insufficient_quota", message: "private detail" } };
+  await expect(open()).rejects.toMatchObject({ message: "OpenAI refused the call." });
+});
+
 it("fills a muted or stalled microphone with silence", async () => {
   const session = await open();
   session.appendAudio("AAEC");

@@ -36,7 +36,7 @@ interface LiveServerEvent {
 }
 
 function startRefusal(error: LiveServerEvent["error"]): string | Error {
-  const { code, message } = error ?? {};
+  const { code } = error ?? {};
   if (code === "invalid_model" || code === "model_not_found") {
     return new VoiceAccountError(
       undefined,
@@ -44,8 +44,8 @@ function startRefusal(error: LiveServerEvent["error"]): string | Error {
     );
   }
   const issue = voiceAccountIssue(429, { error });
-  if (issue) return new VoiceAccountError(issue, message ?? "OpenAI refused the call.");
-  return message || code || "The voice service refused the call.";
+  if (issue) return new VoiceAccountError(issue, "OpenAI refused the call.");
+  return "The voice service refused the call.";
 }
 
 /**
