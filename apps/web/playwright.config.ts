@@ -32,6 +32,7 @@ const prSmokeSpecs = [
   "computers/computer-boot-leave.spec.ts",
   "pages/page-web-app.spec.ts",
   "settings/integration-setup.spec.ts",
+  "shell/point-ask.spec.ts",
   "shell/space-switch.spec.ts",
   "spaces/spaces.spec.ts",
 ];
