@@ -365,7 +365,7 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     return {
       ...prev,
       cursor,
-      messages: [...remaining, liveRow(prev, event, liveId, blocks)],
+      messages: blocks.length ? [...remaining, liveRow(prev, event, liveId, blocks)] : remaining,
     };
   }
   if (event.type === "agent.tool.completed") return advanced();
