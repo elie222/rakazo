@@ -273,12 +273,16 @@ public class RakazoLiveAudioModule: Module {
   /// it running through a short interruption and ends the call in time when that lasts longer.
   private func beginBackgroundTask() {
     endBackgroundTask()
+    guard let callPlayer = player else { return }
     backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "live-call") { [weak self] in
       self?.queue.async {
-        guard let self, self.interrupted else { return }
+        guard let self, self.interrupted, self.player === callPlayer else { return }
         self.sendEvent("onFailed", [:])
         // `stop` gives the time back once the call has said goodbye to the server.
-        self.queue.asyncAfter(deadline: .now() + 2) { self.stop() }
+        self.queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+          guard let self, self.player === callPlayer else { return }
+          self.stop()
+        }
       }
     }
   }
