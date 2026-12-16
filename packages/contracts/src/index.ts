@@ -23,6 +23,7 @@ export * from "./artifacts/page-live.js";
 export * from "./artifacts/page-reader-state.js";
 export * from "./artifacts/pages.js";
 export * from "./artifacts/sidebar-pins.js";
+export * from "./artifacts/ticket-field-value.js";
 export * from "./billing/access-grants.js";
 export * from "./billing/billing.js";
 export * from "./billing/partner-click.js";
