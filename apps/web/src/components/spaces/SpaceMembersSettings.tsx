@@ -130,10 +130,12 @@ export function SpaceMembersSettings({
   const cancelRunning = cancelling.pending || requests.cancelling > 0;
   const inviteCreating = linking.pending || emailing.pending || requests.creating > 0;
   // Concurrent requests may finish in either order. Keep only the latest failure.
-  const actions = { linking, cancelling, adding, emailing };
-  function forgetFailures(spaceId = space.id, keep?: keyof typeof actions) {
+  function forgetFailures(
+    spaceId = space.id,
+    keep?: "linking" | "cancelling" | "adding" | "emailing",
+  ): void {
     if (spaceId !== shownSpace.current) return;
-    for (const [name, save] of Object.entries(actions)) {
+    for (const [name, save] of Object.entries({ linking, cancelling, adding, emailing })) {
       if (name !== keep) save.reset();
     }
   }
