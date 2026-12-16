@@ -8,6 +8,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { LiveVoiceServerMessage } from "@rakazo/contracts/voice-live";
+import type { Prisma } from "@rakazo/db";
 import {
   createThreadEvents,
   createThreadMessageInTransaction,
@@ -21,7 +22,9 @@ import {
   phoneCallFixture,
   postgresOnly,
 } from "../phone-calls/phone-call.test-support.js";
-import { LIVE_VOICE_DELEGATION_REPLIES } from "./live-voice.prompt.js";
+import { userProgressClientNonce } from "../runs/lifecycle/user-progress.js";
+import { returnHelperOutcome, startBackgroundHelper } from "../tasks/background-helpers.js";
+import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 import { LiveVoiceBridge } from "./live-voice-bridge.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -40,7 +43,10 @@ class FakeSession implements RealtimeVoiceSession {
   appendAudio() {
     return true;
   }
-  instruct() {}
+  readonly instructions: string[] = [];
+  instruct(text: string) {
+    this.instructions.push(text);
+  }
   toolResult(callId: string, output: string, respond: boolean) {
     this.toolResults.push({ callId, output, respond });
   }
@@ -60,6 +66,12 @@ class FakeSession implements RealtimeVoiceSession {
   }
 }
 
+/** Late news waits for a lull in the conversation. */
+const LULL = { timeout: 10_000 };
+const { resultFor } = LIVE_VOICE_DELEGATION_REPLIES;
+const spoken = (session: FakeSession) =>
+  session.toolResults.flatMap(({ callId, output, respond }) => (respond ? [[callId, output]] : []));
+
 postgres("live voice bridge (PostgreSQL)", () => {
   const db = phoneCallFixture();
   const closers: (() => Promise<void>)[] = [];
@@ -76,12 +88,21 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await fixture(async () => {
       await prisma.run.update({ where: { id: seeded.id }, data: { status: "completed" } });
       await prisma.user.update({ where: { id: userId }, data: { timezone: "Europe/Warsaw" } });
+      // A result turn starts only for a person who is still in the space.
+      const { organizationId } = await prisma.space.findUniqueOrThrow({ where: { id: spaceId } });
+      const owner = { userId, organizationId, role: "owner", createdAt: new Date() };
+      await prisma.member.create({ data: { id: `${userId}-org-member`, ...owner } });
+      await prisma.spaceMember.create({
+        data: { id: `${userId}-space-member`, spaceId, ...owner },
+      });
     });
+    const events = createThreadEvents(prisma, realtime);
+    const jobs = fakeJobs();
     let session: FakeSession | undefined;
     const bridge = new LiveVoiceBridge({
       prisma,
-      events: createThreadEvents(prisma, realtime),
-      jobs: fakeJobs(),
+      events,
+      jobs,
       realtime,
       authenticate: async () => ({ userId, spaceId }) as Actor,
       trustedOrigin: () => true,
@@ -134,6 +155,52 @@ postgres("live voice bridge (PostgreSQL)", () => {
             return `${message.role}: ${block?.kind === "text" ? block.text : block?.kind}`;
           });
         }),
+      threadId,
+      /** Starts a subagent from a run the way run_subagent does. */
+      startHelper: async (runId: string, name: string) => {
+        const { helper, card } = await fixture(async () => {
+          const [run, bot, thread] = await Promise.all([
+            prisma.run.findUniqueOrThrow({ where: { id: runId } }),
+            prisma.bot.findUniqueOrThrow({ where: { id: botId } }),
+            prisma.thread.findUniqueOrThrow({ where: { id: threadId } }),
+          ]);
+          const started = await startBackgroundHelper(
+            { deps: { prisma, events, jobs }, run, runId, bot, thread, secrets: [] } as never,
+            {
+              name,
+              task: name,
+              instructions: "",
+              modelProvider: "",
+              modelId: "",
+              executionId: `call-${name}`,
+              effectKey: `${runId}-${name}`,
+            },
+          );
+          if (!("id" in started)) throw new Error("The subagent did not start");
+          return {
+            card: started.id!,
+            helper: await prisma.run.findFirstOrThrow({ where: { sourceMessageId: started.id } }),
+          };
+        });
+        return {
+          card,
+          id: helper.id,
+          /** Settles it the way the worker does and returns the turn that brings its result. */
+          finish: async (text: string) =>
+            fixture(async () => {
+              await prisma.run.update({ where: { id: helper.id }, data: { status: "completed" } });
+              await returnHelperOutcome({ prisma, events, jobs }, helper, {
+                status: "completed",
+                text,
+              });
+              return prisma.run.findFirstOrThrow({ where: { delegatedFromRunId: helper.id } });
+            }),
+        };
+      },
+      setRun: async (runId: string, data: Prisma.RunUpdateInput) => {
+        await fixture(() => prisma.run.update({ where: { id: runId }, data }));
+        await realtime.publish(`thread:${threadId}`, "1");
+      },
       /** Ends a run the way the worker does: the bot's message, then the status. */
       finish: async (runId: string, text: string, unread?: { messageId: string }) => {
         await fixture(async () => {
@@ -202,7 +269,11 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await finish(run.id, "To był piątek.");
     await vi.waitFor(() =>
       expect(session.toolResults).toEqual([
-        { callId: "d1", output: "To był piątek.", respond: true },
+        {
+          callId: "d1",
+          output: resultFor("Jaki dzień był 11 dni temu?", "To był piątek."),
+          respond: true,
+        },
       ]),
     );
     session.say("To był piątek.", true);
@@ -243,12 +314,117 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await finish(first.id, "Wysłałem do Ani.", { messageId: nudge!.messageId });
     const continuation = await newestRun(2);
     await finish(continuation.id, "Wysłałem do Ani i Tomka.");
-    await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
-    expect(session.toolResults[1]).toEqual({
-      callId: "d2",
-      output: "Wysłałem do Ani i Tomka.",
-      respond: true,
+    // Both answers are told, since the second can be about something else.
+    await vi.waitFor(() =>
+      expect(spoken(session)).toEqual([
+        ["d2", resultFor("Wyślij maila do Ani.", "Wysłałem do Ani.")],
+        ["d2", resultFor("I do Tomka.", "Wysłałem do Ani i Tomka.")],
+      ]),
+    );
+  });
+
+  it("speaks the results of two subagents as each arrives, under what started them", async () => {
+    const { session, newestRun, finish, startHelper } = await connect({ delegates: true });
+    session.hear("Sprawdź loty do Rzymu.");
+    session.emit({ type: "delegation", callId: "d1" });
+    const first = await newestRun(1);
+    const flights = await startHelper(first.id, "Loty do Rzymu");
+    await finish(first.id, "Szukam lotów.");
+    await vi.waitFor(() => expect(spoken(session)).toEqual([["d1", "Szukam lotów."]]));
+
+    session.hear("Znajdź też przepis na chleb.");
+    session.emit({ type: "delegation", callId: "d2" });
+    const second = await newestRun(2);
+    const bread = await startHelper(second.id, "Przepis na chleb");
+    await finish(second.id, "Szukam przepisu.");
+    const breadTurn = await bread.finish("recipe");
+    await finish(breadTurn.id, "Mam przepis na chleb.\n\n- mąka\n- woda");
+    const flightsTurn = await flights.finish("flights");
+    await finish(flightsTurn.id, "Loty do Rzymu są od 300 zł.");
+    await vi.waitFor(
+      () =>
+        expect(spoken(session).slice(1)).toEqual([
+          ["d2", "Szukam przepisu."],
+          [
+            "d2",
+            resultFor(
+              "Znajdź też przepis na chleb.",
+              `Mam przepis na chleb. ${LIVE_VOICE_DELEGATION_REPLIES.restInChat}`,
+            ),
+          ],
+          ["d1", resultFor("Sprawdź loty do Rzymu.", "Loty do Rzymu są od 300 zł.")],
+        ]),
+      LULL,
+    );
+  });
+
+  it("speaks what the bot answers while it goes on with the work, and then the result", async () => {
+    const { session, newestRun, finish, steered, setRun, threadId } = await connect({
+      delegates: true,
     });
+    const { prisma, fixture } = db;
+    session.hear("Podsumuj raport.");
+    session.emit({ type: "delegation", callId: "d1" });
+    const run = await newestRun(1);
+    session.hear("A która jest strona?");
+    session.emit({ type: "delegation", callId: "d2" });
+    await vi.waitFor(() => expect(session.toolResults).toHaveLength(1));
+    const joined = await steered();
+    const progress = (text: string) =>
+      fixture(() =>
+        prisma.$transaction((tx) =>
+          createThreadMessageInTransaction(tx, {
+            threadId,
+            role: "bot",
+            runId: run.id,
+            blocks: [{ kind: "text", text }],
+            clientNonce: userProgressClientNonce(run.id),
+          }),
+        ),
+      );
+    // Written before the bot read the question, so it is no answer to it.
+    await progress("Czytam raport.");
+    await fixture(() =>
+      prisma.steeringMessage.updateMany({
+        where: { messageId: joined!.messageId },
+        data: { claimedAt: new Date() },
+      }),
+    );
+    await progress("Jestem na trzeciej.");
+    await setRun(run.id, { status: "running" });
+    await vi.waitFor(() => expect(spoken(session)).toEqual([["d2", "Jestem na trzeciej."]]));
+    await finish(run.id, "Raport jest o sprzedaży.");
+    await vi.waitFor(() =>
+      expect(spoken(session).at(-1)).toEqual([
+        "d2",
+        resultFor("Podsumuj raport. A która jest strona?", "Raport jest o sprzedaży."),
+      ]),
+    );
+    expect(spoken(session)).toHaveLength(2);
+  });
+
+  it("says once that a subagent waits for an approval, then speaks its result", async () => {
+    const { session, newestRun, finish, startHelper, setRun } = await connect({ delegates: true });
+    session.hear("Wyślij maila do Ani.");
+    session.emit({ type: "delegation", callId: "d1" });
+    const run = await newestRun(1);
+    const helper = await startHelper(run.id, "Mail do Ani");
+    await finish(run.id, "Piszę maila.");
+    await setRun(helper.id, { status: "waiting_input" });
+    await setRun(helper.id, { status: "waiting_input" });
+    const { needsApproval } = LIVE_VOICE_TOOL_REPLIES;
+    await vi.waitFor(() => expect(spoken(session).at(-1)).toEqual(["d1", needsApproval]), LULL);
+    const turn = await helper.finish("sent");
+    await finish(turn.id, "Mail do Ani wysłany.");
+    await vi.waitFor(
+      () =>
+        expect(spoken(session).map(([, text]) => text)).toEqual([
+          "Piszę maila.",
+          needsApproval,
+          resultFor("Wyślij maila do Ani.", "Mail do Ani wysłany."),
+        ]),
+      LULL,
+    );
   });
 
   it("keeps the call going when the caller takes a goodbye back", async () => {
@@ -276,8 +452,8 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await vi.waitFor(() => expect(session.abortedWhileClosing).toBe(false));
   });
 
-  it("still serves models that call tools", async () => {
-    const { session, newestRun, finish, chat } = await connect({ delegates: false });
+  it("still serves models that call tools, and tells them late results", async () => {
+    const { session, newestRun, finish, chat, startHelper } = await connect({ delegates: false });
     session.hear("What's on my calendar?");
     session.emit({
       type: "tool_call",
@@ -286,6 +462,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
       arguments: JSON.stringify({ request: "Read today's calendar" }),
     });
     const run = await newestRun(1);
+    const helper = await startHelper(run.id, "Invitations");
     await finish(run.id, "Nothing today.");
     await vi.waitFor(() =>
       expect(session.toolResults).toEqual([
@@ -295,7 +472,18 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect(await chat()).toEqual([
       "user: What's on my calendar?",
       "user: Read today's calendar",
+      "bot: subagent",
       "bot: Nothing today.",
     ]);
+    const turn = await helper.finish("two");
+    await finish(turn.id, "You have two invitations.");
+    await vi.waitFor(
+      () =>
+        expect(session.instructions).toEqual([
+          LIVE_VOICE_TOOL_REPLIES.laterNews("You have two invitations."),
+        ]),
+      LULL,
+    );
+    expect(session.toolResults).toHaveLength(1);
   });
 });

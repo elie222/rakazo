@@ -18,6 +18,7 @@ import { workTools } from "./builtin-work.tool-definition.js";
 
 export const DELEGATION_TOOL_NAMES = new Set<string>([
   "run_subagent",
+  "stop_subagent",
   "spawn_bot",
   "archive_bot",
   "handoff_to_bot",
