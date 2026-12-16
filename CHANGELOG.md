@@ -6,6 +6,63 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-16
+
+### Security
+
+- Rakazo redacts secrets split across tool calls in live progress, saved replies and speech.
+
+### Added
+
+- **macOS:** Choose **Try it** in the sidebar to set up Point and Ask. Preview how to select something in another app, choose a shortcut and get help granting Accessibility access. Screen Recording is optional for text selections.
+- Review and edit outgoing messages before sending with supported MCP email and chat tools and the built-in email tool.
+- Choose a Gemini or ElevenLabs speech model in Voice settings, see which model the default uses and look up a Fish Audio voice by ID.
+- **Web and desktop:** Reorder bots by dragging or using the keyboard and open right-click menus across Spaces, including in the collapsed sidebar.
+- **Self-host:** Settings → Messaging shows which chat apps still need server setup. Operators can [grant a verified account permission to configure them](docs/self-host-integrations.md#messaging-apps) without granting full server administration.
+- **Self-host:** Set [`RAKAZO_MAX_PARALLEL_SUBAGENTS`](docs/self-host-configuration.md) to change how many subagents each bot can run at once. The default remains four.
+- Meetings show setup guidance, start captions sooner and let you choose **Stop and send** to ask a bot for a transcript summary.
+- Scheduled routines can ask questions from MCP tools. Questions from subagents appear in the parent chat.
+- **Web and desktop:** Preview custom avatar styles and right-click a bot avatar to download it.
+- **Mobile:** Authorize MCP connections from chat and swipe through images in full screen.
+- **Self-host:** Optional [code mode](docs/code-mode.md) lets bots combine tool calls in sandboxed JavaScript and reuse scripts in routines. To enable it, install Deno 2 on each run server, set `CODE_MODE_DENO` to its absolute path and restart those processes. Stock images omit Deno.
+- **Self-host:** **Server update** in the admin panel explains failures in manual and scheduled updates.
+
+### Changed
+
+- Subagents waiting for answers no longer prevent a bot from starting other work.
+- Bots see publication dates when available in web search results. The page reader preserves paragraph breaks, table rows and link destinations.
+- Bots and subagents look for repository instructions and relevant local skills before working on code.
+- Imported bots use configured connectors for recognized MCP services. Approval cards show service logos.
+- **iOS:** The Bots widget shows photo and illustrated avatars, shorter statuses and a reply badge when a bot needs an answer.
+- When an included live voice call cannot connect, you can choose whether to share audio with an approved backup provider.
+- **Settings → Usage** marks incomplete totals with a plus sign when only some calls report a figure.
+- The mention picker shows bots first, followed by connected apps with their logos.
+- Gmail approval cards show permission choices directly.
+- Delegated work returns its result without an extra completion message.
+- **Mobile:** The inbox no longer shows What’s new cards.
+
+### Fixed
+
+- Approval requests and questions stay visible even when a voice call transcript is collapsed.
+- Gemini transcription charges reflect reported audio use when available, releasing unused reservations.
+- **Mobile:** When a chat fails to refresh, you can see the error and retry while reading cached messages.
+- **iOS:** Opening the keyboard in a long chat requires less layout work.
+- **Self-host:** [OneCLI connections](docs/self-host-credential-proxy.md) work again through agent sessions. Choose the vault, services and expiration when connecting. Reconnecting preserves restrictions on which bots can use the credential.
+- **Self-host:** New installs wait for PostgreSQL to accept connections before running migrations. Docker Compose allows the API up to 30 seconds to finish requests during shutdown.
+- **Self-host:** Rerunning the [image installer](docs/self-host-upgrading.md) uses the Compose file matching the build pinned by the server updater.
+- Bots ask for each approval when a step contains several actions. They better distinguish draft instructions and questions about reminders from requests to act.
+- Retrying bot creation within a run no longer creates duplicate bots.
+- Model requests recover from dropped connections and respect rate limit resets. Speech playback stops requesting clips when rate limited.
+- Calendar and collections stay open when the chat sidebar finishes loading.
+- Closing a page cancels pending questions while keeping shared approvals available to other pages.
+- **macOS:** Switching apps clears stale Point and Ask highlights.
+- **Mobile:** Chats refresh when switching conversations, read receipts persist and Vault search stays visible while filtering.
+- **Self-host:** Live voice can hear meeting audio when using Recall.
+
+### Self-host upgrade notes
+
+- The [`edge` image tag](docs/self-host-upgrading.md) now follows nightly and manual builds. Ordinary pushes to the main branch no longer update it. Upgrade the updater sidecar to follow snapshots.
+
 ## [0.31.0] - 2026-12-16
 
 ### Security
