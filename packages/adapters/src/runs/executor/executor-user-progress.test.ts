@@ -1176,9 +1176,12 @@ describe("notes that can't be posted as messages", () => {
     return { results, sent: sentTexts(messages), statuses, reply: finalText(finalizeRun) };
   };
 
-  it("shows a message_user update it can't post as the working line, with nothing to retry", async () => {
+  const postedUpdate = { ok: true, posted: true };
+  const workingStatus = { ok: true, posted: false, reason: "working_status_only" };
+
+  it("distinguishes a temporary working status from a posted chat message", async () => {
     expect(await updateTurn(["On it, checking now."])).toEqual({
-      results: [{ ok: true }],
+      results: [workingStatus],
       sent: [],
       statuses: ["On it, checking now."],
       reply: "Done.",
@@ -1186,7 +1189,7 @@ describe("notes that can't be posted as messages", () => {
     const earlier = ["One.", "Two.", "Three."];
     const longTurn = new Date(Date.now() - 120_000);
     expect(await updateTurn([...earlier, "Four."], { startedAt: longTurn })).toEqual({
-      results: Array(4).fill({ ok: true }),
+      results: [postedUpdate, postedUpdate, postedUpdate, workingStatus],
       sent: earlier,
       statuses: ["Four."],
       reply: "Done.",
@@ -1243,7 +1246,12 @@ describe("notes that can't be posted as messages", () => {
         startedAt: longTurn,
       }),
     ).toMatchObject({
-      results: Array(4).fill({ ok: true }),
+      results: [
+        postedUpdate,
+        { ok: true, posted: false, reason: "already_posted" },
+        { ok: true, posted: false, reason: "already_posted" },
+        postedUpdate,
+      ],
       sent: ["Checking.", "Done checking."],
     });
   });
@@ -1277,12 +1285,12 @@ describe("notes that can't be posted as messages", () => {
 
   it("still says when an update was cut off, whether it was posted or shown as the working line", async () => {
     const long = `Checking ${"every invoice ".repeat(60)}`.trim();
-    const cutOff = { ok: true, truncated: true, note: expect.stringContaining("cut off") };
+    const cutOff = { truncated: true, note: expect.stringContaining("cut off") };
     const fresh = await updateTurn([long]);
-    expect(fresh.results).toEqual([cutOff]);
+    expect(fresh.results).toEqual([{ ...workingStatus, ...cutOff }]);
     expect(fresh.sent).toEqual([]);
     const posted = await updateTurn([long], { startedAt: new Date(Date.now() - 120_000) });
-    expect(posted.results).toEqual([cutOff]);
+    expect(posted.results).toEqual([{ ...postedUpdate, ...cutOff }]);
     expect(posted.sent).toHaveLength(1);
   });
 
