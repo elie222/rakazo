@@ -50,6 +50,7 @@ import {
 } from "../../../lib/chat/quote-selection";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import {
+  centeredMessageFrame,
   isStandaloneHandoff,
   TRANSCRIPT_CONTENT_PADDING,
 } from "../../../lib/chat/transcript-layout";
@@ -831,7 +832,7 @@ export const Transcript = memo(function Transcript({
             }
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
-            const standaloneHandoff = isStandaloneHandoff(message);
+            const centeredFrame = centeredMessageFrame(message);
             const hasHandoff = message.blocks.some((block) => block.kind === "handoff");
             const swipe = peerReceipt ? undefined : replySwipe(message);
             const messageReactions = reactionView.reactions.get(message.id);
@@ -852,9 +853,7 @@ export const Transcript = memo(function Transcript({
                     className={
                       peerReceipt
                         ? undefined
-                        : standaloneHandoff
-                          ? "relative flex"
-                          : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
+                        : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
                     }
                   >
                     <div
@@ -870,8 +869,8 @@ export const Transcript = memo(function Transcript({
                                   block.kind === "tool_question",
                               )
                             ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                            : standaloneHandoff
-                              ? "relative mx-auto w-full min-w-0 max-w-[min(88%,39rem)]"
+                            : centeredFrame
+                              ? centeredFrame
                               : // Product cards scroll across the transcript, wider than a bubble, but
                                 // still leave room for the actions beside them.
                                 message.blocks.some((block) => block.kind === "products")
@@ -882,8 +881,7 @@ export const Transcript = memo(function Transcript({
                                         block.kind === "app_connect" ||
                                         block.kind === "page" ||
                                         block.kind === "computer" ||
-                                        block.kind === "phone_call" ||
-                                        block.kind === "routine_event",
+                                        block.kind === "phone_call",
                                     ) || pageView.pages.has(message.id)
                                       ? "w-full"
                                       : "w-fit"
@@ -911,7 +909,7 @@ export const Transcript = memo(function Transcript({
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}
                         peerExchange={exchanges.lines.get(message.id)}
-                        hideSenderLabel={standaloneHandoff || continuedSenderIds.has(message.id)}
+                        hideSenderLabel={!!centeredFrame || continuedSenderIds.has(message.id)}
                         onAnswer={onAnswer}
                         speakerName={
                           peerReceipt
@@ -951,7 +949,7 @@ export const Transcript = memo(function Transcript({
                   {!peerReceipt ? (
                     <MessageReactionChips
                       reactions={messageReactions}
-                      align={message.role === "user" ? "end" : "start"}
+                      align={centeredFrame ? "center" : message.role === "user" ? "end" : "start"}
                     />
                   ) : null}
                 </div>

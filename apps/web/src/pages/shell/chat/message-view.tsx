@@ -939,7 +939,7 @@ function Handoff({
         {children && (open || searchable) ? (
           <div
             dir="auto"
-            className="mt-1 rounded-2xl bg-muted px-4 py-2.5 text-body text-foreground"
+            className="mx-auto mt-1 w-fit max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
           >
             <DeferredMarkdownContext value={!open && searchable}>
               {children}
