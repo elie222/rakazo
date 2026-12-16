@@ -32,6 +32,7 @@ one of Brave, Exa, Octen, or SearchApi because those providers use the same key 
 
 Each attempted search service receives the query. Each attempted remote page reader receives
 the URL. A successful empty result ends the search, as do cancellation and permanent errors.
+SearchApi drops Google redirect links, so a page made only of them moves on to the next provider.
 Bots keep their disabled-tool settings. Remove `WEB_PROVIDER` to restore the default.
 
 To try cited research and other tools exposed by [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart),

@@ -1,3 +1,4 @@
+import { WebProviderBusyError } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import type { JsonWebSearch } from "../../../web/json-web-search.js";
 
@@ -37,9 +38,15 @@ export const searchapiSearch: JsonWebSearch = async (query, _maxResults, request
   const hits = ("organic_results" in result.data && result.data.organic_results) || [];
   // Google sometimes returns an opaque `google.com/goto` redirect instead of the page. Its host is
   // google.com, so site approval would trust the wrong site, and the token cannot be decoded: drop it.
-  return hits
-    .filter(({ link }) => !isGoogleRedirect(link))
-    .map(({ link, ...hit }) => ({ ...hit, url: link }));
+  const pages = hits.filter(({ link }) => !isGoogleRedirect(link));
+  // A page of nothing but redirects is not an empty search: let the next provider try the query.
+  // No wait is asked for, because the next query can come back with real links.
+  if (hits.length && !pages.length) {
+    throw new WebProviderBusyError("SearchApi returned only Google redirect links.", {
+      retryAfterMs: 0,
+    });
+  }
+  return pages.map(({ link, ...hit }) => ({ ...hit, url: link }));
 };
 
 const isGoogleRedirect = (link: string) => {

@@ -11,6 +11,7 @@ import { ParallelWebProvider } from "../providers/web/parallel/parallel-web.js";
 import { parallelMcpFixture } from "../providers/web/parallel/parallel-web.test-support.js";
 
 import { webWithJsonSearch } from "./json-web-search.js";
+import { webWithProviderFallbacks } from "./web-fetch-fallback.js";
 import { createWebProvider } from "./web-provider-factory.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -195,6 +196,32 @@ describe("web provider conformance", () => {
       ],
     });
     expect(hits.map((hit) => hit.url)).toEqual(["https://example.com/page"]);
+  });
+
+  it("hands the query to the next provider when SearchApi returns only redirect links", async () => {
+    vi.stubEnv("WEB_SEARCH_API_KEY", "synthetic-key");
+    const searchapi = createWebProvider("searchapi", {
+      fetch: async () =>
+        Response.json({
+          organic_results: [{ title: "Redirect", link: "https://www.google.com/goto?url=CAES1" }],
+        }),
+      resolveHostname: publicResolver,
+    });
+    await expect(searchapi.search({ query: "q", maxResults: 3 }, ctx)).rejects.toMatchObject({
+      code: "WEB_PROVIDER_BUSY",
+      retryAfterMs: 0,
+    });
+
+    const backup = new FakeWebProvider();
+    backup.searchHits = [{ title: "Backup", url: "https://example.com/backup", snippet: "" }];
+    const searchSpy = vi.spyOn(searchapi, "search");
+    const web = webWithProviderFallbacks([searchapi, backup], [backup], backup);
+    for (const query of ["q1", "q2"]) {
+      const hits = await web.search({ query, maxResults: 3 }, ctx);
+      expect(hits.map((hit) => hit.url)).toEqual(["https://example.com/backup"]);
+    }
+    // No cooldown: the next query still goes to SearchApi first.
+    expect(searchSpy).toHaveBeenCalledTimes(2);
   });
 
   it.each([
