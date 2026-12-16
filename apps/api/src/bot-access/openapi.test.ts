@@ -34,6 +34,35 @@ describe("publicApiOpenApi", () => {
     expect(body.info.description).toContain("Each key may make 180 requests a minute.");
   });
 
+  it("keeps a successful model list private without applying the task body limit", async () => {
+    const app = new Hono();
+    mountPublicApiRoutes(app, {
+      authenticate: async () => ({}),
+      listBots: async () => [],
+    } as unknown as BotAccess);
+    const response = await app.request("/api/v1/models", {
+      headers: { "content-length": "10000000" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("keeps bot replies out of caches while the public schema stays cacheable", async () => {
+    const app = new Hono();
+    await mountBotAccess(
+      app,
+      { encryptionKey: "0".repeat(64), auth: { syncApiKeyRateLimit: async () => {} } } as never,
+      undefined,
+    );
+    for (const path of ["/api/v1/models", "/api/v1/tasks/example", "/api/mcp"]) {
+      const response = await app.request(path);
+      expect(response.status, path).toBe(401);
+      expect(response.headers.get("cache-control"), path).toBe("no-store");
+    }
+    const schema = await app.request("/api/v1/openapi.json");
+    expect(schema.headers.get("cache-control")).toContain("public");
+  });
+
   it("propagates startup rate-limit sync failure before mounting public routes", async () => {
     const app = new Hono();
     const syncApiKeyRateLimit = vi.fn(async () => {

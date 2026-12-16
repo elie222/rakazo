@@ -46,9 +46,9 @@ test("a routine can watch for a product variant to restock", async ({ page }, te
   await page.getByTestId("routine-create-button").click();
 
   const editor = page.getByTestId("side-panel");
-  await editor.locator("label:has-text('Name') input").fill("Trail tumbler restock");
+  await editor.getByLabel("Name").fill("Trail tumbler restock");
   await editor
-    .locator("label:has-text('Instruction') textarea")
+    .getByLabel("Instruction")
     .fill("Let me know when the sage tumbler is back in stock.");
   await editor.getByRole("button", { name: "Add trigger" }).click();
   await page.getByRole("menuitem", { name: "When something changes" }).click();

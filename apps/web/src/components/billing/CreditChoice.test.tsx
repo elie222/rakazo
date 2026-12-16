@@ -134,7 +134,7 @@ it.each([
   },
   {
     name: "credits",
-    label: "Subscribe to credits",
+    label: "Subscribe to AI included",
     open: () =>
       billing.purchaseCredits.mockResolvedValue({ url: "https://checkout.example/credits" }),
     url: "https://checkout.example/credits",
@@ -153,7 +153,7 @@ it.each([
 
     expect(assign).toHaveBeenCalledWith(url);
     expect(buttonByLabel(container, label).disabled).toBe(false);
-    expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(false);
+    expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(false);
     expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(false);
     expect(accountMenuDisabled.at(-1)).toBe(false);
     act(() => root.unmount());
@@ -205,14 +205,14 @@ it("disables billing actions while opening the portal and re-enables them on fai
 
   await settle(() => manage?.click());
   expect(manage?.disabled).toBe(true);
-  expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(true);
+  expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(true);
   expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(true);
 
   await settle(() => portal.reject(new Error("Portal unavailable")));
   expect(toast.error).toHaveBeenCalledWith("Could not open billing");
   expect(assign).not.toHaveBeenCalled();
   expect(manage?.disabled).toBe(false);
-  expect(buttonByLabel(container, "Subscribe to credits").disabled).toBe(false);
+  expect(buttonByLabel(container, "Subscribe to AI included").disabled).toBe(false);
   expect(buttonByLabel(container, "Subscribe with your own AI").disabled).toBe(false);
 
   act(() => root.unmount());

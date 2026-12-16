@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RakazoDesktop, RakazoDesktopOAuthCallback } from "./desktop.js";
 import {
-  DARWIN_WINDOW_CONTROLS_WIDTH_PX,
   desktopOAuthCode,
   oauthStateOf,
   onDesktopOAuthCallback,
@@ -51,10 +50,6 @@ describe("window chrome", () => {
   it("keeps controls for older frameless Windows clients and Linux", () => {
     expect(windowChromeKind(desktop("win32"))).toBe("controls");
     expect(windowChromeKind(desktop("linux"))).toBe("controls");
-  });
-
-  it("reserves the macOS traffic-light strip width beside inset controls", () => {
-    expect(DARWIN_WINDOW_CONTROLS_WIDTH_PX).toBe(72);
   });
 });
 

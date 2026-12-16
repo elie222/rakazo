@@ -16,6 +16,7 @@ import {
   humanizeToolName,
   isRunTerminalEvent,
   liveActivityLine,
+  MODEL_RETRY_ACTIVITY,
   normalizeResponseStreamingPreference,
   noteLastToolStep,
   projectMessages,
@@ -136,6 +137,18 @@ describe("response streaming preference", () => {
 });
 
 describe("reduceLiveMessageBlocks", () => {
+  it("keeps earlier snapshots intact when a reset merges a pending tool into existing steps", () => {
+    const prior: MessageBlock[] = [
+      { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
+      { kind: "progress", text: "Checking", pendingToolNames: ["shell"] },
+    ];
+    const before = structuredClone(prior);
+    expect(reduceLiveMessageBlocks(prior, { type: "progress", payload: { reset: true } })).toEqual([
+      { kind: "steps", steps: [{ label: "Shell", count: 2 }] },
+    ]);
+    expect(prior).toEqual(before);
+  });
+
   it("preserves structured live activity markers", () => {
     expect(
       reduceLiveMessageBlocks([], {
@@ -145,16 +158,88 @@ describe("reduceLiveMessageBlocks", () => {
     ).toEqual([{ kind: "progress", text: "Using browser", activity: true }]);
   });
 
-  it("replaces punctuated activity text with its tool step", () => {
-    const activity = reduceLiveMessageBlocks([], {
+  it("shows a retry after prior narration and clears it without changing the reply", () => {
+    const prior: MessageBlock[] = [
+      { kind: "progress", text: "The first part is ready.", pendingToolNames: ["shell"] },
+    ];
+    const retry = reduceLiveMessageBlocks(prior, {
       type: "progress",
-      payload: { text: "Running: echo done.", activity: true },
+      payload: { text: "Retry fallback", activity: true, modelRetry: true },
     });
-
-    expect(reduceLiveMessageBlocks(activity, { type: "tool", name: "shell" })).toEqual([
+    expect(liveActivityLine([{ id: "progress:run", blocks: retry }])?.modelRetry).toBe(true);
+    const cleared = reduceLiveMessageBlocks(retry, {
+      type: "progress",
+      payload: { text: "", activity: true },
+    });
+    expect(cleared).toEqual([
+      { kind: "text", text: "The first part is ready." },
       { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
     ]);
   });
+
+  it("continues the same streaming block after a retry mid-decimal", () => {
+    let blocks: MessageBlock[] = [{ kind: "progress", text: "It costs $3.", shown: true }];
+    for (const payload of [
+      { activity: true, text: MODEL_RETRY_ACTIVITY },
+      { activity: true, text: "" },
+      { thinkingDelta: "Checking" },
+      { delta: "50.", shown: true },
+    ]) {
+      blocks = reduceLiveMessageBlocks(blocks, { type: "progress", payload });
+    }
+    expect(blocks).toEqual([
+      { kind: "thinking", text: "Checking" },
+      { kind: "progress", text: "It costs $3.50.", shown: true },
+    ]);
+  });
+
+  it("keeps the tool status over an unfinished sentence until it clears", () => {
+    const activity = reduceLiveMessageBlocks(
+      [{ kind: "progress", text: "It costs", shown: true }],
+      {
+        type: "progress",
+        payload: { activity: true, text: "Reading" },
+      },
+    );
+    const running = reduceLiveMessageBlocks(activity, { type: "tool", name: "shell" });
+    expect(liveActivityLine([{ id: "progress:one", blocks: running }])?.text).toBe("Reading");
+    const cleared = reduceLiveMessageBlocks(running, {
+      type: "progress",
+      payload: { activity: true, text: "" },
+    });
+    expect(cleared).toEqual([
+      { kind: "progress", text: "It costs", shown: true, pendingToolNames: ["shell"] },
+    ]);
+  });
+
+  it.each(["Running: echo done.", "Running a command"])(
+    "shows the step immediately under %s",
+    (text) => {
+      const previous: MessageBlock[] = [
+        { kind: "text", text: "Ready." },
+        { kind: "steps", steps: [{ label: "Read", count: 1 }] },
+      ];
+      const activity = reduceLiveMessageBlocks(previous, {
+        type: "progress",
+        payload: { text, activity: true },
+      });
+      const running = reduceLiveMessageBlocks(activity, { type: "tool", name: "shell" });
+      const steps = {
+        kind: "steps",
+        steps: [
+          { label: "Read", count: 1 },
+          { label: "Shell", count: 1 },
+        ],
+      };
+      expect(running).toEqual([previous[0], steps, { kind: "progress", activity: true, text }]);
+      expect(
+        reduceLiveMessageBlocks(running, {
+          type: "progress",
+          payload: { activity: true, text: "" },
+        }),
+      ).toEqual([previous[0], steps]);
+    },
+  );
 
   it("keeps a tool waiting on an unfinished sentence when a reset drops the text", () => {
     let blocks = reduceLiveMessageBlocks([], {
@@ -186,7 +271,7 @@ describe("reduceLiveMessageBlocks", () => {
       { kind: "steps", steps: [{ label: "Shell", count: 1 }] },
       { kind: "progress", text: "Checking the totals.", activity: true },
     ]);
-    expect(liveActivityLine([{ id: "progress:run-1", blocks }])).toBe("Checking the totals.");
+    expect(liveActivityLine([{ id: "progress:run-1", blocks }])?.text).toBe("Checking the totals.");
     // The next text the bot writes replaces the working line.
     expect(
       reduceLiveMessageBlocks(blocks, { type: "progress", payload: { text: "They match." } }),
@@ -220,6 +305,32 @@ describe("reduceLiveMessageBlocks", () => {
       { kind: "progress", text: "Checking the totals", activity: true },
     ]);
   });
+
+  it("accumulates live thinking deltas and splits them around tool steps", () => {
+    let blocks = reduceLiveMessageBlocks([], {
+      type: "progress",
+      payload: { thinkingDelta: "First " },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { thinkingDelta: "thought." },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, { type: "tool", name: "web_fetch" });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { text: "Fetching docs", activity: true },
+    });
+    blocks = reduceLiveMessageBlocks(blocks, {
+      type: "progress",
+      payload: { thinkingDelta: "Second thought." },
+    });
+    expect(blocks).toEqual([
+      { kind: "thinking", text: "First thought." },
+      { kind: "steps", steps: [{ label: "Web fetch", count: 1 }] },
+      { kind: "thinking", text: "Second thought." },
+      { kind: "progress", text: "Fetching docs", activity: true },
+    ]);
+  });
 });
 
 describe("runFailureError", () => {
@@ -251,6 +362,19 @@ describe("runFailureError", () => {
     })}`;
     const displayed = runFailureError({ type: "run.failed", payload: { error } });
     expect(normalizeRunError(displayed!)).toMatchObject({ status: 409, recovery: "model" });
+  });
+
+  it.each([502, 503, 529])("keeps both recovery actions for a long nested %i", (code) => {
+    const error = JSON.stringify({
+      error: { message: "This model is experiencing high demand.", detail: "x".repeat(400), code },
+    });
+    const displayed = runFailureError({ type: "run.failed", payload: { error } });
+    expect(displayed!.length).toBeLessThanOrEqual(301);
+    expect(normalizeRunError(displayed!)).toMatchObject({
+      status: code,
+      recovery: "model",
+      retryMayHelp: true,
+    });
   });
 
   it("keeps model recovery when the size diagnosis is beyond the display limit", () => {
@@ -1074,6 +1198,48 @@ describe("redactSecrets", () => {
   });
 });
 
+describe("createStreamingRedactor breaks between turns", () => {
+  it("hides a secret split across a break and shows the break elsewhere", () => {
+    const redactor = createStreamingRedactor(["hunterabcxyz"]);
+    const first = redactor.push("Token hunter");
+    expect(first).not.toContain("hunter");
+    const rest = redactor.push("abcxyz saved.", "\n\n") + redactor.finish();
+    expect(first + rest).toBe("Token [redacted] saved.");
+    const plain = createStreamingRedactor(["hunterabcxyz"]);
+    expect(plain.push("Done.", "") + plain.push("Next.", "\n\n") + plain.finish()).toBe(
+      "Done.\n\nNext.",
+    );
+  });
+
+  it("matches the displayed multiline value as well as the uninterrupted model text", () => {
+    const stream = createStreamingRedactor(["abc\n\ndef", "xyz123"]);
+    const output =
+      stream.push("abc") +
+      stream.push("def xyz", "\n\n") +
+      stream.push("1", "\n\n") +
+      stream.push("23", "\n\n") +
+      stream.finish();
+    expect(output).toBe("[redacted] [redacted]");
+  });
+
+  it("keeps enough model text when a chunk would cut inside a break", () => {
+    const stream = createStreamingRedactor(["abcd"]);
+    expect(stream.push("ab") + stream.push("cd", "\n\n") + stream.finish()).toBe("[redacted]");
+  });
+
+  it("shows the break when there is nothing to hide", () => {
+    const redactor = createStreamingRedactor([]);
+    expect(redactor.push("Done.") + redactor.push("Next.", "\n\n")).toBe("Done.\n\nNext.");
+  });
+
+  it("still matches whitespace the model wrote", () => {
+    const redactor = createStreamingRedactor(["hunter\n\nabcxyz"]);
+    expect(
+      redactor.push("Token hunter") + redactor.push("\n\nabcxyz saved.") + redactor.finish(),
+    ).toBe("Token [redacted] saved.");
+  });
+});
+
 describe("createStreamingRedactor", () => {
   it("hides a value split between skipped text and the next chunk", () => {
     const redactor = createStreamingRedactor(["hunter123xyz"]);
@@ -1202,6 +1368,34 @@ describe("sanitizeUtf16ForJson", () => {
         "meta\uFFFD#2": "also",
       },
     });
+
+    expect(
+      sanitizeJsonValue({
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uD83D"]: "a",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uDE00"]: "b",
+        "meta\uFFFD#2": "c",
+      }),
+    ).toEqual({
+      "meta\uFFFD": "a",
+      "meta\uFFFD#2": "b",
+      "meta\uFFFD#2#2": "c",
+    });
+
+    expect(
+      sanitizeJsonValue({
+        "meta\uFFFD#2": "c",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uD83D"]: "a",
+        // biome-ignore lint/complexity/useLiteralKeys: keep computed keys so unpaired surrogates stay intentional fixtures
+        ["meta\uDE00"]: "b",
+      }),
+    ).toEqual({
+      "meta\uFFFD#2": "c",
+      "meta\uFFFD": "a",
+      "meta\uFFFD#3": "b",
+    });
   });
 });
 
@@ -1247,7 +1441,7 @@ describe("liveActivityLine", () => {
           blocks: [{ kind: "progress", text: "Searching the web: injury news", activity: true }],
         },
       ]),
-    ).toBe("Searching the web: injury news");
+    ).toMatchObject({ text: "Searching the web: injury news" });
   });
 
   it("is empty while the bot writes text or has no live message", () => {

@@ -149,7 +149,7 @@ bash install-images.sh
 
 ## ローカル開発（ソースから実行）
 
-Node.js 24.x 系の 24.15.0 以降、または Node.js 26 以降と、
+Node.js 24.x 系の 24.24.0 以降、または Node.js 26.15.0 以降と、
 pnpm 12、Docker が必要です。Node.js 25.x はサポートしていません。
 
 ```bash

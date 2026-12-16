@@ -23,7 +23,7 @@ import { getLogger } from "@rakazo/logging";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { notificationIdentity } from "../../notifications/notification-identity.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import { publishChatAlert } from "./run-notifications.js";
+import { notificationChat, publishChatAlert } from "./run-notifications.js";
 
 type StuckCursor = { at: Date; id: string };
 
@@ -216,7 +216,7 @@ async function remindStuckRun(
   // A skipped push (notices off, no provider, or no push token yet) stays unmarked
   // so a later sweep can still remind during this same wait.
   if (!deps.notifications || !noticesEnabled(run)) return;
-  if (!(await pushCanDeliver(deps.notifications, run.userId))) return;
+  if (!(await pushCanDeliver(deps.notifications, run.userId, run.spaceId))) return;
   const claimId = await withTransactionRetry(() =>
     deps.prisma.$transaction(
       (tx) => claimStuckReminder(tx, run, deps.now),
@@ -256,9 +256,10 @@ async function remindStuckRun(
 async function pushCanDeliver(
   notifications: NotificationProvider,
   userId: string,
+  spaceId: string,
 ): Promise<boolean> {
   if (!(notifications instanceof ExpoPushProvider)) return true;
-  return notifications.hasPushRecipient(userId);
+  return notifications.hasPushRecipient(userId, spaceId);
 }
 
 async function claimStuckReminder(
@@ -323,9 +324,57 @@ async function markStuckNoticeDelivered(
   run: StuckCandidate,
 ) {
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
-  await tx.event.update({
+  const payload = deliveredNotice(run);
+  const updated = await tx.event.updateMany({
     where: { id: eventId },
-    data: { payload: deliveredNotice(run) },
+    data: { payload },
+  });
+  if (updated.count > 0) return;
+  // A slower push can finish after another sweep expired and deleted its pending claim,
+  // or after the chat was cleared / run moved on. Only record delivery if the run is still
+  // in the same stuck episode.
+  const current = await tx.run.findUnique({
+    where: { id: run.id },
+    select: { status: true, updatedAt: true },
+  });
+  if (
+    !current ||
+    current.status !== run.status ||
+    current.updatedAt.getTime() !== run.updatedAt.getTime()
+  ) {
+    return;
+  }
+  const existing = await tx.event.findMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      payload: { path: ["notice"], equals: STUCK_WORK_NOTICE },
+    },
+    select: { payload: true },
+  });
+  if (existing.some((notice) => noticeIsDelivered(notice.payload, run.updatedAt))) return;
+  await tx.event.deleteMany({
+    where: {
+      runId: run.id,
+      type: "thread.meta",
+      AND: [
+        { payload: { path: ["notice"], equals: STUCK_WORK_NOTICE } },
+        { payload: { path: ["updatedAt"], equals: run.updatedAt.toISOString() } },
+        { payload: { path: ["state"], equals: "pending" } },
+      ],
+    },
+  });
+  await appendEventInTransaction(tx, {
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+    type: "thread.meta",
+    runId: run.id,
+    payload: {
+      notice: STUCK_WORK_NOTICE,
+      updatedAt: run.updatedAt.toISOString(),
+      state: "delivered",
+    },
   });
 }
 
@@ -425,7 +474,7 @@ async function sendStuckNotice(
     const notice = {
       ...message,
       sender: await notificationIdentity({ id: run.botId, ...run.bot }),
-      ...(run.thread.groupId ? { groupId: run.thread.groupId } : {}),
+      ...notificationChat(message.kind, run.thread.groupId, run.thread.externalConversationId),
     };
     if (notifications instanceof ExpoPushProvider) {
       return await notifications.deliver(notice, context);

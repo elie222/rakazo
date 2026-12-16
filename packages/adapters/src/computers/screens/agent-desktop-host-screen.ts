@@ -6,9 +6,14 @@ import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host
 import {
   actThenObserve,
   boundedHostScreenTree,
+  checkLiveWindow,
+  checkScreenSnapshot,
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
+  LIVE_SCREEN_READ_MS,
+  screenSnapshot,
+  windowsScreenActionError,
 } from "./host-screen.js";
 
 /** The JSON envelope every agent-desktop command prints. */
@@ -212,9 +217,13 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     );
   }
 
-  async function target(query: string, signal: AbortSignal): Promise<Target> {
+  async function target(query: string, signal: AbortSignal, selectedPid?: number): Promise<Target> {
     const windows = await listWindows(query, signal);
     let matching = named(windows, query);
+    if (selectedPid) {
+      matching = matching.filter((w) => w.pid === selectedPid);
+      if (!matching.length) throw notOpen(windows, query);
+    }
     if (!matching.length) {
       // Windows launches only programs it can find by bare name, like notepad.
       const launched = await call(query, ["launch", "--", query], signal).catch((error) => {
@@ -237,11 +246,13 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
           ? `${name} is minimized. Ask the user to restore its window, then try again.`
           : `${name} is open but shows no window. Ask the user to open one, then try again.`,
       );
+    if (selectedPid) checkLiveWindow(name, window.title);
     return { name, windowId: window.id, ...(window.title ? { title: window.title } : {}) };
   }
 
-  async function rows(found: Target, signal: AbortSignal, query?: string) {
-    const scope = ["--window-id", found.windowId, "--timeout-ms", OBSERVE_TIMEOUT_MS];
+  async function rows(found: Target, signal: AbortSignal, live: boolean, query?: string) {
+    const timeout = live && query ? String(LIVE_SCREEN_READ_MS) : OBSERVE_TIMEOUT_MS;
+    const scope = ["--window-id", found.windowId, "--timeout-ms", timeout];
     const snapshotArgs = ["snapshot", ...scope, "--compact", "--max-depth", "40"];
     const read = (args: string[]) =>
       call(found.name, args, signal) as Promise<AgentDesktopRows | null>;
@@ -307,7 +318,8 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     if (data?.tree) visit(data.tree, 0);
     for (const match of data?.matches ?? []) visit({ ...match, children: [] }, 0);
     return {
-      tree: boundedHostScreenTree(lines.join("\n"), truncated),
+      snapshot,
+      ...boundedHostScreenTree(lines.join("\n"), truncated),
       title: data?.window?.title || found.title,
     };
   }
@@ -343,15 +355,31 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     found: Target,
     signal: AbortSignal,
     query?: string,
+    live = false,
   ): Promise<HostScreenObservation> {
-    const [{ tree, title }, image] = await Promise.all([
-      rows(found, signal, query),
+    const [{ tree, treeComplete, title, snapshot }, image] = await Promise.all([
+      rows(found, signal, live, query),
       // The tree is what bots act on; a window that refuses capture still has one.
-      screenshot(found, signal).catch((error) => {
-        if (!(error instanceof HostScreenError)) throw error;
-      }),
+      live
+        ? undefined
+        : screenshot(found, signal).catch((error) => {
+            if (!(error instanceof HostScreenError)) throw error;
+          }),
     ]);
-    return { app: found.name, ...(title ? { title } : {}), tree, ...(image ? { image } : {}) };
+    if (live) checkLiveWindow(found.name, title);
+    return {
+      app: found.name,
+      ...(title ? { title } : {}),
+      tree,
+      ...(live
+        ? {
+            treeComplete: treeComplete && !query,
+            guideWindow: found.title ?? "",
+            snapshot: screenSnapshot(found.windowId, snapshot),
+          }
+        : {}),
+      ...(image ? { image } : {}),
+    };
   }
 
   function ref(found: Target, element: number) {
@@ -360,24 +388,17 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
     return `@${snapshot}:e${element}`;
   }
 
-  async function perform(found: Target, action: HostScreenAction, signal: AbortSignal) {
+  async function perform(
+    found: Target,
+    action: HostScreenAction,
+    signal: AbortSignal,
+    live: boolean,
+  ) {
     const run = (...args: string[]) => call(found.name, args, signal);
     switch (action.kind) {
       case "click":
-        if (action.element === undefined)
-          throw new HostScreenError(
-            "On Windows, click an element number; clicking a point would move the user's pointer.",
-          );
-        if (action.double || action.button === "right")
-          throw new HostScreenError(
-            "On Windows, double and right clicks would move the user's pointer. Click the element, or use set or menu instead.",
-          );
-        await run("click", "--", ref(found, action.element));
+        await run("click", "--", ref(found, action.element!));
         return;
-      case "type":
-        throw new HostScreenError(
-          "On Windows, type would take over the user's keyboard. Use set with the field's whole new text instead.",
-        );
       case "set": {
         const element = ref(found, action.element);
         try {
@@ -385,6 +406,7 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         } catch (error) {
           // A pop-up or list takes its choice by name rather than as a value.
           if (
+            live ||
             !(error instanceof AgentDesktopError) ||
             error.code !== "ACTION_NOT_SUPPORTED" ||
             !error.notDelivered
@@ -395,20 +417,12 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
         return;
       }
       case "key": {
-        if (action.element !== undefined)
-          throw new HostScreenError(
-            "On Windows, keys go to whichever element has focus. Leave out element, or use set or click instead.",
-          );
         const key = action.key.length === 1 ? action.key.toLowerCase() : action.key;
         const modifiers = [...new Set((action.modifiers ?? []).map((name) => MODIFIERS[name]))];
         await run("press", "--window-id", found.windowId, "--", [...modifiers, key].join("+"));
         return;
       }
       case "scroll": {
-        if (action.element === undefined && action.x !== undefined)
-          throw new HostScreenError(
-            "On Windows, scroll an element number; scrolling at a point would move the user's pointer.",
-          );
         const area =
           action.element !== undefined
             ? ref(found, action.element)
@@ -461,15 +475,29 @@ export function createAgentDesktopHostScreen(options: AgentDesktopHostScreenOpti
 
   return {
     async observe(scope, app, observeOptions) {
-      return observeTarget(await target(app, scope.signal), scope.signal, observeOptions?.query);
+      return observeTarget(
+        await target(app, scope.signal, scope.pid),
+        scope.signal,
+        observeOptions?.query,
+        scope.live,
+      );
     },
-    act(scope, app, actions) {
+    async act(scope, app, actions) {
+      const error = windowsScreenActionError(actions);
+      if (error) return { completed: 0, error };
+      const live = Boolean(scope.live || scope.snapshot || scope.liveGrant);
       // Find the window again each time: the last action may have closed it or opened another.
       return actThenObserve(
         scope.signal,
         actions,
-        async (action) => perform(await target(app, scope.signal), action, scope.signal),
-        async () => observeTarget(await target(app, scope.signal), scope.signal),
+        async (action) => {
+          const found = await target(app, scope.signal, scope.pid);
+          checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
+          await perform(found, action, scope.signal, live);
+        },
+        async (signal) =>
+          observeTarget(await target(app, signal, scope.pid), signal, undefined, live),
+        live,
       );
     },
     async close() {

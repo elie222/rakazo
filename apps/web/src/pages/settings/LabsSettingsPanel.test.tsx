@@ -65,7 +65,7 @@ async function render(props: React.ComponentProps<typeof LabsSettingsPanel>) {
 it("turns Board on by toggling the single feature", async () => {
   const onLabToggle = vi.fn(async () => undefined);
   const container = await render({ labs: [], available: ["board"], onLabToggle });
-  expect(container.textContent).toContain("Board");
+  expect(container.textContent).toContain("Tasks");
   const toggle = container.querySelector<HTMLButtonElement>('[data-testid="lab-board-toggle"]');
   expect(toggle?.getAttribute("aria-checked")).toBe("false");
 

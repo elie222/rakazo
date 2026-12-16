@@ -8,10 +8,16 @@ import {
   botLookWithShape,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
 } from "@rakazo/core";
+import { wardrobeChoices } from "@rakazo/core/illustrated-avatar";
+import { avatarLabel, wardrobeSummaryLabel } from "@rakazo/i18n/avatar-label";
+import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+
 import { useMobileTokens } from "../../lib/native/native";
-import { BotAvatar } from "./bot-avatar";
+import { Chevron } from "../ui/row-accessories";
+import { AvatarArtwork, BotAvatar } from "./bot-avatar";
 
 /**
  * The shape grid and color row for a bot's look, as on web. With `organicIdentities`, the grid
@@ -38,6 +44,9 @@ export function BotLookPicker({
   const tokens = useMobileTokens();
   const { photo, shapeIndex: shape, color, defaultLook } = botLookState(value);
   const labeled = !organicIdentities;
+  const [wardrobeOpen, setWardrobeOpen] = useState(!organicIdentities);
+  const wardrobe = wardrobeChoices(avatarSet, value, identity ?? "");
+  const wardrobeSummary = wardrobeSummaryLabel(avatarSet);
 
   return (
     <View style={{ gap: 20 }}>
@@ -52,7 +61,7 @@ export function BotLookPicker({
                   key={organic}
                   label={t`Shape ${ph({ number: index + 1 })}`}
                   selected={defaultLook && identity === organic}
-                  onPress={() => onChange(color, organic)}
+                  onPress={() => onChange(defaultLook ? value : color, organic)}
                 >
                   <BotAvatar color={color} identity={organic} size={40} />
                 </Choice>
@@ -62,7 +71,9 @@ export function BotLookPicker({
                 disabled={disabled}
                 label={t`Default`}
                 selected={defaultLook}
-                onPress={() => onChange(color)}
+                onPress={() => {
+                  if (!defaultLook) onChange(color);
+                }}
               >
                 <BotAvatar color={color} identity={identity} size={40} />
               </Choice>
@@ -117,6 +128,47 @@ export function BotLookPicker({
           })}
         </View>
       </View>
+      {wardrobe.length > 0 ? (
+        <View style={{ gap: 16 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: wardrobeOpen }}
+            onPress={() => setWardrobeOpen((open) => !open)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              minHeight: 44,
+              paddingVertical: 10,
+            }}
+          >
+            <Text style={{ color: tokens.mutedForeground, ...typeScale.footnote }}>
+              {wardrobeSummary}
+            </Text>
+            <Chevron expanded={wardrobeOpen} size={12} />
+          </Pressable>
+          {wardrobeOpen
+            ? wardrobe.map(({ key, items }) => (
+                <View key={key}>
+                  {wardrobe.length > 1 ? <Label>{avatarLabel(key)}</Label> : null}
+                  <View accessibilityRole="radiogroup" style={grid}>
+                    {items.map((option) => (
+                      <Choice
+                        key={option.item}
+                        label={avatarLabel(option.item, key)}
+                        disabled={disabled || option.selected}
+                        selected={option.selected}
+                        onPress={() => onChange(option.value)}
+                      >
+                        <AvatarArtwork xml={option.art} size={36} />
+                      </Choice>
+                    ))}
+                  </View>
+                </View>
+              ))
+            : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -131,7 +183,9 @@ const grid = {
 function Label({ children }: { children: string }) {
   const tokens = useMobileTokens();
   return (
-    <Text style={{ color: tokens.mutedForeground, fontSize: 14, marginBottom: 8 }}>{children}</Text>
+    <Text style={{ color: tokens.mutedForeground, ...typeScale.footnote, marginBottom: 8 }}>
+      {children}
+    </Text>
   );
 }
 

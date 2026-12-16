@@ -166,6 +166,8 @@ export const ModelCredentialSchema = z.object({
   modelSettings: z.record(z.string(), ModelSettingsSchema).optional(),
   /** What each compatible model does where its own settings say nothing. */
   modelDefaults: z.record(z.string(), ModelSettingsSchema).optional(),
+  /** Thinking levels each offered model supports, for connections whose models come from a CLI. */
+  modelThinkingLevels: z.record(z.string(), z.array(ThinkingLevelSchema)).optional(),
   /** Stored secret kind. Absent when the secret could not be read. */
   authKind: z.enum(["api_key", "oauth", "openai_compatible", "cli"]).optional(),
   /**
@@ -478,6 +480,8 @@ export const ModelCatalogEntrySchema = z.object({
   /** Available through the deployment without a personal credential. */
   managed: z.boolean().optional(),
   creditOfferingId: Id.optional(),
+  /** The included model's name, which the deployment may set apart from the catalog's. */
+  offeringLabel: z.string().optional(),
   provider: z.string(),
   providerName: z.string().optional(),
   /** What a signed-in connection is called, by the plan people pay for. */

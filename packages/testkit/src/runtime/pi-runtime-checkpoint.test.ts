@@ -548,9 +548,9 @@ describe("paused turn context", () => {
               id: "question",
               name: "ask_user",
               arguments: {
-                question: "Send this email?",
+                question: "Which format should I use?",
                 detail: rawDetail,
-                options: ["Send it", "Show me first"],
+                options: ["Plain text", "Markdown"],
               },
             },
           },
@@ -582,9 +582,8 @@ describe("paused turn context", () => {
             signal: new AbortController().signal,
           }),
         );
-        // The card still asks, without a draft.
         const ask = events.find((event) => event.type === "ask");
-        expect(ask).toMatchObject({ text: "Send this email?" });
+        expect(ask).toMatchObject({ text: "Which format should I use?" });
         expect((ask as { detail?: string } | undefined)?.detail).toBeUndefined();
         // Neither the checkpoint nor the recorded session keeps the raw value.
         expect(capture!()).not.toContain(secret);
@@ -622,9 +621,9 @@ describe("paused turn context", () => {
               arguments: {
                 name: "ask_user",
                 arguments: {
-                  question: "Send this email?",
+                  question: "Which format should I use?",
                   detail: rawDetail,
-                  options: ["Send it", "Show me first"],
+                  options: ["Plain text", "Markdown"],
                 },
               },
             },
@@ -659,7 +658,7 @@ describe("paused turn context", () => {
         );
         // The wrapped call still asks, with the sanitized detail.
         const ask = events.find((event) => event.type === "ask");
-        expect(ask).toMatchObject({ text: "Send this email?" });
+        expect(ask).toMatchObject({ text: "Which format should I use?" });
         const detail = (ask as { detail?: string } | undefined)?.detail;
         if (shape === "string") {
           expect(detail).toContain("[redacted]");

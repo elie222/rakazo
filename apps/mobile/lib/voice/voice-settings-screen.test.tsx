@@ -66,6 +66,7 @@ vi.mock("./voice", () => ({ speakText: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "red" }) }));
 vi.mock("../native/native", () => ({
   native: {},
+  useMobileTokens: () => ({ destructive: "red" }),
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/ui/row-accessories", () => ({
@@ -153,6 +154,10 @@ vi.mock("react-native", () => {
         {children}
       </button>
     ),
+    Platform: {
+      OS: "ios",
+      select: <T,>(values: { ios?: T; default?: T }) => values.ios ?? values.default,
+    },
     StyleSheet: { create: (styles: unknown) => styles },
     useWindowDimensions: () => ({ fontScale: 1 }),
   };

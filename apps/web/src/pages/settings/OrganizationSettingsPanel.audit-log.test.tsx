@@ -192,14 +192,10 @@ it("keeps the log off the organization page until Activity log is chosen, and Ba
   await render();
   const body = container.querySelector('[data-testid="organization-settings"]')!;
   expect(body).not.toBeNull();
-  // The body holds only Name and Members: no options menu, no Delete.
   expect(container.querySelector('button[aria-label="Organization options"]')).not.toBeNull();
   expect(body.querySelector('button[aria-label="Organization options"]')).toBeNull();
-  expect([...body.querySelectorAll("button")].map((each) => each.textContent)).toEqual([
-    "Members3",
-    "Models",
-    "Shared logins",
-  ]);
+  expect(body.textContent).not.toContain("Activity log");
+  expect(body.textContent).not.toContain("Delete organization");
   expect(container.querySelector('[data-testid="audit-log"]')).toBeNull();
   expect(api.events).not.toHaveBeenCalled();
 

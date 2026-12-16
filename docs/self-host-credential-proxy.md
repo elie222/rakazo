@@ -11,10 +11,23 @@ APIs that credential reaches, can ask a person to approve a call first, and reco
 CREDENTIAL_PROXY_PROVIDER=onecli
 # Optional: a self-hosted OneCLI API instead of https://api.onecli.sh
 # CREDENTIAL_PROXY_BASE_URL=https://onecli.example.com
+# Plaintext is refused unless the host is loopback, which only helps a local stack: a bot computer
+# reaches its own loopback, not the API or worker's.
+# CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP=false
 ```
 
 Bot computers must reach that API, which serves the setup, and its gateway, which carries the
 calls. On a computer whose outbound network is limited, allow both.
+
+Use one address that both the API or worker and every bot computer reach, normally an HTTPS
+hostname. A loopback address such as `http://127.0.0.1:8080` is accepted at startup, but a bot in
+the container or VM stacks resolves it to its own machine, so setup fails there and the command
+runs without the proxy.
+
+`CREDENTIAL_PROXY_ALLOW_INSECURE_HTTP` covers only that API address. The gateway a bot then sends
+its calls through is the one OneCLI advertises in its response, and Rakazo does not check that URL,
+so keep the gateway on HTTPS as well. Set the opt-in when the API itself speaks plain HTTP on a
+network you trust.
 
 There is no deployment-wide key: each person connects their own OneCLI agent, so one person's
 keys never reach another person's bots.

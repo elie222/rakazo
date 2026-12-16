@@ -10,42 +10,17 @@ import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import type { ViewProps } from "react-native";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
-import { mobileTokens } from "../../lib/appearance/appearance";
 import type { AskAction } from "../../lib/cards/ask-action-label";
 import { askActionLabel } from "../../lib/cards/ask-action-label";
-import { native } from "../../lib/native/native";
+import { native, useMobileTokens } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { AskOptionRow } from "./AskOptionRow";
 
 const styles = StyleSheet.create({
-  option: {
-    alignItems: "center",
-    borderRadius: 12,
-    flexDirection: "row",
-    gap: 10,
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
   optionLabel: { ...typeScale.body, flex: 1 },
-  optionLetter: {
-    alignItems: "center",
-    borderRadius: 7,
-    height: 24,
-    justifyContent: "center",
-    width: 24,
-  },
-  optionLetterText: { fontSize: 13, fontWeight: "500" },
 });
 
 export function AskActions({
@@ -74,7 +49,7 @@ export function AskActions({
   onAccessibilityAction?: ViewProps["onAccessibilityAction"];
 }) {
   const { t } = useLingui();
-  const tokens = mobileTokens();
+  const tokens = useMobileTokens();
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(instructions ?? "");
@@ -192,10 +167,14 @@ export function AskActions({
           if (customAnswer || (chosenOption && !chosen)) return null;
           const inactive = disabled || submitting;
           return (
-            <Pressable
+            <AskOptionRow
               key={action.id}
-              accessibilityRole="button"
-              accessibilityLabel={label}
+              letter={askOptionLetter(actions.indexOf(action))}
+              label={label}
+              selected={chosen}
+              muted={Boolean(disabled && !chosen)}
+              dimmed={Boolean(inactive && !chosen && pendingAction !== action.id)}
+              disabled={inactive}
               accessibilityState={{
                 disabled: inactive,
                 // Options carry a selection state only once the question has an answer.
@@ -203,64 +182,45 @@ export function AskActions({
               }}
               accessibilityActions={accessibilityActions}
               onAccessibilityAction={onAccessibilityAction}
-              disabled={inactive}
               onPress={() => void submit(action.id)}
-              style={({ pressed }) => [
-                styles.option,
-                {
-                  backgroundColor: pressed ? native.fillPressed : native.page,
-                  opacity: inactive && !chosen && pendingAction !== action.id ? 0.6 : 1,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.optionLetter,
-                  chosen
-                    ? { backgroundColor: tokens.foreground }
-                    : { borderWidth: 1, borderColor: tokens.border },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.optionLetterText,
-                    { color: chosen ? tokens.background : tokens.mutedForeground },
-                  ]}
-                >
-                  {askOptionLetter(actions.indexOf(action))}
-                </Text>
-              </View>
-              <Text
-                style={[
-                  styles.optionLabel,
-                  { color: disabled && !chosen ? tokens.mutedForeground : tokens.foreground },
-                ]}
-              >
-                {label}
-              </Text>
-              {pendingAction === action.id ? (
-                <ActivityIndicator size="small" color={tokens.mutedForeground} />
-              ) : null}
-            </Pressable>
+              trailing={
+                pendingAction === action.id ? (
+                  <ActivityIndicator size="small" color={tokens.mutedForeground} />
+                ) : null
+              }
+            />
           );
         })}
         {customAnswer ? (
-          <View accessibilityRole="text" style={[styles.option, { backgroundColor: native.page }]}>
-            <View style={[styles.optionLetter, { backgroundColor: tokens.foreground }]}>
-              <Text style={[styles.optionLetterText, { color: tokens.background }]}>
-                {customLetter}
-              </Text>
-            </View>
-            <Text style={[styles.optionLabel, { color: tokens.foreground }]}>{customAnswer}</Text>
-          </View>
+          <AskOptionRow letter={customLetter} label={customAnswer} selected />
         ) : optionQuestion && !disabled && selectedAnswer === undefined ? (
           customOpen ? (
-            <View style={[styles.option, { backgroundColor: native.page }]}>
-              <View style={[styles.optionLetter, { borderWidth: 1, borderColor: tokens.border }]}>
-                <Text style={[styles.optionLetterText, { color: tokens.mutedForeground }]}>
-                  {customLetter}
-                </Text>
-              </View>
+            <AskOptionRow
+              letter={customLetter}
+              trailing={
+                submitting ? (
+                  <ActivityIndicator size="small" color={tokens.mutedForeground} />
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t`Send`}
+                    disabled={!customDraft.trim()}
+                    onPress={() => {
+                      const trimmed = customDraft.trim();
+                      if (trimmed) void submit(trimmed);
+                    }}
+                    style={{ opacity: customDraft.trim() ? 1 : 0.35 }}
+                  >
+                    <NativeSymbol
+                      ios="arrow.up.circle.fill"
+                      android="arrow-up-circle"
+                      size={24}
+                      color={tokens.foreground}
+                    />
+                  </Pressable>
+                )
+              }
+            >
               <TextInput
                 autoFocus
                 accessibilityLabel={t`Something else`}
@@ -279,48 +239,15 @@ export function AskActions({
                 }}
                 style={[styles.optionLabel, { color: tokens.foreground, paddingVertical: 0 }]}
               />
-              {submitting ? (
-                <ActivityIndicator size="small" color={tokens.mutedForeground} />
-              ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Send`}
-                  disabled={!customDraft.trim()}
-                  onPress={() => {
-                    const trimmed = customDraft.trim();
-                    if (trimmed) void submit(trimmed);
-                  }}
-                  style={{ opacity: customDraft.trim() ? 1 : 0.35 }}
-                >
-                  <NativeSymbol
-                    ios="arrow.up.circle.fill"
-                    android="arrow-up-circle"
-                    size={24}
-                    color={tokens.foreground}
-                  />
-                </Pressable>
-              )}
-            </View>
+            </AskOptionRow>
           ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t`Something else`}
+            <AskOptionRow
+              letter={customLetter}
+              label={t`Something else`}
+              muted
               disabled={submitting}
               onPress={() => setCustomOpen(true)}
-              style={({ pressed }) => [
-                styles.option,
-                { backgroundColor: pressed ? native.fillPressed : native.page },
-              ]}
-            >
-              <View style={[styles.optionLetter, { borderWidth: 1, borderColor: tokens.border }]}>
-                <Text style={[styles.optionLetterText, { color: tokens.mutedForeground }]}>
-                  {customLetter}
-                </Text>
-              </View>
-              <Text style={[styles.optionLabel, { color: tokens.mutedForeground }]}>
-                {t`Something else`}
-              </Text>
-            </Pressable>
+            />
           )
         ) : null}
       </View>

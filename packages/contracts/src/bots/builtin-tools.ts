@@ -35,6 +35,7 @@ export const BUILTIN_TOOL_NAMES = [
   "share_file_link",
   "stop_file_link",
   "shell",
+  "sandbox",
   "user_computer_list",
   "user_computer_shell",
   "user_computer_observe",

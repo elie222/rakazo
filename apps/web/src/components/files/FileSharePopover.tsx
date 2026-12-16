@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import { fileShareSelection } from "@rakazo/contracts";
 import {
   Button,
+  FieldLabel,
   Popover,
   PopoverContent,
   PopoverTitle,
@@ -93,10 +94,9 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
               icon: <Globe className="size-4 text-foreground/70!" strokeWidth={1.5} />,
             },
           ].map((option) => (
-            // biome-ignore lint/a11y/noLabelWithoutControl: the radio inside is the control.
-            <label
+            <FieldLabel
               key={option.value}
-              className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-[5px] hover:bg-foreground/[0.04] has-data-checked:bg-foreground/[0.06] has-disabled:cursor-default"
+              className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-1.5 py-[5px] font-normal hover:bg-foreground/[0.04] has-data-checked:bg-foreground/[0.06] has-disabled:cursor-default"
             >
               <span className={TILE}>{option.icon}</span>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -106,7 +106,7 @@ export function FileSharePopover({ artifactId, name }: { artifactId: string; nam
                 ) : null}
               </span>
               <RadioGroupItem value={option.value} className="me-1.5" />
-            </label>
+            </FieldLabel>
           ))}
         </RadioGroup>
         {shared && shareUrl !== null && !save.pending && !link.error ? (

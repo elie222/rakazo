@@ -358,40 +358,48 @@ export function needsBillingPortal(status: string | null): boolean {
 /**
  * Loads the customer's current subscription and overwrites the stored snapshot (`null` clears
  * it). The write only lands if no sync that started later has written first, so an older read
- * never replaces a newer one. Returns false when no account is stored for the customer.
+ * never replaces a newer one. Returns the row locked immediately before the write for change notifications.
  */
 export async function syncBillingSnapshot(
   prisma: PrismaClient,
   customerId: string,
   load: () => Promise<BillingSubscriptionSnapshot | null>,
-): Promise<boolean> {
+) {
   // The database clock, so API instances with skewed clocks still order correctly.
   const [{ startedAt }] = await prisma.$queryRaw<[{ startedAt: Date }]>(
     Prisma.sql`SELECT clock_timestamp() AS "startedAt"`,
   );
   const snapshot = await load();
-  const written = await prisma.billingAccount.updateMany({
-    where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
-    data: {
-      creditAmountCents: snapshot?.creditAmountCents ?? null,
-      byokPriceCents: snapshot?.byokPriceCents ?? null,
-      byokInterval: snapshot?.byokInterval ?? null,
-      byokTier: snapshot?.byokTier ?? null,
-      subscriptionId: snapshot?.subscriptionId ?? null,
-      subscriptionItemId: snapshot?.subscriptionItemId ?? null,
-      priceId: snapshot?.priceId ?? null,
-      status: snapshot?.status ?? null,
-      seats: snapshot?.seats ?? null,
-      trialEndsAt: snapshot?.trialEndsAt ?? null,
-      currentPeriodStartsAt: snapshot?.currentPeriodStartsAt ?? null,
-      currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
-      cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
-      endedAt: snapshot?.endedAt ?? null,
-      cancellationReason: snapshot?.cancellationReason ?? null,
-      cancellationComment: snapshot?.cancellationComment ?? null,
-      syncedAt: startedAt,
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    const [previous] = await tx.$queryRaw<BillingAccount[]>`
+      SELECT * FROM billing_accounts WHERE "customerId" = ${customerId} FOR UPDATE
+    `;
+    if (!previous) return null;
+    const written = await tx.billingAccount.updateMany({
+      where: { customerId, OR: [{ syncedAt: null }, { syncedAt: { lt: startedAt } }] },
+      data: {
+        creditAmountCents: snapshot?.creditAmountCents ?? null,
+        byokPriceCents: snapshot?.byokPriceCents ?? null,
+        byokInterval: snapshot?.byokInterval ?? null,
+        byokTier: snapshot?.byokTier ?? null,
+        subscriptionId: snapshot?.subscriptionId ?? null,
+        subscriptionItemId: snapshot?.subscriptionItemId ?? null,
+        priceId: snapshot?.priceId ?? null,
+        status: snapshot?.status ?? null,
+        seats: snapshot?.seats ?? null,
+        trialEndsAt: snapshot?.trialEndsAt ?? null,
+        currentPeriodStartsAt: snapshot?.currentPeriodStartsAt ?? null,
+        currentPeriodEndsAt: snapshot?.currentPeriodEndsAt ?? null,
+        cancelAtPeriodEnd: snapshot?.cancelAtPeriodEnd ?? false,
+        endedAt: snapshot?.endedAt ?? null,
+        cancellationReason: snapshot?.cancellationReason ?? null,
+        cancellationComment: snapshot?.cancellationComment ?? null,
+        syncedAt: startedAt,
+      },
+    });
+    return { previous, snapshot, applied: written.count > 0 };
   });
+  if (!result) return null;
   if (snapshot) {
     await prisma.billingAccount.updateMany({
       where: { customerId, subscribedAt: null },
@@ -405,8 +413,7 @@ export async function syncBillingSnapshot(
       data: { paidAt: snapshot.paidAt },
     });
   }
-  if (written.count > 0) return true;
-  return (await prisma.billingAccount.count({ where: { customerId } })) > 0;
+  return result;
 }
 
 /** Billable seats: every organization member but guests, never fewer than one. */

@@ -36,6 +36,8 @@ export async function querySpaceFiles(
     nameContains?: string;
     /** Versions created up to here, so a paged read keeps one set. */
     asOf: Date;
+    /** Extra `AND` clause for which bots' files this person may see. */
+    botVisibility?: Prisma.Sql;
     after?: { createdAt: Date; id: string };
     take: number;
   },
@@ -55,6 +57,7 @@ export async function querySpaceFiles(
       SELECT * FROM "artifacts"
       WHERE "spaceId" = ${input.spaceId} ${botFilter}
         AND ("memberUserId" IS NULL OR "memberUserId" = ${input.viewerUserId})
+        ${input.botVisibility ?? Prisma.empty}
         AND "createdAt" <= ${input.asOf} AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
     ),
     latest AS (

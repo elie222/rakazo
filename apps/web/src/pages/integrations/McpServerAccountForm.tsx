@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { McpServer } from "@rakazo/contracts";
+import { canReuseMcpOAuthClient } from "@rakazo/core";
 import {
   Button,
   Field,
@@ -9,7 +10,8 @@ import {
   Input,
   SectionHeading,
 } from "@rakazo/ui-web";
-import { ChevronLeft } from "lucide-react";
+import { Disclosure } from "@rakazo/ui-web/components/ui/disclosure";
+import { ArrowLeft } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import type { McpServerDraft } from "./McpServerForm";
 import { McpHeaderFields, McpOAuthClientFields } from "./McpServerForm";
@@ -35,6 +37,22 @@ export function McpServerAccountForm({
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
   }
+  const fields = (
+    <>
+      <Field>
+        <FieldTitle>
+          <Trans>Header</Trans>
+        </FieldTitle>
+        <McpHeaderFields draft={draft} update={update} />
+      </Field>
+      <McpOAuthClientFields
+        draft={draft}
+        update={update}
+        redirectUri={server.oauthRedirectUri}
+        authorizationServer={server.oauthAuthorizationServer ?? draft.oauthAuthorizationServer}
+      />
+    </>
+  );
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-2">
@@ -47,7 +65,7 @@ export function McpServerAccountForm({
           disabled={saving}
           onClick={onBack}
         >
-          <ChevronLeft />
+          <ArrowLeft className="rtl:rotate-180" />
         </Button>
         <SectionHeading variant="heading">
           <Trans>Add {server.name} account</Trans>
@@ -67,18 +85,16 @@ export function McpServerAccountForm({
             placeholder={t`e.g. Work`}
           />
         </Field>
-        <Field>
-          <FieldTitle>
-            <Trans>Header</Trans>
-          </FieldTitle>
-          <McpHeaderFields draft={draft} update={update} />
-        </Field>
-        <McpOAuthClientFields
-          draft={draft}
-          update={update}
-          redirectUri={server.oauthRedirectUri}
-          authorizationServer={server.oauthAuthorizationServer ?? draft.oauthAuthorizationServer}
-        />
+        {canReuseMcpOAuthClient(server, server.endpoint) ? (
+          <Disclosure
+            summary={<Trans>Advanced</Trans>}
+            summaryClassName="flex items-center gap-1 text-body-sm text-muted-foreground"
+          >
+            <FieldGroup className="mt-4 gap-4">{fields}</FieldGroup>
+          </Disclosure>
+        ) : (
+          fields
+        )}
       </FieldGroup>
       <Button
         type="button"

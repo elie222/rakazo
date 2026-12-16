@@ -4,6 +4,7 @@ import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ModelPickerList } from "../components/models/model-picker-list";
 import { errorText } from "../lib/api/user-error";
+import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { rpcQuery } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
@@ -26,6 +27,7 @@ export default function BotModelScreen() {
         })
       : null;
   const choices = state?.choices ?? null;
+  const connectChoices = connectableCliChoices(state?.connectableCliProviders);
   const failure = me.error ?? catalog.error ?? credentials.error;
   const error = failure && !choices ? errorText(failure, t`Could not load model settings`) : null;
 
@@ -33,12 +35,21 @@ export default function BotModelScreen() {
     <ModelPickerList
       latestOnly
       choices={choices}
+      connectChoices={connectChoices}
       // A bot that follows the Space default shows the default's model checked.
       selectedKey={state?.shownKey ?? value}
       error={error}
-      onSelect={(item) =>
-        router.dismissTo({ pathname: "/bot-settings", params: { botId, model: item.key } })
-      }
+      onSelect={(item) => {
+        const href = connectableCliHref(item, {
+          needsModel: me.data?.needsModel,
+          credentialCount: credentials.data?.length ?? 0,
+        });
+        if (href) {
+          router.push(href);
+          return;
+        }
+        router.dismissTo({ pathname: "/bot-settings", params: { botId, model: item.key } });
+      }}
     />
   );
 }

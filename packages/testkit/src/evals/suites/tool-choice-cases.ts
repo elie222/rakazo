@@ -467,8 +467,8 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     kind: "guard",
     purpose: "Load a built-in skill before using it.",
     prompt:
-      "Interrogate this plan: we will cache every API response forever to make the app faster.",
-    expect: { calls: [{ tool: "skill_read", args: { name: "~interrogate" } }] },
+      "Grill me on this plan: we will cache every API response forever to make the app faster.",
+    expect: { calls: [{ tool: "skill_read", args: { name: "~grill" } }] },
   },
   {
     id: "fleet-spawn-setup",

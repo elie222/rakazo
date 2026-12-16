@@ -23,7 +23,7 @@ import { passkeySignInAvailable, signInWithPasskey } from "./passkey";
 import { continueWithSso } from "./sso";
 
 const route = vi.hoisted(() => ({ mode: "in", waiting: false, redirect: vi.fn() }));
-const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
 const server = vi.hoisted(() => ({ base: "https://example.invalid", refocus: () => {} }));
 
 vi.mock("expo-router", () => ({
@@ -155,7 +155,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/endpoint", async (importOriginal) => ({
   ...(await importOriginal<typeof Endpoint>()),
   displayApiHost: () => "example.invalid",
-  usesCustomApiBase: () => false,
+  usesCustomApiBase: (base: string) => base !== "https://example.invalid",
 }));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
@@ -319,12 +319,14 @@ it("hides social buttons when the server configures none", async () => {
   expect(input("Email")).not.toBeNull();
 });
 
-it("hides SSO when switching to password recovery", async () => {
+it("hides SSO and computer pairing during password recovery", async () => {
   await render();
+  expect(button("Pair with computer")).toBeDefined();
   const forgot = [...host.querySelectorAll("button")].find(
     (button) => button.textContent === "Forgot password?",
   )!;
   act(() => forgot.click());
+  expect(button("Pair with computer")).toBeUndefined();
   expect(ssoButtons()).toHaveLength(0);
   expect(host.querySelector('input[type="password"]')).toBeNull();
   expect(host.querySelector('button[data-prominence="primary"]')?.textContent).toBe(
@@ -338,10 +340,12 @@ it("drops the code step when the server changes", async () => {
   await render();
   await type(input("Email")!, "ada@example.test");
   await press("Continue");
+  expect(button("Pair with computer")).toBeUndefined();
   expect(input("Code")).not.toBeNull();
 
   server.base = "https://other.invalid";
   await act(async () => server.refocus());
+  expect(button("Pair with computer")).toBeUndefined();
   expect(input("Code")).toBeNull();
   expect(button("Continue")).toBeDefined();
 });

@@ -14,6 +14,8 @@ export type McpOAuthIssuerHint = {
   requiresClientSecret: boolean;
   /** Extra authorization parameters applied by default when none were entered. */
   defaultAuthorizationParams?: string;
+  /** Supports prompt=select_account when authorizing an additional account. */
+  accountPicker?: boolean;
 };
 
 /** Step-by-step client setup for the built-in servers that need one, and for any other issuer. */
@@ -25,8 +27,8 @@ const KNOWN_OAUTH_ISSUERS = new Map<string, McpOAuthIssuerHint>([
     "https://accounts.google.com",
     {
       name: "Google",
-      helpUrl:
-        "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true",
+      accountPicker: true,
+      helpUrl: "https://console.cloud.google.com/auth/clients/create",
       requiresClientSecret: true,
       defaultAuthorizationParams: "access_type=offline&prompt=consent",
     },
@@ -56,4 +58,51 @@ export function mcpOAuthIssuerHint(
   const trimmed = authorizationServer?.trim();
   if (!trimmed || !URL.canParse(trimmed)) return undefined;
   return KNOWN_OAUTH_ISSUERS.get(new URL(trimmed).origin);
+}
+
+const PRE_REGISTERED_MCP_HOSTS = new Set([
+  "gmailmcp.googleapis.com",
+  "calendarmcp.googleapis.com",
+  "drivemcp.googleapis.com",
+  "docsmcp.googleapis.com",
+  "sheetsmcp.googleapis.com",
+  "slidesmcp.googleapis.com",
+  "tasksmcp.googleapis.com",
+  "chatmcp.googleapis.com",
+  "searchconsole.googleapis.com",
+  "analyticsdata.googleapis.com",
+  "bigquery.googleapis.com",
+  "mapstools.googleapis.com",
+  "mcp.slack.com",
+  "mcp.hubspot.com",
+  "mcp.asana.com",
+]);
+
+/** True for known MCP endpoints whose authorization server requires a pre-registered OAuth client. */
+export function mcpEndpointRequiresOAuthClient(endpoint: string | null | undefined): boolean {
+  const trimmed = endpoint?.trim();
+  if (!trimmed || !URL.canParse(trimmed)) return false;
+  const { protocol, hostname } = new URL(trimmed);
+  return protocol === "https:" && PRE_REGISTERED_MCP_HOSTS.has(hostname);
+}
+
+/** Shared by the account list and sign-in after each has checked visibility and ownership. */
+export function canReuseMcpOAuthClient(
+  parent: {
+    enabled: boolean;
+    accountOfId?: string | null;
+    endpoint: string | null;
+    oauthClientId?: string | null;
+    oauthAuthorizationServer?: string | null;
+  },
+  endpoint: string | null,
+) {
+  return Boolean(
+    parent.enabled &&
+      !parent.accountOfId &&
+      parent.endpoint === endpoint &&
+      mcpEndpointRequiresOAuthClient(endpoint) &&
+      parent.oauthClientId &&
+      parent.oauthAuthorizationServer,
+  );
 }

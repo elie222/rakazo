@@ -29,6 +29,9 @@ const home = {
 describe("organizationLandingSpaceId", () => {
   it("opens the Space last used there, else the default", () => {
     expect(organizationLandingSpaceId(home, { "org-home": "b2" })).toBe("b2");
+    const paused = { ...home, pausedSpaceIds: ["b2"] };
+    expect(organizationLandingSpaceId(paused, { "org-home": "b2" })).toBe("b1");
+    expect(organizationOfSpace([paused], "b2")).toBe(paused);
     expect(organizationLandingSpaceId(home, { "org-home": "deleted" })).toBe("b1");
     expect(organizationLandingSpaceId(home, { "org-work": "a2" })).toBe("b1");
   });

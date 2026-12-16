@@ -49,14 +49,32 @@ export interface RealtimeVoiceTool {
   parameters: Record<string, unknown>;
 }
 
+/** Wire audio format for a realtime session: G.711 μ-law 8 kHz (phone lines) or PCM16 24 kHz (in-app). */
+export type RealtimeAudioFormat = "pcmu_8k" | "pcm16_24k";
+
 export type RealtimeVoiceEvent =
-  /** Base64 G.711 μ-law at 8 kHz to play. */
-  | { type: "audio"; payload: string }
+  /** Base64 audio in the session's `audioFormat` to play. */
+  | { type: "audio"; payload: string; itemId?: string }
   /** The far end started talking: stop playing what is queued. */
-  | { type: "speech_started" }
+  | { type: "speech_started"; audioStartMs?: number; itemId?: string }
+  | { type: "speech_partial"; delta: string }
   /** A finished line of speech: the model's own (`agent`) or the far end's (`party`). */
-  | { type: "transcript"; speaker: "agent" | "party"; text: string }
-  | { type: "tool_call"; callId: string; name: string; arguments: string }
+  | {
+      type: "transcript";
+      speaker: "agent" | "party";
+      text: string;
+      itemId?: string;
+      currentFinal?: boolean;
+    }
+  | {
+      type: "tool_call";
+      currentResponse?: boolean;
+      /** Aborts if the provider withdraws this pending call. */
+      signal?: AbortSignal;
+      callId: string;
+      name: string;
+      arguments: string;
+    }
   /** The session ended; `error` says why when it was not closed on purpose. */
   | { type: "closed"; error?: string };
 
@@ -69,15 +87,25 @@ export interface RealtimeVoiceSessionRequest {
   tools: RealtimeVoiceTool[];
   /** BCP-47 language the call is expected in, as a transcription hint. */
   language?: string;
-  /** Called for each event, in order. Audio both ways is base64 G.711 μ-law at 8 kHz. */
+  /** Audio format both ways; defaults to `pcmu_8k` for phone lines. */
+  audioFormat?: RealtimeAudioFormat;
+  /** Called for each event, in order. */
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
 }
 
 /** A live speech-to-speech session with a realtime model. */
 export interface RealtimeVoiceSession {
-  /** Base64 G.711 μ-law at 8 kHz from the far end. */
-  appendAudio(payload: string): void;
+  /** Base64 audio in the session's `audioFormat` from the caller. Returns false if dropped. */
+  appendAudio(payload: string, boundedReplay?: boolean): boolean;
+  /** Signal the end of caller audio and allow final transcription events before closing. */
+  finishInput?(): Promise<void>;
+  /** Stop the current reply before preparing a typed request. */
+  interrupt?(): void;
+  /** Add user input or untrusted context without elevating it to system instructions. */
+  appendImage?(jpeg: string): void;
+  /** True once the transport has queued the text and any requested reply. */
+  appendText?(text: string, respond: boolean): boolean;
   /** Adds text the model reads as an instruction from its operator, then lets it reply. */
   instruct(text: string): void;
   /** Answers a `tool_call`; `respond` lets the model speak after reading it. */

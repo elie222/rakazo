@@ -114,6 +114,7 @@ async function fixture(provider: "fake" | "desktop" = "fake") {
 function objectHome(root: string, revision: string | null = null) {
   const stored: StoredHome = {
     storageId: "home",
+    restoreId: null,
     revision,
     key: { id: "key", spaceId: "space", version: 1, key: randomBytes(32) },
   };
@@ -124,14 +125,30 @@ function objectHome(root: string, revision: string | null = null) {
     advance: async (_homeKey, _storageId, from, to, publication) => {
       if (stored.revision !== from) return false;
       await publication?.writeProposal();
-      stored.revision = to;
+      if (!publication?.recoveryOf) stored.revision = to;
       return true;
     },
     prune: async () => [],
     versions: async () => undefined,
     restore: async () => undefined,
     revisions: async () => new Map(),
-    kinds: async () => new Map(),
+    withCacheLock: (key, work) =>
+      work(
+        () => records.cacheState(key),
+        async () => false,
+      ),
+    cacheState: async () => ({
+      id: "computer",
+      spaceId: "space",
+      userId: "user",
+      providerRef: null,
+      updatedAt: new Date(0),
+      kind: "desktop",
+      state: "stopped",
+      storageId: stored.storageId,
+      storedRevision: stored.revision,
+      restoreId: stored.restoreId,
+    }),
   };
   const host = (dir: string) => new ObjectAgentHomeStore(path.join(root, dir), storage, records);
   return Object.assign(host("object-homes"), { otherHost: () => host("other-host") });
@@ -202,7 +219,7 @@ describe("computer recovery preserves live work", () => {
 
     await provisionComputer({ ...deps, home }, row.id, context);
 
-    expect(hydrate).toHaveBeenCalledWith("bot", { keepLiveCache: false });
+    expect(hydrate).toHaveBeenCalledWith("bot", { mount: "fresh" });
     expect(hydrate.mock.invocationCallOrder[0]).toBeLessThan(
       provision.mock.invocationCallOrder[0]!,
     );
@@ -221,7 +238,7 @@ describe("computer recovery preserves live work", () => {
 
     await provisionComputer({ ...deps, home }, row.id, context);
 
-    expect(hydrate).toHaveBeenCalledWith("bot", { keepLiveCache: false });
+    expect(hydrate).toHaveBeenCalledWith("bot", { mount: "fresh" });
     expect(hydrate.mock.invocationCallOrder[0]).toBeLessThan(
       provision.mock.invocationCallOrder[0]!,
     );

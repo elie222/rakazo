@@ -44,6 +44,7 @@ vi.mock("dockerode", () => ({
 }));
 vi.mock("./home-ownership.js", () => ({ assertComputerHomeWritable: mocks.assertHomeWritable }));
 vi.mock("./egress-probe.js", () => ({
+  EgressDnsUnreachable: class EgressDnsUnreachable extends Error {},
   EgressNotEnforced: class EgressNotEnforced extends Error {},
   verifyRestrictedEgress: mocks.verifyRestrictedEgress,
 }));
@@ -2600,13 +2601,20 @@ describe("computer network reclaim", () => {
     it("disconnects the Compose screen peers from an orphaned isolated network", async () => {
       vi.stubEnv("SANDBOX_SCREEN_NETWORK", "isolated");
       vi.stubEnv("HOSTNAME", "supervisor");
-      mocks.docker.getContainer.mockReturnValue({
+      const supervisor = {
         inspect: vi.fn().mockResolvedValue({
           Id: "supervisor-id",
           Config: { Labels: { "com.docker.compose.project": "example" } },
           Mounts: [],
         }),
-      });
+      };
+      // A stopped web container keeps its attachment but needs no restart.
+      const web = {
+        inspect: vi.fn().mockResolvedValue({ Id: "web-id", State: { Running: false } }),
+      };
+      mocks.docker.getContainer.mockImplementation((id: string) =>
+        id === "web-id" ? web : supervisor,
+      );
       const network = botNetwork();
       mocks.docker.getNetwork.mockReturnValue(network);
       mocks.docker.listNetworks.mockResolvedValue([

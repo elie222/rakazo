@@ -235,6 +235,48 @@ describe("useSource", () => {
     expect(posted).toHaveLength(1);
   });
 
+  it("settles an in-flight read that finishes while unmounted and detaches afterward", () => {
+    const id = declare(live());
+    const removedWindow = vi.spyOn(window, "removeEventListener");
+    mount(id).unmount();
+    expect(removedWindow).not.toHaveBeenCalledWith("message", expect.any(Function));
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    expect(removedWindow).toHaveBeenCalledWith("message", expect.any(Function));
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(1);
+    expect(seen.now).toMatchObject({ status: "live", fresh: true, updating: false, value: 1 });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(2);
+  });
+
+  it("keeps waiting for the original read when remounted before the host answers", () => {
+    const id = declare(live());
+    mount(id).unmount();
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(1);
+    expect(seen.now).toMatchObject({ status: "loading", fresh: false, updating: true });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(1);
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    expect(seen.now).toMatchObject({ status: "live", fresh: true, updating: false, value: 1 });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(2);
+  });
+
+  it("does not stay updating when it unmounts during a refresh", () => {
+    const id = declare(live());
+    const first = mount(id);
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    act(() => first.seen.now?.refresh());
+    first.unmount();
+    answer({ type: "rakazo-page:source", id, ok: true, value: 2 });
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(2);
+    expect(seen.now).toMatchObject({ status: "live", fresh: true, updating: false, value: 2 });
+    act(() => seen.now?.refresh());
+    expect(posted).toHaveLength(3);
+  });
+
   it("rejects an undeclared source", () => {
     expect(() => mount("nope")).toThrow(/no source with that id/);
   });
