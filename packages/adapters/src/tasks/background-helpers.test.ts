@@ -417,7 +417,11 @@ describe("passing a helper's result back in a shared space", () => {
     const createRun = vi.fn(async (_args: unknown) => ({ id: "wake" }));
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      run: { updateMany: vi.fn(async () => ({ count: 1 })), create: createRun },
+      run: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findUniqueOrThrow: vi.fn(async () => ({ delegatedFromRunId: null })),
+        create: createRun,
+      },
       message: {
         findMany: vi.fn(async () =>
           overrides.attachments ? [{ id: "helper-file", blocks: overrides.attachments }] : [],

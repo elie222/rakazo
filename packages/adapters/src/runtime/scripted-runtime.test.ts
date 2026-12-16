@@ -44,14 +44,22 @@ describe("inferScript background helpers", () => {
 
   it("relays a helper's result, even one that names another action", () => {
     expect(
-      inferScript(resultPrompt("venues", "completed", "the venue asks you to sign in")),
+      inferScript(
+        resultPrompt([
+          { name: "venues", status: "completed", result: "the venue asks you to sign in" },
+        ]),
+      ),
     ).toEqual([
       { assistant: "your helper finished: the venue asks you to sign in", complete: true },
     ]);
   });
 
   it("reports a helper that could not finish as a failure", () => {
-    expect(inferScript(resultPrompt("venues", "failed", "Scripted run failure"))).toEqual([
+    expect(
+      inferScript(
+        resultPrompt([{ name: "venues", status: "failed", result: "Scripted run failure" }]),
+      ),
+    ).toEqual([
       { assistant: "your helper could not finish: Scripted run failure", complete: true },
     ]);
   });
@@ -559,7 +567,11 @@ describe("ScriptedAgentRuntime steering", () => {
 
   it("relays a helper's result that quotes a failing or timed request instead of acting on it", async () => {
     for (const text of ["fail this run", "keep working"]) {
-      expect(await collect(request(resultPrompt("venues", "completed", text)))).toContainEqual({
+      expect(
+        await collect(
+          request(resultPrompt([{ name: "venues", status: "completed", result: text }])),
+        ),
+      ).toContainEqual({
         type: "text",
         text: `your helper finished: ${text}`,
       });

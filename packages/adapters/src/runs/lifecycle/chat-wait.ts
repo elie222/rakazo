@@ -43,12 +43,12 @@ export function isWaitingForFirstChatTurn(
 }
 
 /**
- * A scheduled task, a message from another bot or an app connection follow-up waits for its chat, so
- * their messages never mix and it reads what that run did instead of doing the same work at the
- * same time: its claim waits for that run to end. Holds until then; after a while a scheduled task
- * hands itself to that run instead, so a run that goes on for hours does not hold it back. A
- * routine that runs alongside its chat starts on time. A check-in belongs to no routine and runs
- * in the chat.
+ * A scheduled task, a message from another bot, a helper's result or an app connection follow-up
+ * waits for its chat, so their messages never mix and it reads what that run did instead of doing
+ * the same work at the same time: its claim waits for that run to end. Holds until then; after a
+ * while a scheduled task hands itself to that run instead, so a run that goes on for hours does not
+ * hold it back. A routine that runs alongside its chat starts on time. A check-in belongs to no
+ * routine and runs in the chat.
  */
 export function claimWaitsForChat(
   run: Pick<ChatWaitingRun, "id" | "botId" | "trigger" | "createdAt">,

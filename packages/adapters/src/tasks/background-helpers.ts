@@ -4,6 +4,7 @@ import {
   ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
+  helperCardState,
   isApprovalAskBlock,
   isConversationalRun,
   STOPPED_HELPER_RESULT,
@@ -35,6 +36,7 @@ import {
   helperResultText,
   MAX_PARALLEL_SUBAGENTS,
 } from "../runtime/pi/tools/pi-runtime-subagent.js";
+import type { HelperOutcome } from "./background-helpers.prompt.js";
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
@@ -392,7 +394,13 @@ export async function returnHelperOutcome(
         botId: run.botId,
         threadId: card.threadId,
         userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
+        prompt: resultPrompt(
+          await deliveredOutcomes(tx, run.id, card.threadId, {
+            name: helper.name,
+            status: outcome.status,
+            result,
+          }),
+        ),
         status: "queued",
       },
     });
@@ -450,6 +458,53 @@ export async function returnHelperOutcome(
   if (!committed) return;
   await deps.events.notify(committed.threadId, committed.eventSeq);
   if (committed.wakeRunId && deps.jobs) await wakeRun(deps.jobs, committed.wakeRunId);
+}
+
+/**
+ * This helper's outcome alone, or, when it is the last of the helpers one turn started to return,
+ * every one of theirs in the order they started. Deliveries hold the chat's lock, so exactly one
+ * sees the rest returned. Their settled cards hold their results.
+ */
+async function deliveredOutcomes(
+  tx: Prisma.TransactionClient,
+  helperRunId: string,
+  threadId: string,
+  own: HelperOutcome,
+): Promise<HelperOutcome[]> {
+  const { delegatedFromRunId } = await tx.run.findUniqueOrThrow({
+    where: { id: helperRunId },
+    select: { delegatedFromRunId: true },
+  });
+  const helpers = delegatedFromRunId
+    ? await tx.run.findMany({
+        where: { delegatedFromRunId, trigger: BACKGROUND_HELPER_TRIGGER },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, botOutcomeReturnedAt: true, sourceMessageId: true },
+      })
+    : [];
+  const others = helpers.filter(({ id }) => id !== helperRunId);
+  if (!others.length || others.some(({ botOutcomeReturnedAt }) => !botOutcomeReturnedAt))
+    return [own];
+  const cards = await tx.message.findMany({
+    where: {
+      id: { in: others.flatMap(({ sourceMessageId }) => sourceMessageId ?? []) },
+      threadId,
+    },
+    select: { id: true, blocks: true },
+  });
+  return helpers.flatMap(({ id, sourceMessageId }): HelperOutcome[] => {
+    if (id === helperRunId) return [own];
+    const message = cards.find((card) => card.id === sourceMessageId);
+    const card = message
+      ? storedMessageBlocks(message).find(
+          (block): block is HelperBlock => block.kind === "subagent",
+        )
+      : undefined;
+    if (!card || card.status === "running") return [];
+    const { stopped, failed, body } = helperCardState(card);
+    const status = stopped ? "stopped" : failed ? "failed" : "completed";
+    return [{ name: card.name, status, result: body }];
+  });
 }
 
 type ShownBlock = Extract<
