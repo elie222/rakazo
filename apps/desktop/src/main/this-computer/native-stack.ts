@@ -50,7 +50,7 @@ import {
   runtimeRootNames,
 } from "./mac-runtime.js";
 import type { ServiceSpec, SpawnProcess } from "./native-stack-processes.js";
-import { Service, spawnProcess } from "./native-stack-processes.js";
+import { Service, spawnProcess, stopAllServices } from "./native-stack-processes.js";
 import { nativePhoneAccessMatches, resolveNativePhoneAccessEnv } from "./phone-access.js";
 import { desktopServerEnv } from "./stack-config.js";
 
@@ -852,13 +852,10 @@ export class NativeStackController extends StackLifecycle {
     this.background?.abort();
     this.background = null;
     const services = this.services;
-    const database = services.filter((service) => service.spec.name === "postgres");
-    await Promise.all(
-      services.filter((service) => !database.includes(service)).map((service) => service.stop()),
-    );
-    await Promise.all(database.map((service) => service.stop(30_000)));
-    // A quit during shutdown must still see the database until it stops.
     this.services = [];
+    const { live, failure } = await stopAllServices(services);
+    this.services = live;
+    if (failure !== undefined) throw failure.reason;
   }
 
   /** A launch that crashed can leave its processes running; stop any whose command is ours. */
