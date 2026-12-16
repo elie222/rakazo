@@ -447,7 +447,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_cancel",
     description:
-      "Cancel a schedule by routineId or exact name; another bot's by bot_id or exact bot_name.",
+      "Cancel by routineId or exact name; another bot's by bot_id or exact bot_name. Check the previous exchange first. If drafting a note asking someone to cancel, leave schedules untouched and return the note instead.",
     inputSchema: {
       type: "object",
       properties: {

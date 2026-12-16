@@ -74,12 +74,14 @@ export function SpaceMembersSettings({
     save: (ask: { spaceId: string }, client) =>
       requests.track("creating", () => client.spaces.invites.create(ask)),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "linking"),
     onSaved: (link) => copyLink(link.url),
   });
   const cancelling = useSave({
     save: (ask: { spaceId: string }, client) =>
       requests.track("cancelling", () => client.spaces.invites.cancel(ask)),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "cancelling"),
     onSaved: dismissManualLink,
   });
   const confirming = useSave({
@@ -109,11 +111,13 @@ export function SpaceMembersSettings({
   const adding = useSave({
     save: (ask: { spaceId: string; userId: string }, client) => client.spaces.members.add(ask),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "adding"),
   });
   const emailing = useSave({
     save: (ask: { spaceId: string; email: string }, client) =>
       requests.track("creating", () => client.spaces.invites.create(ask)),
     stale,
+    onFailed: (_, ask) => forgetFailures(ask.spaceId, "emailing"),
     onSaved: async (sent, ask) => {
       if (ask.spaceId !== shownSpace.current) return;
       setEmail(null);
@@ -125,9 +129,15 @@ export function SpaceMembersSettings({
   // that started before this screen mounted.
   const cancelRunning = cancelling.pending || requests.cancelling > 0;
   const inviteCreating = linking.pending || emailing.pending || requests.creating > 0;
-  /** The error line shows one failure: starting an action forgets the earlier ones. */
-  function forgetFailures() {
-    for (const save of [linking, cancelling, adding, emailing]) save.reset();
+  // Concurrent requests may finish in either order. Keep only the latest failure.
+  function forgetFailures(
+    spaceId = space.id,
+    keep?: "linking" | "cancelling" | "adding" | "emailing",
+  ): void {
+    if (spaceId !== shownSpace.current) return;
+    for (const [name, save] of Object.entries({ linking, cancelling, adding, emailing })) {
+      if (name !== keep) save.reset();
+    }
   }
   const loadError = query.error ? errorText(query.error, t`Could not load members`) : null;
   // A failure in another Space stays with that Space.
