@@ -254,7 +254,22 @@ direct-message and group flows. Teams, WhatsApp, Feishu/Lark, and Photon are dir
 Slack channels use workspace installations; Telegram and iMessage through Sendblue use personal
 group linking.
 
-Each platform turns on when its full set of credentials is present on the API and worker.
+To set up Slack, Microsoft Teams, Telegram and other server chat apps without editing
+`.env`, open **Settings → Messaging → Server chat apps** on web or desktop. Verified
+[server admins](./self-host-accounts.md) already have access. If you see **Self-hosted setup**,
+the operator can grant a verified account access to manage all server chat apps without
+granting other admin permissions. Run this once inside the API container:
+
+```sh
+node dist/cli/admin.js messaging access grant you@example.com
+```
+
+Reload Settings, choose **Set up**, copy the webhook URL to the chat app and save its credentials.
+They're encrypted in the database and take effect without a restart. To remove the grant,
+run `node dist/cli/admin.js messaging access revoke you@example.com`. This leaves configured
+apps and server admin access intact. Workspace-based Slack installations keep their own setup.
+
+Alternatively, each platform turns on when its full set of credentials is present on the API and worker.
 Webhooks arrive at `/api/v1/messaging/webhook/<provider>`.
 
 | Platform                    | Settings                                                                                                                                                                                           |

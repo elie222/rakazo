@@ -260,6 +260,10 @@ export const HE_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} הוסר.",
   "Move to Trash": "העבר לפח",
   "Can't read this part of the screen.": "לא ניתן לקרוא את החלק הזה של המסך.",
+  "Click something to ask about it, or drag to select an area.":
+    "אפשר ללחוץ על פריט כדי לשאול עליו או לגרור כדי לבחור אזור.",
+  "Drag the app into the list and turn it on.": "יש לגרור את היישום לרשימה ולהפעיל את המתג שלו.",
+  "Return to Rakazo": "חזרה ל-Rakazo",
   "Point and Ask works in other apps. Move Rakazo out of the way.":
     "התכונה ״הצבעה ושאלה״ פועלת באפליקציות אחרות. יש להזיז את חלון Rakazo הצידה.",
   "Can't tell which window is on top here.": "לא ניתן לדעת איזה חלון נמצא למעלה כאן.",

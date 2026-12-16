@@ -213,6 +213,11 @@ export interface RakazoDesktop {
   };
   pointAsk?: RakazoDesktopPointAsk;
   pointAskSettings?: {
+    onSetup?: (listener: () => void) => () => void;
+    setup?: (
+      action: "try" | "dismiss" | "continue" | "accessibility" | "screen" | "finish" | "close",
+      accelerator?: string,
+    ) => Promise<RakazoDesktopPointAskSettings | null>;
     get: () => Promise<RakazoDesktopPointAskSettings>;
     set: (prefs: RakazoDesktopPointAskPrefs) => Promise<RakazoDesktopPointAskSettings | null>;
   };
