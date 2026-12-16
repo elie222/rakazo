@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import type { LookupFunction } from "node:net";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
@@ -29,6 +30,7 @@ export interface RealtimeSocketHandle {
 interface RealtimeSocketConfig {
   providerName: string;
   url: URL;
+  lookup?: LookupFunction;
   headers: Record<string, string>;
   signal?: AbortSignal;
   /** Some realtime APIs (e.g. Google Gemini Live) deliver UTF-8 JSON payloads in binary frames. */
@@ -62,6 +64,7 @@ export function openRealtimeSocket<T>(
 
   const ws = new WebSocket(config.url, {
     headers: config.headers,
+    lookup: config.lookup,
     maxPayload: MAX_MESSAGE_BYTES,
     handshakeTimeout: OPEN_TIMEOUT_MS,
     followRedirects: false,
@@ -197,6 +200,7 @@ interface OpenAiStyleRealtimeConfig {
   waitForView?: boolean;
   providerName: string;
   url: URL;
+  lookup?: LookupFunction;
   apiKey: string;
   sessionUpdate: Record<string, unknown>;
   onEvent: (event: RealtimeVoiceEvent) => void;
@@ -252,7 +256,8 @@ export function openOpenAiStyleRealtimeSession(
     {
       providerName: config.providerName,
       url: config.url,
-      headers: { authorization: `Bearer ${config.apiKey}` },
+      lookup: config.lookup,
+      headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {},
       signal: config.signal,
       onOpen: (handle) => {
         handle.send({ type: "session.update", session: config.sessionUpdate });
