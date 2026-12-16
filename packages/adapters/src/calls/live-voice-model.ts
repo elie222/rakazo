@@ -140,7 +140,8 @@ export class LiveVoiceModel {
       this.note(`${event.speaker === "party" ? "User" : "You"}: ${event.text}`);
       this.lastSpeaker = event.speaker;
       if (event.speaker === "agent") {
-        this.unsaid = this.unsaid.filter(({ marked }) => marked && !event.relayed);
+        const spoken = this.unsaid.findIndex(({ marked }) => !marked || event.relayed);
+        if (spoken >= 0) this.unsaid.splice(spoken, 1);
       }
     } else if (event.type === "delegation" || event.type === "tool_call") {
       this.answerable.add(event.callId);

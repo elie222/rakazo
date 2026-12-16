@@ -89,6 +89,20 @@ it("gives a new session what the broken one had not said yet", async () => {
   expect(opened[1]!.got).toEqual([LIVE_VOICE_TOOL_REPLIES.laterNews("Untold.")]);
 });
 
+it("restores the second queued answer when the connection drops after the first", async () => {
+  await model.open();
+  vi.advanceTimersByTime(60_000);
+  opened[0]!.emit({ type: "closed", error: "lost", renewable: true });
+  model.answer("d1", "First.", true);
+  model.answer("d2", "Second.", true);
+  await vi.advanceTimersByTimeAsync(0);
+  opened[1]!.emit({ type: "transcript", speaker: "agent", text: "First." });
+  vi.advanceTimersByTime(60_000);
+  opened[1]!.emit({ type: "closed", error: "lost", renewable: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(opened[2]!.got).toEqual([LIVE_VOICE_TOOL_REPLIES.laterNews("Second.")]);
+});
+
 it("keeps to itself what a new session remarks, unless the caller waits for a reply", async () => {
   const said = (speaker: "agent" | "party", text: string): RealtimeVoiceEvent => ({
     type: "transcript",

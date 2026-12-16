@@ -362,11 +362,13 @@ postgres("live voice bridge (PostgreSQL)", () => {
     const continuation = await newestRun(2);
     await finish(continuation.id, "Wysłałem do Ani i Tomka.");
     // Both answers are told, since the second can be about something else.
-    await vi.waitFor(() =>
-      expect(spoken(session)).toEqual([
-        ["d2", resultFor("Wyślij maila do Ani.", "Wysłałem do Ani.")],
-        ["d2", resultFor("I do Tomka.", "Wysłałem do Ani i Tomka.")],
-      ]),
+    await vi.waitFor(
+      () =>
+        expect(spoken(session)).toEqual([
+          ["d2", resultFor("Wyślij maila do Ani.", "Wysłałem do Ani.")],
+          ["d2", resultFor("I do Tomka.", "Wysłałem do Ani i Tomka.")],
+        ]),
+      LULL,
     );
   });
 
@@ -441,11 +443,13 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await setRun(run.id, { status: "running" });
     await vi.waitFor(() => expect(spoken(session)).toEqual([["d2", "Jestem na trzeciej."]]));
     await finish(run.id, "Raport jest o sprzedaży.");
-    await vi.waitFor(() =>
-      expect(spoken(session).at(-1)).toEqual([
-        "d2",
-        resultFor("Podsumuj raport. A która jest strona?", "Raport jest o sprzedaży."),
-      ]),
+    await vi.waitFor(
+      () =>
+        expect(spoken(session).at(-1)).toEqual([
+          "d2",
+          resultFor("Podsumuj raport. A która jest strona?", "Raport jest o sprzedaży."),
+        ]),
+      LULL,
     );
     expect(spoken(session)).toHaveLength(2);
   });
@@ -496,6 +500,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     session.hear("Wystarczy na dziś, możemy już się pożegnać");
     session.emit({ type: "delegation", callId: "d1" });
     const run = await newestRun(1);
+    session.say("Już sprawdzam.");
     await endCall(run.id, "Do usłyszenia!");
     await vi.waitFor(
       () => expect(toClient.at(-1)).toEqual(expect.objectContaining({ type: "closed" })),
