@@ -492,7 +492,7 @@ async function deliveredOutcomes(
     },
     select: { id: true, blocks: true },
   });
-  return helpers.flatMap(({ id, sourceMessageId }): HelperOutcome[] => {
+  const outcomes = helpers.flatMap(({ id, sourceMessageId }): HelperOutcome[] => {
     if (id === helperRunId) return [own];
     const message = cards.find((card) => card.id === sourceMessageId);
     const card = message
@@ -505,6 +505,12 @@ async function deliveredOutcomes(
     const status = stopped ? "stopped" : failed ? "failed" : "completed";
     return [{ name: card.name, status, result: body }];
   });
+  // A turn can start more helpers as earlier ones finish; together they get four helpers' worth.
+  const share = Math.floor((RESULT_LIMIT * MAX_PARALLEL_SUBAGENTS) / outcomes.length);
+  return outcomes.map((outcome) => ({
+    ...outcome,
+    result: helperResultText(outcome.result, undefined, share),
+  }));
 }
 
 type ShownBlock = Extract<
