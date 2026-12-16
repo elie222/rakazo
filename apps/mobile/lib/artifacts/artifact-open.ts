@@ -334,7 +334,7 @@ export function peekImageArtifactPreview(
 
 type ExpectedArtifactScope = {
   apiBase: string;
-  spaceId: string | null;
+  selectionId: string | null;
   userId: string;
   cacheSession: string;
   generation: number;
@@ -361,7 +361,7 @@ export async function seedImageArtifactPreview(
     !expected ||
     (currentApiBase() === expected.apiBase &&
       currentSessionGeneration() === expected.generation &&
-      selectedSpaceId() === expected.spaceId);
+      selectedSpaceId() === expected.selectionId);
   if (!matchesCurrent()) return;
   const previewKey = currentPreviewKey(target, artifactId, mimeType);
   const knownSize =
@@ -379,7 +379,7 @@ export async function seedImageArtifactPreview(
     expected &&
     (scope.context.apiBase !== expected.apiBase ||
       scope.generation !== expected.generation ||
-      scope.selectionId !== expected.spaceId ||
+      scope.selectionId !== expected.selectionId ||
       scope.userId !== expected.userId ||
       scope.namespace !== expected.cacheSession)
   ) {

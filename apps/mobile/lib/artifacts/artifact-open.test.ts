@@ -362,7 +362,7 @@ describe("artifact preview caches", () => {
       size: { width: 400, height: 300 },
       expectedScope: {
         apiBase: state.apiBase,
-        spaceId: null,
+        selectionId: null,
         userId: "user-other",
         cacheSession: "old-session",
         generation: state.generation,

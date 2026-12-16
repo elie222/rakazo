@@ -83,10 +83,8 @@ type SeedUploadedImagePreview = (
     size?: { width: number; height: number };
     expectedScope?: {
       apiBase: string;
-      spaceId: string | null;
       userId: string;
       cacheSession: string;
-      generation: number;
     };
   },
 ) => Promise<void>;
@@ -129,26 +127,28 @@ export async function deliverSend(
       );
       id = artifact.id;
       attempt.artifactIds.set(pending.id, id);
-      if (seedImagePreview && pending.mimeType.startsWith("image/")) {
-        void bestEffort(
-          "seed uploaded image preview",
-          seedImagePreview(artifactTarget, id, pending.mimeType, {
-            previewUri: pending.previewUri,
-            contentBase64: pending.contentBase64,
-            size:
-              pending.width && pending.height
-                ? { width: pending.width, height: pending.height }
-                : undefined,
-            expectedScope: {
-              apiBase: attempt.apiBase,
-              spaceId: attempt.spaceId,
-              userId: attempt.userId,
-              cacheSession: attempt.cacheSession,
-              generation: attempt.session,
-            },
-          }),
-        );
-      }
+    }
+    if (
+      seedImagePreview &&
+      pending.mimeType.startsWith("image/") &&
+      (pending.previewUri || pending.contentBase64)
+    ) {
+      void bestEffort(
+        "seed uploaded image preview",
+        seedImagePreview(artifactTarget, id, pending.mimeType, {
+          previewUri: pending.previewUri,
+          contentBase64: pending.contentBase64,
+          size:
+            pending.width && pending.height
+              ? { width: pending.width, height: pending.height }
+              : undefined,
+          expectedScope: {
+            apiBase: attempt.apiBase,
+            userId: attempt.userId,
+            cacheSession: attempt.cacheSession,
+          },
+        }),
+      );
     }
     artifactIds.push(id);
   }
