@@ -68,6 +68,8 @@ let shell: {
 let spaceLoads: Array<{ finish: () => void; fail: () => void }>;
 /** While set, roster re-reads wait for it before answering. */
 let rosterHeld: Promise<void> | undefined;
+/** While set, account re-reads wait for it before answering. */
+let meHeld: Promise<void> | undefined;
 /** The page other than the shell that is on screen. */
 let pageShown: string | undefined;
 
@@ -102,7 +104,10 @@ function rpcOf(spaceId: string) {
     },
     bots: { listArchived: async () => [] },
     groups: { listArchived: async () => [] },
-    me: async () => bootstrapOf(spaceId).me,
+    me: async () => {
+      if (meHeld) await meHeld;
+      return bootstrapOf(spaceId).me;
+    },
   } as unknown as ReturnType<typeof createSpaceRpc>;
 }
 
@@ -270,6 +275,13 @@ function holdRoster() {
   return held.resolve;
 }
 
+/** Holds account re-reads back; the returned function lets them answer. */
+function holdMe() {
+  const held = deferred();
+  meHeld = held.promise;
+  return held.resolve;
+}
+
 /** Opens `path` with its first load held back; the returned function answers it. */
 async function openHoldingFirstLoad(path: string) {
   const answer = deferred<AppBootstrap>();
@@ -296,12 +308,14 @@ beforeEach(() => {
   state.space = "personal";
   state.storageWritable = true;
   state.labs = [];
+  state.applyAccount.mockReset();
   server = {
     personal: { bots: ["home", "errands"], groups: [] },
     work: { bots: ["sales", "support"], groups: ["standup"] },
   };
   spaceLoads = [];
   rosterHeld = undefined;
+  meHeld = undefined;
   pageShown = undefined;
   state.take.mockImplementation(async (botId?: string, groupId?: string) =>
     bootstrapOf(state.space, botId, groupId),
@@ -595,6 +609,61 @@ describe("an enabled workspace app whose page is opening", () => {
     expect(window.location.pathname).toBe("/app/calendar");
     await answerFirstLoad();
     expect(window.location.pathname).toBe("/app/calendar");
+  });
+
+  it("stays on a nested Collections page opened while a roster re-read is pending", async () => {
+    await open("/app/home");
+    state.labs = ["collections"];
+    const answerRoster = holdRoster();
+    const refresh = shell.refreshBots();
+    act(() => void shell.navigate("/app/collections/abc"));
+    expect(window.location.pathname).toBe("/app/collections/abc");
+    await act(async () => {
+      answerRoster();
+      await refresh;
+    });
+    expect(window.location.pathname).toBe("/app/collections/abc");
+  });
+});
+
+describe("a failed first load on an enabled workspace app", () => {
+  async function failCalendarFirstLoad() {
+    state.take.mockRejectedValueOnce(new Error("offline"));
+    const answerMe = holdMe();
+    await open("/app/calendar");
+    // The roster re-read the failed load started answers while the account read still waits.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    return answerMe;
+  }
+
+  it("stays on Calendar while the delayed account read enables it", async () => {
+    // The account read applies the account's Labs when it answers.
+    state.applyAccount.mockImplementationOnce(() => {
+      state.labs = ["calendar"];
+    });
+    const answerMe = await failCalendarFirstLoad();
+    expect(state.applyAccount).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/app/calendar");
+    await act(async () => {
+      answerMe();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(state.applyAccount).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe("/app/calendar");
+  });
+
+  it("falls back to the first chat when the recovered account leaves Calendar off", async () => {
+    const answerMe = await failCalendarFirstLoad();
+    expect(state.applyAccount).not.toHaveBeenCalled();
+    expect(window.location.pathname).toBe("/app/calendar");
+    await act(async () => {
+      answerMe();
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(state.applyAccount).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe("/app/home");
   });
 });
 
