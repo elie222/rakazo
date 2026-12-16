@@ -290,7 +290,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     [snap, threadKey],
   );
   const feedback = useThreadFeedback(threadKey, newClientId, echoed);
-  const { error, setError } = feedback;
+  const { error, errorFromFetch, setError } = feedback;
+  const setFetchError = (value: string | null) => setError(value, { fetch: true });
   const [selectableText, setSelectableText] = useState<string | null>(null);
   const transcript = useThreadTranscript(snap?.messages, inGroup);
   const { reactionView, peerTranscript, setExpandedPeerMarkers } = transcript;
@@ -436,7 +437,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     activeGroupId,
     readVisibleTarget,
     setExpandedPeerMarkers,
-    setError,
+    setError: setFetchError,
     onRefreshed: feedback.refreshed,
     refreshMentionBots,
     markReadIfVisible,
@@ -559,7 +560,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   const retryRefresh = useSave({
     save: () => refresh(),
-    onFailed: (err) => setError(errorText(err)),
+    onFailed: (err) => setFetchError(errorText(err)),
   });
   const skipImage = useSave<{ messageId: string; artifactId: string }>({
     save: (input, send) =>
@@ -754,9 +755,9 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           notice={
             <ThreadFetchErrorNotice
               error={error}
-              showingSaved={showingSaved}
+              showingSaved={showingSaved && errorFromFetch}
               retry={
-                showingSaved || !snap
+                errorFromFetch && (showingSaved || !snap)
                   ? { onPress: () => retryRefresh.run(), busy: retryRefresh.pending }
                   : undefined
               }
