@@ -35,7 +35,6 @@ import {
 import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { findTools, partitionTools } from "../../../tools/builtin-tool-bridge.js";
 import { CATALOG_EXECUTE } from "../../../tools/lazy-tool-catalog.js";
-import { SCHEDULE_TOOL_NAMES } from "../../../tools/schedule-tools.js";
 import { positiveIntegerArg } from "../../../tools/workspace-file-tools.js";
 import { VERBATIM_TOOL_RESULTS } from "../../context/runtime-context.js";
 import { ToolResultRecovery } from "../../context/tool-result-recovery.js";
@@ -50,6 +49,7 @@ import { codeModeAgentTool, codeModeRuntime } from "./code-mode/code-mode.js";
 import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
+import { runsInOrder } from "./pi-runtime-tool-order.js";
 import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { useToolAgentTool } from "./pi-runtime-use-tool.js";
@@ -157,15 +157,6 @@ export function toAgentTools(toolDefs: readonly ConnectorTool[], host: ToolHost)
   });
 }
 
-/** Tools that can change the page a sibling page action would type into. */
-const PAGE_CHANGING_TOOL_NAMES = new Set([
-  "computer_act",
-  "open_path",
-  "launch_app",
-  "browser_navigate",
-  "browser_act",
-]);
-
 /** Each tool's definition under the name the model calls it, as toAgentTools exposes it. */
 export function agentToolDefinitions(toolDefs: readonly ConnectorTool[]) {
   const { listed, deferred } = partitionTools(toolDefs);
@@ -271,20 +262,7 @@ function toAgentTool(
     name: exposedName,
     label: tool.name,
     description: tool.description,
-    // Pi runs a turn's tool calls concurrently by default, so a batch that
-    // creates a routine and lists routines can read the list before the row
-    // exists. Pi runs the whole batch in order when any call in it is
-    // sequential. Remember also needs this to avoid competing revision writes, request_secret
-    // so a sibling request cannot start after one pauses for its card and share its answer, and the
-    // page and desktop tools so a page action is gated against the page it will act on, never one
-    // a sibling is about to change. A handoff passes on files and work its siblings may still write.
-    ...(SCHEDULE_TOOL_NAMES.has(tool.name) ||
-    tool.name === "remember" ||
-    tool.name === "handoff_to_bot" ||
-    tool.name === "request_secret" ||
-    PAGE_CHANGING_TOOL_NAMES.has(tool.name)
-      ? { executionMode: "sequential" as const }
-      : {}),
+    ...(runsInOrder(tool) ? { executionMode: "sequential" as const } : {}),
     parameters: parametersFor(tool),
     prepareArguments: (args: unknown) => {
       const raw = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
