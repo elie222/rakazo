@@ -124,7 +124,8 @@ function Offer({
       toast.error(t`Couldn't finish setup. Try again.`);
     },
   });
-  const permissions = saved?.permissions;
+  const unavailable = conflict || (saved?.shortcut && !saved.registered);
+  const permissions = unavailable ? undefined : saved?.permissions;
   const ready = open && permissions?.accessibility && permissions.screen;
   const finish = change.run;
   useEffect(() => {
@@ -232,12 +233,12 @@ function Offer({
                   onChange={(key) => run("try", key)}
                 />
               </div>
-              {conflict && (
+              {unavailable && (
                 <FieldError>
                   <Trans>That shortcut is unavailable. Choose another one.</Trans>
                 </FieldError>
               )}
-              <Button disabled={busy || conflict} onClick={() => run("continue")}>
+              <Button disabled={busy || unavailable} onClick={() => run("continue")}>
                 <Trans>Continue</Trans>
               </Button>
             </>

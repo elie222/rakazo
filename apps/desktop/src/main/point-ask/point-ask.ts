@@ -235,7 +235,9 @@ function registerPointAsk(deps: {
 
   function activate() {
     if (prefs.setup === "intro" || prefs.setup === "permissions") {
-      if (targetUrl()) deps.resumeSetup();
+      if (!targetUrl()) return;
+      if (!hotkey.active && prefs.shortcut && hotkey.bind(prefs)) changed();
+      deps.resumeSetup();
       return;
     }
     return point.activate();
@@ -264,7 +266,12 @@ function registerPointAsk(deps: {
     }
     if (action === "try") {
       if (!isPointAccelerator(accelerator) || !desktop.mainWindow?.isFocused()) return null;
-      return updatePrefs({ ...prefs, shortcut: true, accelerator, setup: "intro" });
+      return updatePrefs({
+        ...prefs,
+        shortcut: true,
+        accelerator,
+        setup: prefs.setup === "permissions" ? "permissions" : "intro",
+      });
     }
     if (action === "dismiss" && !prefs.setup) return updatePrefs({ ...prefs, setup: "dismissed" });
     if (action === "continue" && prefs.setup === "intro" && platform === "darwin") {
@@ -305,7 +312,7 @@ function registerPointAsk(deps: {
     const rebind =
       next.shortcut !== prefs.shortcut ||
       next.accelerator !== prefs.accelerator ||
-      (next.shortcut && !hotkey.active && next.setup === "intro");
+      (next.shortcut && !hotkey.active);
     if (rebind && !hotkey.bind(next)) {
       hotkey.bind(prefs);
       return null;

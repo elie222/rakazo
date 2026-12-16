@@ -19,10 +19,10 @@ it("resumes a closed permission guide from the shortcut and starts picking on re
   let saved: RakazoDesktopPointAskSettings = {
     shortcut: true,
     accelerator: "Alt+Space",
-    registered: true,
+    registered: false,
     tray: true,
     setup: "permissions",
-    permissions: { accessibility: false, screen: true },
+    permissions: { accessibility: true, screen: true },
   };
   const setup = vi.fn(async (action: string) =>
     action === "finish" ? { ...saved, setup: "done", permissions: undefined } : saved,
@@ -54,12 +54,18 @@ it("resumes a closed permission guide from the shortcut and starts picking on re
     await act(async () => resume());
     expect(dialog()).toBeTruthy();
     expect(setup).not.toHaveBeenCalled();
+    expect(dialog()?.querySelector('[data-testid="point-ask-shortcut-change"]')).toBeTruthy();
     await act(async () =>
       dialog()?.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')?.click(),
     );
     expect(dialog()).toBeNull();
-    await act(async () => resume());
+    saved = { ...saved, registered: true, permissions: { accessibility: false, screen: true } };
+    await act(async () => {
+      resume();
+      await vi.advanceTimersByTimeAsync(1);
+    });
     expect(dialog()).toBeTruthy();
+    expect(dialog()?.querySelector('[data-testid="point-ask-shortcut-change"]')).toBeNull();
     saved = { ...saved, permissions: { accessibility: true, screen: true } };
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
