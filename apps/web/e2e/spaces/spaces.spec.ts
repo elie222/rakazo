@@ -248,10 +248,7 @@ test("the space Calendar shows Spanish weekdays and all-day entry details", asyn
   });
   const title = "Jornada de planificación";
   await rpc(page, "calendar/createEntry", { title, startsAt, allDay: true, status: "planned" });
-  // Reload Labs and let the initial redirect to Chief finish before opening Calendar.
-  await page.goto("/app");
-  await page.waitForURL("/app/*");
-  await page.getByRole("link", { name: "Calendario", exact: true }).click();
+  await page.goto("/app/calendar");
   await expect(page.getByRole("heading", { name: "Calendario", exact: true })).toBeVisible();
 
   const calendar = page.getByRole("main");
