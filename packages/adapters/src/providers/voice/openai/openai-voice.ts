@@ -23,7 +23,7 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { openOpenAIRealtimeSession } from "./openai-realtime.js";
+import { openOpenAIRealtimeSession, REALTIME_VOICES } from "./openai-realtime.js";
 
 const API = "https://api.openai.com/v1";
 const TTS_MODEL = "gpt-4o-mini-tts";
@@ -64,8 +64,14 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     });
   }
 
-  async listVoices(_apiKey: string, _context: AdapterContext): Promise<VoiceInfo[]> {
-    return OPENAI_VOICES;
+  async listVoices(
+    _apiKey: string,
+    _context: AdapterContext,
+    options?: Parameters<VoiceProvider["listVoices"]>[2],
+  ): Promise<VoiceInfo[]> {
+    return options?.realtime
+      ? OPENAI_VOICES.filter((voice) => REALTIME_VOICES.has(voice.id))
+      : OPENAI_VOICES;
   }
 
   async synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip> {
@@ -169,8 +175,11 @@ export const openaiVoice: VoiceProviderDefinition = {
   transcriptionUsageUnit: (model) => (model === "whisper-1" ? "seconds" : undefined),
   catalog: {
     name: "OpenAI",
-    description: "Simple TTS plus Whisper-class transcription. Reuse an OpenAI key.",
+    description:
+      "Live voice, TTS, and Whisper-class transcription. Reuse an OpenAI connection or key.",
     transcribe: true,
+    modelConnection: true,
+    realtime: true,
   },
   create: () => new OpenAIVoiceProvider(),
 };

@@ -236,6 +236,15 @@ describe("AzureBlobObjectStorage", () => {
     expect(new Set(stored).size).toBe(1);
   });
 
+  it("cancels a stalled download after headers and the first chunk", async () => {
+    const controller = new AbortController();
+    const reader = storage().get("stalled", controller.signal);
+    expect((await reader.next()).done).toBe(false);
+    const pending = reader.next();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("fails a read whose body stops after the first bytes", async () => {
     const quick = new AzureBlobObjectStorage(
       {

@@ -27,7 +27,7 @@ export function withRunLease(
 ): ExecutorDeps {
   return {
     ...deps,
-    runLease: { runId, ...lease },
+    runLease: { runId, ...lease, ...(requestThreadId ? { requestThreadId } : {}) },
     events: {
       ...deps.events,
       append: (input) => deps.events.append(input.runId === runId ? { lease, ...input } : input),
@@ -127,7 +127,14 @@ async function commitAndNotifyRunMessage<T>(
 
 export async function publishMessage(
   deps: ExecutorDeps,
-  run: { id: string; spaceId: string; threadId: string; botId: string; trigger: string },
+  run: {
+    id: string;
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    trigger: string;
+    userId?: string;
+  },
   role: "user" | "bot" | "system",
   blocks: MessageBlock[],
   markUnread: boolean | undefined = run.trigger === "bot_message" ? false : undefined,
@@ -245,7 +252,14 @@ export async function publishOrReplaceRunBlock(
 
 export async function persistMessageInTransaction(
   tx: Prisma.TransactionClient,
-  run: { id: string; spaceId: string; threadId: string; botId: string },
+  run: {
+    id: string;
+    spaceId: string;
+    threadId: string;
+    botId: string;
+    trigger?: string;
+    userId?: string;
+  },
   role: "user" | "bot" | "system",
   blocks: MessageBlock[],
   markUnread?: boolean,
@@ -281,6 +295,12 @@ export async function persistMessageInTransaction(
       role,
       blocks,
       callId: callIdFromClientNonce(clientNonce),
+      ...(blocks.some((block) => block.kind === "tool_question")
+        ? {
+            ...(run.userId ? { userId: run.userId } : {}),
+            ...(run.trigger ? { trigger: run.trigger } : {}),
+          }
+        : {}),
     },
   });
   return {

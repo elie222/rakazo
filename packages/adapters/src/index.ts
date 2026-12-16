@@ -20,6 +20,7 @@ export * from "./billing/plan-limits.js";
 export * from "./bots/agent-connections.js";
 export * from "./bots/agent-import-settings.js";
 export * from "./bots/bot-avatar.js";
+export { releaseCalendarAutoJoin } from "./bots/bot-lifecycle.js";
 export * from "./bots/child-bots.js";
 export * from "./bots/group-handoff.js";
 export * from "./bots/teaching-session.js";
@@ -42,6 +43,7 @@ export {
   loadUserIncomingCalls,
   settleCallRequest,
 } from "./calls/call-request.js";
+export { LiveVoiceBridge } from "./calls/live-voice-bridge.js";
 export * from "./cli-models/personal-cli-connections.js";
 export * from "./cloud-agents/cloud-agent-emulator.js";
 export * from "./cloud-agents/cloud-agent-factory.js";
@@ -64,6 +66,9 @@ export * from "./computers/computer-provider-registry.js";
 export * from "./computers/computer-update.js";
 export * from "./computers/computer-wake.js";
 export * from "./computers/computer-workspace.js";
+export * from "./computers/dev-sandboxes/dev-sandbox.tool-definition.js";
+export * from "./computers/dev-sandboxes/dev-sandbox-cleanup.js";
+export * from "./computers/dev-sandboxes/dev-sandbox-service.js";
 export * from "./computers/host/host-computer-device.js";
 export * from "./computers/host/user-device-emulator.js";
 export * from "./computers/host/user-device-gateway.js";
@@ -123,15 +128,15 @@ export * from "./locks/advisory-lock.js";
 export * from "./mcp/events/event-client.js";
 export * from "./mcp/mcp-connector.js";
 export * from "./mcp/mcp-emulator.js";
-export * from "./mcp/mcp-oauth.js";
-export * from "./mcp/mcp-oauth-default-clients.js";
-export * from "./mcp/mcp-oauth-errors.js";
-export * from "./mcp/mcp-oauth-secrets.js";
 export * from "./mcp/mcp-server-health.js";
 export * from "./mcp/mcp-server-removal.js";
 export * from "./mcp/mcp-server-tool.js";
 export { mcpToolName } from "./mcp/mcp-tool-permissions.js";
 export * from "./mcp/mcp-transport.js";
+export * from "./mcp/oauth/mcp-oauth.js";
+export * from "./mcp/oauth/mcp-oauth-default-clients.js";
+export * from "./mcp/oauth/mcp-oauth-errors.js";
+export * from "./mcp/oauth/mcp-oauth-secrets.js";
 export * from "./mcp/remote-mcp.js";
 export * from "./media/image-markup.js";
 export * from "./media/media-generation-factory.js";
@@ -140,6 +145,7 @@ export * from "./media/media-model-choices.js";
 export { imageConnectionProvider } from "./media/media-sources.js";
 export * from "./media/media-usage.js";
 export * from "./media/media-video-poll.js";
+export * from "./meetings/calendar/calendar-accounts.js";
 export * from "./meetings/calendar/calendar-notifications.js";
 export * from "./meetings/calendar/calendar-service.js";
 export * from "./meetings/meeting-provider.js";
@@ -157,6 +163,7 @@ export {
 } from "./memory/memory-suggestions.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";
+export { deploymentMessagingDescriptor } from "./messaging/deployment-messaging-codecs.js";
 export * from "./messaging/deployment-messaging-settings.js";
 export * from "./messaging/deployment-messaging-surface.js";
 export * from "./messaging/installed-messaging-surface.js";
@@ -168,6 +175,7 @@ export * from "./messaging/messaging-delivery-status.js";
 export * from "./messaging/messaging-installations.js";
 export * from "./messaging/messaging-outbound-queue.js";
 export * from "./messaging/messaging-platforms.js";
+export * from "./messaging/personal-linq-installations.js";
 export * from "./messaging/team-chat/messaging-team-chat-emulator.js";
 export * from "./messaging/team-chat/team-chat.js";
 export * from "./messaging/team-chat/team-chat-judge.js";
@@ -222,6 +230,10 @@ export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
 export * from "./providers/billing/stripe/stripe-billing.js";
 export * from "./providers/cloud-agent/cursor/cursor-cloud-agent.js";
 export { T3CodeConnections } from "./providers/cloud-agent/t3code/t3code-connections.js";
+export {
+  MAX_CREATEOS_ERROR_RESPONSE_BYTES,
+  MAX_CREATEOS_SUCCESS_RESPONSE_BYTES,
+} from "./providers/computer/createos/createos-response.js";
 export * from "./providers/computer/createos/createos-sandbox.js";
 export * from "./providers/computer/desktop/desktop-sandbox.js";
 export * from "./providers/computer/docker/docker-sandbox.js";
@@ -277,6 +289,11 @@ export * from "./routines/routine-owner-computer.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";
+export {
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+} from "./routines/routine-watch-binding.js";
 export * from "./routines/strategic-initiative.js";
 export {
   CUT_REPLY_CONTINUATION_PROMPT,
@@ -375,10 +392,13 @@ export * from "./server/release-freshness.js";
 export * from "./server/server-foundation.js";
 export * from "./storage/artifact-store-factory.js";
 export * from "./storage/artifacts.js";
+export * from "./storage/create-home-store.js";
 export { createObjectStorage } from "./storage/create-object-storage.js";
 export * from "./storage/home.js";
+export type { HomeCacheOptions } from "./storage/home-cache-lock.js";
 export * from "./storage/home-object-store.js";
 export { RemoteDiskAgentHomeStore } from "./storage/home-remote-disk.js";
+export * from "./storage/home-sweep.js";
 export { ObjectStorageUnavailableError } from "./storage/object-storage-common.js";
 export * from "./storage/storage-migration.js";
 export { workspaceSaveLimits } from "./storage/workspace-save-policy.js";

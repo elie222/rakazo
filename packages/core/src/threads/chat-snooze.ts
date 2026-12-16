@@ -5,7 +5,7 @@
  */
 type SnoozableChat = { snoozedUntil?: string | null };
 
-function wakeTime(chat: SnoozableChat): number | null {
+export function chatWakeTime(chat: SnoozableChat): number | null {
   if (!chat.snoozedUntil) return null;
   const time = Date.parse(chat.snoozedUntil);
   return Number.isNaN(time) ? null : time;
@@ -13,13 +13,13 @@ function wakeTime(chat: SnoozableChat): number | null {
 
 /** Hidden from the list: snoozed into the future. */
 export function chatSnoozed(chat: SnoozableChat, now: number): boolean {
-  const wake = wakeTime(chat);
+  const wake = chatWakeTime(chat);
   return wake !== null && wake > now;
 }
 
 /** Back in the list after its snooze ended, until the viewer opens it. */
 export function chatWoke(chat: SnoozableChat, now: number): boolean {
-  const wake = wakeTime(chat);
+  const wake = chatWakeTime(chat);
   return wake !== null && wake <= now;
 }
 
@@ -27,7 +27,7 @@ export function chatWoke(chat: SnoozableChat, now: number): boolean {
 export function nextChatWake(chats: Iterable<SnoozableChat>, now: number): number | null {
   let next: number | null = null;
   for (const chat of chats) {
-    const wake = wakeTime(chat);
+    const wake = chatWakeTime(chat);
     if (wake !== null && wake > now && (next === null || wake < next)) next = wake;
   }
   return next;

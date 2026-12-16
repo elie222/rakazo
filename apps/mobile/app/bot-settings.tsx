@@ -7,6 +7,7 @@ import {
   BOT_NAME_MAX_LENGTH,
   hasLab,
   memberLimits,
+  parseWardrobe,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -27,9 +28,11 @@ import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { BotSharing } from "../components/bots/bot-sharing";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
@@ -734,6 +737,14 @@ function BotSettings() {
                 />
               </SettingsGroup>
             ) : null}
+            {bot?.canManageAccess ? (
+              <BotSharing
+                key={bot.conversationMode}
+                botId={botId}
+                privateChats={conversationMode.value === "private"}
+                onFailed={saveFailed}
+              />
+            ) : null}
             {changed?.readAloud || deviceVoiceEnabled ? (
               <SettingsGroup label={t`Voice`}>
                 {changed?.readAloud ? (
@@ -935,6 +946,11 @@ function BotSettings() {
             style={{ backgroundColor: tokens.background }}
           >
             <NativeActionButton label={t`Done`} onPress={() => setAvatarOpen(false)} />
+            {bot ? (
+              <View style={{ alignItems: "center" }}>
+                <BotAvatar color={color} avatarSet={avatarSet} identity={bot.id} size={92} />
+              </View>
+            ) : null}
             {bot && botLookState(color).photo ? (
               <Pressable
                 accessibilityRole="button"
@@ -946,18 +962,15 @@ function BotSettings() {
                 </Text>
               </Pressable>
             ) : null}
-            <MenuPicker
+            <AvatarPackPicker
               label={t`Icon set`}
-              choices={[
-                { key: "organic", label: t`Original` },
-                { key: "rakazo", label: t`Rakazo` },
-              ]}
               value={avatarSet}
               onChange={(next) => {
-                setAvatarSet(resolveBotAvatarSet(next));
-                setColor((current) => botLookState(current).color);
+                setAvatarSet(next);
+                setColor((current) =>
+                  parseWardrobe(current) ? current : botLookState(current).color,
+                );
               }}
-              plain
             />
             {bot ? (
               <BotLookPicker

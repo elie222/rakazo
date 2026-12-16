@@ -730,7 +730,8 @@ export async function reviewPluginSubmission(
     where: { id: row.id },
     include: { integrationClaim: submissionRelations.integrationClaim },
   });
-  if (deps.email) {
+  const shouldNotify = input.decision === "approve" || input.notify !== false;
+  if (deps.email && shouldNotify) {
     try {
       const built = await decisionEmail(deps, reviewed);
       void deps.email.send(built).catch((e) => deps.onEmailError?.(e));

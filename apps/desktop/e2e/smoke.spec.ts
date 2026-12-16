@@ -112,6 +112,7 @@ test("launches with a narrow preload bridge and an isolated renderer", async () 
     "passkeys",
     "phoneAccess",
     "platform",
+    "pointAskSettings",
     "server",
     "settings",
     "update",

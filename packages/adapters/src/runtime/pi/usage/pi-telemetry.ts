@@ -10,14 +10,21 @@ export async function withPiTelemetry<T>(
   request: Pick<AgentRunRequest, "botId" | "runId" | "routineId">,
   work: (span?: TelemetrySpan) => Promise<T>,
 ): Promise<T> {
-  if (!process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim()) return work();
+  if (
+    !process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim() &&
+    !process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim()
+  ) {
+    return work();
+  }
   exporter ??= import("./pi-telemetry-otel.js").then(({ createPiTelemetryExporter }) =>
     createPiTelemetryExporter(),
   );
+  const pending = exporter;
   let telemetry: TelemetryContext;
   try {
-    telemetry = (await exporter).context;
+    telemetry = (await pending).context;
   } catch {
+    if (exporter === pending) exporter = undefined;
     // Invalid optional observability configuration must not fail a run or log headers.
     return work();
   }

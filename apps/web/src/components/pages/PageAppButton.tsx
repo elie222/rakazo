@@ -132,7 +132,10 @@ function DesktopPageAppButton({ page, className }: { page: InstallablePage; clas
           size="icon-lg"
           className={className}
           aria-label={installLabel}
-          onClick={() => setConfirming(true)}
+          onClick={() => {
+            install.reset();
+            setConfirming(true);
+          }}
         >
           <AppWindowMac className="size-4" strokeWidth={1.75} />
         </Button>

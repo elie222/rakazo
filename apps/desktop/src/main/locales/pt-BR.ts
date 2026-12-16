@@ -70,6 +70,11 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "The update could not be completed. Try again later.":
     "Não foi possível concluir a atualização. Tente novamente mais tarde.",
   "Could not reach the update server.": "Não foi possível acessar o servidor de atualizações.",
+  "Let your voice provider read and control {app} while you talk?":
+    "Permitir que seu provedor de voz leia o conteúdo de {app} e controle o aplicativo enquanto você fala?",
+  "It will receive your audio and window text, and may see images of the whole app window.":
+    "Ele receberá seu áudio e o texto da janela e poderá ver imagens de toda a janela do aplicativo.",
+  "Start live control": "Iniciar controle ao vivo",
   "Allow local computer access?": "Permitir acesso ao computador local?",
   "Allow bots to use this computer?": "Permitir que os bots usem este computador?",
   "Let a bot browse through this computer?":
@@ -146,8 +151,6 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Could not reach that address.": "Não foi possível acessar esse endereço.",
   "A connection attempt is already running.": "Já há uma tentativa de conexão em andamento.",
   "Could not open that server. {detail}": "Não foi possível abrir esse servidor. {detail}",
-  "Could not reconnect to the saved server. {detail}":
-    "Não foi possível reconectar ao servidor salvo. {detail}",
   "The server page did not become ready.": "A página do servidor não ficou pronta.",
   "Page failed to load.": "Não foi possível carregar a página.",
   "Renderer stopped ({reason}).": "O renderizador parou ({reason}).",
@@ -264,4 +267,27 @@ export const PT_BR_MESSAGES: Record<string, string> = {
   "Allow {name} to show notifications?": "Permitir que {name} mostre notificações?",
   "{name} was removed.": "{name} foi removido.",
   "Move to Trash": "Mover para o Lixo",
+  "Can't read this part of the screen.": "Não é possível ler esta parte da tela.",
+  "Can't tell which window is on top here.":
+    "Não é possível saber qual janela está na frente aqui.",
+  "Password fields can't be picked.": "Campos de senha não podem ser selecionados.",
+  "Picking isn't available on this desktop. Press Enter to ask without picking.":
+    "Não é possível selecionar nesta área de trabalho. Pressione Enter para perguntar sem selecionar.",
+  "Point and Ask": "Apontar e perguntar",
+  "Region of {app}": "Região de {app}",
+  Screen: "Tela",
+  "Screen region": "Região da tela",
+  "This looks like a password or key, so it can't be picked.":
+    "Isso parece uma senha ou chave, então não pode ser selecionado.",
+  "This window is private, so it can't be picked.":
+    "Esta janela é privada, então não pode ser selecionada.",
+  "To pick a region, allow Rakazo in System Settings > Privacy & Security > Screen Recording.":
+    "Para selecionar uma região, permita o Rakazo em Ajustes do Sistema > Privacidade e Segurança > Gravação de Tela.",
+  "To pick, allow Rakazo in System Settings > Privacy & Security > Accessibility.":
+    "Para selecionar, permita o Rakazo em Ajustes do Sistema > Privacidade e Segurança > Acessibilidade.",
+  "Turn on accessibility support to pick.": "Ative o suporte de acessibilidade para selecionar.",
+  "Can’t reach Rakazo Cloud": "Não foi possível conectar ao Rakazo Cloud",
+  "Can’t reach {host}": "Não foi possível conectar a {host}",
+  "Reconnecting…": "Reconectando…",
+  "Switch server": "Trocar servidor",
 };

@@ -11,16 +11,26 @@ import {
   messageAuthorName,
   newClientId,
   newestPageCards,
+  resolvePersonaColorDef,
   displayName as safeDisplayName,
   shownBotThreadId,
   workingRoutineName,
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
+import { modelRetryLabel } from "@rakazo/i18n/run-error";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Alert, I18nManager, Platform, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,6 +49,7 @@ import {
   useContentBottomInset,
 } from "../../lib/layout/content-bottom-inset";
 import { useSplitView } from "../../lib/layout/split-view";
+import { announceToScreenReader } from "../../lib/native/announce";
 import { useThemedStyles } from "../../lib/native/native";
 import { NewestPageCards } from "../../lib/pages/page-card";
 import { useChatOnScreen } from "../../lib/pages/page-card-detail";
@@ -342,7 +353,12 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const hasLiveProgress = visibleMessages.some(
     (message) => message.id.startsWith("progress:") && liveMessageComposing(message.blocks),
   );
-  const activityLine = liveActivityLine(snap?.messages ?? []);
+  const activity = liveActivityLine(snap?.messages ?? []);
+  const retryLabel = activity?.modelRetry ? modelRetryLabel() : undefined;
+  const activityLine = retryLabel ?? (activity?.text.trim() || undefined);
+  useEffect(() => {
+    if (focused && retryLabel) announceToScreenReader(retryLabel);
+  }, [focused, retryLabel]);
   const workingRoutine = workingRoutineName(snap?.activeRuns ?? (snap?.run ? [snap.run] : []));
   const userBubble = useMemo(
     () => (!inGroup && titleBot ? chatUserBubbleColors(titleBot.color, titleBot.id) : undefined),
@@ -525,6 +541,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const headerOptions = useThreadHeader({
+    threadId: shownThreadId,
     botId,
     groupId,
     inGroup,
@@ -587,13 +604,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     dismissChoice: transcript.dismissChoice,
     openPeerChat: (peer) => {
       if (!botId) return;
+      const other = mentionBots.find((bot) => bot.id === peer.peerBotId);
       router.push({
         pathname: "/peer-chat",
         params: {
           botId,
           botName: displayName,
-          botColor: currentBot?.color,
-          peerBotColor: mentionBots.find((bot) => bot.id === peer.peerBotId)?.color,
+          botColor: currentBot && resolvePersonaColorDef(botId, currentBot.color).hex,
+          peerBotColor: other && resolvePersonaColorDef(other.id, other.color).hex,
           ...peer,
         },
       });
@@ -776,7 +794,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             }))}
             attachmentIds={attachments.activePendingAttachments.map((attachment) => attachment.id)}
             botId={botId}
-            onCall={onCall}
+            onCall={call !== null}
             // Until the bot's chat is known, a send could land in a chat a mode switch replaced.
             sending={attachments.shareImporting || Boolean(botId && !shownThreadId)}
             styles={styles}

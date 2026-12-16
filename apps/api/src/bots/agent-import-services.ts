@@ -19,6 +19,7 @@ import {
   IsolationError,
   Prisma,
   parseComputerMode,
+  personalModelIn,
   serverSecretIn,
   withTransactionRetry,
 } from "@rakazo/db";
@@ -93,7 +94,7 @@ export function createAgentImportServices({
     },
     connectedProviders: async (actor, providers) => {
       const rows = await deps.prisma.userModelCredential.findMany({
-        where: { userId: actor.userId },
+        where: personalModelIn(actor),
         select: { provider: true },
       });
       const have = new Set(rows.map((row) => canonicalPiProviderId(row.provider)));

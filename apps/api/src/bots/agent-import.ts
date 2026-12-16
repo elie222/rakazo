@@ -64,6 +64,7 @@ import {
   isUniqueViolation,
   mayCreateBots,
   mcpServerToolKeys,
+  organizationPolicyForSpace,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { requestDigest } from "./agent-import-digest.js";
@@ -262,18 +263,26 @@ async function buildPlan(
   }
 
   const slugs = new Set(taken.mcpSlugs);
-  const mcpServers = settings.mcpServers.map((server) => {
+  const allowServers =
+    !settings.mcpServers.length ||
+    (await organizationPolicyForSpace(services.prisma, actor.spaceId)).allowPersonalMcp;
+  const mcpServers: AgentImportPlan["mcpServers"] = [];
+  for (const server of settings.mcpServers) {
+    if (!allowServers) {
+      skipped.push({ path: server.title, reason: "unsupported", blockedByOrganization: true });
+      continue;
+    }
     const slug = freeSlug(server.config.slug, slugs);
     mcpConfigs.set(server.id, { ...server, slug });
-    return {
+    mcpServers.push({
       id: server.id,
       title: server.title,
       name: slug,
       content: server.content,
       warnings: server.warnings,
       status: server.status,
-    };
-  });
+    });
+  }
 
   const originalSkillNames = new Map(base.skills.map((skill) => [skill.id, skill.name]));
   const previewSkillNames = new Map<string, string>([
@@ -547,11 +556,17 @@ export async function writeImportedBot<PreparedKey>(
     (item) => leftoverInputs?.get(item.id) ?? item,
   );
   const workspaceFiles = selected(plan.workspaceFiles ?? [], input.selection.workspaceFiles ?? []);
+  // A file cannot also be a parent directory. Reject the batch before creating the bot.
+  const targets = new Set(workspaceFiles.map((file) => file.path.trim().toLowerCase()));
   // Defense-in-depth: never import unsafe paths or credentials as workspace files.
   for (const file of workspaceFiles) {
     const safePath = isSafeWorkspaceImportPath(file.path);
     if (
       !safePath ||
+      safePath
+        .toLowerCase()
+        .split("/")
+        .some((_, i, parts) => i > 0 && targets.has(parts.slice(0, i).join("/"))) ||
       isCredentialWorkspacePath(safePath) ||
       looksLikeCredential(file.content) ||
       file.content.includes("\0")

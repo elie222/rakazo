@@ -67,7 +67,7 @@ export class BoundedCommandOutput {
   }
 
   recent(length: number): string {
-    return this.tail.slice(-length);
+    return length > 0 ? this.tail.slice(-length) : "";
   }
 
   text(): string {

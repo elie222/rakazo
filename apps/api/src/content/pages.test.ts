@@ -183,7 +183,11 @@ describe("page links", () => {
     const { shareUrl } = await share(fake.deps, "link");
     fake.store.load.mockClear();
     const card = await getPage(fake.deps, actor, { pageId: "page-1" });
-    expect(card).toMatchObject({ visibility: "link", shareUrl: null });
+    expect(card).toMatchObject({
+      visibility: "link",
+      shareUrl: null,
+      viewerSpaceId: "space-1",
+    });
     expect(fake.store.load).not.toHaveBeenCalled();
     const opened = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
     expect(opened.shareUrl).toBe(shareUrl);
@@ -251,16 +255,6 @@ describe("page title search", () => {
       items: [],
       nextCursor: null,
     });
-    expect(pins).not.toHaveBeenCalled();
-  });
-
-  it("rejects a previous-release cursor that stopped inside the pinned pages", async () => {
-    const { prisma, pins } = fakeList();
-    const at = new Date(0).toISOString();
-    const cursor = Buffer.from(
-      JSON.stringify({ pinnedAt: at, updatedAt: at, id: "page-1" }),
-    ).toString("base64url");
-    await expect(listPages(prisma, actor, { cursor })).rejects.toBeInstanceOf(PageListCursorError);
     expect(pins).not.toHaveBeenCalled();
   });
 

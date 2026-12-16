@@ -166,6 +166,14 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     return this.dispatchManagedWebhook(provider, request);
   }
 
+  handleInstallationWebhook(
+    provider: string,
+    installationId: string,
+    request: Request,
+  ): Promise<Response> | null {
+    return this.fallback?.handleInstallationWebhook?.(provider, installationId, request) ?? null;
+  }
+
   async sendToThread(request: MessagingSendRequest, context: AdapterContext) {
     const provider = providerOfThreadId(request.threadId);
     const resolved = await this.resolveProviderSurface(provider);

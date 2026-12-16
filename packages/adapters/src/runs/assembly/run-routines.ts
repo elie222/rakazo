@@ -10,7 +10,6 @@ import { ROUTINE_WATCH_DEFAULT_MINUTES } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
   displayName,
-  expandSkillReferencesInPrompt,
   isOneShotRoutineCrons,
   nextRoutineRunDateAcross,
 } from "@rakazo/core";
@@ -19,6 +18,7 @@ import {
   accountDeactivated,
   assertBotChatOpen,
   canViewBot,
+  expireStuckRun,
   isPrivateBot,
   isUniqueViolation,
   SpaceDeletionInProgressError,
@@ -41,9 +41,9 @@ import {
   parseRoutineWatch,
   tickRoutineWatch,
 } from "../../routines/routine-watch.js";
-import { listAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
+import { enqueueCurrentRoutineWake } from "../wakeups/routine-wakeup.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 
 /** A routine run stopped by a transient model error gets one more try this much later. */
@@ -240,10 +240,6 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   );
   const lastRunBeforeEnd =
     routine.endsAt !== null && nextRunAt === null && !isOneShotRoutineCrons(routine.crons);
-  const skillRecords = await listAgentSkillRecords(deps.prisma, {
-    spaceId: routine.spaceId,
-    userId: routine.userId,
-  });
   const timerTick = routine.watch == null && !isOneShotRoutineCrons(routine.crons);
   const timerNonce = timerTick ? routineTimerNonce(routine.id, scheduledFor) : undefined;
   const claim = async (tx: Prisma.TransactionClient) => {
@@ -282,16 +278,15 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
     }
     // The claim locks the row, so the prompt and the model are the versions
     // committed when it fired; a prompt edit that lands while the tick gathers
-    // its context must not pair with the newer model. Skill expansion runs on
-    // the already-loaded list.
+    // its context must not pair with the newer model. Resolve skills only during
+    // run assembly, so a queued task cannot retain a revoked plugin’s instructions.
     const current = await tx.routine.findUnique({
       where: { id: routine.id },
       select: { prompt: true, modelProvider: true, modelId: true, thinkingLevel: true },
     });
     if (!current) return null;
-    const routinePrompt =
-      expandSkillReferencesInPrompt(current.prompt, skillRecords) +
-      (watchTick?.run ? watchTick.note : "");
+    const routinePrompt = current.prompt + (watchTick?.run ? watchTick.note : "");
+    let superseded: Awaited<ReturnType<typeof expireStuckRun>> = null;
     if (timerNonce) {
       const pending = await findPendingRoutineTick(tx, {
         routineId: routine.id,
@@ -304,8 +299,10 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       });
       if (pending) return { ...pending, coalesced: true };
       // Check after coalescing: a queued tick can be claimed while the lookup tries to reuse it.
-      // It still owns this timer's work until it finishes or its question is answered and resumed.
-      const activeTick = await tx.run.findFirst({
+      // It still owns this timer's work until it finishes. A question nobody answered by the next
+      // occurrence would otherwise hold the timer forever, so that occurrence ends it and runs.
+      const [activeTick, sibling] = await tx.run.findMany({
+        take: 2,
         where: {
           routineId: routine.id,
           userId: routine.userId,
@@ -315,15 +312,27 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
           status: { in: [...ACTIVE_RUN_STATUSES] },
           clientNonce: { startsWith: routineTimerNonce(routine.id, "") },
         },
-        select: { id: true },
+        select: { id: true, status: true, updatedAt: true },
       });
-      if (activeTick) return "skipped" as const;
+      // Only a lone wait can be replaced. Another attempted tick still owns the timer.
+      if (sibling) return "skipped" as const;
       // An edit racing an earlier tick can rewind the schedule onto an occurrence that already ran.
       const fired = await tx.run.findUnique({
         where: { spaceId_clientNonce: { spaceId: routine.spaceId, clientNonce: timerNonce } },
         select: { id: true },
       });
       if (fired) return "skipped" as const;
+      // A question asked after this occurrence was due (a late wake) is not yet unanswered.
+      if (activeTick?.status === "waiting_input" && activeTick.updatedAt <= scheduledAt) {
+        superseded = await expireStuckRun(tx, {
+          runId: activeTick.id,
+          threadId: thread.id,
+          status: "waiting_input",
+          updatedAt: activeTick.updatedAt,
+          now: new Date(),
+        });
+        if (!superseded) return "skipped" as const;
+      } else if (activeTick) return "skipped" as const;
     }
     const task = await tx.task.create({
       data: {
@@ -332,6 +341,8 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         threadId: thread.id,
         userId: routine.userId,
         prompt: routinePrompt,
+        routinePromptPluginFree: true,
+        routinePromptLength: current.prompt.length,
         status: "queued",
       },
     });
@@ -351,7 +362,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         ...routineRunModelPin(current),
       },
     });
-    return { ...run, coalesced: false };
+    return { ...run, coalesced: false, superseded };
   };
   const claimed = await deps.prisma.$transaction(
     claim,
@@ -376,6 +387,19 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   }
   // Enqueue continuation first so a thread-signal failure cannot strand the run.
   await wakeRun(deps.jobs, claimed.id, { keepExisting: claimed.coalesced });
+  if ("superseded" in claimed && claimed.superseded) {
+    if (claimed.superseded.continuationRunId) {
+      await wakeRun(deps.jobs, claimed.superseded.continuationRunId);
+    }
+    // The in-memory publisher runs immediately, so publish only after the claim commits.
+    if (nextRunAt) {
+      await deps.prisma.$transaction((tx) =>
+        enqueueCurrentRoutineWake(tx, deps.jobs, routine.id, nextRunAt),
+      );
+    }
+    await deps.events.notify(thread.id, claimed.superseded.seq);
+    await deps.events.publishSpaceChange?.(routine.spaceId, "runs");
+  }
   if (claimed.coalesced) {
     getLogger().info("routine.coalesced", {
       "routine.id": routine.id,
@@ -394,6 +418,9 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
       });
   } catch {
     // Best effort: the run is already queued.
+  }
+  if ("superseded" in claimed && claimed.superseded) {
+    return;
   }
   if (nextRunAt) {
     await deps.jobs.enqueue(routineWakeupJob(routine.id, nextRunAt));
@@ -479,7 +506,12 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
   }
   const task = await deps.prisma.task.findUnique({
     where: { id: failed.taskId },
-    select: { prompt: true },
+    select: {
+      prompt: true,
+      routinePromptLength: true,
+      routinePromptPluginFree: true,
+      routinePromptSnapshot: true,
+    },
   });
   if (!task) {
     await notifyAbandonedRetry();
@@ -531,6 +563,9 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           threadId: failed.threadId,
           userId: failed.userId,
           prompt: task.prompt,
+          routinePromptLength: task.routinePromptLength,
+          routinePromptPluginFree: task.routinePromptPluginFree,
+          routinePromptSnapshot: task.routinePromptSnapshot,
           status: "queued",
         },
       });
