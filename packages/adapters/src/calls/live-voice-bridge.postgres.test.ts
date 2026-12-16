@@ -134,7 +134,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
             return `${message.role}: ${block?.kind === "text" ? block.text : block?.kind}`;
           });
         }),
-      /** Ends a run the way the worker does: the bot's message, then the status. */
+      /** Ends a run the way the worker does: the bot's message, the status, and the words it read. */
       finish: async (runId: string, text: string, unread?: { messageId: string }) => {
         await fixture(async () => {
           await prisma.$transaction((tx) =>
@@ -168,6 +168,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
             });
           }
           await prisma.run.update({ where: { id: runId }, data: { status: "completed" } });
+          await prisma.steeringMessage.deleteMany({ where: { runId } });
         });
         await realtime.publish(`thread:${threadId}`, "1");
       },
@@ -240,8 +241,15 @@ postgres("live voice bridge (PostgreSQL)", () => {
     expect(nudge?.runId).toBe(first.id);
 
     // The run ended without reading the addition, so a continuation answers it.
+    const read = vi.spyOn(db.prisma.run, "findFirst");
     await finish(first.id, "Wysłałem do Ani.", { messageId: nudge!.messageId });
     const continuation = await newestRun(2);
+    await vi.waitFor(() =>
+      expect(read).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: continuation.id } }),
+      ),
+    );
+    read.mockRestore();
     await finish(continuation.id, "Wysłałem do Ani i Tomka.");
     await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
     expect(session.toolResults[1]).toEqual({

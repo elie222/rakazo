@@ -141,7 +141,7 @@ export class LiveVoiceDelegations {
       let outcome = await this.host.follow(sent, signal, false);
       if (outcome.kind === "needs_user") {
         this.host.answer(callId, LIVE_VOICE_TOOL_REPLIES.needsApproval, true);
-        outcome = await this.host.follow(sent, signal, true);
+        outcome = await this.host.follow({ ...sent, runId: outcome.runId }, signal, true);
         // Saying it once is enough; the approval stays on screen.
         if (outcome.kind === "timeout") return;
       }

@@ -10,6 +10,7 @@ class FakeBot {
   hungUp = 0;
   private runs = 0;
   private busy = false;
+  readonly followed: string[] = [];
   private waiters: ((outcome: LiveVoiceRunOutcome) => void)[] = [];
 
   record = (speaker: "user" | "bot", text: string) => void this.chat.push(`${speaker}: ${text}`);
@@ -19,8 +20,9 @@ class FakeBot {
     this.busy = true;
     return { runId: `run-${this.runs}`, messageId: `message-${this.chat.length}` };
   };
-  follow = (_sent: unknown, signal: AbortSignal) =>
+  follow = ({ runId }: { runId: string }, signal: AbortSignal) =>
     new Promise<LiveVoiceRunOutcome>((resolve) => {
+      this.followed.push(runId);
       this.waiters.push(resolve);
       signal.addEventListener("abort", () => resolve({ kind: "aborted" }));
     });
@@ -122,8 +124,10 @@ it("still hands over words the model began to answer before it delegated them", 
 it("says once that an approval waits on screen, then speaks the result", async () => {
   call.heard("Wyślij maila do Ani.");
   await delegate("d1");
-  await bot.finish({ kind: "needs_user" });
+  // The words moved on to another run, which is the one that waits.
+  await bot.finish({ kind: "needs_user", runId: "run-2" });
   await bot.finish({ kind: "answer", text: "Wysłane." });
+  expect(bot.followed).toEqual(["run-1", "run-2"]);
   expect(spoken().map((answer) => answer.text)).toEqual([
     LIVE_VOICE_TOOL_REPLIES.needsApproval,
     "Wysłane.",

@@ -6,7 +6,9 @@ import { bestEffort } from "@rakazo/logging";
 
 export type LiveVoiceRunOutcome =
   | { kind: "answer"; text: string }
-  | { kind: "needs_user" | "failed" | "timeout" | "aborted" | "unreachable" };
+  /** `runId` is the run that waits, which the message may have moved to. */
+  | { kind: "needs_user"; runId: string }
+  | { kind: "failed" | "timeout" | "aborted" | "unreachable" };
 
 function blockText(blocks: Prisma.JsonValue): string {
   const parsed = storedMessageBlocks({ id: "", blocks }) as MessageBlock[];
@@ -48,6 +50,8 @@ export async function followLiveVoiceRun(
   input.signal.addEventListener("abort", onAbort, { once: true });
   const timer = setTimeout(() => finish({ kind: "timeout" }), input.timeoutMs);
 
+  // Remembered, since a run that ends drops the record of the messages it has read.
+  let followed = input.runId;
   const check = async (runId: string): Promise<void> => {
     const run = await prisma.run.findFirst({ where: { id: runId }, select: { status: true } });
     // Read after the run, so a run seen as ended has already passed on what it did not read.
@@ -56,13 +60,16 @@ export async function followLiveVoiceRun(
       select: { runId: true },
     });
     if (joined && joined.runId !== runId) {
-      if (joined.runId) await check(joined.runId);
+      if (joined.runId) {
+        followed = joined.runId;
+        await check(followed);
+      }
       return;
     }
     switch (run?.status) {
       case "waiting_input":
       case "waiting_takeover":
-        if (!input.pastNeedsUser) finish({ kind: "needs_user" });
+        if (!input.pastNeedsUser) finish({ kind: "needs_user", runId });
         return;
       case "failed":
       case "cancelled":
@@ -82,7 +89,7 @@ export async function followLiveVoiceRun(
     if (settled) return;
     void bestEffort(
       "live-voice.check-run",
-      runAsTenant(actor, () => check(input.runId)),
+      runAsTenant(actor, () => check(followed)),
     );
   };
 
