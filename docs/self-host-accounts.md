@@ -22,7 +22,9 @@ change server configuration:
   email is verified. They review plugin submissions, add stdio MCP servers
   ([integrations](self-host-integrations.md)), choose the model for everyone
   ([models](self-host-models.md#default-for-everyone)), and, on deployments that sell model
-  credits, give free access at `/admin/access`. Nothing else.
+  credits, give free access at `/admin/access`. They can also manage
+  [server chat apps](./self-host-integrations.md#messaging-apps). The operator can grant that
+  permission alone to a verified account through the admin CLI.
 - **Organization admins** manage the members of their own organization
   ([Set up a team](#set-up-a-team)). They have no rights over the server or other organizations.
 

@@ -11,6 +11,13 @@ export async function isAdmin(deps: AdminDeps, userId: string): Promise<boolean>
     where: { id: userId },
     select: { email: true, emailVerified: true },
   });
+  return isVerifiedAdmin(admins, user);
+}
+
+export function isVerifiedAdmin(
+  admins: readonly string[],
+  user: { email: string; emailVerified: boolean } | null,
+): boolean {
   return Boolean(user?.emailVerified && admins.includes(user.email.toLowerCase()));
 }
 
