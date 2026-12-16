@@ -58,6 +58,7 @@ import type { PageBlock } from "../../../lib/pages/page-cards";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { AvatarDownloadMenu } from "../bots/avatar-download-menu";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { PointSourceCard } from "../point-ask/point-ask-lazy";
@@ -279,12 +280,14 @@ export const MessageView = memo(function MessageView({
           dir="auto"
           style={{ color: speakerColorDef.hex }}
         >
-          <BotAvatar
-            color={speakerBot?.color ?? FALLBACK_BOT_COLOR}
-            avatarSet={speakerBot?.avatarSet}
-            identity={message.botId}
-            size={22}
-          />
+          <AvatarDownloadMenu name={speakerName}>
+            <BotAvatar
+              color={speakerBot?.color ?? FALLBACK_BOT_COLOR}
+              avatarSet={speakerBot?.avatarSet}
+              identity={message.botId}
+              size={22}
+            />
+          </AvatarDownloadMenu>
           {speakerName}
         </div>
       ) : author ? (
