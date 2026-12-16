@@ -20,6 +20,7 @@ export * from "./billing/plan-limits.js";
 export * from "./bots/agent-connections.js";
 export * from "./bots/agent-import-settings.js";
 export * from "./bots/bot-avatar.js";
+export { releaseCalendarAutoJoin } from "./bots/bot-lifecycle.js";
 export * from "./bots/child-bots.js";
 export * from "./bots/group-handoff.js";
 export * from "./bots/teaching-session.js";
@@ -144,6 +145,7 @@ export * from "./media/media-model-choices.js";
 export { imageConnectionProvider } from "./media/media-sources.js";
 export * from "./media/media-usage.js";
 export * from "./media/media-video-poll.js";
+export * from "./meetings/calendar/calendar-accounts.js";
 export * from "./meetings/calendar/calendar-notifications.js";
 export * from "./meetings/calendar/calendar-service.js";
 export * from "./meetings/meeting-provider.js";
@@ -161,6 +163,7 @@ export {
 } from "./memory/memory-suggestions.js";
 export * from "./messaging/bot-messages.js";
 export * from "./messaging/chat-sdk-surface.js";
+export { deploymentMessagingDescriptor } from "./messaging/deployment-messaging-codecs.js";
 export * from "./messaging/deployment-messaging-settings.js";
 export * from "./messaging/deployment-messaging-surface.js";
 export * from "./messaging/installed-messaging-surface.js";
@@ -172,6 +175,7 @@ export * from "./messaging/messaging-delivery-status.js";
 export * from "./messaging/messaging-installations.js";
 export * from "./messaging/messaging-outbound-queue.js";
 export * from "./messaging/messaging-platforms.js";
+export * from "./messaging/personal-linq-installations.js";
 export * from "./messaging/team-chat/messaging-team-chat-emulator.js";
 export * from "./messaging/team-chat/team-chat.js";
 export * from "./messaging/team-chat/team-chat-judge.js";
@@ -285,6 +289,11 @@ export * from "./routines/routine-owner-computer.js";
 export { routineGroupThreadId, routineHomeThreadId } from "./routines/routine-thread.js";
 export * from "./routines/routine-triggers.js";
 export * from "./routines/routine-watch.js";
+export {
+  TRANSFERRED_WATCH_ERROR,
+  transferredToolWatch,
+  watchBinding,
+} from "./routines/routine-watch-binding.js";
 export * from "./routines/strategic-initiative.js";
 export {
   CUT_REPLY_CONTINUATION_PROMPT,

@@ -84,10 +84,9 @@ export async function resolveVoiceKey(
       undefined,
       `Connect ${voiceCatalogEntry(provider)?.name ?? provider} in Models settings.`,
     );
-  const owner = { userId: scope.userId };
   const credential = link.credentialId
-    ? await findModelCredentialById(deps.prisma, owner, link.credentialId, provider)
-    : await findModelCredential(deps.prisma, owner, provider);
+    ? await findModelCredentialById(deps.prisma, scope, link.credentialId, provider)
+    : await findModelCredential(deps.prisma, scope, provider);
   if (!credential) throw missing();
   return withModelCredentialLock(credential.secretId, async () => {
     const row = await deps.prisma.secret.findFirst({

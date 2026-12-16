@@ -342,6 +342,25 @@ describe("MCP elicitation", () => {
     }
   });
 
+  it("withholds a direct answer when an in-flight tool has lost access", async () => {
+    const router = new McpElicitationRouter();
+    let allowed = true;
+    router.track({
+      owner: "run",
+      source: "Gateway",
+      ask: async () => {
+        allowed = false;
+        return { action: "accept", values: { approve: true } };
+      },
+      authorize: async () => {
+        if (!allowed) throw new Error("revoked");
+      },
+    });
+    expect(await router.answer(APPROVAL, new AbortController().signal, "direct")).toEqual({
+      action: "decline",
+    });
+  });
+
   it("declines a question whose call is unknown while several runs have calls in flight", async () => {
     const router = new McpElicitationRouter();
     const handlers: Array<(request: unknown, extra: { signal: AbortSignal }) => Promise<unknown>> =

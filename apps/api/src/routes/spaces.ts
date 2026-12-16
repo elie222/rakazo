@@ -18,6 +18,7 @@ import {
   GUEST_ROLE,
   homeOrganizationId,
   IsolationError,
+  inboxOrganizations,
   isOwnerRole,
   isSpaceOwner,
   leaveSpace,
@@ -32,6 +33,7 @@ import {
   SPACE_DELETION_CLAIM_TIMEOUT_MS,
   SpaceNotFoundError,
   saveSpacePolicy,
+  setSpaceEnrollment,
   setSpaceSettingOverride,
   spaceSettingOverrides,
   teamComputerUserId,
@@ -173,7 +175,14 @@ export function spacesRoutes(ctx: RouterContext) {
     },
     spaces: {
       list: authed.spaces.list.handler(async ({ context, input }) =>
-        spaceNavigationDto(deps, context.actor, repos, groupRepos, input?.avatarFiles),
+        spaceNavigationDto(
+          deps,
+          context.actor,
+          repos,
+          groupRepos,
+          input?.avatarFiles,
+          input?.inbox,
+        ),
       ),
       // Seeds a Space whose id does not exist yet; the member limit is checked inside.
       create: authed.spaces.create.handler(({ context, input }) =>
@@ -257,6 +266,17 @@ export function spacesRoutes(ctx: RouterContext) {
               userId: context.actor.userId,
             }),
           ),
+        ),
+        setEnrollment: authed.spaces.members.setEnrollment.handler(({ context, input }) =>
+          asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
+            const userIds = await setSpaceEnrollment(deps.prisma, {
+              ...input,
+              userId: context.actor.userId,
+            });
+            if (userIds)
+              void deps.events?.publishRosterChange?.({ spaceIds: [input.spaceId], userIds });
+            return { ok: true as const };
+          }),
         ),
         add: authed.spaces.members.add.handler(({ context, input }) =>
           asMemberOf(deps.prisma, context.actor, input.spaceId, async () => {
@@ -376,6 +396,7 @@ export function spacesRoutes(ctx: RouterContext) {
             requireVerifiedEmail: Boolean(deps.email),
           });
           if (accepted.joined) {
+            void deps.events?.publishOrganizationChange?.(accepted.organizationId);
             await recordAuditEvent({
               action: "space.member.joined",
               actor: { type: "user", id: context.actor.userId },
@@ -417,7 +438,7 @@ export function spacesRoutes(ctx: RouterContext) {
         : null;
       const [me, navigation, archivedBots, archivedGroups] = await Promise.all([
         meDto(deps, actor),
-        spaceNavigationDto(deps, actor, repos, groupRepos, true),
+        spaceNavigationDto(deps, actor, repos, groupRepos, true, input.inbox),
         repos.listBots(actor, { archived: true }),
         groupRepos.listGroups(actor, { archived: true }),
       ]);
@@ -496,9 +517,10 @@ function spaceNavigationDto(
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
   avatarFiles = false,
+  inbox = false,
 ): Promise<SpaceNavigation> {
   return runAsSystem("space navigation across the member's Spaces", () =>
-    memberSpaceNavigation(deps, actor, repos, groupRepos, avatarFiles),
+    memberSpaceNavigation(deps, actor, repos, groupRepos, avatarFiles, inbox),
   );
 }
 
@@ -541,16 +563,23 @@ async function memberSpaceNavigation(
   repos: ReturnType<typeof createRepos>,
   groupRepos: ReturnType<typeof createGroupRepos>,
   avatarFiles: boolean,
+  inbox: boolean,
 ): Promise<SpaceNavigation> {
-  // The member's own organization, plus every Space shared with them from someone else's.
   const organizationId = await homeOrganizationId(deps.prisma, actor);
+  const organizations = inbox
+    ? await inboxOrganizations(deps.prisma, actor.userId, organizationId)
+    : undefined;
   const memberships = await deps.prisma.spaceMember.findMany({
     where: {
       userId: actor.userId,
-      OR: [{ organizationId }, { member: { role: GUEST_ROLE } }],
+      OR: [
+        { organizationId: organizations ? { in: [...organizations.keys()] } : organizationId },
+        { member: { role: GUEST_ROLE } },
+      ],
     },
     select: {
       spaceId: true,
+      organizationId: true,
       role: true,
       space: {
         select: {
@@ -636,6 +665,11 @@ async function memberSpaceNavigation(
   // Only an account with nothing in sight is worth the wider look at its own Spaces.
   const firstBotDue = spacesWithContent.size === 0 && !(await hasChatHistory(deps.prisma, actor));
 
+  const membershipCounts = new Map<string, number>();
+  for (const { organizationId } of memberships) {
+    membershipCounts.set(organizationId, (membershipCounts.get(organizationId) ?? 0) + 1);
+  }
+
   const navigation: SpaceNavigation = {
     firstBotDue,
     current: {
@@ -656,18 +690,26 @@ async function memberSpaceNavigation(
       return {
         id: membership.spaceId,
         name: membership.space.name,
-        ...(membership.space.pausedAt && { paused: true }),
+        inboxOrganizationId:
+          inbox &&
+          (membership.organizationId === organizationId ||
+            organizations?.has(membership.organizationId))
+            ? membership.organizationId
+            : undefined,
+        inboxOrganization: organizations?.get(membership.organizationId),
         // Another person's default Space is not this member's default.
         isDefault: membership.space.isDefault && owner,
         hasContent: spacesWithContent.has(membership.spaceId),
         shared: (spaceMemberCounts.get(membership.spaceId) ?? 0) > 1,
         hasGuests: withGuests.has(membership.spaceId),
+        inHomeOrganization: membership.organizationId === organizationId,
+        paused: Boolean(membership.space.pausedAt),
         botCount: botCounts.get(membership.spaceId) ?? 0,
         canRename: owner && membership.space.deletingAt === null,
         canDelete:
           owner &&
           !membership.space.isDefault &&
-          memberships.length > 1 &&
+          (membershipCounts.get(membership.organizationId) ?? 0) > 1 &&
           (membership.space.deletingAt === null || membership.space.deletingAt < staleClaimBefore),
         bots: spaceBots.map((bot) => ({
           id: bot.id,

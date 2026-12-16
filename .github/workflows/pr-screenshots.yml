@@ -195,7 +195,7 @@ jobs:
             > "$RUNNER_TEMP/pr-screenshots-mcp.json"
       - name: Install Claude Code
         if: steps.current.outputs.current == 'true' && env.SCREENSHOT_AGENT == 'claude'
-        run: npm install --prefix "$RUNNER_TEMP/claude-cli" --no-save --no-package-lock @anthropic-ai/claude-code@2.1.334
+        run: bash .github/scripts/install-claude-cli.sh
       - name: Run Claude screenshot agent
         id: claude
         if: steps.current.outputs.current == 'true' && env.SCREENSHOT_AGENT == 'claude'

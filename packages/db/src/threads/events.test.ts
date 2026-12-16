@@ -2701,6 +2701,8 @@ describe("eligibleWaitingTextAnswer in a shared group", () => {
         ),
       },
       run: {
+        findUnique: async ({ where }: { where: { id: string } }) =>
+          where.id === "run-2" && newerRun ? { task: { prompt: "Say hello" } } : null,
         findFirst: vi.fn(
           async ({
             where,
@@ -3166,6 +3168,9 @@ describe("answerRunInput approvals", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           update: vi.fn().mockResolvedValue({ id: "effect-1" }),
         },
+        space: {
+          findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+        },
         spaceSettingOverride: {
           findUnique: vi
             .fn()
@@ -3334,6 +3339,9 @@ describe("answerRunInput approvals", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
       },
+      space: {
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+      },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -3425,6 +3433,9 @@ describe("answerRunInput approvals", () => {
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn().mockResolvedValue({ id: "effect-1" }),
+      },
+      space: {
+        findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
       userActionApprovalRule: {

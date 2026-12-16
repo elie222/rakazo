@@ -8,7 +8,7 @@ import { abortableDelay, deadlineSignal } from "@rakazo/core";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { BrowserWindow } from "electron";
 import { t } from "../i18n.js";
-import type { ScreenPermissionApi } from "../this-computer/host-screen.js";
+import type { LiveWindowTarget, ScreenPermissionApi } from "../this-computer/host-screen.js";
 import type { LinuxPlacer } from "./linux-placer.js";
 import type { PointBackend } from "./point-backend.js";
 import type { Shot, ShotSize } from "./point-capture.js";
@@ -42,13 +42,10 @@ import { acceptHit } from "./point-target.js";
 const MAX_BOTS = 50;
 
 // Only the active Point and Ask panel can issue a grant. A remote screen request cannot.
-let sharing: { appId: string; pid: number; grant: string; controller: AbortController } | undefined;
+let sharing: { target: LiveWindowTarget; grant: string; controller: AbortController } | undefined;
 
-export function liveWindowTarget(
-  grant: string,
-): { appId: string; pid: number; signal: AbortSignal } | undefined {
-  if (sharing?.grant === grant)
-    return { appId: sharing.appId, pid: sharing.pid, signal: sharing.controller.signal };
+export function liveWindowTarget(grant: string): LiveWindowTarget | undefined {
+  if (sharing?.grant === grant) return sharing.target;
 }
 
 function stopSharing() {
@@ -96,6 +93,8 @@ export type PointHost = {
 
 function refusalMessage(reason: Refusal, platform: NodeJS.Platform): string | null {
   switch (reason) {
+    case "own":
+      return t("Point and Ask works in other apps. Move Rakazo out of the way.");
     case "protected":
       return t("Password fields can't be picked.");
     case "private":
@@ -120,6 +119,7 @@ export function createPointController(host: PointHost) {
   const { platform, wayland, permissions, placer, overlays, ownPids } = host;
   let placedPanel: Rect | null = null;
   let placedCard: Rect | null = null;
+  let showSelection = false;
   let heldAt: Point | null = null;
   let backend: PointBackend | null = null;
   let sessionWindow: PanelWindow | null = null;
@@ -182,7 +182,9 @@ export function createPointController(host: PointHost) {
       return {
         bot: picking || !bot ? bot : { ...bot, name: "" },
         hover: shown,
-        picks: (guide ? [guide] : picks).flatMap((pick) => described(pick) ?? []),
+        picks: (guide ? [guide] : picking || showSelection ? picks : []).flatMap(
+          (pick) => described(pick) ?? [],
+        ),
         below: !picking && !resumed && composerAbove,
         notice: picking && display.id === lastDisplayId ? notice : null,
         cursor:
@@ -402,6 +404,7 @@ export function createPointController(host: PointHost) {
   function openComposer() {
     phase = resumed ? "panel" : "composing";
     hover = null;
+    showSelection = true;
     heldAt = picks.length ? pointerAt : null;
     pointerAt = null;
     if (!picks.length) overlays.close();
@@ -459,7 +462,7 @@ export function createPointController(host: PointHost) {
       return;
     const pid = Number(pick.windowKey.split(":")[0]);
     if (!Number.isSafeInteger(pid) || pid <= 0 || ownPids.has(pid)) return;
-    if (sharing?.pid !== pid || host.locked()) return;
+    if (sharing?.target.pid !== pid || host.locked()) return;
     lookup = new AbortController();
     const signal = AbortSignal.any([
       lookup.signal,
@@ -702,11 +705,16 @@ export function createPointController(host: PointHost) {
         sessionWindow.isDestroyed()
       )
         return;
+      const controller = new AbortController();
       sharing = {
-        appId: pick.windowKey.split(":")[1]!,
-        pid,
+        target: {
+          appId: pick.windowKey.split(":")[1]!,
+          pid,
+          signal: controller.signal,
+          application: backend?.application,
+        },
         grant: randomUUID(),
-        controller: new AbortController(),
+        controller,
       };
       return sharing.grant;
     },
@@ -720,6 +728,14 @@ export function createPointController(host: PointHost) {
     },
     get phase() {
       return phase;
+    },
+    panelBlurred(win: PanelWindow) {
+      if (sessionWindow !== win || (phase !== "composing" && phase !== "panel")) return;
+      if (phase === "composing" && owner && !bots.length) return close("closed");
+      clearGuide();
+      showSelection = false;
+      heldAt = null;
+      render();
     },
     panelClosed(win: PanelWindow) {
       if (sessionWindow === win) close("closed");

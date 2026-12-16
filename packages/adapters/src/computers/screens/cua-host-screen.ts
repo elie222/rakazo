@@ -6,12 +6,19 @@ import {
 } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { looksLikeCredential } from "@rakazo/core/credentials";
 import { pollUntil } from "@rakazo/core/retry";
-import type { HostScreen, HostScreenAction, HostScreenObservation } from "./host-screen.js";
+import { bestEffort } from "@rakazo/logging";
+import type {
+  HostScreen,
+  HostScreenAction,
+  HostScreenObservation,
+  HostScreenScope,
+} from "./host-screen.js";
 import {
   actThenObserve,
   boundedHostScreenTree,
   checkLiveWindow,
   checkScreenSnapshot,
+  EXPIRED_LIVE_GRANT_MESSAGE,
   HOST_SCREEN_MAX_ELEMENTS,
   HOST_SCREEN_MAX_IMAGE_DIMENSION,
   HostScreenError,
@@ -218,14 +225,37 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
     });
   }
 
-  async function target(query: string, signal: AbortSignal, selectedPid?: number): Promise<Target> {
+  async function resolveApp(
+    query: string,
+    scope: HostScreenScope,
+    signal: AbortSignal,
+  ): Promise<CuaApp> {
+    const { pid: selectedPid, application } = scope;
+    if (selectedPid && application) {
+      const app = await bestEffort("look up selected app", application(selectedPid, signal));
+      signal.throwIfAborted();
+      if (app) {
+        if (app.appId !== query) throw new HostScreenError(EXPIRED_LIVE_GRANT_MESSAGE);
+        return { name: app.name, pid: selectedPid, bundle_id: app.appId, running: true };
+      }
+      // Cua also recognizes installed menu-bar apps outside the regular app list.
+    }
     const apps = await listApps(signal);
-    const app = matchApp(
+    return matchApp(
       selectedPid
         ? apps.filter((a) => a.running && a.pid === selectedPid && a.bundle_id === query)
         : apps,
       query,
     );
+  }
+
+  async function target(
+    query: string,
+    scope: HostScreenScope,
+    signal = scope.signal,
+  ): Promise<Target> {
+    const selectedPid = scope.pid;
+    const app = await resolveApp(query, scope, signal);
     if (app.running && app.pid === options.selfPid)
       throw new HostScreenError("Rakazo can't use its own window.");
     const pid = app.running ? app.pid : await launch(app, signal);
@@ -262,6 +292,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       {
         pid: found.pid,
         window_id: found.windowId,
+        ...(live ? { include_screenshot: false } : {}),
         max_elements: HOST_SCREEN_MAX_ELEMENTS,
         max_image_dimension: HOST_SCREEN_MAX_IMAGE_DIMENSION,
         ...(query ? { query } : {}),
@@ -419,7 +450,7 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
       }
     },
     async observe(scope, app, observeOptions) {
-      const found = await target(app, scope.signal, scope.pid);
+      const found = await target(app, scope);
       const observation = await observeTarget(
         found,
         scope.signal,
@@ -436,12 +467,12 @@ export function createCuaHostScreen(options: CuaHostScreenOptions): HostScreen {
         scope.signal,
         actions,
         async (action) => {
-          const found = await target(app, scope.signal, scope.pid);
+          const found = await target(app, scope);
           checkScreenSnapshot(scope, found.windowId, snapshots.get(found.windowId));
           await perform(found, action, scope.signal);
         },
         async (signal) => {
-          const found = await target(app, signal, scope.pid);
+          const found = await target(app, scope, signal);
           const result = await observeTarget(found, signal, undefined, Boolean(scope.snapshot));
           if (result.canWatch) watched.set(found.windowId, { app, pid: found.pid });
           return result;

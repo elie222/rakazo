@@ -65,15 +65,26 @@ export function InboxNewBot({ onPress }: { onPress: () => void }) {
 export function InboxListFooter({
   onNewBot,
   archivedCount,
+  organizationId,
 }: {
   onNewBot?: () => void;
   archivedCount: number;
+  organizationId?: string;
 }) {
   const router = useRouter();
   return (
     <>
       {onNewBot ? <InboxNewBot onPress={onNewBot} /> : null}
-      <ArchivedChatsRow count={archivedCount} onPress={() => router.push("/archived-bots")} />
+      <ArchivedChatsRow
+        count={archivedCount}
+        onPress={() =>
+          router.push(
+            organizationId
+              ? { pathname: "/archived-bots", params: { organizationId } }
+              : "/archived-bots",
+          )
+        }
+      />
     </>
   );
 }
@@ -460,6 +471,7 @@ export function useInboxRenderItem({
       ) : item.type === "group" ? (
         <GroupRow
           group={item.group}
+          origin={item.origin}
           day={day}
           now={now}
           onPress={openGroup}
@@ -474,6 +486,7 @@ export function useInboxRenderItem({
       ) : (
         <BotRow
           bot={item.bot}
+          origin={item.origin}
           day={day}
           now={now}
           onPress={openBot}

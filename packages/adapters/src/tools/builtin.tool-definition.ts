@@ -73,7 +73,7 @@ export function bridgeToolDefinitions(
     },
     {
       name: USE_TOOL,
-      description: "Run a tool returned by find_tool this turn.",
+      description: "Run a tool loaded by find_tool. Reload it each turn, even if used before.",
       inputSchema: {
         type: "object",
         properties: {

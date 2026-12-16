@@ -16,10 +16,12 @@ export function pointPhrase(
 export function PointWorking({
   bots,
   activity,
+  retrying,
   messages,
 }: {
   bots: GroupAvatarMember[];
   activity: string | undefined;
+  retrying?: boolean;
   messages: readonly Pick<ThreadMessage, "id" | "blocks">[];
 }) {
   const { t } = useLingui();
@@ -36,13 +38,15 @@ export function PointWorking({
       </div>
     );
   const phrase = activity ? pointPhrase(activity) : "done";
-  const label = Array.isArray(phrase)
-    ? t`Working in ${phrase[1]}`
-    : phrase === "computer"
-      ? t`Working on your computer`
-      : phrase === "reading"
-        ? t`Doing some reading`
-        : t`Putting it together`;
+  const label = retrying
+    ? activity
+    : Array.isArray(phrase)
+      ? t`Working in ${phrase[1]}`
+      : phrase === "computer"
+        ? t`Working on your computer`
+        : phrase === "reading"
+          ? t`Doing some reading`
+          : t`Putting it together`;
   return (
     <div
       role="status"

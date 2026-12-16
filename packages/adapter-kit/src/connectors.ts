@@ -2,6 +2,10 @@ import type { ConnectionCatalogItem } from "@rakazo/contracts";
 
 export interface ConnectorTool {
   name: string;
+  /** Offer this built-in through find_tool even when normally listed up front. */
+  deferred?: boolean;
+  /** Name before the registry qualified a collision between providers. */
+  providerName?: string;
   /** Former name retained for matching saved approval rules. */
   previousName?: string;
   description: string;

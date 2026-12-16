@@ -1,7 +1,12 @@
 import { artifactPreviewKind, MessageBlock } from "@rakazo/contracts";
 import { skippableMessageImages } from "@rakazo/core/attachment-mime";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
-import { activeThreadRuns, isActive, threadWindowMessages } from "@rakazo/core/live-thread";
+import {
+  activeThreadRuns,
+  isActive,
+  liveActivityLine,
+  threadWindowMessages,
+} from "@rakazo/core/live-thread";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core/page-links";
 import { speakable, speechFromBlocks } from "@rakazo/core/speech-text";
 import {
@@ -366,15 +371,6 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
   return rows;
 }
 
-/** What a tool last said it is doing, for a run that has nothing else to show yet. */
-function liveActivity(thread: OpenThread): string {
-  const live = thread.snapshot?.messages.findLast((message) => message.id.startsWith("progress:"));
-  const status = (live?.blocks as MessageBlock[] | undefined)?.findLast(
-    (block) => block.kind === "progress" && block.activity === true,
-  );
-  return status?.kind === "progress" ? status.text.trim() : "";
-}
-
 /** The pictures a chat shows that are not on this device yet. */
 export function missingPictures(thread: OpenThread): string[] {
   const blocks = (thread.snapshot?.messages ?? []).flatMap(
@@ -604,13 +600,23 @@ export function threadView(
   const working = runs.some((run) => isActive(run.status as Parameters<typeof isActive>[0]));
   // A run that is working but has nothing live to show yet still shows the bot at work.
   const last = rows.at(-1);
-  const showsWork = last?.kind === "steps" && last.state === "live";
   // A run waiting on the person is not at work: its question is what shows.
-  if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status)) && !showsWork)
-    rows.push({
-      ...blankRow("working", "working", at || Date.now()),
-      text: showToolActivity ? liveActivity(thread) : "",
-    });
+  if (thread.newerCursor === null && runs.some((run) => isRunWorking(run.status))) {
+    const activity = liveActivityLine(snapshot.messages);
+    // In a group the last step may belong to a different run.
+    if (
+      last?.kind === "steps" &&
+      last.state === "live" &&
+      !(activity?.modelRetry && runs.length > 1)
+    ) {
+      if (activity?.modelRetry) last.note = activity.text;
+    } else {
+      rows.push({
+        ...blankRow("working", "working", at || Date.now()),
+        text: showToolActivity || activity?.modelRetry ? (activity?.text.trim() ?? "") : "",
+      });
+    }
+  }
   const failed = !working && snapshot.run?.status === "failed" ? snapshot.run : null;
   return {
     loaded: true,

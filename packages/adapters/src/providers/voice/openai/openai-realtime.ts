@@ -14,7 +14,7 @@ const REALTIME_URL = "wss://api.openai.com/v1/realtime";
 const TRANSCRIPTION_MODEL = "gpt-4o-mini-transcribe";
 const DEFAULT_VOICE = "marin";
 /** Voices the realtime models speak; the speech endpoint has a few more. */
-const REALTIME_VOICES = new Set([
+export const REALTIME_VOICES = new Set([
   "alloy",
   "ash",
   "ballad",
@@ -41,6 +41,8 @@ export function openOpenAIRealtimeSession(
   const voice =
     request.voiceId && REALTIME_VOICES.has(request.voiceId) ? request.voiceId : DEFAULT_VOICE;
   const screen = request.tools.some((tool) => tool.name === "screen");
+  const fastScreen =
+    screen && (model === OPENAI_REALTIME_MODEL || model === "gpt-realtime-2.1-mini");
   const format = realtimeAudioFormatSpec(request.audioFormat);
 
   return openOpenAiStyleRealtimeSession(
@@ -56,13 +58,18 @@ export function openOpenAIRealtimeSession(
       sessionUpdate: {
         type: "realtime",
         model,
+        ...(fastScreen ? { reasoning: { effort: "minimal" } } : {}),
         instructions: request.instructions,
         output_modalities: ["audio"],
         audio: {
           input: {
             format,
             transcription: {
-              model: TRANSCRIPTION_MODEL,
+              // Stream partial words for guidance. Mini favors faster final transcripts.
+              model:
+                screen && model === OPENAI_REALTIME_MODEL
+                  ? "gpt-realtime-whisper"
+                  : TRANSCRIPTION_MODEL,
               ...(language?.length === 2 ? { language } : {}),
             },
             turn_detection: {

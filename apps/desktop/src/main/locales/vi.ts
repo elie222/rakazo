@@ -260,6 +260,8 @@ export const VI_MESSAGES: Record<string, string> = {
   "{name} was removed.": "Đã gỡ {name}.",
   "Move to Trash": "Chuyển vào Thùng rác",
   "Can't read this part of the screen.": "Không thể đọc phần này của màn hình.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“Chỉ và hỏi” hoạt động trong các ứng dụng khác. Hãy di chuyển cửa sổ Rakazo sang một bên.",
   "Can't tell which window is on top here.": "Không thể biết cửa sổ nào đang ở trên cùng tại đây.",
   "Password fields can't be picked.": "Không thể chọn trường mật khẩu.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":

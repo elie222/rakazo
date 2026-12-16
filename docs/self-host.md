@@ -7,6 +7,8 @@ The signed-in product is a long-running API, a Graphile Worker, Postgres, and a 
 
 English | [简体中文](./zh-CN/self-host.md)
 
+Already running Rakazo? [Find setup instructions for optional features](#configure-and-operate).
+
 ## Hosting platforms
 
 Choose a one-click deployment option.
@@ -205,6 +207,7 @@ Compose bot homes mount only their own subdirectory of the application volume us
   [voice / live calls](./self-host-models.md#voice).
 - [Deployment speech](./deployment-voice.md): supply a shared server-wide default voice provider
   (`DEPLOYMENT_VOICE`) for users without their own voice key.
+- [Meeting links](./self-host-meetings.md#configure-a-deployment) and [calendar auto-join](./self-host-meetings.md#schedule-calendar-meetings) let bots attend online meetings. [In-person recording](./meetings.md#transcribe-an-in-person-meeting) uses your microphone and a voice provider for captions.
 - [Phone calls](./self-host-phone-calls.md): outbound PSTN business phone calls via Twilio
   (`TELEPHONY_*`).
 - [Tools and integrations](./self-host-integrations.md): web search, memory, MCP servers,

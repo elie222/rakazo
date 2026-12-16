@@ -1,23 +1,30 @@
 import type { Bot, VoiceStatus } from "@rakazo/contracts";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { setCallMinimized, startCall, useCallSession } from "../../lib/calls/call-session";
 import { useCallVoice } from "../../lib/calls/device-voice";
 
 /** The call in progress, and calling a bot from the chat. */
 export function useBotCall({
+  bot,
   phoneCallsEnabled,
   voiceStatus,
   openVoiceSettings,
 }: {
+  bot: Bot | undefined;
   phoneCallsEnabled: boolean;
   voiceStatus: VoiceStatus | null;
   openVoiceSettings: () => void;
 }) {
   const call = useCallSession();
   const voice = useCallVoice(phoneCallsEnabled ? voiceStatus : null);
-  function callBot(bot: Bot) {
-    if (!phoneCallsEnabled) return;
+  const settings = useRef(openVoiceSettings);
+  useLayoutEffect(() => {
+    settings.current = openVoiceSettings;
+  }, [openVoiceSettings]);
+  const callBot = useCallback(() => {
+    if (!phoneCallsEnabled || !bot) return;
     if (!voice.ready) {
-      openVoiceSettings();
+      settings.current();
       return;
     }
     startCall({
@@ -27,18 +34,27 @@ export function useBotCall({
       botAvatarSet: bot.avatarSet,
       deviceVoice: voice.deviceVoice,
       transcribe: Boolean(voiceStatus?.transcribe),
+      liveFallbacks: voiceStatus?.liveFallbacks,
       realtime: Boolean(voiceStatus?.realtime && !voice.deviceVoice),
       threadId: bot.threadId,
     });
-  }
-  function voiceCallFor(bot: Bot | undefined) {
-    if (!phoneCallsEnabled || !bot) return undefined;
-    const active = call?.botId === bot.id;
-    return {
-      ready: voice.ready,
-      active,
-      open: () => (active ? setCallMinimized(false) : callBot(bot)),
-    };
-  }
-  return { call, callBot, voiceCallFor, voice };
+  }, [
+    bot,
+    phoneCallsEnabled,
+    voice.ready,
+    voice.deviceVoice,
+    voiceStatus?.transcribe,
+    voiceStatus?.liveFallbacks,
+    voiceStatus?.realtime,
+  ]);
+  const active = call?.botId === bot?.id;
+  const onCallBack = phoneCallsEnabled && bot ? callBot : undefined;
+  const voiceCall = onCallBack
+    ? {
+        ready: voice.ready,
+        active,
+        open: active ? () => setCallMinimized(false) : onCallBack,
+      }
+    : undefined;
+  return { call, onCallBack, voiceCall, voice };
 }

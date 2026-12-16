@@ -118,7 +118,7 @@ const observe = z.strictObject({
 });
 const command = z.discriminatedUnion("kind", [
   observe,
-  z.strictObject({ kind: z.literal("click"), element }),
+  z.strictObject({ kind: z.literal("click"), element, label: z.string().max(160).optional() }),
   z.strictObject({ kind: z.literal("set"), element, value: z.string().max(4_000) }),
   z.strictObject({
     kind: z.literal("scroll"),
@@ -262,6 +262,15 @@ export function liveScreenSession(input: {
     }
   }
 
+  function modelView(observation: z.infer<typeof liveView>) {
+    return {
+      revision,
+      app,
+      tree: observation.tree,
+      treeComplete: observation.treeComplete === true,
+    };
+  }
+
   function describe(raw: HostScreenObservation, signal: AbortSignal, query?: string) {
     const observation = liveView.parse(raw);
     if (query) observation.treeComplete = false;
@@ -288,12 +297,8 @@ export function liveScreenSession(input: {
         else getLogger().warn("live_screen.watch_failed", { reason: failureReason(error) });
       });
     }
-    return {
-      revision: ++revision,
-      app,
-      selection,
-      tree,
-    };
+    revision++;
+    return { ...modelView(observation), selection };
   }
 
   async function watch(snapshot: string, signal: AbortSignal, image: (jpeg: string) => void) {
@@ -359,7 +364,7 @@ export function liveScreenSession(input: {
         input.highlight(action.label, cached.guideWindow);
         return SCREEN_REPLIES.highlight;
       }
-      return JSON.stringify({ error: SCREEN_REPLIES.outdated, revision, app, tree: cached.tree });
+      return JSON.stringify({ error: SCREEN_REPLIES.outdated, ...modelView(cached) });
     }
     const snapshot = view?.snapshot;
     watching?.abort();
@@ -439,6 +444,7 @@ export function liveScreenSession(input: {
   ) {
     const { signal } = input;
     let validUntil = 0;
+    let renewAt = 0;
     let generation = 0;
     let checking = false;
     let listening = false;
@@ -451,6 +457,7 @@ export function liveScreenSession(input: {
       try {
         do {
           const version = generation;
+          const requestedAt = performance.now();
           const deadline = deadlineSignal(LIVE_SCREEN_READ_MS, signal);
           await withAbort(
             Promise.all([runAsTenant(actor, () => requireAccess(deadline)), checkGrant()]),
@@ -458,7 +465,11 @@ export function liveScreenSession(input: {
           );
           if (signal.aborted) return;
           if (version !== generation) continue;
-          validUntil = performance.now() + 1000;
+          const now = performance.now();
+          validUntil = now + 1000;
+          // Start one round trip plus a little frame jitter early, only on active audio.
+          // Cap the lead so a slow device cannot cause continuous authorization checks.
+          renewAt = validUntil - Math.min(200, now - requestedAt + 40);
           for (const payload of held) send(payload);
           held.length = 0;
           return;
@@ -469,6 +480,9 @@ export function liveScreenSession(input: {
     }
     function recheck() {
       void refresh().catch((error: unknown) => {
+        validUntil = 0;
+        held.length = 0;
+        listening = false;
         if (!signal.aborted)
           input.refused(
             refusal(error) ??
@@ -492,11 +506,12 @@ export function liveScreenSession(input: {
     listening = true;
     await refresh();
     return (payload: string) => {
-      if (signal.aborted) return;
-      if (performance.now() < validUntil) return send(payload);
+      if (signal.aborted || !listening) return;
+      const now = performance.now();
+      if (!checking && now >= renewAt) recheck();
+      if (now < validUntil) return send(payload);
       // The bridge also limits inbound bytes. Never accumulate an unbounded number of frames.
       if (held.length < 80) held.push(payload);
-      recheck();
     };
   }
 
@@ -597,6 +612,8 @@ export function liveScreenSession(input: {
               )
             )
               return SCREEN_REPLIES.ambiguous;
+            if (action.kind === "click" && action.label !== undefined && action.label !== label)
+              return SCREEN_REPLIES.stale;
             const matchesRequest = (row: typeof control) => {
               const name = row.label?.toLowerCase();
               return (
@@ -619,7 +636,10 @@ export function liveScreenSession(input: {
             if (signal.aborted) return;
           }
         }
-        const result = await run(action, signal);
+        const result = await run(
+          action.kind === "click" ? { kind: "click", element: action.element } : action,
+          signal,
+        );
         return signal.aborted ? undefined : result;
       } finally {
         if (current === turn) busy = false;

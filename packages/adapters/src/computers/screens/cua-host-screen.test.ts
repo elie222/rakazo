@@ -68,6 +68,63 @@ describe("Cua host screen", () => {
     expect(calls.at(-1)?.[0]).toBe("list_apps");
     await screen.close();
   });
+  it("rechecks the selected process before acting even when its display name stays the same", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    let appId = textEdit.bundle_id;
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => ({ appId, name: "TextEdit" }),
+    };
+    const { snapshot } = await screen.observe(live, textEdit.bundle_id);
+    expect(calls.map(([name]) => name)).toEqual(["list_windows", "get_window_state"]);
+    appId = "other.TextEdit";
+    const result = await screen.act({ ...live, snapshot }, textEdit.bundle_id, [
+      { kind: "click", element: 1 },
+    ]);
+    expect(result.completed).toBe(0);
+    expect(calls).toHaveLength(2);
+    await expect(
+      screen.observe({ ...live, pid: 42, application: async () => undefined }, textEdit.bundle_id),
+    ).rejects.toThrow(HostScreenError);
+    expect(calls.at(-1)?.[0]).toBe("list_apps");
+    await screen.close();
+  });
+
+  it("uses the driver after a helper failure only for the granted process and a live signal", async () => {
+    const { screen, calls } = driver(runningTextEdit);
+    const live = {
+      ...scope,
+      live: true,
+      pid: 41,
+      application: async () => {
+        throw new Error("helper stopped");
+      },
+    };
+    expect((await screen.observe(live, textEdit.bundle_id)).snapshot).toBeTruthy();
+    await expect(screen.observe({ ...live, pid: 42 }, textEdit.bundle_id)).rejects.toThrow(
+      HostScreenError,
+    );
+    const controller = new AbortController();
+    const before = calls.length;
+    await expect(
+      screen.observe(
+        {
+          ...live,
+          signal: controller.signal,
+          application: async () => {
+            controller.abort();
+            throw controller.signal.reason;
+          },
+        },
+        textEdit.bundle_id,
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(calls).toHaveLength(before);
+    await screen.close();
+  });
+
   it("blocks private titles on a returned snapshot and during a live stream", async () => {
     let title = "Untitled";
     let snapshotTitle = "Incognito";
@@ -103,13 +160,17 @@ describe("Cua host screen", () => {
 
   it("reports driver and local truncation separately from the displayed text", async () => {
     const state = { ...windowState.structuredContent, truncated: false, tree_markdown: "Open" };
-    const { screen } = driver({
+    const { screen, calls } = driver({
       ...runningTextEdit,
       get_window_state: () => ({ structuredContent: state }),
     });
     const complete = async () =>
       (await screen.observe({ ...scope, live: true }, "TextEdit")).treeComplete;
     expect(await complete()).toBe(true);
+    expect(calls.at(-1)).toEqual([
+      "get_window_state",
+      expect.objectContaining({ include_screenshot: false }),
+    ]);
     state.truncated = true;
     expect(await complete()).toBe(false);
     state.truncated = false;

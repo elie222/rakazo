@@ -1,0 +1,40 @@
+import type { BotAvatarSet } from "@rakazo/contracts";
+import type { CallExchange } from "@rakazo/core";
+
+/** `ringing` until the call picks up; the rest describe the conversation. */
+type CallPhase = "ringing" | "listening" | "thinking" | "speaking";
+
+export interface CallState {
+  botId: string;
+  botName: string;
+  botColor: string;
+  botAvatarSet?: BotAvatarSet;
+  /** When the call picked up; null while it is still ringing. */
+  connectedAt: number | null;
+  phase: CallPhase;
+  muted: boolean;
+  microphoneError?: string;
+  /** The call window is tucked away; the call keeps running. */
+  minimized: boolean;
+  transcriptOpen: boolean;
+  caption: string;
+  heard: string;
+  exchanges: CallExchange[];
+}
+
+export interface StartCallOptions {
+  botId: string;
+  botName: string;
+  botColor?: string;
+  botAvatarSet?: BotAvatarSet;
+  transcribe?: boolean;
+  /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
+  realtime?: boolean;
+  liveFallbacks?: boolean;
+  deviceVoice?: SpeechSynthesisVoice;
+  autoLanguage?: boolean;
+  /** The bot called and the user picked up: no ringing, and the bot speaks first. */
+  answered?: { callId: string; opening: string };
+  /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
+  threadId?: string;
+}

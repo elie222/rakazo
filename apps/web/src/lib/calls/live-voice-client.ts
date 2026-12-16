@@ -5,6 +5,7 @@ import type {
   ScreenApproval,
 } from "@rakazo/contracts/voice-live";
 import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
+import { bytesToBase64 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { speechRate } from "./speech-rate-preference.js";
 
@@ -103,12 +104,6 @@ interface LiveVoiceClientOptions {
   onMicError: (message: string) => void;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
-  return btoa(binary);
-}
-
 function base64ToInt16(base64: string): Int16Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -117,7 +112,7 @@ function base64ToInt16(base64: string): Int16Array {
 }
 
 /** Downsamples or resamples Float32 mono audio to 24 kHz 16-bit signed little-endian PCM. */
-function float32ToPcm16AtTargetRate(
+export function float32ToPcm16AtTargetRate(
   input: Float32Array,
   sourceRate: number,
   targetRate: number,

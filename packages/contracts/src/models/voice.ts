@@ -77,10 +77,12 @@ export type VoiceCredential = z.infer<typeof VoiceCredentialSchema>;
 
 export const VoiceStatusSchema = z.object({
   configured: z.boolean(),
+  included: z.enum(["active", "available"]).optional(),
   ready: z.boolean(),
   transcribe: z.boolean(),
   /** True when the configured provider supports native live speech-to-speech sessions. */
   realtime: z.boolean().optional(),
+  liveFallbacks: z.boolean().optional(),
   provider: z.string().nullable(),
   voiceId: z.string(),
 });

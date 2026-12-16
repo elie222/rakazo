@@ -1,4 +1,4 @@
-import { deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { expect, it, vi } from "vitest";
 import type { HostComputerRequest } from "../computers/host/host-computer-protocol.js";
@@ -199,11 +199,57 @@ it("rejects an oversized desktop tree before caching it or starting images", asy
 
 const click = { kind: "click", element: 1, revision: 1 };
 
+it("waits for the model and approval to open the earlier of two meetings, then uses the new view", async () => {
+  const { session, context, requests, approval, view, finish, dispatch } = fixture();
+  view.tree = [
+    '- [1] AXButton "Design review at 3 PM"',
+    '- [2] AXButton "Project check-in at 10 AM"',
+    '- [3] AXButton "New meeting"',
+  ].join("\n");
+  session.begin();
+  await context.promise;
+  session.transcript("Open my first meeting of the day.");
+  expect(requests).toHaveLength(1);
+  const proposed = { ...click, element: 2 };
+  await session.tool({ ...proposed, label: "Design review at 3 PM" }, true);
+  expect(approval).not.toHaveBeenCalled();
+  const action = session.tool({ ...proposed, label: "Project check-in at 10 AM" }, true);
+  const confirmation = approval.mock.calls[0]![0];
+  expect(confirmation.control).toBe("Project check-in at 10 AM");
+  expect(requests).toHaveLength(1);
+  session.decide(confirmation.id, true);
+  await dispatch.promise;
+  expect(requests.at(-1)).toMatchObject({ actions: [{ kind: "click", element: 2 }] });
+  view.tree = '- [2] AXButton "Join meeting"';
+  view.snapshot = "meeting-details";
+  finish.resolve();
+  expect(JSON.parse((await action)!)).toMatchObject({
+    completed: 1,
+    view: { revision: 2, tree: view.tree, treeComplete: true },
+  });
+  await session.tool(proposed, true);
+  expect(requests).toHaveLength(2);
+});
+
+it("never chooses between identical attachment buttons from a transcript alone", async () => {
+  const { session, context, view, requests, approval, highlight } = fixture();
+  view.tree = '- [1] AXButton "Download"\n- [2] AXButton "Download"';
+  session.begin();
+  await context.promise;
+  await session.preview("Click Download");
+  session.transcript("Click Download.");
+  await session.tool({ ...click, label: "Download" }, true);
+  expect(highlight).not.toHaveBeenCalled();
+  expect(approval).not.toHaveBeenCalled();
+  expect(requests).toHaveLength(1);
+});
+
 it("prefetches on speech, sends only the tree and dispatches one action per current view", async () => {
   const { session, context, requests, dispatch, finish } = fixture();
   session.begin();
   expect(JSON.parse(await context.promise)).toEqual({
     revision: 1,
+    treeComplete: true,
     app: "Notes",
     tree: '- [1] AXButton "Green"',
   });
@@ -211,6 +257,8 @@ it("prefetches on speech, sends only the tree and dispatches one action per curr
   await session.tool({ ...click, element: 2 });
   await session.tool({ ...click, revision: 0 });
   session.transcript("Click the green button.");
+  await flush();
+  expect(requests).toHaveLength(1);
   const action = session.tool(click);
   await dispatch.promise;
   await session.tool(click);
@@ -327,6 +375,61 @@ it("stops forwarding microphone audio on a policy change before the next screen 
   expect(unsubscribe).toHaveBeenCalledOnce();
 });
 
+it("overlaps renewal with authorized speech and buffers only past the original expiry", async () => {
+  vi.useFakeTimers();
+  const { session, devices, controller, finish, authorize } = fixture();
+  const send = vi.fn();
+  try {
+    devices.request = async function* <T>() {
+      yield true as T;
+    };
+    const audio = await session.openAudio({ subscribe: async () => async () => {} }, send);
+    devices.request = async function* <T>() {
+      await finish.promise;
+      yield true as T;
+    };
+    await vi.advanceTimersByTimeAsync(970);
+    expect(authorize).toHaveBeenCalledOnce();
+    audio("still valid");
+    audio("also valid");
+    expect(authorize).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(30);
+    audio("expired");
+    expect(send.mock.calls).toEqual([["still valid"], ["also valid"]]);
+    finish.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send.mock.calls.at(-1)).toEqual(["expired"]);
+    expect(authorize).toHaveBeenCalledTimes(2);
+  } finally {
+    finish.resolve();
+    controller.abort();
+    vi.useRealTimers();
+  }
+});
+
+it("stops sending on early refusal even while the previous grant has time left", async () => {
+  vi.useFakeTimers();
+  const { session, devices, controller, refused } = fixture();
+  const send = vi.fn();
+  try {
+    let valid = true;
+    devices.request = async function* <T>() {
+      yield valid as T;
+    };
+    const audio = await session.openAudio({ subscribe: async () => async () => {} }, send);
+    valid = false;
+    await vi.advanceTimersByTimeAsync(970);
+    audio("before refusal");
+    await vi.advanceTimersByTimeAsync(0);
+    audio("after refusal");
+    expect(refused).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledExactlyOnceWith("before refusal");
+  } finally {
+    controller.abort();
+    vi.useRealTimers();
+  }
+});
+
 it("stops forwarding audio without reporting an app denial when renewal times out", async () => {
   vi.useFakeTimers();
   const { session, devices, controller, refused, finish } = fixture();
@@ -397,9 +500,14 @@ it("searches a truncated view with a bounded query", async () => {
   session.begin();
   await context.promise;
   view.treeComplete = true; // A filtered result cannot prove uniqueness even when marked complete.
-  await session.tool({ kind: "observe", revision: 1, query: "  Green " });
+  const result = await session.tool({ kind: "observe", revision: 1, query: "  Green " });
+  expect(JSON.parse(result!)).toMatchObject({ revision: 2, treeComplete: false });
+  const cached = await session.tool(click, true);
+  expect(JSON.parse(cached!)).toMatchObject({ revision: 2, treeComplete: false });
   expect(await session.tool({ ...click, revision: 2 })).toMatch(/ambiguous/i);
   expect(requests.at(-1)).toMatchObject({ method: "screenObserve", query: "Green" });
+  const unfiltered = await session.tool({ kind: "observe", revision: 2 });
+  expect(JSON.parse(unfiltered!)).toMatchObject({ revision: 3, treeComplete: true });
 });
 
 it("previews a unique spoken control even if speech precedes the tree, without acting", async () => {
@@ -499,7 +607,7 @@ it.each([false, undefined])(
     view.treeComplete = complete;
     session.begin();
     session.transcript("Click Green");
-    await context.promise;
+    expect(JSON.parse(await context.promise).treeComplete).toBe(false);
     await session.tool(click);
     await session.tool({ ...click, kind: "set", value: "Draft" });
     expect(approval).not.toHaveBeenCalled();

@@ -273,13 +273,14 @@ test("account menu shows the usage hint and Usage shows allowances and credits o
           overTime: input.range === "30d" ? monthlyUsage : breakdown.overTime,
           ...(filtered
             ? {
-                totals: { ...point, runs: 14, tokensPartial: true },
+                totals: { ...point, runs: 14, partial: ["inputTokens", "totalTokens"] },
                 models: [
                   {
                     provider: "subscription",
                     model: "claude-sonnet-4-5",
                     ...point,
                     cachedTokens: 0,
+                    partial: ["inputTokens", "totalTokens"],
                   },
                 ],
                 routines: [],

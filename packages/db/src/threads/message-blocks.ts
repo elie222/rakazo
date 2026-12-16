@@ -1,4 +1,5 @@
 import { MessageBlock } from "@rakazo/contracts";
+import { recordedSpeech } from "@rakazo/core";
 import type { Prisma } from "../database/client.js";
 import { warnJsonColumnOnce } from "../database/json-column.js";
 
@@ -102,4 +103,31 @@ export function changeMessageBlocks(
   });
   if (blocks.length < stored.length) warnDropped(message, stored.length - blocks.length);
   return changed ? { stored: stored as Prisma.InputJsonArray, blocks } : null;
+}
+
+/** A recording and its acknowledgment are a separate turn from a pending question. */
+export async function isRecordingTurn(
+  tx: Prisma.TransactionClient,
+  message: { role: string; runId: string | null },
+  blocks: MessageBlock[],
+  waitingRunId: string,
+) {
+  if (message.role === "user")
+    return (
+      blocks.length === 1 &&
+      blocks[0]?.kind === "text" &&
+      recordedSpeech(blocks[0].text) !== undefined
+    );
+  if (
+    message.role !== "bot" ||
+    !message.runId ||
+    message.runId === waitingRunId ||
+    !blocks.every((block) => block.kind === "text")
+  )
+    return false;
+  const run = await tx.run.findUnique({
+    where: { id: message.runId },
+    select: { task: { select: { prompt: true } } },
+  });
+  return run && recordedSpeech(run.task.prompt) !== undefined;
 }

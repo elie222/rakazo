@@ -20,12 +20,14 @@ describe("Google Gemini realtime session", () => {
   let http: ReturnType<typeof createServer>;
   let wss: WebSocketServer;
   let url: string;
+  let setupError: number | undefined;
   let upgrades: IncomingMessage[];
   let sockets: WebSocket[];
   let received: Record<string, unknown>[];
   let events: RealtimeVoiceEvent[];
 
   beforeEach(async () => {
+    setupError = undefined;
     upgrades = [];
     sockets = [];
     received = [];
@@ -41,7 +43,8 @@ describe("Google Gemini realtime session", () => {
           received.push(event);
           if ("setup" in event) {
             // Gemini Live delivers UTF-8 JSON payloads in binary WebSocket frames.
-            ws.send(Buffer.from(JSON.stringify({ setupComplete: {} })));
+            const reply = setupError ? { error: { code: setupError } } : { setupComplete: {} };
+            ws.send(Buffer.from(JSON.stringify(reply)));
           }
         });
       });
@@ -55,6 +58,22 @@ describe("Google Gemini realtime session", () => {
     wss.close();
     http.closeAllConnections();
     await new Promise<void>((resolve) => http.close(() => resolve()));
+  });
+
+  it.each([
+    [403, "VoiceAccountError"],
+    [429, "VoiceProviderRefusedError"],
+    [503, "VoiceProviderUnavailableError"],
+  ] as const)("preserves setup rejection %i for call routing", async (code, name) => {
+    setupError = code;
+    await expect(
+      openGoogleRealtimeSession(
+        { apiKey: "test", instructions: "", tools: [], onEvent: (event) => events.push(event) },
+        context,
+        { url },
+      ),
+    ).rejects.toMatchObject({ name });
+    expect(events).toEqual([]);
   });
 
   it("starts one screen turn when a transcript follows an interruption", async () => {
@@ -224,6 +243,16 @@ describe("Google Gemini realtime session", () => {
     });
 
     sockets[0]!.send(
+      JSON.stringify({
+        serverContent: {
+          modelTurn: {
+            parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "AAAA" } }],
+          },
+          turnComplete: true,
+        },
+      }),
+    );
+    sockets[0]!.send(
       Buffer.from(
         JSON.stringify({
           serverContent: {
@@ -231,19 +260,26 @@ describe("Google Gemini realtime session", () => {
               parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "CCCC" } }],
             },
             outputTranscription: { text: "You are free at 3pm." },
-            turnComplete: true,
           },
         }),
       ),
     );
     sockets[0]!.send(Buffer.from(JSON.stringify({ serverContent: { interrupted: true } })));
-    while (events.length < 5) await new Promise((resolve) => setImmediate(resolve));
+    while (events.length < 6) await new Promise((resolve) => setImmediate(resolve));
     expect(events.slice(2)).toEqual([
-      { type: "audio", payload: "CCCC" },
-      { type: "transcript", speaker: "agent", text: "You are free at 3pm." },
+      { type: "audio", payload: "AAAA", itemId: "0" },
+      { type: "audio", payload: "CCCC", itemId: "1" },
       { type: "speech_started" },
+      { type: "transcript", speaker: "agent", itemId: "1", text: "You are free at 3pm." },
     ]);
 
+    const finishing = session.finishInput?.();
+    await once(sockets[0]!, "message");
+    expect(received.at(-1)).toEqual({ realtimeInput: { audioStreamEnd: true } });
+    sockets[0]!.send(JSON.stringify({ serverContent: { inputTranscription: { text: "Bye" } } }));
+    sockets[0]!.close();
+    await finishing;
+    expect(events).toContainEqual({ type: "transcript", speaker: "party", text: "Bye" });
     await session.close();
   });
 });

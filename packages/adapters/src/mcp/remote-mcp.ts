@@ -42,7 +42,7 @@ import {
   McpElicitationRouter,
   mcpClientCapabilities,
 } from "./mcp-elicitation.js";
-import { createMcpClient } from "./mcp-output-schema.js";
+import { createMcpClient, withMcpOutputSchemas } from "./mcp-output-schema.js";
 import type { SafeRedirectOptions } from "./mcp-redirects.js";
 import { ConnectorRedirectError, sendWithSafeRedirects } from "./mcp-redirects.js";
 import { createMcpHttpConnection, DEFAULT_MCP_CLIENT_INFO } from "./mcp-request-mode.js";
@@ -80,7 +80,7 @@ export interface RemoteUrlPolicy {
 
 interface SafeRemoteFetchPolicy extends RemoteUrlPolicy {
   /** Follow safe redirects (same-origin and HTTPS apex <-> www). Default off. */
-  allowSafeRedirects?: boolean | SafeRedirectOptions;
+  allowSafeRedirects?: boolean | SafeRedirectOptions | "manual";
 }
 
 export interface RemoteTransportDependencies {
@@ -90,6 +90,8 @@ export interface RemoteTransportDependencies {
 
 export interface RemoteMcpOptions extends RemoteTransportDependencies, RemoteUrlPolicy {
   endpoint: string;
+  /** Recheck permissions after initialization, immediately before dispatch. */
+  authorizeTool?: (tool: string) => Promise<void>;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   /** Reuse one MCP session for every call that carries the same scope (one run
@@ -163,11 +165,15 @@ function positiveIntegerOrDefault(value: string | undefined, fallback: number): 
 
 /** Follow `tools/list` cursors within the shared caps, with the shortest `ttlMs` any page sent.
  * Tools only a server's own app may call are left out: the model never sees them. */
-export async function listMcpTools(
+export function listMcpTools(
   client: Client,
   options: RequestOptions,
   elicitation = false,
 ): Promise<{ tools: Tool[]; ttlMs?: number }> {
+  return withMcpOutputSchemas(() => listToolPages(client, options, elicitation));
+}
+
+async function listToolPages(client: Client, options: RequestOptions, elicitation: boolean) {
   const { meta } = mcpRequestDecoration(elicitation ? mcpClientCapabilities(true) : undefined);
   const maxTools = positiveIntegerOrDefault(process.env.MCP_MAX_TOOLS, DEFAULT_MAX_MCP_TOOLS);
   const maxPages = positiveIntegerOrDefault(process.env.MCP_MAX_PAGES, DEFAULT_MAX_MCP_PAGES);
@@ -200,8 +206,11 @@ export async function callRemoteMcpTool(
   const long = options.longToolCalls === true;
   return withScopedMcpClient(
     options,
-    (client, signal, router) =>
-      callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult),
+    (client, signal, router) => {
+      const dispatch = () =>
+        callMcpTool(client, signal, router, options.asker, toolName, args, long, projectResult);
+      return options.authorizeTool ? options.authorizeTool(toolName).then(dispatch) : dispatch();
+    },
     // A long call keeps its own clock, which leaves out the time a person spends answering.
     long ? null : MCP_TIMEOUT_MS,
   );
@@ -694,7 +703,7 @@ export function createSafeRemoteFetch(
   // Injected fetches are not given this Agent; they keep the original hostname
   // for TLS/SNI and pin TCP to the already-validated address through dns.lookup.
   const usePackageFetch = fetchPairedWithDispatcher(baseFetch) === dispatcherFetch;
-  const redirectPolicy: SafeRedirectOptions | undefined =
+  const redirectPolicy =
     policy.allowSafeRedirects === true ? {} : policy.allowSafeRedirects || undefined;
   const safeFetch = async (input: string | URL | Request, init?: RequestInit) => {
     if (typeof input !== "string" && !(input instanceof URL)) {

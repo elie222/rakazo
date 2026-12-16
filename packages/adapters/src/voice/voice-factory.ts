@@ -38,7 +38,7 @@ export class NoVoiceConfigured extends Error {
   constructor(reason: "key" | "voice") {
     super(
       reason === "key"
-        ? "Add a voice provider key in Voice settings to turn on speaking."
+        ? "Connect a voice provider in Voice settings."
         : "Pick a voice in Voice settings.",
     );
     this.reason = reason;

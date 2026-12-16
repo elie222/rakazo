@@ -44,6 +44,7 @@ vi.mock("@rakazo/ui-web", () => {
     DialogTitle: Box,
     SectionHeading: Box,
     Spinner: () => <span role="status" />,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
   };
 });
 vi.mock("../integrations/plugin-marketplace", () => ({ PluginLogo: () => null, ROW_HOVER: "" }));

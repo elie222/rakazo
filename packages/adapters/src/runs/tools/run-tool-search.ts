@@ -1,4 +1,5 @@
 import type { ToolSearchRequest, ToolSearchResult } from "@rakazo/adapter-kit";
+import { organizationPolicyForSpace } from "@rakazo/db";
 import { mcpPresetCatalogItems } from "../../integrations/connect-app.js";
 import { connectableApps, withAllowedConnections } from "../../integrations/connection-context.js";
 import { PAID_SERVICE_SEARCH_LIMIT } from "../../payments/paid-service-tools.js";
@@ -40,7 +41,8 @@ export async function searchRunTools(
     request.source !== "paid_services" &&
     "query" in request &&
     ctx.deps.searchPublicMcpCatalog &&
-    ctx.tools.offered.some((tool) => tool.name === "add_mcp_server")
+    ctx.tools.offered.some((tool) => tool.name === "add_mcp_server") &&
+    (await organizationPolicyForSpace(ctx.deps.prisma, ctx.context.spaceId)).allowPersonalMcp
   ) {
     const publicSearch = await searchPublicMcpDirectoryHits(
       ctx.deps.searchPublicMcpCatalog,

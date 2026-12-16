@@ -278,6 +278,8 @@ export const threadsRpc = {
             "heartbeat",
           ]),
           alert: ChatAlertSchema.optional(),
+          /** Only chat events contributed to this roster signal. */
+          chatOnly: z.literal(true).optional(),
         }),
       ),
     ),

@@ -39,6 +39,7 @@ export PATH="$scratch/bin:$PATH"
 export IMAGE=registry.example.test/project/app
 export DIGESTS_DIRECTORY="$scratch/digests"
 export GITHUB_REF=refs/heads/main
+export GITHUB_EVENT_NAME=workflow_dispatch GITHUB_RUN_ATTEMPT=1
 export GITHUB_SHA=1111111111111111111111111111111111111111
 export MAIN_SHA="$GITHUB_SHA"
 export GITHUB_OUTPUT="$scratch/outputs"
@@ -67,6 +68,11 @@ grep -Fxq "$IMAGE@sha256:$two" "$PUSHED" || fail 'second architecture was omitte
 MAIN_SHA=2222222222222222222222222222222222222222 publish || fail 'superseded main lost its commit publication'
 grep -Fxq "$IMAGE:sha-$GITHUB_SHA" "$PUSHED" || fail 'superseded main lost its commit tag'
 if grep -Fxq "$IMAGE:edge" "$PUSHED"; then fail 'superseded main moved edge'; fi
+
+GITHUB_EVENT_NAME=schedule FAIL_MAIN=1 publish || fail 'nightly snapshot depended on main staying still'
+grep -Fxq "$IMAGE:edge" "$PUSHED" || fail 'nightly snapshot omitted edge'
+GITHUB_EVENT_NAME=schedule GITHUB_RUN_ATTEMPT=2 MAIN_SHA=2222222222222222222222222222222222222222 publish || fail 'nightly rerun lost its commit tag'
+if grep -Fxq "$IMAGE:edge" "$PUSHED"; then fail 'stale nightly rerun moved edge'; fi
 
 export GITHUB_REF=refs/tags/v1.2.3
 export TAGS="$IMAGE:v1.2.3"$'\n'"$IMAGE:v1.2"$'\n'"$IMAGE:latest"

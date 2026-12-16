@@ -83,13 +83,6 @@ overrides:
   # Consumers that still use tar 7 streams are patched to use the tar 8 API.
   tar@>=7 <8.0.3: 8.0.3
 
-auditConfig:
-  ignoreGhsas:
-    # picomatch extglob ReDoS (every release through 4.0.7, no fixed version on any line yet).
-    # Only build, dev-server and test tooling matches globs here, against patterns from our own
-    # config, never user input. Review by 2026-12-18 and drop this once a fixed picomatch ships.
-    - GHSA-fc5q-39xc-vjpf
-
 patchedDependencies:
   "eas-cli@27.5.0": patches/eas-cli@27.5.0.patch
   "@electron/asar@3.4.1": patches/@electron__asar@3.4.1.patch
@@ -101,6 +94,7 @@ patchedDependencies:
   expo-speech@58.0.4: patches/expo-speech@58.0.4.patch
   fflate@0.8.3: patches/fflate@0.8.3.patch
   node-gyp@12.4.0: patches/node-gyp@12.4.0.patch
+  react-native@0.88.2: patches/react-native@0.88.2.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
 
 # Dependency install scripts run only when listed true. The false entries are
@@ -128,6 +122,7 @@ minimumReleaseAgeExclude:
   - "@expo/metro-runtime@58.0.19"
   - "@expo/router-server@58.0.26"
   - "@expo/ui@58.1.1"
+  - "@onecli-sh/sdk@4.3.0"
   - babel-preset-expo@58.0.29
   - expo-file-system@58.0.17
   - expo-media-library@58.0.15

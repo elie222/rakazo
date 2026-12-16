@@ -6,6 +6,7 @@ import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
 import { storedText } from "../database/text-sanitization.js";
+import { organizationPolicyForSpace } from "../spaces/organization-policy.js";
 import { lockSpaceSettings, settingsTarget } from "../spaces/space-settings.js";
 
 type Scope = { userId: string; spaceId: string };
@@ -13,6 +14,7 @@ type Scope = { userId: string; spaceId: string };
 type ConfirmationsTx = ConfirmationsClient & Pick<Prisma.TransactionClient, "$queryRaw">;
 type ConfirmationsClient = Pick<
   PrismaClient,
+  | "space"
   | "spaceSettingOverride"
   | "actionApprovalRule"
   | "userActionApprovalRule"
@@ -75,6 +77,12 @@ function confirmationsTarget(prisma: ConfirmationsClient, scope: Scope, requeste
   return settingsTarget(prisma, scope, "confirmations", requested);
 }
 
+export class OrganizationApprovalError extends ClientError {
+  constructor(setting: "Never ask" | "permanent approvals") {
+    super("FORBIDDEN", `Your organization does not allow ${setting}.`);
+  }
+}
+
 export class ApprovalRulesChangedError extends ClientError {
   constructor() {
     super("CONFLICT", "Approval rules changed. Try again.", APPROVAL_RULES_CHANGED);
@@ -119,12 +127,19 @@ export async function listApprovalRules(
   requested?: SettingsScope,
 ) {
   const orderBy = { createdAt: "asc" } as const;
-  return (await confirmationsTarget(prisma, scope, requested)) === "account"
-    ? prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
-    : prisma.actionApprovalRule.findMany({
-        where: { spaceId: scope.spaceId, createdByUserId: scope.userId },
-        orderBy,
-      });
+  const target = await confirmationsTarget(prisma, scope, requested);
+  const rows =
+    target === "account"
+      ? await prisma.userActionApprovalRule.findMany({ where: { userId: scope.userId }, orderBy })
+      : await prisma.actionApprovalRule.findMany({
+          where: { spaceId: scope.spaceId, createdByUserId: scope.userId },
+          orderBy,
+        });
+  // Account rules can also apply outside this organization. Keep the stored copy intact.
+  if (!rows.some((rule) => rule.effect === "always_allow")) return rows;
+  return (await organizationPolicyForSpace(prisma, scope.spaceId)).allowPermanentApprovals
+    ? rows
+    : rows.filter((rule) => rule.effect !== "always_allow");
 }
 
 /**
@@ -184,6 +199,11 @@ export async function saveApprovalRule(
       "This tool requires approval each time and cannot be always allowed.",
     );
   }
+  if (
+    rule.effect === "always_allow" &&
+    !(await organizationPolicyForSpace(tx, scope.spaceId)).allowPermanentApprovals
+  )
+    throw new OrganizationApprovalError("permanent approvals");
   const target = await approvalWriteTarget(tx, scope, requested, expected);
   const account = target === "account";
   const value = approvalRuleTargetKey(rule.matchKind, rule.matchValue);
@@ -273,15 +293,23 @@ export async function findAutoReviewPreference(
   requested?: SettingsScope,
 ): Promise<AutoReviewPreference | null> {
   const select = { enabled: true, skipApprovals: true } as const;
-  return (await confirmationsTarget(prisma, scope, requested)) === "account"
-    ? prisma.userActionAutoReviewPreference.findUnique({
-        where: { userId: scope.userId },
-        select,
-      })
-    : prisma.actionAutoReviewPreference.findUnique({
-        where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
-        select,
-      });
+  const target = await confirmationsTarget(prisma, scope, requested);
+  const stored =
+    target === "account"
+      ? await prisma.userActionAutoReviewPreference.findUnique({
+          where: { userId: scope.userId },
+          select,
+        })
+      : await prisma.actionAutoReviewPreference.findUnique({
+          where: { spaceId_userId: { spaceId: scope.spaceId, userId: scope.userId } },
+          select,
+        });
+  if (
+    stored?.skipApprovals &&
+    !(await organizationPolicyForSpace(prisma, scope.spaceId)).allowNeverAsk
+  )
+    return { enabled: false, skipApprovals: false };
+  return stored;
 }
 
 /** Updates the given fields; a first save fills the rest from `defaults`. */
@@ -293,6 +321,11 @@ export async function saveAutoReviewPreference(
   requested?: SettingsScope,
   expected?: EffectiveApprovalTarget,
 ) {
+  if (
+    update.skipApprovals &&
+    !(await organizationPolicyForSpace(prisma, scope.spaceId)).allowNeverAsk
+  )
+    throw new OrganizationApprovalError("Never ask");
   const create = {
     enabled: update.enabled ?? defaults.enabled,
     skipApprovals: update.skipApprovals ?? defaults.skipApprovals,

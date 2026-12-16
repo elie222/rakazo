@@ -174,6 +174,14 @@ describe("helper backend scaling", () => {
     });
   });
 
+  it("rejects an application reply for a different process", async () => {
+    const { helper } = fakeHelper(() => ({ status: "ok", pid: 9, appId: "mail", app: "Mail" }));
+    const backend = helperBackend(helper, null);
+    const signal = new AbortController().signal;
+    expect(await backend.application!(8, signal)).toBeUndefined();
+    expect(await backend.application!(9, signal)).toEqual({ appId: "mail", name: "Mail" });
+  });
+
   it("keeps the geometry and the protected mark of each covered window", async () => {
     const rect = { x: 0, y: 0, width: 50, height: 40 };
     const reply = { pid: 1, appId: "mail", title: "Inbox", frame: rect, protected: true };

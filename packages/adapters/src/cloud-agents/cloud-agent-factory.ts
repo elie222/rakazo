@@ -1,8 +1,16 @@
 import { createHash } from "node:crypto";
 import type { CloudAgentProvider } from "@rakazo/adapter-kit";
+import { ClientError } from "@rakazo/core";
 import { CursorCloudAgentProvider } from "../providers/cloud-agent/cursor/cursor-cloud-agent.js";
 import { EmulatorCloudAgentProvider } from "./cloud-agent-emulator.js";
 import { resolveCloudAgentProvider } from "./cloud-agent-provider-env.js";
+
+/** A local permission check refused dispatch, without asking the remote provider. */
+export class CloudAgentPermissionDenied extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "This agent no longer has permission to send work to this connection.");
+  }
+}
 
 /** The composition root binds a credential to exactly one authorized Space. */
 export interface CloudAgentConnection {
@@ -19,13 +27,8 @@ export type CloudAgentActor = { spaceId: string; userId: string };
 
 /** Environments users connected themselves as MCP servers, wherever those servers reach. */
 export interface UserCloudAgents {
-  /**
-   * The actor's connection for new agents, if any. With `botIds`, require each agent's
-   * permission to use the complete bridge protocol; without, list for owner consent.
-   */
-  forActor(actor: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection | null>;
-  /** Every environment the actor connected in the Space, whichever agents may use it. */
-  listForActor(actor: CloudAgentActor): Promise<CloudAgentConnection[]>;
+  /** All eligible destinations. With botIds, require access for every named bot. */
+  listForActor(actor: CloudAgentActor & { botIds?: string[] }): Promise<CloudAgentConnection[]>;
   /** Resolve a stored key; with botIds, require current permission to start new work. */
   forKey(
     key: string,
