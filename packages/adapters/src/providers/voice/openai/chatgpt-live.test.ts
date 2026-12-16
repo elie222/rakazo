@@ -25,6 +25,9 @@ let call: { url?: string; headers: IncomingHttpHeaders; body: Record<string, unk
 let side: { url?: string; headers: IncomingHttpHeaders } | undefined;
 /** What the service answers to a new call. */
 let callReply: { status: number; body: string };
+/** How many calls the service fails before it takes one. */
+let failures: number;
+let calls: number;
 let received: Record<string, unknown>[];
 let events: RealtimeVoiceEvent[];
 /** The server's end of the audio connection. */
@@ -42,13 +45,17 @@ beforeEach(async () => {
   events = [];
   service = call = side = undefined;
   callReply = { status: 201, body: "answer-sdp" };
+  failures = calls = 0;
   http = createServer(async (request, response) => {
     call = {
       url: request.url,
       headers: request.headers,
       body: JSON.parse(await text(request)) as Record<string, unknown>,
     };
-    response.writeHead(callReply.status, { location: "/v1/realtime/calls/rtc_u1_abc-9" });
+    calls += 1;
+    response.writeHead(calls > failures ? callReply.status : 503, {
+      location: "/v1/realtime/calls/rtc_u1_abc-9",
+    });
     response.end(callReply.body);
   });
   wss = new WebSocketServer({ server: http });
@@ -142,11 +149,19 @@ it("starts the call as Rakazo on the ChatGPT account, over WebRTC and a socket b
     sdp: "offer-sdp",
     session: {
       model: "gpt-live-1.1-codex",
-      instructions: "Hand work over.\n\nIt is Tuesday.",
+      instructions: "Hand work over.",
       audio: { output: { voice: "maple" } },
       delegation: { type: "client" },
     },
   });
+  await until(() => received.length > 0);
+  expect(received).toEqual([
+    {
+      type: "session.context.append",
+      channel: "commentary",
+      content: [{ type: "input_text", text: "It is Tuesday." }],
+    },
+  ]);
   expect(audio.accept).toHaveBeenCalledWith("answer-sdp");
   expect(side!.url).toBe("/v1/live/rtc_u1_abc-9");
   for (const { headers } of [call!, side!]) {
@@ -208,7 +223,7 @@ it("hands a spoken request over, and marks the line that reads its result out", 
     channel,
     content: [{ type: "input_text", text: words }],
   });
-  expect(received).toEqual([
+  expect(sent("delegation.context.append")).toEqual([
     append("commentary", "Still working."),
     append("speakable", "To był piątek."),
   ]);
@@ -254,9 +269,10 @@ it("sends a long result in pieces the service accepts, without splitting a lette
   const session = await open();
   const result = `${"zażółć gęślą jaźń ".repeat(40)}🙂`;
   session.toolResult("d1", result, true);
-  await until(() => received.map(textOf).join("") === result);
-  expect(received.length).toBeGreaterThan(1);
-  for (const message of received) {
+  const pieces = () => sent("delegation.context.append");
+  await until(() => pieces().map(textOf).join("") === result);
+  expect(pieces().length).toBeGreaterThan(1);
+  for (const message of pieces()) {
     expect(Buffer.byteLength(textOf(message))).toBeLessThanOrEqual(500);
   }
 });
@@ -273,6 +289,7 @@ it.each([
   const refusal = open();
   await expect(refusal).rejects.toBeInstanceOf(VoiceAccountError);
   await expect(refusal).rejects.toThrow(message);
+  expect(calls).toBe(1);
   expect(audio.close).toHaveBeenCalled();
   expect(service).toBeUndefined();
 });
@@ -280,6 +297,16 @@ it.each([
 it("reports a ChatGPT outage as one to wait out", async () => {
   callReply = { status: 503, body: "" };
   await expect(open()).rejects.toBeInstanceOf(VoiceProviderUnavailableError);
+  expect(calls).toBe(2);
+});
+
+it("starts the call on a second try when the service fails the first at once", async () => {
+  failures = 1;
+  const session = await open();
+  expect(calls).toBe(2);
+  await deliver();
+  expect(sent("session.context.append")).toHaveLength(1);
+  await session.close();
 });
 
 it("sends nothing to ChatGPT with a key that is not a ChatGPT sign-in", async () => {
@@ -306,7 +333,9 @@ it("ends the call when its audio breaks off", async () => {
   await open();
   audio.onLost();
   await until(() => events.length > 0);
-  expect(events).toEqual([{ type: "closed", error: expect.stringContaining("audio connection") }]);
+  expect(events).toEqual([
+    { type: "closed", error: expect.stringContaining("audio connection"), renewable: true },
+  ]);
   expect(audio.close).toHaveBeenCalled();
 });
 

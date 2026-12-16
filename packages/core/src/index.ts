@@ -64,6 +64,7 @@ export * from "./calls/call-session.js";
 export * from "./calls/call-thread-guard.js";
 export * from "./calls/echo.js";
 export * from "./calls/farewell.js";
+export * from "./calls/live-voice-link.js";
 export * from "./calls/pcm-wav.js";
 export * from "./calls/speech-feed.js";
 export * from "./calls/speech-locale.js";

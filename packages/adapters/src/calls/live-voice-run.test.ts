@@ -10,6 +10,7 @@ afterEach(() => vi.useRealTimers());
 it("announces long work once, and nothing after the call ends", async () => {
   const running = { id: "run", status: "running", trigger: "user", delegatedFromRunId: null };
   const prisma = {
+    message: { findUnique: async () => null },
     run: {
       findMany: async ({ where }: { where: { id: { in?: string[] } } }) =>
         where.id.in ? [running] : [],
@@ -28,8 +29,9 @@ it("announces long work once, and nothing after the call ends", async () => {
   const runs = new LiveVoiceRuns(
     { prisma, realtime: realtime as never },
     { userId: "user", spaceId: "space" } as Actor,
-    { threadId: "chat", botId: "bot" },
+    { threadId: "chat", botId: "bot", voiceCallId: "call" },
     (_callId, news) => told.push(news),
+    () => {},
     callEnded.signal,
   );
   await runs.follow({ callId: "d1", text: "", messageId: "m1", runId: "run", joined: false });

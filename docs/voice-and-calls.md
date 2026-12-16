@@ -122,6 +122,11 @@ you keep talking or ask for something else. Each result is read to you when it i
 is speaking. Say what to change or drop, and the bot stops the right task; what it had already done
 stays done, and it tells you. If you hang up first, the results arrive in the chat.
 
+If the connection drops during a live call, the call says **Reconnecting…** and goes on by itself
+once you are back online within 30 seconds. What you said meanwhile is still heard, and work under
+way carries on. After 30 seconds, or when the server restarts, the call ends and any results arrive
+in the chat.
+
 During a call you can
 **Mute**, open the **Transcript**, minimize the call and keep using the app, or **Hang up**. The
 transcript stays in the chat afterwards.
