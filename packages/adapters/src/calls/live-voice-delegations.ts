@@ -172,7 +172,7 @@ export class LiveVoiceDelegations {
 function outcomeText(outcome: LiveVoiceRunOutcome): string {
   switch (outcome.kind) {
     case "answer":
-      return spokenAnswer(outcome.text);
+      return LIVE_VOICE_DELEGATION_REPLIES.result(spokenAnswer(outcome.text));
     case "failed":
       return LIVE_VOICE_TOOL_REPLIES.actionFailed;
     case "unreachable":

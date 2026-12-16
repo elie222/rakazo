@@ -13,7 +13,9 @@ import type {
   VoiceVerifyResult,
 } from "@rakazo/adapter-kit";
 import { deadlineSignal } from "@rakazo/core";
+import { CHATGPT_OAUTH_PROVIDER } from "../../../runtime/pi/models/pi-oauth.js";
 import {
+  CHATGPT_LIVE_VOICES,
   OPENAI_LIVE_VOICES,
   OPENAI_REALTIME_VOICES,
   OPENAI_VOICES,
@@ -29,6 +31,7 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
+import { CHATGPT_LIVE_CHOICE, openChatGptLiveSession } from "./chatgpt-live.js";
 import { OPENAI_LIVE_CHOICE, openOpenAILiveSession } from "./openai-live.js";
 import { openOpenAIRealtimeSession } from "./openai-realtime.js";
 
@@ -60,6 +63,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     _context: AdapterContext,
     options?: Parameters<VoiceProvider["listVoices"]>[2],
   ): Promise<VoiceInfo[]> {
+    if (options?.realtimeModel === CHATGPT_LIVE_CHOICE) return CHATGPT_LIVE_VOICES;
     if (options?.realtimeModel === OPENAI_LIVE_CHOICE) return OPENAI_LIVE_VOICES;
     return options?.realtime ? OPENAI_REALTIME_VOICES : OPENAI_VOICES;
   }
@@ -159,6 +163,7 @@ export class OpenAIVoiceProvider implements VoiceProvider {
     request: RealtimeVoiceSessionRequest,
     context: AdapterContext,
   ): Promise<RealtimeVoiceSession> {
+    if (request.model === CHATGPT_LIVE_CHOICE) return openChatGptLiveSession(request, context);
     return request.model === OPENAI_LIVE_CHOICE
       ? openOpenAILiveSession(request, context)
       : openOpenAIRealtimeSession(request, context);
@@ -177,6 +182,11 @@ export const openaiVoice: VoiceProviderDefinition = {
     realtimeModels: [
       { id: "gpt-realtime", label: "GPT Realtime" },
       { id: OPENAI_LIVE_CHOICE, label: "GPT Live" },
+      {
+        id: CHATGPT_LIVE_CHOICE,
+        label: "GPT Live (ChatGPT)",
+        modelProvider: CHATGPT_OAUTH_PROVIDER,
+      },
     ],
   },
   create: () => new OpenAIVoiceProvider(),

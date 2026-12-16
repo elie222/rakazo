@@ -202,7 +202,11 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await finish(run.id, "To był piątek.");
     await vi.waitFor(() =>
       expect(session.toolResults).toEqual([
-        { callId: "d1", output: "To był piątek.", respond: true },
+        {
+          callId: "d1",
+          output: LIVE_VOICE_DELEGATION_REPLIES.result("To był piątek."),
+          respond: true,
+        },
       ]),
     );
     session.say("To był piątek.", true);
@@ -246,7 +250,7 @@ postgres("live voice bridge (PostgreSQL)", () => {
     await vi.waitFor(() => expect(session.toolResults).toHaveLength(2));
     expect(session.toolResults[1]).toEqual({
       callId: "d2",
-      output: "Wysłałem do Ani i Tomka.",
+      output: LIVE_VOICE_DELEGATION_REPLIES.result("Wysłałem do Ani i Tomka."),
       respond: true,
     });
   });

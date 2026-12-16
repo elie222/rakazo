@@ -31,6 +31,8 @@ export interface StartCallOptions {
   /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
   realtime?: boolean;
   liveFallbacks?: boolean;
+  /** A live call that cannot start ends: going on turn by turn would use another account's credit. */
+  realtimeOnly?: boolean;
   deviceVoice?: SpeechSynthesisVoice;
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */

@@ -1,6 +1,5 @@
 import { ph, t } from "@lingui/core/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import type { CallExchange } from "@rakazo/core";
 import {
   AiConsentBlocked,
   CALL_ECHO_GUARD_MS,
@@ -38,22 +37,8 @@ import {
   subscribeCallAutoLanguage,
 } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
+import type { CallState } from "./call-state";
 import type { LiveVoiceClient, MobileLiveVoiceHost } from "./live-voice-client";
-
-export type CallPhase = "listening" | "thinking" | "speaking";
-
-export type CallState = {
-  botId: string;
-  botName: string;
-  botColor: string;
-  botAvatarSet?: BotAvatarSet;
-  phase: CallPhase;
-  muted: boolean;
-  transcriptOpen: boolean;
-  caption: string;
-  heard: string;
-  exchanges: CallExchange[];
-};
 
 /** What one microphone session reports back: a running guess, then the finished turn. */
 export type DictationHandlers = {
@@ -102,6 +87,8 @@ export type CallDeps = {
   ) => () => void;
   /** Opens a full-duplex live speech-to-speech session when supported by the native build. */
   startLive?: (host: MobileLiveVoiceHost) => LiveVoiceClient;
+  /** Says why a live call is over, once its screen has closed. */
+  showError: (message: string) => void;
 };
 
 /** The bot a caller asked to be put through to, and how to ring it once this call hangs up. */
@@ -251,6 +238,8 @@ export function startCall(
     deviceOnly?: boolean;
     /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
     realtime?: boolean;
+    /** A live call that cannot start ends: going on turn by turn would use another account's credit. */
+    realtimeOnly?: boolean;
     autoLanguage?: boolean;
     /** `callAutoLanguageChoices()` before `autoLanguage` was read: a choice saved since wins. */
     autoLanguageChoices?: number;
@@ -308,6 +297,23 @@ export function startCall(
   if (call.requestContext && startLive) {
     liveMode = true;
     const isActive = () => Boolean(state && callId === watchedCallId);
+    const end = (error?: string) => {
+      if (!isActive()) return;
+      liveMode = false;
+      liveClient = null;
+      endCall();
+      if (error) deps.showError(error);
+    };
+    const fallback = (reason?: string) => {
+      if (!isActive()) return;
+      if (call.realtimeOnly) {
+        end(reason || t`Could not start the call`);
+        return;
+      }
+      liveMode = false;
+      liveClient = null;
+      void openCall(watchedCallId, reason ? undefined : call.greeting, reason);
+    };
     liveClient = startLive({
       botId: call.botId,
       callId: watchedCallId,
@@ -324,22 +330,13 @@ export function startCall(
       },
       onConsentBlocked: (error) => {
         if (!isActive()) return;
+        if (call.realtimeOnly) return end(errorText(error, t`Could not start the call`));
         liveMode = false;
         liveClient = null;
         blockForConsent(error);
       },
-      onFallback: (caption) => {
-        if (!isActive()) return;
-        liveMode = false;
-        liveClient = null;
-        void openCall(watchedCallId, caption ? undefined : call.greeting, caption);
-      },
-      onEnd: () => {
-        if (!isActive()) return;
-        liveMode = false;
-        liveClient = null;
-        endCall();
-      },
+      onFallback: fallback,
+      onEnd: end,
     });
     return callId;
   }

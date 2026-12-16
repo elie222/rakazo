@@ -15,7 +15,9 @@ import {
   resolveVoiceKey,
   serializeOpenAiCompatibleVoiceSecret,
   VoiceProviderUnavailableError,
+  voiceCallModelProvider,
   voiceCatalogEntry,
+  voiceConnectionName,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
 import {
@@ -105,7 +107,7 @@ export function voiceContext(
 }
 
 export function toVoiceStatus(
-  cred: { provider: string; voiceId: string } | null,
+  cred: { provider: string; voiceId: string; realtimeModel?: string | null } | null,
   included?: Awaited<ReturnType<typeof includedVoice>>,
 ): VoiceStatus {
   const active =
@@ -116,6 +118,9 @@ export function toVoiceStatus(
     ready: Boolean(active?.voiceId),
     transcribe: Boolean(entry?.transcribe),
     realtime: Boolean(entry?.realtime),
+    ...(cred && voiceCallModelProvider(cred.provider, cred.realtimeModel)
+      ? { realtimeOnly: true }
+      : {}),
     provider: active?.provider ?? null,
     voiceId: active?.voiceId ?? "",
   };
@@ -314,7 +319,7 @@ export async function withVoiceConnection<T>(
       throw outage;
     }
     if (!linked) throw error;
-    const name = voiceCatalogEntry(provider)?.name ?? provider;
+    const name = voiceConnectionName(provider);
     if (error instanceof VoiceAccountError) {
       if (error.code === "VOICE_KEY_REJECTED") {
         throw new VoiceAccountError(

@@ -11,6 +11,7 @@ import {
   speechFromBlocks,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { Alert } from "react-native";
 import type { ApiRequestContext } from "../api/api";
 import { captureApiRequestContext, rpc } from "../api/api";
 import { subscribeThread } from "../api/api-live";
@@ -179,6 +180,7 @@ export function productionDeps({
         ensureConsent: (context) => ensureVoiceConsent(context, undefined, undefined, "live"),
         requestMicPermission: microphonePermission,
       }),
+    showError: (message) => Alert.alert(message),
   };
   return own;
 }

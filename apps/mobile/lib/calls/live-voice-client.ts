@@ -62,8 +62,10 @@ export interface MobileLiveVoiceHost {
     exchange?: { role: "user" | "bot"; text: string };
   }) => void;
   onConsentBlocked: (error: AiConsentBlocked) => void;
-  onFallback: (caption?: string) => void;
-  onEnd: () => void;
+  /** Live voice did not start, and why. */
+  onFallback: (reason?: string) => void;
+  /** The call is over; `error` says why when it broke off. */
+  onEnd: (error?: string) => void;
 }
 
 interface MobileLiveVoiceDeps {
@@ -170,11 +172,10 @@ export function startMobileLiveVoiceSession(
         void stopping.then(() => {
           if (host.isActive()) host.onFallback(t`Could not hear that. Please say it again.`);
         });
-      } else host.onFallback();
+      } else host.onFallback(reason.error);
       return;
     }
-    if (reason.error) host.onUpdate({ caption: reason.error });
-    host.onEnd();
+    host.onEnd(reason.error);
   };
 
   // PCM frames arrive even in silence. A successful engine start alone does not prove capture.

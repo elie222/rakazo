@@ -248,6 +248,8 @@ export function matchesFailedOAuthSecret(
   };
 }
 
+export const CODEX_RESIDENCY_HEADER = "x-openai-internal-codex-residency";
+
 /**
  * Forwarded unvalidated so future regions work without a client update. Never
  * throws: a malformed token fails later in pi's own claim extraction.

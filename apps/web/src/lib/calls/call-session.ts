@@ -29,7 +29,7 @@ import {
   spokenMemory,
   withBotSpeech,
 } from "@rakazo/core";
-import { getGlobalBroadcastChannel } from "better-auth/client";
+import { toast } from "@rakazo/ui-web";
 import { useSyncExternalStore } from "react";
 import {
   newLogoAvatarActivitySource,
@@ -50,21 +50,13 @@ import {
 } from "./dictation.js";
 import type { LiveVoiceClient } from "./live-voice-client.js";
 import { claimVoiceMicrophone } from "./meeting-microphone.js";
+import { publishSignedInUser, watchOtherTabs } from "./signed-in-user.js";
 import { speaker } from "./tts.js";
 import { ensureVoiceConsent } from "./voice-consent";
 
-export type { CallState } from "./call-state.js";
-
-/**
- * The last signed-in user a tab confirmed. Signing in elsewhere sends no Better Auth message,
- * so other tabs learn of a new account from this key's storage event.
- */
-export const SIGNED_IN_USER_KEY = "rakazo.signedInUser";
 let state: CallState | null = null;
 /** The signed-in user this page belongs to; undefined until the session first resolves. */
 let identity: string | null | undefined;
-/** Other tabs' sign-outs and account changes are watched once a user is signed in. */
-let watchingOtherTabs = false;
 /** The page is being left for a new session: an answer arriving before it unloads starts nothing. */
 let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
@@ -105,6 +97,8 @@ let unsubSpeech: (() => void) | null = null;
 let unsubDictation: (() => void) | null = null;
 let liveClient: LiveVoiceClient | null = null;
 let liveMode = false;
+/** This live call must not speak or listen at the expense of the voice provider's key. */
+let liveOnly = false;
 const ending = createCallEnding(() => endCall());
 /** Pending echo guard: the microphone stays shut until it fires. */
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -271,9 +265,21 @@ export function startCall(call: StartCallOptions): void {
   function startAudio() {
     if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
       liveMode = true;
+      liveOnly = call.realtimeOnly === true;
       const active = () => Boolean(state && callId === startedCallId);
+      const end = (error?: string) => {
+        if (!active()) return;
+        liveMode = false;
+        liveClient = null;
+        endCall();
+        if (error) toast.error(error);
+      };
       const fallback = (reason = "") => {
         if (!active() || !state) return;
+        if (liveOnly) {
+          end(reason || t`Could not start the call`);
+          return;
+        }
         liveMode = false;
         liveClient = null;
         subscribeLegacyAudio();
@@ -298,13 +304,11 @@ export function startCall(call: StartCallOptions): void {
                   ...patch,
                   ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
                 });
+                // The bot hung up while the live voice was still talking.
+                if (patch.phase === "listening" && ending.current.kind === "bot_ended") endCall();
               },
               onFallback: fallback,
-              onEnd: () => {
-                liveMode = false;
-                liveClient = null;
-                endCall();
-              },
+              onEnd: end,
             });
           })
           .catch(() => fallback());
@@ -470,38 +474,13 @@ export function syncCallIdentity(userId: string | null): void {
   identity = userId;
   publishSignedInUser(userId);
   if (typeof previous === "string") reloadForNewSession();
-  else if (userId !== null) watchOtherTabs();
+  else if (userId !== null) watchOtherTabs(() => identity, reloadForNewSession);
 }
 
 /** This page signed out and leaves on its own: other tabs reload, this one does not. */
 export function forgetSignedInUser(): void {
   identity = null;
   publishSignedInUser(null);
-}
-
-/**
- * Another tab signed out or confirmed another user: this tab's session lookup may stall or
- * still report the old user, so reload before anything runs with the other session's cookie.
- */
-function watchOtherTabs(): void {
-  if (watchingOtherTabs) return;
-  watchingOtherTabs = true;
-  getGlobalBroadcastChannel().subscribe((message) => {
-    if (message.data?.trigger === "signout" && typeof identity === "string") reloadForNewSession();
-  });
-  window.addEventListener("storage", (event) => {
-    if (event.key !== SIGNED_IN_USER_KEY || typeof identity !== "string") return;
-    if (event.newValue !== identity) reloadForNewSession();
-  });
-}
-
-function publishSignedInUser(userId: string | null): void {
-  try {
-    if (userId === null) localStorage.removeItem(SIGNED_IN_USER_KEY);
-    else localStorage.setItem(SIGNED_IN_USER_KEY, userId);
-  } catch {
-    // No storage (private mode, tests): other tabs still see sign-outs from Better Auth.
-  }
 }
 
 export function toggleMute(): void {
@@ -601,6 +580,11 @@ function watchThread(botId: string) {
       if (event.type !== "thread.call.ended" || event.payload.callId !== callId) return;
       if (ending.current.kind === "bot_ended") return;
       ending.botEnded();
+      if (liveMode && liveOnly) {
+        // The live voice has said its goodbye, or is saying it: nothing else may speak here.
+        if (state?.phase !== "speaking") endCall();
+        return;
+      }
       if (liveMode) {
         liveMode = false;
         liveClient?.close();
