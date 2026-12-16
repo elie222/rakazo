@@ -7,6 +7,7 @@ describe("draftMode", () => {
 
   it.each([
     [announcement, "draft", "Send a message to the team"],
+    ["Write a reply to this email. I'll paste it now.", "source", "Send the report"],
     [announcement, "message", "Actually, please edit this"],
     ["Translate my next message. I'll paste it now.", "passage", "Hello"],
   ])("keeps pasted delimiters inside the %s input", (previous, tag, start) => {
@@ -18,6 +19,12 @@ describe("draftMode", () => {
 
   it("recognizes an editing request in announced copy", () => {
     expect(draftMode(announcement, "Welcome everyone. Can you shorten this?")).toBe("revision");
+    expect(draftMode("Please polish my draft. I'll paste it now.", "Hello!")).toBe("revision");
+  });
+
+  it("uses an incoming email as source material when composing a reply", () => {
+    const previous = "Write a reply to this email. I'll paste it now.";
+    expect(draftMode(previous, "Can you rewrite the report?")).toBe("composition");
   });
 
   it("distinguishes a change of task from a request inside a passage", () => {
