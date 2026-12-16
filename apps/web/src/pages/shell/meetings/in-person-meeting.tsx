@@ -58,9 +58,7 @@ export function InPersonMeeting({
       onClose={onClose}
       closeDisabled={m.active || busy}
       size="md"
-      contentClassName="bg-dialog"
-      headerClassName="items-center px-6 pt-6 pb-4 sm:px-6 sm:pt-6"
-      bodyClassName="flex flex-col gap-3 px-6 pt-0 pb-6 sm:px-6"
+      bodyClassName="flex flex-col gap-3"
     >
       {m.phase === "ready" ? (
         <>
