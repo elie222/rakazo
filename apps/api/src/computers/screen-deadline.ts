@@ -1,3 +1,4 @@
+import type { LocalComputerSizing } from "@rakazo/adapter-kit";
 import { ComputerScreenUnavailableError, sandboxKindCapabilities } from "@rakazo/adapters";
 import type { LocalComputerResources } from "@rakazo/contracts";
 import { ClientError, requestDeadline, withAbort } from "@rakazo/core";
@@ -13,12 +14,14 @@ type ScreenTimeoutSeconds = LocalComputerResources["screenTimeoutSeconds"];
 export async function connectScreenWithLocalDeadline<T>({
   prisma,
   computer,
+  sizing,
   signal,
   connect,
   onError,
 }: {
   prisma: PrismaClient;
   computer: { id: string; scope: string; kind: string };
+  sizing?: LocalComputerSizing;
   signal?: AbortSignal;
   connect: (signal: AbortSignal | undefined) => Promise<T>;
   onError: (error: unknown) => Promise<unknown>;
@@ -27,7 +30,7 @@ export async function connectScreenWithLocalDeadline<T>({
   let deadline: ReturnType<typeof requestDeadline> | null = null;
   if (sandboxKindCapabilities(computer.kind).localResources === true) {
     screenTimeoutSeconds = (
-      await readLocalComputerResources(prisma, { id: computer.id, scope: computer.scope })
+      await readLocalComputerResources(prisma, { id: computer.id, scope: computer.scope }, sizing)
     ).effective.screenTimeoutSeconds;
     deadline = requestDeadline(
       screenTimeoutSeconds * 1000,

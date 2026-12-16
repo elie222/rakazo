@@ -1,4 +1,5 @@
 import { totalmem } from "node:os";
+import type { LocalComputerSizing } from "@rakazo/adapter-kit";
 import type { LocalComputerResources } from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES, LOCAL_SETTINGS_TOKEN_HEADER } from "@rakazo/contracts";
 import { LOCAL_COMPUTER_RESOURCES_PATH } from "@rakazo/contracts/local-settings";
@@ -35,6 +36,7 @@ type FixtureOptions = {
   sandboxProvider?: string;
   storedDefaults?: unknown;
   computers?: ComputerRow[];
+  sizing?: LocalComputerSizing;
 };
 
 function fixture(options: FixtureOptions = {}) {
@@ -67,6 +69,7 @@ function fixture(options: FixtureOptions = {}) {
   mountLocalComputerHost(app, {
     token,
     sandboxProvider: options.sandboxProvider ?? "local-vm",
+    sizing: options.sizing,
     prisma: {
       deploymentSettings: { upsert, updateMany, findUnique },
       computer: { findMany: computerFindMany },
@@ -161,6 +164,102 @@ describe("native local computer resource defaults", () => {
       where: { id: "default" },
       create: { id: "default", localResources: Prisma.DbNull },
       update: { localResources: Prisma.DbNull },
+    });
+  });
+
+  it("uses the provider sizing for defaults, saves another setting with it, and resets to it", async () => {
+    const sizing = { cpus: 3, memoryGb: 8 };
+    const providerDefaults: LocalComputerResources = {
+      ...DEFAULT_LOCAL_COMPUTER_RESOURCES,
+      ...sizing,
+    };
+    const changed: LocalComputerResources = {
+      ...providerDefaults,
+      screenTimeoutSeconds: 60,
+      autoRecovery: false,
+    };
+    const f = fixture({ sizing });
+    expect(await (await f.request("{}")).json()).toEqual({
+      defaults: providerDefaults,
+      inheritedCount: 0,
+      overriddenMemoryGb: 0,
+      hostMemoryGb: hostMemoryGb(),
+    });
+
+    const saved = await f.request(JSON.stringify({ resources: changed }));
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({
+      defaults: changed,
+      inheritedCount: 0,
+      overriddenMemoryGb: 0,
+      hostMemoryGb: hostMemoryGb(),
+    });
+    expect(f.upsert).toHaveBeenLastCalledWith({
+      where: { id: "default" },
+      create: { id: "default", localResources: changed },
+      update: { localResources: changed },
+    });
+    expect(await (await f.request("{}")).json()).toMatchObject({ defaults: changed });
+
+    const reset = await f.request(JSON.stringify({ resources: null }));
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toEqual({
+      defaults: providerDefaults,
+      inheritedCount: 0,
+      overriddenMemoryGb: 0,
+      hostMemoryGb: hostMemoryGb(),
+    });
+    expect(f.upsert).toHaveBeenLastCalledWith({
+      where: { id: "default" },
+      create: { id: "default", localResources: Prisma.DbNull },
+      update: { localResources: Prisma.DbNull },
+    });
+  });
+
+  it("refuses resources that are neither presets nor the provider defaults", async () => {
+    const f = fixture({ sizing: { cpus: 3, memoryGb: 8 } });
+    for (const resources of [
+      { memoryGb: 3, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      { memoryGb: 8, cpus: 5, screenTimeoutSeconds: 30, autoRecovery: true },
+    ]) {
+      expect((await f.request(JSON.stringify({ resources }))).status).toBe(400);
+    }
+    expect(f.upsert).not.toHaveBeenCalled();
+  });
+
+  it("ignores stored defaults and bot overrides the provider sizing does not allow", async () => {
+    const sizing = { cpus: 3, memoryGb: 8 };
+    const f = fixture({
+      sizing,
+      storedDefaults: { ...savedDefaults, memoryGb: 3 },
+      computers: [
+        {
+          scope: "dedicated",
+          state: "running",
+          kind: "local-vm",
+          bot: { id: "bot-custom", localResources: { ...otherDefaults, cpus: 5 } },
+        },
+        {
+          scope: "dedicated",
+          state: "running",
+          kind: "local-vm",
+          bot: {
+            id: "bot-host",
+            localResources: {
+              memoryGb: 8,
+              cpus: 3,
+              screenTimeoutSeconds: 60,
+              autoRecovery: false,
+            },
+          },
+        },
+      ],
+    });
+    expect(await (await f.request("{}")).json()).toEqual({
+      defaults: { ...DEFAULT_LOCAL_COMPUTER_RESOURCES, ...sizing },
+      inheritedCount: 1,
+      overriddenMemoryGb: 8,
+      hostMemoryGb: hostMemoryGb(),
     });
   });
 
