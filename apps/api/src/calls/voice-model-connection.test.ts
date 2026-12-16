@@ -468,6 +468,21 @@ describe("persistVoiceCredential through a model connection", () => {
 });
 
 describe("linked voice failures", () => {
+  it.each([true, false])(
+    "keeps rate limits distinct from key failures (linked %s)",
+    async (linked) => {
+      await expect(
+        withVoiceConnection("xai", linked, async () => {
+          throw new adapters.VoiceProviderRefusedError("private response", 429);
+        }),
+      ).rejects.toMatchObject({
+        kind: "TOO_MANY_REQUESTS",
+        code: "VOICE_RATE_LIMITED",
+        message: expect.not.stringContaining("private response"),
+      });
+    },
+  );
+
   it("hides refresh and provider response text", async () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "test", level: "warn", sinks: [sink] }));

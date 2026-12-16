@@ -58,7 +58,7 @@ import {
   optionalString,
   parseVoiceRequestBody,
 } from "../voice/http-audio-input.js";
-import { voiceHttpError } from "../voice/http-errors.js";
+import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
@@ -301,6 +301,7 @@ export async function withVoiceConnection<T>(
   try {
     return await run();
   } catch (error) {
+    throwIfVoiceRateLimited(provider, error);
     const outage = voiceOutage(error);
     if (outage) {
       getLogger().warn("voice provider unavailable", {
