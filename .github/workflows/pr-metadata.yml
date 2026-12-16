@@ -18,7 +18,7 @@ env:
 
 jobs:
   identify:
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.path == '.github/workflows/pr-metadata-request.yml'
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -30,9 +30,12 @@ jobs:
         env: &request
           GH_TOKEN: ${{ github.token }}
           REQUEST: ${{ github.event.workflow_run.display_title }}
+          REQUEST_PATH: ${{ github.event.workflow_run.path }}
           HEAD_REPO: ${{ github.event.workflow_run.head_repository.id }}
           HEAD_REF: ${{ github.event.workflow_run.head_branch }}
         run: &identify |
+          # GitHub can append the source ref to the workflow path.
+          [[ "${REQUEST_PATH%%@*}" == ".github/workflows/pr-metadata-request.yml" ]] || exit 0
           # The title is only a hint, including for forks where pull_requests can be empty.
           [[ "$REQUEST" =~ ^PR\ metadata\ request\ #([1-9][0-9]*)$ ]]
           number=${BASH_REMATCH[1]}
