@@ -209,3 +209,22 @@ it("keeps the last words when the call ends, and says nothing more", async () =>
   expect(bot.chat.at(-1)).toBe("user: Albo nie, rozłączam się.");
   expect(bot.answers).toEqual([]);
 });
+
+it("ends an oversized turn without handing over a fragment or recording it twice", async () => {
+  const line = "字".repeat(12_000);
+  call.heard(line);
+  call.heard(line);
+  expect(bot.hungUp).toBe(1);
+  await call.take("late");
+  call.end();
+  expect(bot.chat).toEqual([`user: ${line}`, `user: ${line}`]);
+});
+
+it("bounds tiny reply fragments held behind a pending request", () => {
+  call.heard("Check the forecast.");
+  for (let i = 0; i < 256; i++) call.said("a", false);
+  expect(bot.hungUp).toBe(1);
+  call.end();
+  expect(bot.chat).toHaveLength(257);
+  expect(bot.chat[0]).toBe("user: Check the forecast.");
+});

@@ -1,5 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { captureScreenshot, completeOnboarding, signup } from "../helpers/helpers";
+import { deferred } from "@rakazo/core/test-async";
+import {
+  captureScreenshot,
+  completeOnboarding,
+  openIntegrationsAdd,
+  signup,
+} from "../helpers/helpers";
+import { searchConsoleServer } from "./mcp-server-fixture";
 
 test("ordinary accounts can add personal MCP connections without server setup", async ({
   page,
@@ -96,4 +103,36 @@ test("GitHub is discoverable without a managed app catalog", async ({ page }, te
   await github.click();
   await expect(page.getByLabel("Personal access token", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "integrations-github-connect");
+});
+
+test("MCP deletion stays pending until the server is removed", async ({ page }, testInfo) => {
+  await signup(page, `mcp-delete-${Date.now()}@rakazo.test`, "password12", "MCP removal");
+  await completeOnboarding(page);
+  const servers = [searchConsoleServer];
+  await page
+    .context()
+    .route("**/rpc/mcp/servers/list", (route) => route.fulfill({ json: { json: servers } }));
+  await page.getByRole("button", { name: "Connect apps", exact: true }).click();
+  await openIntegrationsAdd(page, "Manage MCP servers");
+
+  const removal = deferred<void>();
+  await page.context().route("**/rpc/mcp/servers/remove", async (route) => {
+    await removal.promise;
+    servers.length = 0;
+    await route.fulfill({ json: { json: null } });
+  });
+  await page.getByRole("button", { name: "Actions for Search Console" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: "Delete" });
+  await confirm.click();
+  try {
+    await expect(confirm).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await captureScreenshot(page, testInfo, "mcp-server-delete-pending");
+  } finally {
+    removal.resolve();
+  }
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("mcp-server")).toHaveCount(0);
 });

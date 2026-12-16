@@ -1,4 +1,4 @@
-import { providerQuotaResetAt } from "@rakazo/contracts";
+import { isDrainingModelInstance, providerQuotaResetAt } from "@rakazo/contracts";
 
 /** A model call failed for a reason that should clear on its own, such as an overloaded provider. */
 export class TransientModelError extends Error {
@@ -184,6 +184,7 @@ export function isRetryableProviderUnavailable(error: unknown): boolean {
   )
     return true;
   if ([...statuses].some((status) => status >= 400 && status < 600)) return false;
+  if (isDrainingModelInstance(text)) return true;
   return /rate.?limit|too many requests|resource.?exhausted|request limit reached|quota|overload|capacity|temporarily unavailable|service unavailable|retry[- ](?:after|delay)|server[ _]error|internal error during token generation|upstream error|an error occurred while processing your request|could not complete this request\. please retry|gateway timeout|timed? out|timeout|connection (?:error|reset|refused)|network[ _]error|max retries exceeded|stream ended (?:without (?:a )?finish[_ ]reason|before \w+)|json error injected into sse stream|stream interrupted|incomplete json segment at the end|\bterminated\b|fetch failed|socket hang up|econnreset|econnrefused|etimedout|websocket closed|err_http2_(?:invalid_session|stream_cancel|goaway_session)|session has been destroyed|pending stream has been canceled/.test(
     text,
   );

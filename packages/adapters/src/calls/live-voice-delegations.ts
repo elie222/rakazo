@@ -2,6 +2,9 @@ import { isFarewell, splitSentences } from "@rakazo/core";
 import { LIVE_VOICE_DELEGATION_REPLIES, LIVE_VOICE_TOOL_REPLIES } from "./live-voice.prompt.js";
 import type { LiveVoiceRunOutcome } from "./live-voice-run.js";
 
+const MAX_PENDING_BYTES = 64 * 1024;
+const MAX_PENDING_LINES = 256;
+
 /** One result has to fit the 500 tokens the model takes at once, in any language. */
 const MAX_SPOKEN_CHARS = 1_000;
 /** After a goodbye the caller has this long to go on before the call ends. */
@@ -26,7 +29,7 @@ interface LiveVoiceDelegationHost {
   answer(callId: string, text: string, speak: boolean): void;
   /** The bot is working while nobody speaks. */
   working(): void;
-  hangUp(): void;
+  hangUp(error?: string): void;
 }
 
 /** The bot's answer as plain sentences that fit one spoken result. */
@@ -51,6 +54,7 @@ export class LiveVoiceDelegations {
   private unrecorded: string[] = [];
   /** What the model answered to those words, held back with them until it is clear who answers. */
   private reply: string[] = [];
+  private pendingBytes = 0;
   private working = 0;
   private readonly followed = new Map<string, AbortController>();
   private goodbye: ReturnType<typeof setTimeout> | undefined;
@@ -68,18 +72,33 @@ export class LiveVoiceDelegations {
 
   heard(text: string): void {
     if (this.reply.length) this.flush();
-    this.unrecorded.push(text);
+    if (!this.hold(this.unrecorded, text)) return;
     if (!isFarewell(text) || this.goodbye) return;
     this.goodbye = setTimeout(() => this.host.hangUp(), GOODBYE_TIMEOUT_MS);
   }
 
   /** `relayed` lines read out an answer the bot has already written in the chat. */
   said(text: string, relayed: boolean): void {
-    if (!relayed || this.goodbye) this.reply.push(text);
+    if ((!relayed || this.goodbye) && !this.hold(this.reply, text)) return;
     // An acknowledgement can precede a handoff by any amount. Until the next turn,
     // only the live transcript should show words that send() might still write.
     if (this.goodbye || !this.unrecorded.length) this.flush();
     if (this.working && !this.goodbye) this.host.working();
+  }
+
+  /** End an oversized turn intact. Sending only its tail could change the caller's request. */
+  private hold(lines: string[], text: string): boolean {
+    lines.push(text);
+    this.pendingBytes += Buffer.byteLength(text);
+    if (
+      this.pendingBytes <= MAX_PENDING_BYTES &&
+      this.unrecorded.length + this.reply.length <= MAX_PENDING_LINES
+    ) {
+      return true;
+    }
+    this.end();
+    this.host.hangUp("Call ended because the pending transcript was too long.");
+    return false;
   }
 
   /** Records what is still held back. */
@@ -88,6 +107,7 @@ export class LiveVoiceDelegations {
     this.unrecorded = [];
     for (const line of this.reply) this.host.record("bot", line);
     this.reply = [];
+    this.pendingBytes = 0;
   }
 
   end(): void {

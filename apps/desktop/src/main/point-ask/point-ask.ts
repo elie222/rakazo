@@ -16,7 +16,7 @@ import {
 } from "electron";
 import { appWindowTargets, desktop, pointAskTarget, pointAskWindow } from "../desktop-state.js";
 import { t } from "../i18n.js";
-import { handleIpc } from "../ipc/ipc.js";
+import { handleIpc, sentFrom } from "../ipc/ipc.js";
 import { desktopBot, registerDesktopTrayQuickAsk } from "../system/tray-quick-ask.js";
 import type { ScreenPermissionApi } from "../this-computer/host-screen.js";
 import { sessionLoading } from "../windows/app-window.js";
@@ -37,6 +37,7 @@ import type { PointBackend } from "./point-backend.js";
 import { createPointBackend } from "./point-backend.js";
 import { createPointController } from "./point-controller.js";
 import { createPointOverlays } from "./point-overlays.js";
+import { closePointPermission, dragPointApp, openPointPermission } from "./point-permission.js";
 import { startPointTrigger } from "./point-trigger.js";
 
 if (process.platform === "linux")
@@ -70,6 +71,7 @@ function targetUrl() {
 
 function registerPointAsk(deps: {
   permissions: ScreenPermissionApi;
+  resumeSetup: () => void;
   openInApp: (botId: string) => void;
 }) {
   const platform = process.platform;
@@ -77,6 +79,9 @@ function registerPointAsk(deps: {
   const ownPids = new Set([process.pid]);
   const userData = app.getPath("userData");
   let prefs: PointAskPrefs = defaultPointPrefs(platform);
+  const loaded = bestEffort("point.settings", loadPointPrefs(userData, prefs)).then((saved) => {
+    if (saved) prefs = saved;
+  });
   let changed = () => {};
   let helpers: PointBackend | null = null;
   let trigger: ReturnType<typeof startPointTrigger> = null;
@@ -215,12 +220,32 @@ function registerPointAsk(deps: {
       accelerator,
       tray,
       registered: hotkey.active,
+      setup: prefs.setup,
+      ...(platform === "darwin" && prefs.setup === "permissions"
+        ? {
+            permissions: {
+              accessibility: deps.permissions.isTrustedAccessibilityClient(false),
+              screen: deps.permissions.getMediaAccessStatus("screen") === "granted",
+            },
+          }
+        : {}),
       ...(linux ? { command: launchCommand(process.env, process.execPath) } : {}),
     };
   }
 
-  const hotkey = pointShortcut(globalShortcut, point.activate, () => trigger !== null);
+  function activate() {
+    if (prefs.setup === "intro" || prefs.setup === "permissions") {
+      if (!targetUrl()) return;
+      if (!hotkey.active && prefs.shortcut && hotkey.bind(prefs)) changed();
+      deps.resumeSetup();
+      return;
+    }
+    return point.activate();
+  }
 
+  const hotkey = pointShortcut(globalShortcut, activate, () => trigger !== null);
+
+  handleIpc("desktop.pointPermission.drag", (event) => dragPointApp(event.sender));
   handleIpc("desktop.pointOverlay.pointer", (event, x, y, add) =>
     point.pointer(overlays.displayOf(event.sender), x, y, add),
   );
@@ -228,24 +253,77 @@ function registerPointAsk(deps: {
     point.region(overlays.displayOf(event.sender), values),
   );
   handleIpc("desktop.pointOverlay.key", (_event, key, text) => point.key(key, text));
-  handleIpc("desktop.pointAskSettings.get", settings, settings);
+  handleIpc("desktop.pointAskSettings.get", () => loaded.then(settings), settings);
+  handleIpc("desktop.pointAskSettings.setup", async (event, action, accelerator) => {
+    if (action === "close") {
+      closePointPermission();
+      return settings();
+    }
+    if (action === "accessibility" || action === "screen") {
+      if (platform !== "darwin" || prefs.setup !== "permissions") return null;
+      if (!settings().permissions?.[action]) await openPointPermission(action, event.sender);
+      return settings();
+    }
+    if (action === "try") {
+      if (!isPointAccelerator(accelerator) || !desktop.mainWindow?.isFocused()) return null;
+      return updatePrefs("setup", {
+        ...prefs,
+        shortcut: true,
+        accelerator,
+        setup: prefs.setup === "permissions" ? "permissions" : "intro",
+      });
+    }
+    if (action === "dismiss" && !prefs.setup)
+      return updatePrefs("settings", { ...prefs, setup: "dismissed" });
+    if (action === "continue" && prefs.setup === "intro" && platform === "darwin") {
+      return updatePrefs("setup", { ...prefs, setup: "permissions" });
+    }
+    if (
+      (action === "finish" && settings().permissions?.accessibility) ||
+      (action === "continue" && prefs.setup === "intro" && platform !== "darwin")
+    ) {
+      if (!desktop.mainWindow?.isFocused()) return null;
+      closePointPermission();
+      const saved = await updatePrefs("setup", { ...prefs, setup: "done" });
+      if (saved && sentFrom("app", event) && desktop.mainWindow?.isFocused()) {
+        desktop.mainWindow.hide();
+        await point.activate(true);
+      }
+      return saved;
+    }
+    return null;
+  });
   handleIpc("desktop.pointAskSettings.set", async (_event, value) => {
     if (!value || typeof value !== "object") return null;
     const { shortcut, accelerator, tray } = value as Record<string, unknown>;
     if (typeof shortcut !== "boolean" || typeof tray !== "boolean") return null;
     if (!isPointAccelerator(accelerator)) return null;
-    const next = { ...prefs, shortcut, accelerator, tray };
-    if (!hotkey.bind(next)) {
+    return updatePrefs("settings", {
+      ...prefs,
+      shortcut,
+      accelerator,
+      tray,
+      ...(!shortcut && (prefs.setup === "intro" || prefs.setup === "permissions")
+        ? { setup: "dismissed" }
+        : {}),
+    });
+  });
+
+  async function updatePrefs(source: "setup" | "settings", next: PointAskPrefs) {
+    const rebind = hotkey.needsRebind(source, prefs, next);
+    if (rebind && !hotkey.bind(next)) {
       hotkey.bind(prefs);
       return null;
     }
     prefs = next;
     changed();
-    trigger?.rebind();
-    point.reconcile();
+    if (rebind) {
+      trigger?.rebind();
+      point.reconcile();
+    }
     await savePointPrefs(userData, prefs);
     return settings();
-  });
+  }
   handleIpc("desktop.pointAsk.state", () => withLiveDevice(point.state()));
   handleIpc("desktop.pointAsk.setBots", (_event, list, current, scope) =>
     point.setBots(list, current, scope),
@@ -279,7 +357,7 @@ function registerPointAsk(deps: {
   });
 
   return {
-    activate: point.activate,
+    activate,
     accelerator: () => (hotkey.active ? prefs.accelerator : undefined),
     inTray: () => prefs.tray,
     onChange(refresh: () => void) {
@@ -288,9 +366,8 @@ function registerPointAsk(deps: {
     start() {
       void bestEffort(
         "point.settings",
-        loadPointPrefs(userData, prefs).then((saved) => {
+        loaded.then(() => {
           if (desktop.quitting) return;
-          prefs = saved;
           trigger ??= linux
             ? startPointTrigger({
                 desktop: linux,
@@ -298,11 +375,11 @@ function registerPointAsk(deps: {
                 pid: process.pid,
                 command: launchCommand(process.env, process.execPath),
                 accelerator: () => (prefs.shortcut ? prefs.accelerator : null),
-                activate: point.activate,
+                activate,
                 hyprctl: (request) => hyprctl(request, AbortSignal.timeout(1_000)),
               })
             : null;
-          hotkey.bind(saved);
+          hotkey.bind(prefs);
           changed();
           point.reconcile();
         }),
@@ -315,18 +392,21 @@ export function registerTrayAndPointAsk(
   reopen: (focusComposer: boolean, afterOpen?: (win: BrowserWindow) => void) => void,
   permissions: ScreenPermissionApi,
 ) {
+  function showApp(afterOpen: (win: BrowserWindow) => void) {
+    const win = desktop.mainWindow;
+    if (win && !win.isDestroyed()) {
+      clearTimeout(desktop.warmWindowTimer);
+      revealSecondInstanceWindow(win);
+      afterOpen(win);
+    } else reopen(false, afterOpen);
+  }
   const pointAsk = registerPointAsk({
     permissions,
-    openInApp: (botId) => {
-      const link = { botId, search: "", hash: "" };
-      const win = desktop.mainWindow;
-      if (win && !win.isDestroyed()) {
-        clearTimeout(desktop.warmWindowTimer);
-        revealSecondInstanceWindow(win);
-        navigateWindowToDeepLink(win, link, desktop.currentTargetUrl);
-      } else
-        reopen(false, (opened) => navigateWindowToDeepLink(opened, link, desktop.currentTargetUrl));
-    },
+    resumeSetup: () => showApp((win) => win.webContents.send("desktop.pointAskSettings.open")),
+    openInApp: (botId) =>
+      showApp((win) =>
+        navigateWindowToDeepLink(win, { botId, search: "", hash: "" }, desktop.currentTargetUrl),
+      ),
   });
   const tray = registerDesktopTrayQuickAsk(reopen, { pointAsk });
   return {
