@@ -773,8 +773,8 @@ export async function restartOwnedRuntime(input: {
   if (!(await input.ownsDatabase())) {
     throw new Error("Restart local runtime requires Rakazo's own computer runtime.");
   }
-  await input.stopStack();
   try {
+    await input.stopStack();
     // Revalidate immediately before stopping the runtime, now that our services are down.
     const target = await assertRuntimeRestartable(input.deps, input.databaseContainer, true);
     await stopOwnedRuntime(input.deps, target);

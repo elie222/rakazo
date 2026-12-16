@@ -31,6 +31,8 @@ class FakeChild extends EventEmitter {
   exitCode: number | null = null;
   signalCode: string | null = null;
   readonly signals: string[] = [];
+  killFailure: Error | null = null;
+  exitGate: Promise<void> | null = null;
   constructor(
     readonly pid: number | undefined,
     readonly args: string[],
@@ -40,11 +42,21 @@ class FakeChild extends EventEmitter {
   }
   kill(signal = "SIGTERM") {
     this.signals.push(signal);
+    if (this.killFailure !== null) {
+      const failure = this.killFailure;
+      this.killFailure = null;
+      throw failure;
+    }
     this.exit();
     return true;
   }
   exit() {
     if (this.exitCode !== null) return;
+    if (this.exitGate !== null) {
+      void this.exitGate.then(() => this.exit());
+      this.exitGate = null;
+      return;
+    }
     this.exitCode = 0;
     queueMicrotask(() => this.emit("exit", 0, null));
   }
@@ -259,6 +271,49 @@ const system = <T extends { args: string[] }>(runtime: { calls: T[] }, verb: str
   runtime.calls.filter((call) => call.args[0] === "system" && call.args[1] === verb);
 
 describe("NativeStackController.restartLocalRuntime", () => {
+  async function stopFailureDuringRestart(options: { restoreFails?: boolean } = {}) {
+    const { deps, runtime, children } = harness();
+    const controller = new NativeStackController(deps);
+    await controller.start();
+    const previous = [...children];
+    const api = previous.find((child) => child.args.at(-1)?.endsWith("/apps/api/dist/index.js"));
+    const worker = previous.find((child) =>
+      child.args.at(-1)?.endsWith("/apps/worker/dist/index.js"),
+    );
+    const postgres = previous.find((child) => child.args.at(-1) === DATABASE_CONTAINER);
+    if (!api || !worker || !postgres) throw new Error("Expected service children after start");
+    const gate = deferred();
+    api.killFailure = new Error("api could not be stopped");
+    worker.exitGate = gate.promise;
+    runtime.fetchFails = options.restoreFails ?? false;
+    const callsBefore = runtime.calls.length;
+    let databaseStopSaw: { siblingExited: boolean; childCount: number } | undefined;
+    runtime.onDatabaseStop = () => {
+      databaseStopSaw ??= { siblingExited: worker.exitCode !== null, childCount: children.length };
+    };
+    const restart = controller.restartLocalRuntime().then(
+      () => null,
+      (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+    );
+    await vi.waitFor(() => {
+      expect(api.signals).toContain("SIGTERM");
+      expect(worker.signals).toContain("SIGTERM");
+    });
+    expect(api.exitCode).toBeNull();
+    expect(worker.exitCode).toBeNull();
+    return {
+      runtime,
+      controller,
+      children,
+      previous,
+      postgres,
+      gate,
+      callsBefore,
+      restart,
+      databaseStop: () => databaseStopSaw,
+    };
+  }
+
   it("stops managed services and the database, restarts Rakazo's own runtime, then starts services", async () => {
     const { deps, runtime, ownCli, children } = harness();
     const controller = new NativeStackController(deps);
@@ -468,5 +523,60 @@ describe("NativeStackController.restartLocalRuntime", () => {
     expect(system({ calls: runtime.calls.slice(callsBefore) }, "start")).toHaveLength(1);
     expect(controller.state().phase).toBe("idle");
     expect(controller.hasProcesses()).toBe(false);
+  });
+
+  it("waits for a stopping sibling, restores services and reports the original stop failure", async () => {
+    const {
+      runtime,
+      controller,
+      children,
+      previous,
+      postgres,
+      gate,
+      callsBefore,
+      restart,
+      databaseStop,
+    } = await stopFailureDuringRestart();
+    try {
+      expect(postgres.signals).not.toContain("SIGINT");
+      expect(runtime.database?.running).toBe(true);
+      expect(children).toHaveLength(previous.length);
+      expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
+    } finally {
+      gate.resolve();
+    }
+
+    const error = await restart;
+    if (!(error instanceof Error)) throw new Error("Restart should report the failed stop");
+    expect(error.message).toContain("api could not be stopped");
+    expect(error.message).toMatch(/restarted its local services/);
+    expect(databaseStop()).toEqual({ siblingExited: true, childCount: previous.length });
+    expect(postgres.signals).toContain("SIGINT");
+    expect(previous.every((child) => child.exitCode !== null)).toBe(true);
+    expect(children.length).toBeGreaterThan(previous.length);
+    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
+    expect(controller.state().phase).toBe("ready");
+    expect(runtime.running).toBe(true);
+    expect(runtime.database?.running).toBe(true);
+    expect(controller.hasProcesses()).toBe(true);
+    await controller.stop();
+  });
+
+  it("fails clearly when a failed service shutdown cannot be restored", async () => {
+    const { runtime, controller, children, previous, gate, callsBefore, restart } =
+      await stopFailureDuringRestart({ restoreFails: true });
+    gate.resolve();
+
+    const error = await restart;
+    if (!(error instanceof Error)) throw new Error("Restart should report the failed restore");
+    expect(error.message).toContain("api could not be stopped");
+    expect(error.message).toMatch(/could not restart its local services/);
+    expect(previous.every((child) => child.exitCode !== null)).toBe(true);
+    expect(children.length).toBeGreaterThan(previous.length);
+    expect(children.every((child) => child.exitCode !== null)).toBe(true);
+    expect(system({ calls: runtime.calls.slice(callsBefore) }, "stop")).toHaveLength(0);
+    expect(controller.state().phase).toBe("failed");
+    expect(controller.hasProcesses()).toBe(false);
+    await controller.stop();
   });
 });

@@ -149,9 +149,13 @@ export class Service {
       await exited;
       clearTimeout(timer);
     }
-    await rm(this.pidFile(), { force: true });
-    await new Promise<void>((resolve) => (this.log ? this.log.end(resolve) : resolve()));
-    this.log = null;
+    try {
+      await rm(this.pidFile(), { force: true });
+    } finally {
+      const log = this.log;
+      this.log = null;
+      await new Promise<void>((resolve) => (log ? log.end(resolve) : resolve()));
+    }
   }
 
   private line(line: string) {
@@ -163,4 +167,24 @@ export class Service {
   private pidFile() {
     return path.join(this.ctx.runDir, `${this.spec.name}.pid`);
   }
+}
+
+/** Stops every other service together, then Postgres, and reports the first failure after all settle. */
+export async function stopAllServices(services: Service[]): Promise<{
+  live: Service[];
+  failure: PromiseRejectedResult | undefined;
+}> {
+  const stop = async (group: Service[], graceMs?: number) => {
+    const results = await Promise.allSettled(group.map((service) => service.stop(graceMs)));
+    return results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+  };
+  const firstFailure = await stop(services.filter((service) => service.spec.name !== "postgres"));
+  const databaseFailure = await stop(
+    services.filter((service) => service.spec.name === "postgres"),
+    30_000,
+  );
+  return {
+    live: services.filter((service) => service.alive),
+    failure: firstFailure ?? databaseFailure,
+  };
 }
