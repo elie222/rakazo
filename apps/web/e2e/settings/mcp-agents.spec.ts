@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import type { McpServer } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -8,31 +7,7 @@ import {
   rpc,
   signup,
 } from "../helpers/helpers";
-
-const server: McpServer = {
-  id: "mcp-agents-server",
-  spaceId: "mcp-agents-workspace",
-  slug: "search-console",
-  name: "Search Console",
-  description: "",
-  transport: "streamable_http",
-  endpoint: "https://mcp.search-console.test/mcp",
-  command: null,
-  hasArgs: false,
-  envKeys: [],
-  fileKeys: [],
-  headerKeys: [],
-  hasSecret: false,
-  oauthStatus: "none",
-  oauthClientId: null,
-  health: { status: "ok", message: null, toolCount: 7, checkedAt: "2026-10-30T00:00:00.000Z" },
-  enabled: true,
-  verbatimResults: false,
-  allBots: true,
-  revision: 1,
-  createdAt: "2026-10-30T00:00:00.000Z",
-  updatedAt: "2026-10-30T00:00:00.000Z",
-};
+import { searchConsoleServer as server } from "./mcp-server-fixture";
 
 test("a server the user adds reaches every bot until they pick some", async ({
   page,
@@ -96,27 +71,6 @@ test("a server the user adds reaches every bot until they pick some", async ({
   await page.keyboard.press("Escape");
   await expect(access).toContainText("Writer");
   expect(requests).toEqual([{ id: server.id, allBots: false, botIds: [writer.id] }]);
-
-  const removal = deferred<void>();
-  await page.context().route("**/rpc/mcp/servers/remove", async (route) => {
-    await removal.promise;
-    servers.length = 0;
-    await route.fulfill({ json: { json: null } });
-  });
-  await page.getByRole("button", { name: "Actions for Search Console" }).click();
-  await page.getByRole("menuitem", { name: "Delete" }).click();
-  const dialog = page.getByRole("alertdialog");
-  const confirm = dialog.getByRole("button", { name: "Delete" });
-  await confirm.click();
-  try {
-    await expect(confirm).toBeDisabled();
-    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
-    await captureScreenshot(page, testInfo, "mcp-server-delete-pending");
-  } finally {
-    removal.resolve();
-  }
-  await expect(dialog).toBeHidden();
-  await expect(page.getByTestId("mcp-server")).toHaveCount(0);
 });
 
 test("shows each server's bots and state with several bots", async ({ page }, testInfo) => {
