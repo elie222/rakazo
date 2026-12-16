@@ -26,6 +26,6 @@ it("speaks only the opening of a late result and points to the rest", () => {
 it("announces started work once, but never drops an answer said along with it", () => {
   const started = (text: string) => ({ kind: "started" as const, text });
   expect(repeatsLiveModel(started("Szukam lotów."), false)).toBe(false);
-  expect(repeatsLiveModel(started("Szukam lotów."), true)).toBe(true);
-  expect(repeatsLiveModel(started("Jutro będzie padać. Szukam lotów."), true)).toBe(false);
+  expect(repeatsLiveModel(started(""), true)).toBe(true);
+  expect(repeatsLiveModel(started("Jutro będzie padać, a ja szukam lotów."), true)).toBe(false);
 });

@@ -117,7 +117,7 @@ bot automatically. Other providers and mobile use turn-based speech recognition 
 Requests the bot takes on appear in the chat with its answer, and the answer is read to you. If
 the bot needs your approval, the call says so and you decide in the chat.
 
-With a live voice provider, longer work goes on in the background, up to four tasks at once, while
+With a live voice provider, longer work goes on in the background, up to four tasks at once by default, while
 you keep talking or ask for something else. Each result is read to you when it is ready and nobody
 is speaking. Say what to change or drop, and the bot stops the right task; what it had already done
 stays done, and it tells you. If you hang up first, the results arrive in the chat.
