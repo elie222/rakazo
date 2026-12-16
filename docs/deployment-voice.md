@@ -152,7 +152,8 @@ with your own reviewed values. Deploy server support before adding the field.
 Each provider must be distinct and support realtime calls. Each backup uses its own
 live model, voice, server key and per-second estimate. On a rate limit or unavailable
 service during startup, the server tries approved backups in order. Each attempt reserves
-its own maximum against the same speech allowance. Failed attempts with unknown usage
+its own maximum against the same speech allowance. Explicit startup refusals and cancellations
+before dispatch release the reservation before another attempt. Failures with unknown usage
 retain their reservations. The connected session settles by elapsed time.
 
 A caller can decline a backup and still call. An established call stays on one service.

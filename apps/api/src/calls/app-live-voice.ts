@@ -6,8 +6,13 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { UserDeviceGateway } from "@rakazo/adapters";
-import { LiveVoiceBridge, VoiceProviderUnavailableError } from "@rakazo/adapters";
+import {
+  LiveVoiceBridge,
+  VoiceProviderRefusedError,
+  VoiceProviderUnavailableError,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -128,9 +133,10 @@ export async function openInAppRealtime(
       const speechCostId = pricing
         ? await admitSpeech(deps.prisma, actor, id, "transcribe", pricing)
         : undefined;
-      request.signal?.throwIfAborted();
+      const cancelledBeforeDispatch = request.signal?.aborted;
       let session: RealtimeVoiceSession;
       try {
+        request.signal?.throwIfAborted();
         session = await withVoiceConnection(id, loaded.linked, () =>
           provider.openRealtimeSession!(
             {
@@ -143,14 +149,24 @@ export async function openInAppRealtime(
           ),
         );
       } catch (error) {
+        const limited = error instanceof ClientError && error.code === "VOICE_RATE_LIMITED";
+        // A timeout or cancellation after dispatch can still leave a billable session.
+        const refused =
+          limited ||
+          error instanceof VoiceAccountError ||
+          error instanceof VoiceProviderRefusedError;
+        if (speechCostId && pricing && (cancelledBeforeDispatch || refused)) {
+          await bestEffort(
+            "live-voice.release-unused-reservation",
+            settleSpeech(deps.prisma, speechCostId, {
+              model: pricing.model,
+              unit: "seconds",
+              units: 0,
+            }),
+          );
+        }
         request.signal?.throwIfAborted();
-        if (
-          !(
-            error instanceof VoiceProviderUnavailableError ||
-            (error instanceof ClientError && error.code === "VOICE_RATE_LIMITED")
-          )
-        )
-          throw error;
+        if (!limited && !(error instanceof VoiceProviderUnavailableError)) throw error;
         lastError = error;
         continue;
       }

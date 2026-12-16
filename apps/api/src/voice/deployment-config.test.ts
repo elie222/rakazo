@@ -694,6 +694,7 @@ describe("included live calls", () => {
   });
   it("uses the next connection and its own duration and rate on provider throttling", async () => {
     const { d, open, create } = setup();
+    vi.mocked(admitSpeech).mockResolvedValueOnce("00000000-0000-4000-8000-000000000001");
     open.mockRejectedValueOnce(new adapters.VoiceProviderRefusedError("busy", 429));
     const result = await openInAppRealtime(d, actor, request);
     expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "openai"]);
@@ -703,6 +704,14 @@ describe("included live calls", () => {
       model: "live-model",
     });
     expect(result).toMatchObject({ provider: "openai", maxDurationSeconds: 10 });
+    expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000001", {
+      model: price.model,
+      unit: "seconds",
+      units: 0,
+    });
+    expect(vi.mocked(settleSpeech).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(admitSpeech).mock.invocationCallOrder[1]!,
+    );
     expect(admitSpeech).toHaveBeenLastCalledWith(
       d.prisma,
       actor,
@@ -712,7 +721,7 @@ describe("included live calls", () => {
     );
     await result.session.close();
     await result.session.close();
-    expect(settleSpeech).toHaveBeenCalledTimes(1);
+    expect(settleSpeech).toHaveBeenCalledTimes(2);
     expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "speech-call", {
       model: "live-model",
       unit: "seconds",
@@ -723,8 +732,26 @@ describe("included live calls", () => {
     const { d, open, create } = setup(["google", "xai"]);
     open.mockRejectedValueOnce(new adapters.VoiceProviderUnavailableError());
     expect((await openInAppRealtime(d, actor, request)).provider).toBe("xai");
+    expect(settleSpeech).not.toHaveBeenCalled();
     expect(create.mock.calls.map(([id]) => id)).toEqual(["google", "xai"]);
     expect(vi.mocked(admitSpeech).mock.calls.map((call) => call[2])).toEqual(["google", "xai"]);
+  });
+  it("releases only a cancellation before dispatch", async () => {
+    const { d, open } = setup();
+    const controller = new AbortController();
+    vi.mocked(admitSpeech).mockImplementationOnce(async () => {
+      controller.abort();
+      return "00000000-0000-4000-8000-000000000002";
+    });
+    await expect(
+      openInAppRealtime(d, actor, { ...request, signal: controller.signal }),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(open).not.toHaveBeenCalled();
+    expect(settleSpeech).toHaveBeenCalledWith(d.prisma, "00000000-0000-4000-8000-000000000002", {
+      model: price.model,
+      unit: "seconds",
+      units: 0,
+    });
   });
   it("stops on rejection, cancellation or a failed allowance check", async () => {
     const { d, open } = setup();
@@ -738,6 +765,7 @@ describe("included live calls", () => {
     await expect(
       openInAppRealtime(d, actor, { ...request, signal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
+    expect(settleSpeech).toHaveBeenCalledTimes(1);
     vi.mocked(admitSpeech).mockRejectedValueOnce(new Error("allowance"));
     await expect(openInAppRealtime(d, actor, request)).rejects.toThrow("allowance");
     expect(open).toHaveBeenCalledTimes(2);
