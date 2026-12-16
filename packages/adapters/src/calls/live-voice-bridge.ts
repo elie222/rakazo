@@ -491,7 +491,7 @@ export class LiveVoiceBridge {
             sendClient({ type: "phase", phase: "thinking" });
           }
         },
-        hangUp: () => void cleanup(),
+        hangUp: (error) => void cleanup(error),
       });
 
       const handleBotTool = async (event: Extract<RealtimeVoiceEvent, { type: "tool_call" }>) => {

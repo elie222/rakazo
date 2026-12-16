@@ -46,8 +46,8 @@ the installer secret list, non-reuse rules, and recovery, see
 optional providers before startup, run `bash install-images.sh --prepare-only`, edit `.env`, then
 run `bash install-images.sh`. Flags may be combined in either order: `--prepare-only`, `--local`.
 The installer downloads the Compose files from the release the images run: the pinned release
-when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, or the newest stable release for `latest`. Other
-tags, such as `edge`, use `main`.
+when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, the same commit for a `sha-<full-commit>` tag, or
+the newest stable release for `latest`. Other tags, such as `edge`, use `main`.
 
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.

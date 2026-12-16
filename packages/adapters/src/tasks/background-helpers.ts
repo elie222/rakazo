@@ -1,11 +1,11 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { canonicalPiProviderId, MCP_APP_MIME_TYPE } from "@rakazo/contracts";
 import {
-  ACTIVE_RUN_STATUSES,
   BACKGROUND_HELPER_TRIGGER,
   HELPER_RESULT_TRIGGER,
   isApprovalAskBlock,
   isConversationalRun,
+  QUEUE_HOLDING_RUN_STATUSES,
   STOPPED_HELPER_RESULT,
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -31,10 +31,7 @@ import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { fleetPrepareDeps } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
-import {
-  helperResultText,
-  MAX_PARALLEL_SUBAGENTS,
-} from "../runtime/pi/tools/pi-runtime-subagent.js";
+import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
   HELPER_MODEL_DECLINED,
@@ -159,7 +156,8 @@ export async function startBackgroundHelper(
     if (thread.groupId)
       await tx.$queryRaw`SELECT id FROM chat_groups WHERE id = ${thread.groupId} FOR NO KEY UPDATE`;
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${thread.id} FOR UPDATE`;
-    // The cap belongs to the bot, including starts in different conversations.
+    // The cap belongs to the bot, including starts in different conversations. A helper waiting
+    // on a question does no work and may wait for days, so it takes no place.
     await tx.$queryRaw`SELECT id FROM bots WHERE id = ${bot.id} FOR UPDATE`;
     const earlier = await tx.run.findFirst({
       where: { spaceId: run.spaceId, clientNonce },
@@ -170,10 +168,10 @@ export async function startBackgroundHelper(
       where: {
         botId: bot.id,
         trigger: BACKGROUND_HELPER_TRIGGER,
-        status: { in: [...ACTIVE_RUN_STATUSES] },
+        status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
       },
     });
-    if (running >= MAX_PARALLEL_SUBAGENTS) return "full" as const;
+    if (running >= maxParallelSubagents()) return "full" as const;
     // Only this turn's live worker may start one, but the card is not part of the turn: a turn
     // ending settles its own helper cards as stopped, while this helper keeps working.
     await assertRunCanWriteHistory(tx, runId, { lease: runLeaseFor(deps, runId) });
@@ -264,7 +262,7 @@ export async function startBackgroundHelper(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   if (committed === "full") {
     return {
-      error: backgroundHelperLimitNote(MAX_PARALLEL_SUBAGENTS),
+      error: backgroundHelperLimitNote(maxParallelSubagents()),
     };
   }
   if (committed.helperRunId) {

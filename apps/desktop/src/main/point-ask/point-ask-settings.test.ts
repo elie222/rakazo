@@ -24,6 +24,12 @@ describe("parsePointPrefs", () => {
     ).toEqual({ ...fallback, accelerator: "Super+P", panel: { x: 10, y: -20 } });
   });
 
+  it("restores interrupted setup with its custom shortcut and ignores unknown steps", () => {
+    const prefs = { ...fallback, shortcut: true, accelerator: "Alt+P", setup: "permissions" };
+    expect(parsePointPrefs(JSON.stringify(prefs), fallback)).toEqual(prefs);
+    expect(parsePointPrefs('{"setup":"invalid"}', fallback)).toEqual(fallback);
+  });
+
   it("falls back on a missing or broken file", () => {
     expect(parsePointPrefs(null, fallback)).toBe(fallback);
     expect(parsePointPrefs("{", fallback)).toBe(fallback);
@@ -42,6 +48,18 @@ describe("pointShortcut", () => {
       isRegistered: (accelerator: string) => held.has(accelerator),
     };
   }
+
+  it("allows tray changes while a shortcut is taken but retries it during setup", () => {
+    const shortcut = pointShortcut(
+      keys([prefs.accelerator]),
+      () => {},
+      () => false,
+    );
+    expect(shortcut.bind(prefs)).toBe(false);
+    expect(shortcut.needsRebind("settings", prefs, { ...prefs, tray: false })).toBe(false);
+    expect(shortcut.needsRebind("setup", prefs, { ...prefs, setup: "done" })).toBe(true);
+    expect(shortcut.needsRebind("settings", prefs, { ...prefs, accelerator: "Alt+P" })).toBe(true);
+  });
 
   it("accepts a chord the system refuses when the compositor delivers it", () => {
     let compositor = true;

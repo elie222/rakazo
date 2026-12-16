@@ -8,7 +8,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U rakazo -d rakazo"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U rakazo -d rakazo"]
       interval: 2s
       timeout: 5s
       retries: 30

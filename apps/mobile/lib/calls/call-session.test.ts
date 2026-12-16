@@ -271,6 +271,32 @@ afterEach(() => endCall());
 describe("mobile call session", () => {
   const waitForListening = () => vi.waitFor(() => expect(getSnapshot()?.phase).toBe("listening"));
 
+  it("opens a regular voice turn after silent live capture without replaying the greeting", async () => {
+    const fake = fakes({ onDevice: true });
+    const startLive = vi.fn<NonNullable<CallDeps["startLive"]>>(() => ({
+      close: vi.fn(),
+      setMuted: vi.fn(),
+    }));
+    startCall(
+      {
+        botId: "bot-1",
+        botName: "Ada",
+        realtime: true,
+        requestContext: { apiBase: "https://app.example.com", headers: {} },
+        greeting: "Hello",
+      },
+      { ...fake.deps, startLive },
+    );
+    expect(getSnapshot()?.phase).not.toBe("listening");
+    startLive.mock.calls[0]![0].onFallback("Repeat the request");
+    await waitForListening();
+    expect(fake.spoken).toEqual([]);
+    expect(getSnapshot()?.caption).toBeTruthy();
+    fake.hear("Repeat this");
+    await flush();
+    expect(fake.send).toHaveBeenCalledTimes(1);
+  });
+
   it("confirms connection and explicit hang-up once, without buzzing for an absent or aborted call", async () => {
     vi.mocked(hapticImpact).mockClear();
     vi.mocked(hapticSuccess).mockClear();
