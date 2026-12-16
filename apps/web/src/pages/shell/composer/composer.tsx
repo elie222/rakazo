@@ -942,7 +942,7 @@ const ComposerBody = memo(function Composer({
               text={draft}
               bindings={mentionBindings}
               targets={mentionTargets ?? []}
-              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "text-transparent" : "text-foreground"}`}
+              className={`${COMPOSER_TEXT} pointer-events-none absolute inset-0 overflow-y-hidden [unicode-bidi:plaintext] forced-colors:hidden ${disabled ? "opacity-40" : ""} ${imeComposing ? "text-transparent *:text-foreground" : "text-foreground"}`}
             />
           </div>
         </div>
