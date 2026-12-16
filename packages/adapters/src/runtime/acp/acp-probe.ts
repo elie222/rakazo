@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ThinkingLevel } from "@rakazo/contracts";
 import { ConnectionSetupError, parseThinkingLevels } from "@rakazo/contracts";
 import { abortableDelay, deadlineSignal } from "@rakazo/core";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
 import { cliEnv } from "../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "./acp-agent.js";
 import { AcpRequestError, startAcpAgent } from "./acp-connection.js";
@@ -66,12 +66,7 @@ export async function probeAcpAgent(
         },
       },
     );
-    let stopping = false;
-    let loggedStderr = false;
-    stopAgent = () => {
-      stopping = true;
-      agent.stop();
-    };
+    stopAgent = () => agent.stop();
 
     const step = <T>(work: Promise<T>): Promise<T> =>
       raceAbort(
@@ -96,16 +91,7 @@ export async function probeAcpAgent(
             if ((reason as NodeJS.ErrnoException).code === "ENOENT") {
               throw new ConnectionSetupError(descriptor.notInstalled, { cause: reason });
             }
-            if (!stopping && !loggedStderr) {
-              const stderr = agent.stderrTail();
-              if (stderr) {
-                loggedStderr = true;
-                getLogger().warn("Personal CLI probe exited with stderr", {
-                  agent: descriptor.id,
-                  stderr,
-                });
-              }
-            }
+            // Account probes must never forward CLI stderr to the logger.
             throw new ConnectionSetupError(`${descriptor.label} ${reason.message}.`);
           }),
         ]),
