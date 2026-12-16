@@ -15,6 +15,7 @@ import {
   ChatSdkMessagingSurface,
   MESSAGING_WEBHOOK_MAX_BODY_BYTES,
   providerOfThreadId,
+  readBoundedText,
 } from "./chat-sdk-surface.js";
 import { toTeamChatInbound } from "./team-chat/team-chat-messaging.js";
 
@@ -1159,5 +1160,42 @@ describe("ChatSdkMessagingSurface shape", () => {
     await surface.initialize();
     expect(adapter.initialize).toHaveBeenCalledTimes(1);
     expect(stopPolling).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("readBoundedText", () => {
+  it("releases the reader lock after normal return, oversize truncation, and read error", async () => {
+    const okRequest = new Request("https://rakazo.test/webhook", {
+      method: "POST",
+      body: "hello",
+    });
+    await expect(readBoundedText(okRequest, 16)).resolves.toBe("hello");
+    expect(okRequest.body?.locked).toBe(false);
+
+    const oversizeRequest = new Request("https://rakazo.test/webhook", {
+      method: "POST",
+      body: "0123456789",
+    });
+    await expect(readBoundedText(oversizeRequest, 4)).resolves.toBeNull();
+    expect(oversizeRequest.body?.locked).toBe(false);
+
+    const failingStream = new ReadableStream<Uint8Array>({
+      pull() {
+        return Promise.reject(new Error("stream broke"));
+      },
+    });
+    const errorRequest = new Request("https://rakazo.test/webhook", {
+      method: "POST",
+      body: failingStream,
+      duplex: "half",
+    } as RequestInit);
+    const cancelSpy = vi.spyOn(ReadableStreamDefaultReader.prototype, "cancel");
+    try {
+      await expect(readBoundedText(errorRequest, 16)).rejects.toThrow("stream broke");
+      expect(errorRequest.body?.locked).toBe(false);
+      expect(cancelSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      cancelSpy.mockRestore();
+    }
   });
 });
