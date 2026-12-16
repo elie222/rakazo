@@ -289,7 +289,7 @@ async function breakdown(
     return {
       runs: raw.runs,
       ...known,
-      // compat-shim(after v0.30.0): clients of that release read this instead of `partial`.
+      // compat-shim(after v0.31.0): clients of that release read this instead of `partial`.
       tokensPartial: known.partial?.includes("totalTokens") ?? false,
       unpricedCalls: raw.unpricedCalls ?? 0,
     };
