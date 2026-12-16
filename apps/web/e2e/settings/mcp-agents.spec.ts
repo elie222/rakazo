@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { McpServer } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -95,6 +96,27 @@ test("a server the user adds reaches every bot until they pick some", async ({
   await page.keyboard.press("Escape");
   await expect(access).toContainText("Writer");
   expect(requests).toEqual([{ id: server.id, allBots: false, botIds: [writer.id] }]);
+
+  const removal = deferred<void>();
+  await page.context().route("**/rpc/mcp/servers/remove", async (route) => {
+    await removal.promise;
+    servers.length = 0;
+    await route.fulfill({ json: { json: null } });
+  });
+  await page.getByRole("button", { name: "Actions for Search Console" }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: "Delete" });
+  await confirm.click();
+  try {
+    await expect(confirm).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await captureScreenshot(page, testInfo, "mcp-server-delete-pending");
+  } finally {
+    removal.resolve();
+  }
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("mcp-server")).toHaveCount(0);
 });
 
 test("shows each server's bots and state with several bots", async ({ page }, testInfo) => {
