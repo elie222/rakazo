@@ -352,4 +352,23 @@ describe("artifact preview caches", () => {
     state.generation += 1;
     expect(api.peekImageArtifactPreview(target, "art-local", "image/jpeg")).toBeUndefined();
   });
+
+  it("refuses to seed an uploaded photo into a different account's cache", async () => {
+    const api = await load();
+    state.files.set("file:///picker/old-account.jpg", "secret-bytes");
+    await api.seedImageArtifactPreview(target, "art-old", "image/jpeg", {
+      previewUri: "file:///picker/old-account.jpg",
+      contentBase64: "c2VjcmV0",
+      size: { width: 400, height: 300 },
+      expectedScope: {
+        apiBase: state.apiBase,
+        spaceId: null,
+        userId: "user-other",
+        cacheSession: "old-session",
+        generation: state.generation,
+      },
+    });
+    expect(api.peekImageArtifactPreview(target, "art-old", "image/jpeg")).toBeUndefined();
+    expect([...state.files.keys()].some((uri) => uri.includes("art-old"))).toBe(false);
+  });
 });

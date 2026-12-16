@@ -77,7 +77,18 @@ type SeedUploadedImagePreview = (
   target: { botId: string } | { groupId: string },
   artifactId: string,
   mimeType: string,
-  source: { previewUri?: string; contentBase64?: string; size?: { width: number; height: number } },
+  source: {
+    previewUri?: string;
+    contentBase64?: string;
+    size?: { width: number; height: number };
+    expectedScope?: {
+      apiBase: string;
+      spaceId: string | null;
+      userId: string;
+      cacheSession: string;
+      generation: number;
+    };
+  },
 ) => Promise<void>;
 
 export async function deliverSend(
@@ -128,6 +139,13 @@ export async function deliverSend(
               pending.width && pending.height
                 ? { width: pending.width, height: pending.height }
                 : undefined,
+            expectedScope: {
+              apiBase: attempt.apiBase,
+              spaceId: attempt.spaceId,
+              userId: attempt.userId,
+              cacheSession: attempt.cacheSession,
+              generation: attempt.session,
+            },
           }),
         );
       }

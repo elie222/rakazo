@@ -332,6 +332,14 @@ export function peekImageArtifactPreview(
   return cached;
 }
 
+type ExpectedArtifactScope = {
+  apiBase: string;
+  spaceId: string | null;
+  userId: string;
+  cacheSession: string;
+  generation: number;
+};
+
 /**
  * Seeds the local artifact cache immediately after uploading an image so the sent chat message
  * renders from the bytes already on device instead of downloading them back from the server.
@@ -340,9 +348,21 @@ export async function seedImageArtifactPreview(
   target: MobileArtifactTarget,
   artifactId: string,
   mimeType: string,
-  source: { previewUri?: string; contentBase64?: string; size?: ImageSize },
+  source: {
+    previewUri?: string;
+    contentBase64?: string;
+    size?: ImageSize;
+    expectedScope?: ExpectedArtifactScope;
+  },
 ): Promise<void> {
   if (!mimeType.startsWith("image/")) return;
+  const expected = source.expectedScope;
+  const matchesCurrent = () =>
+    !expected ||
+    (currentApiBase() === expected.apiBase &&
+      currentSessionGeneration() === expected.generation &&
+      selectedSpaceId() === expected.spaceId);
+  if (!matchesCurrent()) return;
   const previewKey = currentPreviewKey(target, artifactId, mimeType);
   const knownSize =
     source.size && source.size.width > 0 && source.size.height > 0 ? source.size : undefined;
@@ -355,6 +375,20 @@ export async function seedImageArtifactPreview(
   }
   const scope = await artifactScope();
   assertCurrent(scope);
+  if (
+    expected &&
+    (scope.context.apiBase !== expected.apiBase ||
+      scope.generation !== expected.generation ||
+      scope.selectionId !== expected.spaceId ||
+      scope.userId !== expected.userId ||
+      scope.namespace !== expected.cacheSession)
+  ) {
+    if (resolvedImagePreviews.delete(previewKey)) {
+      const listeners = previewListeners.get(previewKey);
+      if (listeners) for (const listener of listeners) listener();
+    }
+    return;
+  }
   const key = requestKey(target, artifactId, mimeType);
   if (scope.downloads.has(key)) return;
   const { file, metadata } = artifactCacheLocation(scope, target, artifactId, mimeType);
