@@ -15,6 +15,7 @@
   "packages/adapters/src/computers/screens/linux-desktop.focus.test.ts",
   "packages/adapters/src/credential-providers/example-gateway.test.ts",
   "packages/adapters/src/credential-providers/vaultwarden-gateway.test.ts",
+  "packages/adapters/src/credential-proxy/credential-proxy-shell.test.ts",
   "packages/adapters/src/mcp/mcp-connector-launch.test.ts",
   "packages/adapters/src/mcp/mcp-package-installer.test.ts",
   "packages/adapters/src/providers/agent-cli/antigravity/owner-sign-in.test.ts",

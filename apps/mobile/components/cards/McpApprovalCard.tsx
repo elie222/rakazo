@@ -1,22 +1,22 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
+import { mcpAppLogo, mcpPresetLogo, mcpPresetSite } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewProps } from "react-native";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { signInToMcpServer } from "../../lib/integrations/mcp-oauth";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
+import { PluginIcon } from "../integrations/plugin-icon";
 import { NativeActionButton } from "../native/native-action-button";
 import { ThreadCard } from "./ThreadCard";
 
 const styles = StyleSheet.create({
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  badge: { alignItems: "center", borderRadius: 8, height: 28, justifyContent: "center", width: 28 },
-  badgeText: { fontSize: 12, fontWeight: "600" },
   description: { ...typeScale.secondary, opacity: 0.75 },
   header: { alignItems: "center", flexDirection: "row", gap: 12 },
   headline: { flex: 1, gap: 2 },
@@ -93,9 +93,12 @@ export function McpApprovalCard({
   return (
     <ThreadCard gap={8} accessibilityLabel={t`Connect MCP server ${ph({ name: block.name })}`}>
       <View style={styles.header}>
-        <View style={[styles.badge, { backgroundColor: native.fillPressed }]}>
-          <Text style={[styles.badgeText, { color: tokens.foreground }]}>M</Text>
-        </View>
+        <PluginIcon
+          name={block.name}
+          logo={mcpAppLogo(block.endpoint ?? null) ?? mcpPresetLogo(block.endpoint) ?? null}
+          site={mcpPresetSite(block.endpoint) ?? block.endpoint}
+          size={40}
+        />
         <View style={styles.headline}>
           <Text
             accessibilityActions={accessibilityActions}
