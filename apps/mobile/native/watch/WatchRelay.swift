@@ -15,6 +15,7 @@ import WatchConnectivity
 final class WatchRelay: NSObject, WCSessionDelegate {
   static let shared = WatchRelay()
   private static let surfaceHeader = "x-rakazo-client-surface"
+  private static let unfiledCallsKey = "rakazo.watch_unfiled_calls"
   private static let logger = Logger(subsystem: "com.rakazo.app", category: "WatchRelay")
   private var scope: UUID?
   private var identityRevision = UUID()
@@ -40,6 +41,18 @@ final class WatchRelay: NSObject, WCSessionDelegate {
   /// came from, so reloads skip fetching and decoding.
   private var avatars: [String: (source: Int, picture: WatchPicture?)] = [:]
   private var waiting: Task<(changed: Bool, through: Int), Error>?
+  private var filing = false
+  /// Calls that ended on the watch and are not in the chat yet. The watch hands each over once,
+  /// often as the app starts and has no session or network, so they outlive the process.
+  private var unfiledCalls: [WatchEndedCall] {
+    get {
+      UserDefaults.standard.data(forKey: Self.unfiledCallsKey)
+        .flatMap { try? JSONDecoder().decode([WatchEndedCall].self, from: $0) } ?? []
+    }
+    set {
+      UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: Self.unfiledCallsKey)
+    }
+  }
 
   private enum Change: String { case chat, roster, space, sessionUnavailable, sessionReady }
 
@@ -102,6 +115,7 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       break
     }
     publishRevision()
+    Task { await fileEndedCalls() }
   }
 
   /// The watch asks while the iPhone sleeps, so the session items expo-secure-store saved as
@@ -212,12 +226,28 @@ final class WatchRelay: NSObject, WCSessionDelegate {
       let call = try? JSONDecoder().decode(WatchEndedCall.self, from: data)
     else { return }
     Task { @MainActor in
-      let background = UIApplication.shared.beginBackgroundTask(withName: "WatchEndedCall")
-      defer { UIApplication.shared.endBackgroundTask(background) }
+      unfiledCalls.append(call)
+      await fileEndedCalls()
+    }
+  }
+
+  private func fileEndedCalls() async {
+    guard sessionReady, !filing, !unfiledCalls.isEmpty else { return }
+    filing = true
+    let background = UIApplication.shared.beginBackgroundTask(withName: "WatchEndedCall")
+    defer {
+      filing = false
+      UIApplication.shared.endBackgroundTask(background)
+    }
+    while let call = unfiledCalls.first {
       do { try await file(call) }
-      catch {
+      catch MessageBotError.rejected(let status, _) where status != 429 {
+        // The server would refuse it later too, as when the bot is gone.
+      } catch {
         Self.logger.warning("Filing a watch call failed (code: \((error as NSError).code, privacy: .public))")
+        return
       }
+      unfiledCalls.removeFirst()
     }
   }
 
