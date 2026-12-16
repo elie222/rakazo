@@ -103,6 +103,7 @@ import type {
   SpeechClip,
   VoiceCapabilities,
   VoiceInfo,
+  VoiceListOptions,
   VoiceModelInfo,
   VoiceSynthesizeRequest,
   VoiceTranscribeRequest,
@@ -814,16 +815,12 @@ export interface VoiceProvider {
   listVoices(
     apiKey: string,
     context: AdapterContext,
-    options?: {
-      language?: string;
-      model?: string;
-      realtimeModel?: string;
-      confirmedOnly?: boolean;
-      realtime?: boolean;
-    },
+    options?: VoiceListOptions,
   ): Promise<VoiceInfo[]>;
   /** The speech models the account can pick from, for providers that list them. */
   listModels?(apiKey: string, context: AdapterContext): Promise<VoiceModelInfo[]>;
+  /** Look up one voice by id, for providers where users paste voice ids not in the listing. */
+  lookupVoice?(apiKey: string, voiceId: string, context: AdapterContext): Promise<VoiceInfo>;
   synthesize(request: VoiceSynthesizeRequest, context: AdapterContext): Promise<SpeechClip>;
   transcribe?(
     request: VoiceTranscribeRequest,
