@@ -2680,7 +2680,12 @@ it("loads authorized connection context for discovery, creation validation and c
 
   // An app the Space's owner hasn't allowed is out of the check, as it is out of runs.
   rules.length = 0;
-  policy = { membersCreateBots: true, restrictTools: true, allowedTools: ["app:slack"] };
+  policy = {
+    membersCreateBots: true,
+    restrictTools: true,
+    allowedTools: ["app:slack"],
+    meetingActions: [],
+  };
   await checkRoutineWatch(deps, routine).catch(() => undefined);
   expect(vi.mocked(deps.connector!.discoverTools).mock.lastCall?.[0]).toMatchObject({
     connectedConnections: [],
