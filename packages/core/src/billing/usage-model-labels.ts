@@ -1,13 +1,20 @@
 import type {
   ModelCatalogEntry,
+  ModelCredential,
   RpcOutput,
   UsageBreakdown,
   UsageBreakdownBot,
 } from "@rakazo/contracts";
+import { connectionDisplayName } from "@rakazo/contracts/model-backups";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts/model-connections";
 import { canonicalPiProviderId } from "@rakazo/contracts/model-provider";
 
 type ModelIdentity = UsageBreakdown["modelOptions"][number];
 type CatalogName = Pick<ModelCatalogEntry, "provider" | "id" | "label" | "providerName">;
+type Connection = Pick<
+  ModelCredential,
+  "provider" | "label" | "endpointName" | "modelId" | "enabledModelIds"
+>;
 
 export const usageModelKey = ({ provider, model }: ModelIdentity) =>
   JSON.stringify([provider, model]);
@@ -68,10 +75,31 @@ export function usageBotLabel(
   return bot.deleted ? deletedName(bot.name) : bot.name;
 }
 
+/** Usage is grouped by provider and model, so a shared model can only show its provider. */
+function compatibleConnectionNames(
+  connections: readonly Connection[],
+  providerName = OPENAI_COMPATIBLE_PROVIDER_ID,
+) {
+  const names = new Map<string, string | undefined>();
+  for (const connection of connections) {
+    if (connection.provider !== OPENAI_COMPATIBLE_PROVIDER_ID) continue;
+    const name = connectionDisplayName(connection, providerName);
+    const ids = new Set(
+      connection.enabledModelIds ?? (connection.modelId ? [connection.modelId] : []),
+    );
+    for (const id of ids) {
+      const key = usageModelKey({ provider: connection.provider, model: id });
+      names.set(key, names.has(key) || name === providerName ? undefined : name);
+    }
+  }
+  return names;
+}
+
 export function usageModelLabels(
   models: ModelIdentity[],
   catalog: readonly CatalogName[],
-  fallbackLabel: string,
+  fallbackLabel: string | undefined,
+  connections: readonly Connection[] = [],
 ) {
   const catalogModels = new Map<string, CatalogName>();
   const providerNames = new Map<string, string>();
@@ -83,12 +111,18 @@ export function usageModelLabels(
       providerNames.set(provider, entry.providerName);
     }
   }
+  const connectionNames = compatibleConnectionNames(
+    connections,
+    providerNames.get(OPENAI_COMPATIBLE_PROVIDER_ID),
+  );
   const labelsFor = ({ provider, model }: ModelIdentity) => {
     const canonical = canonicalPiProviderId(provider);
-    const entry = catalogModels.get(usageModelKey({ provider: canonical, model }));
+    const key = usageModelKey({ provider: canonical, model });
+    const entry = catalogModels.get(key);
     return {
-      modelLabel: entry?.label ?? fallbackLabel,
-      providerLabel: entry?.providerName ?? providerNames.get(canonical),
+      modelLabel: entry?.label ?? fallbackLabel ?? model,
+      providerLabel:
+        connectionNames.get(key) ?? entry?.providerName ?? providerNames.get(canonical),
     };
   };
   const names = models.map((model) => ({ key: usageModelKey(model), ...labelsFor(model) }));
