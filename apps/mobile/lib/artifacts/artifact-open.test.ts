@@ -47,7 +47,10 @@ vi.mock("expo-file-system", () => {
     text() {
       return Promise.resolve(this.textSync());
     }
-    copySync() {}
+    copySync(dest?: { uri: string }) {
+      const bytes = state.files.get(this.uri);
+      if (dest && bytes !== undefined) state.files.set(dest.uri, bytes);
+    }
   }
   class Directory extends Node {}
   return { File, Directory, Paths: { cache: { uri: "file:///cache" } } };
@@ -313,5 +316,27 @@ describe("artifact preview caches", () => {
     await expect(api.imageArtifactUri(target, "art-2", "image/png")).rejects.toThrow("offline");
     await api.imageArtifactUri(target, "art-2", "image/png");
     expect(artifactFetches()).toBe(3);
+  });
+
+  it("seeds uploaded image previews locally so chat renders without re-downloading", async () => {
+    const api = await load();
+    state.files.set("file:///picker/photo.jpg", "local-bytes");
+    const seeding = api.seedImageArtifactPreview(target, "art-local", "image/jpeg", {
+      previewUri: "file:///picker/photo.jpg",
+      contentBase64: "bG9jYWw=",
+      size: { width: 800, height: 600 },
+    });
+    // Available synchronously before the disk copy settles.
+    expect(api.peekImageArtifactPreview(target, "art-local", "image/jpeg")).toEqual({
+      uri: "file:///picker/photo.jpg",
+      size: { width: 800, height: 600 },
+    });
+    await seeding;
+    const preview = await api.imageArtifactPreview(target, "art-local", "image/jpeg");
+    expect(preview.size).toEqual({ width: 800, height: 600 });
+    expect(artifactFetches()).toBe(0);
+    // A session change invalidates the synchronous preview cache.
+    state.generation += 1;
+    expect(api.peekImageArtifactPreview(target, "art-local", "image/jpeg")).toBeUndefined();
   });
 });

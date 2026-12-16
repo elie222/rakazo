@@ -73,11 +73,19 @@ export type SendAttempt = {
 
 const UPLOAD_TIMEOUT_MS = 60_000;
 
+type SeedUploadedImagePreview = (
+  target: { botId: string } | { groupId: string },
+  artifactId: string,
+  mimeType: string,
+  source: { previewUri?: string; contentBase64?: string; size?: { width: number; height: number } },
+) => Promise<void>;
+
 export async function deliverSend(
   payload: SendPayload,
   attempt: SendAttempt,
   request: typeof rpc,
   foregroundCalendarDeviceKey?: () => string | undefined,
+  seedImagePreview?: SeedUploadedImagePreview,
 ): Promise<number | undefined> {
   const { plan, groupTarget, botTarget, reroutedToGroup, attachments } = payload;
   const target = groupTarget
@@ -92,6 +100,7 @@ export async function deliverSend(
       });
     return undefined;
   }
+  const artifactTarget = groupTarget ? { groupId: groupTarget } : { botId: botTarget! };
   const artifactIds: string[] = [];
   for (const [index, pending] of attachments.entries()) {
     let id = attempt.artifactIds.get(pending.id);
@@ -109,6 +118,19 @@ export async function deliverSend(
       );
       id = artifact.id;
       attempt.artifactIds.set(pending.id, id);
+      if (seedImagePreview && pending.mimeType.startsWith("image/")) {
+        void bestEffort(
+          "seed uploaded image preview",
+          seedImagePreview(artifactTarget, id, pending.mimeType, {
+            previewUri: pending.previewUri,
+            contentBase64: pending.contentBase64,
+            size:
+              pending.width && pending.height
+                ? { width: pending.width, height: pending.height }
+                : undefined,
+          }),
+        );
+      }
     }
     artifactIds.push(id);
   }
@@ -154,6 +176,7 @@ type Config = {
   ): Promise<unknown>;
   scope(): OutboxScope | null;
   foregroundCalendarDeviceKey?(): string | undefined;
+  seedImagePreview?: SeedUploadedImagePreview;
   serverReachable(): boolean;
   /** True while a password change may have revoked the session before replacing it. */
   passwordChanging(): boolean;
@@ -441,6 +464,7 @@ export function sendWaitingMessages(force = false): Promise<void> {
             attempt,
             request,
             config.foregroundCalendarDeviceKey,
+            config.seedImagePreview,
           );
           // The retry under the new session gets the same seq back for the same nonce.
           if (stale()) {
