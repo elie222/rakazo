@@ -251,6 +251,8 @@ export const ZH_TW_MESSAGES: Record<string, string> = {
   "{name} was removed.": "「{name}」已被移除。",
   "Move to Trash": "丟到垃圾桶",
   "Can't read this part of the screen.": "無法讀取螢幕的這個部分。",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "「指向提問」可用於其他 App。請將 Rakazo 視窗移到一旁。",
   "Can't tell which window is on top here.": "無法判斷這裡哪個視窗在最上層。",
   "Password fields can't be picked.": "無法選取密碼欄位。",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":

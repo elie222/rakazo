@@ -260,6 +260,8 @@ export const HE_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} הוסר.",
   "Move to Trash": "העבר לפח",
   "Can't read this part of the screen.": "לא ניתן לקרוא את החלק הזה של המסך.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "התכונה ״הצבעה ושאלה״ פועלת באפליקציות אחרות. יש להזיז את חלון Rakazo הצידה.",
   "Can't tell which window is on top here.": "לא ניתן לדעת איזה חלון נמצא למעלה כאן.",
   "Password fields can't be picked.": "לא ניתן לבחור שדות סיסמה.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":

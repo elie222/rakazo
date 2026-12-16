@@ -263,6 +263,8 @@ export const TR_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} kaldırıldı.",
   "Move to Trash": "Çöp Sepetine Taşı",
   "Can't read this part of the screen.": "Ekranın bu kısmı okunamıyor.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "“Göster ve sor” diğer uygulamalarda çalışır. Rakazo penceresini kenara taşıyın.",
   "Can't tell which window is on top here.":
     "Burada hangi pencerenin en üstte olduğu anlaşılamıyor.",
   "Password fields can't be picked.": "Parola alanları seçilemez.",

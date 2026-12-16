@@ -270,6 +270,8 @@ export const NL_MESSAGES: Record<string, string> = {
   "{name} was removed.": "{name} is verwijderd.",
   "Move to Trash": "Verplaats naar prullenmand",
   "Can't read this part of the screen.": "Dit deel van het scherm kan niet worden gelezen.",
+  "Point and Ask works in other apps. Move Rakazo out of the way.":
+    "‘Aanwijzen en vragen’ werkt in andere apps. Schuif het Rakazo-venster opzij.",
   "Can't tell which window is on top here.": "Hier is niet te zien welk venster bovenaan ligt.",
   "Password fields can't be picked.": "Wachtwoordvelden kunnen niet worden gekozen.",
   "Picking isn't available on this desktop. Press Enter to ask without picking.":
