@@ -42,6 +42,19 @@ describe("prompt version", () => {
     expect(text).toContain("Prefer tools over claiming you already did the work.");
     expect(text).toContain("reply_target");
   });
+
+  it("leaves operator policy out of the release fingerprint", () => {
+    const previous = process.env.RAKAZO_OPERATOR_INSTRUCTIONS;
+    process.env.RAKAZO_OPERATOR_INSTRUCTIONS = "SENTINEL_OPERATOR_POLICY";
+    try {
+      const rendered = JSON.stringify(promptVersionParts());
+      expect(rendered).not.toContain("SENTINEL_OPERATOR_POLICY");
+      expect(rendered).not.toContain("<operator_instructions>");
+    } finally {
+      if (previous === undefined) delete process.env.RAKAZO_OPERATOR_INSTRUCTIONS;
+      else process.env.RAKAZO_OPERATOR_INSTRUCTIONS = previous;
+    }
+  });
 });
 
 // Use the production bundler, then execute only its artifact outside the source tree.
