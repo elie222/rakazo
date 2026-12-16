@@ -19,6 +19,7 @@ interface ComposeService {
   build?: unknown;
   restart?: string;
   logging?: { options?: Record<string, string> };
+  healthcheck?: { test?: string[] };
 }
 
 const composeDir = path.resolve(import.meta.dirname, "../../compose");
@@ -80,6 +81,10 @@ describe("every self-hosted stack", () => {
       .filter(([, service]) => !service.logging?.options?.["max-size"])
       .map(([name]) => name);
     expect(uncapped).toEqual([]);
+  });
+
+  it.each(stacks)("waits for Postgres over TCP in $file", ({ services }) => {
+    expect(services.postgres?.healthcheck?.test?.join(" ")).toContain("pg_isready -h 127.0.0.1");
   });
 });
 

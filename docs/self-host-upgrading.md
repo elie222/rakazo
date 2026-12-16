@@ -14,7 +14,20 @@ Without network access the lookup fails quietly and no notice appears.
 
 ## Upgrade
 
-A Compose deployment on a published release tag upgrades by moving that tag:
+An install made with `install-images.sh` upgrades by running the installer again from its folder. It
+keeps `.env`, replaces `docker-compose.images.yml` and starts the new images:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/elie222/rakazo/main/infra/compose/install-images.sh
+bash install-images.sh
+```
+
+This follows `RAKAZO_IMAGE_TAG` in `.env`. After **Update server** or a scheduled update, that and
+`RAKAZO_COMPUTER_IMAGE_TAG` name one exact build (`sha-<full-commit>`), so the installer stays on it.
+To follow releases again, set both to `latest` first, unless the build is newer than the latest
+release: an update may already have changed the database in ways older images do not support.
+
+A production Compose deployment on a published release tag upgrades by moving that tag:
 
 ```bash
 docker compose --env-file .env -f infra/compose/docker-compose.prod.yml pull api worker web
