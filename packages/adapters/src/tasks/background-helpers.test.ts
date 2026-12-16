@@ -38,7 +38,12 @@ function providerIds(provider: unknown): string[] | null {
 }
 
 function harness(
-  overrides: { trigger?: string; threadBotId?: string | null; providers?: string[] } = {},
+  overrides: {
+    trigger?: string;
+    threadBotId?: string | null;
+    providers?: string[];
+    helperStatuses?: string[];
+  } = {},
 ) {
   const createRun = vi.fn(async (_args: unknown) => ({ id: "helper-run" }));
   const credentials = (overrides.providers ?? []).map((provider) => ({
@@ -69,7 +74,11 @@ function harness(
     task: { create: vi.fn(async () => ({ id: "helper-task" })) },
     run: {
       findFirst: vi.fn(async () => null),
-      count: vi.fn(async () => 0),
+      count: vi.fn(
+        async ({ where }: { where: { status: { in: string[] } } }) =>
+          (overrides.helperStatuses ?? []).filter((status) => where.status.in.includes(status))
+            .length,
+      ),
       create: createRun,
     },
   };
@@ -141,6 +150,19 @@ describe("starting a background helper", () => {
     expect(h.prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 20_000,
     });
+  });
+
+  it("refuses a fifth working helper, but not while the others only wait on questions", async () => {
+    const working = harness({
+      helperStatuses: ["queued", "leased", "running", "waiting_takeover"],
+    });
+    await expect(startBackgroundHelper(working.ctx, START)).resolves.toEqual({
+      error: expect.stringContaining("4 subagents are already working"),
+    });
+    expect(working.createRun).not.toHaveBeenCalled();
+
+    const asking = harness({ helperStatuses: Array(4).fill("waiting_input") });
+    await expect(startBackgroundHelper(asking.ctx, START)).resolves.toMatchObject({ ok: true });
   });
 
   it("preserves the source user's attachments on the independent run", async () => {
