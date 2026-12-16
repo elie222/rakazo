@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.32.0] - 2026-12-16
+## [0.32.0] - 2026-12-17
 
 ### Security
 
@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Mobile:** If a live call starts without sending microphone audio, it switches to regular voice chat in the same call and asks you to repeat what you said.
 - Approval requests and questions stay visible even when a voice call transcript is collapsed.
 - Gemini transcription charges reflect reported audio use when available, releasing unused reservations.
 - **Mobile:** When a chat fails to refresh, you can see the error and retry while reading cached messages.
