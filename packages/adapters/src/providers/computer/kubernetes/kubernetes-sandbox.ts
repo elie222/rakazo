@@ -15,6 +15,7 @@ import type {
   PageBrowserCommand,
   PageBrowserResult,
 } from "@rakazo/adapter-kit";
+import { SandboxUnavailableError } from "@rakazo/adapter-kit";
 import { COMPUTER_CACHE_ENV } from "@rakazo/core/node/desktop-runtime";
 import { bestEffort } from "@rakazo/logging";
 import type { RawExecEvent } from "../../../computers/sandbox/exec-computer.js";
@@ -469,6 +470,7 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
             ports: [{ name: "screen", containerPort: READY_PORT, protocol: "TCP" }],
             // Matches the Docker computer: no capabilities, no privilege escalation, default seccomp.
             securityContext: {
+              runAsNonRoot: true,
               allowPrivilegeEscalation: false,
               capabilities: { drop: ["ALL"] },
               seccompProfile: { type: "RuntimeDefault" },
@@ -558,7 +560,16 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
   private async waitForReady(name: string, signal: AbortSignal): Promise<void> {
     const deadline = Date.now() + this.readyTimeoutMs;
     while (true) {
-      const pod = await this.readPod(name, signal);
+      let pod: V1Pod | undefined;
+      try {
+        pod = await this.readPod(name, signal);
+      } catch (error) {
+        // An API server that is briefly away says nothing about the pod, so keep waiting for it.
+        if (signal.aborted || isApiRefusal(error)) throw error;
+        if (Date.now() >= deadline) throw new SandboxUnavailableError({ cause: error });
+        await abortableDelay(500, signal);
+        continue;
+      }
       if (!pod) throw new Error(`Kubernetes pod ${name} disappeared while starting`);
       if (pod.metadata?.deletionTimestamp) throw computerGoneError("Kubernetes", name);
       if (isTerminalPod(pod)) {
@@ -573,9 +584,12 @@ export class KubernetesSandboxProvider extends ImageComputerSandbox {
         return;
       }
       if (Date.now() >= deadline) {
-        throw new Error(
-          `Kubernetes pod ${name} did not become ready within ${this.readyTimeoutMs} ms`,
-        );
+        const reason = podWaitingReason(pod);
+        throw new SandboxUnavailableError({
+          cause: new Error(
+            `Kubernetes pod ${name} did not become ready within ${this.readyTimeoutMs} ms${reason ? `: ${reason}` : ""}`,
+          ),
+        });
       }
       await abortableDelay(500, signal);
     }
@@ -786,6 +800,17 @@ function isTerminalPod(pod: V1Pod): boolean {
   return pod.status?.phase === "Failed" || pod.status?.phase === "Succeeded";
 }
 
+/** Why a pod is not up yet, such as an image that cannot be pulled or no node with room for it. */
+function podWaitingReason(pod: V1Pod): string | undefined {
+  const waiting = pod.status?.containerStatuses?.find((entry) => entry.name === CONTAINER_NAME)
+    ?.state?.waiting;
+  const unscheduled = pod.status?.conditions?.find(
+    (condition) => condition.type === "PodScheduled" && condition.status === "False",
+  );
+  const source = waiting ?? unscheduled;
+  return [source?.reason, source?.message].filter(Boolean).join(": ") || undefined;
+}
+
 function exitCode(status: V1Status): number {
   if (status.status === "Success") return 0;
   const cause = status.details?.causes?.find((entry) => entry.reason === "ExitCode");
@@ -796,6 +821,13 @@ function exitCode(status: V1Status): number {
 function isApiStatus(error: unknown, code: number): boolean {
   // ApiException carries the HTTP status as `code`.
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
+}
+
+/** The API server's answer to this request, which asking again would only repeat. */
+function isApiRefusal(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  const { code } = error;
+  return typeof code === "number" && code >= 400 && code < 500 && code !== 408 && code !== 429;
 }
 
 function positiveInteger(value: number | undefined, fallback: number): number {
