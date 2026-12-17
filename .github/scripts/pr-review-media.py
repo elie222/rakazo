@@ -51,6 +51,7 @@ def clip(directory, result, output):
     filters += ["mpdecimate", r"setpts=if(eq(N\,0)\,0\,PREV_OUTPTS+min(PTS-PREV_INPTS\,0.20/TB))",
                 "fps=25", "tpad=start_mode=clone:start_duration=0.4:stop_mode=clone:stop_duration=1.5"]
     subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-protocol_whitelist", "file",
+                    "-xerror", "-filter_threads", "2", "-threads", "2", "-max_pixels", "4194304",
                     "-f", "matroska", "-i", str(source), "-an", "-vf", ",".join(filters),
                     "-pix_fmt", "yuv420p", "-c:v", "libx264", "-movflags", "+faststart",
                     "-threads", "2", str(output)], check=True, timeout=45)

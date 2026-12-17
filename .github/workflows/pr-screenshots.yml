@@ -449,7 +449,9 @@ jobs:
           dir=/srv/pr-screenshots
           if [[ $video == view-* ]]; then dir=/srv/comparisons; fi
           sudo install -m 644 .github/scripts/pr-review-media.py /opt/pr-review-media.py
-          sudo -u pr-screenshots env -i PATH=/usr/bin:/bin python3 /opt/pr-review-media.py clip "$dir" "$RESULT" /srv/pr-screenshots/demo.mp4
+          # Bound each process, including FFmpeg and ffprobe, to 2 GiB of address space.
+          sudo -u pr-screenshots env -i PATH=/usr/bin:/bin OPENBLAS_NUM_THREADS=1 \
+            prlimit --as=2147483648:2147483648 -- python3 /opt/pr-review-media.py clip "$dir" "$RESULT" /srv/pr-screenshots/demo.mp4
           if [[ -s /srv/pr-screenshots/demo.mp4 && ! -L /srv/pr-screenshots/demo.mp4 ]]; then
             mkdir -p "$RUNNER_TEMP/shots"
             sudo cp /srv/pr-screenshots/demo.mp4 "$RUNNER_TEMP/shots/"
