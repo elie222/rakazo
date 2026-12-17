@@ -21,10 +21,9 @@ type BotLocalResourcesState = {
 /** Warn once local computers reserve, or would reserve after a restart, this much host memory. */
 const CAPACITY_WARNING_RATIO = 0.8;
 
-/** Preset values, plus the active value when a provider supplies one the presets do not offer. */
-function resourceValues(presets: readonly number[], selected: number): readonly number[] {
-  if (presets.includes(selected)) return presets;
-  return [...presets, selected].sort((left, right) => left - right);
+/** A provider value can still be selected after another window changes the default. */
+function resourceValues(presets: readonly number[], saved: number, selected: number) {
+  return [...new Set([...presets, saved, selected])].sort((left, right) => left - right);
 }
 
 function MemorySummary({
@@ -381,20 +380,24 @@ function LocalComputerResourcesEditor(props: EditorProps) {
                 label={t`Memory`}
                 value={String(effective.memoryGb)}
                 onChange={(value) => updateDraft({ memoryGb: Number(value) })}
-                options={resourceValues(LOCAL_MEMORY_GB, saved.memoryGb).map((gb) => ({
-                  value: String(gb),
-                  label: t`${gb} GB`,
-                }))}
+                options={resourceValues(LOCAL_MEMORY_GB, saved.memoryGb, effective.memoryGb).map(
+                  (gb) => ({
+                    value: String(gb),
+                    label: t`${gb} GB`,
+                  }),
+                )}
               />
               <ResourcePickerRow
                 id={cpusId}
                 label={t`CPUs`}
                 value={String(effective.cpus)}
                 onChange={(value) => updateDraft({ cpus: Number(value) })}
-                options={resourceValues(LOCAL_CPU_COUNTS, saved.cpus).map((cpus) => ({
-                  value: String(cpus),
-                  label: cpus === 1 ? t`1 CPU` : t`${cpus} CPUs`,
-                }))}
+                options={resourceValues(LOCAL_CPU_COUNTS, saved.cpus, effective.cpus).map(
+                  (cpus) => ({
+                    value: String(cpus),
+                    label: cpus === 1 ? t`1 CPU` : t`${cpus} CPUs`,
+                  }),
+                )}
               />
               <ResourcePickerRow
                 id={timeoutId}

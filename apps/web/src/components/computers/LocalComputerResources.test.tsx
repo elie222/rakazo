@@ -377,7 +377,7 @@ describe("BotLocalComputerResources", () => {
     expect(summary("bot")).toBe(usingDefaults);
   });
 
-  it("shows nonpreset values and keeps them when changing only timeout or recovery", async () => {
+  it("keeps a selected nonpreset value when defaults change during an edit", async () => {
     const providerDefaults: LocalComputerResources = {
       memoryGb: 3.5,
       cpus: 3,
@@ -396,6 +396,11 @@ describe("BotLocalComputerResources", () => {
     expect(select("CPUs")?.textContent).toContain("3 CPUs");
     await choose("Memory", "4 GB");
     await choose("Memory", "3.5 GB");
+    providerDefaults.memoryGb = 4;
+    await act(() => spaceChanged("localResources", root.queryClient));
+    await settle();
+    expect(summary("bot")).toContain("4 GB memory");
+    expect(select("Memory")?.textContent).toContain("3.5 GB");
     expect(select("Screen timeout")?.textContent).toContain("30 seconds");
 
     await choose("Screen timeout", "60 seconds");
