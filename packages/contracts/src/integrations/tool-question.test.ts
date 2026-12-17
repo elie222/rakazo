@@ -130,3 +130,16 @@ it("emphasizes approval text without interpreting links, HTML or incomplete mark
     `Read 2 items: \n• Monday, Tuesday\n• Friday\n\n${literal}`,
   );
 });
+
+it("keeps thread previews inert and decodes escaped punctuation after emphasis", () => {
+  const runs = toolApprovalText(
+    '**From:** support@example.test\n1. ***a&#8238;@example.test***: "I\\&#39;ve paid \\$5 &amp; \\*\\*ok\\*\\*."',
+  );
+  expect(runs.filter((run) => run.strong).map((run) => run.text)).toEqual([
+    "From:",
+    "a@example.test",
+  ]);
+  expect(runs.map((run) => run.text).join("")).toBe(
+    'From: support@example.test\n1. a@example.test: "I\'ve paid $5 & **ok**."',
+  );
+});

@@ -10,8 +10,10 @@ import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { UserDeviceGateway } from "@rakazo/adapters";
 import {
   LiveVoiceBridge,
+  resolveModelConnectionKey,
   VoiceProviderRefusedError,
   VoiceProviderUnavailableError,
+  voiceCallModelProvider,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
@@ -35,6 +37,7 @@ import {
 type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
 const MAX_DEPLOYMENT_LIVE_SECONDS = 600;
 
+/** Opens the live session of a call in the app with the account's own or the deployment's voice. */
 export async function openInAppRealtime(
   deps: VoiceDeps,
   actor: Actor,
@@ -80,9 +83,12 @@ export async function openInAppRealtime(
         );
       }
     }
-    const fallbacks = request.tools.some((tool) => tool.name === "screen")
-      ? []
-      : (deploymentPolicy?.liveFallbacks ?? []);
+    // Without that connection the call is refused: any other one is billed elsewhere.
+    const modelProvider = voiceCallModelProvider(providerId, loaded.cred.realtimeModel);
+    const fallbacks =
+      modelProvider || request.tools.some((tool) => tool.name === "screen")
+        ? []
+        : (deploymentPolicy?.liveFallbacks ?? []);
     let lastError: unknown;
     for (const backup of [undefined, ...fallbacks]) {
       request.signal?.throwIfAborted();
@@ -95,14 +101,16 @@ export async function openInAppRealtime(
       )
         continue;
       const id = backup?.provider ?? providerId;
-      const provider = await voiceProviderFor(deps, id);
+      const realtimeModel = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      const provider = await voiceProviderFor(deps, id, realtimeModel);
       if (!provider.openRealtimeSession) {
         throw new ClientError(
           "BAD_REQUEST",
           "Your configured voice provider does not support live speech-to-speech.",
         );
       }
-      const pricing = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
+      const rate = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
+      const pricing = realtimeModel && rate ? { ...rate, model: realtimeModel } : rate;
       const maxDurationSeconds =
         pricing &&
         (pricing.microsPerUnit > 0
@@ -137,16 +145,31 @@ export async function openInAppRealtime(
       let session: RealtimeVoiceSession;
       try {
         request.signal?.throwIfAborted();
-        session = await withVoiceConnection(id, loaded.linked, () =>
+        const openSession = async () =>
           provider.openRealtimeSession!(
             {
               ...request,
-              apiKey: backup?.connection.plaintext ?? loaded.apiKey,
+              apiKey: modelProvider
+                ? await resolveModelConnectionKey(
+                    { prisma: deps.prisma, secretStore: deps.secrets },
+                    { userId: actor.userId, spaceId: actor.spaceId },
+                    modelProvider,
+                    { signal: request.signal },
+                  )
+                : (backup?.connection.plaintext ?? loaded.apiKey),
               voiceId,
-              ...(backup ? { model: backup.pricing.model } : {}),
+              // GPT Live cannot act on the screen. On a key, such a call takes the key's standard
+              // model; on a sign-in it is refused, as that model would be billed elsewhere.
+              model:
+                backup?.pricing.model ??
+                (((request.delegation || modelProvider) && loaded.cred.realtimeModel) || undefined),
             },
             voiceContext(actor, request.signal),
-          ),
+          );
+        session = await withVoiceConnection(
+          modelProvider ?? id,
+          Boolean(modelProvider) || loaded.linked,
+          openSession,
         );
       } catch (error) {
         const limited = error instanceof ClientError && error.code === "VOICE_RATE_LIMITED";
@@ -218,6 +241,7 @@ function meteredSession(
     provider: providerId,
     maxDurationSeconds,
     session: {
+      delegates: session.delegates,
       interrupt: session.interrupt?.bind(session),
       appendImage: session.appendImage?.bind(session),
       appendText: session.appendText?.bind(session),

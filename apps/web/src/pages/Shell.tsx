@@ -6,7 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Suspense, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { CallCard } from "../components/call/CallCard";
-import { IncomingCall } from "../components/call/IncomingCall";
+import { LazyIncomingCall } from "../components/call/LazyIncomingCall";
 import { ComputerUpdateProgress } from "../components/computers/ComputerUpdateProgress";
 import { PageLoading } from "../components/PageLoading";
 import { PageViewHost } from "../components/pages/PageViewHost";
@@ -15,6 +15,7 @@ import { toolActivityPreference } from "../lib/chat/tool-activity-preference";
 import { composerEnterToSendPreference } from "../lib/composer/composer-enter-to-send-pref";
 import { PagesProvider, usePagesForChat } from "../lib/pages/pages";
 import { desktopBridge } from "../lib/platform/desktop";
+import { useDesktopMacApps } from "../lib/platform/desktop-mac-apps";
 import { usePreloadRecoveryState } from "../lib/platform/preload-recovery";
 import { botsSidebarDensityPreference } from "../lib/preferences/bots-sidebar-density-pref";
 import { chatPreferencesQuery, useChatPreferences } from "../lib/preferences/chat-preferences";
@@ -43,14 +44,13 @@ import { ChatComposerArea } from "./shell/composer/chat-composer-area";
 import { useComposerActions } from "./shell/composer/use-composer-actions";
 import { useComposerMentions } from "./shell/composer/use-composer-mentions";
 import { useComposerModelShortcuts } from "./shell/composer/use-composer-model-shortcuts";
-import { ComputerOverlay } from "./shell/computers/computer-overlay";
 import { ComputerPanel } from "./shell/computers/computer-panel";
 import { useComputerControls, useComputerState } from "./shell/computers/use-computer";
 import { HostComputerPrompt } from "./shell/host-computer-prompt";
 import { usePointAsk } from "./shell/point-ask/use-point-ask";
-import { rightPanelStorageKey } from "./shell/right-panel-state";
+import { rightPanelStorageKey, writeRightPanelState } from "./shell/right-panel-state";
 import { KeyboardShortcuts, ShellDialogs, useShellDialogs } from "./shell/shell-dialogs";
-import { AppOverlays, SettingsOverlays } from "./shell/shell-overlays";
+import { AppOverlays, ComputerOverlay, SettingsOverlays } from "./shell/shell-overlays";
 import { isApplePlatform } from "./shell/shell-shortcuts";
 import { ShellSidePanel } from "./shell/side-panel";
 import { ArchivedChats } from "./shell/sidebar/archived-chats";
@@ -249,6 +249,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
       roster: rosterSignals,
     },
   );
+  useDesktopMacApps(rpc, shellSpaceId, inGroup ? undefined : active?.id);
   const live = voiceStatus?.realtime && voiceStatus.ready;
   const pointAsk = usePointAsk({ bots, activeBotId: active?.id, navigate, me: bootstrapMe, live });
   const read = useChatRead({
@@ -522,14 +523,16 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     stopRun,
     setSendError: composer.setSendError,
   });
-  function openChatSettings(kind: "bot" | "group", id: string) {
-    const destKey =
-      userId && bootstrapMe?.spaceId
-        ? rightPanelStorageKey(userId, bootstrapMe.spaceId, kind, id)
-        : null;
-    rightPanel.openPanelInChat(destKey, kind === "bot" ? "settings" : "group-settings", () =>
-      navigate(kind === "bot" ? `/app/${id}` : `/app/g/${id}`),
-    );
+  function openChatSettings(kind: "bot" | "group", id: string, spaceId = bootstrapMe?.spaceId) {
+    const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
+    const nextPanel = kind === "bot" ? "settings" : "group-settings";
+    const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
+    if (spaceId && spaceId !== bootstrapMe?.spaceId) {
+      if (destKey) writeRightPanelState(destKey, nextPanel);
+      openSpaceChat(spaceId, path);
+      return;
+    }
+    rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
   }
 
   useRightPanelRestore({
@@ -549,6 +552,8 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const rosterDrop = useRosterDrop({
     rpc,
     bots,
+    spaces,
+    openSpaceId: bootstrapMe?.spaceId,
     reorderRosterBot: roster.reorderRosterBot,
     refreshBots,
     refreshGroupThread: (id) => refreshGroupThreadRef.current(id),
@@ -618,15 +623,17 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const chatMenu = useChatMenu({
     bots,
     groups,
+    spaces,
     rpc,
     sections: botSections,
     spaceId: bootstrapMe?.spaceId,
+    setSpaces,
     refreshBots,
     read,
     snooze,
     dialogs,
     openChatSettings,
-    navigate,
+    openSpaceChat,
   });
   if (!initialBotsLoaded && !initialLoadFailed) return <PageLoading />;
   const shell = (
@@ -839,16 +846,14 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
           />
         )}
       </ChatColumn>
-
       <PageViewHost />
       <CallCard onSettings={() => openSettings("voice")} />
-      <IncomingCall
+      <LazyIncomingCall
         {...voice}
         bots={!pointAsk && bootstrapMe?.phoneCallsEnabled ? bots : []}
         transcribe={voiceStatus ? Boolean(voiceStatus.transcribe) : undefined}
         onAnswered={(botId) => navigate(`/app/${botId}`)}
       />
-
       <ShellSidePanel
         rpc={rpc}
         panel={panel}
@@ -960,7 +965,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
         modelPicker={chatPreferences.composerModelPicker}
       />
-
       {computerOpen && computerBot ? (
         <ComputerOverlay
           {...computerControls.screenProps}

@@ -7,6 +7,7 @@ import type {
   ConnectorTool,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import { mcpApprovalProvider } from "@rakazo/core";
 import type { McpServer, PrismaClient } from "@rakazo/db";
 import { usableMcpServerIn } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -329,6 +330,7 @@ export class McpConnector implements ConnectorProvider {
               description: tool.description ?? tool.name,
               ...mcpToolFields(tool, server.transport === "stdio" ? undefined : server.endpoint, {
                 peer,
+                serverName: server.name,
                 approval: {
                   connection: {
                     id: server.id,
@@ -531,6 +533,9 @@ export class McpConnector implements ConnectorProvider {
     }
     const { server } = assignment;
     const { toolName, appResourceUri } = call.route;
+    const { askPerson } = context;
+    const requestedBy =
+      server.transport === "stdio" ? undefined : mcpApprovalProvider(server.endpoint);
     const outcome = await this.invokeMcpTool(
       server,
       context,
@@ -549,7 +554,10 @@ export class McpConnector implements ConnectorProvider {
           asker: {
             owner: context.runId ?? context.operationId,
             source: server.name,
-            ask: context.askPerson,
+            ask:
+              requestedBy && askPerson
+                ? (question, signal) => askPerson({ ...question, requestedBy }, signal)
+                : askPerson,
           },
         }),
       call.approvalBinding,

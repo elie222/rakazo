@@ -1,9 +1,15 @@
 import type { Api, Message, Model } from "@earendil-works/pi-ai";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { locationSecrets } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { createRuntimeContextPolicy } from "../../runtime/context/runtime-context.js";
 import { toolResultRecoveryNotice } from "../../runtime/context/tool-result-recovery.prompt.js";
-import { restoreTurnCheckpoint, serializeTurnCheckpoint } from "./turn-checkpoint.js";
+import { resumeActions } from "./run-turn-pause.js";
+import {
+  restoreTurnCheckpoint,
+  resumingTurnCheckpointCalls,
+  serializeTurnCheckpoint,
+} from "./turn-checkpoint.js";
 
 const assistant = {
   role: "assistant",
@@ -27,6 +33,122 @@ const checkpoint = {
 };
 
 describe("turn checkpoint", () => {
+  it("removes one-time positions from choice labels saved for resume", () => {
+    const actions = [
+      { id: "choice-1", label: "Near 45,5N" },
+      { id: "choice-2", label: "Home" },
+    ];
+    expect(resumeActions(actions, locationSecrets("45.500"))).toEqual([
+      { id: "choice-1", label: "Near [redacted]" },
+      actions[1],
+    ]);
+    expect(resumeActions(actions)).toEqual(actions);
+  });
+
+  it.each(["ask_user", "use_tool"])("keeps a redacted %s waiting for its answer", (name) => {
+    const turn = structuredClone(checkpoint);
+    const message = turn.messages[1]!;
+    if (message.role !== "assistant") throw new Error("expected assistant");
+    const ask = { question: "Near 45.500?" };
+    message.content = [
+      {
+        type: "toolCall",
+        name,
+        id: "pending",
+        arguments: name === "ask_user" ? ask : { name: "ask_user", arguments: ask },
+      },
+    ];
+    const blob = serializeTurnCheckpoint(turn, locationSecrets("45.500"));
+    expect(blob).not.toContain("45.500");
+    expect(
+      resumingTurnCheckpointCalls(
+        restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" }),
+      ),
+    ).toMatchObject([{ id: "pending", name }]);
+  });
+
+  it("keeps reply metadata when the shared latitude rounds to one degree", () => {
+    const reply = {
+      version: 1,
+      keptResultChars: 1,
+      assembled: "Near 1.000",
+      messageSegments: [{ latitude: 1 }, { kind: "steps", steps: [{ label: "Search", count: 1 }] }],
+    };
+    const blob = serializeTurnCheckpoint({ ...checkpoint, reply }, locationSecrets("1.000"));
+    expect(JSON.parse(blob).reply).toEqual({
+      version: 1,
+      keptResultChars: 1,
+      assembled: "Near [redacted]",
+      messageSegments: [
+        { latitude: "[redacted]" },
+        { kind: "steps", steps: [{ label: "Search", count: 1 }] },
+      ],
+    });
+  });
+
+  it("redacts location secrets from quota continuation and background shell output", () => {
+    const interrupted = {
+      ...assistant,
+      content: [{ type: "text", text: "Near 45.500" }],
+      stopReason: "error",
+      errorMessage: "Provider quota exhausted",
+    } as Message;
+
+    const turn = {
+      ...checkpoint,
+      pendingToolCallId: "",
+      messages: [checkpoint.messages[0]!, interrupted],
+      quotaWait: true as const,
+      quotaSchedule: { retryAt: 2000000000000, startedAt: 1900000000000 },
+      quotaContinuation: { tail: "Near 45.500" },
+      quotaShellOutput: { content: "Shell reported position 45.500" },
+    };
+
+    const blob = serializeTurnCheckpoint(turn, locationSecrets("45.500"));
+
+    expect(blob).not.toContain("45.500");
+
+    const saved = JSON.parse(blob);
+
+    expect(saved.quotaContinuation.tail).toBe("Near [redacted]");
+    expect(saved.quotaShellOutput.content).toBe(
+      "Shell reported position [redacted]",
+    );
+    expect(saved.quotaSchedule).toEqual(turn.quotaSchedule);
+
+    const restored = restoreTurnCheckpoint(blob, {
+      provider: "fixture",
+      id: "first",
+    });
+
+    expect(JSON.stringify(restored)).not.toContain("45.500");
+    expect(restored.messages).toContainEqual(
+      expect.objectContaining({
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: "Near [redacted]" }],
+      }),
+    );
+    expect(restored.messages).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        content: "Shell reported position [redacted]",
+      }),
+    );
+    expect(
+      restored.messages.some(
+        (message) =>
+          message.role === "assistant" && message.stopReason === "error",
+      ),
+    ).toBe(false);
+
+    // Serialization must not mutate the live checkpoint.
+    expect(turn.quotaContinuation.tail).toBe("Near 45.500");
+    expect(turn.quotaShellOutput.content).toBe(
+      "Shell reported position 45.500",
+    );
+  });
+
   it("round trips deterministically and preserves its original prefix", () => {
     const blob = serializeTurnCheckpoint(checkpoint);
     const first = restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" });
@@ -43,6 +165,23 @@ describe("turn checkpoint", () => {
         { provider: "fixture", id: "first" },
       ).messages,
     ).toEqual(checkpoint.messages);
+  });
+  it("drops signed reasoning on the same model after location redaction", () => {
+    const turn = structuredClone(checkpoint);
+    const message = turn.messages[1]!;
+    if (message.role !== "assistant") throw new Error("expected an assistant message");
+    message.content.unshift(
+      { type: "thinking", thinking: "Near 45.5", thinkingSignature: "signed-position" },
+      { type: "thinking", thinking: "Near 45.5", thinkingSignature: "reasoning_content" },
+    );
+    const blob = serializeTurnCheckpoint(turn, locationSecrets("45.500"));
+    const restored = restoreTurnCheckpoint(blob, { provider: "fixture", id: "first" });
+    expect(restored.messages[1]).toMatchObject({
+      content: [
+        { type: "thinking", thinking: "Near [redacted]", thinkingSignature: "reasoning_content" },
+        { type: "toolCall", id: "pending" },
+      ],
+    });
   });
   it("strips thinking when the model changes", () => {
     const restored = restoreTurnCheckpoint(serializeTurnCheckpoint(checkpoint), {

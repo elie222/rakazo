@@ -152,6 +152,20 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe("Point and Ask controller", () => {
+  it("keeps the first-use hint through hover and clears it on selection", async () => {
+    const { point, frames, pick } = setup();
+    await point.activate(true);
+    await flush();
+    expect(frames.at(-1)?.hover?.kind).toBe("target");
+    expect(frames.at(-1)?.notice).toBeTruthy();
+    await pick(150);
+    expect(frames.at(-1)?.notice).toBeNull();
+    point.invalidate();
+    await point.activate();
+    await flush();
+    expect(frames.at(-1)?.notice).toBeNull();
+  });
+
   it("ties image access to the panel session and selected process", async () => {
     const { point, ask, confirmLive } = setup({ mac: true });
     const { session } = await ask(150);

@@ -1,4 +1,4 @@
-import type { ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
+import type { ConnectorRoute, ConnectorTool, DevSandboxProviderMethods } from "@rakazo/adapter-kit";
 import type { BotMessageIntent } from "@rakazo/contracts";
 import {
   disabledBuiltinToolSet,
@@ -31,7 +31,11 @@ import {
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
-import { agentConnectionTools, builtinAgentTools } from "../../tools/builtin.tool-definition.js";
+import {
+  agentConnectionTools,
+  builtinAgentTools,
+  macAppTools,
+} from "../../tools/builtin.tool-definition.js";
 import {
   attachFileWithScreenshot,
   shellDescription,
@@ -72,6 +76,13 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "list_calendars",
   "list_calendar_events",
   "list_reminders",
+  "search_notes",
+  "search_contacts",
+  "read_note",
+  "read_mac_messages",
+  "search_mac_mail",
+  "read_mac_mail",
+  "get_current_location",
   "search_history",
   "request_takeover",
   "run_subagent",
@@ -116,14 +127,33 @@ const COLLECTION_TOOL_NAMES = new Set(["collections", "save_collection"]);
 /** Offered only to a user who connected a wallet. */
 const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "paid_request"]);
 
+const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+
+const CONNECTOR_PREFIX = "connector__";
+
+function connectorAlias(route: ConnectorRoute) {
+  return `${CONNECTOR_PREFIX}${route.connectorId}__${route.toolName}`;
+}
+
+export function connectorExecutionName(name: string, route?: ConnectorRoute) {
+  return route && name === connectorAlias(route) ? route.toolName : name;
+}
 
 /**
  * The name a connector tool runs under in a run, or undefined when it would reach a built-in.
  * An installed tool runs by its route, so a colliding one takes the prefixed name.
  */
 export function dispatchToolName(tool: ConnectorTool): string | undefined {
-  if (!BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  // A provider cannot impersonate another route's alias or inherit its approvals.
+  const reserved = tool.name.startsWith(CONNECTOR_PREFIX);
+  if (!reserved && !BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  if (
+    (reserved || MAC_APP_NAMES.has(tool.name)) &&
+    tool.route?.toolName === tool.name &&
+    tool.route.connectorId !== "installed"
+  )
+    return connectorAlias(tool.route);
   const installId = tool.route?.connectorId === "installed" ? tool.route.resourceId : undefined;
   return installId && uniquifyInstalledToolName(installId, tool.name);
 }
@@ -271,6 +301,7 @@ export function selectBuiltinToolsForRun(options: {
   /** Their connected desktop can look at and drive its apps. */
   userComputerScreen?: boolean;
   /** One of their paired phones lets bots read its app usage. */
+  macApps?: boolean;
   phoneAppUsage?: boolean;
   /** The bot has an email address and this run is its owner's own, outside any group or channel. */
   emailInbox?: boolean;
@@ -377,6 +408,11 @@ export function selectBuiltinToolsForRun(options: {
       (options.userComputer || tool.name !== "user_computer_shell") &&
       (options.userComputer || options.userComputerScreen || tool.name !== "user_computer_list") &&
       (options.userComputerScreen || !USER_COMPUTER_SCREEN_TOOLS.has(tool.name)) &&
+      ((options.macApps &&
+        ownChatRun &&
+        (options.trigger === "user" || options.trigger === "follow_up") &&
+        !options.voiceCall) ||
+        !MAC_APP_NAMES.has(tool.name)) &&
       (options.phoneAppUsage || tool.name !== PHONE_APP_USAGE_TOOL) &&
       (options.routineItemsEnabled || tool.name !== ROUTINE_ITEMS_TOOL) &&
       ((options.phoneCallsEnabled && ownChatRun && !options.voiceCall) ||

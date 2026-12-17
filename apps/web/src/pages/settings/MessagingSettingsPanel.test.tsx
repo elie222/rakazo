@@ -29,7 +29,7 @@ const messaging = vi.hoisted(() => ({
     remove: vi.fn(),
   },
   deployment: {
-    list: vi.fn(async () => ({ available: false, providers: [] })),
+    list: vi.fn(async (): Promise<unknown> => ({ available: false, providers: [] })),
     save: vi.fn(),
     setEnabled: vi.fn(),
     remove: vi.fn(),
@@ -216,6 +216,36 @@ function rowButton(app: string, label: string, detail = "") {
   if (!button) throw new Error(`no ${label} on ${app}`);
   return button;
 }
+
+it("opens the server setup form without any active chat apps", async () => {
+  messaging.status.mockResolvedValue({
+    ...statusWith([]),
+    providers: [],
+    canManageDeployment: true,
+  });
+  messaging.deployment.list.mockResolvedValueOnce({
+    available: true,
+    providers: [
+      {
+        provider: "telegram",
+        label: "Telegram",
+        configured: false,
+        enabled: false,
+        source: "none",
+        webhookUrl: "https://api.example.test/api/v1/messaging/webhook/telegram",
+        fields: [{ key: "botToken", label: "Bot token", required: true, secret: true }],
+      },
+    ],
+  });
+  await renderOverlay();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  const setup = container.querySelector<HTMLButtonElement>(
+    '[data-testid="deployment-messaging-settings"] button',
+  );
+  expect(setup).not.toBeNull();
+  await act(async () => setup!.click());
+  expect(container.querySelector('input[type="password"]')).not.toBeNull();
+});
 
 function telegramItem() {
   return rowButton("Telegram", "Connect");

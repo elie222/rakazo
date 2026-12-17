@@ -3,7 +3,6 @@ import { useNow } from "@rakazo/chat-ui/hooks";
 import { BotAvatar, Button, cn, defaultBotAvatarValue } from "@rakazo/ui-web";
 import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
-import type { CallState } from "../../lib/calls/call-session";
 import {
   endCall,
   setCallMinimized,
@@ -11,6 +10,7 @@ import {
   toggleTranscript,
   useCallSession,
 } from "../../lib/calls/call-session";
+import type { CallState } from "../../lib/calls/call-state";
 import { useEventListener } from "../../lib/use-event-listener";
 import { CallWindow } from "./CallWindow";
 import { SpeechRateButton } from "./SpeechRateButton";

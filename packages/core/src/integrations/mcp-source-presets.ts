@@ -654,27 +654,34 @@ function normalizedPresetUrl(raw: string): string | null {
   }
 }
 
-const presetSiteByEndpoint = new Map<string, string>();
-const presetLogoByEndpoint = new Map<string, string>();
+const presetByEndpoint = new Map<string, SourcePreset>();
 for (const preset of MCP_SOURCE_PRESETS) {
   for (const candidate of [preset.url, preset.defaultUrl]) {
     const key = candidate ? normalizedPresetUrl(candidate) : null;
-    if (!key) continue;
-    if (preset.site && !presetSiteByEndpoint.has(key)) presetSiteByEndpoint.set(key, preset.site);
-    if (preset.logo && !presetLogoByEndpoint.has(key)) presetLogoByEndpoint.set(key, preset.logo);
+    if (key && !presetByEndpoint.has(key)) presetByEndpoint.set(key, preset);
   }
+}
+
+/** Built-in MCP preset whose URL matches `endpoint`. */
+export function mcpPresetForEndpoint(endpoint?: string | null): McpSourcePreset | undefined {
+  if (!endpoint) return undefined;
+  const key = normalizedPresetUrl(endpoint);
+  const preset = key ? presetByEndpoint.get(key) : undefined;
+  if (!preset) return undefined;
+  const { signInOrigins: _, replacedBy: __, ...publicPreset } = preset;
+  return publicPreset;
 }
 
 /** Homepage URL for a known MCP preset endpoint, so icons fall back to the brand's favicon. */
 export function mcpPresetSite(endpoint?: string | null): string | undefined {
   if (!endpoint) return undefined;
   const key = normalizedPresetUrl(endpoint);
-  return key ? presetSiteByEndpoint.get(key) : undefined;
+  return key ? presetByEndpoint.get(key)?.site : undefined;
 }
 
 /** Bundled artwork for a known MCP preset endpoint, when one ships with the app. */
 export function mcpPresetLogo(endpoint?: string | null): string | undefined {
   if (!endpoint) return undefined;
   const key = normalizedPresetUrl(endpoint);
-  return key ? presetLogoByEndpoint.get(key) : undefined;
+  return key ? presetByEndpoint.get(key)?.logo : undefined;
 }

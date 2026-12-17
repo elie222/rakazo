@@ -21,7 +21,7 @@ import { clearQuotaWaitActivity } from "./live-activity.js";
 import { payloadAuthor } from "./message-replies.js";
 import { isMidTurnCardMessage } from "./message-text.js";
 import type { SecretMatcher } from "./secret-matcher.js";
-import { createSecretMatcher, rangesAcrossBreaks } from "./secret-matcher.js";
+import { coordinateValues, protectedMatcher, rangesAcrossBreaks } from "./secret-matcher.js";
 
 export {
   clearQuotaWaitActivity,
@@ -740,6 +740,12 @@ export const REDACTED_MARKER = "[redacted]";
 /** Shorter lines, or lines with spaces such as a key's BEGIN header, also appear in ordinary text. */
 const MIN_SECRET_LINE_LENGTH = 16;
 
+/** Protect both literal forms. Only degree values get coordinate equivalence, even after copying a run's secrets. */
+export function locationSecrets(...values: string[]) {
+  const degrees = new Set(values.flatMap((value) => [value, value.replace(/^-/, "")]));
+  return [...degrees].flatMap((value) => [value, `${value}°`]);
+}
+
 /**
  * The values to hide for `secrets`: each value, and each long unspaced line of a multi-line value
  * such as a private key's body, since output that prints only some lines or joins them with
@@ -768,7 +774,7 @@ const matchers = new WeakMap<object, { from: string[]; matcher: SecretMatcher }>
  * weakly, so it goes with the array. Other iterables build a new one each time.
  */
 function matcherFor(secrets: Iterable<string>): SecretMatcher {
-  if (!Array.isArray(secrets)) return createSecretMatcher(protectedValues(secrets));
+  if (!Array.isArray(secrets)) return protectedMatcher(protectedValues(secrets));
   const cached = matchers.get(secrets);
   if (
     cached &&
@@ -776,7 +782,7 @@ function matcherFor(secrets: Iterable<string>): SecretMatcher {
     cached.from.every((value, index) => value === secrets[index])
   )
     return cached.matcher;
-  const matcher = createSecretMatcher(protectedValues(secrets));
+  const matcher = protectedMatcher(protectedValues(secrets));
   matchers.set(secrets, { from: [...secrets], matcher });
   return matcher;
 }
@@ -905,8 +911,11 @@ export function replySecretRanges(text: string, secrets: string[]) {
 
 export function createStreamingRedactor(secrets: string[]) {
   const values = protectedValues(secrets);
-  const matcher = createSecretMatcher(values);
-  // A loop, not a spread: a Vault of many-line values can pass more lengths than a call takes.
+  const numeric = coordinateValues(values);
+  const matcher = protectedMatcher(values, numeric);
+  // Angles and encoded coordinates have no fixed maximum length. Only release
+  // those streams at finish, when a subsequent chunk cannot extend a match.
+  const holdUntilFinish = numeric.size > 0;
   const maxLength = values.reduce((longest, value) => Math.max(longest, value.length), 0);
   let buffer = "";
   let covered = 0;
@@ -951,7 +960,7 @@ export function createStreamingRedactor(secrets: string[]) {
     push(chunk: string, separator = "") {
       if (separator === "\n\n" && values.length) breaks.push(buffer.length);
       buffer += separator + chunk;
-      return drain(false);
+      return holdUntilFinish ? "" : drain(false);
     },
     finish() {
       return drain(true);
