@@ -483,27 +483,53 @@ describe("computer provisioning", () => {
     await expectLocalHostSwitchRefused(harness);
   });
 
-  it.each([
-    {
-      case: "a failed cleanup error with a local snapshot",
+  it("refuses to switch a failed cleanup to a remote provider before claiming", async () => {
+    const harness = localComputerHarness({
+      kind: "fake",
       storedKind: "local-vm",
       row: { state: "error", localMemoryGb: 8 },
-    },
-    {
-      case: "an interrupted local claim recorded on a non-local kind",
-      storedKind: "docker",
-      row: { state: "booting", scope: "team", localMemoryGb: 8 },
-    },
+      stateful: true,
+    });
+    await expectLocalHostSwitchRefused(harness);
+  });
+
+  it.each([
+    { storedKind: "docker", localMemoryGb: 8, charge: 8 },
+    { storedKind: "local-vm", localMemoryGb: null, charge: 4 },
   ])(
-    "refuses to switch $case to a remote provider before claiming",
-    async ({ storedKind, row }) => {
+    "makes an abandoned $storedKind boot recoverable after a host change without freeing memory",
+    async ({ storedKind, localMemoryGb, charge }) => {
       const harness = localComputerHarness({
         kind: "fake",
         storedKind,
-        row,
+        localSizing: { memoryGb: 4, cpus: 2 },
+        row: { state: "booting", scope: "team", localMemoryGb },
         stateful: true,
       });
-      await expectLocalHostSwitchRefused(harness);
+      const { providerRef, updatedAt } = harness.row;
+      await expect(runLocalProvision(harness)).rejects.toMatchObject({
+        kind: "CONFLICT",
+        message: COMPUTER_HOST_SWITCH_ERROR,
+      });
+      expect(harness.provision).not.toHaveBeenCalled();
+      expect(harness.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ state: "booting", updatedAt }),
+        }),
+      );
+      expect(harness.row).toMatchObject({
+        state: "error",
+        kind: storedKind,
+        providerRef,
+        localMemoryGb: charge,
+      });
+      expect(harness.publishSpaceChange).toHaveBeenCalledWith(
+        deploymentModelChangesScope,
+        "computerUpdates",
+      );
+      const retry = localComputerHarness({ storedKind, row: harness.row, stateful: true });
+      await expect(runLocalProvision(retry)).resolves.toMatchObject({ kind: "local-vm" });
+      expect(retry.row.state).toBe("running");
     },
   );
 
