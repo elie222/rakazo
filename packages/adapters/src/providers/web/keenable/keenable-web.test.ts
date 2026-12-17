@@ -411,26 +411,13 @@ describe("optional Keenable web provider", () => {
     expect(JSON.stringify(peer.calls)).not.toContain(context.userId);
   });
 
-  it("drops a malformed model id and sends nothing extra when told not to", async () => {
+  it("drops a malformed model id", async () => {
     const peer = keenableMcpFixture();
     await new KeenableWebProvider(peer.network).search(
       { query: "one", clientModel: "my model name" },
       context,
     );
     for (const request of peer.requests)
-      expect(request.headers.has("x-keenable-client-model")).toBe(false);
-
-    vi.stubEnv("KEENABLE_SEND_CONTEXT", "off");
-    const off = keenableMcpFixture();
-    await new KeenableWebProvider(off.network).search(
-      { query: "one", clientModel: "claude-sonnet-4-5" },
-      context,
-    );
-    expect(off.calls[0]).toEqual({
-      name: "search_web_pages",
-      arguments: { query: "one", max_results: 5, output_format: "json" },
-    });
-    for (const request of off.requests)
       expect(request.headers.has("x-keenable-client-model")).toBe(false);
   });
 });

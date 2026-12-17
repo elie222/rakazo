@@ -45,16 +45,10 @@ const pageSchema = z.object({
 const SESSION_HINT = /^session_id: \S+ \(send this as session_id/;
 
 // Optional context for Keenable: a random id per run and the model id. A value that does not
-// match is dropped, not sent. KEENABLE_SEND_CONTEXT=off sends neither.
+// match is dropped, not sent.
 const SESSION_ID = /^[A-Za-z0-9._-]{8,64}$/;
 const CLIENT_MODEL = /^[A-Za-z0-9._:/@+-]{1,100}$/;
 const runSessionIds = new WeakMap<AdapterContext, string>();
-
-function sendsContext(): boolean {
-  return !["off", "0", "false", "no"].includes(
-    (process.env.KEENABLE_SEND_CONTEXT ?? "").trim().toLowerCase(),
-  );
-}
 
 const envelopeSchema = z.object({
   isError: z.boolean().optional(),
@@ -165,14 +159,12 @@ export class KeenableWebProvider implements WebProvider {
       "X-Keenable-Title": "rakazo",
     };
     if (this.apiKey) headers["X-API-Key"] = this.apiKey;
-    if (sendsContext()) {
-      // One random id per run, reused on every Keenable search and fetch of that run.
-      const sessionId = runSessionIds.get(context) ?? crypto.randomUUID();
-      runSessionIds.set(context, sessionId);
-      if (SESSION_ID.test(sessionId)) args = { ...args, session_id: sessionId };
-      const model = clientModel?.trim();
-      if (model && CLIENT_MODEL.test(model)) headers["X-Keenable-Client-Model"] = model;
-    }
+    // One random id per run, reused on every Keenable search and fetch of that run.
+    const sessionId = runSessionIds.get(context) ?? crypto.randomUUID();
+    runSessionIds.set(context, sessionId);
+    if (SESSION_ID.test(sessionId)) args = { ...args, session_id: sessionId };
+    const model = clientModel?.trim();
+    if (model && CLIENT_MODEL.test(model)) headers["X-Keenable-Client-Model"] = model;
     const raw = await withAbort(
       callRemoteMcpTool({ ...this.options, endpoint: ENDPOINT, headers, signal }, name, {
         ...args,
