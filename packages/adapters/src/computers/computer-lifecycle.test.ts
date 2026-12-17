@@ -48,7 +48,6 @@ import {
   waitForRunComputerLease,
 } from "./computer-lifecycle.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
-import { assertComputerStartCapacity } from "./local-computer-capacity.js";
 import { HostAwareSandbox } from "./sandbox/host-aware-sandbox.js";
 import {
   SandboxPausedError,
@@ -100,6 +99,7 @@ function localComputerHarness(
       scope: string;
       providerRef: string | null;
       localMemoryGb: number | null;
+      controlHolder: string;
     }>;
   } = {},
 ) {
@@ -149,6 +149,7 @@ function localComputerHarness(
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
+    computerExecutionLease: { findFirst: vi.fn().mockResolvedValue(null) },
     deploymentSettings: {
       findUnique: vi
         .fn()
@@ -231,9 +232,12 @@ function expectMemoryUpdate(
   else expect(harness.updateMany).toHaveBeenLastCalledWith(expected);
 }
 
-async function expectLocalHostSwitchRefused(harness: ReturnType<typeof localComputerHarness>) {
+async function expectLocalHostSwitchRefused(
+  harness: ReturnType<typeof localComputerHarness>,
+  options: { mode?: Parameters<typeof replaceComputer>[2] } = {},
+) {
   const before = { ...harness.row };
-  await expect(runLocalProvision(harness)).rejects.toMatchObject({
+  await expect(runLocalProvision(harness, options)).rejects.toMatchObject({
     name: "ClientError",
     kind: "CONFLICT",
     message: COMPUTER_HOST_SWITCH_ERROR,
@@ -593,21 +597,17 @@ describe("computer provisioning", () => {
         activeComputers: [active],
       });
       await expect(
-        assertComputerStartCapacity(
-          { prisma: harness.prisma, sandbox: harness.sandbox, hostMemoryBytes },
-          { id: "computer-1", scope: "dedicated", kind: "local-vm", homeKey: "bot-1" },
-        ),
-      ).rejects.toMatchObject({ kind: "CONFLICT" });
+        runLocalProvision(harness, { mode: "reset", hostMemoryBytes }),
+      ).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      expect(harness.updateMany).not.toHaveBeenCalled();
+      expect(harness.destroy).not.toHaveBeenCalled();
       expect(harness.provision).not.toHaveBeenCalled();
     }
-    const roomy = localComputerHarness({ localSizing: { memoryGb: 8, cpus: 2 } });
-    await expect(
-      assertComputerStartCapacity(
-        { prisma: roomy.prisma, sandbox: roomy.sandbox, hostMemoryBytes },
-        { id: "computer-1", scope: "dedicated", kind: "local-vm", homeKey: "bot-1" },
-      ),
-    ).resolves.toBeUndefined();
-    expect(roomy.provision).not.toHaveBeenCalled();
+    const roomy = localComputerHarness({ localSizing: { memoryGb: 8, cpus: 2 }, stateful: true });
+    await runLocalProvision(roomy, { mode: "reset", hostMemoryBytes });
+    expect(roomy.row).toMatchObject({ state: "running", localMemoryGb: 8 });
   });
 
   it("blocks an unconfigured env-sized 8 GB cold start against active legacy and recorded 8 GB rows on a 16 GB host", async () => {
@@ -1185,6 +1185,23 @@ describe("computer provisioning", () => {
         }),
       }),
     );
+  });
+
+  it("retains a charge during interrupted suspension without a saved VM reference", async () => {
+    const harness = localComputerHarness({
+      row: { scope: "team", state: "suspending", localMemoryGb: 8, providerRef: null },
+      provision: vi.fn().mockRejectedValue(new Error("provider offline")),
+    });
+    const setTimeoutReal = globalThis.setTimeout;
+    vi.stubGlobal("setTimeout", ((fn: (...args: never[]) => void, _ms?: number, ...args: never[]) =>
+      setTimeoutReal(fn, 0, ...args)) as unknown as typeof setTimeout);
+    try {
+      await expect(runLocalProvision(harness)).rejects.toThrow("provider offline");
+      expectMemoryUpdate(harness, "first", "booting", 8);
+      expectMemoryUpdate(harness, "last", "error", 8);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reclaims a stale suspending computer after the wait times out", async () => {
@@ -5670,6 +5687,94 @@ describe("computer replacement", () => {
       });
     },
   );
+
+  it.each([
+    { storedKind: "desktop", state: "booting", providerRef: "old", localMemoryGb: 8 },
+    {
+      storedKind: "desktop",
+      state: "error",
+      providerRef: "old",
+      localMemoryGb: 8,
+      controlHolder: "user",
+    },
+    { storedKind: "local-vm", state: "booting", providerRef: null, localMemoryGb: null },
+    { storedKind: "local-vm", state: "error", providerRef: null, localMemoryGb: 8 },
+  ])(
+    "refuses non-local Reset before changing control for $storedKind in state $state",
+    async ({ storedKind, ...row }) => {
+      const harness = localComputerHarness({ kind: "fake", storedKind, row, stateful: true });
+      await expectLocalHostSwitchRefused(harness, { mode: "reset" });
+    },
+  );
+
+  it.each([
+    { storedKind: "desktop", state: "error", providerRef: "previous-host", mode: "reset" },
+    { storedKind: "local-vm", state: "booting", providerRef: null, mode: "reset" },
+    { storedKind: "local-vm", state: "booting", providerRef: "older-vm", mode: "recover" },
+  ] as const)(
+    "preserves the $storedKind reservation if $mode cannot clean up an orphan",
+    async ({ storedKind, state, providerRef, mode }) => {
+      const cleanupError = new Error("orphan cleanup failed");
+      const harness = localComputerHarness({
+        storedKind,
+        deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+        row: { state, localMemoryGb: 8, providerRef },
+        provision: vi.fn().mockRejectedValue(cleanupError),
+        stateful: true,
+      });
+      await expect(runLocalProvision(harness, { mode })).rejects.toBe(cleanupError);
+      expect(harness.destroy).toHaveBeenCalledTimes(providerRef ? 1 : 0);
+      expect(harness.row).toMatchObject({
+        state: "error",
+        kind: storedKind,
+        providerRef: null,
+        localMemoryGb: 8,
+      });
+    },
+  );
+
+  it("keeps the provider's legacy allocation when Reset cannot find a booting VM", async () => {
+    const harness = localComputerHarness({
+      localSizing: { memoryGb: 8, cpus: 2 },
+      deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { state: "booting", providerRef: null, localMemoryGb: null },
+      provision: vi.fn().mockRejectedValue(new Error("provider offline")),
+      stateful: true,
+    });
+    await expect(runLocalProvision(harness, { mode: "reset" })).rejects.toThrow("provider offline");
+    expect(harness.row).toMatchObject({ state: "error", localMemoryGb: 8 });
+  });
+
+  it("keeps the full charge until local Reset confirms cleanup, then charges the new sizing", async () => {
+    const harness = localComputerHarness({
+      storedKind: "desktop",
+      deployment: { memoryGb: 4, cpus: 2, screenTimeoutSeconds: 30, autoRecovery: true },
+      row: { state: "error", localMemoryGb: 8, providerRef: "previous-host" },
+      stateful: true,
+    });
+    harness.provision.mockImplementationOnce(
+      async (request: { beforeLocalVmCreate: () => Promise<void> }) => {
+        expect(harness.row).toMatchObject({ state: "booting", localMemoryGb: 8 });
+        await request.beforeLocalVmCreate();
+        return {
+          id: "computer-1",
+          botId: "bot-1",
+          kind: "local-vm",
+          providerRef: "new",
+          fresh: true,
+        };
+      },
+    );
+    await runLocalProvision(harness, { mode: "reset" });
+    expect(harness.destroy).toHaveBeenCalledOnce();
+    expect(harness.provision.mock.calls[0]?.[0].localResources).toEqual({ memoryGb: 4, cpus: 2 });
+    expect(harness.row).toMatchObject({
+      state: "running",
+      kind: "local-vm",
+      providerRef: "new",
+      localMemoryGb: 4,
+    });
+  });
 });
 
 function idleTakeoverComputer(overrides: Record<string, unknown> = {}) {
