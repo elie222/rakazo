@@ -137,6 +137,22 @@ it("shows known prompt chips without changing user text or splitting links", () 
   expect(container.querySelector("a")?.getAttribute("href")).toBe("https://example.org/@Writer");
 });
 
+it("keeps decorative glyphs out of copied and quoted mentions", () => {
+  const text = "@Team @everyone";
+  renderView("user", [{ kind: "text", text }], {
+    mentionTargets: [
+      { kind: "group", id: "team", name: "Team" },
+      { kind: "everyone", id: "everyone", name: "everyone" },
+    ],
+  });
+  const chips = container.querySelectorAll('[data-testid="sent-mention"]');
+  expect(chips).toHaveLength(2);
+  const range = document.createRange();
+  range.setStartBefore(chips[0]!);
+  range.setEndAfter(chips[1]!);
+  expect(range.toString()).toBe(text);
+});
+
 it("shows consecutive selected skills up to the first unknown line", () => {
   const text = "/dream\n/review\n/tmp\n/dream";
   renderView("user", [{ kind: "text", text }], {

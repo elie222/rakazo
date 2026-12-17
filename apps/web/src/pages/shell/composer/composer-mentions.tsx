@@ -61,14 +61,14 @@ export function MentionOptionIcon({
   if (mention.kind === "group" || mention.kind === "everyone") {
     return (
       <span
+        aria-hidden="true"
         className={cn(
           "grid place-items-center rounded-full bg-accent text-foreground/75",
+          mention.kind === "group" ? "before:content-['G']" : "before:content-['@']",
           // off-scale: glyph must fit the small icon dot
           compact ? "size-3 text-[9px] leading-none" : "size-5 shrink-0 text-[10px] font-medium",
         )}
-      >
-        {mention.kind === "group" ? "G" : "@"}
-      </span>
+      />
     );
   }
   const size = compact ? 12 : 16;
