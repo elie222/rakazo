@@ -10,6 +10,46 @@ msgstr ""
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
+msgid "Get permission to record. Everyone in this space can read the transcript."
+msgstr "Отримайте дозвіл на запис. Усі в цьому просторі зможуть читати транскрипцію."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Auto-join calendar meetings"
+msgstr "Автоматично приєднуватися до зустрічей із календаря"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Set up calendar access so your bot can join upcoming meetings automatically."
+msgstr "Налаштуйте доступ до календаря, щоб ваш бот міг автоматично приєднуватися до майбутніх зустрічей."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Join by link"
+msgstr "Приєднатися за посиланням"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "A meeting provider is connected. Ask the server administrator to enable this Space."
+msgstr "Постачальника зустрічей під'єднано. Попросіть адміністратора сервера ввімкнути цей простір."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Connect a meeting provider on the server to join Google Meet, Zoom or Microsoft Teams calls."
+msgstr "Під'єднайте на сервері постачальника зустрічей, щоб приєднуватися до викликів Google Meet, Zoom або Microsoft Teams."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Joining meetings by link is off for this Space."
+msgstr "Приєднання до зустрічей за посиланням вимкнено для цього простору."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "Транскрипцію призупинено. {reason}"
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "Не вдалося перевірити приватність чату. Отримайте дозвіл на запис і транскрибування. Копія аудіо зберігається на цьому пристрої. Надсилання в чат вимкнено."
 
@@ -289,8 +329,8 @@ msgid "{0}: {1}"
 msgstr "{0}: {1}"
 
 #. placeholder {0}: dayLabel(point.date)
-#. placeholder {1}: number(point.totalTokens)
-#. placeholder {2}: cost(point.costUsd)
+#. placeholder {1}: figure(point, "totalTokens")
+#. placeholder {2}: figure(point, "costUsd")
 #: apps/web/src/pages/settings/UsageSettingsPanel.tsx
 msgid "{0}: {1} tokens, {2}"
 msgstr "{0}: {1} токенів, {2}"
@@ -980,6 +1020,10 @@ msgstr "витрачено сьогодні: {shown}"
 msgid "{size} B"
 msgstr "{size} Б"
 
+#: packages/i18n/src/approval-action.ts
+msgid "{source} · Approval required by {provider}"
+msgstr "{source} · Потрібне схвалення від {provider}"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/run-error.ts
 msgid "{summary} Backup models failed or were unavailable for this request."
@@ -1145,6 +1189,11 @@ msgstr "**Четвер**\n"
 msgid "/ month"
 msgstr "на місяць"
 
+#: apps/mobile/app/(settings)/account.tsx
+#: apps/web/src/pages/settings/UsageSettingsPanel.tsx
+msgid "+ means some calls did not report this figure."
+msgstr "+ означає, що деякі виклики не повідомили цього показника."
+
 #. placeholder {0}: nextStep.rewardCents
 #. placeholder {0}: step.rewardCents
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
@@ -1273,6 +1322,10 @@ msgstr "Секрет ключа доступу"
 #: apps/web/src/pages/integrations/McpServerForm.tsx
 msgid "Access token (optional)"
 msgstr "Токен доступу (необов'язково)"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Accessibility"
+msgstr "Доступність"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
@@ -1497,6 +1550,10 @@ msgstr "Додайте постачальника голосу в налашту
 #: apps/web/src/lib/calls/tts.ts
 msgid "Add a voice provider key and pick a voice in Voice settings."
 msgstr "Додайте ключ постачальника голосу й виберіть голос у налаштуваннях голосу."
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Add a widget"
+msgstr "Додати віджет"
 
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/components/cards/AppConnectCard.tsx
@@ -1900,6 +1957,7 @@ msgstr "Дозволити"
 
 #: apps/mobile/app/(settings)/messaging.tsx
 #: apps/mobile/components/integrations/tool-permissions.tsx
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/settings/ai-consent.ts
 #: apps/web/src/components/call/AiDataConsentDialog.tsx
@@ -1968,6 +2026,7 @@ msgstr "Дозволити нових гостей"
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Allow once"
 msgstr "Дозволити один раз"
 
@@ -1991,6 +2050,10 @@ msgstr "Дозволити особисті плагіни"
 msgid "Allow phones to connect"
 msgstr "Дозволити підключення телефонів"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Allow Rakazo to identify the text and controls you point to in other apps."
+msgstr "Дозвольте Rakazo розпізнавати текст і елементи керування, на які ви вказуєте в інших застосунках."
+
 #: apps/web/src/lib/calls/dictation.ts
 msgid "Allow Rakazo to use Speech Recognition and the microphone in System Settings."
 msgstr "Дозвольте Rakazo використовувати розпізнавання мовлення й мікрофон у Системних налаштуваннях."
@@ -2000,6 +2063,10 @@ msgstr "Дозвольте Rakazo використовувати розпізн�
 #: apps/mobile/lib/thread/thread-voice.ts
 msgid "Allow speech recognition in Settings, or connect a voice provider that transcribes."
 msgstr "Дозвольте розпізнавання мовлення в налаштуваннях або під'єднайте постачальника голосу, який транскрибує."
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Allow this page to read its connected data in the background and show these values on your Home Screen?"
+msgstr "Дозволити цій сторінці читати свої під'єднані дані у фоновому режимі й показувати ці значення на вашому головному екрані?"
 
 #: apps/mobile/app/(settings)/this-phone.tsx
 msgid "Allow usage access"
@@ -2075,6 +2142,18 @@ msgstr "Завжди діяти"
 msgid "Always allow"
 msgstr "Завжди дозволяти"
 
+#: packages/i18n/src/approval-action.ts
+msgid "Always allow for these items"
+msgstr "Завжди дозволяти для цих елементів"
+
+#: packages/i18n/src/approval-action.ts
+msgid "Always allow for these owners"
+msgstr "Завжди дозволяти для цих власників"
+
+#: packages/i18n/src/approval-action.ts
+msgid "Always allow for these recipients"
+msgstr "Завжди дозволяти для цих одержувачів"
+
 #: packages/i18n/src/routine-approval.ts
 msgid "Always allow routine updates"
 msgstr "Завжди дозволяти оновлення рутин"
@@ -2107,6 +2186,10 @@ msgstr "Завжди відкривати {site}"
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 msgid "Amount"
 msgstr "Сума"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "An admin can set up chat apps and the default model for everyone."
+msgstr "Адміністратор може налаштувати застосунки для чату та модель за замовчуванням для всіх."
 
 #: apps/web/src/pages/settings/MemorySettingsOverlay.tsx
 msgid "An external memory service for storing and recalling context across chats."
@@ -2171,7 +2254,9 @@ msgid "Answer"
 msgstr "Відповідь"
 
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/web/src/components/messages/AskCard.tsx
+#: apps/web/src/components/messages/ToolQuestionCard.tsx
 msgid "Answered"
 msgstr "Відповідено"
 
@@ -2206,6 +2291,10 @@ msgstr "Будь-хто з @{ownerDomain}"
 #: apps/web/src/components/pages/SharePopover.tsx
 msgid "Anyone can view. Removes people you added."
 msgstr "Переглядати може будь-хто. Доданих вами людей буде вилучено."
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Anyone who can see your Home Screen can see these values and future page updates."
+msgstr "Кожен, хто бачить ваш головний екран, бачитиме ці значення та майбутні оновлення сторінки."
 
 #: apps/mobile/app/page-share.tsx
 #: apps/web/src/components/pages/SharePopover.tsx
@@ -2311,6 +2400,10 @@ msgstr "Режим схвалення"
 msgid "Approval model"
 msgstr "Модель схвалення"
 
+#: packages/i18n/src/approval-action.ts
+msgid "Approval requested by {source}"
+msgstr "{source} запитує схвалення"
+
 #: apps/mobile/components/cards/AskTitle.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 msgid "Approval settings…"
@@ -2352,8 +2445,10 @@ msgstr "Схваліть цей сервер, щоб ваш агент міг к
 
 #: apps/mobile/components/cards/OutgoingDraftCard.tsx
 #: apps/mobile/components/cards/SettledApprovalRow.tsx
+#: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
+#: apps/web/src/components/messages/ToolQuestionCard.tsx
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 #: apps/web/src/pages/plugins/PluginSubmissionsPanel.tsx
 msgid "Approved"
@@ -2461,10 +2556,23 @@ msgstr "Ставте ботові запитання"
 msgid "Ask this Bot in chat to set up a routine."
 msgstr "Попросіть цього бота в чаті налаштувати рутину."
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Ask your bot about anything on your screen."
+msgstr "Запитайте свого бота про будь-що на вашому екрані."
+
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/PasswordResetUnavailable.tsx
 msgid "Ask your server administrator for help, or configure an email provider on the server to enable password resets."
 msgstr "Зверніться по допомогу до адміністратора сервера або налаштуйте постачальника пошти на сервері, щоб увімкнути скидання пароля."
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "Ask your server operator for access to shared settings."
+msgstr "Попросіть оператора сервера надати доступ до спільних налаштувань."
+
+#: apps/mobile/app/(settings)/messaging.tsx
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Ask your server operator to enable these apps."
+msgstr "Попросіть оператора сервера ввімкнути ці застосунки."
 
 #: apps/mobile/components/settings/approval-settings-rows.tsx
 #: apps/web/src/components/settings/ApprovalRulesSettings.tsx
@@ -2557,6 +2665,7 @@ msgstr "Параметри авторизації (необов'язково)"
 msgid "Authorization server"
 msgstr "Сервер авторизації"
 
+#: apps/mobile/components/cards/McpApprovalCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Authorize"
 msgstr "Авторизувати"
@@ -2572,10 +2681,13 @@ msgstr "Авто"
 
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-calendar.tsx
-#: apps/mobile/app/meetings.tsx
-#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Auto-join"
 msgstr "Автоприєднання"
+
+#: apps/mobile/app/meetings.tsx
+#: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
+msgid "Auto-join calendar meetings"
+msgstr "Автоматично приєднуватися до зустрічей із календаря"
 
 #: apps/mobile/app/(settings)/team-conversation.tsx
 #: apps/web/src/pages/settings/ExternalConversationSettings.tsx
@@ -2619,6 +2731,10 @@ msgstr "Аватар"
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Avatar"
 msgstr "Аватар"
+
+#: apps/web/src/pages/shell/bots/avatar-download-menu.tsx
+msgid "Avatar actions"
+msgstr "Дії з аватаром"
 
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Avatar Studio"
@@ -3130,6 +3246,10 @@ msgstr "Не вдалося здійснити виклик"
 msgid "Call greeting"
 msgstr "Привітання у виклику"
 
+#: apps/web/src/pages/settings/voice-call-model-row.tsx
+msgid "Call model"
+msgstr "Модель для викликів"
+
 #: apps/mobile/app/(settings)/voice.tsx
 msgid "Call sounds"
 msgstr "Звуки виклику"
@@ -3273,6 +3393,7 @@ msgstr "Не читає зображення"
 #: apps/mobile/lib/inbox/use-inbox-chat-actions.ts
 #: apps/mobile/lib/models/model-disconnect.ts
 #: apps/mobile/lib/pages/page-routine-action.tsx
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/mobile/lib/personal-calendar/device-calendar.ts
 #: apps/mobile/lib/thread/send/unsent-send-warning.ts
 #: apps/mobile/lib/thread/thread-voice.ts
@@ -3303,7 +3424,7 @@ msgstr "Не читає зображення"
 #: apps/web/src/pages/settings/OrganizationModelsSettings.tsx
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 #: apps/web/src/pages/settings/PaymentWalletSettingsPanel.tsx
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 #: apps/web/src/pages/shell/bots/create-bot-dialog.tsx
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
@@ -3344,6 +3465,11 @@ msgstr "Скасуйте спарювання, завершіть редагув
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Cancel reply"
 msgstr "Скасувати відповідь"
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Cancel send"
+msgstr "Скасувати надсилання"
 
 #: apps/web/src/pages/settings/BillingSettingsPanel.tsx
 msgid "Canceled"
@@ -3410,7 +3536,7 @@ msgstr "Копія"
 msgid "Cc:"
 msgstr "Копія:"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Change"
 msgstr "Змінити"
 
@@ -3551,6 +3677,11 @@ msgstr "Чати"
 msgid "Chats and other work"
 msgstr "Чати та інша робота"
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Check"
+msgstr "Перевірити"
+
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Check again"
@@ -3615,10 +3746,12 @@ msgstr "Перевірка локального CLI…"
 #: apps/mobile/app/(settings)/mcp-server.tsx
 #: apps/mobile/app/server.tsx
 #: apps/mobile/components/models/cli-connection-section.tsx
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
 #: apps/web/src/components/computers/ComputersUnavailableHint.tsx
 #: apps/web/src/components/DesktopUpdates.tsx
 #: apps/web/src/pages/auth/ServerUpdateSection.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Checking…"
 msgstr "Перевіряємо…"
@@ -4539,6 +4672,7 @@ msgstr "Ліміт контексту"
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Continue"
 msgstr "Продовжити"
 
@@ -4615,6 +4749,7 @@ msgstr "Розмови, імена, спогади, пошукові запит�
 #: apps/web/src/components/vault/BotEmailAddresses.tsx
 #: apps/web/src/components/vault/VaultItemDetail.tsx
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
 #: apps/web/src/pages/shell/bots/agent-import.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
@@ -4673,7 +4808,9 @@ msgstr "Копіювати код"
 msgid "Copy code and open"
 msgstr "Копіювати код і відкрити"
 
+#: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/model-settings/connection-controls.tsx
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
 msgid "Copy command"
 msgstr "Копіювати команду"
 
@@ -4940,10 +5077,6 @@ msgstr "Не вдалося під'єднати цього постачальн�
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Could not connect this voice provider"
 msgstr "Не вдалося під'єднати цього постачальника голосу"
-
-#: apps/mobile/lib/calls/live-voice-client.ts
-msgid "Could not connect to live voice."
-msgstr "Не вдалося під'єднатися до живого голосу."
 
 #: apps/mobile/app/computer.tsx
 #: apps/web/src/pages/shell/computers/use-computer-controls.tsx
@@ -5239,6 +5372,11 @@ msgstr "Не вдалося експортувати чат"
 msgid "Could not export the log."
 msgstr "Не вдалося експортувати журнал."
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Could not find a voice with that ID"
+msgstr "Не вдалося знайти голос із таким ID"
+
 #: apps/mobile/lib/auth/use-subscription-sign-in.ts
 msgid "Could not finish sign-in"
 msgstr "Не вдалося завершити вхід"
@@ -5250,6 +5388,10 @@ msgstr "Не вдалося надати доступ"
 #: apps/mobile/lib/calls/call-session.ts
 msgid "Could not hear that."
 msgstr "Не вдалося це розібрати."
+
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "Could not hear that. Please say it again."
+msgstr "Не вдалося розчути. Будь ласка, повторіть."
 
 #: apps/mobile/app/(settings)/vault.tsx
 #: apps/web/src/components/vault/VaultSettings.tsx
@@ -5713,6 +5855,10 @@ msgstr "Не вдалося зв'язатися із сервером"
 msgid "Could not reach this model server"
 msgstr "Не вдалося зв'язатися із цим сервером моделей"
 
+#: apps/web/src/pages/auth/ServerUpdateSection.tsx
+msgid "Could not read the server update status"
+msgstr "Не вдалося прочитати стан оновлення сервера"
+
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/web/src/pages/shell/bots/use-agent-import-source.ts
 #: packages/i18n/src/import-need.ts
@@ -5975,6 +6121,10 @@ msgstr "Не вдалося зберегти навичку"
 msgid "Could not save spending limit"
 msgstr "Не вдалося зберегти ліміт витрат"
 
+#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+msgid "Could not save that call model"
+msgstr "Не вдалося зберегти цю модель для викликів"
+
 #: apps/web/src/pages/shell/host-computer-prompt.tsx
 msgid "Could not save that choice"
 msgstr "Не вдалося зберегти цей вибір"
@@ -6187,7 +6337,11 @@ msgstr "Не вдалося почати вхід"
 msgid "Could not start teaching"
 msgstr "Не вдалося почати навчання"
 
+#: apps/mobile/lib/calls/call-session.ts
+#: apps/mobile/lib/calls/live-voice-client.ts
 #: apps/mobile/lib/thread/thread-voice.ts
+#: apps/web/src/lib/calls/call-session.ts
+#: apps/web/src/lib/calls/live-voice-client.ts
 msgid "Could not start the call"
 msgstr "Не вдалося почати виклик"
 
@@ -6358,6 +6512,10 @@ msgstr "Не вдалося оновити спільний доступ"
 msgid "Could not update the default memory scope"
 msgstr "Не вдалося оновити типовий обсяг пам'яті"
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Could not update the widget"
+msgstr "Не вдалося оновити віджет"
+
 #: apps/mobile/app/(settings)/wallet.tsx
 msgid "Could not update wallet"
 msgstr "Не вдалося оновити гаманець"
@@ -6385,6 +6543,10 @@ msgstr "Не вдалося змінити значок застосунку"
 msgid "Couldn’t confirm the routine started"
 msgstr "Не вдалося підтвердити запуск рутини"
 
+#: apps/mobile/app/(settings)/general.tsx
+msgid "Couldn't copy command"
+msgstr "Не вдалося скопіювати команду"
+
 #: apps/web/src/components/messages/OutgoingDraftCard.tsx
 msgid "Couldn’t copy the draft"
 msgstr "Не вдалося скопіювати чернетку"
@@ -6400,6 +6562,10 @@ msgstr "Не вдалося створити мітку"
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Couldn't delete label"
 msgstr "Не вдалося видалити мітку"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Couldn't finish setup. Try again."
+msgstr "Не вдалося завершити налаштування. Спробуйте ще раз."
 
 #: apps/web/src/components/pages/PageAppButton.tsx
 msgid "Couldn't install this app. Try again."
@@ -6436,6 +6602,10 @@ msgstr "Не вдалося завантажити налаштування об
 msgid "Couldn't load pages."
 msgstr "Не вдалося завантажити сторінки."
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Couldn't load server chat apps"
+msgstr "Не вдалося завантажити серверні застосунки для чату"
+
 #: apps/web/src/pages/bot-templates/SharedBotsPanel.tsx
 msgid "Couldn't load shared bots"
 msgstr "Не вдалося завантажити спільні боти"
@@ -6459,10 +6629,6 @@ msgstr "Не вдалося відкрити {app}. Надішліть код в
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 msgid "Couldn't prepare webhook URL"
 msgstr "Не вдалося підготувати URL вебхука"
-
-#: apps/mobile/components/thread/thread-error-notice.tsx
-msgid "Couldn't refresh. Showing the last loaded messages."
-msgstr "Не вдалося оновити. Показано останні завантажені повідомлення."
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Couldn't remove messaging settings"
@@ -6920,7 +7086,7 @@ msgstr "Відхилено"
 #: apps/web/src/pages/model-settings/models-in-use.tsx
 #: apps/web/src/pages/model-settings/role-model-picker.tsx
 #: apps/web/src/pages/plugins/tool-permissions.tsx
-#: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: packages/i18n/src/computer-usage.ts
 msgid "Default"
 msgstr "Типове"
@@ -6929,6 +7095,14 @@ msgstr "Типове"
 #: apps/web/src/pages/routines/routine-editor/model-settings.tsx
 msgid "Default ({0})"
 msgstr "Типове ({0})"
+
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
+msgid "Default ({defaultLabel})"
+msgstr "За замовчуванням ({defaultLabel})"
+
+#: apps/mobile/app/(settings)/voice.tsx
+msgid "Default ({defaultSpeechModelLabel})"
+msgstr "За замовчуванням ({defaultSpeechModelLabel})"
 
 #: packages/i18n/src/import-need.ts
 msgid "Default from Hermes"
@@ -7217,6 +7391,7 @@ msgstr "Відмовлено"
 #: apps/mobile/lib/cards/ask-action-label.ts
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/pages/auth/McpConsent.tsx
+#: packages/i18n/src/approval-action.ts
 msgid "Deny"
 msgstr "Відхилити"
 
@@ -7436,7 +7611,6 @@ msgstr "Від'єднуємо…"
 #: apps/mobile/components/cards/ChoiceCard.tsx
 #: apps/mobile/components/computers/computer-update-progress.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
-#: apps/mobile/components/inbox/product-changelog-card.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/account/OnboardingChecklist.tsx
 #: apps/web/src/components/account/PasskeyOffer.tsx
@@ -7447,6 +7621,7 @@ msgstr "Від'єднуємо…"
 #: apps/web/src/components/teach/TeachComputerOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 #: apps/web/src/pages/shell/computers/computer-panel.tsx
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Dismiss"
 msgstr "Закрити"
 
@@ -7568,6 +7743,10 @@ msgstr "Завантажити {name}"
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Download audio"
 msgstr "Завантажити аудіо"
+
+#: apps/web/src/pages/shell/bots/avatar-download-menu.tsx
+msgid "Download avatar"
+msgstr "Завантажити аватар"
 
 #: apps/web/src/components/messages/markdown-copy.tsx
 msgid "Download CSV"
@@ -8325,10 +8504,6 @@ msgstr "Завершіть під'єднання в браузері, потім
 msgid "Finish connecting in the browser. If the connection stays pending, select Reconnect."
 msgstr "Завершіть під'єднання в браузері. Якщо з'єднання досі очікує, виберіть «Під'єднати знову»."
 
-#: apps/mobile/components/cards/McpApprovalCard.tsx
-msgid "Finish MCP authorization in the web app."
-msgstr "Завершіть авторизацію MCP у вебзастосунку."
-
 #: apps/mobile/components/cards/ImportSetupCard.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Finish setting up"
@@ -8489,13 +8664,13 @@ msgstr "Загальне"
 msgid "Generate"
 msgstr "Згенерувати"
 
-#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
-msgid "Generate a matching set"
-msgstr "Згенерувати відповідний набір"
-
 #: apps/web/src/pages/shell/bots/avatar-studio-popover.tsx
 msgid "Generate a portrait"
 msgstr "Згенерувати портрет"
+
+#: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
+msgid "Generate a set"
+msgstr "Згенерувати набір"
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -8522,11 +8697,6 @@ msgstr "Отримати адресу електронної пошти"
 #: apps/mobile/app/bot-profile.tsx
 msgid "Get notified when this Bot finishes or needs input"
 msgstr "Отримувати сповіщення, коли цей бот завершить роботу або потребуватиме вас"
-
-#: apps/mobile/app/meetings.tsx
-#: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
-msgid "Get permission to record and share the transcript with this Space."
-msgstr "Отримайте дозвіл записувати й ділитися транскриптом із цим простором."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/mobile/components/inbox/onboarding-checklist.tsx
@@ -8877,6 +9047,10 @@ msgstr "Утримуйте, щоб говорити, відпустіть, що�
 msgid "Home"
 msgstr "Головна"
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Home Screen widget"
+msgstr "Віджет головного екрана"
+
 #: packages/i18n/src/cron.ts
 msgid "hour"
 msgstr "година"
@@ -8912,6 +9086,10 @@ msgstr "Як часто"
 #: apps/web/src/pages/shell/bots/bot-settings-sections.tsx
 msgid "How other bots see it"
 msgstr "Як це бачать інші боти"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "How to get access"
+msgstr "Як отримати доступ"
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
 msgid "How to know it worked"
@@ -8967,6 +9145,10 @@ msgstr "Набір значків"
 msgid "If something goes wrong"
 msgstr "Якщо щось піде не так"
 
+#: packages/i18n/src/voice.ts
+msgid "If the main voice service can’t connect, this backup receives your audio and call context. You can decline and still call."
+msgstr "Якщо основна голосова служба не може під'єднатися, цей резервний сервіс отримує ваше аудіо та контекст виклику. Ви можете відмовитися й усе одно зателефонувати."
+
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 msgid "If the shortcut doesn't work on Wayland, have your desktop run this command. On GNOME, add it under Settings, Keyboard, Custom shortcuts."
 msgstr "Якщо скорочення не працює у Wayland, налаштуйте робоче середовище на запуск цієї команди. У GNOME додайте його в розділі Налаштування, Клавіатура, Власні скорочення."
@@ -8985,7 +9167,9 @@ msgid "Ignore"
 msgstr "Ігнорувати"
 
 #: apps/mobile/app/(settings)/models.tsx
+#: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/thread/thread-composer-dock.tsx
 #: apps/mobile/components/thread/thread-pins.ts
 #: apps/web/src/pages/model-settings/ModelSettingsOverlay.tsx
 #: apps/web/src/pages/shell/chat/message-pins.tsx
@@ -9629,6 +9813,10 @@ msgstr "Дозволити ботам читати статистику заст
 msgid "Let bots use this computer"
 msgstr "Дозволити ботам користуватися цим комп'ютером"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Let Rakazo include a picture when you select an area. You can still pick text without this permission."
+msgstr "Дозвольте Rakazo додавати зображення, коли ви вибираєте область. Вибирати текст можна й без цього дозволу."
+
 #: apps/mobile/app/(settings)/general.tsx
 #: apps/web/src/pages/settings/AppearancePicker.tsx
 #: apps/web/src/pages/shell/use-palette-actions.ts
@@ -9740,10 +9928,6 @@ msgstr "Живий голос"
 #: apps/mobile/lib/calls/live-voice-client.ts
 msgid "Live voice audio is unavailable on this device."
 msgstr "Аудіо живого голосу недоступне на цьому пристрої."
-
-#: apps/mobile/lib/calls/live-voice-client.ts
-msgid "Live voice connection lost."
-msgstr "З'єднання з живим голосом втрачено."
 
 #: apps/mobile/app/(settings)/general.tsx
 msgid "Live working status"
@@ -10238,7 +10422,6 @@ msgid "Meeting failed"
 msgstr "Зустріч не вдалася"
 
 #: apps/mobile/app/meetings.tsx
-#: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
 msgid "Meeting joins are unavailable."
 msgstr "Приєднання до зустрічей недоступне."
 
@@ -11045,10 +11228,6 @@ msgstr "Наступний або попередній бот"
 msgid "Next page"
 msgstr "Наступна сторінка"
 
-#: apps/mobile/components/media/image-artifact-viewer.tsx
-msgid "Next picture"
-msgstr "Наступне фото"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Next products"
 msgstr "Наступні продукти"
@@ -11066,7 +11245,6 @@ msgstr "Наступні розділи налаштувань"
 msgid "Next thinking level"
 msgstr "Наступний рівень обдумування"
 
-#: apps/mobile/components/inbox/product-changelog-card.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
 msgid "Next update"
 msgstr "Наступне оновлення"
@@ -11352,6 +11530,10 @@ msgstr "Запусків ще немає"
 #: apps/web/src/components/views/board-view.tsx
 msgid "No select field for board view"
 msgstr "Немає поля вибору для вигляду дошки"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "No server admin configured"
+msgstr "Адміністратора сервера не налаштовано"
 
 #: apps/web/src/pages/settings/OrganizationVaultSettings.tsx
 msgid "No session"
@@ -11731,6 +11913,10 @@ msgstr "Точно"
 msgid "On your computer, open Settings → Computers & phones. Turn on Phone access and choose Pair phone. Scan the QR code with your camera or paste the link below."
 msgstr "На комп'ютері відкрийте Налаштування → Комп'ютери й телефони. Увімкніть «Доступ для телефонів» і виберіть «Спарувати телефон». Відскануйте QR-код камерою або вставте посилання нижче."
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "On your Home Screen, touch and hold, then choose Edit → Add Widget → Rakazo → Page. Edit the widget to select this page."
+msgstr "На головному екрані торкніться й утримуйте, потім виберіть Змінити → Додати віджет → Rakazo → Сторінка. Відредагуйте віджет, щоб вибрати цю сторінку."
+
 #: packages/i18n/src/cron.ts
 msgid "One-time"
 msgstr "Одноразово"
@@ -11865,6 +12051,10 @@ msgstr "Створити issue на GitHub"
 msgid "Open a GitHub issue or email {SUPPORT_EMAIL}."
 msgstr "Створіть issue на GitHub або напишіть на {SUPPORT_EMAIL}."
 
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
+msgid "Open admin"
+msgstr "Відкрити адміністрування"
+
 #: apps/web/src/pages/space/Calendar.tsx
 msgid "Open bot"
 msgstr "Відкрити бота"
@@ -11952,6 +12142,10 @@ msgstr "Відкрити Rakazo"
 msgid "Open settings"
 msgstr "Відкрити налаштування"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Open System Settings"
+msgstr "Відкрити системні налаштування"
+
 #: apps/mobile/app/board.tsx
 #: apps/web/src/pages/space/Board.tsx
 msgid "Open tasks"
@@ -12001,6 +12195,7 @@ msgstr "Відкриває діалог друку вашого браузера
 #: apps/web/src/pages/model-settings/connection-controls.tsx
 #: apps/web/src/pages/onboarding/model-step.tsx
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Optional"
 msgstr "Необов'язково"
@@ -12028,6 +12223,11 @@ msgstr "Або під'єднайте ключ API"
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 msgid "Or paste an API key"
 msgstr "Або вставте ключ API"
+
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Or use a voice ID"
+msgstr "Або використайте ID голосу"
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/app/(settings)/account.tsx
@@ -12378,6 +12578,11 @@ msgstr "Прострочено"
 msgid "Paste a replacement key"
 msgstr "Вставте ключ заміни"
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Paste a voice ID"
+msgstr "Вставте ID голосу"
+
 #: apps/mobile/app/(settings)/model-connection.tsx
 #: apps/web/src/components/models/SubscriptionSignInSteps.tsx
 msgid "Paste code"
@@ -12652,6 +12857,7 @@ msgstr "Плагіни"
 
 #: apps/web/src/pages/settings/PointAskSettings.tsx
 #: apps/web/src/pages/settings/settings-search.ts
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Point and Ask"
 msgstr "Вказати й запитати"
 
@@ -12702,13 +12908,17 @@ msgstr "Налаштування"
 msgid "Preparing transcript…"
 msgstr "Готуємо транскрипт…"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Press keys…"
 msgstr "Натисніть клавіші…"
 
-#: apps/web/src/pages/settings/PointAskSettings.tsx
+#: apps/web/src/pages/settings/PointShortcut.tsx
 msgid "Press the new shortcut, or Esc to cancel"
 msgstr "Натисніть нове скорочення або Esc для скасування"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Press the shortcut in another app, click what you want to ask about, then type your question."
+msgstr "Натисніть скорочення в іншому застосунку, клацніть те, про що хочете запитати, потім введіть своє запитання."
 
 #: apps/mobile/app/(settings)/agent-import.tsx
 #: apps/mobile/app/(settings)/skills.tsx
@@ -12764,10 +12974,6 @@ msgstr "Попередній місяць"
 msgid "Previous page"
 msgstr "Попередня сторінка"
 
-#: apps/mobile/components/media/image-artifact-viewer.tsx
-msgid "Previous picture"
-msgstr "Попереднє фото"
-
 #: apps/web/src/pages/shell/chat/products-block.tsx
 msgid "Previous products"
 msgstr "Попередні продукти"
@@ -12776,7 +12982,6 @@ msgstr "Попередні продукти"
 msgid "Previous settings sections"
 msgstr "Попередні розділи налаштувань"
 
-#: apps/mobile/components/inbox/product-changelog-card.tsx
 #: apps/web/src/components/account/ProductChangelogCard.tsx
 msgid "Previous update"
 msgstr "Попереднє оновлення"
@@ -13161,6 +13366,11 @@ msgstr "Повторне під'єднання не відновить вибі�
 msgid "Reconnecting will not restore the main model choice that uses this connection."
 msgstr "Повторне під'єднання не відновить вибір основної моделі, що використовує це з'єднання."
 
+#: apps/mobile/components/calls/CallCard.tsx
+#: apps/web/src/components/call/CallCard.tsx
+msgid "Reconnecting…"
+msgstr "Під'єднуємося знову…"
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/avatar-messages.ts
 msgid "Record"
@@ -13170,8 +13380,8 @@ msgstr "Платівка"
 #: apps/mobile/components/thread/header/thread-header-right.tsx
 #: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
-msgid "Record meeting"
-msgstr "Записати зустріч"
+msgid "Record in-person meeting"
+msgstr "Записати зустріч наживо"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13372,6 +13582,7 @@ msgstr "Віддалений сервер MCP"
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
 #: apps/mobile/components/vault/login-fields-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/credential-providers/ProviderLogins.tsx
 #: apps/web/src/components/integrations/plugin-marketplace.tsx
@@ -13527,6 +13738,10 @@ msgstr "Вилучити подію Git"
 msgid "Remove header"
 msgstr "Вилучити заголовок"
 
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Remove Home Screen widget?"
+msgstr "Видалити віджет головного екрана?"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove message trigger"
 msgstr "Вилучити тригер повідомлення"
@@ -13631,6 +13846,10 @@ msgstr "Поновлюється {day}"
 #: apps/web/src/pages/space/ScratchpadSection.tsx
 msgid "Reopen"
 msgstr "Відкрити знову"
+
+#: apps/mobile/lib/pages/page-widget.tsx
+msgid "Reopen the page and try again."
+msgstr "Відкрийте сторінку ще раз і повторіть спробу."
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 #: apps/mobile/components/inbox/chat-menu-items.ios.tsx
@@ -14133,6 +14352,10 @@ msgstr "Запустити в чаті"
 msgid "Run now"
 msgstr "Запустити зараз"
 
+#: packages/i18n/src/account/server-admin.ts
+msgid "Run this in the API container and reload Settings."
+msgstr "Виконайте це в контейнері API та перезавантажте налаштування."
+
 #: apps/mobile/lib/pages/page-routine-action.tsx
 #: apps/web/src/components/pages/use-page-routine-action.tsx
 msgid "Run this routine?"
@@ -14505,6 +14728,10 @@ msgstr "Обсяги (необов'язково)"
 msgid "Screen not connected"
 msgstr "Екран не під'єднано"
 
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Screen Recording"
+msgstr "Запис екрана"
+
 #: apps/web/src/pages/shell/point-ask/point-ask-layout.tsx
 msgid "Screen selections need a private chat. Click a bot’s name in Rakazo, then choose Settings → Conversations → Private per member."
 msgstr "Для виділень на екрані потрібен приватний чат. Натисніть ім'я бота в Rakazo, потім виберіть Налаштування → Розмови → Приватний для кожного учасника."
@@ -14700,6 +14927,11 @@ msgstr "Вибрані люди"
 msgid "Self-hosted"
 msgstr "Власний сервер"
 
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Self-hosted setup"
+msgstr "Налаштування для власного хостингу"
+
+#: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/paywall.tsx
 msgid "Self-hosting guide"
 msgstr "Посібник із власного розміщення"
@@ -14812,6 +15044,15 @@ msgstr "Надсилати через Enter"
 msgid "sender"
 msgstr "відправник"
 
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "Sending timed out. Check your connection and try again."
+msgstr "Час очікування надсилання вичерпано. Перевірте з'єднання й спробуйте ще раз."
+
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Sending when transcription finishes…"
+msgstr "Надішлемо, коли транскрибування завершиться…"
+
 #: apps/mobile/app/(settings)/feedback/index.tsx
 #: apps/mobile/components/thread/failed-send-bubble.tsx
 #: apps/web/src/components/account/FeedbackDialog.tsx
@@ -14819,15 +15060,14 @@ msgstr "відправник"
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
 #: apps/web/src/components/vault/VaultItemEditor.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
 msgid "Sending…"
 msgstr "Надсилаємо…"
 
 #: apps/mobile/app/mail/index.tsx
-#: apps/mobile/components/cards/ToolQuestionCard.tsx
 #: apps/mobile/components/thread/ask-block.tsx
 #: apps/web/src/components/messages/AskCard.tsx
 #: apps/web/src/components/messages/SecretAskCard.tsx
-#: apps/web/src/components/messages/ToolQuestionCard.tsx
 #: apps/web/src/pages/space/Mail.tsx
 msgid "Sent"
 msgstr "Надіслано"
@@ -14847,6 +15087,15 @@ msgstr "Сервер"
 #: apps/web/src/pages/shell/meetings/meeting-calendar.tsx
 msgid "Server address"
 msgstr "Адреса сервера"
+
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/settings/settings-search.ts
+msgid "Server admin"
+msgstr "Адміністратор сервера"
+
+#: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
+msgid "Server admin settings"
+msgstr "Налаштування адміністратора сервера"
 
 #: apps/web/src/pages/settings/messaging/DeploymentMessagingSection.tsx
 msgid "Server chat apps"
@@ -14935,9 +15184,18 @@ msgstr "Налаштувати"
 msgid "Set up {0}"
 msgstr "Налаштувати {0}"
 
+#: apps/web/src/pages/settings/settings-search.ts
+#: packages/i18n/src/account/server-admin.ts
+msgid "Set up admin"
+msgstr "Налаштувати адміністратора"
+
 #: apps/web/src/pages/auth/Auth.tsx
 msgid "Set up Rakazo"
 msgstr "Налаштувати Rakazo"
+
+#: apps/mobile/app/(settings)/messaging.tsx
+msgid "Set up server chat apps in the web or desktop app."
+msgstr "Налаштуйте серверні застосунки для чатів у вебзастосунку або застосунку для комп'ютера."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
@@ -14987,9 +15245,12 @@ msgstr "Налаштування: статистика"
 msgid "Setup complete"
 msgstr "Налаштування завершено"
 
+#: apps/mobile/app/meetings.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-group.tsx
 #: apps/mobile/components/integrations/mcp-oauth-client-setup.tsx
 #: apps/web/src/components/integrations/McpOAuthClientSetup.tsx
+#: apps/web/src/pages/settings/ServerAdminRow.tsx
+#: apps/web/src/pages/shell/meetings/meeting-setup.tsx
 msgid "Setup guide"
 msgstr "Посібник із налаштування"
 
@@ -15263,6 +15524,10 @@ msgstr "Показати ключ вебхука"
 msgid "Showing last reading"
 msgstr "Останні отримані дані"
 
+#: apps/mobile/components/thread/thread-error-notice.tsx
+msgid "Showing the last loaded messages."
+msgstr "Показано останні завантажені повідомлення."
+
 #: apps/web/src/pages/settings/AccountSettingsOverlay.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Sidebar density"
@@ -15320,6 +15585,10 @@ msgstr "Увійти в {0}"
 #: apps/web/src/components/computers/ComputerProviderSettings.tsx
 msgid "Sign in to {0} again"
 msgstr "Увійти в {0} знову"
+
+#: apps/mobile/components/cards/McpApprovalCard.tsx
+msgid "Sign in to let this bot use the server’s tools."
+msgstr "Увійдіть, щоб цей бот міг користуватися інструментами сервера."
 
 #: apps/mobile/app/sign-in.tsx
 #: apps/web/src/pages/auth/Auth.tsx
@@ -15496,6 +15765,10 @@ msgstr "Пропустити"
 #: packages/i18n/src/image-skip.ts
 msgid "Skip {name} for the model"
 msgstr "Пропустити {name} для моделі"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Skip for now"
+msgstr "Пропустити поки що"
 
 #: apps/web/src/lib/models/localized-provider-hint.ts
 msgid "Skip or deploy key"
@@ -15700,6 +15973,7 @@ msgstr "Конкретний відправник"
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/web/src/pages/settings/settings-search.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
+#: apps/web/src/pages/settings/VoiceSpeechModelRow.tsx
 msgid "Speech model"
 msgstr "Модель мовлення"
 
@@ -15874,6 +16148,11 @@ msgstr "Припинити додавати нових учасників до {
 msgid "Stop and save"
 msgstr "Зупинити й зберегти"
 
+#: apps/mobile/components/meetings/in-person-meeting.tsx
+#: apps/web/src/pages/shell/meetings/in-person-meeting.tsx
+msgid "Stop and send"
+msgstr "Зупинити й надіслати"
+
 #: apps/mobile/components/composer/dictation-bar.tsx
 msgid "Stop dictating"
 msgstr "Зупинити диктування"
@@ -15999,6 +16278,10 @@ msgstr "Зведення"
 #: apps/web/src/components/models/ProviderSettingsForm.tsx
 msgid "Summaries and facts"
 msgstr "Зведення й факти"
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "Summarize this"
+msgstr "Підсумувати це"
 
 #: apps/mobile/app/(settings)/bot-templates/share.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
@@ -16222,6 +16505,10 @@ msgstr "Це не схоже на посилання для спарювання
 msgid "That doesn’t look like a URL"
 msgstr "Це не схоже на URL"
 
+#: apps/web/src/pages/shell/composer/use-composer-actions.ts
+msgid "That group is busy. Try again in a moment."
+msgstr "Ця група зайнята. Спробуйте ще раз за мить."
+
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a bot export from Rakazo."
 msgstr "Це не експорт бота з Rakazo."
@@ -16233,6 +16520,10 @@ msgstr "Це не експорт Grok Bot. Виберіть ZIP-архів аб�
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "That isn't a Grok Bot export. Paste the Bot's whole reply."
 msgstr "Це не експорт Grok Bot. Вставте всю відповідь бота."
+
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
+msgid "That shortcut is unavailable. Choose another one."
+msgstr "Це скорочення недоступне. Виберіть інше."
 
 #: apps/mobile/lib/api/endpoint.ts
 msgid "That URL did not look like a Rakazo server"
@@ -16280,6 +16571,10 @@ msgstr "Браузер бота залишається відкритим для
 msgid "The browser keeps dropping the microphone. Start dictation again to retry."
 msgstr "Браузер постійно втрачає мікрофон. Почніть диктування знову, щоб повторити."
 
+#: apps/mobile/lib/calls/live-voice-client.ts
+msgid "The call ended because its sound was interrupted."
+msgstr "Дзвінок завершився, бо звук було перервано."
+
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 msgid "The caller needs:"
@@ -16297,6 +16592,11 @@ msgstr "Комп'ютер отримає ці файли під час наст�
 #: apps/web/src/components/computers/ComputerMaintenanceActions.tsx
 msgid "The computer goes back to its last saved workspace. Unsaved work is lost."
 msgstr "Комп'ютер повернеться до останнього збереженого робочого простору. Незбережену роботу буде втрачено."
+
+#: apps/mobile/lib/calls/live-voice-client.ts
+#: apps/web/src/lib/calls/live-voice-client.ts
+msgid "The connection to the call was lost"
+msgstr "З'єднання з дзвінком втрачено"
 
 #: packages/i18n/src/bot-removal.ts
 msgid "The group {names} will be deleted too, including its messages, files, and pages."
@@ -17284,6 +17584,7 @@ msgid "Try again."
 msgstr "Спробуйте ще раз."
 
 #: apps/web/src/components/teach/SkillDraftCard.tsx
+#: apps/web/src/pages/shell/sidebar/PointAskOffer.tsx
 msgid "Try it"
 msgstr "Спробувати"
 
@@ -17483,6 +17784,7 @@ msgstr "Майбутні зустрічі"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/lib/api/client-update.ts
+#: apps/mobile/lib/pages/page-widget.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Update"
 msgstr "Оновити"
@@ -17740,6 +18042,11 @@ msgstr "Використовуйте до {ROUTINE_EVENT_CONTAINS_MAX} слів 
 msgid "Use up to 512 letters, digits, _ or -."
 msgstr "Використовуйте до 512 літер, цифр, _ або -."
 
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Use voice"
+msgstr "Використати голос"
+
 #: apps/web/src/components/settings/ApiKeysSettings.tsx
 msgid "Use your bots from scripts and other agents"
 msgstr "Використовуйте ботів зі скриптів та інших агентів"
@@ -17877,6 +18184,14 @@ msgstr "Перевірити"
 msgid "Verify and add"
 msgstr "Перевірити й додати"
 
+#: packages/i18n/src/account/server-admin.ts
+msgid "Verify your email first. Then run this in the API container and reload Settings."
+msgstr "Спершу підтвердьте свою пошту. Потім виконайте це в контейнері API та перезавантажте налаштування."
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "Verify your email to activate server admin access."
+msgstr "Підтвердьте свою пошту, щоб активувати доступ адміністратора сервера."
+
 #: apps/web/src/pages/plugins/source-form.tsx
 msgid "Verifying…"
 msgstr "Перевіряємо…"
@@ -17965,6 +18280,11 @@ msgstr "Голосовий чат"
 #: apps/web/src/components/call/IncomingCall.tsx
 msgid "Voice chat isn’t ready on this device."
 msgstr "Голосовий чат на цьому пристрої ще не готовий."
+
+#: apps/mobile/lib/voice/VoiceIdLookupSection.tsx
+#: apps/web/src/pages/settings/VoiceIdLookupRow.tsx
+msgid "Voice ID"
+msgstr "Voice ID"
 
 #: apps/web/src/pages/settings/settings-search.ts
 msgid "Voice provider"
@@ -18445,9 +18765,17 @@ msgstr "Ви отримаєте безплатний місяць, коли во
 msgid "You need an active Space in this organization to view integrations."
 msgstr "Щоб переглядати інтеграції, потрібен активний простір у цій організації."
 
+#: packages/i18n/src/account/server-admin.ts
+msgid "You're a server admin"
+msgstr "Ви адміністратор сервера"
+
 #: apps/mobile/app/paywall.tsx
 msgid "You're all set"
 msgstr "Усе готово"
+
+#: packages/i18n/src/account/server-admin.ts
+msgid "You're not a server admin"
+msgstr "Ви не адміністратор сервера"
 
 #: apps/mobile/app/(settings)/account.tsx
 #: apps/mobile/app/(settings)/profile.tsx
