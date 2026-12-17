@@ -1,7 +1,7 @@
 import type { UIEvent } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-/** Above one line (~30px); two lines clear this. */
+/** Above one line (~28px); two lines clear this. */
 const COMPOSER_SINGLE_LINE_MAX_PX = 36;
 /** One-line `gap-x-3.5`, subtracted on each side of the text. */
 const COMPOSER_ONE_LINE_GAP_PX = 14;

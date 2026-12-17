@@ -142,7 +142,7 @@ export function ComposerMentionHighlights({
               data-testid="mention-chip"
               data-mention-kind={mention.kind}
               // The textarea reserves the leading chip's margins, padding and gap with indent-6.
-              className={`rounded-full bg-accent ring-accent box-decoration-clone ${binding.start === 0 ? "mx-1 inline-flex items-start gap-1 px-1.5 ring-1" : "ring-2"}`}
+              className={`rounded-full bg-accent ring-1 ring-accent box-decoration-clone ${binding.start === 0 ? "mx-1 inline-flex items-start gap-1 px-1.5" : ""}`}
               style={
                 mention.kind === "bot" && mention.color
                   ? { color: resolvePersonaColorDef(mention.id, mention.color).hex }
