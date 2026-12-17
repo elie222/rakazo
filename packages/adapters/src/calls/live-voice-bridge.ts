@@ -955,7 +955,7 @@ export class LiveVoiceBridge {
       }
 
       this.calls.set(key, { actor, botId: params.botId, device, refusal });
-      device.start(params.callId, opened.provider, { clientFarewell: Boolean(streaming) });
+      device.start(params.callId, opened.provider, { streaming: Boolean(streaming) });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not start live voice.";
       log.warn("live voice session failed to start", { reason: message });

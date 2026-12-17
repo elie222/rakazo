@@ -54,7 +54,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function open(resumable: boolean) {
+function open(resumable: boolean, options?: { streaming: boolean }) {
   device?.close({});
   socket = new FakeSocket();
   device = new LiveVoiceDevice(socket as unknown as WebSocket, resumable, {
@@ -63,7 +63,7 @@ function open(resumable: boolean) {
     back: (missed) => events.push(missed),
     hungUp: () => events.push("hung up"),
   });
-  device.start("call", "fake");
+  device.start("call", "fake", options);
 }
 function comeBack(received: number, ...recorded: string[]) {
   socket = new FakeSocket();
@@ -138,6 +138,38 @@ it("says again a result that broke off before its line was finished", () => {
   device.send({ type: "audio", payload: speech(1_000) }, true);
   comeBack(0, speech(400));
   expect(events.at(-1)).toMatchObject({ replayMs: 0, unheard: "", awaited: "" });
+});
+
+it("replays a long synthesized reply in order without dropping frames or repeating confirmed audio", async () => {
+  open(true, { streaming: true });
+  socket.terminate();
+  device.send({ type: "transcript", speaker: "bot", text: "The answer." }, true);
+  for (let i = 0; i < 9; i++) await device.writeAudio(ms(1_000));
+  comeBack(1);
+  expect(socket.heard()).toEqual([1_000]);
+  const next = device.writeAudio(ms(80));
+  for (let i = 0; i < 10; i++) {
+    socket.written?.();
+    await Promise.resolve();
+  }
+  await next;
+  expect(socket.heard()).toEqual([...Array(9).fill(1_000), 80]);
+  expect(events.at(-1)).toMatchObject({ replayMs: 9_000 });
+  comeBack(11);
+  expect(socket.heard()).toEqual([]);
+});
+
+it("stops replaying synthesized speech when the caller interrupts", async () => {
+  open(true, { streaming: true });
+  socket.terminate();
+  await device.writeAudio(ms(100));
+  await device.writeAudio(ms(200));
+  comeBack(0);
+  device.send({ type: "speech_started" });
+  socket.written?.();
+  await Promise.resolve();
+  expect(socket.heard()).toEqual([100]);
+  expect(socket.got.at(-1)).toMatchObject({ type: "speech_started", seq: 3 });
 });
 
 it("does not play a long stretch of old speech", () => {

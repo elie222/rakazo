@@ -489,6 +489,7 @@ export class OpenAiCompatibleVoiceProvider implements VoiceProvider {
         ...this.realtimeServer(secret.sttBaseUrl ?? secret.baseUrl, key),
         headers: bearer(key),
         model: secret.sttModel,
+        prompt: secret.transcriptionVocabulary,
       },
       async (text, interrupted, writeAudio) => {
         const signal = deadlineSignal(

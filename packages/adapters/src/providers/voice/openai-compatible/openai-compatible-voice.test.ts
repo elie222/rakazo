@@ -146,6 +146,7 @@ it("streams independent recognition and speech without forwarding a conversation
       sttApiKey: "test-recognition-key",
       ttsModel: "local-tts",
       sttModel: "local-asr",
+      transcriptionVocabulary: "Acme, Xyla",
     });
     const received: unknown[] = [];
     server.on("connection", (socket, request) => {
@@ -228,7 +229,7 @@ it("streams independent recognition and speech without forwarding a conversation
           audio: {
             input: {
               format: { type: "audio/pcm", rate: 24000 },
-              transcription: { model: "local-asr", language: "en" },
+              transcription: { model: "local-asr", language: "en", prompt: "Acme, Xyla" },
               turn_detection: { type: "server_vad" },
             },
           },

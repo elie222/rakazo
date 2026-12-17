@@ -27,6 +27,7 @@ export function openStreamingSpeech(
     lookup: LookupFunction;
     headers: Record<string, string>;
     model: string;
+    prompt?: string;
   },
   speak: StreamingVoiceSession["speak"],
 ): Promise<StreamingVoiceSession> {
@@ -53,6 +54,7 @@ export function openStreamingSpeech(
                 format: realtimeAudioFormatSpec("pcm16_24k"),
                 transcription: {
                   model: server.model,
+                  ...(server.prompt ? { prompt: server.prompt } : {}),
                   ...(language?.length === 2 ? { language } : {}),
                 },
                 turn_detection: { type: "server_vad" },
