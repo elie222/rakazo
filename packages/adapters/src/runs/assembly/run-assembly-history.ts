@@ -302,7 +302,7 @@ export async function loadTurnContext(
       discoveredPromise,
       loadCurrentTurnImages(deps, turnBlocks, context),
       savedContextHidden
-        ? Promise.resolve({ documents: [], hasArchive: false })
+        ? Promise.resolve({ documents: [] })
         : loadAgentMemory(deps.memory, bot.id, context, {
             today: latestEndedDate(deps.now?.() ?? new Date()),
             memberUserId: parts.records.privateMemberUserId,
@@ -357,7 +357,7 @@ export async function loadTurnContext(
     discovered,
     currentTurnImages,
     memoryDocuments: memoryResult.documents,
-    memoryArchiveAvailable: memoryResult.hasArchive,
+    nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,
     ticketContext,
     routinePrompt,

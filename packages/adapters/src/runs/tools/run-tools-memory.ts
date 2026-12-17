@@ -8,6 +8,7 @@ import {
   MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
 import { escapePromptData, REDACTED_MARKER, redactedRanges, redactSecrets } from "@rakazo/core";
+import { looksLikeCredential } from "@rakazo/core/credentials";
 import {
   canManageBotConversationMode,
   createMemorySuggestion,
@@ -18,8 +19,10 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
-import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
+import { readAgentMemory } from "../../memory/memory-context.js";
+import { latestEndedDate, stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
+import { searchMemoryNotes } from "../../memory/memory-query.js";
 import {
   TEAM_LEARNING_ALREADY_SUGGESTED_NOTE,
   TEAM_LEARNING_CONTAINS_CREDENTIALS,
@@ -242,7 +245,8 @@ export const memoryTools: ToolHandlers = {
         (operation) =>
           operation.action !== "remove" &&
           [operation.content, operation.until].some(
-            (value) => value && redactSecrets(value, ctx.secrets) !== value,
+            (value) =>
+              value && (looksLikeCredential(value) || redactSecrets(value, ctx.secrets) !== value),
           ),
       )
     )
@@ -386,7 +390,7 @@ export const memoryTools: ToolHandlers = {
     if (content.length > MEMORY_SUGGESTION_MAX_LENGTH)
       return call.finish({ error: teamLearningTooLong(MEMORY_SUGGESTION_MAX_LENGTH) });
     // Reviewers read the draft before anyone approves it, so a protected value never goes in.
-    if (redactSecrets(content, ctx.secrets) !== content)
+    if (looksLikeCredential(content) || redactSecrets(content, ctx.secrets) !== content)
       return call.finish({ error: TEAM_LEARNING_CONTAINS_CREDENTIALS });
     const { status } = await createMemorySuggestion(deps.prisma, {
       spaceId: run.spaceId,
@@ -416,9 +420,34 @@ export const memoryTools: ToolHandlers = {
   async recall_memory(ctx, call) {
     const { bot, thread, context } = ctx;
     const { args } = call;
-    const response = await ctx.memory.semantic!.recall(
+    if (args.past === true) {
+      if (!ctx.memory.native || ctx.tools.disabled.has("read_memory_archive"))
+        return call.finish({ error: "Memory archive unavailable." });
+      return memoryTools.read_memory_archive!(ctx, call);
+    }
+    const query = typeof args.query === "string" ? args.query.trim() : "";
+    if (!query || query.length > 500)
+      return call.finish({ error: "Use a search phrase of 1–500 characters." });
+    // Read through the same member and expiry filters as the prompt, including edits in this turn.
+    const local = ctx.memory.native
+      ? await searchMemoryNotes(
+          await readAgentMemory(
+            ctx.deps.memory,
+            bot.id,
+            context,
+            latestEndedDate(ctx.deps.now?.() ?? new Date()),
+            ctx.privateMemberUserId ?? undefined,
+          ),
+          redactSecrets(query, ctx.secrets),
+          (content) => redactSecrets(content, ctx.secrets),
+          context,
+        )
+      : [];
+    if (local.length) await markReadOutsideContent(ctx, local);
+    if (!ctx.memory.semantic) return { ok: true, value: local };
+    const response = await ctx.memory.semantic.recall(
       {
-        query: String(args.query ?? ""),
+        query,
         scope: ctx.memory.scope!,
         botId: bot.id,
         ...(thread.historyCompactedUpToSeq == null
@@ -430,13 +459,13 @@ export const memoryTools: ToolHandlers = {
     );
     if (!response.ok) {
       reportRecallFailure(response);
-      return response;
+      return local.length ? { ok: true, value: local, partial: true } : response;
     }
     // Ids and entities stay as the provider gave them: forget_memory sends them back.
     const shown = response.value.map((recalled) => shownRecalledMemory(recalled, ctx.secrets));
     // All recalled knowledge is derived data; an omitted provider marker cannot certify it.
     if (shown.length > 0) await markReadOutsideContent(ctx, shown);
-    return { ...response, value: shown };
+    return { ...response, value: [...local, ...shown] };
   },
   async reflect_memory(ctx, call) {
     const { bot, context } = ctx;
@@ -462,7 +491,7 @@ export const memoryTools: ToolHandlers = {
     const { bot, context } = ctx;
     const { args } = call;
     const content = String(args.content ?? "");
-    if (redactSecrets(content, ctx.secrets) !== content)
+    if (looksLikeCredential(content) || redactSecrets(content, ctx.secrets) !== content)
       return call.finish({ error: "Memory cannot store hidden values." });
     return call.finish(
       await ctx.memory.semantic!.save(

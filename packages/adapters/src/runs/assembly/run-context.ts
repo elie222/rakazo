@@ -411,6 +411,7 @@ export interface RunContext {
   tools: RunTools;
   trust: RunTrust;
   memory: {
+    native: boolean;
     semantic: SemanticMemoryProvider | null;
     scope: ReturnType<typeof effectiveMemoryScope> | null;
   };
