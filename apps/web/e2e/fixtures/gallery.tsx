@@ -175,6 +175,20 @@ const questions: Scenario = {
     ]),
     bot([
       {
+        kind: "ask",
+        text: "Acme Deals (deals@example.test): “Spring sale”, today 10:01 AM. What should happen?",
+        detail:
+          "**Sender verified:** SPF, DKIM and DMARC pass.\n\nNothing happens unless you pick an option.\n- **Delete:** moves this newsletter to Deleted Items\n- **Approve:** adds deals@example.test to your approved list",
+        detailFormat: "text",
+        status: "pending",
+        actions: [
+          { id: "choice-1", label: "Delete" },
+          { id: "choice-2", label: "Approve" },
+        ],
+      },
+    ]),
+    bot([
+      {
         kind: "choice",
         question: "What do you want me on first?",
         options: [
