@@ -1,3 +1,4 @@
+import { ToolImageRecovery } from "../context/tool-result-recovery.js";
 import type { Agent, AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type { JsonValue, Message } from "@earendil-works/pi-ai";
 import { validateToolArguments } from "@earendil-works/pi-ai";
@@ -94,6 +95,13 @@ export async function preparePiTurn(
       restored.messages = withoutThinkingFrom(messages, 0);
     }
   }
+  if (restored?.quotaWait && restored.toolImageRecovery && host.toolResultRecovery) {
+    host.toolResultRecovery.images = new ToolImageRecovery(
+      restored.toolImageRecovery,
+      new Set(toolDefs.map(recoverySource)),
+    );
+  }
+
   if (restored?.foundConnectorTools)
     host.foundConnectorTools = new Map(restored.foundConnectorTools);
   const history =

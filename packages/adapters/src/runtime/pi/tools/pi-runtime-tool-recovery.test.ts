@@ -1,5 +1,6 @@
 import {
   recoverySource,
+  ToolImageRecovery,
   ToolResultRecovery,
 } from "../../context/tool-result-recovery.js";
 import {
@@ -314,5 +315,109 @@ describe("quota checkpoint tool recovery", () => {
     const denied = await reader.execute("recover-denied", { id });
     expect(JSON.parse(firstText(denied.content))).toHaveProperty("error");
     expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+describe("visual evidence recovery across quota suspension", () => {
+  const image = {
+    type: "image" as const,
+    mimeType: "image/png",
+    data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+  };
+
+  it("discovers and retrieves an original image after its entire result leaves context", async () => {
+    const executeTool = vi.fn(async () => ({
+      content: [image],
+    }));
+
+    const initialHost = hostFor(executeTool);
+    const initialTools = toAgentTools([connector], initialHost);
+
+    const result = await initialTools
+      .find((tool) => tool.name === connector.name)!
+      .execute("original", {});
+
+    expect(result.content).toContainEqual(image);
+
+    const snapshot = initialHost.toolResultRecovery!.images.snapshot();
+    expect(snapshot.entries).toHaveLength(1);
+    const id = snapshot.entries[0]!.id;
+
+    const serialized = serializeTurnCheckpoint({
+      version: 1,
+      provider: "test",
+      model: "test",
+      systemPrompt: "Recover visual evidence.",
+      pendingToolCallId: "",
+      quotaWait: true,
+      messages: [],
+      toolImageRecovery: snapshot,
+    });
+
+    const restored = restoreTurnCheckpoint(serialized, {
+      provider: "test",
+      id: "test",
+    });
+
+    const resumedHost = hostFor(executeTool);
+    const resumedTools = toAgentTools([connector], resumedHost);
+
+    resumedHost.toolResultRecovery!.images = new ToolImageRecovery(
+      restored.toolImageRecovery,
+      new Set([recoverySource(connector)]),
+    );
+
+    const reader = resumedTools.find(
+      (tool) => tool.name === READ_TOOL_RESULT,
+    )!;
+
+    const catalog = await reader.execute("catalog", {
+      listImages: true,
+    });
+
+    expect(JSON.parse(firstText(catalog.content))).toMatchObject({
+      total: 1,
+      images: [{ id, mimeType: "image/png" }],
+    });
+
+    const recovered = await reader.execute("recover-image", {
+      id,
+      image: true,
+    });
+
+    expect(recovered.content).toContainEqual(image);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+
+    resumedHost.toolResultRecovery!.images = new ToolImageRecovery(
+      restored.toolImageRecovery,
+      new Set(),
+    );
+
+    const denied = await reader.execute("denied-image", {
+      id,
+      image: true,
+    });
+
+    expect(JSON.parse(firstText(denied.content))).toHaveProperty("error");
+    expect(executeTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not persist the visual archive in an ordinary checkpoint", () => {
+    const recovery = new ToolImageRecovery();
+    expect(recovery.retain(image, recoverySource(connector))).toBeDefined();
+
+    const serialized = serializeTurnCheckpoint({
+      version: 1,
+      provider: "test",
+      model: "test",
+      systemPrompt: "",
+      pendingToolCallId: "",
+      messages: [],
+      toolImageRecovery: recovery.snapshot(),
+    });
+
+    expect(JSON.parse(serialized)).not.toHaveProperty("toolImageRecovery");
+    expect(serialized).not.toContain(image.data);
   });
 });

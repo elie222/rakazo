@@ -1561,6 +1561,174 @@ describe("executor quota recovery", () => {
     }
   });
 
+  it("recovers independent visual evidence after quota handback without repeating the connector", async () => {
+    const image = {
+      type: "image",
+      mimeType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+    };
+    let recoveryId: string | undefined;
+
+    const model = await startModelEmulator({
+      steps: [
+        {
+          expect() {},
+          response: {
+            type: "tool",
+            id: "original-image-call",
+            name: "fixture_write",
+            arguments: { content: "Return image evidence" },
+          },
+        },
+        {
+          expect(request) {
+            const messages = JSON.stringify(request.messages);
+            expect(messages).toContain(image.data);
+            expect(messages).toContain("Rakazo image recovery references");
+          },
+          response: {
+            type: "error",
+            status: 429,
+            message: "You have reached your ChatGPT usage limit.",
+          },
+        },
+        {
+          expect(request) {
+            expect(JSON.stringify(request.messages)).not.toContain(image.data);
+          },
+          response: {
+            type: "tool",
+            id: "discover-images",
+            name: "read_tool_result",
+            arguments: { listImages: true },
+          },
+        },
+        {
+          expect(request) {
+            const catalog = request.messages.find(
+              (message) => message.tool_call_id === "discover-images",
+            );
+            expect(catalog).toBeDefined();
+            const text = JSON.stringify(catalog);
+            expect(text).toContain(recoveryId);
+            expect(text).toContain("fixture_write");
+            expect(text).toContain("Return image evidence");
+            expect(text).not.toContain(image.data);
+          },
+          response: () => ({
+            type: "tool",
+            id: "recover-original-image",
+            name: "read_tool_result",
+            arguments: { id: recoveryId!, image: true },
+          }),
+        },
+        {
+          expect(request) {
+            const recovered = request.messages.filter(
+              (message) => message.tool_call_id === "recover-original-image",
+            );
+            expect(recovered).toHaveLength(1);
+            expect(JSON.stringify(recovered)).toContain("Recovered original image");
+
+            // OpenAI-compatible providers may carry tool images in a
+            // separate user message rather than the tool message itself.
+            const imageMessages = request.messages.filter(
+              (message) => JSON.stringify(message).includes(image.data),
+            );
+
+            expect(imageMessages).toHaveLength(1);
+          },
+          response: {
+            type: "text",
+            text: "Recovered visual evidence successfully.",
+          },
+        },
+      ],
+    });
+
+    try {
+      const state = fixture(
+        { ...model.model, resumeOnQuotaExhaustion: true },
+        false,
+        "fixture_write",
+        false,
+        undefined,
+        true,
+        undefined,
+        { content: [image] },
+      );
+      state.run.trigger = "user";
+
+      await state.executor.continueRun(state.run.id, "fixture-worker");
+
+      expect(state.run.status).toBe("queued");
+      expect(state.writes).toHaveBeenCalledTimes(1);
+      expect(model.requests).toHaveLength(2);
+
+      const checkpoint = state.effects.find(
+        (effect) => effect.kind === "runtime_checkpoint",
+      );
+      expect(checkpoint).toBeDefined();
+
+      const saved = JSON.parse(String(checkpoint!.result));
+      expect(saved.quotaWait).toBe(true);
+      expect(saved.toolImageRecovery?.entries).toHaveLength(1);
+
+      const entry = saved.toolImageRecovery.entries[0];
+      recoveryId = entry.id;
+
+      expect(entry.image).toEqual(image);
+      expect(entry.provenance).toMatchObject({
+        tool: "fixture_write",
+        imageIndex: 1,
+      });
+
+      // Simulate the original visual evidence leaving model context.
+      // Keep the tool exchange itself valid for the provider.
+      saved.messages = saved.messages.map(
+        (message: {
+          role: string;
+          content?: Array<{ type: string; data?: string }>;
+        }) => {
+          if (message.role !== "toolResult" || !Array.isArray(message.content))
+            return message;
+          return {
+            ...message,
+            content: message.content.map((part) =>
+              part.type === "image"
+                ? { type: "text", text: "Earlier image removed from context." }
+                : part,
+            ),
+          };
+        },
+      );
+
+      expect(JSON.stringify(saved.messages)).not.toContain(image.data);
+
+      saved.quotaSchedule = {
+        startedAt: Date.now() - 2 * 60 * 60_000,
+        retryAt: Date.now() - 60 * 60_000,
+      };
+
+      checkpoint!.result = JSON.stringify(saved);
+      state.run.wakeAt = new Date(0);
+
+      await state.executor.continueRun(state.run.id, "replacement-worker");
+
+      model.assertComplete();
+      expect(state.writes).toHaveBeenCalledTimes(1);
+      expect(state.finalizeRun).toHaveBeenCalledOnce();
+      expect(state.finalizeRun).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "completed" }),
+      );
+      expect(state.effects.some(
+        (effect) => effect.kind === "runtime_checkpoint",
+      )).toBe(false);
+    } finally {
+      await model.close();
+    }
+  });
+
   it("preserves partial reply text across quota handback", async () => {
     const partial = "The first section is complete. ";
     const complete = `${partial}Here is the second section.`;

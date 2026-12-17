@@ -699,6 +699,8 @@ export class PiAgentRuntime implements AgentRuntime {
             checkpoint.quotaWait = true;
           }
           checkpoint.toolResultRecovery = host.toolResultRecovery?.snapshot();
+          checkpoint.toolImageRecovery =
+            host.toolResultRecovery?.images.snapshot();
           return checkpoint;
         };
         host.captureCheckpoint = async (toolCallId, executionId) => {

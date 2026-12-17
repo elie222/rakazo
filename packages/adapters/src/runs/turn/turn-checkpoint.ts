@@ -1,3 +1,4 @@
+import { ToolImageRecovery, type RecoveryImageSnapshot } from "../../runtime/context/tool-result-recovery.js";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunModel } from "@rakazo/adapter-kit";
@@ -60,6 +61,7 @@ export interface TurnCheckpoint {
   quotaWait?: true;
   /** Bounded text evidence retained across quota suspensions. */
   toolResultRecovery?: ToolResultRecoverySnapshot;
+  toolImageRecovery?: RecoveryImageSnapshot;
   /** Deadline and start of the current quota suspension, independent of scheduler wakeups. */
   quotaSchedule?: { retryAt: number; startedAt: number };
   provider: string;
@@ -120,6 +122,10 @@ export function serializeTurnCheckpoint(
   checkpoint = {
     ...checkpoint,
     toolResultRecovery: checkpointRecovery(checkpoint, coordinates),
+    toolImageRecovery:
+      checkpoint.quotaWait && checkpoint.toolImageRecovery && !coordinates?.length
+        ? new ToolImageRecovery(checkpoint.toolImageRecovery).snapshot()
+        : undefined,
   };
   const retainedIds = new Set(
     checkpoint.toolResultRecovery?.entries.map((entry) => entry.id),
@@ -248,6 +254,10 @@ export function restoreTurnCheckpoint(
     throw new Error("Unsupported turn checkpoint");
   }
   checkpoint.toolResultRecovery = checkpointRecovery(checkpoint);
+  checkpoint.toolImageRecovery =
+    checkpoint.quotaWait && checkpoint.toolImageRecovery
+      ? new ToolImageRecovery(checkpoint.toolImageRecovery).snapshot()
+      : undefined;
   const retainedIds = new Set(
     checkpoint.toolResultRecovery?.entries.map((entry) => entry.id),
   );

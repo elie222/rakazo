@@ -437,10 +437,7 @@ function toAgentTool(
           try {
             result = await (async () => {
               if (tool.name === READ_TOOL_RESULT && !tool.route && host.toolResultRecovery) {
-                return {
-                  content: [{ type: "text", text: host.toolResultRecovery.read(args) }],
-                  details: undefined,
-                };
+                return host.toolResultRecovery.readResult(args);
               }
               if (tool.name === "request_takeover") {
                 host.pausePending = true;
@@ -624,6 +621,16 @@ function toAgentTool(
             const finished = keepToolResultWhole(tool.name, args)
               ? (result as AgentToolResult<unknown>)
               : boundAgentToolResult(result as AgentToolResult<unknown>);
+            // Independent connector images can be recovered without executing
+            // the originating connector again.
+            if (
+              supportsResultRecovery(tool) &&
+              host.toolResultRecovery &&
+              !isInternalTermination(result) &&
+              toolResultError(finished) === undefined
+            ) {
+              host.toolResultRecovery.retainImages(tool, args, finished);
+            }
             // Counted when the call finishes, so parallel siblings have taken their slots.
             const budgetWarning = host.steersBudgetWarning
               ? undefined
