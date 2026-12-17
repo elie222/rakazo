@@ -62,17 +62,12 @@ export function usageFormatters(locale: string, overTimeUnit: UsageBreakdown["ov
     count,
     /** One figure of a usage row, with a `+` when some of its calls did not report it. */
     figure: (
-      row:
-        | ({ partial?: UsageFigure[]; tokensPartial?: boolean } & Partial<
-            Record<UsageFigure, number | null>
-          >)
-        | undefined,
+      row: ({ partial?: UsageFigure[] } & Partial<Record<UsageFigure, number | null>>) | undefined,
       key: UsageFigure,
     ) => {
       const value = row?.[key];
       if (value == null) return "—";
-      // compat-shim(after v0.31.0): older servers only flag the headline token count.
-      const partial = row?.partial?.includes(key) ?? (key === "totalTokens" && row?.tokensPartial);
+      const partial = row?.partial?.includes(key);
       if (key === "costUsd") return formatUsageCost(usd, value, partial);
       return partial ? `${count(value)}+` : count(value);
     },

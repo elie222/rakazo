@@ -6,6 +6,78 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-17
+
+### Security
+
+- Integration page claims check the email domain and website together so unrelated tenants on a shared hosting service cannot claim each other’s pages.
+- Concurrent API key requests can no longer exceed the account limit.
+- Updated the MySQL driver, Microsoft Teams SDK and cookie parser to fix SQL injection, signature verification and cookie handling vulnerabilities.
+
+### Added
+
+- One bot can report an event that starts [routines](docs/routines.md) on several bots in the same Space.
+- Select **Cite** to quote several passages in a chat, add an answer to each and send them together.
+- Type `/` again to attach several skills to one message. Remove each skill individually before sending.
+- Bots can read long responses from `secret_request` in parts or save the full redacted response to a file on their computer.
+- **Self-host:** Docker computers include `ping` and `ip` for network diagnostics.
+- Keep talking while your bot works on several tasks during a [live call](docs/voice-and-calls.md). Hear results between turns, stop individual tasks and reconnect within 30 seconds if the network drops.
+- Answer a live call to hear why your bot called.
+- Choose **GPT Live** under **Call model** or keep the default **GPT Realtime**. **GPT Live (ChatGPT)** uses your ChatGPT plan through an unofficial connection that requires outbound UDP.
+- Choose Gemini Live 1 or Gemini Live Duplex 1 for Google voice calls. Duplex can listen while speaking.
+- **Apple Watch:** Start or resume a bot call from your watch or watch face.
+- **iOS:** Show metrics or lists from a private Page in a [Home Screen widget](docs/mobile-app.md). Tap the widget to open the Page.
+- Choose a marketplace category when submitting a plugin.
+- **Self-host:** Enable calls on [compatible Realtime WebSocket servers](docs/deployment-voice.md) with `connection.realtimeModel`.
+- **Self-host:** Find instructions for granting and revoking [server admin access](docs/self-host-accounts.md) in **Settings → General**.
+- **Self-host:** Set `BLOCK_DISPOSABLE_EMAILS=true` and restart the API to [block new signups from known disposable email domains](docs/self-host-accounts.md). Existing accounts keep access.
+- **Self-host:** [Rehearse a Space transfer](docs/self-host-space-transfer.md) with local artifacts, Page images and bot homes before setting up object storage.
+
+### Changed
+
+- **iOS:** Pull down the floating call bar or tap the avatar to read the transcript. Collapse it to keep typing. Replies get quieter when you speak over them.
+- **Mobile:** Retrying an unsent message shows progress and lets you know if the retry fails.
+- Eligible trials using your own API key receive starter credits during setup. The Standard plan now includes 150 hours on a standard computer each month.
+- Computers woken for background work go back to sleep after one idle minute.
+- **Desktop:** The Point and Ask promotion is hidden from the sidebar. Existing shortcuts still work.
+- Live calls start faster, use the last two chat messages for context and ask for clarification when speech is unclear.
+- Bots can remember recurring requirements from individual tasks and search more saved notes. [Optional embeddings](docs/self-host-models.md#optional-memory-embeddings) support searches across languages and send readable notes, including private member notes, to the configured service.
+- Services you connect yourself no longer ask separately for data sharing permission. Disconnect a service to stop sharing. Organization, hosted and Space memory services still ask.
+- Approval cards identify the service requesting permission and show cleaner email previews.
+- **Mobile:** Switch between signed-in accounts with one tap on the Account screen.
+- **Android:** The Google Play build shows your plan and usage without offering purchases. Sideloaded APKs retain checkout.
+
+### Fixed
+
+- Bots can read long routine instructions in full, including text previously cut from the middle.
+- **Web and desktop:** Scroll forward to newer messages after opening a search result, pin or quoted reply.
+- **Desktop:** Clicking the sign-in provider again keeps the current browser sign-in open.
+- **Safari and iOS browsers:** Typing in the composer stays responsive in chats with many mentions.
+- Live call timers advance between messages, and mobile records the full duration at hang-up.
+- Code Mode stops before a script can act on incomplete tool results and reports saved scripts that throw an error as failed.
+- Cancelling one MCP connection request leaves other bots connecting to the same server undisturbed.
+- A late startup response can no longer shut down a computer that has already recovered. The numeric keypad types digits when you control its screen.
+- Paused routines show the latest failed test after an edit.
+- **Self-host:** The disposable email filter accepts major email providers and private forwarding services.
+- Meta Ads asks for an App ID before sign-in when needed. MCP sign-in respects services that do not support token refresh.
+- Code Mode resumes approved actions without repeating earlier writes. Clearing a chat retires its saved routine, and queued timers run once after approval.
+- Choosing monthly AI credits during onboarding opens checkout directly. People with usable credits can continue without buying more.
+- Gemini and Vertex usage reports distinguish zero cache reads from missing data.
+- **Web and desktop:** Send or stop messages in other chats during an upload. Stalled uploads time out.
+- **Web and desktop:** Dragging a bot to the edge of the sidebar scrolls to off-screen sections.
+- **Mobile:** Live calls recover more reliably after microphone stalls, audio device changes and interruptions.
+- **Mobile:** Unread indicators clear as soon as the latest messages appear, even if you immediately return to the inbox.
+- **Android:** Scrolling a wide table sideways no longer triggers swipe to reply.
+- **iOS:** Inbox rows and approval cards use the available width, pinned chats follow dark mode and dictation retries language detection after a temporary failure.
+- **Self-host:** Idle API streams use less memory over long connections.
+
+### Self-host upgrade notes
+
+- Save container logs you need before the next `docker compose up`. It recreates affected containers, including Postgres, and discards their old logs. Data volumes are preserved. Compose now uses Docker’s `local` driver with three 10 MB files per container. Override `logging` if you collect JSON logs directly or need another driver.
+- Apply database migrations before starting the new API. The standard Compose upgrade handles this automatically.
+- Included live calls now use their own rate. For custom realtime servers, add a matching [`pricing.live`](docs/deployment-voice.md#live-pricing) entry in `DEPLOYMENT_VOICE` to keep calls available. Recorded speech still works with transcription pricing alone.
+- If you run multiple API replicas, route reconnects by `callId` to the same process. The bundled Caddy configuration does this automatically.
+
 ## [0.32.0] - 2026-12-17
 
 ### Security

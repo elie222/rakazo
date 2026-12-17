@@ -16,12 +16,6 @@ import { parseMeetingUrl } from "../meeting-link.js";
 // An empty digest keeps the provider cancellation retryable even after a session closes.
 export const pendingRemovalDigest = "";
 
-// compat-shim(after v0.31.0) Readers in v0.31 treat null as a possible series
-// and can skip withdrawing a one-off when auto-join is turned off.
-export function bookingSeriesId(event: MeetingCalendarEvent) {
-  return event.seriesId ?? "";
-}
-
 type Owner = { spaceId: string; userId: string };
 
 export type CalendarRule = { scope: string; targetId: string; botId: string | null };
@@ -195,7 +189,7 @@ async function attachPrivateBookings(
     (keys.get(activeKey) ?? []).map((event) => ({
       connectionId,
       eventId: event.id,
-      seriesId: bookingSeriesId(event),
+      seriesId: event.seriesId,
       startsAt: event.startsAt,
       sessionId: id,
       shareTranscript: false,
