@@ -117,7 +117,7 @@ export const AnalyticsOnboardingChecklistInput = z
     surface: AnalyticsSurface,
   })
   .strict();
-const AnalyticsBotCreateSource = z.enum(["custom", "template", "duplicate", "import"]);
+const AnalyticsBotCreateOrigin = z.enum(["custom", "template", "duplicate", "import"]);
 const AnalyticsRoutineTriggerKind = z.enum([
   "schedule",
   "webhook",
@@ -254,10 +254,11 @@ export const AnalyticsEvent = z.discriminatedUnion("name", [
       ...AnalyticsOnboardingChecklistInput.shape,
     })
     .strict(),
+  // Named origin because the collector reserves source: "product".
   z
     .object({
       name: z.literal("bot_created"),
-      source: AnalyticsBotCreateSource,
+      origin: AnalyticsBotCreateOrigin,
       templateId: z
         .string()
         .regex(/^[a-z0-9][a-z0-9-]{0,63}$/)

@@ -315,7 +315,7 @@ export function botsRoutes(ctx: RouterContext) {
         // Older apps always send Original, which would pin every new bot to it.
         const { avatarSet: _ignored, ...request } = input;
         const bot = await repos.createBot(context.actor, request);
-        deps.analytics?.capture(context.actor.userId, { name: "bot_created", source: "custom" });
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "custom" });
         await enqueueBotIntroRun(deps, context.actor, bot).catch((error) => {
           getLogger().error("bot intro run enqueue", error);
         });
@@ -332,7 +332,7 @@ export function botsRoutes(ctx: RouterContext) {
           input,
           context.signal,
         );
-        deps.analytics?.capture(context.actor.userId, { name: "bot_created", source: "import" });
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "import" });
         return result;
       }),
       importMany: authed.bots.importMany.handler(async ({ context, input }) => {
@@ -342,8 +342,13 @@ export function botsRoutes(ctx: RouterContext) {
           input,
           context.signal,
         );
-        for (const _item of result) {
-          deps.analytics?.capture(context.actor.userId, { name: "bot_created", source: "import" });
+        for (const item of result) {
+          if ("bot" in item) {
+            deps.analytics?.capture(context.actor.userId, {
+              name: "bot_created",
+              origin: "import",
+            });
+          }
         }
         return result;
       }),
@@ -395,7 +400,7 @@ export function botsRoutes(ctx: RouterContext) {
             })),
           });
         }
-        deps.analytics?.capture(context.actor.userId, { name: "bot_created", source: "duplicate" });
+        deps.analytics?.capture(context.actor.userId, { name: "bot_created", origin: "duplicate" });
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
@@ -613,7 +618,6 @@ export function botsRoutes(ctx: RouterContext) {
         await assertCanChangeBot(deps.prisma, context.actor, bot, { manageAccess: true });
         await restoreBotAndRoutines(deps, context.actor, bot);
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
-        deps.analytics?.capture(context.actor.userId, { name: "bot_archived" });
         return { ok: true as const };
       }),
       remove: authed.bots.remove.handler(async ({ context, input }) => {

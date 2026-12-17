@@ -27,14 +27,16 @@ export function botTemplateRoutes(ctx: RouterContext) {
         input,
         context.signal,
       );
-      const templateId = /^[a-z0-9][a-z0-9-]{0,63}$/.test(input.templateId)
-        ? input.templateId
-        : undefined;
-      deps.analytics?.capture(context.actor.userId, {
-        name: "bot_created",
-        source: "template",
-        ...(templateId ? { templateId } : {}),
-      });
+      if (result.created) {
+        const templateId = /^[a-z0-9][a-z0-9-]{0,63}$/.test(input.templateId)
+          ? input.templateId
+          : undefined;
+        deps.analytics?.capture(context.actor.userId, {
+          name: "bot_created",
+          origin: "template",
+          ...(templateId ? { templateId } : {}),
+        });
+      }
       return result;
     }),
     templateSharing: authed.bots.templateSharing.handler(async ({ context, input }) =>

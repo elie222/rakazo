@@ -581,7 +581,7 @@ export async function revokeConnection(
     snapshot
       ? providerScopeKey(owner, snapshot.connectorId, snapshot.provider)
       : `connection:${input.connectionId}`,
-    async (tx): Promise<{ uncertain?: unknown }> => {
+    async (tx): Promise<{ uncertain?: unknown; disconnectedProvider?: string }> => {
       const startedAt = Date.now();
       if (snapshot && organizationId)
         await lockProviderConnectionScope(tx, owner, snapshot.connectorId, snapshot.provider);
@@ -592,6 +592,7 @@ export async function revokeConnection(
         },
       });
       if (!row) return {};
+      const disconnectedProvider = row.status === "connected" ? row.provider : undefined;
       if (organizationId) await requireConnectionOrganization(tx, context.actor, organizationId);
 
       // Advisory lock covers inserts as well as existing rows. SELECT FOR UPDATE
@@ -665,14 +666,16 @@ export async function revokeConnection(
       const connectionRef = row.providerRef || row.provider;
       const accountSpecific = Boolean(row.providerRef && row.providerRef !== row.provider);
       // Revoking a legacy slug removes all remote accounts for the app.
-      if (!accountSpecific && remaining > 0) return {};
+      if (!accountSpecific && remaining > 0) return { disconnectedProvider };
       const scope = {
         ...owner,
         connectorId: row.connectorId,
         provider: row.provider,
       };
       // Another active row saved the same account: it keeps it, and this row only lets go.
-      if (accountSpecific && (await authorizationInUse(tx, scope, connectionRef))) return {};
+      if (accountSpecific && (await authorizationInUse(tx, scope, connectionRef))) {
+        return { disconnectedProvider };
+      }
 
       // The provider call runs before commit, still holding the begin/revoke lock: a slug-only
       // delete is provider-wide and must not wipe an authorization created meanwhile, and no
@@ -715,15 +718,15 @@ export async function revokeConnection(
           connectionId: input.connectionId,
           connectorId: row.connectorId,
         });
-        return { uncertain: error };
+        return { uncertain: error, disconnectedProvider };
       }
-      return {};
+      return { disconnectedProvider };
     },
   );
 
   if (snapshot) await publishConnectionChange(deps, context.actor, organizationId);
-  if (snapshot?.status === "connected") {
-    recordToolDisconnected(deps.analytics, context.actor.userId, snapshot.provider);
+  if (outcome.disconnectedProvider) {
+    recordToolDisconnected(deps.analytics, context.actor.userId, outcome.disconnectedProvider);
   }
   if ("uncertain" in outcome) throw outcome.uncertain;
   return { ok: true as const };

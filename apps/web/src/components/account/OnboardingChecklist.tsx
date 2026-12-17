@@ -61,12 +61,14 @@ export function OnboardingChecklist({
   onOpenRoutines,
   onCreateBot,
   onVisibleChange,
+  shown = true,
 }: {
   onWriteMessage: () => void;
   onOpenIntegrations: () => void;
   onOpenRoutines: () => void;
   onCreateBot: () => void;
   onVisibleChange?: (visible: boolean) => void;
+  shown?: boolean;
 }) {
   const { t } = useLingui();
   const userId = useQueryUserId();
@@ -94,10 +96,10 @@ export function OnboardingChecklist({
     onVisibleChange?.(loadingOrVisible);
   }, [onVisibleChange, loadingOrVisible]);
   useEffect(() => {
-    if (!visible || !userId || viewedUserRef.current === userId) return;
+    if (!visible || !shown || !userId || viewedUserRef.current === userId) return;
     viewedUserRef.current = userId;
     trackChecklist("viewed");
-  }, [visible, userId]);
+  }, [visible, shown, userId]);
   if (!visible || !data) return null;
 
   const { completedCount, totalCount, allDone, progressPercent } = summarizeOnboardingChecklist(
