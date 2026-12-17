@@ -4,6 +4,8 @@ import type { VoiceCatalogEntry } from "@rakazo/contracts";
 export interface VoiceProviderOptions {
   /** The caller's decision that this connection may reach a private address. */
   allowPrivateEndpoint?: boolean;
+  /** Only supplied for an operator's explicitly configured live connection. */
+  realtimeModel?: string;
 }
 
 /** Shared connection fields accepted by deployment speech and provider validation. */
@@ -14,6 +16,7 @@ export interface VoiceConnectionFields {
   sttApiKey?: string;
   ttsModel?: string;
   sttModel?: string;
+  realtimeModel?: string;
 }
 
 /** One voice provider: everything the factory, the catalog Settings reads, and tests read about it. */
@@ -26,6 +29,8 @@ export interface VoiceProviderDefinition {
   listed?(options: VoiceProviderOptions): boolean;
   /** The connection can route synthesis and recognition to operator-specified servers. */
   customEndpoints?: boolean;
+  /** The deployment can opt its own server into the Realtime protocol. */
+  customRealtime?: boolean;
   /** True when changing the speech model changes which voices are available. */
   modelScopedVoices?: boolean;
   /** Reuse dispatch credential validation before advertising a deployment connection. */

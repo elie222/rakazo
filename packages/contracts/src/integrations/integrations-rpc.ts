@@ -428,7 +428,7 @@ export const integrationsRpc = {
         .output(PersonalLinqConnectionSchema),
       remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
     },
-    /** Admins only: live DB-backed deployment messaging configuration (no .env edits or restarts). */
+    /** Server admins and messaging managers: live DB-backed deployment messaging configuration (no .env edits or restarts). */
     deployment: {
       list: oc.output(
         z.object({

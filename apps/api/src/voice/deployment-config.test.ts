@@ -699,6 +699,11 @@ describe("interactive included speech consent", () => {
 });
 
 describe("included live calls", () => {
+  const compatible = {
+    ...config,
+    provider: "openai-compatible",
+    connection: { ...config.connection, baseUrl: "https://speech.example.test/v1" },
+  };
   const backup = {
     provider: "openai",
     connection: { plaintext: "fake-backup-key" },
@@ -734,6 +739,61 @@ describe("included live calls", () => {
     vi.mocked(settleSpeech).mockClear();
     return { d, open, create };
   }
+  it("opts only the included compatible connection into live calls and charges its live model", async () => {
+    const d = deps();
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(compatible));
+    expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(false);
+    const connection = { ...compatible.connection, realtimeModel: "local/live" };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify({ ...compatible, connection }));
+    expect((await effectiveVoiceStatus(d, actor)).realtime).toBe(true);
+    const findMany = vi.fn().mockResolvedValue([]);
+    Object.assign(d.prisma, { aiDataConsent: { findMany } });
+    vi.mocked(admitSpeech).mockClear();
+    await expect(openInAppRealtime(d, actor, request)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(admitSpeech).not.toHaveBeenCalled();
+    const recipient = adapters.aiRecipient({
+      provider: compatible.provider,
+      use: "voice",
+      baseUrl: connection.baseUrl,
+    })!;
+    findMany.mockResolvedValue([{ recipientKey: recipient.key }]);
+    const open = vi.fn().mockResolvedValue({ close: vi.fn() });
+    const create = vi
+      .spyOn(adapters, "createVoiceProvider")
+      .mockReturnValue({ openRealtimeSession: open } as never);
+    const result = await openInAppRealtime(d, actor, request);
+    expect(create).toHaveBeenCalledWith(
+      compatible.provider,
+      expect.objectContaining({ realtimeModel: "local/live" }),
+    );
+    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, compatible.provider, "transcribe", {
+      ...config.pricing.transcribe,
+      model: "local/live",
+    });
+    await result.session.close();
+    expect(settleSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      "speech-call",
+      expect.objectContaining({ model: "local/live", unit: "seconds" }),
+    );
+  });
+
+  it("rejects unsupported realtime overrides, malformed models and non-second pricing", () => {
+    const connection = { ...compatible.connection, realtimeModel: "local/live" };
+    for (const invalid of [
+      {
+        ...config,
+        provider: "openai",
+        connection: { ...config.connection, realtimeModel: "local/live" },
+      },
+      { ...compatible, connection: { ...connection, realtimeModel: "bad model" } },
+      { ...compatible, connection, pricing: { synthesize: price, transcribe: price } },
+    ]) {
+      expect(() => deploymentVoiceFromEnv(JSON.stringify(invalid))).toThrow(
+        "Invalid DEPLOYMENT_VOICE",
+      );
+    }
+  });
   it("rejects duplicate, unsupported or unmeterable backups without exposing keys", () => {
     for (const invalid of [
       { provider: "google" },
@@ -783,6 +843,38 @@ describe("included live calls", () => {
       unit: "seconds",
       units: 1,
     });
+  });
+  it("keeps a call on the person's own GPT Live key away from the backups", async () => {
+    const { d, open, create } = setup();
+    Object.assign(d.prisma, {
+      userVoicePreference: {
+        findFirst: async () => ({
+          credential: { id: "own", provider: "openai", secretId: "own-secret" },
+          isDefault: true,
+          voiceId: "halo",
+          realtimeModel: "gpt-live",
+        }),
+      },
+      secret: { findFirst: async () => ({ id: "own-secret", ciphertext: "sealed" }) },
+      aiDataConsent: { findFirst: async () => ({ recipientKey: "openai" }) },
+    });
+    vi.mocked(d.secrets.load).mockResolvedValue("fake-own-key");
+    const refusal = new adapters.VoiceProviderUnavailableError("busy");
+    open.mockRejectedValueOnce(refusal);
+    const call = { ...request, delegation: { instructions: "" } };
+    await expect(openInAppRealtime(d, actor, call)).rejects.toBe(refusal);
+    expect(create.mock.calls.map(([id]) => id)).toEqual(["openai"]);
+    expect(open.mock.calls[0]?.[0]).toMatchObject({
+      apiKey: "fake-own-key",
+      model: "gpt-live",
+      voiceId: "halo",
+    });
+    expect(admitSpeech).not.toHaveBeenCalled();
+  });
+  it("lets a metered session hand work over", async () => {
+    const { d, open } = setup();
+    open.mockResolvedValueOnce({ delegates: true, close: vi.fn() });
+    expect((await openInAppRealtime(d, actor, request)).session.delegates).toBe(true);
   });
   it("skips unapproved providers before connecting or reserving", async () => {
     const { d, open, create } = setup(["google", "xai"]);

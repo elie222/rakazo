@@ -90,6 +90,7 @@ export * from "./computers/screen-reconnect.js";
 export * from "./deployment/compose-update.js";
 export * from "./deployment/env-flag.js";
 export * from "./deployment/self-update.js";
+export * from "./devices/serve-native-requests.js";
 export * from "./devices/user-device-client.js";
 export * from "./integrations/app-connect.js";
 export * from "./integrations/cloud-agent.js";
@@ -165,6 +166,7 @@ export * from "./primitives/response-bytes.js";
 export * from "./primitives/retry.js";
 export * from "./primitives/retry-policy.js";
 export * from "./primitives/search.js";
+export * from "./primitives/shell-quote.js";
 export * from "./primitives/text-hash.js";
 export {
   formatShortHistoryDate,
