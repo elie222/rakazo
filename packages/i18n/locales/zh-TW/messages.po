@@ -3009,6 +3009,12 @@ msgstr "機器人的電子郵件地址"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "此伺服器未啟用機器人電子郵件地址。"
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "機器人事件"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "機器人只觀察，不操作"
@@ -13737,6 +13743,10 @@ msgstr "移除 {0} 的存取權"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "要移除存取權嗎？"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "移除機器人事件"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"

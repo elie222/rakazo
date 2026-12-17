@@ -3002,6 +3002,12 @@ msgstr "ที่อยู่อีเมลของบอท"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "เซิร์ฟเวอร์นี้ไม่ได้เปิดใช้ที่อยู่อีเมลของบอท"
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "เหตุการณ์ของบอท"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "บอทกำลังดูอยู่ ไม่ได้ลงมือทำใด ๆ"
@@ -13730,6 +13736,10 @@ msgstr "นำสิทธิ์เข้าถึงของ {0} ออก"
 #: apps/mobile/app/page-share.tsx
 msgid "Remove access?"
 msgstr "นำสิทธิ์เข้าถึงออกไหม"
+
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "ลบเหตุการณ์ของบอท"
 
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
