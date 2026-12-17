@@ -172,6 +172,13 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen
+        name="organization/integrations"
+        options={{
+          ...glassHeaderOptions(t`Integrations`),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
       <Stack.Screen name="messaging" options={glassHeaderOptions(t`Messaging`)} />
       <Stack.Screen
         name="labs"

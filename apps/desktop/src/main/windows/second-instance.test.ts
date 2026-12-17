@@ -147,6 +147,17 @@ describe("desktop deep-link events", () => {
     );
   });
 
+  it("defers Point and Ask until startup, then activates without reopening the app", () => {
+    const events = listen(["Rakazo", "--point-ask"]);
+    const activate = vi.fn();
+    events.launch("--point-ask");
+    events.finishStartup(activate);
+    expect(activate).toHaveBeenCalledOnce();
+    events.launch("--point-ask");
+    expect(activate).toHaveBeenCalledTimes(2);
+    expect(events.reopen).not.toHaveBeenCalled();
+  });
+
   it("opens a cold-start argument once startup finishes", () => {
     const events = listen(["Rakazo", "rakazo://app/cold"]);
     const win = fakeWindow();

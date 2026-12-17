@@ -60,7 +60,7 @@ export type SpaceDeletionDeps = {
     Parameters<typeof afterSpaceDeparture>[0]["meetings"];
   meetingCalendar?: Pick<
     MeetingCalendarService,
-    "disconnectSpace" | "disconnectOwner" | "disconnectUser"
+    "disconnectSpace" | "disconnectOwner" | "disconnectUser" | "prepareCalendarCleanup"
   >;
   /** Removes deleted page links' tokens from a remote secret store. */
   secrets?: Pick<SecretStore, "delete">;

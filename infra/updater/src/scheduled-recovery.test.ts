@@ -207,6 +207,13 @@ describe("scheduled release state and recovery", () => {
         "official stable image repositories",
       );
       expect(subject.calls).toHaveLength(0);
+      const state = await subject.app.request("/state", {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(((await state.json()) as { lastRun: unknown }).lastRun).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("official stable image repositories"),
+      });
     },
   );
 

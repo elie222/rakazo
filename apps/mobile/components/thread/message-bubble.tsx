@@ -607,9 +607,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   }
   const attachments = attachmentGroups(message.blocks);
   if (attachments.length > 0) {
-    const caption = message.blocks
-      .flatMap((block) => (block.kind === "text" && block.text ? [block.text] : []))
-      .join("\n");
+    const caption = blockText({
+      ...message,
+      blocks: message.blocks.filter(
+        (block) => block.kind === "text" || block.kind === "point_source",
+      ),
+    });
     const speaker =
       message.role === "bot"
         ? (botDisplayName(members, bots, message.botId) ?? botName)
@@ -704,14 +707,22 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         : undefined
                     }
                   >
-                    <Text
-                      style={{
-                        color: outgoing ? tokens.chatUserForeground : tokens.foreground,
-                        fontSize: 15,
-                      }}
-                    >
-                      🖼 {group.attachment.name ?? t`Image`}
-                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <NativeSymbol
+                        ios="photo"
+                        android="image-outline"
+                        size={16}
+                        color={outgoing ? tokens.chatUserForeground : tokens.foreground}
+                      />
+                      <Text
+                        style={{
+                          color: outgoing ? tokens.chatUserForeground : tokens.foreground,
+                          fontSize: 15,
+                        }}
+                      >
+                        {t`Image`}
+                      </Text>
+                    </View>
                   </Pressable>
                 )
               ) : group.attachment.artifactId &&

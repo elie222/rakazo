@@ -1,6 +1,5 @@
 import { ph, t } from "@lingui/core/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
-import type { CallExchange } from "@rakazo/core";
 import {
   AiConsentBlocked,
   CALL_ECHO_GUARD_MS,
@@ -30,6 +29,7 @@ import { reportMobileError } from "../platform/monitoring";
 import type { DictationGiveUp } from "../voice/dictation";
 import type { VoiceClip } from "../voice/voice-clip";
 import { ExpectedTurnFailure } from "../voice/voice-clip";
+import type { CallDepsContext } from "./call-deps";
 import { MAX_TURN_FAILURES, productionDeps } from "./call-deps";
 import {
   autoLanguageNeedsTranscription,
@@ -37,21 +37,8 @@ import {
   subscribeCallAutoLanguage,
 } from "./call-language-preference";
 import type { CallCue } from "./call-sounds";
-
-export type CallPhase = "listening" | "thinking" | "speaking";
-
-export type CallState = {
-  botId: string;
-  botName: string;
-  botColor: string;
-  botAvatarSet?: BotAvatarSet;
-  phase: CallPhase;
-  muted: boolean;
-  transcriptOpen: boolean;
-  caption: string;
-  heard: string;
-  exchanges: CallExchange[];
-};
+import type { CallState } from "./call-state";
+import type { LiveVoiceClient, MobileLiveVoiceHost } from "./live-voice-client";
 
 /** What one microphone session reports back: a running guess, then the finished turn. */
 export type DictationHandlers = {
@@ -98,6 +85,10 @@ export type CallDeps = {
     /** Every thread update, with any reply delivered just after it. */
     onThread: (thread: MobileSnapshot, nextReply?: MobileMessage) => void,
   ) => () => void;
+  /** Opens a full-duplex live speech-to-speech session when supported by the native build. */
+  startLive?: (host: MobileLiveVoiceHost) => LiveVoiceClient;
+  /** Says why a live call is over, once its screen has closed. */
+  showError: (message: string) => void;
 };
 
 /** The bot a caller asked to be put through to, and how to ring it once this call hangs up. */
@@ -158,6 +149,8 @@ let chosenAutoLanguage = false;
 let onDevice: boolean | null = null;
 let recognitionFailures = 0;
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
+let liveMode = false;
+let liveClient: LiveVoiceClient | null = null;
 let pendingTranscript: string | { error: unknown } = "";
 /** Takes over a turn that asks for another bot: the bot to hand over to, or nothing. */
 let switchBot: ((text: string) => CallSwitch | undefined) | undefined;
@@ -187,7 +180,13 @@ subscribeSessionGeneration(() => {
 subscribeCallAutoLanguage((enabled) => {
   chosenAutoLanguage = enabled;
   // A turn the old choice could not open (no transcription for it) opens with the new one.
-  if (state?.phase === "listening" && micShut() && !state.muted && enabled !== autoLanguage) {
+  if (
+    !liveMode &&
+    state?.phase === "listening" &&
+    micShut() &&
+    !state.muted &&
+    enabled !== autoLanguage
+  ) {
     void listen();
   }
 });
@@ -230,14 +229,17 @@ function set(patch: Partial<CallState>) {
 }
 
 export function startCall(
-  // `transcribe` says whether the voice provider can turn audio into text; a speak-only
-  // provider is fine as long as the device recognises speech itself.
   call: {
     botId: string;
     botName: string;
     botColor?: string;
     botAvatarSet?: BotAvatarSet;
     transcribe?: boolean;
+    deviceOnly?: boolean;
+    /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
+    realtime?: boolean;
+    /** A live call that cannot start ends: going on turn by turn would use another account's credit. */
+    realtimeOnly?: boolean;
     autoLanguage?: boolean;
     /** `callAutoLanguageChoices()` before `autoLanguage` was read: a choice saved since wins. */
     autoLanguageChoices?: number;
@@ -263,7 +265,7 @@ export function startCall(
   // after the caller read `autoLanguage` stands.
   const choices = callAutoLanguageChoices();
   if ((call.autoLanguageChoices ?? choices) === choices) chosenAutoLanguage = autoLanguage;
-  deps = { ...ownDeps(call.requestContext, call.threadId), ...overrides };
+  deps = { ...ownDeps(call), ...overrides };
   switchBot = call.switchBot;
   callRunId = null;
   canTranscribe = call.transcribe ?? !autoLanguage;
@@ -272,12 +274,14 @@ export function startCall(
   spokenMemory.clear();
   replySpeech.clear();
   streamRunId = null;
+  const startLive =
+    call.realtime && !call.answered && call.requestContext ? deps.startLive : undefined;
   state = {
     botId: call.botId,
     botName: call.botName,
     botColor: call.botColor ?? "",
     botAvatarSet: call.botAvatarSet,
-    phase: "listening",
+    phase: startLive ? "thinking" : "listening",
     muted: false,
     transcriptOpen: false,
     caption: "",
@@ -290,12 +294,58 @@ export function startCall(
     if (callId === watchedCallId) onThread(next, nextReply);
   });
   emit();
+  if (call.requestContext && startLive) {
+    liveMode = true;
+    const isActive = () => Boolean(state && callId === watchedCallId);
+    const end = (error?: string) => {
+      if (!isActive()) return;
+      liveMode = false;
+      liveClient = null;
+      endCall();
+      if (error) deps.showError(error);
+    };
+    const fallback = (reason?: string) => {
+      if (!isActive()) return;
+      if (call.realtimeOnly) {
+        end(reason || t`Could not start the call`);
+        return;
+      }
+      liveMode = false;
+      liveClient = null;
+      void openCall(watchedCallId, reason ? undefined : call.greeting, reason);
+    };
+    liveClient = startLive({
+      botId: call.botId,
+      callId: watchedCallId,
+      requestContext: call.requestContext,
+      isActive,
+      // Hold live capture muted until the initial thread snapshot confirms no secret code is pending.
+      isMuted: () => Boolean(state?.muted || !thread || pendingCallSecretAsk(thread)),
+      onUpdate: ({ exchange, ...patch }) => {
+        if (!state || !isActive()) return;
+        set({
+          ...patch,
+          ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
+        });
+      },
+      onConsentBlocked: (error) => {
+        if (!isActive()) return;
+        if (call.realtimeOnly) return end(errorText(error, t`Could not start the call`));
+        liveMode = false;
+        liveClient = null;
+        blockForConsent(error);
+      },
+      onFallback: fallback,
+      onEnd: end,
+    });
+    return callId;
+  }
   void openCall(callId, call.greeting);
   return callId;
 }
 
 /** The opening cue, then the greeting, then the caller's first turn. */
-async function openCall(openedCallId: string, greeting?: string): Promise<void> {
+async function openCall(openedCallId: string, greeting?: string, caption?: string): Promise<void> {
   deps.waitSound("preload");
   mic = { kind: "opening_call" };
   await deps.audio(true).catch((error: unknown) => {
@@ -307,7 +357,7 @@ async function openCall(openedCallId: string, greeting?: string): Promise<void> 
   hapticSuccess();
   endOpeningHold();
   if (greeting) speakAndListen(greeting);
-  else void listen();
+  else void listen(caption);
 }
 
 /** The start cue ended: the microphone may open, unless a refusal still holds it shut. */
@@ -340,6 +390,13 @@ export function endCall(): void {
     const closeServerCall = deps.endCall;
     void callSends.closeAfterSends(closingCallId, () => closeServerCall(botId, closingCallId));
   }
+  const wasLive = liveMode;
+  liveMode = false;
+  if (liveClient) {
+    const activeLive = liveClient;
+    liveClient = null;
+    activeLive.close();
+  }
   if (state) {
     deps.waitSound("release");
     // A reply can still be playing when the caller hangs up: cut it with the call.
@@ -347,7 +404,7 @@ export function endCall(): void {
   }
   closeMic();
   mic = CLOSED;
-  if (state) void deps.audio(false).catch(() => undefined);
+  if (state && !wasLive) void deps.audio(false).catch(() => undefined);
   unwatch?.();
   unwatch = null;
   clearEchoGuard();
@@ -398,6 +455,10 @@ export function toggleMute(): void {
   if (!state) return;
   const muted = !state.muted;
   set({ muted, heard: "" });
+  if (liveMode) {
+    liveClient?.setMuted(Boolean(muted || !thread || pendingCallSecretAsk(thread)));
+    return;
+  }
   if (muted) {
     pendingTranscript = "";
     closeMic();
@@ -684,7 +745,13 @@ function blockForConsent(error: AiConsentBlocked): void {
 
 function onReply(messageId: string, text: string, runId?: string): void {
   // Work the bot files after hanging up belongs in the thread, not in the caller's ear.
-  if (!state || ending.current.kind === "switching" || ending.current.kind === "bot_ended") return;
+  if (
+    !state ||
+    liveMode ||
+    ending.current.kind === "switching" ||
+    ending.current.kind === "bot_ended"
+  )
+    return;
   if (messageId === spokenMessageId) return;
   // A reply to something typed into the thread mid-call belongs on screen only.
   if (callRunId && runId && runId !== callRunId) return;
@@ -707,7 +774,7 @@ function onReply(messageId: string, text: string, runId?: string): void {
  */
 function speakAsWritten(nextReply: MobileMessage | undefined): void {
   const runId = callRunId;
-  if (!state || !thread || !runId) return;
+  if (!state || liveMode || !thread || !runId) return;
   if (ending.current.kind === "switching" || ending.current.kind === "bot_ended") return;
   if (mic.kind === "consent_blocked" || mic.kind === "opening_call") return;
   const status = callRunStatus(thread, runId);
@@ -754,6 +821,14 @@ function botOwnsTurn(): boolean {
 function onThread(next: MobileSnapshot, nextReply?: MobileMessage): void {
   thread = next;
   if (!state) return;
+  if (liveMode) {
+    const waitingSecret = pendingCallSecretAsk(next);
+    liveClient?.setMuted(Boolean(state.muted || waitingSecret));
+    const secretPrompt = t`Hang up, then enter the code on screen.`;
+    if (waitingSecret) set({ phase: "listening", caption: secretPrompt });
+    else if (state.caption === secretPrompt) set({ caption: "" });
+    return;
+  }
   if (pendingCallSecretAsk(next)) {
     pendingTranscript = "";
     // Also when the mic never opened (the thread loaded late): the caller still needs to know.
@@ -885,6 +960,10 @@ function onCallEnded(ended: CallEnded): void {
   if (!state || ended.callId !== callId) return;
   if (ending.current.kind === "switching" || ending.current.kind === "bot_ended") return;
   ending.botEnded();
+  if (liveMode) {
+    endCall();
+    return;
+  }
   // A reply still being said, as it is written or after it landed, ends before the goodbye.
   const afterReply = streamRunId !== null || state.phase === "speaking";
   sealStream();
@@ -897,17 +976,17 @@ function onCallEnded(ended: CallEnded): void {
   speakAndListen(farewell, { queue: afterReply });
 }
 
-/** This call's production deps; a hang-up or a newer call leaves them inert. */
-function ownDeps(requestContext?: ApiRequestContext, threadId?: string): CallDeps {
+function ownDeps(
+  call: Pick<CallDepsContext, "requestContext" | "threadId" | "deviceOnly"> = {},
+): CallDeps {
   const ownCallId = callId;
   return productionDeps({
     callId: ownCallId,
     autoLanguage: () => autoLanguage,
-    threadId,
+    threadId: call.threadId,
     generation: callSessionGeneration,
-    requestContext,
-    // The server rejected this call's session: stop listening instead of opening the
-    // microphone for another turn. The next ordinary request handles the sign-out.
+    requestContext: call.requestContext,
+    deviceOnly: call.deviceOnly,
     onUnauthorized: (own) => {
       if (deps.send === own.send) endCall();
     },

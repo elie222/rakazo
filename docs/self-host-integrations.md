@@ -123,12 +123,14 @@ client you create in the provider's console first. In each, register
 when Rakazo asks, or add them once for everyone under **Admin → Server defaults → MCP OAuth
 clients** with the issuer and servers below.
 
-| Server                                                      | Issuer                        | Servers to list                                                                                   | Create the client                                                                                                                                                                                                                          |
-| ----------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Google Workspace, Search Console, Analytics, BigQuery, Maps | `https://accounts.google.com` | `https://gmailmcp.googleapis.com`, `https://searchconsole.googleapis.com`, and the others you use | [Google Cloud console](https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true): a **Web application** client; set **Authorization parameters** to `access_type=offline&prompt=consent` |
-| Slack                                                       | `https://mcp.slack.com`       | `https://mcp.slack.com`                                                                           | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server))          |
-| HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                                       |
-| Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))                   |
+| Server                                                      | Issuer                        | Servers to list                                                                                   | Create the client                                                                                                                                                                                                                 |
+| ----------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google Workspace, Search Console, Analytics, BigQuery, Maps | `https://accounts.google.com` | `https://gmailmcp.googleapis.com`, `https://searchconsole.googleapis.com`, and the others you use | [Google Cloud console](https://console.cloud.google.com/auth/clients/create): a **Web application** client; set **Authorization parameters** to `access_type=offline&prompt=consent`                                              |
+| Slack                                                       | `https://mcp.slack.com`       | `https://mcp.slack.com`                                                                           | [Slack apps](https://api.slack.com/apps): an app internal to your workspace, with the redirect URL under **OAuth & Permissions** and the user scopes for the tools you want ([guide](https://docs.slack.dev/ai/slack-mcp-server)) |
+| HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                              |
+| Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))          |
+
+For multiple Gmail inboxes, use a standard Web application client. Google Personal mode allows only one account. If your app is in testing, add each inbox as a test user. Rakazo reuses the client for additional accounts on the same server and keeps their sign-ins separate.
 
 Any other server that asks for a client works the same way: its provider's documentation names
 the console, and the issuer is the authorization server the setup form shows.
@@ -147,7 +149,7 @@ Stdio MCP servers can use OAuth too. They do not authorize themselves (the MCP s
 read credentials from the environment), so Rakazo runs the flow for them. They are off unless
 the API and worker have `MCP_STDIO_ENABLED=true` and the command is listed in
 `MCP_STDIO_ALLOWED_COMMANDS`. A stdio server runs inside the API and worker with their access,
-so only admins (verified accounts listed in `RAKAZO_ADMIN_EMAILS`) can add or edit one, in
+so only [server admins](./self-host-accounts.md#server-admin-setup) can add or edit one, in
 **Settings** or through an agent import; with no admins listed, nobody can. Bots never add stdio servers. Everyone can still add remote servers, and a
 stdio server an admin added keeps working for everyone it is available to. When adding the
 server, enter the OAuth client, its
@@ -252,7 +254,22 @@ direct-message and group flows. Teams, WhatsApp, Feishu/Lark, and Photon are dir
 Slack channels use workspace installations; Telegram and iMessage through Sendblue use personal
 group linking.
 
-Each platform turns on when its full set of credentials is present on the API and worker.
+To set up Slack, Microsoft Teams, Telegram and other server chat apps without editing
+`.env`, open **Settings → Messaging → Server chat apps** on web or desktop. Verified
+[server admins](./self-host-accounts.md#server-admin-setup) already have access. If you see **Self-hosted setup**,
+the operator can grant a verified account access to manage all server chat apps without
+granting other admin permissions. Run this once inside the API container:
+
+```sh
+node dist/cli/admin.js messaging access grant you@example.com
+```
+
+Reload Settings, choose **Set up**, copy the webhook URL to the chat app and save its credentials.
+They're encrypted in the database and take effect without a restart. To remove the grant,
+run `node dist/cli/admin.js messaging access revoke you@example.com`. This leaves configured
+apps and server admin access intact. Workspace-based Slack installations keep their own setup.
+
+Alternatively, each platform turns on when its full set of credentials is present on the API and worker.
 Webhooks arrive at `/api/v1/messaging/webhook/<provider>`.
 
 | Platform                    | Settings                                                                                                                                                                                           |

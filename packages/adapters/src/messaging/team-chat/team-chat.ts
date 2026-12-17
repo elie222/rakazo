@@ -704,7 +704,7 @@ export class TeamChat {
           content: read(message),
         })),
       });
-    // Voice note words stay out of the plaintext batch and reason columns; the live run gets the
+    // Voice note words stay out of the saved batch and reason; the live run gets the
     // spoken prompt in memory, and recovery rebuilds it from `batchContext.messageIds` + encrypted
     // `voiceTranscripts`. A configured sender's reason never quotes message words.
     const heard = judged.some((message) => voiceTranscriptsOf(message).length > 0);

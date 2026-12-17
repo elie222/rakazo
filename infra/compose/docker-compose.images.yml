@@ -8,6 +8,14 @@
 # Optional: set e2b / daytona / boat plus the matching API key for remote computers.
 name: rakazo
 
+# Bounded container logs: Docker's default driver never rotates, so they would fill the disk.
+# Same driver and limits as docker-compose.prod.yml.
+x-logging: &logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 # What the api and worker both read. Each service adds the keys only it reads, so a process
 # only sees what it uses instead of the whole .env. A key with no value is passed through
 # when .env (or the shell) sets it and left unset otherwise. Keep in sync with the code:
@@ -60,6 +68,7 @@ x-app-environment: &app-environment # Runtime
   USER_DEVICES_ENABLED:
   RAKAZO_MESSAGE_USER_MAX_CHARS:
   RAKAZO_BOT_MEMORY_MAX_KB:
+  RAKAZO_MAX_PARALLEL_SUBAGENTS:
   TEACH_RECORDING_TTL_MS:
   STUCK_WORK_NOTIFY_AFTER_MS:
   STUCK_WORK_EXPIRE_AFTER_MS:
@@ -132,6 +141,7 @@ x-app-environment: &app-environment # Runtime
   ANTHROPIC_API_KEY:
   TYPESAFE_API_KEY:
   MAX_TOOL_CALLS_PER_TURN:
+  CODE_MODE_DENO:
   MODEL_STREAM_MAX_RETRIES:
   MODEL_STREAM_TIMEOUT_MS:
   MODEL_CONNECT_TIMEOUT_MS:
@@ -183,6 +193,7 @@ x-app-environment: &app-environment # Runtime
   MEETING_SIGNING_KEY:
   MEETING_PUBLIC_ORIGIN:
   MEETING_LIVE_VOICE:
+  MEETING_CALENDAR_PROVIDER:
   MEETING_CALENDAR_CLIENT_ID:
   MEETING_CALENDAR_CLIENT_SECRET:
   MEETING_CALENDAR_WEBHOOK_SECRET:
@@ -410,6 +421,7 @@ services:
     # Optional Hub override; unset keeps the digest-pinned official image.
     image: ${POSTGRES_IMAGE:-postgres:16@sha256:e17e86066e5ef83e0952a9347f5c792b7ece00972e2aa787a6986f471b3dd3d5}
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     pids_limit: 512
@@ -423,7 +435,12 @@ services:
     networks:
       - data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}"]
+      # Over TCP: the temporary server that sets up a new volume answers only on the socket.
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-rakazo} -d ${POSTGRES_DB:-rakazo}",
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -436,6 +453,7 @@ services:
     command: ["true"]
     network_mode: none
     restart: "no"
+    logging: *logging
 
   data-init:
     # Optional Hub override; unset keeps busybox:1.
@@ -462,6 +480,7 @@ services:
       ]
     network_mode: none
     restart: "no"
+    logging: *logging
     volumes:
       - appdata:/data
 
@@ -470,11 +489,14 @@ services:
   supervisor:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     command: ["pnpm", "--filter", "@rakazo/sandbox-supervisor", "start"]
     init: true
     user: root
     security_opt:
       - no-new-privileges:true
+      # SELinux would block the socket and host mounts; Docker access is root-equivalent anyway.
+      - label=disable
     pids_limit: 256
     mem_limit: 512m
     environment:
@@ -538,6 +560,7 @@ services:
     working_dir: /app/apps/api
     command: ["pnpm", "db:deploy"]
     restart: "no"
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -556,10 +579,14 @@ services:
   api:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Node runs directly, not through pnpm: pnpm does not pass SIGTERM on, so a stop would kill the
     # process before its graceful shutdown finishes in-flight requests and jobs.
     working_dir: /app/apps/api
     command: ["node", "--enable-source-maps", "dist/index.js"]
+    # A stop drains requests for up to 20 seconds and hands back running turns; Docker's default
+    # of 10 would kill it first.
+    stop_grace_period: 30s
     init: true
     security_opt:
       - no-new-privileges:true
@@ -605,6 +632,7 @@ services:
       APPLE_KEY_ID: ${APPLE_KEY_ID:-}
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
       APPLE_PRIVATE_KEY_FILE: ${APPLE_PRIVATE_KEY_FILE:-}
+      AUTH_ENROLLMENT_ORGANIZATION_ID: ${AUTH_ENROLLMENT_ORGANIZATION_ID:-}
       SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
       SIGNUPS_ENABLED:
       RAKAZO_FIRST_ACCOUNT_SETUP:
@@ -666,6 +694,7 @@ services:
   worker:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Directly, not through pnpm, so a stop reaches it (see the api command).
     working_dir: /app/apps/worker
     # Busy runs allocate fast; a larger young generation cuts the garbage collection that otherwise
@@ -712,6 +741,7 @@ services:
   web:
     image: ${RAKAZO_IMAGE:-ghcr.io/elie222/rakazo/app}:${RAKAZO_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Directly, not through pnpm, so a stop reaches it (see the api command).
     working_dir: /app/apps/web
     command: ["node_modules/.bin/vite", "preview", "--host", "0.0.0.0", "--port", "5173"]
@@ -757,6 +787,7 @@ services:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
     profiles: [tailscale-ingress]
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:
@@ -782,6 +813,7 @@ services:
     image: ${TAILSCALE_IMAGE:-tailscale/tailscale:v1.94.2@sha256:95e528798bebe75f39b10e74e7051cf51188ee615934f232ba7ad06a3390ffa1}
     profiles: [tailscale]
     restart: unless-stopped
+    logging: *logging
     security_opt:
       - no-new-privileges:true
     environment:
@@ -807,12 +839,15 @@ services:
     profiles: [updater]
     image: ${RAKAZO_UPDATER_IMAGE:-ghcr.io/elie222/rakazo/updater}:${RAKAZO_UPDATER_IMAGE_TAG:-latest}
     restart: unless-stopped
+    logging: *logging
     # Allow a 10-minute pull, 90-minute recreate and 90-minute recovery, plus checks.
     stop_grace_period: 4h
     init: true
     user: root
     security_opt:
       - no-new-privileges:true
+      # SELinux would block the socket and host mounts; Docker access is root-equivalent anyway.
+      - label=disable
     pids_limit: 256
     mem_limit: 1g
     environment:

@@ -5,7 +5,7 @@ import vm from "node:vm";
 import type { DesktopUpdateState, RakazoDesktop } from "@rakazo/contracts";
 import type { BrowserWindow, WebContents } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { appWindowTargets, desktop } from "../desktop-state.js";
+import { appWindowTargets, desktop, pointAskWindow } from "../desktop-state.js";
 import { reportDesktopError } from "../system/monitoring.js";
 import { createComputerAccessHandler } from "../this-computer/computer-access.js";
 import { commitServerWindow } from "../windows/server-windows.js";
@@ -153,6 +153,8 @@ beforeEach(() => {
   desktop.replacedAppWindow = null;
   desktop.setupWindow = null;
   desktop.pageAppWindow = null;
+  pointAskWindow.current = null;
+  desktop.currentTargetUrl = null;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -179,6 +181,8 @@ describe("sentFrom", () => {
     );
     desktop.mainWindow = fakeWindow("https://next.example.com").win;
     try {
+      expect(sentFrom(ipcChannels["desktop.push.token"].from, app.event)).toBe(true);
+      expect(sentFrom(ipcChannels["desktop.push.takeOpened"].from, app.event)).toBe(false);
       expect(sentFrom(ipcChannels["desktop.speech.start"].from, app.event)).toBe(false);
       expect(sentFrom(ipcChannels["desktop.speech.stop"].from, app.event)).toBe(true);
       expect(sentFrom(ipcChannels["desktop.speech.abort"].from, app.event)).toBe(true);
@@ -186,6 +190,7 @@ describe("sentFrom", () => {
       expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(true);
       expect(sentFrom(ipcChannels["desktop.sso.cancel"].from, app.event)).toBe(true);
       app.frame.url = "https://other.example.com";
+      expect(sentFrom(ipcChannels["desktop.push.token"].from, app.event)).toBe(false);
       expect(sentFrom(ipcChannels["desktop.sso.open"].from, app.event)).toBe(false);
     } finally {
       events.emit("closed");
@@ -196,6 +201,26 @@ describe("sentFrom", () => {
     const { app, setup } = open();
     for (const [, event] of strangers(app)) expect(sentFrom("app", event)).toBe(false);
     for (const [, event] of strangers(setup)) expect(sentFrom("setup", event)).toBe(false);
+  });
+
+  it("limits screen picks to the app page on the selected server", () => {
+    const { app } = open();
+    const panel = fakeWindow(`${APP_URL}/app/bot`);
+    desktop.currentTargetUrl = APP_URL;
+    pointAskWindow.current = panel.win;
+    appWindowTargets.set(panel.win, APP_URL);
+    expect(sentFrom("pointAsk", panel.event)).toBe(true);
+    expect(sentFrom("backgroundOrPoint", panel.event)).toBe(true);
+    expect(sentFrom("appOrBackground", panel.event)).toBe(false);
+    expect(sentFrom("pointAsk", app.event)).toBe(false);
+    for (const [, caller] of strangers(panel)) expect(sentFrom("pointAsk", caller)).toBe(false);
+    panel.frame.url = `${APP_URL}/other`;
+    expect(sentFrom("pointAsk", panel.event)).toBe(false);
+    panel.frame.url = `${APP_URL}/app`;
+    switchServer(app);
+    expect(sentFrom("pointAsk", panel.event)).toBe(false);
+    expect(sentFrom("appOrPoint", panel.event)).toBe(false);
+    expect(sentFrom("backgroundOrPoint", panel.event)).toBe(false);
   });
 
   it("accepts a page app's shell only, never its frame or another window", () => {
@@ -324,6 +349,7 @@ describe("handleIpc", () => {
       "desktop.update.download",
       "desktop.update.install",
       "desktop.update.state",
+      "desktop.pointAskSettings.get",
     ]);
   });
 

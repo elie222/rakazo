@@ -3,7 +3,6 @@ import type {
   BillingPrice,
   BillingProvider,
   BillingSubscriptionSnapshot,
-  BillingSubscriptionStatus,
   MediaGenerationProvider,
   PartnerProgram,
   ProductAnalytics,
@@ -12,7 +11,6 @@ import type {
 } from "@rakazo/adapter-kit";
 import { BillingCheckoutCompletedError, BillingCustomerNotFoundError } from "@rakazo/adapter-kit";
 import {
-  holdsBillingSubscription,
   mediaBalance,
   mediaWithinAllowance,
   sandboxAllowance,
@@ -88,6 +86,7 @@ import { changeMonthlyCreditAmount } from "./monthly-credits.js";
 import { createPartnerSales } from "./partner-sales.js";
 import { schedulePlanStartEmails } from "./plan-start-emails.js";
 import { createReferrals } from "./referrals.js";
+import { createSeatReconciliation } from "./seat-count.js";
 import { trialOutcome } from "./trial-outcome.js";
 
 export { TRIAL_DAYS };
@@ -155,6 +154,7 @@ export interface BillingService extends ComputerSizes {
   syncForActor(actor: Actor): Promise<void>;
   /** Pushes the organization's member count to the provider. Call when members change. */
   syncSeats(organizationId: string): Promise<void>;
+  drainSeatUpdates(): Promise<void>;
   cancelForDeletedUser(userId: string): Promise<void>;
   cancelOrganizationSubscriptions(
     organizationId: string,
@@ -168,6 +168,7 @@ export interface BillingService extends ComputerSizes {
 export function createBillingService(deps: {
   prisma: PrismaClient;
   provider: BillingProvider;
+  seatBackups?: boolean;
   /** Prices computer time for the monthly allowance; without it none is shown. */
   sandbox?: SandboxProvider;
   /** The deployment's hosted media provider; without one no media balance is shown. */
@@ -235,17 +236,12 @@ export function createBillingService(deps: {
     await bestEffort("seat count after a billing change", reconcileSeats({ customerId }));
   }
 
-  /** Bills the member count to a seat plan that stores another, unpaid and paused ones too. */
-  async function reconcileSeats(where: { customerId: string } | { organizationId: string }) {
-    const account = await prisma.billingAccount.findUnique({ where });
-    const status = account?.status as BillingSubscriptionStatus | null | undefined;
-    if (!account || !status || !holdsBillingSubscription(status)) return;
-    if (account.creditAmountCents || account.byokPriceCents) return;
-    const seats = await organizationSeatCount(prisma, account.organizationId);
-    if (account.seats === seats) return;
-    await provider.updateSeats(account.customerId, seats);
-    await pull(account.customerId);
-  }
+  const { reconcileSeats, drainSeatUpdates } = createSeatReconciliation(
+    prisma,
+    provider,
+    pull,
+    deps.seatBackups,
+  );
 
   // A member refreshing the provider snapshot need not be the owner who made the purchase.
   function pull(customerId: string): Promise<void> {
@@ -280,18 +276,16 @@ export function createBillingService(deps: {
           );
       }
     }
-    const previous = await prisma.billingAccount.findUnique({ where: { customerId } });
-    // Assigned in the callback, which control-flow narrowing does not follow.
-    let snapshot = null as BillingSubscriptionSnapshot | null;
-    const written = await syncBillingSnapshot(prisma, customerId, async () => {
-      snapshot = await provider.getCustomerSubscription(customerId);
-      return snapshot;
-    });
-    if (!written || !previous) {
+    const result = await syncBillingSnapshot(prisma, customerId, () =>
+      provider.getCustomerSubscription(customerId),
+    );
+    if (!result) {
       getLogger().warn("billing sync for unknown customer", { "billing.customer_id": customerId });
       return;
     }
-    const live = snapshot;
+    const { previous, snapshot: live, applied } = result;
+    if (applied && previous.seats !== (live?.seats ?? null))
+      await publishOrganizationChange(prisma, deps.realtime, previous.organizationId);
     // Measurement never decides whether a paid plan activates.
     if (live)
       try {
@@ -970,6 +964,7 @@ export function createBillingService(deps: {
     },
 
     syncSeats: (organizationId) => reconcileSeats({ organizationId }),
+    drainSeatUpdates,
 
     async claimReferral(actor, code) {
       const { organizationId, isOwner } = await organization(actor);

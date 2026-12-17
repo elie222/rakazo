@@ -1,6 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { BotAvatarSet, ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import type { CallExchange } from "@rakazo/core";
+import type { ProductEvent, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
 import {
   CALL_ECHO_GUARD_MS,
   callClientNonce,
@@ -30,7 +29,7 @@ import {
   spokenMemory,
   withBotSpeech,
 } from "@rakazo/core";
-import { getGlobalBroadcastChannel } from "better-auth/client";
+import { toast } from "@rakazo/ui-web";
 import { useSyncExternalStore } from "react";
 import {
   newLogoAvatarActivitySource,
@@ -42,6 +41,7 @@ import { recheckSessionOnUnauthorized, rpc, selectedSpaceId } from "../query/rpc
 import { errorText } from "../query/user-error";
 import { callAutoLanguage } from "./call-language-preference.js";
 import { pickUp } from "./call-pickup.js";
+import type { CallState, StartCallOptions } from "./call-state.js";
 import {
   dictation as composerDictation,
   callDictation as dictation,
@@ -49,44 +49,20 @@ import {
   usesServerDictation,
 } from "./dictation.js";
 import type { LiveVoiceClient } from "./live-voice-client.js";
+import { claimVoiceMicrophone } from "./meeting-microphone.js";
+import { publishSignedInUser, watchOtherTabs } from "./signed-in-user.js";
 import { speaker } from "./tts.js";
+import { ensureVoiceConsent } from "./voice-consent";
 
-/** `ringing` until the call picks up; the rest describe the conversation. */
-type CallPhase = "ringing" | "listening" | "thinking" | "speaking";
-
-export interface CallState {
-  botId: string;
-  botName: string;
-  botColor: string;
-  botAvatarSet?: BotAvatarSet;
-  /** When the call picked up; null while it is still ringing. */
-  connectedAt: number | null;
-  phase: CallPhase;
-  muted: boolean;
-  microphoneError?: string;
-  /** The call window is tucked away; the call keeps running. */
-  minimized: boolean;
-  transcriptOpen: boolean;
-  caption: string;
-  heard: string;
-  exchanges: CallExchange[];
-}
-
-/**
- * The last signed-in user a tab confirmed. Signing in elsewhere sends no Better Auth message,
- * so other tabs learn of a new account from this key's storage event.
- */
-export const SIGNED_IN_USER_KEY = "rakazo.signedInUser";
 let state: CallState | null = null;
 /** The signed-in user this page belongs to; undefined until the session first resolves. */
 let identity: string | null | undefined;
-/** Other tabs' sign-outs and account changes are watched once a user is signed in. */
-let watchingOtherTabs = false;
 /** The page is being left for a new session: an answer arriving before it unloads starts nothing. */
 let leaving = false;
 /** Shared by every message this call sends, so the thread can group one call's exchange. */
 let callId = "";
 /** Cancels the ringing of a call that is hung up before it picks up. */
+let microphone: AbortController | undefined;
 let pickup: AbortController | null = null;
 /** The bot's opening is playing: nothing else is spoken and the mic waits for it. */
 let openingPending = false;
@@ -121,6 +97,8 @@ let unsubSpeech: (() => void) | null = null;
 let unsubDictation: (() => void) | null = null;
 let liveClient: LiveVoiceClient | null = null;
 let liveMode = false;
+/** This live call must not speak or listen at the expense of the voice provider's key. */
+let liveOnly = false;
 const ending = createCallEnding(() => endCall());
 /** Pending echo guard: the microphone stays shut until it fires. */
 let guardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -182,21 +160,7 @@ function set(patch: Partial<CallState>) {
   emit();
 }
 
-export function startCall(call: {
-  botId: string;
-  botName: string;
-  botColor?: string;
-  botAvatarSet?: BotAvatarSet;
-  transcribe?: boolean;
-  /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
-  realtime?: boolean;
-  deviceVoice?: SpeechSynthesisVoice;
-  autoLanguage?: boolean;
-  /** The bot called and the user picked up: no ringing, and the bot speaks first. */
-  answered?: { callId: string; opening: string };
-  /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
-  threadId?: string;
-}): void {
+export function startCall(call: StartCallOptions): void {
   if (leaving) return;
   endCall();
   if (composerDictation.state.status === "listening") composerDictation.stop("cancel");
@@ -284,74 +248,110 @@ export function startCall(call: {
   watchThread(call.botId);
   emit();
 
-  if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
-    liveMode = true;
-    const active = () => Boolean(state && callId === startedCallId);
-    const fallback = () => {
-      if (!active() || !state) return;
-      liveMode = false;
-      liveClient = null;
-      subscribeLegacyAudio();
-      set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: "" });
-      void listen();
-    };
-    void import("./live-voice-client.js")
-      .then(({ startLiveVoiceSession }) => {
+  if (!state || callId !== startedCallId) return;
+  microphone = new AbortController();
+  const { signal } = microphone;
+  const ready = claimVoiceMicrophone(signal);
+  if (ready)
+    void ready.then(
+      () => {
+        if (!signal.aborted) startAudio();
+      },
+      () => {
+        if (!signal.aborted) endCall();
+      },
+    );
+  else startAudio();
+  function startAudio() {
+    if (call.realtime && !call.answered && typeof WebSocket !== "undefined") {
+      liveMode = true;
+      liveOnly = call.realtimeOnly === true;
+      const active = () => Boolean(state && callId === startedCallId);
+      const end = (error?: string) => {
         if (!active()) return;
-        liveClient = startLiveVoiceSession({
-          botId: call.botId,
-          callId: startedCallId,
-          spaceId: selectedSpaceId(),
-          language: autoLanguage ? undefined : recognitionLanguage(),
-          isActive: active,
-          isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
-          onUpdate: ({ exchange, ...patch }) => {
-            if (!state) return;
-            set({
-              ...patch,
-              ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
+        liveMode = false;
+        liveClient = null;
+        endCall();
+        if (error) toast.error(error);
+      };
+      const fallback = (reason = "") => {
+        if (!active() || !state) return;
+        if (liveOnly) {
+          end(reason || t`Could not start the call`);
+          return;
+        }
+        liveMode = false;
+        liveClient = null;
+        subscribeLegacyAudio();
+        set({ phase: "listening", connectedAt: state.connectedAt ?? Date.now(), caption: reason });
+        void listen();
+      };
+      const spaceId = selectedSpaceId();
+      const connect = () =>
+        import("./live-voice-client.js")
+          .then(({ startLiveVoiceSession }) => {
+            if (!active()) return;
+            liveClient = startLiveVoiceSession({
+              botId: call.botId,
+              callId: startedCallId,
+              spaceId,
+              language: autoLanguage ? undefined : recognitionLanguage(),
+              isActive: active,
+              isMuted: () => Boolean(state?.muted || pendingCallSecretAsk(thread)),
+              onUpdate: ({ exchange, ...patch }) => {
+                if (!state) return;
+                set({
+                  ...patch,
+                  ...(exchange ? { exchanges: [...state.exchanges, exchange] } : {}),
+                });
+                // The bot hung up while the live voice was still talking.
+                if (patch.phase === "listening" && ending.current.kind === "bot_ended") endCall();
+              },
+              onFallback: fallback,
+              onEnd: end,
             });
+          })
+          .catch(() => fallback());
+      if (call.liveFallbacks) {
+        void ensureVoiceConsent(spaceId, undefined, signal, identity ?? undefined, true).then(
+          connect,
+          () => {
+            if (active()) endCall();
           },
-          onFallback: fallback,
-          onEnd: () => {
-            liveMode = false;
-            liveClient = null;
-            endCall();
-          },
-        });
-      })
-      .catch(fallback);
-    return;
-  }
-
-  subscribeLegacyAudio();
-
-  const ringing = new AbortController();
-  pickup = ringing;
-  const ringingCallId = callId;
-  const opening = call.answered?.opening.trim() ?? "";
-  void pickUp(ringing.signal, { ring: !call.answered }).then(() => {
-    if (ringing.signal.aborted || !state || callId !== ringingCallId) return;
-    pickup = null;
-    if (!opening) {
-      set({ phase: "listening", connectedAt: Date.now() });
-      void listen();
+        );
+      } else void connect();
       return;
     }
-    // The bot opens the call; its speech ending hands the turn to the user.
-    set({
-      phase: "thinking",
-      connectedAt: Date.now(),
-      exchanges: [{ role: "bot", text: opening }],
+
+    subscribeLegacyAudio();
+
+    const ringing = new AbortController();
+    pickup = ringing;
+    const ringingCallId = callId;
+    const opening = call.answered?.opening.trim() ?? "";
+    void pickUp(ringing.signal, { ring: !call.answered }).then(() => {
+      if (ringing.signal.aborted || !state || callId !== ringingCallId) return;
+      pickup = null;
+      if (!opening) {
+        set({ phase: "listening", connectedAt: Date.now() });
+        void listen();
+        return;
+      }
+      // The bot opens the call; its speech ending hands the turn to the user.
+      set({
+        phase: "thinking",
+        connectedAt: Date.now(),
+        exchanges: [{ role: "bot", text: opening }],
+      });
+      spokenMemory.remember(opening);
+      openingPending = true;
+      void speaker.speak(opening, { botId: call.botId, callId, deviceVoice }).catch(() => {
+        if (callId !== ringingCallId) return;
+        openingPending = false;
+        void listen();
+      });
     });
-    spokenMemory.remember(opening);
-    openingPending = true;
-    void speaker.speak(opening, { botId: call.botId, callId, deviceVoice }).catch(() => {
-      if (callId !== ringingCallId) return;
-      openingPending = false;
-      void listen();
-    });
-  });
+  }
 }
 
 export function prepareCallAudio(): void {
@@ -382,6 +382,8 @@ export function endCall(): void {
 
 /** Stops the call on this device only. */
 function dropCall(): void {
+  microphone?.abort();
+  microphone = undefined;
   deviceVoice = undefined;
   deviceLanguage = undefined;
   pickup?.abort();
@@ -472,38 +474,13 @@ export function syncCallIdentity(userId: string | null): void {
   identity = userId;
   publishSignedInUser(userId);
   if (typeof previous === "string") reloadForNewSession();
-  else if (userId !== null) watchOtherTabs();
+  else if (userId !== null) watchOtherTabs(() => identity, reloadForNewSession);
 }
 
 /** This page signed out and leaves on its own: other tabs reload, this one does not. */
 export function forgetSignedInUser(): void {
   identity = null;
   publishSignedInUser(null);
-}
-
-/**
- * Another tab signed out or confirmed another user: this tab's session lookup may stall or
- * still report the old user, so reload before anything runs with the other session's cookie.
- */
-function watchOtherTabs(): void {
-  if (watchingOtherTabs) return;
-  watchingOtherTabs = true;
-  getGlobalBroadcastChannel().subscribe((message) => {
-    if (message.data?.trigger === "signout" && typeof identity === "string") reloadForNewSession();
-  });
-  window.addEventListener("storage", (event) => {
-    if (event.key !== SIGNED_IN_USER_KEY || typeof identity !== "string") return;
-    if (event.newValue !== identity) reloadForNewSession();
-  });
-}
-
-function publishSignedInUser(userId: string | null): void {
-  try {
-    if (userId === null) localStorage.removeItem(SIGNED_IN_USER_KEY);
-    else localStorage.setItem(SIGNED_IN_USER_KEY, userId);
-  } catch {
-    // No storage (private mode, tests): other tabs still see sign-outs from Better Auth.
-  }
 }
 
 export function toggleMute(): void {
@@ -603,6 +580,11 @@ function watchThread(botId: string) {
       if (event.type !== "thread.call.ended" || event.payload.callId !== callId) return;
       if (ending.current.kind === "bot_ended") return;
       ending.botEnded();
+      if (liveMode && liveOnly) {
+        // The live voice has said its goodbye, or is saying it: nothing else may speak here.
+        if (state?.phase !== "speaking") endCall();
+        return;
+      }
       if (liveMode) {
         liveMode = false;
         liveClient?.close();

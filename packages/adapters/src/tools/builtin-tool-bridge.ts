@@ -111,8 +111,13 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
   listed: ConnectorTool[];
   deferred: ConnectorTool[];
 } {
-  const deferred = tools.filter((tool) => isDeferredTool(tool.name));
-  const listed = tools.filter((tool) => !isDeferredTool(tool.name));
+  const deferred: ConnectorTool[] = [];
+  const listed: ConnectorTool[] = [];
+  for (const tool of tools) {
+    if (isDeferredTool(tool.name) || (tool.deferred && BUILTIN_AGENT_TOOL_NAMES.has(tool.name)))
+      deferred.push(tool);
+    else listed.push(tool);
+  }
   const canSearchPaid = listed.some((tool) => tool.name === "service_call");
   if (!deferred.length && !canSearchPaid) return { listed, deferred };
 

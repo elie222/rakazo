@@ -89,6 +89,34 @@ describe("editOutgoingDraft", () => {
     });
   });
 
+  it("preserves single-element array recipients and reply metadata", () => {
+    const arrayDraft = {
+      source: "Gmail",
+      keys: { to: "to", subject: "subject", body: "body" },
+      values: {
+        kind: "email",
+        to: "first@example.test",
+        subject: "Re: Intro",
+        body: "First draft",
+      },
+    } satisfies OutgoingDraft;
+    const effect = {
+      id: "effect",
+      request: {
+        to: ["first@example.test"],
+        subject: "Re: Intro",
+        body: "First draft",
+        replyThreadId: "thread-1",
+      },
+    };
+    expect(editOutgoingDraft(effect, arrayDraft, outgoingDraftAnswer(values))?.request).toEqual({
+      to: [values.to],
+      subject: values.subject,
+      body: values.body,
+      replyThreadId: "thread-1",
+    });
+  });
+
   it("can edit a conversation from a channel ID to a named channel", () => {
     const message = { kind: "message", to: "C12345", body: "Note" } as const;
     const update = { ...message, to: "#general" };

@@ -48,7 +48,9 @@ describePostgres("unread inbox chat count (PostgreSQL)", () => {
     }
     for (const [index, id] of spaceIds.entries()) {
       const organizationId = organizationIds[index === 2 ? 1 : 0]!;
-      await fixture.space.create({ data: { id, organizationId, name: "Badge fixture" } });
+      await fixture.space.create({
+        data: { id, organizationId, name: "Badge fixture", isDefault: index === 0 || index === 2 },
+      });
       for (const member of index === 3 ? [otherUserId] : [userId, otherUserId]) {
         await fixture.spaceMember.create({
           data: {
@@ -163,8 +165,9 @@ describePostgres("unread inbox chat count (PostgreSQL)", () => {
     }
     await expect(
       runAsTenant({ spaceId, userId }, () => countUnreadInboxChats(prisma, { spaceId, userId })),
-    ).resolves.toBe(7);
-    // Another organization's chats count only there, like its Spaces in the sidebar.
+    ).resolves.toBe(8);
+    await asSystem(prisma).user.update({ where: { id: userId }, data: { unifiedInbox: false } });
+    await expect(countUnreadInboxChats(prisma, { spaceId, userId })).resolves.toBe(7);
     await expect(countUnreadInboxChats(prisma, { spaceId: spaceIds[2]!, userId })).resolves.toBe(1);
     // A Space shared with them as a guest shows, and counts, wherever they are.
     await asSystem(prisma).member.updateMany({

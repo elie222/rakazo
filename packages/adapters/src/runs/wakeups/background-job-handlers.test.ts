@@ -297,9 +297,7 @@ describe("createBackgroundJobHandlers", () => {
     } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
 
     const held = expect.objectContaining({ name: "RetryJobLaterError", held: true });
-    await expect(
-      handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" }),
-    ).rejects.toEqual(held);
+    await handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" });
     await expect(handlers["messaging.send"]({ outboundId: "outbound-1" })).rejects.toEqual(held);
     expect(wakeRoutine).not.toHaveBeenCalled();
     expect(sendJob).not.toHaveBeenCalled();

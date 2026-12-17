@@ -37,9 +37,7 @@ the API and worker, for models that have no stored credential.
 
 ### Default for everyone
 
-Admins (`RAKAZO_ADMIN_EMAILS`) can set the deployment model in **Settings → Models → Default for
-everyone** instead: choose a provider that connects with an API key, paste the key and pick the
-model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
+[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider that connects with an API key, paste the key and pick the model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
 their own, from their next run and without a restart; **Default** goes back to the environment's.
 The key is stored encrypted, is never shown again, and is redacted from run output like the
 environment's. Each change is recorded in the security audit log.
@@ -101,6 +99,16 @@ RAKAZO_LOCAL_TOKENS_PER_MINUTE=200000
 # Optional: off when the server does not cache prompts.
 RAKAZO_LOCAL_PROMPT_CACHE=off
 ```
+
+To show friendly names in model pickers and role settings, replace the comma-separated list
+with a single-quoted JSON array. Keep every model in the same order. Omit `name` to show its ID.
+
+```env
+RAKAZO_LOCAL_MODELS='[{"id":"qwen3:4b","name":"Qwen 3 4B"},{"id":"llama3.1:8b"},{"id":"qwen3-vl","name":"Qwen 3 Vision"}]'
+```
+
+Use the original IDs in all other settings. Restart the API and worker together after changing
+the list. Older versions require the comma-separated list, so restore it before rolling back.
 
 Set `RAKAZO_LOCAL_MODELS_API_KEY` when the server requires a key, such as LiteLLM, vLLM started
 with `--api-key`, or a company gateway. Every request to `RAKAZO_LOCAL_MODELS_URL` then sends it as
@@ -560,3 +568,10 @@ and mobile calls use turn-based speech recognition and text-to-speech.
   [Phone calls](./self-host-phone-calls.md).
 - For native mobile ringing and optional APNs VoIP configuration, see
   [Mobile incoming calls](./self-host-clients.md#mobile-incoming-calls).
+
+## Restrict personal model connections
+
+Under **Settings → Organization → Policies**, turn off **Allow personal model connections**
+to keep personal keys out of this organization's spaces. Configure an organization or deployment
+model first. Personal connections remain saved for other organizations. This setting governs
+Rakazo model connections. Use network controls separately to restrict other outbound traffic.

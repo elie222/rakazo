@@ -245,6 +245,24 @@ suite("operator speech costs (PostgreSQL)", () => {
       billableUnits: { inputTokens: 30, outputTokens: 10 },
     });
   });
+  it("restores the shared allowance after a refused live session while retaining unknown usage", async () => {
+    const otherSpaceId = `${actor.spaceId}-backup`;
+    await system.space.create({ data: { id: otherSpaceId, organizationId, name: "Other" } });
+    try {
+      await admit();
+      const id = await runAsTenant(actor, () =>
+        admitSpeech(db.prisma, actor, "test-provider", "transcribe", { ...price, unit: "seconds" }),
+      );
+      expect(await remainingSpeechAllowance(system, otherSpaceId)).toBe(limit - 2_000_000n);
+      await runAsTenant(actor, () =>
+        settleSpeech(db.prisma, id, { model: price.model, unit: "seconds", units: 0 }),
+      );
+      for (const space of [actor.spaceId, otherSpaceId])
+        expect(await remainingSpeechAllowance(system, space)).toBe(limit - 1_000_000n);
+    } finally {
+      await system.space.deleteMany({ where: { id: otherSpaceId } });
+    }
+  });
   it("keeps counting a deleted Space's speech against its organization", async () => {
     await admit();
     const otherSpaceId = `${actor.spaceId}-other`;

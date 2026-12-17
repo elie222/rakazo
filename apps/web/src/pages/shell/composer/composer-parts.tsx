@@ -3,9 +3,9 @@ import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
-import { ArrowUp, AudioLines, Box, Paperclip, Settings, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Box, Paperclip, Plus, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
@@ -58,7 +58,7 @@ function AttachmentImageThumb({
         <img
           src={url}
           alt={file.name}
-          className="max-h-[calc(100dvh-6rem)] max-w-full self-center rounded-md object-contain"
+          className="max-h-[calc(100dvh-6rem)] max-w-full self-center pointer-fine:max-h-[calc(100dvh-9.5rem)] rounded-md object-contain"
         />
       </DialogContent>
     </Dialog>
@@ -149,29 +149,52 @@ export function MentionPicker({
   onHighlight: (mention: ComposerMention) => void;
 }) {
   const { t } = useLingui();
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const active = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    active?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, options.length]);
   // Options sharing a name are told apart by their kind and visible subtitle. Bot and group
   // subtitles already name their kind; routine and connector subtitles do not.
   const nameCounts = new Map<string, number>();
   for (const { name } of options) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
-  const kindLabels: Partial<Record<ComposerMention["kind"], string>> = {
+  const disambiguationLabels: Partial<Record<ComposerMention["kind"], string>> = {
     routine: t`Routine`,
     connector: t`Connector`,
   };
+  const kindBadges: Partial<Record<ComposerMention["kind"], string>> = {
+    bot: t`Bot`,
+    connector: t`Connector`,
+    group: t`Group`,
+    routine: t`Routine`,
+  };
   return (
     <div
+      ref={listRef}
       id={listboxId}
       role="listbox"
       aria-label={t`Mentions`}
       data-testid="mention-picker"
-      className="mb-2 overflow-hidden rounded-[14px] border border-border bg-muted animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
+      className="mb-2 max-h-80 overflow-y-auto rounded-[14px] border border-border bg-popover p-1.5 shadow-sm animate-in fade-in-0 slide-in-from-bottom-1 duration-150 motion-reduce:animate-none"
     >
       {options.map((mention, index) => {
         const optionId = `${listboxId}-option-${index}`;
         const highlighted = index === activeIndex;
         const details =
           (nameCounts.get(mention.name) ?? 0) > 1
-            ? [kindLabels[mention.kind], mention.subtitle].filter(Boolean).join(", ")
+            ? [disambiguationLabels[mention.kind], mention.subtitle].filter(Boolean).join(", ")
             : "";
+        const inlineDetail =
+          mention.kind === "connector"
+            ? mention.authStatus === "needs_auth"
+              ? t`Needs auth`
+              : mention.authStatus === "connected"
+                ? t`Connected`
+                : mention.subtitle
+            : mention.kind === "routine" || mention.kind === "everyone"
+              ? mention.subtitle
+              : undefined;
+        const badge = kindBadges[mention.kind];
         return (
           <button
             id={optionId}
@@ -184,21 +207,29 @@ export function MentionPicker({
             onClick={() => onPick(mention)}
             // Opening the list under a stationary pointer must not steal the keyboard highlight.
             onMouseMove={() => onHighlight(mention)}
-            className={`flex w-full items-center gap-3 px-4 py-2.5 text-start hover:bg-accent ${
+            className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-start hover:bg-accent ${
               highlighted ? "bg-accent" : ""
             }`}
           >
             <MentionOptionIcon mention={mention} />
-            <span className="min-w-0">
-              <span dir="auto" className="block text-body text-foreground">
-                @{mention.name}
+            <span className="flex min-w-0 flex-1 items-baseline gap-2">
+              <span dir="auto" className="truncate text-body text-foreground">
+                {mention.name}
               </span>
-              {mention.subtitle ? (
-                <span dir="auto" className="block truncate text-body-sm text-muted-foreground">
-                  {mention.subtitle}
+              {inlineDetail ? (
+                <span
+                  dir="auto"
+                  className={`truncate text-body-sm text-muted-foreground ${
+                    mention.kind === "connector" ? "shrink-0" : ""
+                  }`}
+                >
+                  {inlineDetail}
                 </span>
               ) : null}
             </span>
+            {badge ? (
+              <span className="shrink-0 text-body-sm text-muted-foreground">{badge}</span>
+            ) : null}
           </button>
         );
       })}
@@ -300,6 +331,38 @@ export function isBareEscape(event: KeyboardEvent) {
   );
 }
 
+export function ComposerAttach({
+  attachRef,
+  secondRow,
+  disabled,
+  onAttach,
+  leading,
+}: {
+  attachRef: RefObject<HTMLElement | null>;
+  secondRow: string;
+  disabled?: boolean;
+  onAttach: () => void;
+  leading?: ReactNode;
+}) {
+  const { t } = useLingui();
+  return (
+    <span ref={attachRef} className={`col-start-1 flex shrink-0 ${secondRow}`}>
+      {leading ?? (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t`Attach file`}
+          disabled={disabled}
+          onClick={onAttach}
+          className="shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Plus size={16} strokeWidth={2} />
+        </Button>
+      )}
+    </span>
+  );
+}
+
 /** Dictation sits beside the primary action. Stop stays separate while a reply runs. */
 export function ComposerActions({
   actionsRef,
@@ -323,7 +386,7 @@ export function ComposerActions({
   talk: ReturnType<typeof useHoldToTalk>;
   running: boolean;
   voiceCall?: { open: () => void; ready: boolean; active: boolean };
-  showTalk: boolean;
+  showTalk: boolean | "voice";
   talkDisabled: boolean;
   sendDisabled: boolean | undefined;
   sending: boolean;
@@ -344,6 +407,19 @@ export function ComposerActions({
     : undefined;
   const callLabel = voiceCall?.active ? t`Open call` : t`Start voice chat`;
   const sendClassName = `shrink-0 rounded-full transition-transform active:scale-95 disabled:bg-primary-disabled disabled:text-foreground/30 disabled:opacity-100 ${sendColors ? "bg-chat-user text-chat-user-foreground hover:bg-chat-user/90" : ""}`;
+  const voice = showTalk === "voice" && !talkDisabled;
+  const sendButton = (
+    <Button
+      size="icon"
+      aria-label={voice ? t`Talk hands-free` : t`Send`}
+      disabled={voice ? false : sendDisabled}
+      onClick={voice ? talk.startHandsFree : onSend}
+      style={sendStyle}
+      className={sendClassName}
+    >
+      {voice ? <AudioLines size={16} strokeWidth={2.2} /> : <ArrowUp size={16} strokeWidth={2.2} />}
+    </Button>
+  );
   return (
     <div
       ref={actionsRef}
@@ -371,16 +447,7 @@ export function ComposerActions({
               </Button>
             </IconTooltip>
           ) : (
-            <Button
-              size="icon"
-              aria-label={t`Send`}
-              disabled={sendDisabled}
-              onClick={onSend}
-              style={sendStyle}
-              className={sendClassName}
-            >
-              <ArrowUp size={16} strokeWidth={2.2} />
-            </Button>
+            sendButton
           )}
           {running ? (
             <Button
