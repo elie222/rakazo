@@ -63,6 +63,7 @@ describe("Google Gemini realtime session", () => {
   });
 
   it("routes duplex audio, overlapping captions and a tool result independently", async () => {
+    const captions = vi.fn();
     const session = await openGoogleRealtimeSession(
       {
         apiKey: "test",
@@ -70,6 +71,7 @@ describe("Google Gemini realtime session", () => {
         audioFormat: "pcm16_24k",
         instructions: "",
         tools: [{ name: "ask_bot", description: "Look up", parameters: {} }],
+        onCaption: captions,
         onEvent: (e) => events.push(e),
       },
       context,
@@ -95,6 +97,12 @@ describe("Google Gemini realtime session", () => {
     }
     send("function_call", { name: "ask_bot", call_id: "one", arguments: { request: "lookup" } });
     await vi.waitFor(() => expect(events).toHaveLength(3));
+    expect(captions.mock.calls).toEqual([
+      ["party", "draft"],
+      ["party", "user"],
+      ["agent", "draft"],
+      ["agent", "model"],
+    ]);
     expect(events).toMatchObject([
       { type: "audio", payload: "AQI=" },
       { type: "transcript", speaker: "party", text: "user" },

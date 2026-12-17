@@ -133,6 +133,8 @@ export interface RealtimeVoiceSessionRequest {
    * per-call facts, such as the current time, outside that stable text.
    */
   delegation?: { instructions: string; context?: string };
+  /** Replace the current display line. Previews never represent a completed utterance. */
+  onCaption?: (speaker: "party" | "agent", text: string) => void;
   /** Called for each event, in order. */
   onEvent: (event: RealtimeVoiceEvent) => void;
   signal?: AbortSignal;
