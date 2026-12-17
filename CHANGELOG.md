@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Type `/` again to attach several skills to one message. Remove each skill individually before sending.
 - Bots can read long responses from `secret_request` in parts or save the full redacted response to a file on their computer.
 - **Self-host:** Docker computers include `ping` and `ip` for network diagnostics.
 - Keep talking while your bot works on several tasks during a [live call](docs/voice-and-calls.md). Hear results between turns, stop individual tasks and reconnect within 30 seconds if the network drops.
