@@ -51,11 +51,7 @@ import {
   VIDEO_JOB_UNAVAILABLE,
 } from "../../media/media-generation-tools.js";
 import type { MediaSource, ResolvedMediaSource } from "../../media/media-sources.js";
-import {
-  mediaRecipientDeclined,
-  mediaVideoProviderForSource,
-  readMediaJobSource,
-} from "../../media/media-sources.js";
+import { mediaVideoProviderForSource, readMediaJobSource } from "../../media/media-sources.js";
 import { hostedMediaPrice } from "../../media/media-usage.js";
 import { mediaDelivery, scheduleMediaPoll } from "../../media/media-video-poll.js";
 import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
@@ -366,9 +362,7 @@ async function mediaToolResult(ctx: RunContext, call: ToolCall, recoverOnly: boo
   if (typeof named === "string") return { error: named };
   if (name === "generate_image" && (named || args.use_attached_images === true) && !recoverOnly) {
     if (!mediaGeneration.capabilities.imageEdits) return { error: IMAGE_EDITS_UNAVAILABLE };
-    // Admission comes first: no picture is read for a service declined or a balance that cannot pay.
-    if (await mediaRecipientDeclined(deps.prisma, run, source.record, mediaGeneration.id))
-      return { error: MEDIA_UNAVAILABLE };
+    // Admission comes first: no picture is read for a balance that cannot pay.
     const pictureIds = named ?? (await attachedPictureIds(ctx));
     if (!pictureIds.length) return { error: "No picture is attached to this message." };
     const admitted = await hostedMediaPrice(deps.prisma, source, run.spaceId)?.(

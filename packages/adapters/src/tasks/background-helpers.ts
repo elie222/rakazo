@@ -18,7 +18,6 @@ import {
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
-import { withoutDeclinedModels } from "../models/model-ai-recipient.js";
 import { resolveModelChoice } from "../models/model-choice.js";
 import {
   PINNED_PROVIDER_NOT_CONNECTED,
@@ -34,7 +33,6 @@ import { listPiCatalog } from "../runtime/pi/models/pi-models.js";
 import { helperResultText, maxParallelSubagents } from "../runtime/pi/tools/pi-runtime-subagent.js";
 import {
   backgroundHelperLimitNote,
-  HELPER_MODEL_DECLINED,
   helperPrompt,
   resultPrompt,
   SUBAGENT_DELEGATION_UNAVAILABLE,
@@ -100,9 +98,6 @@ async function resolveHelperModelPin(
   });
   if (!validated.ok) return { error: validated.error };
   if (!validated.provider || !validated.model) return { error: PINNED_PROVIDER_NOT_CONNECTED };
-  const choice = { provider: validated.provider, modelId: validated.model };
-  if (!(await withoutDeclinedModels(ctx.deps, scope, [choice])).length)
-    return { error: HELPER_MODEL_DECLINED };
   return { provider: validated.provider, model: validated.model };
 }
 
