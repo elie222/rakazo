@@ -1,4 +1,7 @@
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
+import { canEmitBotEvent } from "../../routines/bot-events.js";
+import { routineTimerNonce } from "../../routines/routine-coalescing.js";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
@@ -275,6 +278,38 @@ describe("selectBuiltinToolsForRun", () => {
 
     expect(offered(true)).toBe(true);
     expect(offered(false)).toBe(false);
+  });
+
+  it("allows only the owner's own recurring timer, never a test run or group", () => {
+    const run = {
+      trigger: "routine",
+      userId: "owner",
+      routineId: "r1",
+      clientNonce: routineTimerNonce("r1", "2026-01-01T00:00:00Z"),
+    };
+    expect(canEmitBotEvent(run, "owner", null)).toBe(true);
+    expect(canEmitBotEvent({ ...run, routineId: "r2" }, "owner", null)).toBe(false);
+    expect(canEmitBotEvent(run, "someone", null)).toBe(false);
+    expect(canEmitBotEvent(run, "owner", "group")).toBe(false);
+  });
+  it("offers emit_event only to owner-started runs with bot events on", () => {
+    const offered = (spaceEventsEnabled: boolean, trigger = "user", messagingChannelRun = false) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger,
+        semanticMemoryEnabled: false,
+        messagingChannelRun,
+        spaceEventsEnabled,
+      }).some((tool) => tool.name === "emit_event");
+
+    expect(offered(true)).toBe(true);
+    expect(offered(true, "routine")).toBe(true);
+    expect(offered(true, "messaging")).toBe(false);
+    expect(offered(true, "messaging", true)).toBe(false);
+    expect(offered(true, "webhook")).toBe(false);
+    expect(offered(false)).toBe(false);
+    expect(offered(true, BACKGROUND_HELPER_TRIGGER)).toBe(false);
   });
 
   it("hides bot computer tools when no computer is configured while keeping user computer and non-computer tools", () => {

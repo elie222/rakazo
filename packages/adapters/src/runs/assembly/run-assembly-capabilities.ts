@@ -8,6 +8,7 @@ import {
   HELPER_RESULT_TRIGGER,
   isAppConnectionFollowUp,
   isCallClientNonce,
+  isConversationalRun,
   isOwnerStartedRun,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
@@ -302,11 +303,9 @@ export async function prepareRunComputer(
       earlierFiles.computerStarted();
       computerUse.screenRelease = { computer, context, keepWarm: false };
       recordComputerDisk(deps, storedComputer.id, computer, context);
-      scheduleComputerSleep(
-        deps.jobs,
-        storedComputer.id,
-        run.trigger === "routine" && computer.started === true ? routineSleepNotAfter() : undefined,
-      );
+      const sleepAt =
+        !isConversationalRun(run.trigger) && computer.started ? routineSleepNotAfter() : undefined;
+      scheduleComputerSleep(deps.jobs, storedComputer.id, sleepAt);
       await prepareBrowserRouting(computer);
       // Earlier attachments wait for the computer's first use; every start copies them
       // again, so they need no checkpoint, and each copy logs and skips its own failure.
@@ -743,6 +742,7 @@ export async function selectRunTools(
     ticketBoardEnabled,
     calendarEnabled,
     collectionsEnabled,
+    spaceEventsEnabled,
     unknownChannelSourceId,
     ownerComputerRoutine,
     privateMemberUserId,
@@ -814,6 +814,7 @@ export async function selectRunTools(
       macApps: await macAppsAvailable(deps.prisma, run, sourceMessage?.nativeCalendarDeviceDigest),
       calendarEnabled,
       collectionsEnabled,
+      spaceEventsEnabled,
       ...(await phoneCallToolAccess(deps, run, parts)),
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,

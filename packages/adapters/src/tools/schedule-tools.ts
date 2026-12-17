@@ -557,6 +557,7 @@ export async function listSchedulesFromTool(
     spaceId: string;
     botId: string;
     groupThreadId?: string;
+    routineId?: string;
     visible?: Prisma.RoutineWhereInput;
   },
 ) {
@@ -564,9 +565,10 @@ export async function listSchedulesFromTool(
     where: {
       spaceId: input.spaceId,
       botId: input.botId,
+      ...(input.routineId ? { id: input.routineId } : {}),
       ...(input.visible ? { AND: [input.visible] } : {}),
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   const lastRunErrors = await failurePausedRunErrors(deps.prisma, rows);
   return {

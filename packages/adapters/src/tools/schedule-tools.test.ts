@@ -2619,7 +2619,7 @@ describe("schedule tools with events", () => {
     });
     expect(result).toEqual({
       error: expect.stringContaining(
-        "A routine with webhook, Git, chat or email triggers can't have an end date.",
+        "A routine with webhook, Git, chat, email or bot event triggers can't have an end date.",
       ),
     });
     expect(put).not.toHaveBeenCalled();

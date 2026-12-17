@@ -236,7 +236,7 @@ export const memoryTools: ConnectorTool[] = [
   {
     name: "recall_memory",
     description:
-      "Look up current saved facts with a short phrase. Set past only to read ended arrangements, never current rules.",
+      "Search current notes by phrase. Check the exact subject and detail, especially for a weakMatch. For past arrangements set past=true to search the archive instead.",
     inputSchema: {
       type: "object",
       properties: {

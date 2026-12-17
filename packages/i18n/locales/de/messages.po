@@ -1501,8 +1501,7 @@ msgstr "{name} hinzufügen"
 msgid "Add a command to run"
 msgstr "Füge einen auszuführenden Befehl hinzu"
 
-#: apps/mobile/components/thread/thread-composer-dock.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 msgid "Add a comment"
 msgstr "Kommentar hinzufügen"
 
@@ -1585,6 +1584,11 @@ msgstr "Authenticator-Schlüssel hinzufügen"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Gib eine HTTPS-Server-URL ein."
+
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Add an optional comment…"
+msgstr "Optionalen Kommentar hinzufügen…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -1866,10 +1870,6 @@ msgstr "KI-Datenfreigabe"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI included"
 msgstr "KI inklusive"
-
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "KI inklusive bei Rakazo"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
@@ -3008,6 +3008,12 @@ msgstr "E-Mail-Adressen der Bots"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "E-Mail-Adressen für Bots sind auf diesem Server nicht aktiviert."
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "Bot-Ereignis"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Bot beobachtet nur"
@@ -3404,6 +3410,7 @@ msgstr "Kann keine Bilder lesen"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -3434,6 +3441,7 @@ msgstr "Kann keine Bilder lesen"
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -3910,6 +3918,12 @@ msgstr "Ausgewählte Bots"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
 msgstr "CI-Ergebnis"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
+msgid "Cite"
+msgstr "Zitieren"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4685,6 +4699,10 @@ msgstr "Weiter"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Im Hintergrund fortfahren"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "In deinem Browser fortfahren"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -7835,6 +7853,15 @@ msgstr "Bearbeiten"
 msgid "Edit avatar"
 msgstr "Avatar bearbeiten"
 
+#. placeholder {0}: quote.text
+#: apps/mobile/components/thread/thread-composer-dock.tsx
+msgid "Edit citation: {0}"
+msgstr "Zitat bearbeiten: {0}"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Edit citation: {excerpt}"
+msgstr "Zitat bearbeiten: {excerpt}"
+
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
@@ -8850,6 +8877,7 @@ msgid "Hand back control"
 msgstr "Kontrolle zurückgeben"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "Auflegen"
@@ -9010,6 +9038,7 @@ msgstr "Seitenleiste ausblenden"
 msgid "Hide sidebar ([)"
 msgstr "Seitenleiste ausblenden ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -9609,6 +9638,10 @@ msgstr "Zur neuesten Nachricht springen, neue Nachrichten"
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to quoted message: {0}"
 msgstr "Zur zitierten Nachricht springen: {0}"
+
+#: apps/mobile/components/thread/reply-line.tsx
+msgid "Jump to quoted message: {excerpt}"
+msgstr "Zur zitierten Nachricht springen: {excerpt}"
 
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to replied message: {excerpt}"
@@ -10870,11 +10903,13 @@ msgid "Move up"
 msgstr "Nach oben"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "Stummschalten"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "Stummgeschaltet"
@@ -12041,7 +12076,7 @@ msgid "Open {host}"
 msgstr "{host} öffnen"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Open {name}"
 msgstr "{name} öffnen"
@@ -13177,11 +13212,6 @@ msgstr "In Warteschlange"
 msgid "Quit and stop bots"
 msgstr "Beenden und Bots stoppen"
 
-#: apps/mobile/components/thread/message-row.tsx
-#: apps/mobile/components/thread/quote-sheet.tsx
-msgid "Quote"
-msgstr "Zitieren"
-
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Quote selection"
 msgstr "Auswahl zitieren"
@@ -13381,6 +13411,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "Erneutes Verbinden stellt die Auswahl des Hauptmodells, die diese Verbindung nutzt, nicht wieder her."
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "Verbindung wird wiederhergestellt …"
@@ -13712,6 +13743,10 @@ msgstr "Zugriff für {0} entfernen"
 msgid "Remove access?"
 msgstr "Zugriff entfernen?"
 
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "Bot-Ereignis entfernen"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "Änderungsauslöser entfernen"
@@ -13932,7 +13967,6 @@ msgstr "Antwort"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
-#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Reply"
 msgstr "Antworten"
 
@@ -14187,6 +14221,18 @@ msgstr "Benachrichtigungen wieder einschalten"
 msgid "Retry"
 msgstr "Erneut versuchen"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Wiederholung {count} konnte keine Verbindung herstellen. Tippe zum Wiederholen"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Wiederholung {count} fehlgeschlagen. Tippe zum Wiederholen"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Wiederholung {count} in der Warteschlange. Tippe zum Wiederholen"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14205,6 +14251,10 @@ msgstr "Transkription erneut versuchen"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Modellanfrage wird erneut versucht…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Wird wiederholt…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -14491,6 +14541,7 @@ msgstr "Samstag"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
@@ -14520,6 +14571,7 @@ msgstr "Samstag"
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -14968,6 +15020,7 @@ msgstr "Einrichtung beim Selbsthosten: Installiere die CLI auf dem Computer, auf
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send"
 msgstr "Senden"
@@ -15213,6 +15266,7 @@ msgstr "Richte Server-Chat-Apps in der Web- oder Desktop-App ein."
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16826,6 +16880,7 @@ msgstr "Denkmodus: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "Denkmodus: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17218,6 +17273,10 @@ msgstr "Das Tool-Ergebnis dieses Servers passt nicht in das Modell. Schalte „T
 msgid "This setup link is invalid or expired."
 msgstr "Dieser Einrichtungslink ist ungültig oder abgelaufen."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Diese Anmeldemethode ist nicht verknüpft. Fahre mit E-Mail fort und lass das Passwort leer, um einen Code zu erhalten."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17379,6 +17438,10 @@ msgstr "Zu viele Versuche. Versuche es in ein paar Minuten erneut."
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Zu viele für einen Import. Wähle einige ab und importiere den Rest danach."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Zu viele Anmeldeversuche. Warte einen Moment, bevor du es erneut versuchst."
+
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
 msgstr "Zu viele ungesendete Nachrichten"
@@ -17439,6 +17502,7 @@ msgstr "Wird transkribiert…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17607,6 +17671,10 @@ msgstr "Versuche es erneut."
 msgid "Try it"
 msgstr "Ausprobieren"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Mit Rakazo-Guthaben testen"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "Dienstag"
@@ -17696,6 +17764,7 @@ msgid "Unlisted model"
 msgstr "Nicht gelistetes Modell"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18074,6 +18143,10 @@ msgstr "Nutze deine Bots aus Skripten und anderen Agents"
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Nutze dein ChatGPT- oder Claude-Abo, füge einen API-Schlüssel hinzu oder kaufe KI-Guthaben."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Nutze dein eigenes KI-Konto oder deinen eigenen API-Schlüssel. Du kannst Rakazo auch mit kostenlosem Startguthaben testen und danach deine KI verbinden oder weiteres Guthaben kaufen."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18766,6 +18839,10 @@ msgstr "Du kannst dieses Fenster schließen."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Du kannst bei bis zu {MAX_SIGNED_IN_ACCOUNTS} Konten angemeldet bleiben. Wenn du ein weiteres hinzufügst, wirst du von dem am längsten nicht genutzten abgemeldet."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Du kannst Rakazo mit deinem Guthaben testen. Wenn es aufgebraucht ist, verbinde deine eigene KI oder kaufe weiteres Guthaben."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

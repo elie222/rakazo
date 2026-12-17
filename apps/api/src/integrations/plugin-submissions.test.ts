@@ -844,11 +844,15 @@ describe("integration page claims", () => {
   });
 
   it.each([
-    ["a free mail address", "someone@mail.example"],
-    ["a lookalike domain", "owner@notacme.test"],
-  ])("refuses a claim from %s", async (_name, address) => {
+    ["a free mail address", "someone@mail.example", claim.website],
+    ["a registry suffix", "owner@co.uk", "https://acme.co.uk"],
+    ["a shared host", "owner@github.io", "https://acme.github.io"],
+    ["a tenant claiming its host", "owner@acme.github.io", "https://github.io"],
+    ["a sibling domain", "owner@team.acme.test", "https://docs.acme.test"],
+    ["a lookalike domain", "owner@notacme.test", claim.website],
+  ])("refuses a claim from %s", async (_name, address, website) => {
     const { rows, prisma } = fakePrisma();
-    const response = await routes(prisma).submit({ ...claim, email: address });
+    const response = await routes(prisma).submit({ ...claim, email: address, website });
     expect(response.status).toBe(400);
     const body = (await response.json()) as { issues: Array<{ field: string }> };
     expect(body.issues.map((issue) => issue.field)).toEqual(["email"]);
@@ -866,6 +870,7 @@ describe("integration page claims", () => {
 
   it.each([
     ["acme.test", "https://acme.test"],
+    ["docs.acme.test", "https://docs.acme.test"],
     ["acme.test:8443", "https://acme.test:8443"],
   ])("accepts the bare domain %s as the website", async (website, stored) => {
     const { rows, prisma } = fakePrisma();

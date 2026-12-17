@@ -1496,8 +1496,7 @@ msgstr "Додати {name}"
 msgid "Add a command to run"
 msgstr "Додати команду для запуску"
 
-#: apps/mobile/components/thread/thread-composer-dock.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 msgid "Add a comment"
 msgstr "Додати коментар"
 
@@ -1580,6 +1579,11 @@ msgstr "Додати ключ автентифікатора"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "Додайте URL сервера HTTPS."
+
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Add an optional comment…"
+msgstr "Додайте необов’язковий коментар…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -1861,10 +1865,6 @@ msgstr "Обмін даними з AI"
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "AI included"
 msgstr "AI включено"
-
-#: apps/web/src/pages/onboarding/use-onboarding-model.ts
-msgid "AI included with Rakazo"
-msgstr "AI включено в Rakazo"
 
 #: apps/mobile/app/(settings)/ai-data-sharing.tsx
 msgid "AI models"
@@ -3003,6 +3003,12 @@ msgstr "Адреси електронної пошти ботів"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "Адреси електронної пошти ботів не ввімкнено на цьому сервері."
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "Подія бота"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Бот спостерігає, не діє"
@@ -3399,6 +3405,7 @@ msgstr "Не читає зображення"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -3429,6 +3436,7 @@ msgstr "Не читає зображення"
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -3905,6 +3913,12 @@ msgstr "Вибрані боти"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
 msgstr "Результат CI"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
+msgid "Cite"
+msgstr "Цитувати"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -4680,6 +4694,10 @@ msgstr "Продовжити"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Продовжити у фоні"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "Продовжити в браузері"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -7830,6 +7848,15 @@ msgstr "Редагувати"
 msgid "Edit avatar"
 msgstr "Редагувати аватар"
 
+#. placeholder {0}: quote.text
+#: apps/mobile/components/thread/thread-composer-dock.tsx
+msgid "Edit citation: {0}"
+msgstr "Редагувати цитату: {0}"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Edit citation: {excerpt}"
+msgstr "Редагувати цитату: {excerpt}"
+
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
@@ -8845,6 +8872,7 @@ msgid "Hand back control"
 msgstr "Повернути керування"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Hang up"
 msgstr "Покласти слухавку"
@@ -9005,6 +9033,7 @@ msgstr "Приховати бічну панель"
 msgid "Hide sidebar ([)"
 msgstr "Приховати бічну панель ([)"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/cards/PhoneCallCard.tsx
 #: apps/web/src/components/call/VoiceChatCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
@@ -9604,6 +9633,10 @@ msgstr "Перейти до останніх, нові повідомлення"
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to quoted message: {0}"
 msgstr "Перейти до цитованого повідомлення: {0}"
+
+#: apps/mobile/components/thread/reply-line.tsx
+msgid "Jump to quoted message: {excerpt}"
+msgstr "Перейти до цитованого повідомлення: {excerpt}"
 
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to replied message: {excerpt}"
@@ -10865,11 +10898,13 @@ msgid "Move up"
 msgstr "Перемістити вгору"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Mute"
 msgstr "Вимкнути звук"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Muted"
 msgstr "Без звуку"
@@ -12036,7 +12071,7 @@ msgid "Open {host}"
 msgstr "Відкрити {host}"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Open {name}"
 msgstr "Відкрити {name}"
@@ -13172,11 +13207,6 @@ msgstr "У черзі"
 msgid "Quit and stop bots"
 msgstr "Вийти й зупинити ботів"
 
-#: apps/mobile/components/thread/message-row.tsx
-#: apps/mobile/components/thread/quote-sheet.tsx
-msgid "Quote"
-msgstr "Цитувати"
-
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Quote selection"
 msgstr "Цитувати виділене"
@@ -13376,6 +13406,7 @@ msgid "Reconnecting will not restore the main model choice that uses this connec
 msgstr "Повторне під'єднання не відновить вибір основної моделі, що використовує це з'єднання."
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 msgid "Reconnecting…"
 msgstr "Під'єднуємося знову…"
@@ -13707,6 +13738,10 @@ msgstr "Відкликати доступ для {0}"
 msgid "Remove access?"
 msgstr "Відкликати доступ?"
 
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "Вилучити подію бота"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "Вилучити тригер зміни"
@@ -13927,7 +13962,6 @@ msgstr "відповідь"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
-#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Reply"
 msgstr "Відповісти"
 
@@ -14182,6 +14216,18 @@ msgstr "Відновити сповіщення"
 msgid "Retry"
 msgstr "Повторити"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Повторити ({count}): не вдалося підключитися. Торкніться, щоб повторити"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Повторити ({count}): не вдалося. Торкніться, щоб повторити"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Повторити ({count}): у черзі. Торкніться, щоб повторити"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14200,6 +14246,10 @@ msgstr "Повторити транскрипцію"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Повторюємо запит до моделі…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Повторюємо…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -14486,6 +14536,7 @@ msgstr "Субота"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
@@ -14515,6 +14566,7 @@ msgstr "Субота"
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -14963,6 +15015,7 @@ msgstr "Налаштування для самостійного розгорт�
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send"
 msgstr "Надіслати"
@@ -15208,6 +15261,7 @@ msgstr "Налаштуйте серверні застосунки для чат
 
 #: apps/mobile/app/(settings)/_layout.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/inbox/inbox-footer.tsx
 #: apps/mobile/components/inbox/inbox-render-item.tsx
 #: apps/web/src/components/call/CallCard.tsx
@@ -16821,6 +16875,7 @@ msgstr "Обдумування: {level}"
 msgid "Thinking: {thinkingLabel} ({name})"
 msgstr "Обдумування: {thinkingLabel} ({name})"
 
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/mobile/components/thread/thread-screen.tsx
 #: apps/web/src/components/messages/ToolActivityDisclosure.tsx
 #: apps/web/src/pages/shell/chat/transcript.tsx
@@ -17213,6 +17268,10 @@ msgstr "Результат інструмента цього сервера не
 msgid "This setup link is invalid or expired."
 msgstr "Це посилання для налаштування неправильне або прострочене."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Цей спосіб входу не прив’язано. Продовжте з поштою й залиште пароль порожнім, щоб отримати код."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17374,6 +17433,10 @@ msgstr "Забагато спроб. Спробуйте за кілька хви
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Забагато для одного імпорту. Зніміть позначки з частини й імпортуйте решту пізніше."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Забагато спроб входу. Зачекайте трохи, перш ніж спробувати ще раз."
+
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
 msgstr "Забагато ненадісланих повідомлень"
@@ -17434,6 +17497,7 @@ msgstr "Транскрибуємо…"
 #: apps/mobile/app/_layout.tsx
 #: apps/mobile/app/meeting-transcript.tsx
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/meetings/meetings-dialog.tsx
@@ -17602,6 +17666,10 @@ msgstr "Спробуйте ще раз."
 msgid "Try it"
 msgstr "Спробувати"
 
+#: apps/mobile/app/paywall.tsx
+msgid "Try with Rakazo credits"
+msgstr "Спробувати з кредитами Rakazo"
+
 #: packages/i18n/src/cron.ts
 msgid "Tuesday"
 msgstr "Вівторок"
@@ -17691,6 +17759,7 @@ msgid "Unlisted model"
 msgstr "Модель поза списком"
 
 #: apps/mobile/components/calls/CallCard.tsx
+#: apps/mobile/components/calls/floating-call.ios.tsx
 #: apps/web/src/components/call/CallCard.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 msgid "Unmute"
@@ -18069,6 +18138,10 @@ msgstr "Використовуйте ботів зі скриптів та ін�
 #: apps/web/src/components/account/SignupSurvey.tsx
 msgid "Use your ChatGPT or Claude subscription, add an API key, or buy AI credits."
 msgstr "Використовуйте підписку ChatGPT або Claude, додайте ключ API чи купіть кредити на AI."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Use your own AI account or API key. You can also try Rakazo with free starter credits, then connect your AI or buy more credits."
+msgstr "Використовуйте власний обліковий запис AI або ключ API. Також можна спробувати Rakazo з безкоштовними стартовими кредитами, а потім під'єднати свій AI або придбати більше кредитів."
 
 #: apps/mobile/app/(settings)/signup-survey.tsx
 #: apps/web/src/components/account/SignupSurvey.tsx
@@ -18761,6 +18834,10 @@ msgstr "Можете закрити це вікно."
 #: apps/web/src/pages/shell/sidebar/shell-sidebar.tsx
 msgid "You can stay signed in to up to {MAX_SIGNED_IN_ACCOUNTS} accounts. Adding another signs out of the one you used longest ago."
 msgstr "Ви можете залишатися в системі щонайбільше в {MAX_SIGNED_IN_ACCOUNTS} облікових записах. Якщо додати ще один, буде виконано вихід з того, яким ви користувалися найдавніше."
+
+#: apps/mobile/app/paywall.tsx
+msgid "You can try Rakazo with your credits. When they run out, connect your own AI or buy more credits."
+msgstr "Ви можете спробувати Rakazo за свої кредити. Коли вони закінчаться, під'єднайте власний AI або придбайте більше кредитів."
 
 #: apps/web/src/components/call/VoiceChatCard.tsx
 msgid "You declined"

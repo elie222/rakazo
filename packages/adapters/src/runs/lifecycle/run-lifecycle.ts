@@ -9,6 +9,7 @@ import {
   assertTransition,
   BACKGROUND_HELPER_TRIGGER,
   displayName,
+  isConversationalRun,
   isTerminal,
   nextFence,
   PERSON_RUN_TRIGGERS,
@@ -674,7 +675,11 @@ export async function finishRunAttempt(
       "release computer execution lease",
       releaseComputerExecutionLease(deps.prisma, computerLease),
     );
-    if (run.trigger === "routine" && computerLease && computerUse.screenRelease?.computer.started) {
+    if (
+      !isConversationalRun(run.trigger) &&
+      computerLease &&
+      computerUse.screenRelease?.computer.started
+    ) {
       scheduleComputerSleep(deps.jobs, computerLease.computerId, routineSleepNotAfter());
     }
     // A stopping process requeues this run instead, and a run handed back after a database

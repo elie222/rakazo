@@ -686,6 +686,38 @@ describe("skill prompt helpers", () => {
     expect(expandSkillReferencesInPrompt(twice, skills)).toBe(twice);
   });
 
+  it("expands every skill line the composer put before the message", () => {
+    const skill = (name: string, content: string) => ({
+      name,
+      description: name,
+      source: "user" as const,
+      readOnly: false,
+      content,
+    });
+    const skills = [skill("Daily standup", "Standup steps"), skill("Write", "Writing steps")];
+
+    const expandChat = (prompt: string) => expandSkillReferencesInPrompt(prompt, skills, "chat");
+    const expanded = expandChat("/Daily standup\n/write\n/Daily standup\nfocus on blockers");
+    expect(expanded).toBe(
+      "Use skill: Daily standup\n\nStandup steps\n\nUse skill: Write\n\nWriting steps\n\nfocus on blockers",
+    );
+    expect(expandChat(expanded)).toBe(expanded);
+    // A routine keeps its one forced skill.
+    expect(expandSkillReferencesInPrompt("/Write\n/Daily standup", skills)).toBe(
+      "Use skill: Write\n\nWriting steps\n\n/Daily standup",
+    );
+    expect(expandChat("/Write\n/Daily standup")).toBe(
+      "Use skill: Write\n\nWriting steps\n\nUse skill: Daily standup\n\nStandup steps",
+    );
+
+    // Only lines directly under the first skill are skills; the message keeps the rest.
+    for (const message of ["/tmp/report\n/Write", "\n/Write", "see\n/Write"]) {
+      expect(expandChat(`/Daily standup\n${message}`)).toBe(
+        `Use skill: Daily standup\n\nStandup steps\n\n${message.trimStart()}`,
+      );
+    }
+  });
+
   it("preserves indentation and spacing outside routine skill seams", () => {
     const skills = [
       {

@@ -39,6 +39,7 @@ function defaultArmRunAtLocal(timezone: string): string {
 export { routineNeedsOneShotArm };
 
 export type RoutineDraftState = RoutineDraft & {
+  spaceEvents?: Routine["spaceEvents"];
   webhookEnabled: boolean;
   githubEnabled: boolean;
   messageProvider: string | null;
@@ -273,6 +274,7 @@ export function emptyRoutineDraftState(): RoutineDraftState {
 export function draftStateFromRoutine(routine: Routine): RoutineDraftState {
   return {
     ...draftFromRoutine(routine),
+    spaceEvents: routine.spaceEvents,
     webhookEnabled: routine.webhookEnabled,
     githubEnabled: routine.githubEnabled,
     messageProvider: routine.messageProvider,

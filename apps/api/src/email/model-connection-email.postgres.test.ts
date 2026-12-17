@@ -76,8 +76,8 @@ dbTests("model connection email", () => {
     await db.pool.end();
   });
 
-  /** An owner whose own-key trial just started, and the job that start queued. */
-  async function subscriber(label: string, service = billing) {
+  /** An owner whose own-key plan just started, and the job that start queued. */
+  async function subscriber(label: string, service = billing, trial = false) {
     const id = `${stamp}-${label}`;
     ids.push(id);
     const actor: Actor = {
@@ -101,6 +101,7 @@ dbTests("model connection email", () => {
     await service.selectFunding(actor, "byok");
     const customer = (await billingAccountForOrganization(prisma, id))!.customerId;
     provider.completeByokCheckout(customer);
+    if (!trial) provider.setStatus(customer, "active");
     await service.sync(customer);
     const [job, importJob] = queued.slice(before);
     return {
@@ -156,6 +157,17 @@ dbTests("model connection email", () => {
       [id, { name: "model_credit_granted" }],
       [id, { name: "lifecycle_email_sent", email: "model-credit" }],
     ]);
+  });
+
+  it("skips the reminder after the trial owner has tried the starter credits", async () => {
+    const { id, job } = await subscriber("tried", billing, true);
+    expect(await balance(id)).toBe(2_000_000n);
+    await prisma.modelCreditLot.updateMany({
+      where: { organizationId: id },
+      data: { usedMicros: 1n, availableMicros: 1_999_999n },
+    });
+    await send(job);
+    expect(sentTo(id)).toHaveLength(0);
   });
 
   it("drops the job once the owner has connected a model", async () => {
