@@ -73,17 +73,23 @@ export function composerSlashQuery(
  * The rows the slash menu offers. Mid-message only skill names match, since descriptions would
  * match ordinary words, and actions stay at the start of the draft.
  */
-export function composerSlashOptions<S extends { name: string; description: string }>(
+export function composerSlashOptions<S extends { id: string; name: string; description: string }>(
   query: ComposerMentionQuery,
   skills: readonly S[],
   actionLabel: (action: (typeof SLASH_ACTIONS)[number]) => string,
+  selected: readonly S[] = [],
 ) {
   const needle = query.query.trim().toLowerCase();
   const matches = (value: string) => value.toLowerCase().includes(needle);
+  const attached = new Set(selected.map((skill) => skill.id));
   const atStart = query.start === 0;
   return {
     skills: skills
-      .filter((skill) => !needle || matches(skill.name) || (atStart && matches(skill.description)))
+      .filter(
+        (skill) =>
+          !attached.has(skill.id) &&
+          (!needle || matches(skill.name) || (atStart && matches(skill.description))),
+      )
       .slice(0, 8),
     actions: atStart
       ? SLASH_ACTIONS.filter(

@@ -311,11 +311,9 @@ export function ThreadComposer({
     slashQuery !== null && mentionQuery === null
       ? composerSlashOptions(
           slashQuery,
-          // A skill already on the message is not offered again.
-          agentSkills.filter(
-            (skill) => !selectedSkills.some((selected) => selected.id === skill.id),
-          ),
+          agentSkills,
           (action) => slashActionLabel(action.id),
+          selectedSkills,
         )
       : { skills: [], actions: [] };
   const pickerScroll = useRef<ScrollViewInstance>(null);

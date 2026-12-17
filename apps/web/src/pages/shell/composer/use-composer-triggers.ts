@@ -162,11 +162,9 @@ export function useComposerTriggers({
         ? { skills: [], actions: [] }
         : composerSlashOptions(
             slashQuery,
-            // A skill already on the message is not offered again.
-            (agentSkills ?? []).filter(
-              (skill) => !selectedSkills.some((selected) => selected.id === skill.id),
-            ),
+            agentSkills ?? [],
             (action) => slashActionLabel(action.id),
+            selectedSkills,
           ),
     [agentSkills, selectedSkills, slashQuery],
   );

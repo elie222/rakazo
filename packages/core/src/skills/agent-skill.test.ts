@@ -3,7 +3,6 @@ import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
   buildSkillMd,
-  expandMessageSkillsInPrompt,
   expandSkillReferencesInPrompt,
   extractForcedSkillName,
   extractRoutineSkillMentions,
@@ -697,25 +696,23 @@ describe("skill prompt helpers", () => {
     });
     const skills = [skill("Daily standup", "Standup steps"), skill("Write", "Writing steps")];
 
-    const expanded = expandMessageSkillsInPrompt(
-      "/Daily standup\n/write\n/Daily standup\nfocus on blockers",
-      skills,
-    );
+    const expandChat = (prompt: string) => expandSkillReferencesInPrompt(prompt, skills, "chat");
+    const expanded = expandChat("/Daily standup\n/write\n/Daily standup\nfocus on blockers");
     expect(expanded).toBe(
       "Use skill: Daily standup\n\nStandup steps\n\nUse skill: Write\n\nWriting steps\n\nfocus on blockers",
     );
-    expect(expandMessageSkillsInPrompt(expanded, skills)).toBe(expanded);
+    expect(expandChat(expanded)).toBe(expanded);
     // A routine keeps its one forced skill.
     expect(expandSkillReferencesInPrompt("/Write\n/Daily standup", skills)).toBe(
       "Use skill: Write\n\nWriting steps\n\n/Daily standup",
     );
-    expect(expandMessageSkillsInPrompt("/Write\n/Daily standup", skills)).toBe(
+    expect(expandChat("/Write\n/Daily standup")).toBe(
       "Use skill: Write\n\nWriting steps\n\nUse skill: Daily standup\n\nStandup steps",
     );
 
     // Only lines directly under the first skill are skills; the message keeps the rest.
     for (const message of ["/tmp/report\n/Write", "\n/Write", "see\n/Write"]) {
-      expect(expandMessageSkillsInPrompt(`/Daily standup\n${message}`, skills)).toBe(
+      expect(expandChat(`/Daily standup\n${message}`)).toBe(
         `Use skill: Daily standup\n\nStandup steps\n\n${message.trimStart()}`,
       );
     }

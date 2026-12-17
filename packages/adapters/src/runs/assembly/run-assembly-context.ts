@@ -1,7 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { meetingSummaryInstruction, recordedSpeech } from "@rakazo/contracts";
 import {
-  expandMessageSkillsInPrompt,
+  expandSkillReferencesInPrompt,
   formatSkillRunPrompt,
   formatSkillsCatalogInstruction,
   HELPER_RESULT_TRIGGER,
@@ -380,7 +380,9 @@ export async function buildTurnPrompt(
     .filter(Boolean)
     .join("\n\n");
   const taskPrompt =
-    routinePrompt === undefined ? expandMessageSkillsInPrompt(input, runAgentSkills) : input;
+    routinePrompt === undefined
+      ? expandSkillReferencesInPrompt(input, runAgentSkills, "chat")
+      : input;
   const invokedSkill =
     !task.routinePromptSnapshot &&
     runSavedSkills.find(
