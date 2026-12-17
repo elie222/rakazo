@@ -117,9 +117,9 @@ keyed by.
 
 ### Servers that need your own OAuth client
 
-Most servers offered under **Browse MCP servers** sign in with one click. These need an OAuth
+Many servers offered under **Browse MCP servers** register automatically. These need an OAuth
 client you create in the provider's console first. In each, register
-`<your web origin>/mcp/oauth/callback` as the redirect URL, then paste the client ID and secret
+`<your web origin>/mcp/oauth/callback` as the redirect URL, then paste the client ID and, if required, the secret
 when Rakazo asks, or add them once for everyone under **Admin → Server defaults → MCP OAuth
 clients** with the issuer and servers below.
 
@@ -132,8 +132,17 @@ clients** with the issuer and servers below.
 
 For multiple Gmail inboxes, use a standard Web application client. Google Personal mode allows only one account. If your app is in testing, add each inbox as a test user. Rakazo reuses the client for additional accounts on the same server and keeps their sign-ins separate.
 
-Any other server that asks for a client works the same way: its provider's documentation names
-the console, and the issuer is the authorization server the setup form shows.
+**Meta Ads** advertises automatic registration but can reject a new client before login.
+In a [Meta developer app](https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started),
+add **Create & manage ads with ads MCP server**. In **Facebook Login for Business**, register the
+exact redirect URI shown in Rakazo, including the scheme and port. Even on mobile, use the web
+callback above. Enter the **App ID** as the client ID and leave the secret blank. For a server
+default, use issuer `https://www.facebook.com/ads` and server `https://mcp.facebook.com`.
+The issuer path matters because other Meta tools use different issuers.
+
+Some providers restrict access to approved clients. Check the provider's eligibility rules
+before creating an app. A registration endpoint alone does not guarantee that a provider
+accepts your callback or issues client IDs to new apps.
 
 Composio's own MCP server is offered only while Composio is not set up as this server's
 integration provider, and an offered server is hidden when the connected-app catalog already has
