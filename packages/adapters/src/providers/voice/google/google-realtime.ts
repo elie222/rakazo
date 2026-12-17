@@ -249,7 +249,7 @@ export function openGoogleRealtimeSession(
       appendImage: (data) =>
         handle.send(
           { realtimeInput: { video: { data, mimeType: "image/jpeg" } } },
-          { dropIfBackedUp: true },
+          { dropIfBackedUp: "image" },
         ),
       interrupt: () => {
         awaitingCorrection = true;

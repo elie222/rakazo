@@ -1,7 +1,7 @@
 import { deferred } from "@rakazo/core/test-async";
 import { expect, it } from "vitest";
 import { RTCPeerConnection, useOPUS } from "werift";
-import { isLoud } from "./live-conversation.js";
+import { isLoud } from "../../../voice/pcm-loudness.js";
 import { FrameQueue, openWebRtcAudio } from "./webrtc-audio.js";
 
 const FRAME = 960;
@@ -27,13 +27,22 @@ it("catches up on a backlog in the caller's pauses, without cutting speech", () 
   const queue = new FrameQueue();
   queue.push(Buffer.concat([tone(4), Buffer.alloc(FRAME * 30), tone(4)]));
   // After the first words, the pause shrinks to what still holds the backlog at its limit.
-  expect(loudness(queue, 18)).toBe("...xxxx......xxxx.");
+  expect(loudness(queue, 19)).toBe("...xxxx.......xxxx.");
 });
 
-it("drops the oldest of a backlog no pause could ever work off", () => {
+it("catches up in the caller's pauses when there is noise around them too", () => {
   const queue = new FrameQueue();
-  queue.push(tone(400));
-  expect(loudness(queue, 400).replaceAll(".", "")).toHaveLength(100);
+  const noise = Buffer.alloc(FRAME * 1_000);
+  for (let i = 0; i < noise.length / 2; i++) noise.writeInt16LE(i % 2 ? 400 : -400, i * 2);
+  queue.push(Buffer.concat([noise, tone(5)]));
+  const heard = Array.from({ length: 80 }, () => queue.next());
+  expect(heard.some((frame) => frame.readInt16LE(FRAME / 4) > 1_000)).toBe(true);
+});
+
+it("loses nothing of a long stretch of speech that arrives at once", () => {
+  const queue = new FrameQueue();
+  queue.push(tone(1_500));
+  expect(loudness(queue, 1_600).replaceAll(".", "")).toHaveLength(1_500);
 });
 
 it("carries audio both ways through a real WebRTC connection", async () => {

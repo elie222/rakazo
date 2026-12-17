@@ -22,6 +22,7 @@ import {
   routineNoticeTarget,
   runBeforeEnd,
   stableStringify,
+  stopThreadRuns,
   TRANSFERRED_WATCH_ERROR,
   transferredToolWatch,
   validateMcpRoutineEvent,
@@ -78,7 +79,6 @@ import {
   routineView,
   routineViews,
 } from "../routines/routines.js";
-import { stopThreadRuns } from "../threads/thread-stop.js";
 import type { RouterContext } from "./context.js";
 
 /** A watch the caller wrote that cannot be checked is theirs to fix; anything else is a fault. */
@@ -334,7 +334,7 @@ export function routinesRoutes(ctx: RouterContext) {
           await stopThreadRuns(
             deps,
             actor,
-            { kind: "bot", botId: bot.id, threadId: run.threadId, bot },
+            { kind: "bot", botId: bot.id, threadId: run.threadId },
             input,
           );
         }

@@ -871,6 +871,19 @@ describe("included live calls", () => {
     });
     expect(admitSpeech).not.toHaveBeenCalled();
   });
+  it("takes a call back only on the service it began on", async () => {
+    const { d, open, create } = setup();
+    open.mockRejectedValueOnce(new adapters.VoiceProviderUnavailableError());
+    const { account } = await openInAppRealtime(d, actor, request);
+    create.mockClear();
+    await openInAppRealtime(d, actor, request, account);
+    expect(create.mock.calls.map(([id]) => id)).toEqual(["openai"]);
+    d.env!.deploymentVoice!.liveFallbacks = [];
+    await expect(openInAppRealtime(d, actor, request, account)).rejects.toThrow(
+      "Your voice settings changed during the call.",
+    );
+    expect(create).toHaveBeenCalledOnce();
+  });
   it("lets a metered session hand work over", async () => {
     const { d, open } = setup();
     open.mockResolvedValueOnce({ delegates: true, close: vi.fn() });

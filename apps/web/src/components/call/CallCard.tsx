@@ -49,8 +49,9 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
   if (!call || call.minimized) return null;
   const onBotScreen = botId === call.botId;
   const ringing = call.phase === "ringing";
-  const activity =
-    call.phase === "speaking"
+  const activity = call.reconnecting
+    ? t`Reconnecting…`
+    : call.phase === "speaking"
       ? t`Speaking`
       : call.phase === "thinking"
         ? t`Thinking`
@@ -223,7 +224,11 @@ export function CallReturnBar() {
     >
       <span dir="auto">{t`Return to call with ${call.botName}`}</span>
       <span className="ms-1 tabular-nums">
-        {call.phase === "ringing" ? t`Calling…` : callClock(elapsed)}
+        {call.phase === "ringing"
+          ? t`Calling…`
+          : call.reconnecting
+            ? t`Reconnecting…`
+            : callClock(elapsed)}
       </span>
     </button>
   );
