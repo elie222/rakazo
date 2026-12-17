@@ -140,15 +140,16 @@ describePostgres("local computer resources (PostgreSQL)", () => {
     state: string,
     localMemoryGb: number | null = null,
     kind = "local-vm",
+    providerRef: string | null = null,
   ) =>
     system.computer.update({
       where: { id: computerId },
-      data: { state, localMemoryGb, kind },
+      data: { state, localMemoryGb, kind, providerRef },
     });
   const resetMemoryFixtures = () =>
     system.computer.updateMany({
       where: { id: { in: memoryFixtures } },
-      data: { state: "stopped", localMemoryGb: null, kind: "local-vm" },
+      data: { state: "stopped", localMemoryGb: null, kind: "local-vm", providerRef: null },
     });
   const assertMemory = (
     computerId: string,
@@ -490,6 +491,27 @@ describePostgres("local computer resources (PostgreSQL)", () => {
       await resetMemoryFixtures();
     }
   });
+
+  it.each(["error", "quarantined"])(
+    "charges a retained local VM in %s until cleanup",
+    async (state) => {
+      const host = 8 * 1024 ** 3;
+      try {
+        await resetMemoryFixtures();
+        await setMemory(foreignComputer, state, 6, "local-vm", "vm-retained");
+        await memoryRefusal(teamComputer, 2, host);
+        await setMemory(foreignComputer, state, 6);
+        await memoryRefusal(teamComputer, 2, host);
+        await setMemory(foreignComputer, "suspended", 6);
+        await setMemory(dedicatedComputer, state, null, "local-vm", "vm-no-charge");
+        await setMemory(memberComputer, state, 6, "docker", "other-provider");
+        await setMemory(archivedComputer, "stopped", 6, "local-vm", "vm-stopped");
+        await assertMemory(teamComputer, 6, host);
+      } finally {
+        await resetMemoryFixtures();
+      }
+    },
+  );
 
   it("charges 2 GB for an active local computer with no memory snapshot", async () => {
     const host = 8 * 1024 ** 3;

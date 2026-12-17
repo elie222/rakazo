@@ -89,13 +89,28 @@ if (command === "exec") {
     };
     save();
   } else if (command === "inspect") {
+    if (state.unreadable?.[sub]) { process.stderr.write(state.unreadable[sub]); process.exit(1); }
     if (sub === "rakazo-unreadable") { process.stderr.write("Error: XPC connection interrupted"); process.exit(1); }
     if (!state.vms[sub]) { process.stderr.write("Error: container not found: " + sub); process.exit(1); }
     process.stdout.write(JSON.stringify([state.vms[sub]]));
   } else if (command === "ls") {
+    if (state.lsFailure) {
+      process.stderr.write(state.lsFailure);
+      process.exit(1);
+    }
     process.stdout.write(JSON.stringify(Object.values(state.vms)));
   } else if (command === "rm") {
-    delete state.vms[argv[2]];
+    const name = argv[2];
+    const failure = state.rmFailure;
+    if (failure) {
+      if (failure.inspectError) {
+        state.unreadable = { ...state.unreadable, [name]: failure.inspectError };
+        save();
+      }
+      process.stderr.write(failure.stderr);
+      process.exit(1);
+    }
+    delete state.vms[name];
     save();
   }
 }
@@ -118,6 +133,10 @@ interface FakeContainerOptions {
   rootStartError?: string;
   /** Exec replies scripted by a substring of the joined argv, checked in order. */
   execReplies?: { match: string; reply: FakeExecReply }[];
+  /** Make `rm --force <name>` fail, optionally making later inspect fail too. */
+  rmFailure?: { stderr: string; inspectError?: string };
+  /** Make `ls --all --format json` fail. */
+  lsFailure?: string;
 }
 
 export function removeFakeClis() {
@@ -155,6 +174,9 @@ export function fakeCli(
       homeMode: options.homeMode,
       rootStartError: options.rootStartError,
       execReplies: options.execReplies ?? [],
+      rmFailure: options.rmFailure,
+      lsFailure: options.lsFailure,
+      unreadable: {},
       files: Object.fromEntries(
         Object.entries(files).map(([name, content]) => [
           name,

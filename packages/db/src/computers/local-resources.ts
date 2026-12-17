@@ -1,5 +1,6 @@
 import type { LocalComputerResources } from "@rakazo/contracts";
 import {
+  COMPUTER_MEMORY_LIMIT_ERROR,
   DEFAULT_LOCAL_COMPUTER_RESOURCES,
   LocalComputerResourcesSchema,
   localSizingAllowed,
@@ -15,16 +16,24 @@ type LocalComputerSizing = Pick<LocalComputerResources, "memoryGb" | "cpus">;
 
 const ACTIVE_COMPUTER_STATES = ["running", "booting", "suspending"] as const;
 
-/** Active local rows, including suspending guests and booting rows whose kind has not caught up. */
+/**
+ * Local rows that may still hold host memory: active VMs, suspending guests, booting rows whose
+ * kind has not caught up, and failed-cleanup rows with a recorded local guest.
+ */
 export function activeLocalComputerMemoryWhere(
   localKinds: readonly string[],
 ): Prisma.ComputerWhereInput {
   return {
-    state: { in: [...ACTIVE_COMPUTER_STATES] },
     OR: [
-      { kind: { in: [...localKinds] } },
+      { state: { in: [...ACTIVE_COMPUTER_STATES] }, kind: { in: [...localKinds] } },
       // A booting row may still carry its old kind while its claim reserves local memory.
       { state: "booting", localMemoryGb: { not: null } },
+      // A crash can leave a guest behind before its provider reference was saved.
+      {
+        state: { in: ["error", "quarantined"] },
+        kind: { in: [...localKinds] },
+        localMemoryGb: { not: null },
+      },
     ],
   };
 }
@@ -69,10 +78,7 @@ export async function assertLocalComputerMemoryAvailable(
   );
   const hostMemoryGb = hostMemoryBytes / 1024 ** 3;
   if (allocatedGb + Math.ceil(memoryGb) >= hostMemoryGb)
-    throw new ClientError(
-      "CONFLICT",
-      "Local computers cannot use all of the host's memory. Stop another local computer or choose less memory.",
-    );
+    throw new ClientError("CONFLICT", COMPUTER_MEMORY_LIMIT_ERROR);
 }
 
 const StoredLocalResources = LocalComputerResourcesSchema.nullable();

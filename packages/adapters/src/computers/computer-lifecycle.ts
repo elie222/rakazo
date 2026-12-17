@@ -4,6 +4,7 @@ import {
   computerControlExpireJobKey,
   machineCleanupJobKey,
   SandboxAllowanceUsedError,
+  SandboxProvisionCleanupError,
   SandboxRateLimitError,
   SandboxSizeUnavailableError,
   SandboxUnavailableError,
@@ -372,6 +373,24 @@ export async function provisionComputer(
   const previousLocalMemoryGb = existing.localMemoryGb ?? null;
   const memorySnapshot = (localMemoryGb: number | null) =>
     local || previousLocalMemoryGb !== null ? { localMemoryGb } : {};
+  // A worker may have died while reconnecting, or cleanup may have failed on the last attempt.
+  // Restoring the workspace says nothing about whether the provider reused the VM.
+  const legacyMemoryGb =
+    existing.providerRef && existing.kind === provisionKind ? local?.legacyMemoryGb : null;
+  const heldMemoryGb =
+    reconnecting || existing.state === "booting"
+      ? (previousLocalMemoryGb ?? legacyMemoryGb ?? null)
+      : existing.state === "error"
+        ? previousLocalMemoryGb
+        : null;
+  const guestMemoryGb = (ref: ComputerRef) =>
+    heldMemoryGb !== null &&
+    !ref.fresh &&
+    !ref.started &&
+    ref.providerRef === existing.providerRef &&
+    ref.kind === existing.kind
+      ? heldMemoryGb
+      : (local?.requestedMemoryGb ?? null);
   // Reconnect can allocate a replacement too. Claim it before any provider call,
   // and compare the observed reference so a delayed caller cannot replace a winner.
   // An abandoned "booting" row is claimed only when no other live execution lease remains,
@@ -399,14 +418,10 @@ export async function provisionComputer(
   // worker that observed the same stamp could also claim and provision.
   const observedStamp = reclaimStamp ?? suspendStamp ?? existing.updatedAt;
   const claimStamp = new Date(Math.max(Date.now(), observedStamp.getTime() + 1));
-  // Keep an active guest's larger allocation reserved until the provider resolves reuse.
+  // Keep a live or uncertain guest's larger allocation reserved until the provider resolves reuse.
   const claimLocalMemoryGb = local
-    ? reconnecting && existing.kind === provisionKind
-      ? Math.max(previousLocalMemoryGb ?? local.legacyMemoryGb, local.requestedMemoryGb)
-      : local.requestedMemoryGb
-    : reconnecting
-      ? previousLocalMemoryGb
-      : null;
+    ? Math.max(heldMemoryGb ?? 0, local.requestedMemoryGb)
+    : heldMemoryGb;
   const claimed = await deps.prisma.computer.updateMany({
     where: {
       id: computerId,
@@ -447,9 +462,11 @@ export async function provisionComputer(
   let recoverySpent = false;
   let incomplete = false;
   let browserSetupPending = false;
-  let restoring = false;
+  let oldGuestGone = false;
+  let checkingMemory = heldMemoryGb === null && !reconnecting && local !== undefined;
   try {
-    if (!reconnecting) await local?.assertMemory();
+    if (checkingMemory) await local?.assertMemory();
+    checkingMemory = false;
     // A computer that mounts the server's home boots on the object store's cached copy, so that
     // copy must hold the stored revision before provision. The kind is the one provision will
     // produce; any other computer downloads the revision only if a replacement restores it below.
@@ -509,7 +526,14 @@ export async function provisionComputer(
               ...(useTrial ? { trial: true } : {}),
               ...owner,
               ...(local?.configuredSizing ? { localResources: local.configuredSizing } : {}),
-              ...(reconnecting && local ? { beforeLocalVmCreate: local.assertMemory } : {}),
+              ...((heldMemoryGb !== null || reconnecting) && local
+                ? {
+                    beforeLocalVmCreate: async () => {
+                      oldGuestGone = true;
+                      await local.assertMemory();
+                    },
+                  }
+                : {}),
             },
             context,
           ),
@@ -652,6 +676,10 @@ export async function provisionComputer(
         if (recovery === "destroy")
           await deps.sandbox.destroy(ref, context, { discardUnsaved: true });
         else await deps.sandbox.stop(ref, context, { discardUnsaved: true });
+        if (local) {
+          oldGuestGone = true;
+          provisioned = undefined;
+        }
         ref = await provision();
         provisioned = ref;
         await markReplacement(ref);
@@ -700,12 +728,6 @@ export async function provisionComputer(
       ref.size ?? (sandboxKindCapabilities(ref.kind).sizedUsage ? "standard" : null);
     const sizing =
       !continued && usageSize ? { runningSize: usageSize, runningSizeSince: runningSince } : {};
-    // A reconnect that reuses the live guest keeps its snapshot; a new or replaced one gets
-    // the sizing this boot requested (or none for providers without local resources).
-    const liveLocalMemoryGb = previousLocalMemoryGb ?? local?.legacyMemoryGb ?? null;
-    const activeLocalMemoryGb = startedComputer
-      ? (local?.requestedMemoryGb ?? null)
-      : liveLocalMemoryGb;
     // One write stores the machine and leaves "booting", and the same transaction drops the
     // record that would delete the machine later: from here the computer answers for it.
     const activated = await deps.prisma.$transaction(async (tx) => {
@@ -726,7 +748,7 @@ export async function provisionComputer(
           lastForegroundAt: new Date(),
           ...(!continued ? { awakeUntil: null } : {}),
           ...sizing,
-          ...memorySnapshot(activeLocalMemoryGb),
+          ...memorySnapshot(guestMemoryGb(ref)),
           ...(!reconnecting || pendingRevoke
             ? {
                 controlHolder: activeControl ? "user" : controlHolder,
@@ -785,6 +807,8 @@ export async function provisionComputer(
       durationMs: Math.round(performance.now() - started),
       error,
     });
+    // Provision can fail before returning a reference, after the provider tried to remove the VM.
+    const cleanup = error instanceof SandboxProvisionCleanupError ? error : undefined;
     // The one automatic recovery was spent or failed, so this machine waits for Recover.
     const damaged = recoverySpent && isSandboxDamagedError(error);
     const keepLive = reconnecting && !browserSetupPending;
@@ -795,10 +819,7 @@ export async function provisionComputer(
       !existing.providerRef &&
       provisioned?.fresh === true &&
       !isSandboxDamagedError(error);
-    const rollback = provisionRollback(provisioned, keepLive, damaged);
-    // Fence the provider side effects too. A stale failure must never stop the new owner's
-    // guest, and a claim near expiry needs time to finish cleanup before another boot.
-    if (rollback && !(await renewBootClaim())) throw error;
+    const rollback = cleanup ? undefined : provisionRollback(provisioned, keepLive, damaged);
     const rollbackError = rollback
       ? await rollbackProvisionedComputer(
           deps.sandbox,
@@ -809,21 +830,33 @@ export async function provisionComputer(
           renewBootClaim,
         )
       : undefined;
+    const survivingGuest = cleanup?.ref ?? (rollbackError ? rollback : undefined);
+    // A replacement local VM has no deferred cleanup job. The row must own its reference.
+    const stillReconnecting =
+      keepLive && !oldGuestGone && !cleanup && !(local && provisioned?.fresh);
     const { kept, releaseControl, data } = failedProvision(existing, {
-      provisioned,
-      reconnecting: keepLive,
+      provisioned: cleanup?.ref ?? provisioned,
+      reconnecting: stillReconnecting,
       pendingRevoke: Boolean(pendingRevoke),
       incomplete,
       damaged,
       unsafeStop: isSandboxUnsafeStopError(error) || isSandboxUnsafeStopError(rollbackError),
-      rollbackFailed: Boolean(rollbackError),
+      rollbackFailed: Boolean(survivingGuest),
       retainForRetry,
       reclaimed: reclaimStamp !== null,
     });
-    // A live guest keeps the snapshot it had before the claim tried to reserve new sizing.
+    // An unanswered lookup cannot release the old reservation. Confirmed removal can.
+    const failedMemoryGb = survivingGuest
+      ? guestMemoryGb(survivingGuest)
+      : rollback || oldGuestGone
+        ? null
+        : heldMemoryGb;
     const rollbackData = {
       ...data,
-      ...memorySnapshot(data.state === "running" ? previousLocalMemoryGb : null),
+      ...(checkingMemory && (existing.state === "stopped" || existing.state === "suspended")
+        ? { state: existing.state }
+        : {}),
+      ...memorySnapshot(failedMemoryGb),
     };
     let released = false;
     try {

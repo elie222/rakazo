@@ -7,6 +7,7 @@ import {
 } from "@rakazo/adapter-kit";
 import {
   COMPUTER_DAMAGED_ERROR,
+  COMPUTER_MEMORY_LIMIT_ERROR,
   COMPUTER_RECOVERY_REQUIRED_ERROR,
   COMPUTER_START_FAILED_ERROR,
 } from "@rakazo/contracts";
@@ -306,6 +307,11 @@ describe("retrying a run whose setup failed", () => {
         error: expect.objectContaining({ message: "could not prepare computer desktop tools" }),
       }),
     ]);
+  });
+
+  it("keeps the actionable memory refusal on a failed computer start", async () => {
+    const failed = await retry(new RunComputerFailedError(new Error(COMPUTER_MEMORY_LIMIT_ERROR)));
+    expect(failed.attempt?.error).toBe(COMPUTER_MEMORY_LIMIT_ERROR);
   });
 
   it("classifies a run's failed computer start by its cause", async () => {
