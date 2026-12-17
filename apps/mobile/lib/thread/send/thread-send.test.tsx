@@ -119,7 +119,7 @@ async function chat(
     snapshot: () => ({
       promptText: draft,
       mentions: [],
-      skill: null,
+      skills: [],
       replyTargetId: sender.replyTarget?.id,
       replyQuotes: [],
       attachmentIds: [],

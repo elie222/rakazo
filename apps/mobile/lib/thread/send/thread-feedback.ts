@@ -17,7 +17,7 @@ import type { PickedAttachment } from "../../composer/pick-attachments";
 export type ComposerSnapshot = {
   promptText: string;
   mentions: ComposerMention[];
-  skill: AgentSkillCatalogEntry | null;
+  skills: AgentSkillCatalogEntry[];
   replyTargetId?: string;
   replyQuotes: ReplyQuoteInput[];
   attachmentIds: string[];
