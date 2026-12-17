@@ -703,7 +703,19 @@ function fixture({
     externalEffect,
   };
   const transactionalPrisma = Object.assign(prisma, {
-    $executeRaw: vi.fn(async () => 0),
+    $executeRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
+      // The paired reopen stamps grantAt in SQL. There is no database clock here, so the
+      // floor is the same cutoff plus one millisecond the statement applies.
+      const text = Array.isArray(sql) ? sql.join("") : "";
+      if (!text.includes("clock_timestamp()") || !text.includes('"grantAt"')) return 0;
+      const cutoffMs = values.find((value) => typeof value === "number");
+      const id = values.find((value) => typeof value === "string");
+      const effect = effects.find((row) => row.id === id && row.status === "approved");
+      if (!effect || typeof cutoffMs !== "number") return 0;
+      effect.status = "intended";
+      effect.grantAt = new Date(Math.max(Date.now(), cutoffMs + 1));
+      return 1;
+    }),
     // Settings writes lock the calling bot or a fleet target.
     $queryRaw: vi.fn(async (sql?: unknown, ...values: unknown[]) => {
       const lockedBot =
@@ -6065,9 +6077,14 @@ describe("user_computer_shell", () => {
     gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
     // Another worker that has lost the run lease reopens the effect between this
     // worker's read and its update, so its own card post is refused.
-    f.prisma.externalEffect.updateMany.mockImplementationOnce(async () => {
-      f.effects[0]!.status = "intended";
-      return { count: 0 };
+    const reopenGrant = f.prisma.$executeRaw.getMockImplementation();
+    f.prisma.$executeRaw.mockImplementation(async (sql: unknown, ...values: unknown[]) => {
+      const text = Array.isArray(sql) ? sql.join("") : "";
+      if (text.includes("clock_timestamp()") && text.includes('"grantAt"')) {
+        f.effects[0]!.status = "intended";
+        return 0;
+      }
+      return reopenGrant?.(sql, ...values);
     });
     await f.run();
     expect(requests.map(({ request }) => request.method)).not.toContain("execute");

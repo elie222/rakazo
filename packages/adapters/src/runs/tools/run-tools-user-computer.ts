@@ -138,6 +138,27 @@ function recordedAfterGrantCutoff(
 const reopenedComputerApprovalAt = (pairedSince: Date | null | undefined): Date =>
   pairedSince ? new Date(Math.max(Date.now(), pairedSince.getTime() + 1)) : new Date();
 
+// grantAt is TIMESTAMP(3) without time zone and stores UTC. clock_timestamp() is this
+// statement; CURRENT_TIMESTAMP would be the start of a waiting transaction. One millisecond
+// past the cutoff still counts when that cutoff is ahead of the database. updatedAt stays
+// the client timestamp updateMany binds.
+function reopenPairedComputerGrant(
+  prisma: RunContext["deps"]["prisma"],
+  effectId: string,
+  pairedSince: Date,
+): Promise<number> {
+  return prisma.$executeRaw`
+    UPDATE "public"."external_effects"
+    SET "status" = 'intended',
+        "grantAt" = GREATEST(
+          clock_timestamp() AT TIME ZONE 'UTC',
+          timestamp 'epoch' + ((${pairedSince.getTime()}::bigint + 1) * interval '1 millisecond')
+        ),
+        "updatedAt" = ${new Date()}
+    WHERE "id" = ${effectId} AND "status" = 'approved'
+  `;
+}
+
 async function reopenedShellGrant(
   prisma: RunContext["deps"]["prisma"],
   run: { userId: string; spaceId: string },
@@ -174,13 +195,13 @@ export async function reopenComputerApprovalBeforeGrant(
     return undefined;
   const ownsRun = await input.renewLease();
   if (!ownsRun) return { result: input.pause() };
-  const reopened = await ctx.deps.prisma.externalEffect.updateMany({
-    where: { id: input.effect.id, status: "approved" },
-    // No cutoff still dates the row. A paired reopen must not, or replay order moves.
-    data: pairedSince
-      ? { status: "intended", grantAt: reopenedComputerApprovalAt(pairedSince) }
-      : { status: "intended", createdAt: reopenedComputerApprovalAt(pairedSince) },
-  });
+  // No cutoff still dates the row. A paired reopen must not, or replay order moves.
+  const reopened = pairedSince
+    ? { count: await reopenPairedComputerGrant(ctx.deps.prisma, input.effect.id, pairedSince) }
+    : await ctx.deps.prisma.externalEffect.updateMany({
+        where: { id: input.effect.id, status: "approved" },
+        data: { status: "intended", createdAt: reopenedComputerApprovalAt(pairedSince) },
+      });
   if (reopened.count === 1) return { result: await input.ask() };
   const current = await ctx.deps.prisma.externalEffect.findUnique({
     where: { id: input.effect.id },
