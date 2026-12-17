@@ -257,7 +257,7 @@ export function createRouterContext(deps: RouterDeps) {
       role === "main"
         ? await personalCliCatalogEntries({
             prisma: deps.prisma,
-            billingEnabled: deps.billing?.modelCreditsEnabled === true,
+            billingEnabled: deps.billing?.modelCreditsEnabled,
             hostEligible: deps.personalCli?.hostEligible,
           })
         : [];
@@ -585,11 +585,15 @@ export function createRouterContext(deps: RouterDeps) {
         });
       }
       if (isPersonalCli) {
-        await assertPersonalCliAvailable(choice.provider, {
-          prisma: deps.prisma,
-          billingEnabled: deps.billing?.modelCreditsEnabled,
-          ...deps.personalCli,
-        });
+        await assertPersonalCliAvailable(
+          choice.provider,
+          {
+            prisma: deps.prisma,
+            billingEnabled: deps.billing?.modelCreditsEnabled,
+            ...deps.personalCli,
+          },
+          "selection",
+        );
       }
       const entry = catalog.find(
         (entry) =>

@@ -287,6 +287,8 @@ async function handle(message) {
         level: "high",
       });
       appendFileSync(sessionsFile, `${sessionId}\n`);
+      if (params._meta?.fake?.configOptions)
+        return { sessionId, configOptions: params._meta.fake.configOptions };
       return { sessionId, configOptions: sessionConfigOptions("fake/default", withThinking) };
     }
     case "session/resume": {

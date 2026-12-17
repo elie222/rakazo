@@ -1,4 +1,4 @@
-import { validateModelAuthAvailability } from "@rakazo/adapters";
+import { assertInheritedInboundModel, validateModelAuthAvailability } from "@rakazo/adapters";
 import { ClientError } from "@rakazo/core";
 import {
   accountPreferencesChangesScope,
@@ -77,7 +77,10 @@ export function organizationModelConnectionRoutes({ deps, authed, codexCatalog }
                   organizationModelId: connection?.modelId ?? null,
                 },
               });
-              if (result.count) return;
+              if (result.count) {
+                if (!connection) await assertInheritedInboundModel(tx, actor);
+                return;
+              }
               if (input.expectedId)
                 throw new ClientError("CONFLICT", "The selected organization model changed.");
               throw new OrganizationModelConnectionNotFoundError();

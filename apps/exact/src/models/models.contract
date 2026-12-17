@@ -209,11 +209,11 @@ component RoleSection
                     press=change(list.role, "thinking", level.key) popovertarget=`row-${list.role}-${i}`
                     popovertargetaction="hide" testId=`role-${list.role}-thinking-${level.key}`
                     text level.title
-            if i > (list.sharedPrimary ? 1 : 0)
+            if row.canMoveUp
               button press=change(list.role, "up", row.key) popovertarget=`row-${list.role}-${i}` popovertargetaction="hide"
                 testId=`role-${list.role}-${i}-up`
                 text "Move up"
-            if i < list.rows.length - 1 and (not list.sharedPrimary or i > 0)
+            if row.canMoveDown
               button press=change(list.role, "down", row.key) popovertarget=`row-${list.role}-${i}`
                 popovertargetaction="hide" testId=`role-${list.role}-${i}-down`
                 text "Move down"

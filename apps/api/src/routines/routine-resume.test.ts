@@ -46,7 +46,7 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
     row.resumeOnRestore === where.resumeOnRestore &&
     !archivedBots.includes(row.botId) &&
     (where.id === undefined || row.id === where.id);
-  const lock = vi.fn(async () => []);
+  const lock = vi.fn(async (_query: TemplateStringsArray) => []);
   const tx = {
     $queryRaw: lock,
     routine: {
@@ -84,6 +84,41 @@ describe("resumeRoutinesAfterRestore", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it.skipIf(process.platform !== "linux")(
+    "leaves an invalid inherited webhook paused without suppressing a timer on restore",
+    async () => {
+      vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
+      const inbound = {
+        ...routine("inbound"),
+        webhookEnabled: true,
+        modelProvider: null,
+        bot: { modelProvider: null },
+      };
+      const timer = routine("timer");
+      const { deps, tx, lock, enqueueIn } = fixture([inbound, timer]);
+      Object.assign(tx, {
+        spacePolicy: { findUnique: async () => null },
+        spaceMember: { findUnique: async () => null },
+        spaceSettingOverride: { findUnique: async () => null },
+        userModelRoleChoice: {
+          findMany: async () => [
+            { role: "main", provider: "antigravity-cli", modelId: "chosen", position: 0 },
+          ],
+        },
+      });
+      try {
+        await resumeRoutinesAfterRestore(deps, "user-1", ["bot-1"]);
+        expect(lock).toHaveBeenCalledBefore(tx.routine.findFirst);
+        expect(lock.mock.calls[0]?.[0].join("")).toMatch(/JOIN bots b .*FOR UPDATE OF r, b/s);
+        expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(timer.active).toBe(true);
+        expect(enqueueIn).toHaveBeenCalledOnce();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it("turns a marked timer routine back on at its next occurrence, with its wakeup in the same transaction", async () => {
     const daily = routine("daily");

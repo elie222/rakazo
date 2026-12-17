@@ -380,9 +380,28 @@ describe("ticket mutations", () => {
 
     expect(changes).toHaveBeenNthCalledWith(
       1,
-      expect.objectContaining({ assigneeBotId: "bot-1", wakeAssignee: true }),
+      expect.objectContaining({
+        assigneeBotId: "bot-1",
+        wakeAssignee: true,
+        assignedByUserId: "user-1",
+      }),
     );
     expect(changes).toHaveBeenNthCalledWith(2, expect.objectContaining({ wakeAssignee: false }));
+  });
+
+  it("does not give a bot tool restoring a ticket the owner's authority", async () => {
+    const { deps, changes } = mutationDeps(ticket({ archivedAt: NOW }));
+    await updateTicket(deps, {
+      spaceId: "ws",
+      userId: "user-1",
+      botId: "bot-2",
+      id: "t1",
+      archived: false,
+    });
+    expect(changes).toHaveBeenCalledWith(expect.objectContaining({ wakeAssignee: true }));
+    expect(changes).not.toHaveBeenCalledWith(
+      expect.objectContaining({ assignedByUserId: "user-1" }),
+    );
   });
 
   it("restores another member's archived ticket without waking that member's bot", async () => {
@@ -520,7 +539,11 @@ describe("ticket mutations", () => {
       status: "doing",
     });
     expect(s.changes).toHaveBeenCalledWith(
-      expect.objectContaining({ wakeAssignee: true, assigneeBotId: "bot-2" }),
+      expect.objectContaining({
+        wakeAssignee: true,
+        assigneeBotId: "bot-2",
+        assignedByUserId: "user-1",
+      }),
     );
     await updateTicket(s.deps, {
       spaceId: "ws",

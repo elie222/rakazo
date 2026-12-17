@@ -2,7 +2,7 @@ import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { Actor, BotSettingsValues, VoiceInfo } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ValidatedCliConnection } from "@rakazo/db";
 import { findDefaultVoiceCredential, ModelLockedError, readSpacePolicy } from "@rakazo/db";
 import {
   connectedModelChoices,
@@ -247,7 +247,7 @@ export async function prepareOwnBotSettings(
   bot: Pick<OwnBotSettingsRow, "modelProvider" | "modelId" | "thinkingLevel">,
   args: { model?: unknown; thinkingLevel?: unknown; readAloud?: unknown; voice?: unknown },
   listVoices: () => Promise<VoiceInfo[] | null> = async () => null,
-): Promise<{ data: BotSettingsValues } | { error: string }> {
+): Promise<{ data: BotSettingsValues; validatedCli?: ValidatedCliConnection } | { error: string }> {
   const data: BotSettingsValues = {};
   if (args.readAloud !== undefined) {
     if (typeof args.readAloud !== "boolean") return { error: "readAloud must be true or false." };
@@ -311,5 +311,5 @@ export async function prepareOwnBotSettings(
     data.modelId = null;
   }
   data.thinkingLevel = ThinkingLevelSchema.nullable().parse(validated.thinkingLevel);
-  return { data };
+  return { data, validatedCli: validated.validatedCli };
 }

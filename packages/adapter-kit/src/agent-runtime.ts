@@ -113,6 +113,8 @@ export interface AgentRunModel {
   id: string;
   /** Opaque id of the stored connection serving it, so a model can fall back to another account. */
   connectionId?: string;
+  /** Resolved from an owner-checked CLI credential by the server. */
+  cliProfile?: { ownerId: string; profileId: string; secretId: string; catalogVersion?: string };
   /** The bot explicitly chose this personal connection, disabling account backups. */
   fixedPersonalConnection?: boolean;
   apiKey?: string;
@@ -171,12 +173,21 @@ export type AgentContextStrategy = "current" | "retrieval" | "snapshots" | "cach
 export const DEFAULT_CONTEXT_STRATEGY: AgentContextStrategy = "retrieval";
 
 export interface AgentRunRequest {
+  /** Identifies the live attempt for dispatch checks after runtime initialization. */
+  runLease?: { owner: string; fence: number };
+  /** Server-authorized resource for model work performed outside a persisted chat run. */
+  auxiliaryResource?:
+    | { kind: "speechSummary"; requesterId: string; spaceId: string }
+    | { kind: "compaction"; requesterId: string; spaceId: string; sourceRunId?: string }
+    | { kind: "pageRevision"; requestId: string };
   routineScript?: { code?: string; save: (code: string) => void };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;
   contextStrategy?: AgentContextStrategy;
   /** Assembly already selected recent owner turns and routine results for this history. */
   recentRoutineHistory?: boolean;
+  /** The selected history excludes other delivery groups. Never resume their shared chat session. */
+  isolateSession?: boolean;
   /** Input tokens each model call stays under when that is less than the model's window. */
   contextBudgetTokens?: number;
   /** Tool calls after which the run is told to finish with what it has; later calls are refused. */

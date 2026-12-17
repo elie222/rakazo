@@ -17,7 +17,6 @@ import {
   enabledOpenAiCompatibleModelIds,
   findConnectedModelCredential,
   hasReadyModelCredential,
-  inboundRoutineModelPin,
   loadStoredModelSecret,
   modelCredentialAuthKindsForSpace,
   pinnedModelCredentialError,
@@ -186,25 +185,6 @@ describe("routine model pin", () => {
   it("ignores run model columns that belong to an ordinary run", () => {
     // Ordinary runs record the model they used; that record is not an override.
     expect(runModelChoice(routine, bot)).toEqual(bot);
-  });
-
-  it("pins an inbound delivery only when every routine chose the same model", () => {
-    expect(inboundRoutineModelPin([routine, routine])).toEqual({
-      ...routine,
-      modelPinned: true,
-    });
-    expect(
-      inboundRoutineModelPin([
-        routine,
-        { modelProvider: null, modelId: null, thinkingLevel: null },
-      ]),
-    ).toEqual({});
-    expect(
-      inboundRoutineModelPin([
-        routine,
-        { modelProvider: "other", modelId: "other-model", thinkingLevel: null },
-      ]),
-    ).toEqual({});
   });
 
   it("leaves openai-compatible ids that differ from the default to the run path", () => {

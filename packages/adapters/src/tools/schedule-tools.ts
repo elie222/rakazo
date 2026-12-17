@@ -12,6 +12,7 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { assertCanChangeBot, IsolationError, runAsSystem } from "@rakazo/db";
 import type { McpEventClient } from "../mcp/events/event-client.js";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../mcp/events/event-client.js";
+import { saveInboundTrigger } from "../models/model-roles.js";
 import { newRoutineEnd, routineEndInZone } from "../routines/routine-end.js";
 import { failurePausedRunErrors } from "../routines/routine-failure-pause.js";
 import { postRoutineNotice, routineNoticeTarget } from "../routines/routine-notice.js";
@@ -23,7 +24,12 @@ import {
   parseRoutineWatchState,
   validateRoutineWatch,
 } from "../routines/routine-watch.js";
-import { ensureWebhookKey, eventsResult, routineEventsFor } from "./schedule/schedule-events.js";
+import {
+  ensureWebhookKey,
+  eventsResult,
+  routineEventsFor,
+  triggerSaveError,
+} from "./schedule/schedule-events.js";
 import { sharedAccountZone, userTimeZone } from "./schedule/schedule-timezone.js";
 import type { ResolvedSchedule } from "./schedule-timing.js";
 import {
@@ -306,13 +312,14 @@ export async function createScheduleFromTool(deps: ScheduleToolDeps, input: Sche
       },
     });
   };
-  const row =
-    input.timezone !== undefined
-      ? await insertRoutine(deps.prisma, input.timezone)
-      : await deps.prisma.$transaction(async (tx) => {
-          const timezone = await sharedAccountZone(tx, input.userId);
-          return insertRoutine(tx, timezone);
-        });
+  const row = await saveInboundTrigger(
+    deps.prisma,
+    hasRoutineEvents(events)
+      ? { userId: input.userId, spaceId: input.spaceId, botId: routineBotId }
+      : null,
+    async (tx) => insertRoutine(tx, input.timezone ?? (await sharedAccountZone(tx, input.userId))),
+    input.timezone === undefined,
+  ).catch(triggerSaveError);
   if ("error" in row) return { error: row.error };
 
   try {
@@ -494,13 +501,14 @@ async function createWatchFromTool(
       },
     });
   };
-  const row =
-    input.timezone !== undefined
-      ? await insertWatch(deps.prisma, input.timezone)
-      : await deps.prisma.$transaction(async (tx) => {
-          const timezone = await sharedAccountZone(tx, input.userId);
-          return insertWatch(tx, timezone);
-        });
+  const row = await saveInboundTrigger(
+    deps.prisma,
+    hasRoutineEvents(input.events)
+      ? { userId: input.userId, spaceId: input.spaceId, botId: input.botId }
+      : null,
+    async (tx) => insertWatch(tx, input.timezone ?? (await sharedAccountZone(tx, input.userId))),
+    input.timezone === undefined,
+  ).catch(triggerSaveError);
   if ("error" in row) return { error: row.error };
   try {
     await deps.jobs.enqueue(routineWakeupJob(row.id, nextRunAt));

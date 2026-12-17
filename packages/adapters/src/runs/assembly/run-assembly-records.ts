@@ -16,8 +16,9 @@ import {
   connectionListIn,
   effectiveMemoryScope,
   expireRunToolQuestions,
+  inboundHistorySources,
   isPrivateBot,
-  loadRunHistoryMessages,
+  loadRunHistory,
   loadRunTurnState,
   ModelLockedError,
   organizationPolicyForSpace,
@@ -203,11 +204,14 @@ export async function loadRunRecords(
   if (isDelegatedRun(run.trigger) && run.delegatedFromRunId && !origin)
     throw new RunOriginUnauthorizedError();
   const conversationRun = origin ?? run;
+  const inboundSources = await inboundHistorySources(deps.prisma, conversationRun);
+  if (!inboundSources && conversationRun.trigger === "media")
+    throw new RunOriginUnauthorizedError();
   const messagingSource =
     conversationRun.trigger === "messaging" && conversationRun.sourceMessageId
       ? await deps.prisma.message.findUnique({
           where: { id: conversationRun.sourceMessageId },
-          select: { id: true, blocks: true, clientNonce: true },
+          select: { id: true, blocks: true, clientNonce: true, role: true, authorUserId: true },
         })
       : null;
   const source = messagingSource ? readMessageBlocks(messagingSource) : undefined;
@@ -232,7 +236,7 @@ export async function loadRunRecords(
   const [
     { bot, ownerLabs },
     thread,
-    messages,
+    { messages, firstSiblingSeq, inboundDelivery },
     peerMessage,
     task,
     storedConnections,
@@ -266,7 +270,7 @@ export async function loadRunRecords(
       // Two members are enough to tell a shared Space from a personal one.
       include: { space: { select: { memberships: { select: { id: true }, take: 2 } } } },
     }),
-    loadRunHistoryMessages(
+    loadRunHistory(
       deps.prisma,
       run,
       ownerComputerRoutine
@@ -289,7 +293,10 @@ export async function loadRunRecords(
             earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
           }
         : undefined,
-      { includeToolHistory: mayReplayToolHistory },
+      {
+        includeToolHistory: mayReplayToolHistory,
+        inboundSources,
+      },
     ),
     run.trigger === "bot_message"
       ? loadBotMessageContext(deps.prisma, run.sourceMessageId)
@@ -468,6 +475,8 @@ export async function loadRunRecords(
     origin,
     conversationRun,
     conversationThread,
+    messagingAuthorId:
+      !nonOwnerChatRun && messagingSource?.role === "user" ? messagingSource.authorUserId : null,
     sourceBlocks,
     channelId,
     messagingChannelRun,
@@ -475,6 +484,8 @@ export async function loadRunRecords(
     bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
+    firstSiblingSeq,
+    inboundDelivery,
     peerMessage,
     task,
     storedConnections: storedConnections.filter((row) =>
@@ -555,13 +566,12 @@ export async function connectRun(
     signal: runAbortController.signal,
     ...connectedContext(connectedPlugins),
   };
-  const memoryScope = configuredMemory
-    ? effectiveMemoryScope(bot.memoryScope, configuredMemory.defaultScope)
-    : null;
-  // A member's private chat sends nothing to the Space's outside memory connection.
-  const semanticMemory: SemanticMemoryProvider | null = privateMemberUserId
-    ? null
-    : (configuredMemory?.provider ?? null);
+  // Outside memory cannot exclude sibling instructions, even after compaction.
+  // A member's private chat also stays off the Space's memory connection.
+  const memory =
+    privateMemberUserId || parts.records.firstSiblingSeq != null ? null : configuredMemory;
+  const memoryScope = memory ? effectiveMemoryScope(bot.memoryScope, memory.defaultScope) : null;
+  const semanticMemory: SemanticMemoryProvider | null = memory?.provider ?? null;
 
   await deps.events.append({
     spaceId: run.spaceId,

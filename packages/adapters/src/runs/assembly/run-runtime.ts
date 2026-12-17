@@ -499,6 +499,7 @@ export function createRunReconciler(
     | "reconcileRoutineRetryNotices"
     | "reconcileHomeCache"
     | "reconcileHomeStorage"
+    | "reconcileCliCleanups"
     | "reconcileDeadJobs"
   > = {},
   chat: { messagingDelivery?: MessagingDelivery; teamChat?: TeamChat } = {},

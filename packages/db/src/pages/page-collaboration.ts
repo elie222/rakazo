@@ -64,7 +64,9 @@ export const verifiedPageAccount = { ...activePageAccount, emailVerified: true }
 
 export const pageRevisionBotSelect = {
   user: { select: { deactivatedAt: true } },
-  bot: { select: { id: true, spaceId: true, archivedAt: true } },
+  bot: {
+    select: { id: true, spaceId: true, archivedAt: true, modelProvider: true, modelId: true },
+  },
 } satisfies Prisma.PageSelect;
 
 export async function canPageRequestRevision(

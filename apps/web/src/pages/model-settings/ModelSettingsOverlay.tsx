@@ -36,6 +36,7 @@ import { ModelSettingsPanel } from "./model-settings-panel";
 import { ModelsInUse } from "./models-in-use";
 import { ProviderPage } from "./provider-page";
 import { ConnectionNameField, ProvidersSection } from "./providers-section";
+import { RefreshConnectionModels } from "./refresh-connection-models";
 import type { ConnectableProvider } from "./role-model-picker";
 import { SpaceBotsModelButton } from "./space-bots-model";
 import { useModelSettings } from "./use-model-settings";
@@ -320,6 +321,14 @@ export function ModelSettingsOverlay({
       </>
     ) : credential ? (
       <>
+        {credential.canRefreshModels ? (
+          <RefreshConnectionModels
+            key={credential.id}
+            credential={credential}
+            scope={scope}
+            disabled={busy}
+          />
+        ) : null}
         <ConnectionControls {...model} />
         {settingsDirty ? (
           <FormActions className="mt-4">
@@ -597,7 +606,8 @@ export function ModelSettingsOverlay({
     page?.kind === "model" &&
     pageCredential &&
     !loading &&
-    !connectionServesModel(pageCredential, catalog, page.modelId);
+    (pageCredential.modelSettingsReadOnly ||
+      !connectionServesModel(pageCredential, catalog, page.modelId));
   useEffect(() => {
     if (modelRemoved && page) setPage({ kind: "provider", credentialId: page.credentialId });
   }, [modelRemoved, page]);
