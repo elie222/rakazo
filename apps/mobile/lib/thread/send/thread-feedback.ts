@@ -67,6 +67,7 @@ export type SendAttempt = {
   /** The signed-in session the attempt began in; a failure after sign-out is dropped. */
   session: number;
   error?: string;
+  retry?: { count: number; outcome: "waiting" | "unreachable" | "failed" };
   imageConfirmation?: boolean;
   imageHandling?: "file";
 };
@@ -513,10 +514,9 @@ export function sendWaitingMessages(force = false): Promise<void> {
           if (sendStatus === 429) pauseForRateLimit(responseError);
           // A password change revokes the token before its replacement arrives; the send waits
           // for the new session. Any other 401 is refused as usual.
+          const unreachable = isServerUnreachable(error);
           const offline =
-            isServerUnreachable(error) ||
-            sendStatus === 429 ||
-            (sendStatus === 401 && config.passwordChanging());
+            unreachable || sendStatus === 429 || (sendStatus === 401 && config.passwordChanging());
           attempt.state = offline
             ? "queued"
             : !isModelRequiredSendError(error) &&
@@ -529,9 +529,10 @@ export function sendWaitingMessages(force = false): Promise<void> {
               : "failed";
           attempt.imageConfirmation = isImageInputConfirmation(error);
           attempt.error = config.errorText(error);
+          if (attempt.retry) attempt.retry.outcome = unreachable ? "unreachable" : "failed";
           changed();
           if (offline) break;
-          config.notDelivered(attempt);
+          if (!attempt.retry) config.notDelivered(attempt);
         } finally {
           if (!memoryOnly.has(attempt))
             for (const attachment of attempt.payload.attachments) attachment.contentBase64 = "";
@@ -640,6 +641,9 @@ export function useThreadFeedback(
       if (!inScope(attempt) || attempt.state === "pending" || attempt.state === "refused")
         return false;
       if (!unsentSends.includes(attempt)) unsentSends.push(attempt);
+      else if (force) {
+        attempt.retry = { count: (attempt.retry?.count ?? 0) + 1, outcome: "waiting" };
+      }
       attempt.state = "queued";
       changed();
       await sendWaitingMessages(force);
