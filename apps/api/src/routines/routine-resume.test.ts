@@ -51,7 +51,12 @@ function fixture(rows: Row[], archivedBots: string[] = []) {
     $queryRaw: lock,
     routine: {
       findFirst: vi.fn(
-        async ({ where }: { where: Where }) => rows.find((row) => matches(row, where)) ?? null,
+        async ({ where, select }: { where: Where; select: Record<string, unknown> }) => {
+          const row = rows.find((row) => matches(row, where));
+          return row
+            ? Object.fromEntries(Object.entries(row).filter(([key]) => select[key]))
+            : null;
+        },
       ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<Row> }) =>
         Object.assign(rows.find((row) => row.id === where.id)!, data),
@@ -86,7 +91,7 @@ describe("resumeRoutinesAfterRestore", () => {
   });
 
   it.skipIf(process.platform !== "linux")(
-    "leaves an invalid inherited webhook paused without suppressing a timer on restore",
+    "leaves inbound routines with an invalid inherited model paused without suppressing a timer on restore",
     async () => {
       vi.stubEnv("RAKAZO_CLI_PROFILE_ROOT", "/fixture");
       const inbound = {
@@ -95,8 +100,15 @@ describe("resumeRoutinesAfterRestore", () => {
         modelProvider: null,
         bot: { modelProvider: null },
       };
+      const botEvent = {
+        ...inbound,
+        id: "bot-event",
+        crons: [],
+        webhookEnabled: false,
+        spaceEvents: [{ botId: "bot-2", topic: "server.disk.measured" }],
+      };
       const timer = routine("timer");
-      const { deps, tx, lock, enqueueIn } = fixture([inbound, timer]);
+      const { deps, tx, lock, enqueueIn } = fixture([inbound, botEvent, timer]);
       Object.assign(tx, {
         spacePolicy: { findUnique: async () => null },
         spaceMember: { findUnique: async () => null },
@@ -112,6 +124,7 @@ describe("resumeRoutinesAfterRestore", () => {
         expect(lock).toHaveBeenCalledBefore(tx.routine.findFirst);
         expect(lock.mock.calls[0]?.[0].join("")).toMatch(/JOIN bots b .*FOR UPDATE OF r, b/s);
         expect(inbound).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
+        expect(botEvent).toMatchObject({ active: false, resumeOnRestore: false, nextRunAt: null });
         expect(timer.active).toBe(true);
         expect(enqueueIn).toHaveBeenCalledOnce();
       } finally {
