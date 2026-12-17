@@ -43,13 +43,15 @@ import {
 } from "../../components/settings/settings-group";
 import { SpendingLimitRow, useSpendingStatus } from "../../components/settings/spending-limit-row";
 import { AppMark } from "../../components/ui/app-mark";
+import { Checkmark } from "../../components/ui/row-accessories";
 import { RowMenu } from "../../components/ui/row-menu";
 import { currentApiBase, rpc } from "../../lib/api/api";
 import { displaySavedServer } from "../../lib/api/endpoint";
 import type { MobileMe } from "../../lib/api/mobile-types";
 import { savedServers } from "../../lib/api/saved-servers";
 import {
-  accountSwitchActions,
+  ADD_ACCOUNT,
+  accountTitle,
   addAccountAction,
   otherAccounts,
   showsServerRow,
@@ -410,35 +412,40 @@ export default function Account() {
             key="profile"
             actions={[
               { id: ACCOUNT_SETTINGS_ACTION, title: t`Account settings`, image: "gearshape" },
-              ...(others.length > 0
-                ? [
-                    {
-                      id: "accounts",
-                      title: "",
-                      displayInline: true,
-                      subactions: accountSwitchActions(others),
-                    },
-                  ]
-                : []),
               addAccountAction(t`Add account…`),
             ]}
             onAction={(action) => {
               if (signOutStarted.current || !accountSwitching.canAct()) return;
               if (action === ACCOUNT_SETTINGS_ACTION) router.push("/profile");
-              else accountSwitching.onAccountAction(action);
+              else if (action === ADD_ACCOUNT) void accountSwitching.addAccount();
             }}
           >
             <SettingsRow
               accessible
               accessibilityRole="button"
-              accessibilityLabel={t`${ph({ name: account.label })}: account settings, switch or add accounts`}
+              accessibilityLabel={t`${ph({ name: account.label })}: account settings or add an account`}
+              accessibilityState={severalAccounts ? { selected: true } : undefined}
               chevron="down"
               detail={me?.email && account.label !== me.email ? me.email : undefined}
               dimmed={accountSwitching.switching}
               prominent
               title={account.label}
+              trailing={severalAccounts ? <Checkmark /> : undefined}
             />
           </RowMenu>
+          {others.map((other) => (
+            <SettingsRow
+              key={`${other.apiBase}\n${other.userId}`}
+              accessibilityLabel={t`Switch to ${ph({ account: accountTitle(other) })}`}
+              dimmed={accountSwitching.switching}
+              disabled={signingOut}
+              onPress={() => {
+                if (signOutStarted.current || !accountSwitching.canAct()) return;
+                void accountSwitching.switchToAccount(other);
+              }}
+              title={accountTitle(other)}
+            />
+          ))}
         </SettingsGroup>
 
         <SettingsGroup>
