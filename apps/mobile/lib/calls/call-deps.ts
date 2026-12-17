@@ -224,6 +224,7 @@ export function productionDeps({
       return startMobileLiveVoiceSession(host, {
         reportTiming,
         loadNative: loadNativeLiveAudio,
+        warmMicrophone: Platform.OS === "ios",
         restartStalledCapture: Platform.OS === "ios",
         ensureConsent: (context) => ensureVoiceConsent(context, undefined, undefined, "live"),
         requestMicPermission: microphonePermission,

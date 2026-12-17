@@ -9,6 +9,7 @@ import type {
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { OpenedLiveVoice, UserDeviceGateway } from "@rakazo/adapters";
 import {
+  defaultLiveRate,
   LiveVoiceBridge,
   resolveModelConnectionKey,
   VoiceProviderRefusedError,
@@ -23,7 +24,10 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
 import { hasCredentialVoiceConsent } from "../voice/credential-consent.js";
-import { deploymentSupportsRealtime } from "../voice/deployment-config.js";
+import {
+  deploymentSupportsRealtime,
+  MAX_DEPLOYMENT_LIVE_SECONDS,
+} from "../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../voice/deployment-consent.js";
 import { includedBotVoice } from "./bot-voice.js";
 import type { VoiceDeps } from "./voice.js";
@@ -35,7 +39,6 @@ import {
 } from "./voice.js";
 
 type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) => void;
-const MAX_DEPLOYMENT_LIVE_SECONDS = 600;
 
 /** Opens the live session of a call in the app with the account's own or the deployment's voice. */
 export async function openInAppRealtime(
@@ -97,10 +100,8 @@ export async function openInAppRealtime(
           ),
         )
       : undefined;
-    const fallbacks =
-      modelProvider || request.tools.some((tool) => tool.name === "screen")
-        ? []
-        : (deploymentPolicy?.liveFallbacks ?? []);
+    const screen = request.tools.some((tool) => tool.name === "screen");
+    const fallbacks = modelProvider || screen ? [] : (deploymentPolicy?.liveFallbacks ?? []);
     const accountOf = (backup?: (typeof fallbacks)[number]) =>
       JSON.stringify([
         backup?.provider ?? providerId,
@@ -129,7 +130,11 @@ export async function openInAppRealtime(
       )
         continue;
       const id = backup?.provider ?? providerId;
-      const realtimeModel = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      const override = backup ? undefined : deploymentPolicy?.connection.realtimeModel;
+      // Screen control needs silent text input. Use the provider's standard model and
+      // its matching rate, retaining the operator's cap. Custom endpoints have no default.
+      const screenRate = screen && override ? defaultLiveRate(id) : undefined;
+      const realtimeModel = screenRate ? undefined : override;
       const provider = await voiceProviderFor(deps, id, realtimeModel);
       if (!provider.openRealtimeSession) {
         throw new ClientError(
@@ -137,8 +142,8 @@ export async function openInAppRealtime(
           "Your configured voice provider does not support live speech-to-speech.",
         );
       }
-      const rate = backup?.pricing ?? deploymentPolicy?.pricing.transcribe;
-      const pricing = realtimeModel && rate ? { ...rate, model: realtimeModel } : rate;
+      const configured = backup?.pricing ?? deploymentPolicy?.pricing.live;
+      const pricing = configured && screenRate ? { ...configured, ...screenRate } : configured;
       const maxDurationSeconds =
         pricing &&
         (pricing.microsPerUnit > 0
@@ -167,7 +172,7 @@ export async function openInAppRealtime(
           : (request.voiceId ?? loaded.cred.voiceId));
       request.signal?.throwIfAborted();
       const speechCostId = pricing
-        ? await admitSpeech(deps.prisma, actor, id, "transcribe", pricing)
+        ? await admitSpeech(deps.prisma, actor, id, "live", pricing)
         : undefined;
       const cancelledBeforeDispatch = request.signal?.aborted;
       let session: RealtimeVoiceSession;
@@ -183,7 +188,10 @@ export async function openInAppRealtime(
               // model; on a sign-in it is refused, as that model would be billed elsewhere.
               model:
                 backup?.pricing.model ??
-                (((request.delegation || modelProvider) && loaded.cred.realtimeModel) || undefined),
+                realtimeModel ??
+                ((((request.delegation && !screen) || modelProvider) &&
+                  loaded.cred.realtimeModel) ||
+                  undefined),
             },
             voiceContext(actor, request.signal),
           );
@@ -240,6 +248,7 @@ function meteredSession(
     settled = true;
     const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     const seconds = Math.min(maxDurationSeconds, elapsed);
+    const live = session.liveUsage?.();
     await bestEffort(
       "live-voice.settle-deployment-speech",
       runAsTenant(actor, () =>
@@ -247,6 +256,7 @@ function meteredSession(
           model,
           unit: "seconds",
           units: seconds,
+          ...(live && { live }),
         }),
       ),
     );

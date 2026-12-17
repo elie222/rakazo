@@ -609,6 +609,8 @@ export function createBillingService(deps: {
       // Choosing credits must see the balance left after any lapsed monthly credits expire.
       if (funding === "credits") await expireModelCredits(prisma, organizationId);
       const account = await creditAccount(prisma, organizationId);
+      // Until checkout funds the account, keep the current plan and any pending checkout.
+      if (funding === "credits" && account.balanceMicros <= 0n) return { ok: true };
       const subscription = await billingAccountForOrganization(prisma, organizationId);
       if (
         funding === "byok" &&
@@ -628,7 +630,7 @@ export function createBillingService(deps: {
       await prisma.modelCreditAccount.update({
         where: { organizationId },
         data: {
-          mode: funding === "byok" ? "byok" : account.balanceMicros > 0n ? "credits" : null,
+          mode: funding,
           pendingCreditCheckout: false,
         },
       });

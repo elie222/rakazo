@@ -37,6 +37,8 @@ export interface VoiceProviderDefinition {
   validateConnection?(connection: VoiceConnectionFields, options: VoiceProviderOptions): void;
   /** A fixed synthesis model when the endpoint has no model selector. */
   synthesisModel?: string;
+  /** Per-second reservation and missing-usage estimate for the default live model. */
+  liveRate?: { model: string; microsPerUnit: number; source: string; version: string };
   /** A fixed recognition model when the deployment supports one model. */
   transcriptionModel?: string;
   /** An explicit endpoint used by this credential instead of the provider's default. */

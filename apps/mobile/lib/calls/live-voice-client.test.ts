@@ -5,7 +5,8 @@ import type { NativeLiveAudioModule } from "./live-voice-client";
 import { liveVoiceWsUrl, startMobileLiveVoiceSession } from "./live-voice-client";
 
 function createFakeNative() {
-  let onAudio: ((payload: { base64: string }) => void) | null = null;
+  let onAudio: ((payload: { base64: string; voiced?: boolean }) => void) | null = null;
+  let onStarted: (() => void) | null = null;
   let onDrained: (() => void) | null = null;
   let onFailed: (() => void) | null = null;
   const native: NativeLiveAudioModule = {
@@ -15,7 +16,9 @@ function createFakeNative() {
     setMuted: vi.fn(),
     stop: vi.fn(async () => undefined),
     addListener: ((event: string, listener: (...args: unknown[]) => void) => {
-      if (event === "onAudio") onAudio = listener as (payload: { base64: string }) => void;
+      if (event === "onAudio")
+        onAudio = listener as (payload: { base64: string; voiced?: boolean }) => void;
+      if (event === "onPlaybackStarted") onStarted = listener as () => void;
       if (event === "onPlaybackDrained") onDrained = listener as () => void;
       if (event === "onFailed") onFailed = listener as () => void;
       return {
@@ -29,7 +32,8 @@ function createFakeNative() {
   };
   return {
     native,
-    emitAudio: (base64: string) => onAudio?.({ base64 }),
+    emitAudio: (base64: string, voiced = false) => onAudio?.({ base64, voiced }),
+    emitStarted: () => onStarted?.(),
     emitDrained: () => onDrained?.(),
     emitFailed: () => onFailed?.(),
   };
@@ -99,6 +103,7 @@ describe("mobile live voice client", () => {
         onEnd,
       },
       {
+        warmMicrophone: true,
         reportTiming,
         loadNative: async () => fakeAudio.native,
         ensureConsent: async () => undefined,
@@ -213,6 +218,81 @@ describe("mobile live voice client", () => {
     expect(onFallback).not.toHaveBeenCalled();
     expect(fakeWs.sent).toContain(JSON.stringify({ type: "end" }));
     expect(fakeAudio.native.stop).toHaveBeenCalledTimes(1);
+  });
+  it.each(["ready", "closed"])("warms up muted while connecting: %s", async (result) => {
+    vi.useFakeTimers();
+    try {
+      const fake = createFakeNative();
+      fake.native.supportsTurnTiming = true;
+      const { socket, sent } = createFakeSocket();
+      const reportTiming = vi.fn();
+      const onStarted = vi.fn();
+      const onFallback = vi.fn();
+      const start = deferred<void>();
+      vi.mocked(fake.native.start).mockReturnValue(start.promise);
+      const client = startMobileLiveVoiceSession(
+        {
+          botId: "b",
+          callId: "c",
+          requestContext: { apiBase: "https://app.example.com", headers: {} },
+          isActive: () => true,
+          isMuted: () => false,
+          onStarted,
+          onFallback,
+          onEnd: vi.fn(),
+          onUpdate: vi.fn(),
+          onConsentBlocked: vi.fn(),
+        },
+        {
+          warmMicrophone: true,
+          reportTiming,
+          loadNative: async () => fake.native,
+          ensureConsent: async () => undefined,
+          requestMicPermission: async () => ({ granted: true }),
+          callSoundsEnabled: async () => true,
+          createWebSocket: () => socket,
+        },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.native.start).toHaveBeenCalledOnce();
+      expect(fake.native.setMuted).toHaveBeenCalledWith(true);
+      if (result === "closed") socket.onclose?.();
+      expect(onFallback).not.toHaveBeenCalled();
+      start.resolve();
+      await vi.advanceTimersByTimeAsync(3500);
+      if (result === "closed") {
+        expect(fake.native.stop).toHaveBeenCalledOnce();
+        expect(onFallback).toHaveBeenCalledOnce();
+        return;
+      }
+      fake.emitAudio("AAAA", true);
+      expect(sent).toEqual([]);
+      expect(onStarted).not.toHaveBeenCalled();
+      expect(onFallback).not.toHaveBeenCalled();
+      socket.onmessage?.({ data: JSON.stringify({ type: "ready", provider: "google" }) });
+      expect(fake.native.setMuted).toHaveBeenLastCalledWith(false);
+      expect(onStarted).toHaveBeenCalledOnce();
+      fake.emitAudio("AAAA", true);
+      vi.advanceTimersByTime(50);
+      fake.emitAudio("AAAA", true);
+      vi.advanceTimersByTime(600);
+      fake.emitAudio("AAAA");
+      socket.onmessage?.({ data: JSON.stringify({ type: "audio", payload: "BBBB" }) });
+      vi.advanceTimersByTime(90);
+      fake.emitStarted();
+      fake.emitStarted();
+      expect(reportTiming).toHaveBeenCalledExactlyOnceWith({
+        mode: "live_turn",
+        provider: "google",
+        outcome: "playing",
+        elapsedMs: 690,
+        firstAudioReceivedMs: 600,
+        playbackStartMs: 690,
+      });
+      client.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it.each(["recovered", "stalled", "rejected", "backpressure", "hung up", "healthy"])(
     "restarts an empty iOS microphone once on the same socket: %s",
