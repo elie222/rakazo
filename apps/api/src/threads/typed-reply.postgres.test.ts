@@ -579,10 +579,9 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           { botId: peerBotId, status: "queued", groupReplyOptional: true },
         ].sort(byBotId),
       );
-      await expectPending(card);
-      expect(
-        await system.run.count({ where: { threadId: groupTarget.threadId, botId: peerBotId } }),
-      ).toBe(2);
+      expect(await system.run.findUniqueOrThrow({ where: { id: card.run.id } })).toMatchObject({
+        status: "cancelled",
+      });
     },
   );
 
@@ -1026,16 +1025,23 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     },
   );
 
+  it("leaves a routine's approval pending when its owner sends a chat message", async () => {
+    const fixture = await waitingCard(clickOnlyCard("approval"), threadId, botId, "routine");
+    await send(privateTarget());
+    await expectPending(fixture);
+  });
+
   it.each(["secret", "login", "approval"] as const)(
-    "leaves a %s card and its run pending",
+    "closes a %s card without treating the new message as consent or a secret",
     async (kind) => {
+      const effectId = randomUUID();
       const card: MessageBlock = {
         kind: "ask",
         text: "Input needed",
         status: "pending",
         ...(kind === "approval"
           ? {
-              approvalEffectId: "synthetic-effect",
+              approvalEffectId: effectId,
               actions: [
                 { id: "allow", label: "Allow once" },
                 { id: "deny", label: "Deny" },
@@ -1053,10 +1059,39 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
           : {}),
       };
       const fixture = await waitingCard(card);
-      const result = await send(privateTarget());
+      await system.externalEffect.create({
+        data: {
+          id: effectId,
+          spaceId: actor.spaceId,
+          runId: fixture.run.id,
+          idempotencyKey: effectId,
+          kind: kind === "approval" ? "send_email" : "request_secret",
+          status: "intended",
+          request: {},
+        },
+      });
+      const result = await send(privateTarget(), "allow");
       expect(result.runId).not.toBe(fixture.run.id);
-      await expectPending(fixture);
-      expect(await system.event.count({ where: { runId: fixture.run.id } })).toBe(0);
+      expect(await system.run.findUniqueOrThrow({ where: { id: fixture.run.id } })).toMatchObject({
+        status: "cancelled",
+        checkpoint: null,
+      });
+      expect(
+        (await system.message.findUniqueOrThrow({ where: { id: fixture.message.id } })).blocks,
+      ).toEqual([
+        {
+          ...card,
+          status: "answered",
+          ...(kind === "approval" ? { answer: "deny" } : { dismissed: true }),
+        },
+      ]);
+      expect(
+        await system.externalEffect.findUniqueOrThrow({ where: { id: effectId } }),
+      ).toMatchObject(
+        kind === "approval"
+          ? { status: "denied" }
+          : { status: "completed", result: { ok: false, dismissed: true } },
+      );
     },
   );
 

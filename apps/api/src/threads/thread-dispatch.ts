@@ -46,7 +46,7 @@ import {
   findTextAnswerableAsks,
   IsolationError,
   loadMessageAuthor,
-  retireWaitingQuestionInTransaction,
+  retireWaitingRunInTransaction,
   runHoldsChat,
   SpaceDeletionInProgressError,
   spaceTakesWork,
@@ -508,7 +508,7 @@ export async function sendThreadMessage(
           )
             answered.push({ ...run, status: "queued" });
           else
-            await retireWaitingQuestionInTransaction(tx, {
+            await retireWaitingRunInTransaction(tx, {
               ...composerAnswerInput(message),
               botId: target.botId,
               runId: run.id,
@@ -704,8 +704,8 @@ export async function sendThreadMessage(
         },
       });
       // A plain message while members wait on the sender answers the sender's latest question
-      // only; questions waiting on someone else stay on their cards, and so does a card that
-      // waits for a click, which typed text cannot answer.
+      // only; questions waiting on someone else stay on their cards, and click-only cards never
+      // decide which member gets the message.
       const asking = namesNobody
         ? latestWaitingRun(
             await runsWaitingOnText(
@@ -813,7 +813,7 @@ export async function sendThreadMessage(
             queuedForBot.push({ ...run, status: "queued" });
             answeredByBotId.set(run.botId, queuedForBot);
           } else {
-            await retireWaitingQuestionInTransaction(tx, {
+            await retireWaitingRunInTransaction(tx, {
               ...composerAnswerInput(message),
               botId: run.botId,
               runId: run.id,
