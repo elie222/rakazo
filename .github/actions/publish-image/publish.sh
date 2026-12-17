@@ -22,14 +22,34 @@ for arch in amd64 arm64; do
     <<< "$manifest" >/dev/null || { echo "Image is missing linux/$arch." >&2; exit 1; }
 done
 
-# The nightly snapshot stays eligible as main moves. A manual run or rerun of an
+# Scheduled snapshots stay eligible as main moves. A manual run or rerun of an
 # older commit should still publish its exact tag without rolling edge back.
+# Stable releases also advance edge when it is missing or behind the release,
+# without ever letting an edge check fail or roll back publication.
 edge_revision=""
 if [[ "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_EVENT_NAME:-}" == schedule && "${GITHUB_RUN_ATTEMPT:-}" == 1 ]]; then
   edge_revision="${GITHUB_SHA:?}"
 elif [[ "${GITHUB_REF:-}" == refs/heads/main ]]; then
   edge_revision="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
   [[ "$edge_revision" =~ ^[a-f0-9]{40}$ ]] || { echo "Could not resolve main." >&2; exit 1; }
+elif [[ "${GITHUB_REF:-}" == refs/tags/v* && "${GITHUB_REF:-}" != *-* ]]; then
+  current_edge="$(docker buildx imagetools inspect "$IMAGE:edge" \
+    --format '{{range .Image}}{{or (index .Config.Labels "org.opencontainers.image.revision") "missing"}}{{println}}{{end}}' 2>/dev/null \
+    | tr '[:upper:]' '[:lower:]' | sort -u || true)"
+  if [[ -z "$current_edge" || "$current_edge" == "${GITHUB_SHA,,}" ]]; then
+    edge_revision="${GITHUB_SHA:?}"
+  elif [[ "$current_edge" =~ ^[a-f0-9]{40}$ && -n "${GITHUB_REPOSITORY:-}" ]]; then
+    auth_args=()
+    if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+      auth_args=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    fi
+    compare_status="$(curl -fsS --max-time 15 "${auth_args[@]}" \
+      "https://api.github.com/repos/${GITHUB_REPOSITORY}/compare/${current_edge}...${GITHUB_SHA}?per_page=1" 2>/dev/null \
+      | jq -r '.status // empty' 2>/dev/null || true)"
+    if [[ "$compare_status" == ahead ]]; then
+      edge_revision="${GITHUB_SHA:?}"
+    fi
+  fi
 fi
 tag_args=()
 first_tag=""

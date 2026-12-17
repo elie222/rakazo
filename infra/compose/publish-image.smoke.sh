@@ -22,7 +22,12 @@ case "$3" in
     ;;
   inspect)
     [[ "${FAIL_INSPECT:-0}" != 1 ]] || exit 1
-    printf 'sha256:%064d\n' 9
+    if [[ "$4" == *:edge && "${5:-}" == --format && "${6:-}" == *org.opencontainers.image.revision* ]]; then
+      [[ "${FAIL_EDGE_INSPECT:-0}" != 1 ]] || exit 1
+      [[ -n "${EDGE_REV:-}" ]] && printf '%s\n' "$EDGE_REV"
+    else
+      printf 'sha256:%064d\n' 9
+    fi
     ;;
   *) exit 1 ;;
 esac
@@ -33,6 +38,12 @@ set -euo pipefail
 [[ "$*" == 'ls-remote --exit-code origin refs/heads/main' ]] || exit 1
 [[ "${FAIL_MAIN:-0}" != 1 ]] || exit 1
 printf '%s\trefs/heads/main\n' "$MAIN_SHA"
+FAKE
+cat > "$scratch/bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${FAIL_COMPARE:-0}" != 1 ]] || exit 1
+printf '{"status":"%s"}\n' "${COMPARE_STATUS:-ahead}"
 FAKE
 chmod +x "$scratch/bin/"*
 export PATH="$scratch/bin:$PATH"
@@ -75,11 +86,20 @@ GITHUB_EVENT_NAME=schedule GITHUB_RUN_ATTEMPT=2 MAIN_SHA=22222222222222222222222
 if grep -Fxq "$IMAGE:edge" "$PUSHED"; then fail 'stale nightly rerun moved edge'; fi
 
 export GITHUB_REF=refs/tags/v1.2.3
-export TAGS="$IMAGE:v1.2.3"$'\n'"$IMAGE:v1.2"$'\n'"$IMAGE:latest"
-FAIL_MAIN=1 publish || fail 'release publication unnecessarily depends on main'
-for tag in v1.2.3 v1.2 latest; do
+export GITHUB_REPOSITORY=example/rakazo
+export TAGS="$IMAGE:v1.2.3"$'\n'"$IMAGE:v1.2"$'\n'"$IMAGE:edge"$'\n'"$IMAGE:latest"
+EDGE_REV=0000000000000000000000000000000000000000 COMPARE_STATUS=ahead FAIL_MAIN=1 publish || fail 'release publication unnecessarily depends on main'
+for tag in v1.2.3 v1.2 edge latest; do
   grep -Fxq "$IMAGE:$tag" "$PUSHED" || fail "release tag $tag was lost"
 done
+EDGE_REV=2222222222222222222222222222222222222222 COMPARE_STATUS=behind FAIL_MAIN=1 publish || fail 'release behind edge failed'
+if grep -Fxq "$IMAGE:edge" "$PUSHED"; then fail 'release behind edge rolled edge back'; fi
+EDGE_REV=0000000000000000000000000000000000000000 FAIL_COMPARE=1 FAIL_MAIN=1 publish || fail 'compare failure broke release publication'
+for tag in v1.2.3 v1.2 latest; do
+  grep -Fxq "$IMAGE:$tag" "$PUSHED" || fail "release tag $tag lost after compare failure"
+done
+if grep -Fxq "$IMAGE:edge" "$PUSHED"; then fail 'failed compare moved edge'; fi
+export TAGS="$IMAGE:v1.2.3"$'\n'"$IMAGE:v1.2"$'\n'"$IMAGE:latest"
 
 for failure in FAIL_DRY_RUN FAIL_PUSH FAIL_INSPECT; do
   export "$failure=1"
