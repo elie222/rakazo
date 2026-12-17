@@ -50,11 +50,6 @@ msgstr "הצטרפות לפגישות באמצעות קישור כבויה במ�
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "התמלול הושהה. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "לא ניתן לאמת את פרטיות הצ׳אט. יש לקבל רשות להקליט ולתמלל. עותק של האודיו נשמר במכשיר הזה. השליחה לצ׳אט מושבתת."
 
@@ -77,6 +72,11 @@ msgstr "התמלול הושהה. לא ניתן לקרוא את האודיו הש
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "יש לבדוק את שיתוף הנתונים עם AI בהגדרות החשבון כדי לחדש את התמלול."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "התמלול הושהה. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13194,6 +13194,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "קרדיטים של Rakazo"
 
@@ -16244,6 +16245,7 @@ msgstr "הגשת תוסף"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "הרשמה למנוי"
 
@@ -18926,6 +18928,10 @@ msgstr "התוכנית שלך תעלה {tierTargetLabel} כשתקופת הניס
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "התוכנית שלך לא כוללת את הגודל הזה."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "המסלול שלך דורש AI משלך. קרדיטים של Rakazo מחויבים מיד והמסלול הנוכחי שלך לא יתחדש."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

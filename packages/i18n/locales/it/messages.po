@@ -44,11 +44,6 @@ msgstr "La partecipazione alle riunioni tramite link è disattivata per questo S
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "Trascrizione in pausa. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "Impossibile verificare la privacy della chat. Chiedi il permesso di registrare e trascrivere. Una copia dell'audio viene salvata su questo dispositivo. L'invio alla chat è disattivato."
 
@@ -71,6 +66,11 @@ msgstr "Trascrizione in pausa. Impossibile leggere l'audio salvato o salvare i s
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "Controlla la condivisione dati IA nelle Impostazioni account per riprendere la trascrizione."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "Trascrizione in pausa. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13188,6 +13188,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Crediti Rakazo"
 
@@ -16238,6 +16239,7 @@ msgstr "Invia un plugin"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "Abbonati"
 
@@ -18920,6 +18922,10 @@ msgstr "Al termine della prova, il tuo piano passerà a {tierTargetLabel}."
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "Il tuo piano non include questa dimensione."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "Il tuo piano richiede la tua AI. I crediti Rakazo vengono fatturati subito e il tuo piano attuale non verrà rinnovato."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx

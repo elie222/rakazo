@@ -50,11 +50,6 @@ msgstr "이 스페이스에서는 링크로 회의에 참여하는 기능이 꺼
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
-msgid "Transcription paused. {reason}"
-msgstr "텍스트 변환이 일시 중지되었습니다. {reason}"
-
-#. js-lingui-explicit-id
-#: packages/i18n/src/meeting.ts
 msgid "Chat privacy could not be verified. Get permission to record and transcribe. A copy of the audio is saved on this device. Sending to chat is disabled."
 msgstr "채팅 공개 범위를 확인할 수 없습니다. 녹음 및 텍스트 변환에 대한 동의를 받으세요. 오디오 사본은 이 기기에 저장됩니다. 채팅으로 보내기가 비활성화되었습니다."
 
@@ -77,6 +72,11 @@ msgstr "텍스트 변환이 일시 중지되었습니다. 이 기기에서 저�
 #: packages/i18n/src/meeting.ts
 msgid "Review AI data sharing in Account settings to resume transcription."
 msgstr "텍스트 변환을 다시 시작하려면 계정 설정에서 AI 데이터 공유를 확인하세요."
+
+#. js-lingui-explicit-id
+#: packages/i18n/src/meeting.ts
+msgid "Transcription paused. {reason}"
+msgstr "텍스트 변환이 일시 중지되었습니다. {reason}"
 
 #. js-lingui-explicit-id
 #: packages/i18n/src/meeting.ts
@@ -13194,6 +13194,7 @@ msgid "Rakazo"
 msgstr "Rakazo"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/web/src/pages/onboarding/use-onboarding-model.ts
 msgid "Rakazo credits"
 msgstr "Rakazo 크레딧"
 
@@ -16244,6 +16245,7 @@ msgstr "플러그인 제출"
 #: apps/web/src/components/billing/CreditChoice.tsx
 #: apps/web/src/components/billing/ModelCredits.tsx
 #: apps/web/src/pages/auth/Paywall.tsx
+#: apps/web/src/pages/onboarding/model-step.tsx
 msgid "Subscribe"
 msgstr "구독"
 
@@ -18926,6 +18928,10 @@ msgstr "체험이 끝나면 요금제가 {tierTargetLabel}(으)로 바뀝니다.
 #: apps/web/src/components/computers/CloudComputerSizes.tsx
 msgid "Your plan does not include this size."
 msgstr "현재 요금제에는 이 크기가 포함되어 있지 않습니다."
+
+#: apps/web/src/pages/onboarding/model-step.tsx
+msgid "Your plan requires your own AI. Rakazo credits are billed immediately and your current plan won’t renew."
+msgstr "현재 플랜은 직접 AI를 연결해야 합니다. Rakazo 크레딧은 즉시 결제되며 현재 플랜은 갱신되지 않습니다."
 
 #: apps/mobile/components/bots/bot-context-cards.tsx
 #: apps/web/src/pages/space/KnowledgeSection.tsx
