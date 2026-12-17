@@ -17,6 +17,7 @@ const expectedState = (
     inheritedCount?: number;
     overriddenMemoryGb?: number;
     reservedMemoryGb?: number;
+    retainedMemoryGb?: number;
   } = {},
 ) => ({
   defaults,
@@ -407,7 +408,7 @@ describe("native local computer resource defaults", () => {
         scope: "team",
         state: "error",
         kind: "local-vm",
-        localMemoryGb: 6,
+        localMemoryGb: 5.5,
       },
       {
         scope: "dedicated",
@@ -422,14 +423,19 @@ describe("native local computer resource defaults", () => {
       { scope: "team", state: "running", kind: "docker", localMemoryGb: 8 },
     ];
     const f = fixture({ sizing, storedDefaults: savedDefaults, computers });
-    const counts = { inheritedCount: 3, overriddenMemoryGb: 3, reservedMemoryGb: 48 };
+    const counts = {
+      inheritedCount: 3,
+      overriddenMemoryGb: 6,
+      reservedMemoryGb: 48,
+      retainedMemoryGb: 22,
+    };
     expect(await (await f.request("{}")).json()).toEqual(expectedState(savedDefaults, counts));
     const saved = await f.request(JSON.stringify({ resources: otherDefaults }));
     expect(saved.status).toBe(200);
     expect(await saved.json()).toEqual(expectedState(otherDefaults, counts));
     failedReclaim.localMemoryGb = null;
     expect(await (await f.request("{}")).json()).toEqual(
-      expectedState(otherDefaults, { ...counts, reservedMemoryGb: 40 }),
+      expectedState(otherDefaults, { ...counts, reservedMemoryGb: 40, retainedMemoryGb: 14 }),
     );
   });
 });

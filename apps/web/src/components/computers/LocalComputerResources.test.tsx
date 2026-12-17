@@ -93,6 +93,9 @@ function installDesktop(
     overriddenMemoryGb: options.global?.overriddenMemoryGb ?? 4,
     hostMemoryGb: options.global?.hostMemoryGb ?? 16,
     reservedMemoryGb: options.global?.reservedMemoryGb ?? 8,
+    ...(options.global?.retainedMemoryGb === undefined
+      ? {}
+      : { retainedMemoryGb: options.global.retainedMemoryGb }),
   };
   window.rakazoDesktop = {
     platform: "darwin",
@@ -276,6 +279,27 @@ describe("LocalComputerResourcesSettings", () => {
     await click(host.querySelector('button[aria-label="Edit local resources"]'));
     await choose("Memory", "8 GB");
     expect(memoryLine("projected")).toBe("After restart: 16 GB of 20 GB memory");
+    expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
+  });
+
+  it("includes retained memory in the after-restart projection and warning", async () => {
+    installDesktop({
+      global: {
+        defaults: { ...base },
+        inheritedCount: 1,
+        overriddenMemoryGb: 0,
+        retainedMemoryGb: 8,
+        hostMemoryGb: 16,
+        reservedMemoryGb: 10,
+      },
+    });
+    await render(<LocalComputerResourcesSettings />);
+    expect(memoryLine("reserved")).toBe("Reserved: 10 GB of 16 GB memory");
+    expect(memoryLine("projected")).toBeUndefined();
+    expect(noticeTexts()).toEqual([]);
+    await click(host.querySelector('button[aria-label="Edit local resources"]'));
+    await choose("Memory", "8 GB");
+    expect(memoryLine("projected")).toBe("After restart: 16 GB of 16 GB memory");
     expect(noticeTexts()).toEqual([expect.stringContaining("may not start")]);
   });
 

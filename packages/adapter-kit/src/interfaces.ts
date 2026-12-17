@@ -138,7 +138,7 @@ export interface SandboxProvider extends DevSandboxProviderMethods {
   billsWhileRunning?(computer: Pick<ComputerRef, "kind">): boolean;
   /** Whether the provider running this computer keeps its disk when it stops. */
   keepsHome?(computer: ComputerRef): Promise<boolean>;
-  describe(): AdapterDescriptor<SandboxCapabilities>;
+  describe(source?: "primary"): AdapterDescriptor<SandboxCapabilities>;
   /** Workspace directory operations for hosts without the standard Unix command tools. */
   workspaceDirectories?(
     computer: ComputerRef,

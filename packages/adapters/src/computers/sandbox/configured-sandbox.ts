@@ -434,7 +434,8 @@ export class ConfiguredSandbox implements SandboxProvider {
     });
     return this.selection.provider !== "default" && this.selected ? this.selected : this.primary;
   }
-  describe() {
+  describe(source?: "primary") {
+    if (source === "primary") return this.primary.describe();
     return (
       this.selection.provider !== "default" && this.selected ? this.selected : this.primary
     ).describe();

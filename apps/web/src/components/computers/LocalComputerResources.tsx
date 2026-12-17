@@ -33,8 +33,10 @@ function MemorySummary({
   state: LocalComputerResourcesState;
   memoryGb: number;
 }) {
-  const { reservedMemoryGb, hostMemoryGb, inheritedCount, overriddenMemoryGb } = state;
-  const projectedMemoryGb = Math.ceil(memoryGb) * inheritedCount + overriddenMemoryGb;
+  const { reservedMemoryGb, hostMemoryGb, inheritedCount, overriddenMemoryGb, retainedMemoryGb } =
+    state;
+  const projectedMemoryGb =
+    Math.ceil(memoryGb) * inheritedCount + overriddenMemoryGb + (retainedMemoryGb ?? 0);
   const nearCapacity =
     hostMemoryGb > 0 &&
     Math.max(reservedMemoryGb, projectedMemoryGb) >= hostMemoryGb * CAPACITY_WARNING_RATIO;

@@ -48,6 +48,7 @@ import {
   waitForRunComputerLease,
 } from "./computer-lifecycle.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
+import { ConfiguredSandbox } from "./sandbox/configured-sandbox.js";
 import { HostAwareSandbox } from "./sandbox/host-aware-sandbox.js";
 import {
   SandboxPausedError,
@@ -502,12 +503,17 @@ describe("computer provisioning", () => {
     "makes an abandoned $storedKind boot recoverable after a host change without freeing memory",
     async ({ storedKind, localMemoryGb, charge }) => {
       const harness = localComputerHarness({
-        kind: "fake",
         storedKind,
         localSizing: { memoryGb: 4, cpus: 2 },
         row: { state: "booting", scope: "team", localMemoryGb },
         stateful: true,
       });
+      const settings = { provider: "fake", values: {} };
+      harness.sandbox = new ConfiguredSandbox(
+        harness.sandbox,
+        async () => ({ provider: settings.provider, settings }),
+        { createProvider: async () => new FakeSandboxProvider() },
+      );
       const { providerRef, updatedAt } = harness.row;
       await expect(runLocalProvision(harness)).rejects.toMatchObject({
         kind: "CONFLICT",
