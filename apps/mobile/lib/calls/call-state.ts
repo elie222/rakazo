@@ -10,6 +10,8 @@ export type CallState = {
   botAvatarSet?: BotAvatarSet;
   phase: CallPhase;
   muted: boolean;
+  /** The connection is lost and the live call is being taken back. */
+  reconnecting?: boolean;
   transcriptOpen: boolean;
   caption: string;
   heard: string;
