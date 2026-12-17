@@ -130,7 +130,38 @@ clients** with the issuer and servers below.
 | HubSpot                                                     | `https://mcp.hubspot.com`     | `https://mcp.hubspot.com`                                                                         | [MCP connectors](https://app.hubspot.com/l/mcp-auth-apps/): **Create MCP connector** ([guide](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector))                              |
 | Asana                                                       | `https://app.asana.com`       | `https://mcp.asana.com`                                                                           | [My apps](https://app.asana.com/0/my-apps): **Create new app**, type **MCP app**, and under **Manage distribution** allow your workspace ([guide](https://developers.asana.com/docs/integrating-with-asanas-mcp-server))          |
 
-For multiple Gmail inboxes, use a standard Web application client. Google Personal mode allows only one account. If your app is in testing, add each inbox as a test user. Rakazo reuses the client for additional accounts on the same server and keeps their sign-ins separate.
+#### Connect multiple Gmail inboxes
+
+Google's **Quick setup for personal use** limits the client to the Google Account that created
+it, even if both inboxes belong to you. For two or more inboxes, follow the
+[Gmail MCP multi-user or custom setup](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server#enable-apis)
+once, starting at **Enable the APIs**.
+
+1. Enable the **Gmail API** and **Gmail MCP API**. Configure the consent screen and Gmail scopes
+   in **Data Access**. For accounts in different Workspace organizations, choose **External**
+   under **Audience**. While testing, add each address under **Test users**. Each organization's
+   administrator must allow the app and the requested access.
+2. Create a **Web application** OAuth client. Select **Use this client for an AI-powered agent**
+   and register the exact redirect URI shown by Rakazo.
+3. Enter the client ID and secret once on the original Gmail server in Rakazo. Sign in and
+   grant access to the first inbox.
+4. In **Manage MCP servers**, open that server's menu and choose **Add account**. Name the
+   inbox, leave **Advanced** unchanged, then choose the other Google Account and grant access.
+   Repeat this step for each additional inbox. Rakazo reuses the client registration and stores
+   separate access and refresh tokens for each inbox.
+
+**Already using Personal mode?** Google may show `403 client_user_mismatch` on its own page
+without returning to Rakazo. Close that page. Retrying with the same Personal client or adding
+test users to it won't unlock another account.
+
+Prepare the new client first. Keep the original server and its assignments. When you're ready
+to sign in again, choose **Edit** on the original Gmail server and replace its client using
+step 3. Saving a different client clears that inbox's old grant. Authorize the original inbox
+again and verify it works before adding the next one. Other saved accounts keep their own
+credentials. If an unfinished account already copied the Personal client, delete only that
+unused entry and repeat step 4. Leave working accounts in place.
+
+#### Other MCP servers
 
 **Meta Ads** advertises automatic registration but can reject a new client before login.
 In a [Meta developer app](https://developers.facebook.com/documentation/ads-commerce/ads-ai-connectors/ads-mcp-server/ads-mcp-server-get-started),
