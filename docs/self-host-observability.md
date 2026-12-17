@@ -148,6 +148,8 @@ To enable OpenTelemetry traces, set one of these endpoints on the worker:
   The OTLP/HTTP exporter appends `/v1/traces`.
 - `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is the full trace URL. It takes precedence if both are set.
 
+Use an `https://` endpoint when sending authentication headers.
+
 For Compose, set the endpoint in `.env` and recreate the worker. In the
 [Kubernetes example](./self-host-kubernetes.md#change-configuration-and-recover-deliberately),
 put the collector URL in `config.env`. Make sure the worker’s egress policy allows the
