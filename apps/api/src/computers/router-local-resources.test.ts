@@ -2,7 +2,7 @@ import type { LocalComputerSizing } from "@rakazo/adapter-kit";
 import type { Actor, LocalComputerResources } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { Prisma } from "@rakazo/db";
+import { deploymentModelChangesScope, Prisma } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { appHandler, handle } from "../router-test-support.js";
@@ -217,7 +217,10 @@ describe("computer local resources RPC", () => {
     expect(f.botUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { localResources: resources } }),
     );
-    expect(f.publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "preferences");
+    expect(f.publishSpaceChange.mock.calls).toEqual([
+      [actor.spaceId, "localResources"],
+      [deploymentModelChangesScope, "computerUpdates"],
+    ]);
   });
 
   it("refuses bot resources that are neither presets nor the host provider defaults", async () => {
@@ -292,7 +295,10 @@ describe("computer local resources RPC", () => {
       },
       data: { localResources: customResources },
     });
-    expect(f.publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "preferences");
+    expect(f.publishSpaceChange.mock.calls).toEqual([
+      [actor.spaceId, "localResources"],
+      [deploymentModelChangesScope, "computerUpdates"],
+    ]);
   });
 
   it("resets a per-bot override to null", async () => {
@@ -306,7 +312,10 @@ describe("computer local resources RPC", () => {
         data: { localResources: Prisma.DbNull },
       }),
     );
-    expect(f.publishSpaceChange).toHaveBeenCalledWith(actor.spaceId, "preferences");
+    expect(f.publishSpaceChange.mock.calls).toEqual([
+      [actor.spaceId, "localResources"],
+      [deploymentModelChangesScope, "computerUpdates"],
+    ]);
   });
 
   it.each<{ name: string; options: FixtureOptions; status: number; message: RegExp }>([

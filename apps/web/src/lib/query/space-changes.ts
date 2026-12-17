@@ -39,6 +39,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["memory", "budget"],
     ["memory", "suggestions"],
   ],
+  localResources: [["computer", "localResources"]],
   preferences: [
     ["apiKeys", "list"],
     ["mcpClients", "list"],
@@ -46,7 +47,6 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["approvalRules", "effective"],
     ["autoReview", "get"],
     ["spaceSettings", "overrides"],
-    ["computer", "localResources"],
     ["models", "credentials"],
     ["models", "forRole"],
     ["models", "list"],
@@ -172,7 +172,7 @@ export async function spaceChanged(kind: SpaceChangeKind, client = queryClient):
   const filters: QueryFilters = {
     predicate: ({ queryKey }) => {
       const [path, options, segment] = queryKey;
-      if (kind === "preferences" && isGlobalLocalResourcesKey(queryKey)) return true;
+      if (kind === "localResources" && isGlobalLocalResourcesKey(queryKey)) return true;
       if (!Array.isArray(path)) return false;
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;

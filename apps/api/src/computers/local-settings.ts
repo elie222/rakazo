@@ -13,9 +13,10 @@ import {
   LOCAL_COMPUTER_RESOURCES_PATH,
 } from "@rakazo/contracts/local-settings";
 import { LOCAL_SIGNUP_COOKIE, localSignupKey } from "@rakazo/core/node/local-signup";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   activeLocalComputerMemoryWhere,
+  deploymentModelChangesScope,
   localComputerMemoryChargeGb,
   Prisma,
   resolveLocalComputerDefaults,
@@ -106,6 +107,7 @@ export function mountLocalComputerHost(
     sandboxProvider?: string;
     prisma: PrismaClient;
     sizing?: LocalComputerSizing;
+    events?: Pick<ThreadEvents, "publishSpaceChange">;
   },
 ) {
   const offersHostComputer = sandboxKindCapabilities(deps.sandboxProvider).offersHostComputer;
@@ -173,6 +175,7 @@ export function mountLocalComputerHost(
           update: { localResources },
         }),
       );
+      await deps.events?.publishSpaceChange?.(deploymentModelChangesScope, "localResources");
     }
     return c.json(await localResourceState(deps.prisma, deps.sizing));
   });

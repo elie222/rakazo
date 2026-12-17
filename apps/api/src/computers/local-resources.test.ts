@@ -4,7 +4,7 @@ import type { LocalComputerResources } from "@rakazo/contracts";
 import { DEFAULT_LOCAL_COMPUTER_RESOURCES, LOCAL_SETTINGS_TOKEN_HEADER } from "@rakazo/contracts";
 import { LOCAL_COMPUTER_RESOURCES_PATH } from "@rakazo/contracts/local-settings";
 import type { PrismaClient } from "@rakazo/db";
-import { activeLocalComputerMemoryWhere, Prisma } from "@rakazo/db";
+import { activeLocalComputerMemoryWhere, deploymentModelChangesScope, Prisma } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { mountLocalComputerHost } from "./local-settings.js";
@@ -85,6 +85,7 @@ function fixture(options: FixtureOptions = {}) {
     state.storedDefaults = args.update.localResources;
     return { id: "default" };
   });
+  const publishSpaceChange = vi.fn(async () => {});
   const computerFindMany = vi.fn(async (args: { where: { OR: MemoryWhereBranch[] } }) =>
     (options.computers ?? [])
       .filter((computer) => args.where.OR.some((branch) => matchesMemoryWhere(computer, branch)))
@@ -100,6 +101,7 @@ function fixture(options: FixtureOptions = {}) {
     token,
     sandboxProvider: options.sandboxProvider ?? "local-vm",
     sizing: options.sizing,
+    events: { publishSpaceChange },
     prisma: {
       deploymentSettings: { upsert, updateMany, findUnique },
       computer: { findMany: computerFindMany },
@@ -114,7 +116,7 @@ function fixture(options: FixtureOptions = {}) {
       },
       body,
     });
-  return { request, upsert, findUnique, computerFindMany };
+  return { request, upsert, findUnique, computerFindMany, publishSpaceChange };
 }
 
 describe("native local computer resource defaults", () => {
@@ -127,6 +129,7 @@ describe("native local computer resource defaults", () => {
     }
     expect(f.findUnique).not.toHaveBeenCalled();
     expect(f.upsert).not.toHaveBeenCalled();
+    expect(f.publishSpaceChange).not.toHaveBeenCalled();
   });
 
   it("is unavailable for a provider that does not support local resources", async () => {
@@ -136,6 +139,7 @@ describe("native local computer resource defaults", () => {
       expect(f.findUnique).not.toHaveBeenCalled();
       expect(f.computerFindMany).not.toHaveBeenCalled();
       expect(f.upsert).not.toHaveBeenCalled();
+      expect(f.publishSpaceChange).not.toHaveBeenCalled();
     }
   });
 
@@ -157,6 +161,7 @@ describe("native local computer resource defaults", () => {
     expect((await f.request("x".repeat(1025))).status).toBe(413);
     expect(f.upsert).not.toHaveBeenCalled();
     expect(f.findUnique).not.toHaveBeenCalled();
+    expect(f.publishSpaceChange).not.toHaveBeenCalled();
   });
 
   it("reads defaults, saves deployment defaults and resets them to inherit", async () => {
@@ -199,6 +204,35 @@ describe("native local computer resource defaults", () => {
     }
   });
 
+  it("signals local resource defaults only after a committed save or reset", async () => {
+    const f = fixture();
+    expect((await f.request("{}")).status).toBe(200);
+    expect(f.publishSpaceChange).not.toHaveBeenCalled();
+
+    expect((await f.request(JSON.stringify({ resources: savedDefaults }))).status).toBe(200);
+    expect(f.publishSpaceChange).toHaveBeenCalledExactlyOnceWith(
+      deploymentModelChangesScope,
+      "localResources",
+    );
+    expect(f.publishSpaceChange.mock.invocationCallOrder[0]).toBeGreaterThan(
+      f.upsert.mock.invocationCallOrder[0],
+    );
+
+    expect((await f.request(JSON.stringify({ resources: null }))).status).toBe(200);
+    expect(f.publishSpaceChange).toHaveBeenCalledTimes(2);
+    expect(f.publishSpaceChange).toHaveBeenLastCalledWith(
+      deploymentModelChangesScope,
+      "localResources",
+    );
+  });
+
+  it("does not signal local resource defaults when the write fails", async () => {
+    const f = fixture();
+    f.upsert.mockRejectedValueOnce(new Error("write failed"));
+    expect((await f.request(JSON.stringify({ resources: savedDefaults }))).status).toBe(500);
+    expect(f.publishSpaceChange).not.toHaveBeenCalled();
+  });
+
   it("refuses resources that are neither presets nor the provider defaults", async () => {
     const f = fixture({ sizing: { cpus: 3, memoryGb: 8 } });
     for (const resources of [
@@ -208,6 +242,7 @@ describe("native local computer resource defaults", () => {
       expect((await f.request(JSON.stringify({ resources }))).status).toBe(400);
     }
     expect(f.upsert).not.toHaveBeenCalled();
+    expect(f.publishSpaceChange).not.toHaveBeenCalled();
   });
 
   it("ignores stored defaults and bot overrides the provider sizing does not allow", async () => {
