@@ -56,13 +56,29 @@ export function draftMode(
 const VOICE_CALL_BASE_INSTRUCTION =
   "You are on a live voice call. Reply in one to three short spoken sentences. No markdown, lists, links, or option cards; do not use ask_user unless you truly cannot proceed. Answer directly from what you already know when you can; use tools or subagents only when the answer requires them.";
 
+/** Only for live calls: they speak later results, and the caller can go on talking meanwhile. */
+const VOICE_CALL_DELEGATION_INSTRUCTION =
+  "Do a quick lookup or action yourself. Give longer work to run_subagent right away, one subagent per independent task, also when the user asks for it while you work on something else. Tell it that the user waits on a call, so it should do only what was asked and finish soon. Then end your turn with one short sentence saying what you started; each result is spoken to the user when it arrives.";
+
 export const VOICE_CALL_INSTRUCTION = `${VOICE_CALL_BASE_INSTRUCTION} If the user asks to end the call or hang up, or the conversation is finished, call end_call with a short title and a one-sentence farewell instead of saying goodbye in text, then do any remaining work as a normal chat reply.`;
 
-export function voiceCallInstruction(disabled?: ReadonlySet<string>): string {
-  return builtinOffered(disabled, "end_call")
-    ? VOICE_CALL_INSTRUCTION
-    : VOICE_CALL_BASE_INSTRUCTION;
+export function voiceCallInstruction(
+  disabled?: ReadonlySet<string>,
+  delegatesLongWork = false,
+): string {
+  return [
+    builtinOffered(disabled, "end_call") ? VOICE_CALL_INSTRUCTION : VOICE_CALL_BASE_INSTRUCTION,
+    delegatesLongWork && builtinOffered(disabled, "run_subagent")
+      ? VOICE_CALL_DELEGATION_INSTRUCTION
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
+
+/** Added to the turn that brings back a subagent's result to a task given on a live call. */
+export const VOICE_CALL_RESULT_INSTRUCTION =
+  "The user gave this task on a live voice call and hears your reply without seeing the screen. Open with one to three short spoken sentences, without markdown, that name the task and give its result. Put any details after a blank line; they are shown in the chat, not spoken. Report this result now, without waiting for subagents that work on something else.";
 
 /** Opens the computer guidance on every run that has a computer. */
 export const COMPUTER_USE_INSTRUCTION =

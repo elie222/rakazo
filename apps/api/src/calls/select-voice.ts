@@ -48,8 +48,12 @@ export async function selectVoice(
           throw new ClientError("BAD_REQUEST", "Connect a voice provider first.");
         }
         // Picking a voice also makes its provider the one speak/transcribe use.
-        await selectVoicePreference(tx, target, found.id, input.voiceId);
-        return { provider: found.provider, voiceId: input.voiceId };
+        const saved = await selectVoicePreference(tx, target, found.id, input.voiceId);
+        return {
+          provider: found.provider,
+          voiceId: input.voiceId,
+          realtimeModel: saved.realtimeModel,
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     ),

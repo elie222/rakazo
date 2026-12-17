@@ -13,8 +13,8 @@ import { useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { currentSessionGeneration, subscribeSessionGeneration } from "../../lib/api/session";
 import { startCallBackground, stopCallBackground } from "../../lib/calls/call-background";
-import type { CallPhase } from "../../lib/calls/call-session";
 import { hangUp, toggleMute, toggleTranscript, useCallSession } from "../../lib/calls/call-session";
+import type { CallPhase } from "../../lib/calls/call-state";
 import { useMobileTokens } from "../../lib/native/native";
 import { accountRpcQuery, queryClient } from "../../lib/query/query";
 import { getVoicePlaybackState, subscribeVoicePlayback } from "../../lib/voice/voice";
@@ -142,7 +142,19 @@ export function CallCard() {
             {call.botName}
           </Text>
         </Pressable>
-        <Waveform phase={call.phase} />
+        {call.reconnecting ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
+            numberOfLines={1}
+            style={[styles.reconnecting, { color: tokens.mutedForeground }]}
+          >
+            {t`Reconnecting…`}
+          </Text>
+        ) : (
+          <Waveform phase={call.phase} />
+        )}
         <View style={[styles.initial, { backgroundColor: tokens.muted }]}>
           <Text style={[styles.initialText, { color: tokens.mutedForeground }]}>{initial}</Text>
         </View>
@@ -322,6 +334,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 3,
   },
+  reconnecting: { ...typeScale.secondary, flex: 1, textAlign: "center" },
   initial: {
     width: 28,
     height: 28,

@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import type { LookupFunction } from "node:net";
 import type {
   AdapterContext,
   RealtimeAudioFormat,
@@ -13,12 +14,17 @@ import { VoiceProviderUnavailableError, voiceRequestError } from "./voice-http.j
 const OPEN_TIMEOUT_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 5_000;
 const MAX_MESSAGE_BYTES = 4 * 1024 * 1024;
-/** Drop audio writes if the provider socket already has > 1 MiB queued to bound memory/CPU. */
-const MAX_BUFFERED_BYTES = 1024 * 1024;
+/**
+ * Drop audio writes beyond this to bound memory/CPU. It holds the half minute that a caller who
+ * lost their connection can send at once.
+ */
+const MAX_BUFFERED_BYTES = 3 * 1024 * 1024;
+/** An image of the screen is out of date sooner, so it waits behind less. */
+const MAX_BUFFERED_IMAGE_BYTES = 1024 * 1024;
 
 export interface RealtimeSocketHandle {
-  /** Sends a JSON frame; drops `dropIfBackedUp` audio frames when outbound backpressure is high. */
-  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean }): boolean;
+  /** Sends a JSON frame; drops `dropIfBackedUp` frames when outbound backpressure is high. */
+  send(payload: Record<string, unknown>, options?: { dropIfBackedUp?: boolean | "image" }): boolean;
   finishInput(payload: Record<string, unknown>): Promise<void>;
   markOpened(): void;
   /** An `Error` reaches the caller as it is; a string stays in the cause, and `status` picks the error. */
@@ -29,6 +35,7 @@ export interface RealtimeSocketHandle {
 interface RealtimeSocketConfig {
   providerName: string;
   url: URL;
+  lookup?: LookupFunction;
   headers: Record<string, string>;
   signal?: AbortSignal;
   /** Some realtime APIs (e.g. Google Gemini Live) deliver UTF-8 JSON payloads in binary frames. */
@@ -62,6 +69,7 @@ export function openRealtimeSocket<T>(
 
   const ws = new WebSocket(config.url, {
     headers: config.headers,
+    lookup: config.lookup,
     maxPayload: MAX_MESSAGE_BYTES,
     handshakeTimeout: OPEN_TIMEOUT_MS,
     followRedirects: false,
@@ -89,7 +97,9 @@ export function openRealtimeSocket<T>(
     const handle: RealtimeSocketHandle = {
       send: (payload, options) => {
         if (ws.readyState !== WebSocket.OPEN) return false;
-        if (options?.dropIfBackedUp && ws.bufferedAmount > MAX_BUFFERED_BYTES) return false;
+        const drop = options?.dropIfBackedUp;
+        const limit = drop === "image" ? MAX_BUFFERED_IMAGE_BYTES : MAX_BUFFERED_BYTES;
+        if (drop && ws.bufferedAmount > limit) return false;
         ws.send(JSON.stringify(payload));
         return true;
       },
@@ -131,6 +141,7 @@ export function openRealtimeSocket<T>(
 
     ws.on("unexpected-response", (req, res) => {
       lastError = `handshake ${res.statusCode ?? 0}`;
+      log.warn(`${config.providerName} refused a realtime socket`, { status: res.statusCode });
       clearTimeout(openTimer);
       reject(voiceRequestError(res.statusCode ?? 0, config.providerName, "starting a call", null));
       res.resume();
@@ -197,6 +208,7 @@ interface OpenAiStyleRealtimeConfig {
   waitForView?: boolean;
   providerName: string;
   url: URL;
+  lookup?: LookupFunction;
   apiKey: string;
   sessionUpdate: Record<string, unknown>;
   onEvent: (event: RealtimeVoiceEvent) => void;
@@ -252,7 +264,8 @@ export function openOpenAiStyleRealtimeSession(
     {
       providerName: config.providerName,
       url: config.url,
-      headers: { authorization: `Bearer ${config.apiKey}` },
+      lookup: config.lookup,
+      headers: config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {},
       signal: config.signal,
       onOpen: (handle) => {
         handle.send({ type: "session.update", session: config.sessionUpdate });
@@ -414,7 +427,7 @@ export function openOpenAiStyleRealtimeSession(
                 type: "conversation.item.create",
                 item: { id: nextId, type: "message", role: "user", content: [image] },
               },
-              { dropIfBackedUp: true },
+              { dropIfBackedUp: "image" },
             );
             if (!sent) return;
             if (imageId) handle.send({ type: "conversation.item.delete", item_id: imageId });

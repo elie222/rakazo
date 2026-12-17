@@ -58,12 +58,13 @@ Introduced in #3694, which also carries the regression test.
 ## `react-native-enriched-markdown@1.2.0.patch`
 
 On Android, wide code blocks and tables reserve the first motion events to
-distinguish sideways drags from vertical chat scrolling. Their viewports
+distinguish sideways drags from vertical chat scrolling. Once a block takes
+a horizontal drag, it cancels the chat’s swipe-to-reply gesture. The viewports
 start at the physical left, and table layout preserves the user's scroll
 position where it still fits. A code block's header buttons (copy, wrap) claim
 their touch as checkboxes do, so the chat message's Pressable can't cancel the
 tap. Drop when an upstream release handles these behaviors in a vertical chat
-list inside a Pressable (#6368, #6369, #8404).
+list inside a Pressable (#6368, #6369, #8404, #9167).
 
 On iOS, text is measured at the unrounded width Yoga offers, but the frame it
 lands in is rounded to whole pixels and can be a pixel narrower. A line that

@@ -12,6 +12,8 @@ export interface CallState {
   /** When the call picked up; null while it is still ringing. */
   connectedAt: number | null;
   phase: CallPhase;
+  /** The connection is lost and the call is being taken back. */
+  reconnecting?: boolean;
   muted: boolean;
   microphoneError?: string;
   /** The call window is tucked away; the call keeps running. */
@@ -31,10 +33,17 @@ export interface StartCallOptions {
   /** True when the configured voice provider supports bidirectional realtime speech-to-speech. */
   realtime?: boolean;
   liveFallbacks?: boolean;
+  /** A live call that cannot start ends: going on turn by turn would use another account's credit. */
+  realtimeOnly?: boolean;
   deviceVoice?: SpeechSynthesisVoice;
   autoLanguage?: boolean;
   /** The bot called and the user picked up: no ringing, and the bot speaks first. */
-  answered?: { callId: string; opening: string };
+  answered?: {
+    callId: string;
+    opening: string;
+    /** Told once whether the call went on from there, or never started. */
+    settle?: (started: boolean) => void;
+  };
   /** The chat the call was placed from; a turn after the bot moves this person elsewhere ends it. */
   threadId?: string;
 }

@@ -5,17 +5,26 @@ const fake = vi.hoisted(() => ({
   generation: 1,
   locked: false,
   onAppState: undefined as undefined | ((state: string) => void),
+  onNative: undefined as undefined | (() => void),
+  onCall: undefined as undefined | (() => void),
+  appState: "active",
+  platform: "android",
+  realtime: false,
   onEvent: undefined as undefined | ((event: unknown) => void),
   lastResponse: null as unknown,
   actions: [] as Record<string, string>[],
   native: {
     incomingState: vi.fn(),
-    addListener: () => ({ remove() {} }),
+    addListener: (_name: string, callback: () => void) => {
+      fake.onNative = callback;
+      return { remove() {} };
+    },
     endIncomingCall: vi.fn(async () => {}),
     finishAnswer: vi.fn(async () => {}),
     clearIncomingCalls: vi.fn(async () => {}),
     configureIncomingSession: vi.fn(async () => {}),
     reportIncomingCall: vi.fn(async () => {}),
+    setCallMuted: vi.fn(async () => {}),
   },
   rpc: vi.fn(),
   startCall: vi.fn(),
@@ -41,11 +50,21 @@ vi.mock("expo-notifications", () => ({
   addNotificationReceivedListener: () => ({ remove() {} }),
 }));
 vi.mock("react-native", () => ({
-  Platform: { OS: "android" },
+  Platform: {
+    get OS() {
+      return fake.platform;
+    },
+  },
   AppState: {
-    currentState: "active",
+    get currentState() {
+      return fake.appState;
+    },
     addEventListener: (_event: string, callback: (state: string) => void) => {
-      fake.onAppState = callback;
+      const earlier = fake.onAppState;
+      fake.onAppState = (state) => {
+        earlier?.(state);
+        callback(state);
+      };
       return { remove() {} };
     },
   },
@@ -73,8 +92,12 @@ vi.mock("./call-session", () => ({
   endCall: vi.fn(),
   hangUp: vi.fn(),
   getSnapshot: () => fake.call,
+  setMuted: vi.fn(),
   startCall: fake.startCall,
-  subscribe: () => () => {},
+  subscribe: (watcher: () => void) => {
+    fake.onCall = watcher;
+    return () => {};
+  },
 }));
 vi.mock("../notifications/push", () => ({ registerCallPushToken: vi.fn() }));
 vi.mock("../api/server-headers", () => ({ serverHeaders: () => ({}) }));
@@ -86,10 +109,11 @@ vi.mock("../api/session", () => ({
 }));
 
 import { registerCallPushToken } from "../notifications/push";
-import { endCall, hangUp } from "./call-session";
+import { endCall, hangUp, setMuted } from "./call-session";
 import {
   endedStreamCallCount,
   getIncomingCall,
+  respondInApp,
   respondToMobileCall,
   startIncomingCalls,
   stopIncomingCalls,
@@ -123,13 +147,22 @@ beforeEach(() => {
   fake.voiceReady = true;
   fake.deviceVoice = false;
   fake.preferenceError = false;
+  fake.appState = "active";
+  fake.platform = "android";
+  fake.realtime = false;
   vi.clearAllMocks();
   fake.native.incomingState.mockResolvedValue({ token: "", actions: [] });
   fake.rpc.mockImplementation(async (path: string) => {
     if (path === "spaces/list") return { current: { bots: [bot] }, spaces: [] };
     if (path === "threads/get") return { cursor: 1, messages: [] };
-    if (path === "threads/answerCall") return { opening: "Hello" };
-    if (path === "voice/status") return { ready: fake.voiceReady, transcribe: fake.transcribe };
+    if (path === "threads/answerCall") return { opening: "Hello", answerKey: "key-1" };
+    if (path === "voice/status")
+      return {
+        ready: fake.voiceReady,
+        transcribe: fake.transcribe,
+        realtime: fake.realtime,
+        realtimeOnly: fake.realtime,
+      };
     return { ok: true };
   });
 });
@@ -176,7 +209,8 @@ describe("mobile incoming calls", () => {
         greeting: "Hello",
         autoLanguage: true,
         transcribe: true,
-        answered: { callId: "call-1" },
+        realtime: false,
+        answered: expect.objectContaining({ callId: "call-1" }),
         session: 1,
         requestContext: expect.objectContaining({
           headers: expect.objectContaining({ "x-rakazo-space-id": "space-1" }),
@@ -225,6 +259,19 @@ describe("mobile incoming calls", () => {
     expect(fake.rpc.mock.calls.some(([path]) => path === "threads/answerCall")).toBe(false);
   });
 
+  it("answers in the app after an answer on the lock screen failed", async () => {
+    const call = await ring();
+    fake.native.incomingState.mockResolvedValue({
+      token: "",
+      actions: [{ action: "end", callId: "call-1", botId: bot.id, expiresAt: block().expiresAt }],
+    });
+    fake.onAppState?.("active");
+    await tick();
+    await expect(respondToMobileCall(call, "answer")).rejects.toThrow("no longer ringing");
+    await respondInApp(call, "answer");
+    expect(fake.startCall).toHaveBeenCalledTimes(1);
+  });
+
   it("ends the current call when a native answer arrives during it", async () => {
     await ring();
     fake.call = { botId: "bot-2" };
@@ -239,6 +286,89 @@ describe("mobile incoming calls", () => {
     expect(endCall).toHaveBeenCalled();
     expect(fake.native.finishAnswer).toHaveBeenCalledWith("call-1", true);
   });
+  const nativeAction = (action: string) => {
+    fake.native.incomingState.mockResolvedValueOnce({
+      token: "",
+      actions: [{ action, callId: "call-1", botId: bot.id, expiresAt: block().expiresAt }],
+    });
+    fake.onNative?.();
+  };
+  const settlements = () =>
+    fake.rpc.mock.calls
+      .map(([path, input]) => [path, input])
+      .filter(([path]) => /confirmCallAnswer|releaseCallAnswer/.test(String(path)));
+
+  it("joins a live call taken behind the lock screen and gives back one that never starts", async () => {
+    fake.platform = "ios";
+    fake.appState = "background";
+    fake.realtime = true;
+    await ring();
+    nativeAction("answer");
+    await vi.waitFor(() => expect(fake.native.finishAnswer).toHaveBeenCalledWith("call-1", true));
+    expect(fake.startCall).toHaveBeenCalledWith(
+      expect.objectContaining({ realtime: true, realtimeOnly: true }),
+    );
+    expect(endCall).not.toHaveBeenCalled();
+
+    // The call waits on a prompt the locked phone cannot show.
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(endCall).toHaveBeenCalledOnce();
+    fake.startCall.mock.calls[0]?.[0].answered.settle(true);
+    expect(settlements()).toEqual([
+      ["threads/releaseCallAnswer", { botId: bot.id, callId: "call-1", answerKey: "key-1" }],
+    ]);
+  });
+
+  it("leaves a live call that started behind the lock screen alone", async () => {
+    fake.platform = "ios";
+    fake.appState = "background";
+    fake.realtime = true;
+    await ring();
+    nativeAction("answer");
+    await vi.waitFor(() => expect(fake.startCall).toHaveBeenCalled());
+    fake.startCall.mock.calls[0]?.[0].answered.settle(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(endCall).not.toHaveBeenCalled();
+    expect(settlements()).toEqual([
+      ["threads/confirmCallAnswer", { botId: bot.id, callId: "call-1", answerKey: "key-1" }],
+    ]);
+  });
+
+  it("waits for the app before a turn-by-turn call, even when live voice is available", async () => {
+    fake.platform = "ios";
+    fake.appState = "background";
+    fake.realtime = true;
+    fake.deviceVoice = true;
+    await ring();
+    nativeAction("answer");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(fake.rpc.mock.calls.some(([path]) => path === "threads/answerCall")).toBe(false);
+    fake.appState = "active";
+    fake.onAppState?.("active");
+    await vi.waitFor(() =>
+      expect(fake.startCall).toHaveBeenCalledWith(expect.objectContaining({ realtime: false })),
+    );
+  });
+
+  it("keeps the mute of the system call screen and of the app the same", async () => {
+    fake.realtime = true;
+    const call = await ring();
+    nativeAction("mute");
+    await tick();
+    expect(setMuted).not.toHaveBeenCalled();
+    await respondToMobileCall(call, "answer");
+    expect(fake.startCall.mock.calls[0]?.[0].answered.muted).toBe(true);
+    fake.call = { botId: bot.id, muted: true };
+    fake.onCall?.();
+    expect(fake.native.setCallMuted).not.toHaveBeenCalled();
+
+    nativeAction("unmute");
+    await vi.waitFor(() => expect(setMuted).toHaveBeenLastCalledWith(false));
+
+    fake.onCall?.();
+    expect(fake.native.setCallMuted).toHaveBeenCalledExactlyOnceWith("call-1", true);
+  });
+
   it("keeps ambiguous native end events on the silent teardown path", async () => {
     await respondToMobileCall(await ring(), "answer");
     fake.call = { botId: bot.id };
@@ -260,7 +390,7 @@ describe("mobile incoming calls", () => {
   };
   const orgAnswerRpc = (callId: string) => [
     "threads/answerCall",
-    { botId: orgBot.id, callId },
+    { botId: orgBot.id, callId, answerKey: expect.any(String) },
     {
       requestContext: expect.objectContaining({
         headers: expect.objectContaining({ "x-rakazo-space-id": orgBot.spaceId }),
@@ -296,7 +426,7 @@ describe("mobile incoming calls", () => {
     await vi.waitFor(() =>
       expect(fake.rpc).toHaveBeenCalledWith(
         "threads/answerCall",
-        { botId: bot.id, callId: "call-roster" },
+        { botId: bot.id, callId: "call-roster", answerKey: expect.any(String) },
         expect.anything(),
       ),
     );
@@ -324,7 +454,7 @@ describe("mobile incoming calls", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.rpc).toHaveBeenCalledWith(
       "threads/answerCall",
-      { botId: bot.id, callId: "call-roster" },
+      { botId: bot.id, callId: "call-roster", answerKey: expect.any(String) },
       expect.anything(),
     );
     expect(registerCallPushToken).toHaveBeenCalledWith({ voipToken: "voip-token" });
