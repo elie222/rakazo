@@ -51,7 +51,7 @@ struct PageEntry: TimelineEntry {
     var url = URLComponents()
     url.scheme = "rakazo"
     url.host = "page"
-    url.queryItems = [URLQueryItem(name: "pageId", value: pageId)]
+    url.queryItems = [URLQueryItem(name: "pageId", value: pageId), URLQueryItem(name: "widget", value: "1")]
     return url.url
   }
 }
@@ -77,10 +77,8 @@ struct PageTimeline: AppIntentTimelineProvider {
       // A configured page can be temporarily unreadable while the phone is locked.
       return Timeline(entries: [PageEntry(pageId: id, reading: nil)], policy: id == nil ? .never : .after(next))
     }
-    // Never resurrect an installation snapshot after access was revoked.
-    let reading = try? await page.refresh()
-    let active = PageWidgetStore.all().contains { $0.appId == page.appId }
-    let entry = PageEntry(pageId: id, reading: active ? reading : nil)
+    let reading = await PageWidgetStore.latest(for: page)
+    let entry = PageEntry(pageId: id, reading: reading)
     return Timeline(entries: [entry], policy: .after(next))
   }
 }

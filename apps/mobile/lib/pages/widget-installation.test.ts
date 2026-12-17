@@ -5,10 +5,12 @@ function fixture() {
   const events: string[] = [];
   const input = {
     pageId: "plan",
+    spaceId: "team",
     base: "https://example.test",
     binding: "snapshot",
     store: {
       pageWidgetId: () => "original",
+      updatePageWidget: async (): Promise<string | null> => null,
       preparePageWidget: async (json: string) => json,
       savePageWidget: (_id: string, json: string | null) =>
         events.push(`save ${JSON.parse(json!).appId}`),
@@ -19,6 +21,16 @@ function fixture() {
   };
   return { events, input };
 }
+
+it("updates an existing widget without needing another installation slot", async () => {
+  const { input, events } = fixture();
+  input.install = async () => {
+    throw new Error("At limit");
+  };
+  input.store.updatePageWidget = async () => JSON.stringify({ appId: "original" });
+  expect(await replaceWidget(input)).toBe(true);
+  expect(events).toEqual(["save original"]);
+});
 
 it("retires the old widget only after its replacement is saved", async () => {
   const { input, events } = fixture();

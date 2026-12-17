@@ -3,7 +3,7 @@ import type { PageDetail } from "@rakazo/contracts";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Alert, Platform } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
-import { currentApiBase } from "../api/api";
+import { currentApiBase, selectedSpaceId } from "../api/api";
 import { currentSessionGeneration, sessionOnlyInMemory } from "../api/session";
 import { useSave } from "../query/query";
 import type { WidgetStore } from "./widget-installation";
@@ -14,6 +14,20 @@ const native =
 
 export function clearPageWidgets() {
   native?.clearPageWidgets?.();
+}
+
+/** Look up the destination on the device. A URL alone cannot choose another Space. */
+export async function openWidgetSpace(pageId: string, signal: AbortSignal) {
+  const spaceId = native?.pageWidgetSpace?.(pageId);
+  if (!spaceId || spaceId === selectedSpaceId()) return;
+  const { selectWidgetSpace } = await import("../inbox/publish-home-bots");
+  if (
+    signal.aborted ||
+    native?.pageWidgetSpace?.(pageId) !== spaceId ||
+    !(await selectWidgetSpace(spaceId, null, signal))
+  ) {
+    throw new Error("Widget space unavailable");
+  }
 }
 
 export function PageWidgetButton({ page }: { page: PageDetail }) {
@@ -39,10 +53,11 @@ export function PageWidgetButton({ page }: { page: PageDetail }) {
         if (current()) native.savePageWidget(page.id, null);
         return false;
       }
-      if (!widget) return false;
+      if (!widget || !page.viewerSpaceId) return false;
       return replaceWidget({
         store: native,
         pageId: page.id,
+        spaceId: page.viewerSpaceId,
         binding: widget.binding,
         base,
         current,
