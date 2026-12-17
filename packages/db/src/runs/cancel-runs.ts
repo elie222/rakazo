@@ -24,6 +24,7 @@ export async function cancelRunsInTransaction<
         data: {
           status: "cancelled",
           completedAt: cancelledAt,
+          wakeAt: null,
           leaseOwner: null,
           leaseExpiresAt: null,
         },

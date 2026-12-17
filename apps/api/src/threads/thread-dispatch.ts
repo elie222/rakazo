@@ -475,6 +475,8 @@ export async function sendThreadMessage(
           clientNonce: input.clientNonce,
           nativeCalendarSessionId: input.nativeCalendarSessionId,
           nativeCalendarDeviceDigest: input.nativeCalendarDeviceDigest,
+          resumeStrategicInitiative:
+            !input.meetingTranscript && !isStopMessage(input),
         });
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
         const stopping =

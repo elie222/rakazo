@@ -108,7 +108,7 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
     archivedAt: null,
     dailyCheckIns: true,
     space: { deletingAt: null, pausedAt: null },
-    thread: { isNot: null },
+    thread: { is: { strategicInitiativeStoppedAt: null } },
     // A check-in posts in the shared chat: a private bot has none to post in, and a member's
     // private notes never reach it.
     conversationMode: "shared",
@@ -300,6 +300,7 @@ async function queueStrategicInitiativeRun(
         select: { id: true },
       });
       if (!eligible) return null;
+
       const existing = await tx.run.findUnique({
         where: { spaceId_clientNonce: { spaceId: bot.spaceId, clientNonce: nonce } },
         select: { id: true },

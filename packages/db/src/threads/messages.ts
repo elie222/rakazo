@@ -361,6 +361,24 @@ export function isPartialReplyClientNonce(clientNonce: string | null | undefined
   return Boolean(clientNonce?.startsWith("partial-reply:"));
 }
 
+/**
+ * Only intentional user work restores autonomous check-in eligibility.
+ * Automated channel deliveries and passive history leave Stop intact.
+ */
+export function resumesStrategicInitiative(input: {
+  trigger: string;
+  createRun?: boolean;
+  authorUserId?: string | null;
+  userId: string;
+  crossSpaceSenderBotId?: string | null;
+}): boolean {
+  if (input.createRun === false || input.crossSpaceSenderBotId) return false;
+  return (
+    input.trigger === "user" ||
+    (input.trigger === "messaging" && input.authorUserId === input.userId)
+  );
+}
+
 export interface CreateThreadMessageInput {
   threadId: string;
   role: "user" | "bot" | "system";
@@ -378,6 +396,8 @@ export interface CreateThreadMessageInput {
   nativeCalendarSessionId?: string;
   nativeCalendarDeviceDigest?: string;
   markUnread?: boolean;
+  /** New intentional user work restores autonomous check-in eligibility. */
+  resumeStrategicInitiative?: boolean;
   /** Terminal echo after the run is already cancelled. Every other write stays rejected. */
   allowCancelledRun?: boolean;
   /** The executing attempt's lease; a superseded attempt cannot write. */
@@ -399,7 +419,12 @@ export async function createThreadMessageInTransaction(
 ) {
   const thread = await tx.thread.update({
     where: { id: input.threadId },
-    data: { nextMessageSeq: { increment: 1 } },
+    data: {
+      nextMessageSeq: { increment: 1 },
+      ...(input.resumeStrategicInitiative && input.role === "user"
+        ? { strategicInitiativeStoppedAt: null }
+        : {}),
+    },
     select: { nextMessageSeq: true, spaceId: true },
   });
   await assertRunCanWriteHistory(tx, input.runId, {

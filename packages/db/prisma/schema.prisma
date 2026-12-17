@@ -1592,6 +1592,8 @@ model Thread {
   memberUserId                String?
   userId                      String
   createdAt                   DateTime   @default(now())
+  /// Explicit Stop suppresses autonomous check-ins until new user work is admitted.
+  strategicInitiativeStoppedAt DateTime?
   nextEventSeq                Int        @default(0)
   nextMessageSeq              Int        @default(0)
   historyCompactedUpToSeq     Int?

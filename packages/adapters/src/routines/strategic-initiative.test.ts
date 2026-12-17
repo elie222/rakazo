@@ -378,6 +378,54 @@ const candidate = {
   ],
 };
 
+it("excludes explicitly stopped conversations from the strategic sweep", async () => {
+  const { prisma } = strategicPrisma({ bots: [] });
+  const { jobs, enqueue } = publisher();
+
+  expect(
+    await reconcileStrategicInitiatives({
+      prisma, jobs, now: new Date(), pageSize: 10,
+    }),
+  ).toBe(0);
+
+  expect(prisma.bot.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        thread: { is: { strategicInitiativeStoppedAt: null } },
+      }),
+    }),
+  );
+  expect(enqueue).not.toHaveBeenCalled();
+});
+
+it("rechecks persistent Stop under the thread lock before creating work", async () => {
+  const { prisma, tasks, runs } = strategicPrisma({
+    bots: [candidate],
+    eligible: false,
+  });
+  const { jobs, enqueue } = publisher();
+
+  expect(
+    await reconcileStrategicInitiatives({
+      prisma, jobs, now: new Date(), pageSize: 10,
+    }),
+  ).toBe(0);
+
+  expect(prisma.bot.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        thread: { is: { strategicInitiativeStoppedAt: null } },
+      }),
+    }),
+  );
+  expect(vi.mocked(prisma.$queryRaw).mock.invocationCallOrder[0]).toBeLessThan(
+    vi.mocked(prisma.bot.findFirst).mock.invocationCallOrder[0]!,
+  );
+  expect(tasks).toHaveLength(0);
+  expect(runs).toHaveLength(0);
+  expect(enqueue).not.toHaveBeenCalled();
+});
+
 it("filters disabled bots in the database", async () => {
   const { prisma } = strategicPrisma({ bots: [{ ...candidate, dailyCheckIns: false }] });
   const { jobs, enqueue } = publisher();

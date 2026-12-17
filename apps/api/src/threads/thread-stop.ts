@@ -11,7 +11,6 @@ import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   cancelRunsInTransaction,
-  clearEndedRunState,
   conversationRunsWhere,
   createThreadMessageInTransaction,
   expireComputerExecutionLeases,
@@ -108,19 +107,21 @@ export function cancelThreadRuns(
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
-    const cancelled = routineRun
-      ? await cancelRunsInTransaction(
-          tx,
-          await tx.run.findMany({ where, select: stopRunSelect }),
-          stoppedAt,
-        )
-      : await tx.run.updateManyAndReturn({
-          where,
-          data: { status: "cancelled", completedAt: stoppedAt },
-          select: stopRunSelect,
-        });
+    // Explicit conversation-wide Stop also suppresses future autonomous
+    // check-ins, including when no run is currently active.
+    if (!scope) {
+      await tx.thread.update({
+        where: { id: target.threadId },
+        data: { strategicInitiativeStoppedAt: stoppedAt },
+      });
+    }
+
+    const cancelled = await cancelRunsInTransaction(
+      tx,
+      await tx.run.findMany({ where, select: stopRunSelect }),
+      stoppedAt,
+    );
     const ids = cancelled.map((run) => run.id);
-    if (!routineRun) await clearEndedRunState(tx, ids);
     if (!scope) {
       await tx.steeringMessage.deleteMany({
         where: {

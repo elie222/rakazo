@@ -2240,7 +2240,7 @@ describe("sendThreadMessage", () => {
           spaceMember: { count: vi.fn().mockResolvedValue(1) },
           $executeRaw: vi.fn(async () => 0),
           $queryRaw: vi.fn().mockResolvedValue([{ id: "group-1" }]),
-          thread: { update: vi.fn().mockResolvedValue({ nextMessageSeq: 4, nextEventSeq: 5 }) },
+          thread: { updateMany: vi.fn(async () => ({ count: 0 })), update: vi.fn().mockResolvedValue({ nextMessageSeq: 4, nextEventSeq: 5 }) },
           message: {
             create: vi.fn().mockResolvedValue({ id: "msg-new", seq: 3 }),
             findMany: vi.fn().mockResolvedValue([ask]),
@@ -4652,6 +4652,8 @@ describe("stopThreadRuns", () => {
     });
     let nextEventSeq = 0;
     const transaction = {
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
       externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       user: { findMany: vi.fn().mockResolvedValue([]) },
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
@@ -4662,10 +4664,27 @@ describe("stopThreadRuns", () => {
       },
       message: { findMany: vi.fn(async () => []) },
       run: {
-        findMany: vi.fn().mockResolvedValue([]),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "run-a",
+            taskId: "task-a",
+            botId: "bot-a",
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "workspace-1",
+          },
+          {
+            id: "run-b",
+            taskId: "task-b",
+            botId: "bot-b",
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "workspace-1",
+          },
+        ]),
         updateManyAndReturn: vi.fn().mockResolvedValue([
-          { id: "run-a", botId: "bot-a", threadId: "thread-1" },
-          { id: "run-b", botId: "bot-b", threadId: "thread-1" },
+          { id: "run-a" },
+          { id: "run-b" },
         ]),
         findUnique: vi.fn().mockResolvedValue({ status: "cancelled" }),
       },
@@ -4785,19 +4804,37 @@ describe("stopThreadRuns", () => {
     const writes: string[] = [];
     const created: Array<Record<string, unknown>> = [];
     const transaction = {
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
       externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       user: { findMany: vi.fn().mockResolvedValue([]) },
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(),
       thread: {
-        update: vi.fn(async () => ({ nextEventSeq: ++nextEventSeq })),
+        update: vi.fn(async ({ data }: { data: { nextEventSeq?: unknown } }) => ({
+          nextEventSeq: data.nextEventSeq ? ++nextEventSeq : nextEventSeq,
+        })),
       },
       message: { findMany: vi.fn(async () => []) },
       run: {
         findMany: vi.fn().mockResolvedValue([
-          { id: "run-a", userId: "user-1", spaceId: "workspace-1" },
-          { id: "run-b", userId: "user-1", spaceId: "workspace-1" },
+          {
+            id: "run-a",
+            taskId: "task-a",
+            botId: "bot-a",
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "workspace-1",
+          },
+          {
+            id: "run-b",
+            taskId: "task-b",
+            botId: "bot-b",
+            threadId: "thread-1",
+            userId: "user-1",
+            spaceId: "workspace-1",
+          },
         ]),
         updateManyAndReturn: vi.fn().mockResolvedValue([
           {
@@ -4914,6 +4951,35 @@ describe("stopThreadRuns", () => {
       },
     });
     expect(notify).toHaveBeenCalledWith("thread-1", 3);
+    expect(transaction.run.updateManyAndReturn).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["run-a", "run-b"] },
+        status: { in: expect.arrayContaining(["queued", "running"]) },
+      },
+      data: {
+        status: "cancelled",
+        completedAt: expect.any(Date),
+        wakeAt: null,
+        leaseOwner: null,
+        leaseExpiresAt: null,
+      },
+      select: { id: true },
+    });
+    expect(transaction.attempt.updateMany).toHaveBeenCalledWith({
+      where: {
+        runId: { in: ["run-a", "run-b"] },
+        status: "running",
+      },
+      data: {
+        status: "cancelled",
+        finishedAt: expect.any(Date),
+      },
+    });
+    expect(transaction.task.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["task-a", "task-b"] } },
+      data: { status: "cancelled" },
+    });
+
     // A stopped run never resumes to read a waiting secret answer.
     expect(transaction.secret.deleteMany).toHaveBeenCalledWith({
       where: {
@@ -4933,6 +4999,8 @@ describe("stopThreadRuns", () => {
 
   it("emits no event and skips the wake when nothing was running", async () => {
     const transaction = {
+      attempt: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
       externalEffect: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       user: { findMany: vi.fn().mockResolvedValue([]) },
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
@@ -4940,6 +5008,7 @@ describe("stopThreadRuns", () => {
       $queryRaw: vi.fn(),
       thread: { update: vi.fn() },
       run: {
+        findMany: vi.fn().mockResolvedValue([]),
         updateManyAndReturn: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn(),
       },
@@ -4980,16 +5049,23 @@ describe("stopThreadRuns", () => {
 
     expect(transaction.event.create).not.toHaveBeenCalled();
     expect(transaction.event.deleteMany).not.toHaveBeenCalled();
-    expect(transaction.thread.update).not.toHaveBeenCalled();
+    expect(transaction.thread.update).toHaveBeenCalledWith({
+      where: { id: target.threadId },
+      data: { strategicInitiativeStoppedAt: expect.any(Date) },
+    });
     expect(notify).not.toHaveBeenCalled();
     expect(transaction.secret.deleteMany).not.toHaveBeenCalled();
   });
 
   it("runs the stop transaction with the explicit thread-lock budget", async () => {
     const transaction = {
+      thread: { update: vi.fn() },
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(),
-      run: { updateManyAndReturn: vi.fn().mockResolvedValue([]) },
+      run: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      },
       steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     };
     const $transaction = vi.fn(async (callback: (client: typeof transaction) => unknown) =>

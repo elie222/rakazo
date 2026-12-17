@@ -64,7 +64,13 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
           },
         });
         const queued = await prisma.run.create({
-          data: { ...scope, taskId: task.id, status: "queued", trigger: "user" },
+          data: {
+            ...scope,
+            taskId: task.id,
+            status: "queued",
+            trigger: "user",
+            wakeAt: new Date(Date.now() + 60 * 60 * 1000),
+          },
         });
         await prisma.$transaction((tx) =>
           appendEventInTransaction(tx, {
@@ -153,9 +159,33 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
         expect(
           await prisma.run.findMany({
             where: { id: { in: [running.id, queued.id] } },
+            select: {
+              status: true,
+              wakeAt: true,
+              leaseOwner: true,
+              leaseExpiresAt: true,
+            },
+          }),
+        ).toEqual(
+          Array.from({ length: 2 }, () => ({
+            status: "cancelled",
+            wakeAt: null,
+            leaseOwner: null,
+            leaseExpiresAt: null,
+          })),
+        );
+        expect(
+          await prisma.task.findUnique({
+            where: { id: task.id },
             select: { status: true },
           }),
-        ).toEqual([{ status: "cancelled" }, { status: "cancelled" }]);
+        ).toEqual({ status: "cancelled" });
+        expect(
+          await prisma.thread.findUnique({
+            where: { id: target.threadId },
+            select: { strategicInitiativeStoppedAt: true },
+          }),
+        ).toEqual({ strategicInitiativeStoppedAt: expect.any(Date) });
         expect(await threadSnapshot({ prisma }, target)).toMatchObject({
           run: null,
           activeRuns: [],

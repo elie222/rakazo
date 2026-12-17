@@ -76,6 +76,7 @@ import {
   createThreadMessageInTransaction,
   loadMessageAuthor,
   partialReplyClientNonce,
+  resumesStrategicInitiative,
   RunHistoryWriteError,
 } from "./messages.js";
 import type { AnswerRunInput, PauseRunForInput, RunSecretWriter } from "./thread-ask.js";
@@ -99,9 +100,7 @@ import {
   pauseRunForTakeover,
   releaseUserControl,
 } from "./thread-takeover.js";
-
 export { THREAD_LOCK_TRANSACTION_OPTIONS };
-
 export interface AppendEventInput {
   spaceId: string;
   threadId: string;
@@ -527,6 +526,7 @@ export async function sendUserMessage(
         blocks: input.blocks,
         authorUserId: input.authorUserId,
         clientNonce: input.clientNonce,
+        resumeStrategicInitiative: resumesStrategicInitiative(input),
       });
       if (
         input.crossSpaceSenderBotId &&

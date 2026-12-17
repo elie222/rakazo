@@ -2849,7 +2849,7 @@ describe("createMessagingInboundHandler owner commands", () => {
       findFirstOrThrow: vi.fn(async () => ({ id: "thread-1" })),
     });
     const cancelRuns = vi.fn(async () => []);
-    Object.assign(deps.txMock.run, { updateManyAndReturn: cancelRuns });
+    Object.assign(deps.txMock.run, { findMany: cancelRuns });
     Object.assign(deps.txMock, {
       steeringMessage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     });
@@ -2892,7 +2892,7 @@ describe("createMessagingInboundHandler owner commands", () => {
     });
     // The stop is still cancelling runs when the photo comes in.
     const cancelling = deferred<never[]>();
-    Object.assign(deps.txMock.run, { updateManyAndReturn: vi.fn(() => cancelling.promise) });
+    Object.assign(deps.txMock.run, { findMany: vi.fn(() => cancelling.promise) });
     Object.assign(deps.txMock, {
       steeringMessage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     });
@@ -2921,7 +2921,7 @@ describe("createMessagingInboundHandler owner commands", () => {
       findFirstOrThrow: vi.fn(async () => ({ id: "thread-1" })),
     });
     const cancelRuns = vi.fn(async () => []);
-    Object.assign(deps.txMock.run, { updateManyAndReturn: cancelRuns });
+    Object.assign(deps.txMock.run, { findMany: cancelRuns });
     Object.assign(deps.txMock, {
       steeringMessage: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     });
