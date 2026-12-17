@@ -6077,14 +6077,12 @@ describe("user_computer_shell", () => {
     gateway.pairedSince.mockResolvedValue(new Date(Date.now() + 60_000));
     // Another worker that has lost the run lease reopens the effect between this
     // worker's read and its update, so its own card post is refused.
-    const reopenGrant = f.prisma.$executeRaw.getMockImplementation();
-    f.prisma.$executeRaw.mockImplementation(async (sql: unknown, ...values: unknown[]) => {
+    f.prisma.$executeRaw.mockImplementation(async (sql?: unknown): Promise<0 | 1> => {
       const text = Array.isArray(sql) ? sql.join("") : "";
       if (text.includes("clock_timestamp()") && text.includes('"grantAt"')) {
         f.effects[0]!.status = "intended";
-        return 0;
       }
-      return reopenGrant?.(sql, ...values);
+      return 0;
     });
     await f.run();
     expect(requests.map(({ request }) => request.method)).not.toContain("execute");
