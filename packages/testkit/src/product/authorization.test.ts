@@ -915,6 +915,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["billing/purchaseCredits"],
       ["billing/setMonthlyCredits"],
       ["billing/checkout"],
+      ["billing/startStorePurchase"],
+      ["billing/verifyStorePurchase", { purchaseToken: "test" }],
       ["billing/portal"],
       ["billing/endTrial"],
       ["billing/switchToYearly"],

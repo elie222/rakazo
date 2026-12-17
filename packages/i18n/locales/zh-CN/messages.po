@@ -1501,8 +1501,7 @@ msgstr "添加 {name}"
 msgid "Add a command to run"
 msgstr "添加要运行的命令"
 
-#: apps/mobile/components/thread/thread-composer-dock.tsx
-#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 msgid "Add a comment"
 msgstr "添加评论"
 
@@ -1585,6 +1584,11 @@ msgstr "添加验证器密钥"
 #: apps/web/src/pages/integrations/McpServersOverlay.tsx
 msgid "Add an HTTPS server URL."
 msgstr "请填写 HTTPS 服务器 URL。"
+
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Add an optional comment…"
+msgstr "添加评论(可选)…"
 
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/mobile/components/composer/bot-chip-picker.tsx
@@ -3004,6 +3008,12 @@ msgstr "Bot 的邮箱地址"
 msgid "Bot email addresses aren't enabled on this server."
 msgstr "此服务器未启用 Bot 邮箱地址。"
 
+#: apps/mobile/lib/routines/routine.ts
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+#: apps/web/src/pages/routines/RoutineList.tsx
+msgid "Bot event"
+msgstr "Bot 事件"
+
 #: apps/web/src/components/teach/TeachRecordingChrome.tsx
 msgid "Bot is watching, not acting"
 msgstr "Bot 只看不操作"
@@ -3431,6 +3441,7 @@ msgstr "无法读取图像"
 #: apps/web/src/pages/shell/bots/memory-suggestions-section.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/shell/point-ask/point-live.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -3907,6 +3918,12 @@ msgstr "指定的 Bot"
 #: packages/i18n/src/routine-event-messages.ts
 msgid "CI result"
 msgstr "CI 结果"
+
+#: apps/mobile/components/thread/message-row.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
+#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
+msgid "Cite"
+msgstr "引用"
 
 #: apps/mobile/components/vault/vault-item-editor.tsx
 #: apps/mobile/components/vault/vault-item-sheet.tsx
@@ -7836,6 +7853,15 @@ msgstr "编辑"
 msgid "Edit avatar"
 msgstr "编辑头像"
 
+#. placeholder {0}: quote.text
+#: apps/mobile/components/thread/thread-composer-dock.tsx
+msgid "Edit citation: {0}"
+msgstr "编辑引用:{0}"
+
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
+msgid "Edit citation: {excerpt}"
+msgstr "编辑引用:{excerpt}"
+
 #. placeholder {0}: host(client.issuer)
 #: apps/web/src/components/integrations/McpDefaultClientsSettings.tsx
 msgid "Edit client for {0}"
@@ -9612,6 +9638,10 @@ msgstr "跳到最新，有新消息"
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to quoted message: {0}"
 msgstr "跳转到引用的消息：{0}"
+
+#: apps/mobile/components/thread/reply-line.tsx
+msgid "Jump to quoted message: {excerpt}"
+msgstr "跳转到被引用的消息:{excerpt}"
 
 #: apps/web/src/pages/shell/chat/chat-context.tsx
 msgid "Jump to replied message: {excerpt}"
@@ -12046,7 +12076,7 @@ msgid "Open {host}"
 msgstr "打开 {host}"
 
 #: apps/mobile/components/cards/ImportSetupCard.tsx
-#: apps/mobile/components/thread/message-bubble.tsx
+#: apps/mobile/components/messages/message-text-card.tsx
 #: apps/web/src/pages/shell/bots/import-setup-card.tsx
 msgid "Open {name}"
 msgstr "打开 {name}"
@@ -13182,11 +13212,6 @@ msgstr "排队中"
 msgid "Quit and stop bots"
 msgstr "退出并停止 Bot"
 
-#: apps/mobile/components/thread/message-row.tsx
-#: apps/mobile/components/thread/quote-sheet.tsx
-msgid "Quote"
-msgstr "引用"
-
 #: apps/web/src/pages/shell/keyboard-shortcuts-dialog.tsx
 msgid "Quote selection"
 msgstr "引用所选内容"
@@ -13718,6 +13743,10 @@ msgstr "移除 {0} 的访问权限"
 msgid "Remove access?"
 msgstr "移除访问权限？"
 
+#: apps/web/src/pages/routines/RoutineEditor.tsx
+msgid "Remove bot event"
+msgstr "移除 Bot 事件"
+
 #: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "Remove change trigger"
 msgstr "移除变化触发器"
@@ -13938,7 +13967,6 @@ msgstr "回复"
 
 #: apps/mobile/components/thread/message-row.tsx
 #: apps/web/src/pages/shell/chat/message-hover-actions.tsx
-#: apps/web/src/pages/shell/chat/quote-selection-button.tsx
 msgid "Reply"
 msgstr "回复"
 
@@ -14513,6 +14541,7 @@ msgstr "周六"
 #: apps/mobile/components/models/cli-connection-section.tsx
 #: apps/mobile/components/models/model-providers.tsx
 #: apps/mobile/components/thread/ask-block.tsx
+#: apps/mobile/components/thread/quote-sheet.tsx
 #: apps/mobile/components/ui/name-dialog-compose.tsx
 #: apps/mobile/components/ui/name-dialog.tsx
 #: apps/mobile/components/vault/credential-provider-sheets.tsx
@@ -14542,6 +14571,7 @@ msgstr "周六"
 #: apps/web/src/pages/settings/messaging/PersonalLinqDialog.tsx
 #: apps/web/src/pages/settings/SharedNotesSettings.tsx
 #: apps/web/src/pages/shell/bots/browser-routing-setting.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/shell/create-delete-dialogs.tsx
 #: apps/web/src/pages/space/Board.tsx
 #: apps/web/src/pages/space/Calendar.tsx
@@ -14990,6 +15020,7 @@ msgstr "自托管设置：在运行 Rakazo 的电脑上安装 CLI，运行此命
 #: apps/web/src/components/phone-calls/PhoneCallCard.tsx
 #: apps/web/src/pages/shell/chat/image-markup.tsx
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
+#: apps/web/src/pages/shell/composer/composer-quotes.tsx
 #: apps/web/src/pages/space/mail/MailViewers.tsx
 msgid "Send"
 msgstr "发送"
@@ -18758,6 +18789,7 @@ msgid "year"
 msgstr "年"
 
 #: apps/mobile/app/(settings)/billing.tsx
+#: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/PlanControls.tsx
 msgid "Yearly"
 msgstr "按年"

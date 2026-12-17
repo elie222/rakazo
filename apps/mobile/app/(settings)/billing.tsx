@@ -104,7 +104,7 @@ export default function BillingScreen() {
   const formatDate = (iso: string) => formatBillingDate(iso, locale);
 
   const plan = currentPlan(status);
-  const canBuy = status.canManage && purchasesAllowed;
+  const canBuy = status.canManage && purchasesAllowed && !status.storeManaged;
   const endsAt = planEndsAt(status);
   const ownKeyCents = ownKeySubscriptionCents(status);
   const recurring = Boolean(
@@ -500,7 +500,7 @@ export default function BillingScreen() {
           ) : null}
         </SettingsGroup>
       ) : null}
-      {canBuy && status.hasCustomer ? (
+      {(canBuy || (status.storeManaged && status.canManage)) && status.hasCustomer ? (
         <SettingsGroup>
           <SettingsRow
             title={t`Manage billing`}

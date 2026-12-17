@@ -5,7 +5,7 @@ import { sellsPlans } from "../platform/install-source";
 let known: boolean | null = Platform.OS === "android" ? null : true;
 let reading: Promise<boolean> | null = null;
 
-/** Whether this install may sell plans. False until an Android install source is read. */
+/** Whether this install may open web checkout. False until an Android install source is read. */
 export function usePurchasesAllowed(): boolean {
   const [allowed, setAllowed] = useState(known ?? false);
   useEffect(() => {

@@ -231,6 +231,16 @@ export function accountRoutes(ctx: RouterContext) {
       checkout: authed.billing.checkout.handler(async ({ context, input }) =>
         requireBilling(deps).checkout(context.actor, input?.client, input?.interval, input?.tier),
       ),
+      startStorePurchase: authed.billing.startStorePurchase.handler(({ context }) =>
+        requireBilling(deps).startStorePurchase(context.actor),
+      ),
+      verifyStorePurchase: authed.billing.verifyStorePurchase.handler(
+        async ({ context, input }) => {
+          const billing = requireBilling(deps);
+          await billing.verifyStorePurchase(context.actor, input.purchaseToken);
+          return billing.status(context.actor);
+        },
+      ),
       portal: authed.billing.portal.handler(async ({ context, input }) =>
         requireBilling(deps).portal(context.actor, input?.client),
       ),

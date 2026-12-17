@@ -157,3 +157,21 @@ from `stripe listen` and test API credentials; keep them in an ignored environme
 ## Support chat
 
 `CRISP_WEBSITE_ID` on the API shows a [Crisp](https://crisp.chat) support chat on the paywall.
+
+## Android subscriptions
+
+To offer the Standard own-key plan alongside web billing, upload an Android build with
+Play Billing support. In Play Console, create the subscription `own_key` with auto-renewing
+base plans `monthly` and `yearly`. Add a seven-day new-customer offer named `trial` to each.
+The app displays the recurring price returned by Play.
+
+Enable the Android Publisher API and grant a dedicated service account access to view
+financial data and manage subscriptions for this app. Configure Play to publish subscription
+and voided purchase notifications to a Pub/Sub topic. Create an authenticated push subscription
+using that account, with the endpoint and audience both set to
+`https://app.example.com/api/v1/billing/store/webhook` on your own domain. Keep the Pub/Sub envelope.
+
+Set `STORE_BILLING_CONFIG` on the API to the service account JSON with two additional fields,
+`packageName` (the Android application ID) and `pushAudience` (the exact audience above).
+Store it as a secret. Omit it to leave store billing disabled. Use an internal track and a
+Play license tester to verify activation, renewal and cancellation before rollout.
