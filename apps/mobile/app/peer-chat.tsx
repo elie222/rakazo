@@ -23,9 +23,11 @@ import {
   View,
 } from "react-native";
 import { InlineImageAttachment } from "../components/media/inline-image-attachment";
+import { GlassSurface } from "../components/native/glass-surface";
 import { glassHeaderOptions } from "../components/native/glass-title";
 import { NativeActionButton } from "../components/native/native-action-button";
 import { SheetCloseButton } from "../components/native/sheet-close-button";
+import { cancelHeaderOptions } from "../components/native/sheet-header";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { openMobileArtifact } from "../lib/artifacts/artifact-open";
@@ -41,6 +43,7 @@ import { useScreenQuery } from "../lib/query/screen-query";
 export default function PeerChat() {
   useChatOnScreen();
   const router = useRouter();
+  const close = () => router.back();
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -114,11 +117,11 @@ export default function PeerChat() {
       <Stack.Screen
         options={{
           ...glassHeaderOptions(""),
-          headerBackVisible: false,
+          ...cancelHeaderOptions(t`Close`, close),
           headerTitleAlign: "center",
-          headerLeft: () => <SheetCloseButton onPress={() => router.back()} />,
+          headerLeft: () => <SheetCloseButton onPress={close} />,
           headerTitle: () => (
-            <View style={styles.pill}>
+            <GlassSurface style={styles.pill} fallbackStyle={styles.pillFallback}>
               <Text numberOfLines={1} style={[styles.name, { color: botTint }]}>
                 {botName}
               </Text>
@@ -126,7 +129,7 @@ export default function PeerChat() {
               <Text numberOfLines={1} style={[styles.name, { color: peerTint }]}>
                 {peerName}
               </Text>
-            </View>
+            </GlassSurface>
           ),
         }}
       />
@@ -262,11 +265,10 @@ function createStyles() {
       flexDirection: "row",
       alignItems: "center",
       gap: 8,
-      borderRadius: 24,
-      backgroundColor: tokens.muted,
       paddingHorizontal: 16,
       paddingVertical: 8,
     },
+    pillFallback: { borderRadius: 24, backgroundColor: tokens.muted },
     name: { ...typeScale.footnote, fontWeight: "600", flexShrink: 1 },
     screen: { flex: 1, backgroundColor: native.page },
     content: { flexGrow: 1, paddingHorizontal: 16, paddingVertical: 16, gap: 10 },
