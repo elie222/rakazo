@@ -274,6 +274,7 @@ export async function includedVoice(
   const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
   return {
     deployment,
+    live: Boolean(deployment.pricing.live && affords(deployment.pricing.live.maxRequestMicros)),
     synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
     transcribe:
       Boolean(voiceCatalogEntry(deployment.provider)?.transcribe) &&

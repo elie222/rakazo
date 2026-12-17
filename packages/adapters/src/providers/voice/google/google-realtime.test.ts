@@ -175,6 +175,7 @@ describe("Google Gemini realtime session", () => {
     expect(received[0]).toEqual({
       setup: {
         model: GOOGLE_REALTIME_MODEL,
+        realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 350 } },
         generationConfig: {
           responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } } },

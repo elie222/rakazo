@@ -7,6 +7,7 @@ import { AiConsentBlocked, LiveVoiceLink, voiceTiming } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import type { ApiRequestContext } from "../api/api";
 import { reportMobileError } from "../platform/monitoring";
+import { liveTurnTiming } from "./live-turn-timing";
 import { AWAY_NOTES_HZ, BACK_NOTES_HZ, cueAudio } from "./live-voice-cues";
 
 const RESTART_CAPTURE_MS = 1_000;
@@ -20,6 +21,7 @@ interface LiveAudioSubscription {
 }
 
 export interface NativeLiveAudioModule {
+  supportsTurnTiming?: boolean;
   start(sampleRate: number): Promise<void>;
   play(base64: string): void;
   flush(): void;
@@ -28,10 +30,13 @@ export interface NativeLiveAudioModule {
   /** Comes all the time the microphone runs, also in the background; empty while muted. */
   addListener(
     event: "onAudio",
-    listener: (payload: { base64: string }) => void,
+    listener: (payload: { base64: string; voiced?: boolean }) => void,
   ): LiveAudioSubscription;
   /** `onFailed`: the system took the sound away and it did not come back. */
-  addListener(event: "onPlaybackDrained" | "onFailed", listener: () => void): LiveAudioSubscription;
+  addListener(
+    event: "onPlaybackStarted" | "onPlaybackDrained" | "onFailed",
+    listener: () => void,
+  ): LiveAudioSubscription;
 }
 
 export interface LiveVoiceClient {
@@ -74,6 +79,7 @@ export interface MobileLiveVoiceHost {
 interface MobileLiveVoiceDeps {
   reportTiming?: (event: VoiceTiming) => void;
   loadNative: () => Promise<NativeLiveAudioModule | null>;
+  warmMicrophone?: boolean;
   restartStalledCapture?: boolean;
   ensureConsent: (context: ApiRequestContext) => Promise<void>;
   requestMicPermission: (signal: AbortSignal) => Promise<{ granted: boolean }>;
@@ -108,6 +114,9 @@ export function startMobileLiveVoiceSession(
   deps: MobileLiveVoiceDeps,
 ): LiveVoiceClient {
   const timing = deps.reportTiming && voiceTiming("live", deps.reportTiming);
+  const turn = deps.reportTiming && liveTurnTiming(deps.reportTiming);
+  let provider: string | undefined;
+  let starting: Promise<void> | undefined;
   let audio: NativeLiveAudioModule | null = null;
   const ensureConsent = deps.ensureConsent;
   const requestMicPermission = deps.requestMicPermission;
@@ -161,7 +170,8 @@ export function startMobileLiveVoiceSession(
     }
     for (const sub of audioSubs) sub.remove();
     audioSubs = [];
-    let stopping: Promise<void> | undefined;
+    const active = audioStarted && provider !== undefined;
+    let stopping = starting;
     if (audioStarted && audio) {
       audioStarted = false;
       stopping = bestEffort("live-voice.stop-native-audio", audio.stop());
@@ -171,12 +181,13 @@ export function startMobileLiveVoiceSession(
       timing?.finish("ended");
       return;
     }
-    if (reason.allowFallback === true || (!stopping && reason.allowFallback !== false)) {
-      timing?.finish(stopping ? "no_audio" : "startup_failed");
+    if (reason.allowFallback === true || (!active && reason.allowFallback !== false)) {
+      timing?.finish(active ? "no_audio" : "startup_failed");
       // The regular recorder must not compete with the live audio session.
       if (stopping) {
         void stopping.then(() => {
-          if (host.isActive()) host.onFallback(t`Could not hear that. Please say it again.`);
+          if (host.isActive())
+            host.onFallback(active ? t`Could not hear that. Please say it again.` : reason.error);
         });
       } else host.onFallback(reason.error);
       return;
@@ -187,15 +198,17 @@ export function startMobileLiveVoiceSession(
 
   // PCM frames arrive even in silence. A successful engine start alone does not prove capture.
   const syncCapture = () => {
-    if (closed || drainingReason || !audioStarted || !audio) return;
+    if (closed || drainingReason || !audioStarted || provider === undefined || !audio) return;
     const muted = userMuted || host.isMuted();
     // Every native mute write invalidates frames in flight, even if the value is unchanged.
     if (nativeMuted !== muted) {
       audio.setMuted(muted);
       nativeMuted = muted;
     }
-    if (muted) clearCaptureTimer();
-    else if (!playing && !sentAudio && !captureTimer) {
+    if (muted) {
+      turn?.reset();
+      clearCaptureTimer();
+    } else if (!playing && !sentAudio && !captureTimer) {
       if (deps.restartStalledCapture && !restarted && !captured) {
         // On iOS start replaces the engine on its serial queue and preserves mute state.
         // Keep the socket and the original fallback deadline. Never interrupt a greeting.
@@ -249,6 +262,15 @@ export function startMobileLiveVoiceSession(
     }
   };
 
+  const activate = () => {
+    if (closed || !audioStarted || provider === undefined) return;
+    syncCapture();
+    if (host.isActive()) {
+      link?.playbackReady();
+      host.onStarted();
+    }
+  };
+
   const startNativeAudio = async (): Promise<void> => {
     if (closed || !audio) {
       teardown({ error: t`Live voice audio is unavailable on this device.` });
@@ -258,14 +280,24 @@ export function startMobileLiveVoiceSession(
       await host.audioReady?.();
       if (closed) return;
       audioSubs = [
-        audio.addListener("onAudio", ({ base64 }) => {
+        audio.addListener("onAudio", ({ base64, voiced }) => {
           if (closed) return;
           link?.beat();
           cueAway();
-          if (!audioStarted || userMuted || !host.isActive() || host.isMuted() || !base64) return;
+          if (
+            !audioStarted ||
+            provider === undefined ||
+            userMuted ||
+            !host.isActive() ||
+            host.isMuted() ||
+            !base64
+          )
+            return;
           timing?.mark("firstFrameMs");
           captured = true;
-          if (!link?.sendAudio(base64) || sentAudio) return;
+          if (!link?.sendAudio(base64)) return;
+          if (voiced && !playing && awayAt === null) turn?.frame();
+          if (sentAudio) return;
           sentAudio = true;
           clearCaptureTimer();
           if (!playing) host.onUpdate({ phase: "listening", caption: "" });
@@ -278,17 +310,24 @@ export function startMobileLiveVoiceSession(
           teardown({ error: t`The call ended because its sound was interrupted.` });
         }),
       ];
+      if (audio.supportsTurnTiming) {
+        audioSubs.push(
+          audio.addListener("onPlaybackStarted", () => {
+            if (playing && provider) turn?.started(provider);
+          }),
+        );
+      }
+      if (provider === undefined) {
+        audio.setMuted(true);
+        nativeMuted = true;
+      }
       await audio.start(VOICE_LIVE_SAMPLE_RATE);
       if (closed) {
-        void bestEffort("live-voice.stop-late-audio", audio.stop());
+        await bestEffort("live-voice.stop-late-audio", audio.stop());
         return;
       }
       audioStarted = true;
-      syncCapture();
-      if (host.isActive()) {
-        link?.playbackReady();
-        host.onStarted();
-      }
+      activate();
     } catch {
       teardown({ error: t`Could not start live voice audio.` });
       return;
@@ -344,17 +383,24 @@ export function startMobileLiveVoiceSession(
       switch (msg.type) {
         case "ready":
           timing?.mark("readyMs");
-          void startNativeAudio();
+          if (provider !== undefined) return;
+          provider = msg.provider ?? "";
+          if (starting) activate();
+          else starting = startNativeAudio();
           return;
         case "audio":
           timing?.mark("firstAudioReceivedMs");
           if (!audioStarted || !audio) return;
-          if (!playing) clearCaptureTimer();
+          if (!playing) {
+            turn?.received();
+            clearCaptureTimer();
+          }
           playing = true;
           audio.play(msg.payload);
           if (host.isActive()) host.onUpdate({ phase: "speaking" });
           return;
         case "speech_started":
+          turn?.reset();
           audio?.flush();
           finishPlayback();
           return;
@@ -399,6 +445,7 @@ export function startMobileLiveVoiceSession(
             headers,
           ),
         onAway: () => {
+          turn?.reset();
           awayAt = Date.now();
           if (host.isActive()) host.onUpdate({ reconnecting: true });
         },
@@ -410,13 +457,17 @@ export function startMobileLiveVoiceSession(
         },
         onLost: () => {
           teardown({
-            error: audioStarted
-              ? t`The connection to the call was lost`
-              : t`Could not start the call`,
+            error:
+              audioStarted && provider !== undefined
+                ? t`The connection to the call was lost`
+                : t`Could not start the call`,
           });
         },
         onMessage,
       });
+      // Incoming calls wait for the system audio handoff. Outgoing calls can
+      // warm up muted while the provider connects, after consent and permission.
+      if (deps.warmMicrophone && !host.audioReady && !starting) starting = startNativeAudio();
     } catch {
       teardown({ error: t`Could not start the call` });
     }

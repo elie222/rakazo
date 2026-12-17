@@ -23,7 +23,7 @@ import {
   voiceRequestError,
 } from "../../../voice/voice-http.js";
 import type { VoiceProviderDefinition } from "../../../voice/voice-provider-descriptor.js";
-import { openGoogleRealtimeSession } from "./google-realtime.js";
+import { GOOGLE_REALTIME_MODEL, openGoogleRealtimeSession } from "./google-realtime.js";
 import { googleTranscribePrompt } from "./google-voice.prompt.js";
 
 const GOOGLE_VOICE_PROVIDER_ID = "google";
@@ -266,6 +266,12 @@ export class GoogleVoiceProvider implements VoiceProvider {
 }
 
 export const googleVoice: VoiceProviderDefinition = {
+  liveRate: {
+    model: GOOGLE_REALTIME_MODEL,
+    microsPerUnit: 400,
+    source: "https://ai.google.dev/gemini-api/docs/pricing",
+    version: "2026-12-17",
+  },
   catalog: {
     name: "Google Gemini",
     description: "Gemini Live voice, TTS, and transcription. Reuse a Google connection or key.",
