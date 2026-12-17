@@ -143,9 +143,12 @@ test("create group from + and see two bots in one transcript", async ({ page }, 
   await composer.fill("@Res");
   await captureScreenshot(page, testInfo, "group-mention-picker");
   await page.getByRole("option", { name: "@Research Writer", exact: true }).click();
-  await expect(
-    page.getByTestId("mention-chip").filter({ hasText: "Research Writer" }),
-  ).toBeVisible();
+  const leading = page.getByTestId("mention-chip").filter({ hasText: "Research Writer" });
+  await expect(leading).toBeVisible();
+  await expect(leading).toHaveCSS("padding-inline-start", "6px");
+  await expect(leading).toHaveCSS("padding-inline-end", "6px");
+  await expect(leading).toHaveCSS("column-gap", "4px");
+  await expect(composer).toHaveCSS("text-indent", "24px");
   await composer.pressSequentially("turn the sources into a draft. @Res");
   await page.getByRole("option", { name: "@Researcher", exact: true }).click();
   const mention = page.getByTestId("mention-chip").filter({ hasText: "Researcher" });
