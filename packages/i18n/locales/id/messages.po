@@ -3394,6 +3394,7 @@ msgstr "Tidak dapat membaca gambar"
 #: apps/mobile/lib/thread/thread-voice.ts
 #: apps/web/src/components/account/FeedbackDialog.tsx
 #: apps/web/src/components/account/PasskeySettings.tsx
+#: apps/web/src/components/account/SocialSignInButtons.tsx
 #: apps/web/src/components/billing/SpendingLimitSettings.tsx
 #: apps/web/src/components/bot-templates/share-bot-template-dialog.tsx
 #: apps/web/src/components/ConfirmDialog.tsx
@@ -4675,6 +4676,10 @@ msgstr "Lanjutkan"
 #: apps/web/src/components/computers/ComputerUpdateProgress.tsx
 msgid "Continue in Background"
 msgstr "Lanjutkan di Latar Belakang"
+
+#: apps/web/src/components/account/SocialSignInButtons.tsx
+msgid "Continue in your browser"
+msgstr "Lanjutkan di browser Anda"
 
 #: apps/web/src/components/billing/ModelCredits.tsx
 msgid "Continue to checkout"
@@ -14182,6 +14187,18 @@ msgstr "Lanjutkan notifikasi"
 msgid "Retry"
 msgstr "Coba lagi"
 
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} couldn’t connect. Tap to retry"
+msgstr "Percobaan ulang {count} tidak dapat terhubung. Ketuk untuk mencoba lagi"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} failed. Tap to retry"
+msgstr "Percobaan ulang {count} gagal. Ketuk untuk mencoba lagi"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retry {count} queued. Tap to retry"
+msgstr "Percobaan ulang {count} dalam antrean. Ketuk untuk mencoba lagi"
+
 #: apps/mobile/components/cards/AppConnectCard.tsx
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Retry loading accounts"
@@ -14200,6 +14217,10 @@ msgstr "Coba lagi transkripsi"
 #: packages/i18n/src/run-error.ts
 msgid "Retrying the model request…"
 msgstr "Mencoba ulang permintaan model…"
+
+#: apps/mobile/components/thread/failed-send-bubble.tsx
+msgid "Retrying…"
+msgstr "Mencoba lagi…"
 
 #. placeholder {0}: call.botName
 #: apps/web/src/components/call/CallCard.tsx
@@ -17215,6 +17236,10 @@ msgstr "Hasil alat server ini tidak muat untuk model. Nonaktifkan Simpan hasil a
 msgid "This setup link is invalid or expired."
 msgstr "Tautan penyiapan ini tidak valid atau sudah kedaluwarsa."
 
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "This sign-in method isn’t linked. Continue with email and leave the password blank to get a code."
+msgstr "Metode masuk ini belum terhubung. Lanjutkan dengan email dan biarkan kata sandi kosong untuk mendapatkan kode."
+
 #. js-lingui-explicit-id
 #: packages/i18n/src/vault.ts
 msgid "This Space keeps its own vault, so its bots can't use account items."
@@ -17375,6 +17400,10 @@ msgstr "Terlalu banyak percobaan. Coba lagi dalam beberapa menit."
 #: apps/web/src/pages/shell/bots/bot-export-picker.tsx
 msgid "Too many for one import. Untick some, then import the rest after."
 msgstr "Terlalu banyak untuk satu impor. Hapus centang sebagian, lalu impor sisanya setelahnya."
+
+#: apps/web/src/pages/auth/Auth.tsx
+msgid "Too many sign-in attempts. Wait a moment before trying again."
+msgstr "Terlalu banyak percobaan masuk. Tunggu sebentar sebelum mencoba lagi."
 
 #: apps/mobile/lib/thread/send/thread-feedback.ts
 msgid "Too many unsent messages"
