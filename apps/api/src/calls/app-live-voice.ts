@@ -184,6 +184,7 @@ export async function openInAppRealtime(
               // model; on a sign-in it is refused, as that model would be billed elsewhere.
               model:
                 backup?.pricing.model ??
+                realtimeModel ??
                 (((request.delegation || modelProvider) && loaded.cred.realtimeModel) || undefined),
             },
             voiceContext(actor, request.signal),

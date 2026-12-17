@@ -116,7 +116,7 @@ export function deploymentVoiceFromEnv(
         live.microsPerUnit > live.maxRequestMicros)
     )
       throw new Error("Invalid live price");
-    if (!live && rate && config.allowUnmeteredUsage) {
+    if (!live && rate && !config.connection.realtimeModel && config.allowUnmeteredUsage) {
       config.pricing.live = {
         ...rate,
         unit: "seconds",

@@ -743,6 +743,31 @@ describe("included live calls", () => {
     vi.mocked(settleSpeech).mockClear();
     return { d, open, create };
   }
+  it("dispatches the priced Google call model without inheriting the default rate", async () => {
+    const { d, open } = setup();
+    const model = "gemini-live-duplex-1";
+    const connection = { ...primary.connection, realtimeModel: model };
+    const live = { ...backup.pricing, model };
+    const deployment = { ...primary, connection, pricing: { ...primary.pricing, live } };
+    d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(deployment));
+    const result = await openInAppRealtime(d, actor, request);
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ model }), expect.anything());
+    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, "google", "live", live);
+    await result.session.close();
+    expect(
+      deploymentVoiceFromEnv(JSON.stringify({ ...primary, connection }))?.pricing.live,
+    ).toBeUndefined();
+    expect(() =>
+      deploymentVoiceFromEnv(
+        JSON.stringify({
+          ...deployment,
+          connection: { ...connection, realtimeModel: "unknown" },
+          pricing: { ...primary.pricing, live: { ...live, model: "unknown" } },
+        }),
+      ),
+    ).toThrow();
+  });
+
   it("opts only the included compatible connection into live calls and charges its live model", async () => {
     const d = deps();
     d.env!.deploymentVoice = deploymentVoiceFromEnv(

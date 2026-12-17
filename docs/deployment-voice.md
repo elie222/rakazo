@@ -224,3 +224,15 @@ retain their reservations. The connected session settles by elapsed time.
 A caller can decline a backup and still call. An established call stays on one service.
 Screen sharing, personal connections, dictation and read-aloud keep their existing routing.
 Omit the list or set it to `[]` to disable backups.
+
+### Google live call models
+
+For a personal Google connection, pick Gemini Live 1 or Gemini Live Duplex 1 in web voice settings.
+Existing connections keep their default. For deployment voice, set `connection.realtimeModel` to
+`gemini-live-1` or `gemini-live-duplex-1` and set `pricing.live.model` to the same value.
+Supply the per-second estimate and request cap described above. These models use duration estimates.
+Allow outbound WebSockets to `generativelanguage.googleapis.com`. Duplex needs the Live Interactions
+endpoint at `/v1beta/interactions/live`. It keeps listening while speaking and bills connected time,
+including silence. Budget separately for thinking and tool tokens. Duplex cannot accept mid-call
+text instructions, so follow-up updates after a tool has answered stay in chat. Choose Gemini Live 1
+for calls that need spoken follow-ups or a bot-initiated greeting.
