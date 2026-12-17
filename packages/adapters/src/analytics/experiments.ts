@@ -42,6 +42,22 @@ const surveyOrderEvents = new Set<AnalyticsEvent["name"]>([
   "run_completed",
 ]);
 
+// Only trial_model_picker_assigned enrolls a subject. Join outcomes to it by person and time.
+const trialModelPickerEvents = new Set<AnalyticsEvent["name"]>([
+  "trial_model_picker_assigned",
+  "model_connected",
+  "message_sent",
+  "run_completed",
+  "tool_connected",
+  "trial_ended",
+  "subscription_first_paid",
+  "model_connect_started",
+  "model_connect_code_issued",
+  "model_connect_page_opened",
+  "model_connect_ended",
+  "model_connect_failed",
+]);
+
 /** Use the account assignment even when billing syncs or a worker finishes the run later. */
 export function addExperimentTags(
   analytics: ProductAnalytics | undefined,
@@ -50,7 +66,9 @@ export function addExperimentTags(
   const surveyOrder = experiments.running("signup-survey-order");
   const walkthrough = experiments.running("onboarding-walkthrough");
   const replyMode = experiments.running("first-bot-reply-mode");
-  if (!analytics || (!surveyOrder && !walkthrough && !replyMode)) return analytics;
+  const trialModelPicker = experiments.running("trial-model-picker");
+  if (!analytics || (!surveyOrder && !walkthrough && !replyMode && !trialModelPicker))
+    return analytics;
   return {
     ...analytics,
     capture(userId, event, identity, tags) {
@@ -70,6 +88,9 @@ export function addExperimentTags(
       }
       if (replyMode && (event.name === "account_created" || event.name === "message_sent")) {
         extra = { ...extra, ...experiments.tags("first-bot-reply-mode", userId) };
+      }
+      if (trialModelPicker && trialModelPickerEvents.has(event.name)) {
+        extra = { ...extra, ...experiments.tags("trial-model-picker", userId) };
       }
       analytics.capture(userId, event, identity, extra ? { ...tags, ...extra } : tags);
     },
