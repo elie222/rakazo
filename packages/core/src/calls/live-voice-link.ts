@@ -22,7 +22,8 @@ const OPEN = 1;
 /** The part of a WebSocket that browsers and React Native share. */
 export interface LiveVoiceSocket {
   readonly readyState: number;
-  readonly bufferedAmount: number;
+  /** React Native declares this property but can leave it unset. */
+  readonly bufferedAmount?: number;
   onopen: ((event: never) => void) | null;
   onmessage: ((event: never) => void) | null;
   onerror: ((event: never) => void) | null;
@@ -85,15 +86,15 @@ export class LiveVoiceLink {
     if (this.over) return false;
     const { socket } = this;
     const open = socket?.readyState === OPEN;
+    const bufferedAmount = socket?.bufferedAmount ?? 0;
     if (!this.resume) {
-      if (open && socket.bufferedAmount <= MAX_UPLOAD_BUFFERED_BYTES) {
+      if (open && bufferedAmount <= MAX_UPLOAD_BUFFERED_BYTES) {
         this.send({ type: "audio", payload });
         return true;
       }
       return false;
     }
     if (open) {
-      const { bufferedAmount } = socket;
       if (bufferedAmount <= MAX_UPLOAD_BUFFERED_BYTES) this.uploadLimit = MAX_UPLOAD_BUFFERED_BYTES;
       if (bufferedAmount > this.uploadLimit) return false;
     }
@@ -159,7 +160,7 @@ export class LiveVoiceLink {
       this.send({ type: "return", token, received: this.received });
       for (const chunk of this.unconfirmed) this.send({ type: "audio", ...chunk });
       this.sayAlive(Date.now());
-      this.uploadLimit = MAX_UPLOAD_BUFFERED_BYTES + socket.bufferedAmount;
+      this.uploadLimit = MAX_UPLOAD_BUFFERED_BYTES + (socket.bufferedAmount ?? 0);
     };
     socket.onmessage = ({ data }: { data: unknown }) => {
       if (this.socket !== socket || this.over || typeof data !== "string") return;
