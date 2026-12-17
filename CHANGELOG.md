@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- One bot can report an event that starts [routines](docs/routines.md) on several bots in the same Space.
 - Select **Cite** to quote several passages in a chat, add an answer to each and send them together.
 - Type `/` again to attach several skills to one message. Remove each skill individually before sending.
 - Bots can read long responses from `secret_request` in parts or save the full redacted response to a file on their computer.
